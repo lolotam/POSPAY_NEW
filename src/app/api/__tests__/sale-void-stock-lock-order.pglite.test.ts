@@ -118,6 +118,15 @@ const ITEM_LOW = '77777777-7777-4777-8777-777777777771'
 const ITEM_HIGH = '77777777-7777-4777-8777-777777777772'
 const ITEM_IDS = [ITEM_LOW, ITEM_HIGH]
 
+/**
+ * The id of the line of the item that sorts LAST is the smaller one, and that
+ * line is inserted first: the physical order of the rows and the order of their
+ * ids are both the descending order of the items, so a regression to an order
+ * by the id of the line alone fails here.
+ */
+const LINE_HIGH_ID = '55555555-5555-4555-8555-555555555551'
+const LINE_LOW_ID = '55555555-5555-4555-8555-555555555552'
+
 /** The stock of the two items before the void. */
 const STOCK_BEFORE = '10.000'
 /** The quantity of the line of the item that sorts first. */
@@ -241,6 +250,7 @@ async function seed() {
   // The lines are inserted in the REVERSE order of their items: the physical
   // order of the rows is the descending one.
   await db.insert(schema.saleItems).values({
+    id: LINE_HIGH_ID,
     tenantId: TENANT_ID,
     saleId: SALE_ID,
     itemId: ITEM_HIGH,
@@ -250,6 +260,7 @@ async function seed() {
     total: '4.000',
   })
   await db.insert(schema.saleItems).values({
+    id: LINE_LOW_ID,
     tenantId: TENANT_ID,
     saleId: SALE_ID,
     itemId: ITEM_LOW,
@@ -260,22 +271,57 @@ async function seed() {
   })
 }
 
-/** The item of every `warehouse_stock` row the void locked, in the order it locked them. */
-function lockedStockItems() {
-  return mockSqlLog
-    .filter((statement) => statement.text.includes('from "warehouse_stock"') && /for update/i.test(statement.text))
-    .map((statement) =>
-      statement.values.find(
-        (value): value is string => typeof value === 'string' && ITEM_IDS.includes(value),
-      ),
-    )
+const isStockLock = (statement: RecordedStatement) =>
+  statement.text.includes('from "warehouse_stock"') && /for update/i.test(statement.text)
+
+const isItemsLock = (statement: RecordedStatement) =>
+  statement.text.includes('from "items"') && /for update/i.test(statement.text)
+
+/**
+ * The item of every `warehouse_stock` row the void locked, in the order of the
+ * FIRST lock of that row. One statement may lock several rows (the pass that
+ * takes the whole set), so the items of a statement are read from its parameters
+ * in order, and a row that is locked again by a later line is not counted twice.
+ */
+function firstStockLockOrder() {
+  const order: string[] = []
+  for (const statement of mockSqlLog) {
+    if (!isStockLock(statement)) continue
+    for (const value of statement.values) {
+      if (typeof value === 'string' && ITEM_IDS.includes(value) && !order.includes(value)) {
+        order.push(value)
+      }
+    }
+  }
+  return order
+}
+
+/** The index of the statement that first locked the `warehouse_stock` row of an item. */
+function firstStockLockIndex(itemId: string) {
+  return mockSqlLog.findIndex(
+    (statement) => isStockLock(statement) && statement.values.includes(itemId),
+  )
+}
+
+/** The indexes of the statements that lock a row of `items`. */
+function itemsLockIndexes() {
+  return mockSqlLog.flatMap((statement, index) => (isItemsLock(statement) ? [index] : []))
+}
+
+/** The index of the first insert into `stock_movements`. */
+function firstStockMovementInsertIndex() {
+  return mockSqlLog.findIndex((statement) =>
+    /insert into "stock_movements"/i.test(statement.text),
+  )
 }
 
 describe('the order of the stock locks of the void of an invoice (PGlite)', () => {
+  // The replay of every journaled migration into a fresh PGlite takes longer
+  // than the default timeout of a hook.
   beforeAll(async () => {
     pglite = await createMigratedPglite()
     await seed()
-  })
+  }, 120_000)
 
   afterAll(async () => {
     await closeAllPools()
@@ -288,13 +334,19 @@ describe('the order of the stock locks of the void of an invoice (PGlite)', () =
   })
 
   it('locks the stock of the lines in ascending item order and restores both quantities exactly', async () => {
-    // The lines were written in the reverse order of their items, so the order
-    // the database returns them in without an ORDER BY is the descending one.
+    // The lines were written in the reverse order of their items, and the id of
+    // the line of the item that sorts last is the smaller one: both the physical
+    // order of the rows and the order of their ids are the descending one.
     const physical = await pglite.query<{ item_id: string }>(
       'select item_id from sale_items where sale_id = $1 order by ctid',
       [SALE_ID],
     )
     expect(physical.rows.map((row) => row.item_id)).toEqual([ITEM_HIGH, ITEM_LOW])
+    const byLineId = await pglite.query<{ item_id: string }>(
+      'select item_id from sale_items where sale_id = $1 order by id',
+      [SALE_ID],
+    )
+    expect(byLineId.rows.map((row) => row.item_id)).toEqual([ITEM_HIGH, ITEM_LOW])
 
     const response = await voidSale(
       new NextRequest(`http://localhost/api/sales/${SALE_ID}`, {
@@ -308,7 +360,28 @@ describe('the order of the stock locks of the void of an invoice (PGlite)', () =
 
     // The row of the item that sorts first is locked first, whatever the order
     // the lines were written in.
-    expect(lockedStockItems()).toEqual([ITEM_LOW, ITEM_HIGH])
+    expect(firstStockLockOrder()).toEqual([ITEM_LOW, ITEM_HIGH])
+
+    // Every row of the stock and of the items is locked BEFORE the first insert
+    // into stock_movements: that insert fires the track_storage trigger, which
+    // updates tenant_usage, and its foreign key takes FOR KEY SHARE on items
+    // (docs/pospay/LOCK_ORDER.md, rules 11 and 12).
+    const firstMovement = firstStockMovementInsertIndex()
+    expect(firstMovement).toBeGreaterThanOrEqual(0)
+    const itemsLocks = itemsLockIndexes()
+    expect(itemsLocks.length).toBeGreaterThan(0)
+    for (const itemId of ITEM_IDS) {
+      const firstLock = firstStockLockIndex(itemId)
+      expect(firstLock).toBeGreaterThanOrEqual(0)
+      expect(firstLock).toBeLessThan(firstMovement)
+    }
+    for (const index of itemsLocks) {
+      expect(index).toBeLessThan(firstMovement)
+    }
+    // The items come before the rows of the stock, as POST /api/sales takes them.
+    expect(Math.max(...itemsLocks)).toBeLessThan(
+      Math.min(...ITEM_IDS.map((itemId) => firstStockLockIndex(itemId))),
+    )
 
     const stock = await db
       .select({ itemId: schema.warehouseStock.itemId, currentStock: schema.warehouseStock.currentStock })

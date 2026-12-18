@@ -73,12 +73,17 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   it does not exist, or it is outside the scope of the person), or that is not the
   work order of the original invoice, is refused with a 400 before the counter and
   before the insert.
-- **The stock rows of a void, in the order of the item.** The void of an invoice
-  locks one `warehouse_stock` row per line, and the warehouse is the one of the
-  invoice, so the row a line locks is keyed by its item: the lines are read
-  ordered by `sale_items.item_id` (then `sale_items.id`) before any of them is
-  locked (`src/app/api/sales/[id]/route.ts`, SALE-VOID-STOCK-LOOP-ORDER). Two voids
-  that share two items therefore take those rows in the same order.
+- **The stock rows of a void, before any insert.** The void of an invoice takes
+  every row of the stock it is going to write in one pass before its first insert:
+  the `items` rows by identifier (`FOR UPDATE`, the lock `POST /api/sales` takes),
+  then the `warehouse_stock` rows by `item_id` (`src/app/api/sales/[id]/route.ts`,
+  `lockVoidStockRows`). Its loops then insert into `stock_movements` and
+  `serial_number_movements`, which fire `track_storage` (rule 12) and take
+  `FOR KEY SHARE` on `items`; a stock row locked by a later line used to come after
+  both, and met the other stock writers (`POST /api/sales`, the completion of a
+  layaway, the invoice of a work order) on `items` and `warehouse_stock` in the
+  opposite order. The lines themselves are read ordered by `sale_items.item_id`
+  (then `sale_items.id`), the order of the rows the pass locks.
 - **The stock before the accounts of the ledger.** Every writer of both takes the rows
   of `warehouse_stock` first and the accounts of `chart_of_accounts` after them
   (`POST /api/sales`, the void of an invoice, the completion of a layaway, the invoice

@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { flushEffects } from '@/lib/effects/scope'
-import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
+import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, items, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -712,6 +712,50 @@ export async function GET(
   }
 }
 
+/**
+ * The rows of the stock the two loops of a void are going to write, locked
+ * before the first insert of those loops.
+ *
+ * A line of the first loop locks one row of `warehouse_stock` and then inserts
+ * into `stock_movements`, `serial_number_movements` or `warehouse_stock`. Those
+ * inserts fire the `track_storage` trigger, which updates the row of
+ * `tenant_usage` (docs/pospay/LOCK_ORDER.md, rule 12), and the foreign key of
+ * `stock_movements` takes `FOR KEY SHARE` on the row of `items`. The lock of the
+ * NEXT line would therefore come after `tenant_usage` and after `items`, while
+ * `POST /api/sales` takes `items` FOR UPDATE before the rows of
+ * `warehouse_stock` (`src/lib/sales/sale-finalisation.ts:145`).
+ *
+ * So the whole set is taken here, once: the items by identifier (the lock the
+ * finalisation of a sale takes), then the rows of `warehouse_stock` by item.
+ * The per-line `FOR UPDATE` selects of the loops stay: they re-lock rows this
+ * transaction already holds.
+ */
+async function lockVoidStockRows(
+  tx: TenantDb,
+  input: { tenantId: string; warehouseId: string | null; itemIds: string[] },
+): Promise<void> {
+  const { tenantId, warehouseId } = input
+  const itemIds = [...new Set(input.itemIds)].sort()
+  if (!warehouseId || itemIds.length === 0) return
+
+  await tx
+    .select({ id: items.id })
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+    .orderBy(asc(items.id))
+    .for('update')
+
+  await tx
+    .select({ id: warehouseStock.id })
+    .from(warehouseStock)
+    .where(and(
+      eq(warehouseStock.tenantId, tenantId),
+      eq(warehouseStock.warehouseId, warehouseId),
+      inArray(warehouseStock.itemId, itemIds),
+    ))
+    .orderBy(asc(warehouseStock.itemId))
+    .for('update')
+}
 // Issue 19: PUT to void a sale directly
 export async function PUT(
   request: NextRequest,
@@ -1036,6 +1080,24 @@ export async function PUT(
           orderBy: [asc(saleItems.itemId), asc(saleItems.id)],
         })
 
+        // Every row of the stock the two loops below lock is taken here, before
+        // the first insert of those loops: the items first, then the rows of
+        // `warehouse_stock`, both by identifier (docs/pospay/LOCK_ORDER.md,
+        // rules 11 and 12). The lines the second loop re-reserves are locked as
+        // well, so an invoice of a sales order passes every line that names an
+        // item; without one, only the lines whose item tracks stock.
+        await lockVoidStockRows(tx as unknown as TenantDb, {
+          tenantId: session.user.tenantId,
+          warehouseId: sale.warehouseId,
+          itemIds: saleItemsList
+            .filter((line) =>
+              line.itemId !== null &&
+              (sale.salesOrderId !== null ||
+                (Array.isArray(line.item) ? line.item[0] : line.item)?.trackStock === true)
+            )
+            .map((line) => line.itemId as string),
+        })
+
         // The active-return guard ran under the invoice lock, so the void restores the entire quantity.
         for (const saleItem of saleItemsList) {
           const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
@@ -1194,11 +1256,12 @@ export async function PUT(
         let restoredSalesOrderId: string | null = null
         if (sale.salesOrderId) {
           if (linkedOrder) {
-            // Get SO items for matching
+            // Get SO items for matching, in a stable order
             const soItems = await tx
               .select()
               .from(salesOrderItems)
               .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
+              .orderBy(asc(salesOrderItems.id))
 
             // For each voided sale item, decrement fulfilledQuantity and re-reserve stock
             for (const saleItem of saleItemsList) {
