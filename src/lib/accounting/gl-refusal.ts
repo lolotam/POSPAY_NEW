@@ -19,6 +19,7 @@
 import enErrors from '../../../messages/en/errors.json'
 import { GLAccountInvalidError, GLFiscalYearNotFoundError } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
+import { refusalSetting } from '@/lib/accounting/knet-bank-account-setting'
 
 /**
  * The refusal of a fiscal year that is not a fiscal year of the company of
@@ -67,7 +68,18 @@ export class GiftCardTenderIsLiabilityError extends Error {
 /** The coded answer of a refused posting. */
 export interface GLRefusal {
   status: 400
-  body: { error: string; code: string }
+  /**
+   * The code stays the code of the class of the refusal; the `setting` names
+   * the setting the owner has to fix when the refusal is about one setting of
+   * the company (fix round 1, P2-1).
+   */
+  body: { error: string; code: string; setting?: string }
+}
+
+/** The name of the setting the refusal carries, when it carries one. */
+function settingOf(error: unknown): { setting?: string } {
+  const setting = refusalSetting(error)
+  return setting ? { setting } : {}
 }
 
 /**
@@ -83,7 +95,7 @@ export function glRefusal(error: unknown): GLRefusal | null {
   if (error instanceof GLAccountsMissingError) {
     return {
       status: 400,
-      body: { error: error.message, code: GL_ACCOUNTS_MISSING_CODE },
+      body: { error: error.message, code: GL_ACCOUNTS_MISSING_CODE, ...settingOf(error) },
     }
   }
 
@@ -94,7 +106,11 @@ export function glRefusal(error: unknown): GLRefusal | null {
   if (isInstanceOf(error, GLAccountInvalidError)) {
     return {
       status: 400,
-      body: { error: (error as Error).message, code: (error as GLAccountInvalidError).code },
+      body: {
+        error: (error as Error).message,
+        code: (error as GLAccountInvalidError).code,
+        ...settingOf(error),
+      },
     }
   }
 

@@ -3,22 +3,23 @@
 import Link from 'next/link'
 import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useMemo } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
 import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
+import { Button } from '@ui-sdk/react/button'
 import { absMoney, addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
-import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
+import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download, XCircle, CheckCircle, AlertTriangle, Info } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { Pagination } from '@/components/ui/pagination'
-import { AlertModal } from '@/components/ui/alert-modal'
 import { CancellationReasonModal } from '@/components/modals'
 import { useCurrency } from '@/hooks/useCurrency'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -28,8 +29,32 @@ import { SalesDashboard } from '@/components/pos'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
+import { isStaffProfileMissingRefusal } from '@/lib/pos/payment-refusal'
 import { Input } from '@/components/ui/input'
 import { PaymentMethodCell } from '@/components/sales/PaymentMethodCell'
+
+type AlertVariant = 'error' | 'success' | 'warning' | 'info'
+
+// The alert of the list (the refusal of a payment, the result of a void) is a
+// dialog of ui-sdk: the icon and the button keep the colour of its kind.
+const ALERT_ICONS = { error: XCircle, success: CheckCircle, warning: AlertTriangle, info: Info }
+const ALERT_ICON_CLASSES = {
+  error: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
+  success: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
+  warning: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-400',
+  info: 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400',
+}
+const ALERT_BUTTON_CLASSES = {
+  error: 'bg-red-600 hover:bg-red-700 focus:ring-red-500',
+  success: 'bg-green-600 hover:bg-green-700 focus:ring-green-500',
+  warning: 'bg-yellow-600 hover:bg-yellow-700 focus:ring-yellow-500',
+  info: 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-500',
+}
+
+function AlertIcon({ variant }: { variant: AlertVariant }) {
+  const Icon = ALERT_ICONS[variant]
+  return <Icon size={20} aria-hidden="true" />
+}
 
 interface SaleItem extends ReceiptShareLine {
   id: string
@@ -153,6 +178,7 @@ function hasBalanceDue(sale: Sale, currency: string): boolean {
 
 export default function SalesPage() {
   const t = useTranslations('sales')
+  const ui = useTranslations('ui')
   const splitText=useTranslations('pos.billSplit')
   const { describe, describeNetwork } = useErrorDisplay()
   const { currency: currencyCode } = useCurrency()
@@ -255,6 +281,35 @@ export default function SalesPage() {
     additionalParams,
   })
 
+  // The count of the pending option is the total of the very query the list
+  // runs when that filter is on: the same endpoint, the same status, the same
+  // search and the same tenant and branch scope of the person. Counting the
+  // rows of the current page is wrong as soon as the list has a second page.
+  const pendingParams = useMemo(() => ({ status: 'pending' }), [])
+  const {
+    pagination: pendingPagination,
+    setSearch: setPendingSearch,
+    refresh: refreshPending,
+  } = usePaginatedData<Sale>({
+    endpoint: '/api/sales',
+    entityType: 'sale',
+    defaultPageSize: 1,
+    additionalParams: pendingParams,
+    // When the pending filter is on, the list itself IS the pending query: its
+    // own total is the count, and a second request for the same rows would
+    // only cost a round trip (fix round 1, P2-2).
+    enabled: statusFilter !== 'pending',
+  })
+  useEffect(() => {
+    setPendingSearch(search)
+  }, [search, setPendingSearch])
+
+  // The collection is dismissed from several places (the X, Cancel, Escape
+  // and a press outside), so the state it leaves behind is written once.
+  function closePaymentModal() {
+    setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
+  }
+
   async function openPaymentModal(sale: Sale) {
     try {
       // Fetch payments for this sale
@@ -325,7 +380,9 @@ export default function SalesPage() {
       if (res.ok) {
         // Refresh sales list
         await fetchSales()
-        setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
+        // The invoice left the pending list: the count of the filter is read again.
+        refreshPending()
+        closePaymentModal()
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
         const body = await res.json().catch(() => null)
@@ -333,7 +390,11 @@ export default function SalesPage() {
         setAlertModal({
           open: true,
           title: t('salesList.paymentError'),
-          message: descriptor ? describe(descriptor) : t('salesList.failedToAddPayment'),
+          // A 403 because the user has no staff profile in the company is not a
+          // session that expired: the owner links the profile.
+          message: isStaffProfileMissingRefusal(res.status, body)
+            ? t('salesList.staffProfileMissing')
+            : descriptor ? describe(descriptor) : t('salesList.failedToAddPayment'),
           variant: 'error',
         })
       }
@@ -375,6 +436,8 @@ export default function SalesPage() {
         setVoidingSaleId(null)
         setAlertModal({ open: true, title: t('salesList.voidedTitle'), message: t(needsTable ? 'salesList.voidTableInUse' : 'salesList.voidedMessage', { invoiceNo: voidingSaleNo }), variant: 'success' })
         fetchSales()
+        // The invoice left the pending list: the count of the filter is read again.
+        refreshPending()
       } else {
         const data = await res.json().catch(() => null)
         // Station 3.4 (decision D5): a sale with an active return is never
@@ -401,7 +464,10 @@ export default function SalesPage() {
     return <PageLoading text={t('salesList.loading')} />
   }
 
-  const pendingCount = sales.filter(s => s.status === 'pending').length
+  // The count of the pending filter: the total of the list when that filter is
+  // on (the list is the pending query then), the total of the pending query
+  // otherwise.
+  const pendingCount = statusFilter === 'pending' ? pagination.total : pendingPagination.total
   const hasFilters = statusFilter !== 'all'
 
   return (
@@ -430,7 +496,7 @@ export default function SalesPage() {
       }
       search={search}
       setSearch={setSearch}
-      onRefresh={fetchSales}
+      onRefresh={() => { fetchSales(); refreshPending() }}
       searchPlaceholder={t('salesList.searchPlaceholder')}
       filterContent={
         <>
@@ -738,18 +804,40 @@ export default function SalesPage() {
         const overpayment = moneyNumber(overpaymentText, currencyCode)
         const remainingAfterPayment = moneyNumber(remainingAfterPaymentText, currencyCode)
 
+        // The collection is a dialog of ui-sdk, like every other dialog of
+        // this screen (fix round 2, browser QA): it has a role, it takes the
+        // focus when it opens and it answers Escape. A payment in flight is
+        // never dismissed: the close is cancelled INSIDE ui-sdk, so the dialog
+        // really stays on screen instead of leaving under the request.
         return (
-          <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
-            <div className="bg-pp-surface rounded shadow-pp-lg w-full max-w-md mx-4 max-h-[90dvh] overflow-y-auto">
+          <Dialog
+            open
+            modal
+            onOpenChange={(nextOpen, details) => {
+              if (nextOpen) return
+              // The back gesture of a phone never dismisses the collection.
+              if (details.reason === 'swipe' || details.reason === 'back') {
+                details.cancel()
+                return
+              }
+              if (processing) {
+                details.cancel()
+                return
+              }
+              closePaymentModal()
+            }}
+          >
+            <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)] transition-opacity" />
+            <DialogContent className="fixed inset-0 z-50 m-auto h-fit max-h-[90dvh] w-[calc(100%-2rem)] max-w-md gap-0 overflow-y-auto rounded border-0 bg-pp-surface p-0 text-pp-fg shadow-pp-lg">
               <div className="flex justify-between items-center p-4 border-b sticky top-0 bg-pp-surface">
-                <h2 className="text-lg font-semibold">{t('salesList.addPaymentTitle')}</h2>
-                <button
-                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })}
+                <DialogTitle className="m-0 text-lg font-semibold text-pp-fg">{t('salesList.addPaymentTitle')}</DialogTitle>
+                <DialogClose
+                  aria-label={ui('dialog.closeDialog')}
                   disabled={processing}
-                  className="p-1 hover:bg-pp-surface-2 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border-0 bg-transparent p-1 text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:cursor-not-allowed disabled:opacity-50 xl:min-h-8 xl:min-w-8"
                 >
                   <X size={20} />
-                </button>
+                </DialogClose>
               </div>
               <div className="p-4 space-y-4">
                 {/* Sale Info */}
@@ -813,14 +901,14 @@ export default function SalesPage() {
                       <div className="flex flex-col gap-1">
                         <button
                           onClick={useCredit}
-                          className="px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success"
+                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success xl:min-h-0 xl:min-w-0"
                         >
                           {t('salesList.useCredit')}
                         </button>
                         {creditUsed > 0 && (
                           <button
                             onClick={() => setPaymentData(prev => ({ ...prev, creditAmount: '', amount: paymentModal.balanceDue }))}
-                            className="px-3 py-1 text-xs bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-3"
+                            className="min-h-[44px] min-w-[44px] px-3 py-1 text-xs bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                           >
                             {t('salesList.clear')}
                           </button>
@@ -854,7 +942,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, method: 'cash' }))}
-                      className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors xl:min-h-0 xl:min-w-0 ${
                         paymentData.method === 'cash'
                           ? 'border-pp-success bg-pp-success-soft text-pp-success'
                           : 'border-pp-border hover:border-pp-border'
@@ -874,7 +962,7 @@ export default function SalesPage() {
                           amount: currentAmount > remainingAfterCredit ? String(remainingAfterCredit) : prev.amount,
                         }))
                       }}
-                      className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors xl:min-h-0 xl:min-w-0 ${
                         paymentData.method === 'card'
                           ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                           : 'border-pp-border hover:border-pp-border'
@@ -894,7 +982,7 @@ export default function SalesPage() {
                           amount: currentAmount > remainingAfterCredit ? String(remainingAfterCredit) : prev.amount,
                         }))
                       }}
-                      className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors xl:min-h-0 xl:min-w-0 ${
                         paymentData.method === 'bank_transfer'
                           ? 'border-pp-accent bg-pp-accent-soft text-pp-accent'
                           : 'border-pp-border hover:border-pp-border'
@@ -931,7 +1019,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: String(remainingAfterCredit) }))}
-                      className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                      className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                     >
                       {t('salesList.exact')}
                     </button>
@@ -940,14 +1028,14 @@ export default function SalesPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 100) * 100) }))}
-                          className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                         >
                           {t('salesList.round100')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 500) * 500) }))}
-                          className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                         >
                           {t('salesList.round500')}
                         </button>
@@ -956,7 +1044,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: '0' }))}
-                      className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                      className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                     >
                       {t('salesList.zero')}
                     </button>
@@ -1010,7 +1098,7 @@ export default function SalesPage() {
                       <button
                         type="button"
                         onClick={() => setPaymentData(prev => ({ ...prev, overpaymentAction: 'return' }))}
-                        className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] min-w-[44px] flex-1 py-2 px-3 rounded text-sm font-medium transition-colors xl:min-h-0 xl:min-w-0 ${
                           paymentData.overpaymentAction === 'return'
                             ? 'bg-pp-primary text-pp-primary-fg'
                             : 'bg-pp-surface border border-pp-primary text-pp-primary hover:bg-pp-info-soft'
@@ -1022,7 +1110,7 @@ export default function SalesPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, overpaymentAction: 'credit' }))}
-                          className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-colors ${
+                          className={`min-h-[44px] min-w-[44px] flex-1 py-2 px-3 rounded text-sm font-medium transition-colors xl:min-h-0 xl:min-w-0 ${
                             paymentData.overpaymentAction === 'credit'
                               ? 'bg-pp-success text-pp-primary-fg'
                               : 'bg-pp-surface border border-pp-success text-pp-success hover:bg-pp-success-soft'
@@ -1046,34 +1134,69 @@ export default function SalesPage() {
               </div>
               <div className="flex gap-2 p-4 border-t bg-pp-surface-2 sticky bottom-0">
                 <button
-                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })}
+                  onClick={closePaymentModal}
                   disabled={processing}
-                  className="flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-[44px] min-w-[44px] flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed xl:min-h-0 xl:min-w-0"
                 >
                   {t('common.cancel')}
                 </button>
                 <button
                   onClick={addPayment}
                   disabled={processing || totalPayment <= 0}
-                  className={`flex-1 px-4 py-3 text-pp-primary-fg rounded font-medium disabled:opacity-50 ${
+                  className={`min-h-[44px] min-w-[44px] flex-1 px-4 py-3 text-pp-primary-fg rounded font-medium disabled:opacity-50 xl:min-h-0 xl:min-w-0 ${
                     remainingAfterPayment > 0 ? 'bg-pp-warning hover:bg-pp-warning' : 'bg-pp-success hover:bg-pp-success'
                   }`}
                 >
                   {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(totalPaymentText, currencyCode) })}
                 </button>
               </div>
-            </div>
-          </div>
+            </DialogContent>
+          </Dialog>
         )
       })()}
 
-    <AlertModal
-      isOpen={alertModal.open}
-      onClose={() => setAlertModal({ ...alertModal, open: false })}
-      title={alertModal.title}
-      message={alertModal.message}
-      variant={alertModal.variant}
-    />
+    <Dialog
+      open={alertModal.open}
+      modal
+      onOpenChange={(open) => { if (!open) setAlertModal({ ...alertModal, open: false }) }}
+    >
+      <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)] transition-opacity" />
+      <DialogContent className="fixed inset-0 z-50 m-auto h-fit w-[calc(100%-2rem)] max-w-md gap-0 rounded border-0 bg-pp-surface p-0 text-pp-fg shadow-xl">
+        <div className="flex items-center justify-between border-b border-pp-border px-4 py-3">
+          <DialogTitle className="m-0 text-base font-semibold text-pp-fg">{alertModal.title}</DialogTitle>
+          <DialogClose
+            aria-label={ui('dialog.closeDialog')}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border-0 bg-transparent p-1 text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg"
+          >
+            <X size={18} aria-hidden="true" />
+          </DialogClose>
+        </div>
+        <div className="flex items-start gap-3 px-4 py-3">
+          <div className={`shrink-0 rounded-full p-2 ${ALERT_ICON_CLASSES[alertModal.variant]}`}>
+            <AlertIcon variant={alertModal.variant} />
+          </div>
+          <DialogDescription className="m-0 flex-1 pt-0.5 text-sm text-pp-fg-soft">
+            {alertModal.message}
+          </DialogDescription>
+        </div>
+        <div className="flex justify-end gap-2 rounded-b border-t border-pp-border bg-pp-surface-2 px-4 py-3">
+          <Button
+            type="button"
+            onClick={() => setAlertModal({ ...alertModal, open: false })}
+            // The colour of the text is WHITE, never the foreground of the
+            // primary token (fix round 2, P3-5): the background of every
+            // variant is a fixed colour (bg-red-600, bg-green-600, bg-yellow-600,
+            // bg-blue-600) that does not follow the theme, while
+            // `--pp-primary-fg` flips to the dark navy #111b2e in dark mode.
+            // The caption of the OK button then sat on red at about 3.4:1.
+            // eslint-disable-next-line custom-rules/no-raw-palette -- fixed colour: white on a background that does not follow the theme
+            className={`h-auto min-h-[44px] min-w-[44px] rounded border-0 px-3 py-1.5 text-sm text-white transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 ${ALERT_BUTTON_CLASSES[alertModal.variant]}`}
+          >
+            {ui('dialog.ok')}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
 
     <CancellationReasonModal
       isOpen={showVoidModal}

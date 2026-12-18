@@ -54,6 +54,7 @@ import {
   PendingAttemptDialog,
 } from '@/components/pos'
 import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
+import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal, namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
@@ -1254,7 +1255,19 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const keepPending = outcome === 'rejected' && keepCardStockRefusal(stored, result.json)
       if (protectedSale && outcome !== 'done') {
         recordOutcome(scope, 'retry-same')
-        toast.error(t('terminalAttempt.saleRefused'))
+        // The sale the terminal was charged for was refused. A refusal that
+        // names the setting the cashier has to fix (the bank account of KNET,
+        // the assignment of the cashier on the register of the shift) is
+        // answered with the sentence of that setting: the generic sentence
+        // would send the cashier nowhere (fix round 1, P1-1).
+        const named = namedPaymentRefusal(result.status, result.json)
+        toast.error(
+          named === 'knetBankAccount'
+            ? t('errors.knetBankAccountMissing')
+            : named === 'staffProfileMissing'
+              ? t('posPage.staffProfileMissing')
+              : t('terminalAttempt.saleRefused'),
+        )
         return
       }
       recordOutcome(scope, keepPending ? 'retry-same' : outcome)
@@ -1276,9 +1289,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         // F4: the session may have expired. The attempt stays pending and is resumed
         // with the same key after the cashier signs in again.
         toast.error(
-          result.status === 401 || result.status === 403
-            ? t('posPage.sessionExpiredSale')
-            : t('posPage.serverDidNotConfirm')
+          isStaffProfileMissingRefusal(result.status, result.json)
+            ? t('posPage.staffProfileMissing')
+            : result.status === 401 || result.status === 403
+              ? t('posPage.sessionExpiredSale')
+              : t('posPage.serverDidNotConfirm')
         )
       } else if (outcome === 'conflict') {
         if (!restaurantPayment(stored)) setConflictNotice({ open: true, kind: pendingAttempt.kind })
@@ -1293,7 +1308,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         const descriptor = resolveErrorDescriptor(result.json)
         const mapped = descriptor ? errorDisplay.describe(descriptor) : null
         const checkoutError = localizedCheckoutError(error?.error)
-        toast.error((error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
+        // The ledger refused a KNET payment because the KNET mode of payment
+        // carries no bank account: the cashier fixes it in the settings.
+        const knetBankAccount = isKnetBankAccountRefusal(result.json)
+        toast.error(knetBankAccount ? t('errors.knetBankAccountMissing') :
+          (error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
           mapped || checkoutError || t('posPage.earlierAttemptRejected'))
       }
     } finally {
@@ -3643,9 +3662,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           // F4: an expired session does not settle the outcome. The attempt stays
           // pending and is resumed with the same key after the cashier signs in again.
           toast.error(
-            result.status === 401 || result.status === 403
-              ? t('posPage.sessionExpiredReturn')
-              : t('posPage.serverBusyReturn')
+            isStaffProfileMissingRefusal(result.status, result.json)
+              ? t('posPage.staffProfileMissing')
+              : result.status === 401 || result.status === 403
+                ? t('posPage.sessionExpiredReturn')
+                : t('posPage.serverBusyReturn')
           )
         } else if (outcome === 'conflict') {
           setConflictNotice({ open: true, kind: 'return' })
@@ -3675,7 +3696,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             // the shared error mapping, not the sentence of the server.
             const descriptor = resolveErrorDescriptor(result.json)
             const mapped = descriptor ? errorDisplay.describe(descriptor) : null
-            toast.error(performersError || mapped || error?.error || t('posPage.failedToProcessReturn'))
+            const knetBankAccount = isKnetBankAccountRefusal(result.json)
+            toast.error(knetBankAccount ? t('errors.knetBankAccountMissing')
+              : performersError || mapped || error?.error || t('posPage.failedToProcessReturn'))
           }
         }
       } catch (error) {
@@ -3793,9 +3816,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         // F4: an expired session does not settle the outcome. The attempt stays
         // pending and is resumed with the same key after the cashier signs in again.
         toast.error(
-          result.status === 401 || result.status === 403
-            ? t('posPage.sessionExpiredSale')
-            : t('posPage.serverBusySale')
+          isStaffProfileMissingRefusal(result.status, result.json)
+            ? t('posPage.staffProfileMissing')
+            : result.status === 401 || result.status === 403
+              ? t('posPage.sessionExpiredSale')
+              : t('posPage.serverBusySale')
         )
       } else if (outcome === 'conflict') {
         if (restaurantPayment(resolved.attempt)) {
@@ -3834,8 +3859,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           const localizedStock = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
           // Only a localized stock line wins over the catalogued message; raw server English never does.
           const stockError = localizedStock && localizedStock !== error?.error ? localizedStock : null
+          // The ledger refused a KNET payment because the KNET mode of payment
+          // carries no bank account: the cashier fixes it in the settings.
+          const knetBankAccount = isKnetBankAccountRefusal(result.json)
           toast.error(
-            performersError
+            knetBankAccount
+              ? t('errors.knetBankAccountMissing')
+              : performersError
               ? performersError
               : result.status === 409 && error?.error === 'Held sale was changed by another cashier'
                 ? t('posPage.holdChangedBeforePaying')

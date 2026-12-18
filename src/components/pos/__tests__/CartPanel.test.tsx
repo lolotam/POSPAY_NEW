@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -550,48 +550,55 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(props.onSendToKitchen).toHaveBeenCalledTimes(1)
   })
 
-  it('gives the cart a bounded root with a scrollable header, scrollable lines and a sticky footer', async () => {
-    renderRestaurantCart()
+  it('scrolls the panel as one column and pins the total with the payment actions', async () => {
+    renderRestaurantCart({
+      onRunningBills: jest.fn(),
+      restaurantReview: { label: 'Review order', onReview: jest.fn() },
+      cart: [{ ...RESTAURANT_CART[0], quantityShare: { numerator: '1', denominator: '2' } }],
+    })
 
     await screen.findByText('Chicken Shawarma')
 
     const root = document.querySelector('[data-cart-region="root"]')
-    expect(root).not.toBeNull()
-    // The panel is bounded on tablet and desktop: it never grows past the
-    // height of the register.
-    expect(root).toHaveClass('md:h-full', 'md:min-h-0', 'md:overflow-hidden')
-
-    const header = document.querySelector('[data-cart-region="header"]')
-    expect(header).not.toBeNull()
-    expect(header).toHaveClass('md:shrink-0', 'md:overflow-y-auto')
+    expect(root).toHaveClass('overflow-y-auto')
+    expect(root).not.toHaveClass('md:overflow-hidden')
 
     const lines = document.querySelector('[data-cart-region="lines"]')
-    expect(lines).not.toBeNull()
-    expect(lines).toHaveClass('md:flex-1', 'md:min-h-0', 'md:overflow-y-auto')
+    expect(lines).toHaveClass('md:min-h-[180px]')
 
-    const footer = document.querySelector('[data-cart-region="footer"]')
-    expect(footer).not.toBeNull()
-    expect(footer).toHaveClass('md:sticky', 'md:bottom-0', 'md:shrink-0')
+    const actions = document.querySelector('[data-cart-region="footer-actions"]') as HTMLElement
+    expect(actions).toHaveClass('md:sticky', 'md:bottom-0')
+    expect(within(actions).getByText('Total')).toBeInTheDocument()
+    expect(actions.contains(screen.getByTestId('pos-payment'))).toBe(true)
+
+    expect(actions.contains(screen.getByTestId('prepared-kitchen-register'))).toBe(false)
+    expect(actions.contains(screen.getByRole('button', { name: 'Running bills' }))).toBe(false)
+
+    expect(screen.getByTestId('prepared-kitchen-register')).toHaveClass('min-h-[44px]')
+    expect(screen.getByRole('button', { name: 'Running bills' })).toHaveClass('min-h-[44px]')
+    expect(screen.getByRole('button', { name: 'Review order' })).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    expect(screen.getByTestId('return-full')).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    expect(screen.getByTestId('return-half')).toHaveClass('min-h-[44px]', 'min-w-[44px]')
   })
 
-  it('keeps every cart line inside the lines region and the Pay action inside the footer', async () => {
+  it('keeps every cart line inside the lines region and the Pay action inside the panel', async () => {
     renderRestaurantCart()
 
     await screen.findByText('Chicken Shawarma')
 
+    const root = document.querySelector('[data-cart-region="root"]') as HTMLElement
     const lines = document.querySelector('[data-cart-region="lines"]') as HTMLElement
-    const footer = document.querySelector('[data-cart-region="footer"]') as HTMLElement
+    const actions = document.querySelector('[data-cart-region="footer-actions"]') as HTMLElement
     expect(lines).toBeInstanceOf(HTMLElement)
-    expect(footer).toBeInstanceOf(HTMLElement)
+    expect(actions).toBeInstanceOf(HTMLElement)
 
     for (const name of ['Chicken Shawarma', 'Hummus', 'Fresh Orange Juice', 'Falafel Plate']) {
       expect(lines.contains(screen.getByText(name))).toBe(true)
     }
 
-    // The Pay action belongs to the footer, so it stays reachable when the
-    // lines scroll on their own.
     const pay = screen.getByRole('button', { name: 'Pay Bill' })
-    expect(footer.contains(pay)).toBe(true)
+    expect(root.contains(pay)).toBe(true)
+    expect(actions.contains(pay)).toBe(true)
   })
 
   it('removes the last line of the cart and opens the payment exactly once', async () => {

@@ -18,9 +18,19 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
 import { isKnet, KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
+import { knetBankAccountRefusal as markKnetBankAccountRefusal } from '@/lib/accounting/knet-bank-account-setting'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
+
+/**
+ * The refusal of the mapping of the mode of payment of KNET: the typed refusal
+ * of the ledger, named by the setting the owner has to fix (fix round 1,
+ * P2-1).
+ */
+function knetAccountInvalid(message: string) {
+  return markKnetBankAccountRefusal(new GLAccountInvalidError(message))
+}
 
 /**
  * The key of the mode of payment of KNET.
@@ -267,19 +277,19 @@ export async function knetBankAccountRefusal(
     .limit(1)
 
   if (!account) {
-    return new GLAccountInvalidError(
+    return knetAccountInvalid(
       'The account of the mode of payment of KNET is not an account of this company. Go to Settings → Accounting to choose the bank account of the company.',
     )
   }
 
   if (account.accountType !== 'bank') {
-    return new GLAccountInvalidError(
+    return knetAccountInvalid(
       `The mode of payment of KNET cannot point at "${account.name}": the money of a KNET amount is money of the bank. Go to Settings → Accounting to choose the bank account of the company.`,
     )
   }
 
   if (!account.isActive || account.isGroup) {
-    return new GLAccountInvalidError(
+    return knetAccountInvalid(
       `The bank account of the KNET payments ("${account.name}") cannot carry a voucher. Go to Settings → Accounting to choose another account.`,
     )
   }
@@ -354,7 +364,7 @@ export async function ensureKnetModeOfPayment(
         ))
         .limit(1)
       if (!mapped || !mapped.isGroup || mapped.accountType !== 'bank') {
-        throw new GLAccountInvalidError(
+        throw knetAccountInvalid(
           'The mode of payment of KNET points at an account that is not a bank account. Go to Settings → Accounting to choose the bank account of the company.',
         )
       }
@@ -518,7 +528,7 @@ async function validatedBankAccountId(
 ): Promise<string> {
   const bankAccountId = await readBankAccountId(db, tenantId, accountId)
   if (!bankAccountId) {
-    throw new GLAccountInvalidError(
+    throw knetAccountInvalid(
       'The mode of payment of KNET points at an account that cannot carry the money of the bank. Go to Settings → Accounting to choose the bank account of the company.',
     )
   }

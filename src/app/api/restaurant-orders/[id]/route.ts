@@ -63,7 +63,7 @@ type StoredSplitPart = StoredSplit['parts'][number]
 type VisibleSplitLine = Pick<StoredSplitPart['lines'][number],
   'id' | 'restaurantOrderItemId' | 'quantityNumerator' | 'quantityDenominator' |
   'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity'>
-type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'> &
+type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction' | 'voided'> &
   Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
     lines: VisibleSplitLine[]
     outstanding?: string
@@ -210,13 +210,13 @@ export async function GET(
       const split: RestaurantOrderSplitResponse | null = allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
         {...pending,canResolve:!requirePermission(session,'manageSales'),canFinish:pending.actor===session.user.id,
           attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
-        const {lines,...header}=part
+        const {lines,voided,...header}=part
         const visibleLines=lines.map(({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,grossAmount,
           discountAmount,taxAmount,total,postingQuantity})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
           grossAmount,discountAmount,taxAmount,total,postingQuantity}))
         const saleId=part.saleId
         if(!saleId)return {...header,lines:visibleLines}
-        if (invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
+        if (voided || invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
           return { ...header, lines: visibleLines, outstanding: '0', voided: true }
         }
         const currency=allocation.currency!
@@ -363,6 +363,12 @@ export async function PUT(
           const split = await readSplit(db, order, scope)
           if (!split?.currency || split.protected) refuseSplitDeliveryFee(request)
           const issued = split.parts.filter(part => part.saleId)
+          // A part whose invoice was voided is history: its money is not live
+          // any more, because the part that replaced it carries it. The fee of
+          // the delivery is counted once, so only the live parts keep their
+          // fee and the rest of the fee is shared by the parts that are not
+          // settled yet.
+          const live = issued.filter(part => !part.voided)
           if (issued.length || order.status === 'closed') {
             const managerDenied = requirePermission(session, 'manageSales')
             if (managerDenied?.status === 403) refuse('SPLIT_MANAGER_REQUIRED', 403, 'SPLIT_MANAGER_REQUIRED')
@@ -377,7 +383,7 @@ export async function PUT(
           if (compareMoneyExact(fee, order.deliveryFee ?? '0') !== 0) {
             let allocations: ReturnType<typeof allocateDeliveryFee>
             try {
-              allocations = allocateDeliveryFee(currency, fee, issued, unpaid, split.mode === 'equal')
+              allocations = allocateDeliveryFee(currency, fee, live, unpaid, split.mode === 'equal')
             } catch (error) {
               if (error instanceof SplitError || error instanceof MoneyRangeError) refuseSplitDeliveryFee(request)
               throw error

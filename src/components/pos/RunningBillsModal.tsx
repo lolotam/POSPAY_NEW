@@ -13,6 +13,14 @@ import {displayMoney} from '@/lib/utils/money-values'
 type Row={id:string;orderNo:string;orderType:string;table?:{name:string};customer?:{name:string};serverName?:string;
   splitMode?:string|null;splitSummary?:{protected:boolean;partCount:number;unsettledPartCount:number}
   total:string;paid:boolean;pendingOfflineActionId?:string|null;items:{sentQuantity:number}[];unsentQuantity:number}
+/**
+ * The hit area of every target of the modal on a phone and on a tablet.
+ *
+ * The root font of the application is 14px, so `min-h-11` is 38.5px and not
+ * the 44px a finger needs. Below 1280px every target is at least 44px tall and
+ * 44px wide; above it the controls keep the size of the desktop grid.
+ */
+const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px]'
 export function runningQuery(type:string,page:number,tableId?:string){
  const query=new URLSearchParams({running:'true',page:String(page),pageSize:'20'})
  if(type) query.set('orderType',type)
@@ -53,18 +61,18 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
     <DialogTitle className="font-bold">{t('running.title')}</DialogTitle>
     <OfflineStatus locale={locale}/>
     <p className="text-xs">{restaurant('confirmedOnly')}</p>
-    <a href="/pos/register" className="inline-flex items-center min-h-[44px]">{t('openQueue')}</a>
-    <Input aria-label={t('running.number')} className="min-h-11 w-full border px-2" value={search}
+    <a href="/pos/register" className={control+' inline-flex items-center'}>{t('openQueue')}</a>
+    <Input aria-label={t('running.number')} className={control+' w-full border px-2'} value={search}
       onChange={e=>{setSearch(e.target.value);setPage(1)}}/>
     {!tableId && <div className="flex flex-wrap gap-2">{(['all','dine_in','takeaway','delivery'] as const).map(key=>
-      <Button key={key} className="min-h-11 min-w-11 px-2 aria-pressed:bg-pp-info-soft" aria-pressed={(type||'all')===key}
+      <Button key={key} className={control+' px-2 aria-pressed:bg-pp-info-soft'} aria-pressed={(type||'all')===key}
         onClick={()=>{setType(key==='all'?'':key);setPage(1)}}>{t(('running.'+key) as 'running.all')}</Button>)}</div>}
     {failed && <p role="alert">{t('running.failed')}</p>}
     <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-xs md:text-sm">
       <thead className="text-[11px] md:text-sm"><tr>{(['number','service','staff','sent','total'] as const).map(key=>
        <th className="px-2 text-start" key={key}>{t(('running.'+key) as 'running.number')}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className="border-t">
-       <td><Button className="min-h-11 min-w-11 px-2 text-pp-primary" disabled={Boolean(row.pendingOfflineActionId||row.splitMode)} onClick={()=>onSelect(row.id,row.paid)}>
+       <td><Button className={control+' px-2 text-pp-primary'} disabled={Boolean(row.pendingOfflineActionId||row.splitMode)} onClick={()=>onSelect(row.id,row.paid)}>
         {row.orderNo} {row.pendingOfflineActionId ? cash('protected') : row.paid && t('running.paid')}</Button></td>
        <td className="px-2">{t(('running.'+row.orderType) as 'running.all')} {row.table?.name} {row.customer?.name}
         {row.splitSummary&&<div>{t('billSplit.remainingParts')} <bdi>{row.splitSummary.unsettledPartCount} / {row.splitSummary.partCount}</bdi>
@@ -75,9 +83,9 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
        <td className="px-2"><bdi>{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</bdi></td>
       </tr>)}</tbody>
     </table></div>
-    <Button className="min-h-11 min-w-11" disabled={page===1} onClick={()=>setPage(page-1)}>{t('running.prev')}</Button>
-    <Button className="min-h-11 min-w-11" disabled={page*20>=total} onClick={()=>setPage(page+1)}>{t('running.next')}</Button>
-    <DialogClose className="min-h-11 min-w-11 px-3">{t('running.close')}</DialogClose>
+    <Button className={control} disabled={page===1} onClick={()=>setPage(page-1)}>{t('running.prev')}</Button>
+    <Button className={control} disabled={page*20>=total} onClick={()=>setPage(page+1)}>{t('running.next')}</Button>
+    <DialogClose className={control+' px-3'}>{t('running.close')}</DialogClose>
   </DialogContent>
  </Dialog>
 }
