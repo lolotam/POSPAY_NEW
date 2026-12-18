@@ -114,7 +114,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
   const customFooter = escapeHtml(posProfile?.receiptFooter || t('receipt.defaultFooter'))
 
   const serviceLabels:Record<string,string>={
-    takeaway:t('service.takeaway'),delivery:t('service.delivery'),dine_in:t('service.dineIn'),
+    takeaway:t('service.takeaway'),delivery:t('service.delivery'),drive_through:t('service.driveThrough'),dine_in:t('service.dineIn'),
   }
   const serviceLines=[
     [t('service.order'),publicNumber(saleData.restaurantOrderNo)],

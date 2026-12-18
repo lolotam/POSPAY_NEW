@@ -4,13 +4,32 @@ import { drizzle } from 'drizzle-orm/pglite'
 import * as s from '../schema'
 import { seedRestaurantFixture } from './restaurant-fixture'
 import { ledger } from './offline-ledger'
+import { ROLE_PERMISSIONS } from '@/lib/auth/roles'
 
 export const splitCurrencies = ['KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR'] as const
+
+/**
+ * The permissions a role of the fixture really holds.
+ *
+ * They are read from the table of the roles of the code, so a fixture never
+ * grants a permission the role does not hold: the cashier of the restaurant
+ * takes the orders and collects the money, and never drives the station of
+ * the kitchen. A test that expects a refusal then finds the refusal of the
+ * real system, and not one of a fixture that invented a permission.
+ */
+function permissionsOf(role: string): string[] {
+  return Object.entries(ROLE_PERMISSIONS)
+    .filter(([, roles]) => (roles as readonly string[]).includes(role))
+    .map(([permission]) => permission)
+}
+
 export const splitPermissions = {
-  cashier: ['manageRestaurantOrders', 'createSales'],
-  manager: ['manageRestaurantOrders', 'createSales', 'manageSales'],
+  cashier: permissionsOf('cashier'),
+  manager: permissionsOf('manager'),
   checkoutOnly: ['createSales'],
-  ordersOnly: ['manageRestaurantOrders'],
+  // A person who only takes the orders of the restaurant holds the order
+  // permissions of the kitchen station, and never the ones of the counter.
+  ordersOnly: ['takeRestaurantOrders','manageRestaurantOrders'],
   managerOnly: ['manageSales'],
 } as const
 

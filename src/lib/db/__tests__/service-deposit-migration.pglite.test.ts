@@ -11,7 +11,7 @@ import { normalizeGccPhoneDigits } from '@/lib/utils/phone'
 import type { GccCountryCode } from '@/lib/utils/countries'
 
 const predecessor = '0180_pos_payment_attempts'
-const migration = '0181_service_deposits'
+const migration = '0182_service_deposits'
 const tables = ['service_waitlist_entries', 'service_deposits', 'service_deposit_events',
   'service_deposit_refunds', 'service_deposit_refund_instructions', 'service_deposit_work']
 const catalog = `SELECT relname AS name, relrowsecurity AS enabled, relforcerowsecurity AS forced
@@ -43,14 +43,14 @@ async function checkCatalog(db: PGlite) {
     ['service_deposits', ['collected', 'collecting_branch_id', 'state', 'updated_at', 'version']],
     ['service_waitlist_entries', ['state', 'updated_at', 'version']],
   ].map(([name, updates]) => ({ name, readable: true, insertable: true, excess: false, updates })))
-  const functions = [...readFileSync('drizzle/0181_service_deposits.sql', 'utf8')
+  const functions = [...readFileSync('drizzle/0182_service_deposits.sql', 'utf8')
     .matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z_][a-z_0-9]*)\s*\(/gi)]
     .map(match => match[1]).sort()
   expect(functions).toContain('guard_service_deposit_state')
   expect((await db.query(`SELECT proname AS name, prosecdef FROM pg_proc
     WHERE pronamespace = 'public'::regnamespace AND proname = ANY($1::text[]) ORDER BY proname`,
   [functions])).rows).toEqual(functions.map(name => ({ name, prosecdef: false })))
-  const snapshot = JSON.parse(readFileSync('drizzle/meta/0181_snapshot.json', 'utf8')) as {
+  const snapshot = JSON.parse(readFileSync('drizzle/meta/0182_snapshot.json', 'utf8')) as {
     tables: Record<string, { checkConstraints: Record<string, unknown>; indexes: Record<string, unknown> }>
   }
   const checks = await db.query<{ name: string; table_name: string }>(`SELECT conname AS name, relname AS table_name
@@ -98,7 +98,7 @@ async function checkCatalog(db: PGlite) {
   ]))
 }
 
-it('installs 0181 on a fresh database', async () => {
+it('installs 0182 on a fresh database', async () => {
   const db = await createMigratedPglite({ until: predecessor })
   try {
     await db.transaction(tx => applyJournaledMigration(tx, migration))

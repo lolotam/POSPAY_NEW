@@ -89,6 +89,14 @@ jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
 
+// The waitstaff screen asks the server for the order types of the person:
+// the person of this suite is the owner, who takes every type of the
+// restaurant.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
+
 jest.mock('@/hooks/useMyScope', () => ({
   useMyScope: () => ({ scope: { mode: 'company' }, loading: false, refresh: jest.fn() }),
 }))

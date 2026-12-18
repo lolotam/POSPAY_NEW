@@ -116,7 +116,10 @@ it('refuses to destroy retained kitchen history on an empty header',async()=>{
 it.each(['DELETE','PUT'])('denies unauthorized %s and replays a confirmed removal once',async method=>{
  const bill=await burger(1)
  const session=await authWithCompany()
- ;(authWithCompany as jest.Mock).mockResolvedValueOnce({user:{...session!.user,isOwner:false,role:'cashier'}})
+ // The correction of a line is the work of the people who take the orders,
+ // so the cashier may correct one. The refusal is asked of a role that may
+ // not touch the orders of the restaurant at all.
+ ;(authWithCompany as jest.Mock).mockResolvedValueOnce({user:{...session!.user,isOwner:false,role:'pos_user'}})
  const key=crypto.randomUUID()
  const remove=()=>correct(bill,method==='PUT'?{quantity:0,...reason}:reason,method,key)
  expect((await remove()).status).toBe(403)

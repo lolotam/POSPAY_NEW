@@ -20,7 +20,7 @@ let db: PGlite
 
 beforeAll(async () => {
   db = await createMigratedPglite({ until: '0180_pos_payment_attempts' })
-  await db.transaction(tx => applyJournaledMigration(tx, '0181_service_deposits'))
+  await db.transaction(tx => applyJournaledMigration(tx, '0182_service_deposits'))
 }, 60_000)
 afterAll(async () => { await db?.close() })
 

@@ -3,6 +3,8 @@ import { kitchenProjection } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
+import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { withTenant } from '@/lib/db'
 import { restaurantOrders, restaurantOrderItems } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
@@ -82,7 +84,7 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageRestaurantOrders')
+    const permError = requirePermission(session, 'takeRestaurantOrders')
     if (permError) return permError
 
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
@@ -103,6 +105,9 @@ export async function POST(
       const shift = await lockTableBillWrites(db, tenantId, preview.branchId)
       if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
       const order = await lockBill(db, tenantId, scope, orderId, parsed.data.expectedUpdatedAt)
+      // The order type of the order the person touches: the waiter never
+      // touches a takeaway or a delivery, not even one that is already there.
+      if (!canTakeOrderType(session, order.orderType)) refuse('Order type not allowed', 403, ORDER_TYPE_NOT_ALLOWED)
       await assertUnpaid(db, order)
       if (order.status !== 'open') refuse('Order is not open', 409)
       const profile = await resolveSalePosProfileRules(db, { tenantId, userId, scope, branchId: order.branchId })

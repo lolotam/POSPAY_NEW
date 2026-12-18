@@ -11,7 +11,7 @@ export type LocalBill={
  discountType?:'fixed'|'percentage'|null,discountValue?:string|null,discountReason?:string|null,
  discountAmount?:string,tipAmount?:string,deliveryFee?:string|null,batches?:LocalBatch[],tableName?:string,serverName?:string,
  clientOrderId:string,restaurantOrderId?:string,confirmedVersion?:string,localRevision:number,
- orderType:'dine_in'|'takeaway'|'delivery',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string
+ orderType:'dine_in'|'takeaway'|'delivery'|'drive_through',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string
 }
 export interface QueueContext {
  customerIds?:string[],credit?:CreditSnapshot,receiptPrefix?:string,cashEnabled?:boolean,terminalMethods?:string[],

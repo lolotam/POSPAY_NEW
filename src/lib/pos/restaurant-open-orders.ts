@@ -1,5 +1,5 @@
 export const OPEN_ORDER_STALE_MS = 30 * 60 * 1000
-export const OPEN_REGISTER_ORDER_TYPES = ['takeaway', 'delivery'] as const
+export const OPEN_REGISTER_ORDER_TYPES = ['takeaway', 'delivery', 'drive_through'] as const
 
 export interface OpenRegisterOrder {
   id: string

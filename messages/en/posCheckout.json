@@ -35,6 +35,7 @@
     "unavailable": "Unavailable to resume",
     "takeaway": "Takeaway",
     "delivery": "Delivery",
+    "drive_through": "Drive-through",
     "previous": "Previous",
     "next": "Next",
     "conflict": "The order changed on another register. Reopen the list and select the updated order.",
@@ -93,6 +94,7 @@
     "server": "Server",
     "takeaway": "Takeaway",
     "delivery": "Delivery",
+    "driveThrough": "Drive-through",
     "dineIn": "Dine-in"
   },
   "voids": {

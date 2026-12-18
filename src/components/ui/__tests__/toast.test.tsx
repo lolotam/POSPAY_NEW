@@ -181,9 +181,14 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
     const region = screen.getByRole('region', { name: 'Notifications' })
     expect(region).toHaveAttribute('data-side', 'bottom')
     expect(region).toHaveAttribute('data-expanded', '')
+    // On a phone the region sits at the top, so it never covers the actions
+    // of the cart. From the tablet upwards it stays at the bottom.
     expect(region).toHaveClass(
       'fixed',
-      'bottom-4',
+      'top-3',
+      'bottom-auto',
+      'md:top-auto',
+      'md:bottom-4',
       'end-4',
       'start-auto',
       'm-0',
@@ -224,7 +229,7 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
 
     const region = screen.getByRole('region', { name: 'Notifications' })
     expect(region).toHaveAttribute('data-align', 'end')
-    expect(region).toHaveClass('bottom-4', 'end-4', 'start-auto')
+    expect(region).toHaveClass('top-3', 'md:bottom-4', 'end-4', 'start-auto')
 
     act(() => {
       document.documentElement.dir = 'rtl'
@@ -232,7 +237,7 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
 
     return waitFor(() => {
       expect(region).toHaveAttribute('data-align', 'end')
-      expect(region).toHaveClass('bottom-4', 'end-4', 'start-auto')
+      expect(region).toHaveClass('top-3', 'md:bottom-4', 'end-4', 'start-auto')
     })
   })
 })

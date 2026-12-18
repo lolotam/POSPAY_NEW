@@ -1,4 +1,4 @@
-import { Page, expect, APIRequestContext, BrowserContext } from '@playwright/test'
+import { Page, expect, APIRequestContext, BrowserContext, Locator } from '@playwright/test'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -515,6 +515,95 @@ export async function clickRowAction(page: Page, rowText: string, actionLabel: s
 // POS Helpers
 // ──────────────────────────────────────────
 
+type RegisterPane = 'cart' | 'products'
+
+/**
+ * The register switches between the Products pane and the Cart pane with tabs
+ * on phones (<768px). The tab names carry the item count, so they are matched
+ * by their localized shape; `data-view` is the language independent marker.
+ */
+const REGISTER_PANE_TABS: Record<RegisterPane, RegExp> = {
+  cart: /^(?:Cart \(\d+\)|السلة \(\d+\))$/,
+  products: /^(?:Products|المنتجات)$/,
+}
+
+/**
+ * Show one register pane. On phones the cart controls (order type, running
+ * bills, send to kitchen, pay) only exist while the cart pane is open; from
+ * md up both panes stay mounted and the tabs are not rendered, so these
+ * helpers do nothing there.
+ */
+export async function openCartPane(page: Page): Promise<void> {
+  await openRegisterPane(page, 'cart')
+}
+
+/** Show the product grid pane, which the cart pane hides on phones. */
+export async function openProductsPane(page: Page): Promise<void> {
+  await openRegisterPane(page, 'products')
+}
+
+async function openRegisterPane(page: Page, pane: RegisterPane): Promise<void> {
+  // From md up both panes stay mounted and the tabs are not rendered at all.
+  const viewport = page.viewportSize()
+  if (viewport && viewport.width >= 768) return
+  const tab = page
+    .locator(`[role="tab"][data-view="${pane}"]`)
+    .or(page.getByRole('tab', { name: REGISTER_PANE_TABS[pane] }))
+  const first = tab.first()
+  // The tabs are rendered after the register page hydrated, so the tab is
+  // waited for instead of counted: a count of zero only means "not yet".
+  await expect(first).toBeVisible()
+  // The pane is already open; clicking again would only risk a stray click.
+  if ((await first.getAttribute('aria-selected')) !== 'true') {
+    await first.click()
+  }
+  await expect(first).toHaveAttribute('aria-selected', 'true')
+}
+
+/**
+ * The cart lines of the register.
+ *
+ * The product grid carries the same names as the cart, so a page wide
+ * getByText('Hummus') can be satisfied by the card of the grid and says
+ * nothing about the cart. Every assertion about a cart line reads this
+ * region.
+ */
+export function cartLines(page: Page): Locator {
+  return page.locator('[data-cart-region="lines"]')
+}
+
+/**
+ * Wait until a restaurant order is loaded into the cart of the register.
+ *
+ * The register reads the order of the `restaurantOrderId` parameter with a
+ * GET /api/restaurant-orders/<id> and fills the cart with the lines of the
+ * answer, so the wait is tied to that request and to the lines it produces.
+ * The call has to start before the action that opens the order, because the
+ * answer of the server is not kept for later.
+ */
+export function waitForRestaurantOrder(page: Page, orderId: string, timeout = 20_000): Promise<void> {
+  const answer = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      response.url().includes('/api/restaurant-orders/' + orderId) &&
+      response.ok(),
+    { timeout }
+  )
+  return answer.then(async () => {
+    await expect(cartLines(page).locator('h4')).not.toHaveCount(0, { timeout })
+  })
+}
+
+/**
+ * Assert that the cart of the register shows a line with this name.
+ *
+ * The name is read from the lines region of the cart and never from the whole
+ * page, because the product grid of the register shows the same name.
+ */
+export async function expectCartLine(page: Page, itemName: string, timeout = 15_000): Promise<void> {
+  await expect(cartLines(page).getByText(itemName, { exact: true }).first()).toBeVisible({ timeout })
+}
+
 export async function posSearchItem(page: Page, searchText: string): Promise<void> {
   // Dismiss any blocking modal first
   await posDismissAnyModal(page)
@@ -529,12 +618,19 @@ export async function posSearchItem(page: Page, searchText: string): Promise<voi
   await page.waitForLoadState('networkidle')
 }
 
-export async function posClickItem(page: Page, itemName: string): Promise<void> {
+export async function posClickItem(page: Page, itemName: string, itemId?: string): Promise<void> {
   // Dismiss any blocking modal first
   await posDismissAnyModal(page)
 
+  // The product grid lives in the Products pane, which the Cart pane hides on phones
+  await openProductsPane(page)
+
   // Product cards are <button> elements with aspect-square div inside
-  const itemCard = page.locator('button').filter({ hasText: itemName })
+  // The seeded item is picked by its id when the suite knows it: a local
+  // catalog may hold another card with the same name.
+  const itemCard = itemId
+    ? page.locator('button[data-item-id="' + itemId + '"]')
+    : page.locator('button').filter({ hasText: itemName })
   // Wait for item to appear in grid after search
   await itemCard.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {})
   try {
@@ -547,10 +643,18 @@ export async function posClickItem(page: Page, itemName: string): Promise<void> 
 
   // Restaurant POS: clicking an item opens a "Customize" modal with "Add to Cart" button
   // Must click "Add to Cart" to actually add the item
-  const addToCartBtn = page.getByRole('button', { name: /add to cart/i })
-  if (await addToCartBtn.isVisible({ timeout: 1_500 }).catch(() => false)) {
+  // The label is "Add to Cart" in English and "إضافة إلى السلة" in Arabic (pos.common.addToCart)
+  const addToCartBtn = page.getByRole('button', { name: /add to cart|إضافة إلى السلة/i }).first()
+  // The modal can take a moment to open on a cold dev server, so the button
+  // is waited for instead of asked once: isVisible() does not wait at all.
+  const opened = await addToCartBtn
+    .waitFor({ state: 'visible', timeout: 2_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (opened) {
     await addToCartBtn.click()
-    await page.waitForTimeout(300)
+    // The modal closes once the item is in the cart.
+    await expect(addToCartBtn).toBeHidden()
   }
 }
 

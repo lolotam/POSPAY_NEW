@@ -16,7 +16,7 @@ export function exactCash(text:unknown,currency:string){
 }
 
 export function requiresOnlineDeliverySettlement({orderType,deliveryFee}:Pick<LocalBill,'orderType'|'deliveryFee'>){
- if(orderType==='dine_in'||orderType==='takeaway')return false
+ if(orderType==='dine_in'||orderType==='takeaway'||orderType==='drive_through')return false
  return orderType!=='delivery'||typeof deliveryFee!=='string'||!/^0+(?:\.0+)?$/.test(deliveryFee)
 }
 

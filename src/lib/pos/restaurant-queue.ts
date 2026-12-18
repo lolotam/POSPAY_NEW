@@ -18,7 +18,7 @@ export interface ConfirmedBill {
   status?: string
   splitMode?: string | null
   saleId?: string|null
-  orderType?: 'dine_in'|'takeaway'|'delivery'
+  orderType?: 'dine_in'|'takeaway'|'delivery'|'drive_through'
   tableId?: string|null
   subtotal?: string
   discountAmount?: string
@@ -233,7 +233,7 @@ export function canPayRestaurant(order:{id:string;items:{id:string}[];orderType?
   status?:string;paid?:boolean;saleId?:string|null}|null,pending:boolean) {
   return !!order?.id && !!order.items.length && !pending && !order.paid && !order.saleId &&
     (!order.status || ['open','closed'].includes(order.status)) &&
-    (order.orderType==='dine_in' ? !!order.tableId : order.orderType==='delivery'||order.orderType==='takeaway')
+    (order.orderType==='dine_in' ? !!order.tableId : order.orderType==='delivery'||order.orderType==='takeaway'||order.orderType==='drive_through')
 }
 export function completionBody(saleId:string,expectedUpdatedAt:string) {
   return {status:'completed',saleId,skipSaleCreation:true,expectedUpdatedAt}

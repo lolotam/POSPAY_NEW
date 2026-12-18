@@ -24,6 +24,12 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 jest.mock('@/hooks/useSelectedBranch', () => ({ useSelectedBranch: () => ({ branchId: null }) }))
+// The screen of the deliveries asks the permission to dispatch; the person of
+// this suite is the owner of the company, so the dispatch is his.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
 jest.mock('@/components/auth/PermissionGuard', () => ({ PermissionGuard: ({ children }: { children: React.ReactNode }) => children }))
 jest.mock('@/components/pospay/CompanyScopeGuard', () => ({ CompanyScopeGuard: ({ children }: { children: React.ReactNode }) => children }))
 jest.mock('@/components/ui/document-comments', () => ({ DocumentCommentsAndActivity: () => null }))

@@ -18,6 +18,8 @@ import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
+import { canActOnStoredOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -1016,6 +1018,33 @@ export async function POST(request: NextRequest) {
     // Execute with RLS tenant context. The write and its idempotency key share one
     // transaction: an error rolls both back, so the same key can be retried.
     const execute = async (db: TenantDb) => {
+        // The type of the STORED order is the one that counts: a person never
+        // settles a bill of a type his role does not take, whatever the
+        // request claims. The check runs BEFORE the first write, so a refused
+        // bill leaves nothing half settled and no key reserved.
+        if (restaurantOrderId && !isReturn) {
+            const [storedOrder] = await db
+                .select({ orderType: restaurantOrders.orderType, branchId: restaurantOrders.branchId })
+                .from(restaurantOrders)
+                .where(and(
+                    eq(restaurantOrders.id, restaurantOrderId),
+                    eq(restaurantOrders.tenantId, session.user.tenantId),
+                ))
+                .limit(1)
+            if (!storedOrder) {
+                return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
+            }
+            // The scope of the branch comes before the type of the order: an
+            // order of another branch is answered like an order that does not
+            // exist, and never as a refusal of its type.
+            if (!isRowInScope(scopeOf(session), storedOrder)) {
+                return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
+            }
+            if (!canActOnStoredOrderType(session, storedOrder.orderType)) {
+                return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+            }
+        }
+
         // The timeout of the lock of the booking: a sale that books an
         // appointment waits for the lock of the appointment instead of
         // failing at once.
@@ -1135,7 +1164,7 @@ export async function POST(request: NextRequest) {
           const restaurantCheckout = !isReturn && (restaurantOrderId || session.user.businessType === 'restaurant')
           const validateHoldFirst = restaurantCheckout && heldSaleId && heldSaleRevision && !restaurantOrderId
           if (restaurantCheckout && !validateHoldFirst) {
-            const denied = requirePermission(session,'manageRestaurantOrders')
+            const denied = requirePermission(session,'takeRestaurantOrders')
             if (denied) return denied
             if (!restaurantOrderId || !parsed.data.restaurant || heldSaleId || !idempotencyKey) {
               return NextResponse.json({error:'A confirmed restaurant bill is required'}, {status:400})

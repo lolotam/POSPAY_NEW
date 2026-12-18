@@ -1,5 +1,12 @@
 import {expect,test} from '@playwright/test'
-import {loginViaAPI,navigateTo,setLocaleCookie} from './ui-helpers'
+import {
+  expectCartLine,
+  loginViaAPI,
+  navigateTo,
+  openCartPane,
+  setLocaleCookie,
+  waitForRestaurantOrder,
+} from './ui-helpers'
 
 function fixture(key:string){
  const value=process.env['KITCHEN_'+key]
@@ -12,6 +19,7 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
   expect(origin.origin).toBe(baseURL)
   expect(['localhost','127.0.0.1','[::1]']).toContain(origin.hostname)
   const slug=fixture('TEST_SLUG')
+  const runningBillsLabel=locale==='ar'?'الفواتير المفتوحة':'Running bills'
   const devices=await Promise.all(['CASHIER','SECOND_CASHIER'].map(async role=>{
     const context=await browser.newContext({baseURL,viewport:{width,height:900}})
     await loginViaAPI(context.request,fixture(role+'_EMAIL'),fixture(role+'_PASSWORD'),slug)
@@ -30,6 +38,11 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
     await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr')
     return {page,context}
   }))
+  // The bill of this suite was already sent to the kitchen, so the cashier
+  // may not cancel it any more: the cancellation is the work of the
+  // station of the restaurant, and the manager of the station does it.
+  const managerContext=await browser.newContext({baseURL,viewport:{width,height:900}})
+  await loginViaAPI(managerContext.request,fixture('MANAGER_EMAIL'),fixture('MANAGER_PASSWORD'),slug)
   try{
    const tableId=fixture('AVAILABLE_TABLE')
    const responses=await Promise.all(devices.map(({context})=>context.request.post('/api/restaurant-orders',{
@@ -40,17 +53,33 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
    expect(responses.find(r=>!r.ok())?.status()).toBe(409)
    const bill=await responses.find(r=>r.ok())!.json()
    for(const {page} of devices){
-    await page.getByRole('button',{name:/Running bills|الفواتير المفتوحة/i}).click()
+    // The running bills button sits in the cart pane, which is behind the
+    // register's Cart tab on phones. Its name is exact: an occupied table
+    // button also carries the "Running bills" label for screen readers.
+    await openCartPane(page)
+    await page.getByRole('button',{name:runningBillsLabel,exact:true}).click()
+    // The register reads the bill of the running bills list from the server,
+    // so the wait is tied to that answer and to the lines it puts in the cart.
+    const orderLoaded=waitForRestaurantOrder(page,bill.id)
     await page.getByRole('button',{name:bill.orderNo}).click()
-    await expect(page.getByText('Hummus').first()).toBeVisible()
+    await orderLoaded
+    await openCartPane(page)
+    // The name is read from the cart itself: the product grid shows it too.
+    await expectCartLine(page,'Hummus')
    }
+   // The table list of the register is read again after the cancellation of
+   // the bill, and the answer that releases the table is the one that says so.
+   // The wait is tied to that request (a GET of the table list) and the
+   // timeout is a realistic one: two seconds was too short for a cold dev
+   // server, and the failure looked like a broken test.
    const releaseReads=devices.map(({page},index)=>page.waitForResponse(async response=>{
+     if(response.request().method()!=='GET')return false
      if(!response.url().includes('/api/restaurant-tables?all=true')||!response.ok())return false
      const rows=await response.json()
      return rows.some((row:{id:string;status:string;currentOrderId:string|null})=>
        row.id===tableId&&row.status==='available'&&row.currentOrderId===null)
-   },{timeout:index===1&&width===820?20000:2000}))
-   const cancelled=await devices[0].context.request.put('/api/restaurant-orders/'+bill.id,{
+   },{timeout:index===1&&width===820?20000:15000}))
+   const cancelled=await managerContext.request.put('/api/restaurant-orders/'+bill.id,{
     headers:{'Idempotency-Key':crypto.randomUUID()},
     data:{status:'cancelled',expectedUpdatedAt:bill.updatedAt,cancellationReason:'Wrong order'}
    })
@@ -119,6 +148,9 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
      }
      expect(await current(target)).toMatchObject({status:writer==='drawer'?'reserved':'available',currentOrderId:null})
    }
-  }finally{await Promise.all(devices.map(d=>d.context.close()))}
+  }finally{
+   await Promise.all(devices.map(d=>d.context.close()))
+   await managerContext.close()
+  }
  })
 }

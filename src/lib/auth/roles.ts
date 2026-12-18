@@ -97,7 +97,11 @@ export const ROLE_PERMISSIONS = {
   manageAppointments: ['owner', 'manager', 'technician', 'cashier', 'waiter'],
 
   // Restaurant
+  // Kitchen-station actions (bump/ready, print, retractions).
   manageRestaurantOrders: ['owner', 'manager', 'chef', 'waiter'],
+  // Taking and reading restaurant orders at the point of sale. Cashiers need
+  // this but must not drive the kitchen station.
+  takeRestaurantOrders: ['owner', 'manager', 'chef', 'waiter', 'cashier'],
   manageTables: ['owner', 'manager', 'chef', 'waiter'],
 
   // Insurance (auto_service)
@@ -171,7 +175,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
     'manageWorkOrders', 'deleteWorkOrders', 'invoiceWorkOrders',
     'manageInspectionTemplates', 'manageInsuranceEstimates', 'manageInsuranceCompanies',
   ],
-  'Restaurant': ['manageRestaurantOrders', 'manageTables', 'manageAppointments'],
+  'Restaurant': ['manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments'],
   'Accounting': ['viewAccounting', 'manageAccounting'],
   'HR & Payroll': [
     'manageEmployees', 'displayAttendanceQr', 'correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
@@ -215,6 +219,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manageCustomerCredit: 'Manage Customer Credit',
   manageAppointments: 'Manage Appointments',
   manageRestaurantOrders: 'Manage Restaurant Orders',
+  takeRestaurantOrders: 'Take Restaurant Orders',
   manageTables: 'Manage Tables',
   manageInsuranceEstimates: 'Manage Insurance Estimates',
   manageInsuranceCompanies: 'Manage Insurance Companies',
@@ -528,6 +533,36 @@ export function checkRoleGrant(
 }
 
 /**
+ * The role the decisions of a session are taken on: the base role of the
+ * custom role of the person when they carry one, their own role otherwise.
+ *
+ * The permissions are read the same way (see hasPermission): the custom role
+ * of the person comes first, then its base role. The rules that read the role
+ * of the person (the order types a waiter may take, for example) read this
+ * role, so they follow the base role of the custom role too.
+ *
+ * A custom role that cannot be resolved fails closed: the answer is an empty
+ * role, never the role of the membership.
+ */
+export function sessionEffectiveRole(session: Session | CompanySession | null): string {
+  const user = (session?.user ?? {}) as Record<string, unknown>
+  const role = typeof user.role === 'string' ? user.role : ''
+  const customRoleId = (user.customRoleId as string | null | undefined) ?? null
+  if (!customRoleId) return role
+  // The person carries a custom role, so the role of the membership is not
+  // the role the decisions are taken on. When the base role of the custom
+  // role cannot be read, the decisions fail closed: an empty role takes no
+  // order type, and the rules that read the role see nothing. Falling back
+  // to the role of the membership would widen the decision of a person whose
+  // custom role says something else.
+  const tenantId = user.tenantId as string | undefined
+  if (!tenantId) return ''
+  if (arePermissionOverridesUnavailable(tenantId)) return ''
+  if (typeof _getCustomRoleBaseRole !== 'function') return ''
+  return _getCustomRoleBaseRole(tenantId, customRoleId) ?? ''
+}
+
+/**
  * Check if a user role has a specific permission.
  * When tenantId is provided, checks tenant-specific overrides first.
  * When customRoleId is provided, checks custom role permissions.
@@ -607,6 +642,43 @@ export function requirePermission(session: Session | CompanySession | null, perm
   }
 
   return null // User has permission
+}
+
+/**
+ * API route helper - returns an error response unless the session holds one of
+ * the permissions.
+ *
+ * A read that two roles may do is asked with the list of them: the board of
+ * the kitchen is read by the people who take the orders and by the people who
+ * drive the station, so a role that holds one of the two keeps the read. The
+ * overrides of the company decide it as they decide a single permission: the
+ * owner holds every permission, and a company whose overrides cannot be read
+ * fails closed.
+ */
+export function requireAnyPermission(
+  session: Session | CompanySession | null,
+  permissions: Permission[],
+): NextResponse | null {
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const tenantId = (session.user as Record<string, unknown>)?.tenantId as string | undefined
+  const customRoleId = (session.user as Record<string, unknown>)?.customRoleId as string | undefined
+
+  const isOwner = session.user.role === 'owner' && !customRoleId
+  if (!isOwner && arePermissionOverridesUnavailable(tenantId)) {
+    return NextResponse.json({ error: 'Permissions are temporarily unavailable' }, { status: 503 })
+  }
+
+  const held = permissions.some(permission =>
+    hasPermission(session.user.role, permission, tenantId, customRoleId),
+  )
+  if (!held) {
+    return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+  }
+
+  return null // User has one of the permissions
 }
 
 /**

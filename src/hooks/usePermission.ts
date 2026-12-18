@@ -2,6 +2,7 @@
 
 import { useSession } from 'next-auth/react'
 import { hasPermission, ROLE_PERMISSIONS, type Permission } from '@/lib/auth/roles'
+import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 import { useEffectivePermissions } from './useEffectivePermissions'
 
 /**
@@ -30,6 +31,20 @@ export function usePermission(permission: Permission): boolean {
 export function useUserRole(): string | undefined {
   const { data: session } = useSession()
   return session?.user?.role
+}
+
+/**
+ * The order types the person may take, as the server decided them.
+ *
+ * The list is the answer of the server: the role of the membership is not
+ * the role of a person with a custom role, and the grants of the company
+ * may open the permission to take restaurant orders to a role that is not a
+ * role of the restaurant. The list is empty until the server answers, so a
+ * button is never enabled for a refusal the server will answer.
+ */
+export function useAllowedOrderTypes(): readonly RestaurantOrderType[] {
+  const { allowedOrderTypes } = useEffectivePermissions()
+  return allowedOrderTypes ?? []
 }
 
 /**

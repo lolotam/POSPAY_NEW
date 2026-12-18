@@ -154,6 +154,7 @@ const PERMISSION_LABEL_KEYS = {
   payServiceDepositRefunds: 'rolePermissions.permissions.payServiceDepositRefunds',
   approveServiceDepositExceptions: 'rolePermissions.permissions.approveServiceDepositExceptions',
   manageRestaurantOrders: 'rolePermissions.permissions.manageRestaurantOrders',
+  takeRestaurantOrders: 'rolePermissions.permissions.takeRestaurantOrders',
   manageTables: 'rolePermissions.permissions.manageTables',
   manageInsuranceEstimates: 'rolePermissions.permissions.manageInsuranceEstimates',
   manageInsuranceCompanies: 'rolePermissions.permissions.manageInsuranceCompanies',
@@ -329,9 +330,24 @@ function RolePermissionsPageInner() {
 
   const categoryLabel = useCallback((category: string) => translateCategory(t, category), [t])
 
+  // The waiter takes the orders of the tables and of the cars. Whether he
+  // may take the money of them at all is the decision of the owner of the
+  // company (owner decision D1), so the switch of the waiter says what it
+  // decides and not the name of the permission of the code.
+  //
+  // The role the decisions are taken on: a person with a custom role is
+  // judged on the base role of that custom role, the same way the server
+  // judges the permissions of the company.
+  const effectiveSelectedRole = isCustomRole
+    ? data?.customRoles.find(r => r.id === selectedRole)?.baseRole ?? ''
+    : selectedRole
+
   const permissionLabel = useCallback(
-    (permission: Permission) => translatePermission(t, permission),
-    [t],
+    (permission: Permission) =>
+      permission === 'createSales' && effectiveSelectedRole === 'waiter'
+        ? t('rolePermissions.permissions.createSalesCollect')
+        : translatePermission(t, permission),
+    [effectiveSelectedRole, t],
   )
 
   const fetchData = useCallback(async () => {

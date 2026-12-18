@@ -3,6 +3,7 @@ import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { CartPanel } from '@/components/pos/CartPanel'
+import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
 import type { CartItem, POSBusinessConfig } from '@/components/pos/types'
 
 jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: jest.fn() }))
@@ -548,6 +549,61 @@ describe('CartPanel layout (restaurant register)', () => {
     send.focus()
     await userEvent.setup().keyboard('{Enter}')
     expect(props.onSendToKitchen).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the actions of the restaurant without the permission of the order taking', () => {
+    renderRestaurantCart({ canTakeOrders: false, onRunningBills: jest.fn() })
+    expect(screen.queryByRole('button', { name: /send to kitchen/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Running bills' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('prepared-kitchen-register')).not.toBeInTheDocument()
+  })
+
+  it('hides the payment without the permission of the collection', () => {
+    renderRestaurantCart({ canCollectPayment: false })
+    expect(screen.queryByTestId('pos-payment')).not.toBeInTheDocument()
+  })
+
+  it('hides the split of the bill without the permission of the collection', () => {
+    // The split of a bill is the money of the bill: every action of the panel
+    // is refused by the server for a person who may not collect it, so the
+    // button of the panel is not on the screen either.
+    renderRestaurantCart({ canCollectPayment: false })
+    expect(screen.queryByTestId('bill-split')).not.toBeInTheDocument()
+  })
+
+  it('hides the Pay button when the company took createSales from the role', () => {
+    // Owner decision D1: the money is collected by the people who may create
+    // a sale. The effective permission of the server carries the overrides of
+    // the company, so the button of the payment follows the grant of the owner
+    // and not the role of the person.
+    const granted = canCollectPaymentFor('restaurant', true, true)
+    expect(granted).toBe(true)
+    const { unmount } = renderRestaurantCart({ canCollectPayment: granted })
+    expect(screen.getByTestId('pos-payment')).toBeInTheDocument()
+    unmount()
+
+    // The owner took createSales from the role of the waiter.
+    const refused = canCollectPaymentFor('restaurant', false, true)
+    expect(refused).toBe(false)
+    renderRestaurantCart({ canCollectPayment: refused })
+    expect(screen.queryByTestId('pos-payment')).not.toBeInTheDocument()
+  })
+
+  it('keeps the refund for a role that may process returns without taking the orders', () => {
+    // The refund is the work of the people who may process returns: it does
+    // not follow the collection of the money. A supervisor of the sales takes
+    // no order of the restaurant and takes nothing at the counter, and he
+    // still refunds.
+    renderRestaurantCart({ isReturnMode: true, canCollectPayment: false, canProcessReturns: true })
+    expect(screen.getByTestId('pos-payment')).toBeInTheDocument()
+    expect(screen.getByText('Process Refund')).toBeInTheDocument()
+  })
+
+  it('hides the refund from a role that may not process returns', () => {
+    // The collection of the money says nothing about the refund: the waiter
+    // collects the money of the table and never refunds.
+    renderRestaurantCart({ isReturnMode: true, canCollectPayment: true, canProcessReturns: false })
+    expect(screen.queryByTestId('pos-payment')).not.toBeInTheDocument()
   })
 
   it('scrolls the panel as one column and pins the total with the payment actions', async () => {

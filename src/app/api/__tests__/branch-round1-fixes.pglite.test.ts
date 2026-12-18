@@ -632,11 +632,12 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
   describe('1. Restaurant orders shift branch inference', () => {
     it('stamps order with actor open shift on non-default branch when posOpeningEntryId is omitted, pays via POST /api/sales, and falls back to default without open shift', async () => {
       // No open shift -> order falls back to default BRANCH_A
+      // The waiter takes the order of the cars: the takeaway is not his.
       useActor(USER_2, 'waiter')
       const noShiftOrderRes = await createRestaurantOrder(
         makeRequest('http://localhost/api/restaurant-orders', 'POST', {
           items: [{ itemId: ITEM_ID, quantity: 1, unitPrice: '12.000' }],
-          orderType: 'takeaway',
+          orderType: 'drive_through',
         })
       )
       expect(noShiftOrderRes.status).toBe(200)
@@ -651,7 +652,7 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       const shiftOrderRes = await createRestaurantOrder(
         makeRequest('http://localhost/api/restaurant-orders', 'POST', {
           items: [{ itemId: ITEM_ID, quantity: 1, unitPrice: '12.000' }],
-          orderType: 'takeaway', customerId: CUSTOMER_ID,
+          orderType: 'drive_through', customerId: CUSTOMER_ID,
         })
       )
       expect(shiftOrderRes.status).toBe(200)
@@ -662,7 +663,7 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       const payRes = await createSale(
         makeRequest('http://localhost/api/sales', 'POST', {
           customerId: CUSTOMER_ID,
-          restaurantOrderId: shiftOrder.id, orderType: 'takeaway', expectedUpdatedAt: shiftOrder.updatedAt,
+          restaurantOrderId: shiftOrder.id, orderType: 'drive_through', expectedUpdatedAt: shiftOrder.updatedAt,
           posOpeningEntryId: openingB.id,
           warehouseId: WH_B1,
           cartItems: [{ itemId: ITEM_ID, name: 'Menu / Part Item', quantity: 1, restaurantOrderItemId: shiftOrder.items[0].id, unitPrice: '12.000', total: '12.000', discount: '0' }],

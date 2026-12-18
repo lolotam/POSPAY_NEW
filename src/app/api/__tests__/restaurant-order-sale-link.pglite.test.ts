@@ -649,7 +649,10 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const readOrder = () => db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,order.id))
     const original = await readOrder()
     const former = buildSession(TENANT_A)
-    former.user.role = 'cashier'
+    // The close of a bill stays with the people who take the orders of the
+    // restaurant, so the cashier may close one. The refusal is asked of a role
+    // that may not touch the orders of the restaurant at all.
+    former.user.role = 'pos_user'
     former.user.isOwner = false
     mockAuthWithCompany.mockResolvedValueOnce(former)
     expect((await updateRestaurantOrder(putOrderRequest(order.id,legacy),ctx)).status).toBe(403)

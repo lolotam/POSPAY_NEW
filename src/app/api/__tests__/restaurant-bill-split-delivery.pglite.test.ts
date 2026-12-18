@@ -99,7 +99,15 @@ it('guards and audits a split delivery fee edit', async () => {
 
   const first = await read(await sale(body))
   const edit = { expectedUpdatedAt: first.updatedAt, deliveryFee: '0.800' }
+  // The waiter never touches the delivery of the counter: the refusal comes
+  // from the type of the stored order, before the gate of the manager.
   actAs('waiter')
+  const orderTypeDenied = await order(edit)
+  expect(orderTypeDenied.status).toBe(403)
+  expect(await orderTypeDenied.json()).toMatchObject({ code: 'ORDER_TYPE_NOT_ALLOWED' })
+  // The cashier takes the orders of the restaurant, so he reaches the gate of
+  // the manager: the fee of a split bill is the work of a manager.
+  actAs('cashier')
   const denied = await order(edit)
   expect(denied.status).toBe(403)
   expect(await denied.json()).toMatchObject({ code: 'SPLIT_MANAGER_REQUIRED' })

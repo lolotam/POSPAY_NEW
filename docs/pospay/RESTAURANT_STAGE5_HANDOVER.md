@@ -1,6 +1,6 @@
 # Restaurant stage 5 handover
 
-Date: 2026-12-17. Main at a83f1648 (after #310).
+Date: 2026-12-18. Main at 46ac39f9 (after #347). First written 2026-12-17 at a83f1648 (after #310).
 
 ## What shipped
 
@@ -105,6 +105,39 @@ Checked against main during #326: RESTAURANT-WIZARD-AREAS, NEW-ORDER-TARGETS, DE
   - adding or changing items, resuming the order and editing its header all update that field, so each one restarts the timer;
   - this is intended (owner decision: from last activity).
 
+## Merged on 2026-12-18 (#344 to #351, then #347)
+
+| PR | Merge | What it delivered | Migration |
+|---|---|---|---|
+| #344 | `98452547` | RESTO-CART-FOOTER-OVERLAP: the cart lines stay reachable; the Total row and the action buttons sit in a sticky footer (`data-cart-region="footer-actions"`), 44px buttons | none |
+| #346 | `0051bfb2` | Test-only: e2e specs 09/10 harness (Cart tab on phones, exact locators, Arabic add-to-cart), `e2e/fixtures/kitchen-seed.ts seed\|reset` (local DB only; passwords go to a gitignored 0600 env file), `KITCHEN_E2E.md`. Kitchen delivery deadline `KITCHEN_E2E_DELIVERY_MS` (default 2000, SC-001 of spec 002) and a dev-server warm-up | none |
+| #348 | `69f883df` | The daily summary and sent-item-voids tables follow the phone table contract (th 11px, td 12px) | none |
+| #349 | `a9e3f45d` | Unique React keys in checkout: payment-method buttons (a register can hold one method twice), refund channels merged per method, split shares | none |
+| #350 | `5b83aec0` | SALE-VOID-STOCK-LOOP-ORDER: a sale void locks `warehouse_stock` in item order (LOCK_ORDER.md rule 11) | none |
+| #351 | `a0ab158b` | Kitchen board sibling keys (Retractions and OfflineDelivery no longer share the scope key); e2e runs set `PLAYWRIGHT_E2E=1`, which turns off the Next dev badge only in `next dev` | none |
+| #347 | `46ac39f9` | Restaurant roles, drive-through and permission gating, detailed below | `0181_restaurant_drive_through` |
+
+### #347 roles, drive-through, permission gating (owner decisions 2026-12-18)
+- **New permission `takeRestaurantOrders`** (owner, manager, chef, waiter, cashier): create, edit and send orders; running bills; the kitchen board read; the cashier ticket print; split; restaurant checkout; offline ordering.
+- **Kept on `manageRestaurantOrders`:** kitchen-station actions, delivery dispatch, and cancelling an order once anything is sent. A holder of `takeRestaurantOrders` may cancel an order with nothing sent. The kitchen board read accepts either permission.
+- **Order types** (`src/lib/pos/restaurant-order-type-policy.ts`, an allow-list that fails closed): owner, manager, cashier and chef take all four; the waiter takes dine-in and drive-through; any other role takes none. The stored order type is enforced on every write, online and offline (403 `ORDER_TYPE_NOT_ALLOWED`), and the offline snapshot only carries bills of the allowed types. Chef is unchanged from main; the owner decision covered cashier and waiter only.
+- **Waiter payment toggle:** "Can take payments / يقدر يحصّل الدفع" is a per-company override of `createSales` (default on). It is enforced on the server and in the UI. Turning it off leaves offline ordering working; only offline selling needs it.
+- **Drive-through:** new `order_type` value `drive_through` (migration 0181). It shows on the kitchen card and the receipt as "Drive-through / سيارات (درايف ثرو)"; the order-type buttons use the short label "سيارات".
+- **Other gating:** refunds and the Return entry need `processReturns`; in return mode, adding lines needs `processReturns` instead of `takeRestaurantOrders`. The order-type buttons wrap on a 2-column grid with 44px targets, and phone toasts sit at the top so they never cover the cart footer.
+- **e2e:** the seed creates the real cashier, a manager, a waiter (with a POS profile and an open shift) and a cook. QA passed specs 09/10 with these roles, the role-gating browser check (cashier, waiter with the payment toggle on and off, all 4 order types, 390/820/1024/1440, ar and en) and the draft-cancel check.
+
+### Open after 2026-12-18
+| Item | What is open | Owner |
+|---|---|---|
+| PAYMENT-METHOD-DUPLICATES | `pos_profile_payment_methods` has no unique constraint on the profile and method. #349 hides the effect in the UI; the data question is open | Spec decision |
+| e2e timing | On `next dev`, spec 09 en 390 once needed `KITCHEN_E2E_DELIVERY_MS=5000` (reported as "pass with relaxed timing") | QA, production build |
+
+**Decided:**
+- **WAITER-SHIFT-REGISTER:** owner decision 2026-12-18: keep as is. The waiter works from the waitstaff page on the branch's open shift and needs no shift of their own; the POS register still needs one.
+- **CHEF-ORDER-TYPES:** decided by the PM to stay as main (all four types); change only on owner request.
+
+GR2-001 and DELIVERY-SPLIT-FEE are closed: DELIVERY-SPLIT-FEE by #326 and GR2-001 by #333, both described above.
+
 ## Owner summary
 **What stage 5 delivers:**
 - kitchen display (KDS) and print polish;
@@ -113,6 +146,8 @@ Checked against main during #326: RESTAURANT-WIZARD-AREAS, NEW-ORDER-TARGETS, DE
 - a POS delivery fee, posted to the delivery revenue account, which can be set in the accounting settings;
 - park and resume of open counter, takeaway and delivery orders, with an Overdue filter;
 - quick-cash and shift controls;
+- restaurant roles: the cashier takes every order type and collects, the waiter takes dine-in and drive-through and sends to the kitchen, with a per-company switch for waiter payments;
+- a drive-through order type;
 - the follow-up fixes listed above.
 
 **What is verified:**
@@ -120,9 +155,9 @@ Checked against main during #326: RESTAURANT-WIZARD-AREAS, NEW-ORDER-TARGETS, DE
 - QA walked the PRs listed in the "QA walk" column of the "What shipped" table.
 
 **Still open:**
-- **QA walks:** QA's local walks of #326 and #333 at 390/820/1024/1440, ar and en, are pending. QA's full local journey for #310 is also still pending.
-- **e2e:** 09/10, the kitchen flow checks, need the disposable kitchen environment (K2).
-- **Code tickets:** none.
+- **QA walks:** QA's full local restaurant journey (all roles, all 4 order types, 390/820/1024/1440, ar and en) is next. It also covers the screens of #310, #326 and #333.
+- **e2e:** specs 09/10 run against the local seed (`e2e/fixtures/KITCHEN_E2E.md`) and pass with the real roles.
+- **Decisions:** only PAYMENT-METHOD-DUPLICATES is open, as a spec decision. WAITER-SHIFT-REGISTER and CHEF-ORDER-TYPES are decided (see "Decided" above).
 
 ## Stage 5 PRs
-[#255](https://github.com/lolotam/POSPAY_NEW/pull/255) · [#261](https://github.com/lolotam/POSPAY_NEW/pull/261) · [#263](https://github.com/lolotam/POSPAY_NEW/pull/263) · [#278](https://github.com/lolotam/POSPAY_NEW/pull/278) · [#280](https://github.com/lolotam/POSPAY_NEW/pull/280) · [#282](https://github.com/lolotam/POSPAY_NEW/pull/282) · [#283](https://github.com/lolotam/POSPAY_NEW/pull/283) · [#286](https://github.com/lolotam/POSPAY_NEW/pull/286) · [#289](https://github.com/lolotam/POSPAY_NEW/pull/289) · [#292](https://github.com/lolotam/POSPAY_NEW/pull/292) · [#293](https://github.com/lolotam/POSPAY_NEW/pull/293) · [#297](https://github.com/lolotam/POSPAY_NEW/pull/297) · [#299](https://github.com/lolotam/POSPAY_NEW/pull/299) · [#303](https://github.com/lolotam/POSPAY_NEW/pull/303) · [#304](https://github.com/lolotam/POSPAY_NEW/pull/304) · [#306](https://github.com/lolotam/POSPAY_NEW/pull/306) · [#307](https://github.com/lolotam/POSPAY_NEW/pull/307) · [#309](https://github.com/lolotam/POSPAY_NEW/pull/309) · [#310](https://github.com/lolotam/POSPAY_NEW/pull/310) · [#311](https://github.com/lolotam/POSPAY_NEW/pull/311) · [#316](https://github.com/lolotam/POSPAY_NEW/pull/316) · [#317](https://github.com/lolotam/POSPAY_NEW/pull/317) · [#321](https://github.com/lolotam/POSPAY_NEW/pull/321) · [#322](https://github.com/lolotam/POSPAY_NEW/pull/322) · [#326](https://github.com/lolotam/POSPAY_NEW/pull/326) · [#328](https://github.com/lolotam/POSPAY_NEW/pull/328) · [#333](https://github.com/lolotam/POSPAY_NEW/pull/333)
+[#255](https://github.com/lolotam/POSPAY_NEW/pull/255) · [#261](https://github.com/lolotam/POSPAY_NEW/pull/261) · [#263](https://github.com/lolotam/POSPAY_NEW/pull/263) · [#278](https://github.com/lolotam/POSPAY_NEW/pull/278) · [#280](https://github.com/lolotam/POSPAY_NEW/pull/280) · [#282](https://github.com/lolotam/POSPAY_NEW/pull/282) · [#283](https://github.com/lolotam/POSPAY_NEW/pull/283) · [#286](https://github.com/lolotam/POSPAY_NEW/pull/286) · [#289](https://github.com/lolotam/POSPAY_NEW/pull/289) · [#292](https://github.com/lolotam/POSPAY_NEW/pull/292) · [#293](https://github.com/lolotam/POSPAY_NEW/pull/293) · [#297](https://github.com/lolotam/POSPAY_NEW/pull/297) · [#299](https://github.com/lolotam/POSPAY_NEW/pull/299) · [#303](https://github.com/lolotam/POSPAY_NEW/pull/303) · [#304](https://github.com/lolotam/POSPAY_NEW/pull/304) · [#306](https://github.com/lolotam/POSPAY_NEW/pull/306) · [#307](https://github.com/lolotam/POSPAY_NEW/pull/307) · [#309](https://github.com/lolotam/POSPAY_NEW/pull/309) · [#310](https://github.com/lolotam/POSPAY_NEW/pull/310) · [#311](https://github.com/lolotam/POSPAY_NEW/pull/311) · [#316](https://github.com/lolotam/POSPAY_NEW/pull/316) · [#317](https://github.com/lolotam/POSPAY_NEW/pull/317) · [#321](https://github.com/lolotam/POSPAY_NEW/pull/321) · [#322](https://github.com/lolotam/POSPAY_NEW/pull/322) · [#326](https://github.com/lolotam/POSPAY_NEW/pull/326) · [#328](https://github.com/lolotam/POSPAY_NEW/pull/328) · [#333](https://github.com/lolotam/POSPAY_NEW/pull/333) · [#344](https://github.com/lolotam/POSPAY_NEW/pull/344) · [#346](https://github.com/lolotam/POSPAY_NEW/pull/346) · [#347](https://github.com/lolotam/POSPAY_NEW/pull/347) · [#348](https://github.com/lolotam/POSPAY_NEW/pull/348) · [#349](https://github.com/lolotam/POSPAY_NEW/pull/349) · [#350](https://github.com/lolotam/POSPAY_NEW/pull/350) · [#351](https://github.com/lolotam/POSPAY_NEW/pull/351)

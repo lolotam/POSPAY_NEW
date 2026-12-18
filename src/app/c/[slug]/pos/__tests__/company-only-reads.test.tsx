@@ -33,6 +33,13 @@ jest.mock('next-auth/react', () => ({
 jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
+
+// The register reads the permissions of the person; this suite is about the
+// reads of the register, so the person may do everything.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
 jest.mock('@/hooks/useDebounce', () => ({ useDebouncedValue: (value: unknown) => value }))
 jest.mock('@/hooks/usePrint', () => ({ quickPrint: jest.fn() }))
 jest.mock('@/hooks/useCurrency', () => ({ useCurrency: () => ({ currency: 'KWD' }) }))

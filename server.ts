@@ -49,7 +49,7 @@ function registerConnectionLoaders() {
       const [custom] = person.customRoleId ? await db.select().from(customRoles)
         .where(and(eq(customRoles.tenantId, tenantId), eq(customRoles.id, person.customRoleId))) : []
       const overrides = await db.select().from(rolePermissionOverrides).where(eq(rolePermissionOverrides.tenantId, tenantId))
-      function allowed(permission: 'manageRestaurantOrders' | 'manageTables') {
+      function allowed(permission: 'manageRestaurantOrders' | 'takeRestaurantOrders' | 'manageTables') {
         if (person.customRoleId && !custom) return false
         if (!custom && person.role === 'owner') return true
         const role = custom?.baseRole ?? person.role
@@ -60,7 +60,9 @@ function registerConnectionLoaders() {
       // The version of the sessions goes with the scope: the manager refuses a
       // connection whose token was minted with another version.
       return { scope, active: person.isActive === true, sessionVersion: person.sessionVersion,
-        restaurantAccess: allowed('manageRestaurantOrders'), tableAccess: allowed('manageTables') }
+        // The cashier takes the orders of the restaurant: the events of the
+        // restaurant reach it, and it never drives the station of the kitchen.
+        restaurantAccess: allowed('manageRestaurantOrders') || allowed('takeRestaurantOrders'), tableAccess: allowed('manageTables') }
     })
   })
 

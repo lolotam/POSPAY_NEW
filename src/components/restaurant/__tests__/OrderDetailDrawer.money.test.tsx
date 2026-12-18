@@ -30,6 +30,12 @@ jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
 
+// The drawer reads the permissions of the person; this suite is about the money of the lines, so the person may do everything.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
+
 jest.mock('@/components/modals', () => ({
   CancellationReasonModal: () => null,
 }))

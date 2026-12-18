@@ -12,6 +12,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { Users, ChevronRight, Plus, Download, X } from 'lucide-react'
+import { OrderTypeIcon } from '@/components/pos/OrderTypeIcon'
 import { usePaginatedData, useRealtimeData } from '@/hooks'
 import { useExport } from '@/hooks/useExport'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -24,6 +25,7 @@ import { toast } from '@/components/ui/toast'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
+import { usePermission, useAllowedOrderTypes } from '@/hooks/usePermission'
 
 interface Table {
   id: string
@@ -52,7 +54,7 @@ interface RestaurantOrder {
   orderNo: string
   tableId: string | null
   customerId: string | null
-  orderType: 'dine_in' | 'takeaway' | 'delivery'
+  orderType: 'dine_in' | 'takeaway' | 'delivery' | 'drive_through'
   status: string
   customerCount: number
   subtotal: string
@@ -79,6 +81,7 @@ const orderTypeColors: Record<string, string> = {
   dine_in: 'bg-pp-surface-2 text-pp-fg-soft border border-pp-border',
   takeaway: 'bg-pp-warning-soft text-pp-warning',
   delivery: 'bg-pp-info-soft text-pp-info',
+  drive_through: 'bg-pp-accent-soft text-pp-accent',
 }
 
 import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
@@ -120,8 +123,17 @@ function OrdersScreen() {
     dine_in: tPos('orderType.dineIn'),
     takeaway: tPos('orderType.takeaway'),
     delivery: tPos('orderType.delivery'),
+    drive_through: tPos('orderType.driveThrough'),
   }
 
+  // The person may take the orders of the restaurant only with the
+  // permission of the order taking: the button of the new order is hidden
+  // without it, so it never answers 403.
+  const canTakeOrders = usePermission('takeRestaurantOrders')
+  // The export of the orders is the work of the roles that manage them.
+  const canManageOrders = usePermission('manageRestaurantOrders')
+  // The order types the person may take, as the server decided them.
+  const allowedOrderTypes = useAllowedOrderTypes()
   const [firstItem, setFirstItem] = useState<InitialLine | null>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
@@ -268,6 +280,7 @@ function OrdersScreen() {
         title={tNav('labels.orders')}
         actionContent={
           <div className="flex items-center gap-2">
+            {canManageOrders && (
             <StationButton
               onClick={openExport}
               className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
@@ -275,6 +288,8 @@ function OrdersScreen() {
               <Download size={16} />
               {t('orders.export')}
             </StationButton>
+            )}
+            {canTakeOrders && (
             <StationButton
               onClick={() => setShowCreateModal(true)}
               className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
@@ -282,6 +297,7 @@ function OrdersScreen() {
               <Plus size={16} />
               {t('orders.newOrder')}
             </StationButton>
+            )}
           </div>
         }
         search={search}
@@ -383,7 +399,8 @@ function OrdersScreen() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-1 text-xs font-medium rounded-full ${orderTypeColors[order.orderType]}`}>
+                      <span className={`px-2 py-1 text-xs font-medium rounded-full inline-flex items-center gap-1 ${orderTypeColors[order.orderType]}`}>
+                        <OrderTypeIcon type={order.orderType} size={12} />
                         {orderTypeLabels[order.orderType]}
                       </span>
                     </td>
@@ -472,11 +489,12 @@ function OrdersScreen() {
             <FormLabel required>{t('orders.create.orderType')}</FormLabel>
             <FormSelect
               value={createForm.orderType}
-              onChange={(e) => setCreateForm({ ...createForm, orderType: e.target.value as 'dine_in' | 'takeaway' | 'delivery', tableId: '' })}
+              onChange={(e) => setCreateForm({ ...createForm, orderType: e.target.value as 'dine_in' | 'takeaway' | 'delivery' | 'drive_through', tableId: '' })}
             >
-              <option value="dine_in">{tPos('orderType.dineIn')}</option>
-              <option value="takeaway">{tPos('orderType.takeaway')}</option>
-              <option value="delivery">{tPos('orderType.delivery')}</option>
+              <option value="dine_in" disabled={!allowedOrderTypes.includes('dine_in')}>{tPos('orderType.dineIn')}</option>
+              <option value="takeaway" disabled={!allowedOrderTypes.includes('takeaway')}>{tPos('orderType.takeaway')}</option>
+              <option value="delivery" disabled={!allowedOrderTypes.includes('delivery')}>{tPos('orderType.delivery')}</option>
+              <option value="drive_through" disabled={!allowedOrderTypes.includes('drive_through')}>{tPos('orderType.driveThrough')}</option>
             </FormSelect>
           </div>
 

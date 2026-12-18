@@ -33,17 +33,19 @@ export function trackPostgresCompetitor(observer: PoolClient, pid: number) {
 
 const exclusion = 'service_appointments_staff_excl'
 
+export function journalHeadMarker(headTag: string): string {
+  return `pospay-test-journal-head:${headTag}`
+}
+
 export async function setupDatabase(admin: PoolClient) {
   const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
   const head = journal.entries.at(-1)
   if (!head) throw new Error('Booking migration journal is empty')
-  const snapshot = JSON.parse(readFileSync(`drizzle/meta/${head.tag.slice(0, 4)}_snapshot.json`, 'utf8')) as {
-    tables: Record<string, unknown>
-  }
-  const tables = Object.keys(snapshot.tables)
+  const marker = journalHeadMarker(head.tag)
   const state = async () => {
     const { rows: [result] } = await admin.query<{
       exclusion_definition: string | null
+      marker: string | null
       ready: boolean
       empty: boolean
     }>(`
@@ -52,8 +54,9 @@ export async function setupDatabase(admin: PoolClient) {
          WHERE c.conrelid = to_regclass('public.service_appointments')
            AND c.conname = $1 AND c.contype = 'x' AND c.convalidated AND NOT c.condeferrable
         ) AS exclusion_definition,
+        obj_description('public'::regnamespace, 'pg_namespace') AS marker,
         EXISTS (SELECT FROM pg_extension WHERE extname = 'btree_gist')
-          AND NOT EXISTS (SELECT FROM unnest($2::text[]) AS expected(name) WHERE to_regclass(expected.name) IS NULL)
+          AND obj_description('public'::regnamespace, 'pg_namespace') = $2
           AND EXISTS (SELECT FROM pg_roles WHERE rolname = 'app_user')
           AND (SELECT count(*) = 4
             FROM pg_class c JOIN pg_policies p ON p.schemaname = 'public' AND p.tablename = c.relname
@@ -69,17 +72,20 @@ export async function setupDatabase(admin: PoolClient) {
           SELECT FROM pg_depend
           WHERE refclassid = 'pg_namespace'::regclass AND refobjid = 'public'::regnamespace
         ) AS empty
-    `, [exclusion, tables])
+    `, [exclusion, marker])
     return result
   }
   const initial = await state()
   if (initial.ready && initial.exclusion_definition) return initial.exclusion_definition
-  if (!initial.empty) throw new Error('Empty or fully migrated booking test database required')
+  if (!initial.empty) {
+    throw new Error(`Empty or fully migrated booking test database required (expected journal head ${head.tag}, found marker ${initial.marker ?? 'none'})`)
+  }
 
   // Keep the historical breakpoints in autocommit: some entries use new enum values.
   for (const { tag } of journal.entries) {
     await applyJournaledMigration({ exec: statement => admin.query(statement) }, tag)
   }
+  await admin.query(`COMMENT ON SCHEMA public IS ${admin.escapeLiteral(marker)}`)
   const migrated = await state()
   if (!migrated.ready || !migrated.exclusion_definition) {
     throw new Error('Booking migrations did not install the required test schema')

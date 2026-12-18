@@ -4,6 +4,10 @@ import { relations, sql, type SQL } from 'drizzle-orm'
 // (src/lib/commissions/engine/plan-wire.ts). The import is type only: the
 // schema never pulls the engine into the runtime of the database layer.
 import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
+// The order types of the restaurant are one list: the enum of the database
+// reads it, so the database and the code never name a type the other does
+// not know.
+import { RESTAURANT_ORDER_TYPES } from '@/lib/pos/restaurant-order-type-policy'
 
 // ==================== ENUMS ====================
 
@@ -22,7 +26,7 @@ export const workOrderStatusEnum = pgEnum('work_order_status', ['draft', 'confir
 export const appointmentStatusEnum = pgEnum('appointment_status', ['scheduled', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show'])
 export const reservationStatusEnum = pgEnum('reservation_status', ['pending', 'confirmed', 'seated', 'completed', 'cancelled', 'no_show'])
 export const tableStatusEnum = pgEnum('table_status', ['available', 'occupied', 'reserved', 'unavailable'])
-export const orderTypeEnum = pgEnum('order_type', ['dine_in', 'takeaway', 'delivery'])
+export const orderTypeEnum = pgEnum('order_type', RESTAURANT_ORDER_TYPES)
 export const deliveryStatusEnum = pgEnum('delivery_status', ['pending', 'dispatched', 'in_transit', 'delivered', 'failed'])
 export const kitchenOrderStatusEnum = pgEnum('kitchen_order_status', ['pending', 'preparing', 'ready', 'served', 'cancelled'])
 export const stockMovementTypeEnum = pgEnum('stock_movement_type', ['in', 'out', 'adjustment'])

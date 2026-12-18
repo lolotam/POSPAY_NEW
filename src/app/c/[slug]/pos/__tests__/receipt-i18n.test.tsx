@@ -27,6 +27,12 @@ jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'user-1' } }, status: 'authenticated' }),
 }))
 
+// The register reads the permissions of the person; this suite is about the printed receipt, so the person may do everything.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
+
 /**
  * The real printer is used by the tests that read the document that is
  * really printed: the mock of the module answers the arguments of the call

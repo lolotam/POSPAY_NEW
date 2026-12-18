@@ -15,6 +15,8 @@ import { AbortWrite, resolveMembership } from '@/lib/idempotency'
 import { compareMoneyExact, MoneyRangeError, MoneyScaleError, sumDecimals, sumMoney, toDbAmount } from '@/lib/money'
 import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
 import { residualSources, allocateBill, allocateDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
+import { canActOnStoredOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { insertSplitParts, splitAllocationDigest, splitBillSources } from '@/lib/pos/restaurant-bill-split-apply'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -25,7 +27,7 @@ import { splitOrderSchema } from '@/lib/validation/schemas/restaurant'
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await authWithCompany()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const denied = requirePermission(session, 'manageRestaurantOrders') || requirePermission(session, 'createSales')
+  const denied = requirePermission(session, 'takeRestaurantOrders') || requirePermission(session, 'createSales')
   if (denied) return denied
   const resource = validateParams(await params, idParamSchema)
   if (!resource.success) return resource.response
@@ -110,6 +112,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const shifts=await lockTableBillWrites(db,tenantId,target.branchId)
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
+      // The type of the STORED order is the one that counts: the waiter never
+      // protects or splits the money of a bill of a type his role does not take.
+      if(!canActOnStoredOrderType(session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
       if (input.action === 'protect_payment') {
         if (input.payments.some(p => p.method === 'cash') &&
           (!canChangeTableBillAmount(shifts) || !shifts.openShiftId)) refuse('Shift closed', 409)
@@ -132,6 +137,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if(userId)await lockBranchTableBills(db,tenantId,target.branchId)
       const order = await readBill(db, tenantId, scope, id, input.expectedUpdatedAt, input.action !== 'preview')
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
+      // The type of the STORED order is the one that counts: the waiter never
+      // splits a bill of a type his role does not take.
+      if(!canActOnStoredOrderType(session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
       requireBranchAccess(scope, order.branchId)
       if (!['open', 'closed'].includes(order.status) ||
         !((order.orderType === 'delivery' && !order.tableId) || (order.orderType === 'dine_in' && order.tableId))) {

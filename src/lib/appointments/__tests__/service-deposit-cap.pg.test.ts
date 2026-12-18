@@ -16,7 +16,7 @@ import { POST as adjustDeposit } from '@/app/api/service-appointments/[id]/depos
  *
  * The money of a deposit is reserved when the REQUEST is created, not when it
  * is selected: the row of the deposit carries the sum of the open requests
- * (drizzle/0181_service_deposits.sql, the trigger of the projection of the
+ * (drizzle/0182_service_deposits.sql, the trigger of the projection of the
  * parent), and the database refuses at the COMMIT every write that promises
  * the money twice (P4012, or the constraint service_deposits_liability_cap).
  * The selection of a request writes the instruction alone and never changes

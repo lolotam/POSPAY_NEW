@@ -22,6 +22,11 @@ jest.mock('next/navigation', () => ({
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'staff-1' } }, status: 'authenticated' }),
 }))
+// The register reads the permissions of the person; this suite is about the quantity of the returned line, so the person may do everything.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
 
 jest.mock('@/hooks/usePrint', () => ({
   quickPrint: jest.fn(async () => true),

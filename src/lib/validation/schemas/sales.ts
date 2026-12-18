@@ -5,7 +5,7 @@ import {
   cartItemSchema, recordablePaymentMethodSchema, salePaymentReferenceSchema, discountTypeSchema,
   salesOrderStatusSchema, optimisticLockSchema, positiveCurrencySchema,
   currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
-  saleQuantitySchema,
+  saleQuantitySchema, orderTypeValues,
 } from './common'
 
 // ==================== SALES ====================
@@ -220,7 +220,7 @@ const restaurantEvidence = z.object({
   additionalTipAmount:exactAmount.optional(),
   restaurantBillPartId:z.string().uuid().optional(), allocationDigest:z.string().regex(/^[0-9a-f]{64}$/).optional(),
   expectedUpdatedAt: z.string().datetime(),
-  orderType: z.enum(['dine_in','takeaway','delivery']),
+  orderType: z.enum(orderTypeValues),
   restaurantOrderId: z.string().uuid(),
   subtotal:exactAmount,discount:exactAmount.optional(),tax:exactAmount.optional(),total:exactAmount,
   tipAmount:exactAmount.optional(),amountPaid:exactAmount.optional(),creditAmount:exactAmount.optional(),

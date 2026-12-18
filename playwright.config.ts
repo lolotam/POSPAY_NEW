@@ -63,6 +63,8 @@ export default defineConfig({
     env: {
       NEXT_PUBLIC_APP_DOMAIN: '',
       NEXT_PUBLIC_LANDING_DOMAIN: '',
+      // No Next dev indicator badge over the controls (next.config.ts).
+      PLAYWRIGHT_E2E: '1',
     },
   },
 })

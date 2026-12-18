@@ -94,6 +94,20 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   (`src/lib/appointments/deposits/customer-lock.ts`, used by
   `src/lib/appointments/deposits/refunds.ts`). The order of the slots never changes: the key of
   the deposit (slot 3) and the row of the deposit come before the customer (slot 8).
+- **The stock rows of a void, before any insert.** The void of an invoice takes
+  every row of the stock it is going to write in one pass before its first insert:
+  the `items` rows by identifier (`FOR KEY SHARE`: the lock its inserts take anyway, so a stock
+  writer that holds `warehouse_stock` and then inserts into `stock_movements` never waits on it),
+  then the `warehouse_stock` rows by `item_id` (`src/app/api/sales/[id]/route.ts`,
+  `lockVoidStockRows`). Its loops then insert into `stock_movements`,
+  `serial_number_movements` or `warehouse_stock` (the row a line finds missing):
+  all three fire `track_storage` (rule 12), and the `item_id` foreign key of
+  `stock_movements` and of that insert into `warehouse_stock` takes `FOR KEY SHARE`
+  on `items`. A stock row locked by a later line used to come after both, and met
+  the other stock writers (`POST /api/sales`, the completion of a layaway, the
+  invoice of a work order) on `items` and `warehouse_stock` in the opposite order.
+  The lines themselves are read ordered by `sale_items.item_id` (then
+  `sale_items.id`), the order of the rows the pass locks.
 - **The stock before the accounts of the ledger.** Every writer of both takes the rows
   of `warehouse_stock` first and the accounts of `chart_of_accounts` after them
   (`POST /api/sales`, the void of an invoice, the completion of a layaway, the invoice
@@ -104,8 +118,8 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
 
 | Path | Order it takes |
 |---|---|
-| `POST /api/sales` | shift `sales/route.ts:1227` (`findOpenShiftOfCashier`, FOR UPDATE) → branch bills `:1761`, `:1769` → deposit key `:2771` (`lockAppointmentDeposit`, a return whose invoice a deposit funded) → the row of the deposit `:2780` (FOR UPDATE) → work_order (invoice of a work order) → work_order (key share, the work order of the invoice a return answers) → sale `:2851` (return origin) → customers `:3039` → gift_cards `:3716` → counter `:3840` → insert → stock `:4177` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:5149` `postSaleVoucherToGL`, `:5187` `postSaleToGL`) |
-| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:764` → restaurant_orders `:781` → sales_orders `:796` → sale `:807` → customers `:817` → customers again `:868` → gift_cards `:899` → stock `:1022` → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/[id]/route.ts:1262`, `:1277`) |
+| `POST /api/sales` | shift `sales/route.ts:1103` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1136` (a return, FOR UPDATE) → branch bills `:1616`, `:1624` → deposit key (`lockAppointmentDeposit`, a return whose invoice a deposit funded) → the row of the deposit (FOR UPDATE) → work_order `:2226` (invoice of a work order) → work_order `:2554` (key share, the work order of the invoice a return answers) → sale `:2566` (return origin) → customers `:2373` → gift_cards `:3312` → counter `:3437` → insert `:3445` → stock `:3756` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:4591` `postSaleVoucherToGL`, `:4627` `postSaleToGL`) |
+| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:846` → restaurant_orders `:858` → sales_orders `:873` → sale `:884` → customers `:894` → gift_cards `:976` → items `:746` → stock `:757` (both in `lockVoidStockRows`, called at `:1089`; the loops re-lock the stock at `:1121`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/[id]/route.ts:1351` `planGLReversals`, `:1366` `postVoidToGL`) |
 | `POST /api/sales/[id]/payments` | shift `branches/operations.ts:750` → branch bills `payments/route.ts:628` → sale `:652` → customers `:891` |
 | `lockInvoiceExposure` | sale `customers/credit-limit.ts:170` → customers `:173` |
 | `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:490` → work_order `:499` → sale `tenant-references.ts:567` → users `:578` → customers `:589` → sale again `commissions/cancellation.ts:64` → payments `:134` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:1043` → accounts of the ledger `gl.ts:438`, `:610` (reached from `work-orders/[id]/route.ts:1117`, `:1121`) |
