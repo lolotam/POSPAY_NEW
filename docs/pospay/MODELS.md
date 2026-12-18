@@ -2,7 +2,7 @@
 
 The model catalogue for POSPAY_NEW: which models we can use, through which CLI, what they cost, and
 what each one does in the pipeline today. Stage routing itself lives in [PIPELINE.md](PIPELINE.md);
-this file is the reference it draws on. Last updated 2026-12-19.
+this file is the reference it draws on. Last updated 2026-12-19 (tiers and fallback).
 
 Prices are per 1M tokens in USD. We pay through subscriptions (coding plans), not per token, so API
 prices are a proxy for how fast a model drains a plan's quota, not a bill.
@@ -16,14 +16,22 @@ prices are a proxy for how fast a model drains a plan's quota, not a bill.
 | Review (light/medium) | gpt-6.2-sol, medium | Codex, read-only | 2026-12-10 |
 | Review debate (heavy, money, security) | gemini carbon 4, high | agy | 2026-12-10 |
 | GitHub PR review (heavy tier, on `@codex review`) | Codex GitHub bot | GitHub | 2026-12-10 |
-| Implementer fallback when every MiniMax lane is out | gpt-6.2-sol, medium | Codex | 2026-12-11 |
+| Implementer fallback (automatic, no owner card) when DeepSeek fails: quota (2056), error or stall | GLM-5.3-Flash (`zai-coding-plan/glm-5.3-flash`) | OpenCode | 2026-12-19 |
+| A Flash model fails the same issue twice | PM decides; gpt-6.2-sol may fix | Codex | 2026-12-19 |
+
+Model tiers (owner, 2026-12-19). Compare models only within a tier:
+
+| Tier | Models | Status |
+|---|---|---|
+| Flash | DeepSeek-Flash, GLM-5.3-Flash, MiniMax M3.1 Flash | DeepSeek main, GLM-5.3-Flash fallback, M3.1 paused |
+| Large | MiniMax M4, GLM-5.4 | not used until the owner says otherwise (cost, speed) |
 
 Rules that cut across models:
 
 - The reviewer is never from the implementer's family: when MiniMax (including DeepSeek on mcode)
   implements, Codex or Carbon reviews.
-- No model outside the routing without an owner card. If a lane runs out of quota, stop and ask; do not
-  switch silently.
+- No model outside the routing without an owner card. The only automatic switch is DeepSeek-Flash to
+  GLM-5.3-Flash; report it.
 
 ## MiniMax M Plan (mcode)
 
@@ -82,7 +90,7 @@ Notes:
   input and above it on output.
 - The Coding Plan's own quota rules (windows, per-model drain) are not recorded yet. Context window
   and maximum output are not recorded yet.
-- GLM is not in the routing yet. Using it needs an owner decision.
+- GLM-5.3-Flash is the automatic implementer fallback (owner, 2026-12-19); a trial against DeepSeek-Flash is running. GLM-5.4 and GLM-5.3 are not used.
 
 Source: Z.AI pricing page (docs.z.ai), pasted by the owner 2026-12-19.
 
