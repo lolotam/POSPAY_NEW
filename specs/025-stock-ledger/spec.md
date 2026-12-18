@@ -2,7 +2,7 @@
 
 **Feature Branch**: `025-stock-ledger`  
 **Created**: 2026-12-19  
-**Status**: Clarified — ready for planning  
+**Status**: Q1–Q3 final. Valuation scope pending owner decision before T002.
 **Station**: 6.2 — Inventory  
 **Tier**: Heavy  
 **Dependency**: Station 6.1, spec 018 — item base units (not merged at specification baseline)  
@@ -53,6 +53,10 @@ The existing writers contain inconsistencies that this station must close:
 
 These decisions are final and apply to every writer, migration, audit, report, export and acceptance scenario in this specification.
 
+## Open questions for owner
+
+- **I02 — Which station owns cumulative inventory valuation rounding residuals?** Station 6.1 (spec 018, lines 615 and 747 on `inv/6.1-uom-spec`) preserves the transaction amount but assigns residual accounting and valuation layers to 6.2. This quantity ledger excludes valuation redesign and assigns FIFO layers to 6.5. When exact base-unit cost includes fractions of a fils, should 6.2 account for the accumulated difference, or which other station should do so? If 6.2 owns it, what recognition and posting rules apply? Record the dated decision and align both station boundaries before T002. Preserve the original transaction amount throughout.
+
 ## User Scenarios & Testing
 
 ### Acceptance conventions
@@ -63,7 +67,7 @@ Unless a scenario specifies otherwise:
 - Unit prices and monetary amounts are expressed in KWD to three decimal places.
 - Examples use zero tax and zero discount unless explicitly stated.
 - An ordinary user has the required document and branch permissions without allow-negative authority.
-- An authorised negative-stock user has the required document and branch permissions and an existing, server-verified allow-negative entitlement applicable to the operation.
+- An authorised negative-stock user has the required document and branch permissions and an existing, server-verified allow-negative entitlement applicable to the operation. All positive authorisation examples, including US2.3 and the concurrent sales race, require the operation-specific evidence below. Where it is absent, test refusal instead. Audit-only tests can seed an existing negative balance independently of posting authority.
 - The warehouse is active, the item is stock-tracked and the document meets its existing workflow prerequisites.
 - A refusal leaves the affected stock, reservations, movements, document state, supplier balances, payments, cash and accounting entries unchanged unless the scenario explicitly describes an existing per-line bulk response.
 - A successful stock posting creates no additional monetary effect beyond the underlying business operation.
@@ -84,7 +88,7 @@ New stock refusals expose a stable `code`. Existing branch hierarchy responses r
 | Missing, foreign-tenant or inaccessible document requested by ID | 404 | `ROW_NOT_FOUND` |
 | Missing or inaccessible warehouse requested by ID | 404 | `WAREHOUSE_NOT_FOUND` |
 | Missing or inaccessible item requested by ID | 404 | `ITEM_NOT_FOUND` |
-| Invalid or foreign-tenant related reference in a request body | 400 | `VALIDATION_FAILED` |
+| Invalid or foreign-tenant related reference in a request body, or an unsupported audit selector after scope checks | 400 | `VALIDATION_FAILED` |
 | Warehouse and document branch stamps disagree | 409 | `BRANCH_MISMATCH` |
 | Required warehouse omitted from a physical posting | 400 | `WAREHOUSE_REQUIRED` |
 | Insufficient available stock without applicable negative-stock authority | 400 | `INSUFFICIENT_STOCK` |
@@ -110,14 +114,13 @@ New stock refusals expose a stable `code`. Existing branch hierarchy responses r
 | Required purchase reversal evidence cannot be established | 409 | `PURCHASE_STOCK_REVERSAL_UNRESOLVED` |
 | Historical stock prevents ordinary item or warehouse deletion | 409 | `RESOURCE_HAS_HISTORY` |
 | Authoritative stock and ledger state prevent a consistent next posting | 409 | `STOCK_LEDGER_INCONSISTENT` |
-| Attempt to modify or delete an existing ledger entry through an application operation | 403 | `STOCK_LEDGER_IMMUTABLE` |
 | Permission resolution temporarily unavailable | 503 | `PERMISSIONS_UNAVAILABLE` |
 | Transaction deadlock or serialization failure after existing retry handling | 409 | `STOCK_CONCURRENCY_CONFLICT` |
 | Stock lock acquisition times out | 503 | `STOCK_LOCK_TIMEOUT` |
 | Unexpected stock or movement persistence failure | 500 | `STOCK_POSTING_FAILED` |
 | Required accounting posting fails without a more specific existing business refusal | 500 | `GL_POSTING_FAILED` |
 
-Database-only assertions use exact PostgreSQL SQLSTATEs where applicable. They do not require an artificial HTTP endpoint. A rejected database operation reached through an application request must surface the corresponding HTTP contract above.
+Database-only assertions use exact PostgreSQL SQLSTATEs. `GET /api/stock-movements` has no mutation operation. Verify immutability directly as `app_user` with SQLSTATE `42501`. Do not add a mutation endpoint or require a custom HTTP refusal. Existing write operations still reject client-supplied ledger fields with `400 STOCK_LEDGER_FIELDS_READ_ONLY`.
 
 ### User Story 1 — Follow an item's stock history (Priority: P1)
 
@@ -186,7 +189,7 @@ Exercise a transfer with transit loss, customer and supplier returns, a sale voi
 5. **Given** a sale consumes `2.000` units from `10.000` at `3.000 KWD`, **when** the customer returns `1.000` for `3.000 KWD`, **then** a new incoming movement raises stock from `8.000` to `9.000`. The original `6.000 KWD` sale movement remains unchanged.
 6. **Given** an eligible unpaid pending purchase with ID `P1` and invoice number `PUR-0001` received `10.000` units at `1.250 KWD` into a warehouse holding `4.000`, **when** the invoice is deleted, **then** HTTP `200` is returned, the invoice is deleted, the original incoming balance of `14.000` remains, and a new outgoing movement of `10.000` restores `4.000`. The ledger retains both `P1` and `PUR-0001`, and the existing supplier reversal of `12.500 KWD` occurs once.
 7. **Given** another eligible invoice received `10.000` units worth `12.500 KWD` but only `2.000` remain available, **when** an ordinary user deletes it, **then** HTTP `400` with `INSUFFICIENT_STOCK` is returned. The invoice, stock, original movement and supplier balance remain unchanged.
-8. **Given** the same invoice and stock, **when** a user with applicable allow-negative authority deletes it, **then** the full `10.000` is deducted, the resulting balance is `-8.000`, the `12.500 KWD` supplier reversal occurs once, and the durable invoice reference remains accessible.
+8. **Given** the same invoice and stock, **when** a user with an enabled POS profile attempts deletion, **then** the profile grants no purchase authority. At baseline expect HTTP `400` with `INSUFFICIENT_STOCK` and the unchanged state in scenario 7. Only if the integration head independently authorises this purchase operation does FR-061.8's success case apply.
 9. **Given** an eligible draft purchase worth `12.500 KWD` that never received its `10.000` units, **when** it is deleted, **then** HTTP `200` is returned with no movement, no physical stock change and no supplier balance reversal.
 10. **Given** a completed transfer of `6.000` units worth `12.000 KWD`, **when** the existing reverse-transfer workflow sends `2.000` back, **then** new movements record the `4.000 KWD` equivalent quantity at the respective warehouses. The original transfer movements remain unchanged.
 
@@ -213,7 +216,7 @@ Run the existing stock audit against independently seeded balanced, inconsistent
 5. **Given** an authorised deduction of `5.000` from `2.000` at `2.000 KWD`, **when** reconciliation runs against the resulting `-3.000`, **then** the audit reports negative stock equivalent to `-6.000 KWD` and zero continuity or balance mismatches.
 6. **Given** a deleted purchase invoice for `10.000` units worth `12.500 KWD` with a matching reversal and durable invoice reference, **when** reconciliation runs, **then** neither movement is classified as an unexplained orphan.
 7. **Given** an authorised operator establishes a genuine physical correction from `10.000` to `9.500` at `2.000 KWD`, **when** the correction is posted through the existing adjustment workflow, **then** a new signed adjustment of `-0.500` explains the `1.000 KWD` equivalent shortage and every earlier movement remains unchanged.
-8. **Given** a user restricted to branch A, **when** that user explicitly requests branch B's reconciliation for `10.000` units worth `20.000 KWD`, **then** HTTP `403` with `BRANCH_OUT_OF_SCOPE` is returned without disclosing the balance or any finding.
+8. **Given** a branch A user with the required operation permission, **when** that user requests `GET /api/audit?branchId=<B>`, **then** return HTTP `403` with reason `BRANCH_OUT_OF_SCOPE`. A separate `GET /api/audit` returns HTTP `403` with reason `COMPANY_SCOPE_REQUIRED`. Neither discloses branch B's `10.000` units, `20.000 KWD` or any finding.
 
 ---
 
@@ -297,6 +300,14 @@ Every decrement is evaluated against the locked available quantity using the exi
 | `-2.000` | Incoming `1.000` | No | Success, balance `-1.000` | `2.000 KWD` received |
 
 A client-supplied permission flag, a role name alone or a register belonging to another user or tenant cannot establish negative-stock authority.
+
+| Decrement context | Existing authority to verify under Q2 |
+|---|---|
+| W06 POS sale | Only the applicable `pos_profiles.allowNegativeStock` on the server-resolved active register profile for this actor, tenant, branch and sale. A stored setting alone does not prove applicability. |
+| Other W06 paths, W02–W05, W07–W09, W11 and W14–W17, including purchase cancellation, deletion and supplier return | No applicable grant identified at baseline. Refuse insufficient stock even for a POS profile holder. |
+| W01, W10, W12–W13 and W18–W20 | No physical decrement in the listed operations. Apply the same evidence requirement to any additional decrement discovered at integration. |
+
+Record the effective source or absence for each operation at integration. Never infer permission from an adjacent workflow. Without proof return `400 INSUFFICIENT_STOCK` for a shortage. Preserve `503 PERMISSIONS_UNAVAILABLE` for a resolution outage.
 
 Negative-stock authority does not bypass branch access, document eligibility, serial-number validity, quantity precision or accounting requirements.
 
@@ -492,6 +503,7 @@ Every movement MUST preserve its source reference, posting time, branch, actor w
 1. Sell `2.000` from `10.000` for `5.000 KWD` against `INV-0001` using actor U1 and cost centre C1.
 2. Void the sale and verify the original movement remains at `8.000`, the compensating movement restores `10.000`, and both retain the applicable reference, branch, time, actor and cost centre.
 3. Delete an eligible purchase for `10.000` worth `12.500 KWD`. Verify its reversal retains both invoice ID and invoice number after the source row is gone.
+4. For W12 and W14 verify the receipt ID, receipt-line ID, PO association and actual posted base quantity. Link each compensation to its exact original movement.
 
 #### FR-012 — Quantity validation
 
@@ -588,6 +600,7 @@ Changes limited to reservations, minimum stock, reorder quantity or bin location
 1. From physical stock `10.000`, reserve `3.000`, change minimum stock to `2.000`, reorder quantity to `5.000` and bin location to `A-01`.
 2. Verify physical stock `10.000`, available stock `7.000`, zero new physical movements and `0.000 KWD` new financial effect.
 3. Release the reservation and verify availability returns to `10.000` without a movement.
+4. Reserve and release on two orders listing the same X and Y in opposite orders. Apply FR-028 before either mutation. Verify unchanged positions and balances with no new movement.
 
 #### FR-021 — Zero changes
 
@@ -629,6 +642,8 @@ Paths beginning with `api/` are relative to `src/app/`. Paths beginning with `li
 
 The acceptance examples in this inventory are mandatory writer-specific tests. Independent examples start with fresh fixtures unless otherwise specified.
 
+For W12–W14, start at `6.000` and receive separate partial receipts for the same PO line and warehouse. Post A `2.000`, record B `1.000` with `updateStock=false`, then post C `3.000`. Cancelling B updates the document only, leaving `11.000`, position and movement count unchanged. Cancelling C reverses only its `3.000`, leaving `8.000` and A intact. A repeated cancellation must never deduct twice. W13 must neither duplicate earlier postings nor attribute invoice-only stock to B. Use line-level posted evidence less linked reversals. If historical evidence is ambiguous, return `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED` atomically.
+
 | ID | Existing writer | Required behaviour and acceptance example |
 |---|---|---|
 | W01 | `api/items/route.ts` | Creating `10.000` units at `2.000 KWD` establishes one opening of `10.000` without a `20.000 KWD` accounting voucher. |
@@ -640,11 +655,11 @@ The acceptance examples in this inventory are mandatory writer-specific tests. I
 | W07 | `api/sales/[id]/route.ts` | Void a `2.000`-unit sale worth `6.000 KWD`. Verify `8.000` becomes `10.000` through one compensating movement. Restored reservations produce no extra physical movement. |
 | W08 | `lib/pos/split-issuance.ts` | `deductOrderRecipes` consumes `0.250` kg for each of two portions sold for `6.000 KWD` total. Verify `2.000` kg becomes `1.500` kg exactly once across split payments. `reserveSerialShare` produces no physical movement. |
 | W09 | `api/layaways/[id]/complete/route.ts` | Complete a layaway of `3.000` units worth `9.000 KWD` against `10.000`. Verify one outgoing effect and balance `7.000`. |
-| W10 | `api/sales-orders/[id]/route.ts` | Reserve and release `3.000` units from `10.000` on a `9.000 KWD` order. Verify physical stock remains `10.000`, no movement and no additional financial posting. |
+| W10 | `api/sales-orders/[id]/route.ts` | Prepare the complete sorted lock set for both operations. Reserve and release `3.000` units from `10.000` on a `9.000 KWD` order. Verify physical stock remains `10.000`, no movement and no additional financial posting. |
 | W11 | `api/sales-orders/[id]/create-invoice/route.ts` | Fulfil `3.000` reserved units worth `9.000 KWD`. Verify stock `10.000` becomes `7.000`, reservation is released, and only one physical deduction occurs. |
-| W12 | `api/purchase-orders/[id]/receive/route.ts` | Receive `4.000` units worth `5.000 KWD` into `6.000`. Verify incoming quantity `4.000` and balance `10.000`. |
+| W12 | `api/purchase-orders/[id]/receive/route.ts` | Receive `4.000` units worth `5.000 KWD` into `6.000`. Verify incoming quantity `4.000` and balance `10.000`. Record the receipt and line identity on the movement. With `updateStock=false` persist the receipt with zero posted quantity and no movement. |
 | W13 | `api/purchase-orders/[id]/create-invoice/route.ts` | Invoice `4.000` units worth `5.000 KWD`. When stock is updated, verify `6.000` becomes `10.000` once. When already received or stock update is disabled, verify no duplicate incoming movement. |
-| W14 | `api/purchase-receipts/[id]/route.ts` | Cancel an accepted receipt of `4.000` worth `5.000 KWD`. Verify `10.000` becomes `6.000` through a compensating outgoing movement. With only `2.000` available and no negative authority, verify HTTP `400` with `INSUFFICIENT_STOCK`. |
+| W14 | `api/purchase-receipts/[id]/route.ts` | Cancel a physically posted receipt of `4.000` worth `5.000 KWD`. Verify `10.000` becomes `6.000` through a compensating outgoing movement. With only `2.000` available and no negative authority, verify HTTP `400` with `INSUFFICIENT_STOCK`. |
 | W15 | `api/purchases/[id]/route.ts` | Submit, cancel and independently delete eligible purchases for `10.000` at `1.250 KWD`. Verify the original receipt and each applicable reversal remain immutable, the correct `12.500 KWD` supplier effect occurs once, and deletion retains invoice ID and number. |
 | W16 | `api/purchases/[id]/return/route.ts` | Return `2.000` units worth `2.500 KWD` from `10.000` to a supplier. Verify outgoing quantity `2.000` and balance `8.000`. |
 | W17 | `api/work-orders/[id]/invoice/route.ts` | Invoice `2.000` parts worth `8.000 KWD` from `10.000`. Verify one outgoing effect and balance `8.000`. |
@@ -680,7 +695,7 @@ Every runtime writer W01–W20 MUST use the shared posting contract or have the 
 
 1. Execute all twenty writer scenarios in the inventory above.
 2. Verify every successful physical change has the expected movement, with no unmatched change of even `0.001`.
-3. Exercise each applicable outgoing writer from `2.000` with a requested decrement of `5.000` worth `10.000 KWD`. Without applicable authority, verify HTTP `400` with `INSUFFICIENT_STOCK`. With applicable authority, verify a full deduction and balance `-3.000`.
+3. Exercise each applicable outgoing writer from `2.000` with a requested decrement of `5.000` worth `10.000 KWD`. Without applicable authority, verify HTTP `400` with `INSUFFICIENT_STOCK`. Only for operations with a verified source in the Negative stock table, verify a full deduction and balance `-3.000`.
 4. Verify W10 produces zero physical movements and W19 and W20 respect their independent deletion boundaries.
 
 #### FR-025 — Integration-head writer inventory
@@ -742,7 +757,7 @@ Every stock operation MUST preserve the global order and take only the locks req
 
 #### FR-028 — Complete and deterministic stock lock set
 
-A multi-item or multi-warehouse operation MUST determine every affected stock key before posting its first movement. Item locks MUST be acquired in ascending item identifier order, followed by warehouse-stock locks in ascending `item_id`, then `warehouse_id` order within the tenant.
+A multi-item or multi-warehouse operation MUST determine every affected stock key before posting its first movement. Item locks MUST be acquired in ascending item identifier order, followed by warehouse-stock locks in ascending `item_id`, then `warehouse_id` order within the tenant. W10 reservation and release must use the same full lock pass before the first reservation write, even though neither posts a movement.
 
 **Acceptance criteria**
 
@@ -750,6 +765,7 @@ A multi-item or multi-warehouse operation MUST determine every affected stock ke
 2. Concurrently submit documents listing X then Y and Y then X, each deducting `2.000` of both items.
 3. Verify both documents complete for `8.000 KWD` each, X and Y both finish at `6.000`, and no deadlock occurs.
 4. Repeat with opposite warehouse input orders and verify the same deterministic lock ordering.
+5. Repeat with W10 reservations and releases in opposite line orders as specified in the concurrency matrix.
 
 #### FR-029 — Existing stock row locks
 
@@ -811,6 +827,7 @@ Existing affected paths that violate the authoritative order MUST be corrected. 
 2. Verify the stock lock precedes the first applicable storage and GL locks, the balance is `10.000`, and the purchase amount is `5.000 KWD`.
 3. Repeat with stock update disabled. Verify no physical movement and unchanged stock of `6.000`.
 4. Run competing purchase-order invoicing and selling on the same item. Verify both accepted effects survive without SQLSTATE `40P01`.
+5. For W12 verify `nextDocumentNumber` for `GRN` precedes all item and stock locks. Acquire the complete stock set before the first tracked insert can lock `tenant_usage`. Prove both boundaries under contention.
 
 #### FR-035 — Transaction failure safety
 
@@ -909,7 +926,7 @@ Every post-cutover physical movement MUST carry a valid warehouse, posting posit
 
 #### FR-044 — Existing stock without movement history
 
-Every non-zero warehouse-stock key without historical movements MUST receive an opening equal to its actual cutover quantity.
+This is the no-history case of FR-036. Run it in the same migration suite and retain FR-044 for the subsequent sale check.
 
 **Acceptance criteria**
 
@@ -984,7 +1001,7 @@ Reconciliation MUST independently replay authoritative movements from the openin
 
 #### FR-051 — Complete discrepancy detection
 
-The audit MUST distinguish missing history, missing warehouse stock, latest-balance mismatches, broken continuity, duplicate positions, duplicate openings, incomplete authoritative movements and unavailable historical information.
+The audit MUST distinguish missing history, missing warehouse stock, latest-balance mismatches, broken continuity, missing positions, duplicate positions, duplicate openings, incomplete authoritative movements and unavailable historical information.
 
 **Acceptance criteria**
 
@@ -997,16 +1014,17 @@ Seed each case independently using controlled fixtures. Corrupt fixtures may be 
 | Latest ledger `10.000`, physical `9.999` | `STOCK_BALANCE_MISMATCH` |
 | Receipt of `2.000` after `10.000` showing `11.000` | `STOCK_CONTINUITY_MISMATCH` |
 | Two authoritative movements sharing one posting position | `DUPLICATE_STOCK_POSITION` |
+| Positions `1,3,4` with opening `10.000`, receipt `+5.000`, sale `-2.000`, correct balances `10.000,15.000,13.000`, stock `13.000` and latest position `4` | One `STOCK_POSITION_GAP` at position `3` (expected `2`), zero arithmetic or final-balance mismatches |
 | Two opening baselines of `10.000` | `DUPLICATE_STOCK_OPENING` |
 | Authoritative movement missing warehouse, position or balance | `INCOMPLETE_STOCK_MOVEMENT` |
 | Legacy movement of `2.000` worth `4.000 KWD` without warehouse attribution | `LEGACY_WAREHOUSE_UNAVAILABLE` |
 | Legacy movement with unavailable historical balance | `LEGACY_BALANCE_UNAVAILABLE` |
 
-Legacy availability findings are informational and MUST NOT create a false post-cutover mismatch.
+Legacy availability findings are informational and MUST NOT create a false post-cutover mismatch. For each key, authoritative positions start at 1 even after implicit zero. Check successive distinct positions for gaps independently of arithmetic and duplicate detection. Exclude legacy rows. An untouched implicit-zero key needs no movement.
 
 #### FR-052 — Actionable audit findings
 
-Each discrepancy MUST identify tenant-scoped item, warehouse where known, expected balance, actual balance, signed difference, finding type and relevant movement where available.
+Each discrepancy MUST identify tenant-scoped item, warehouse where known, expected balance, actual balance, signed difference, finding type and relevant movement where available. For a position gap include expected and observed positions and the first movement after the gap. Do not infer any missing quantity or monetary loss.
 
 **Acceptance criteria**
 
@@ -1035,7 +1053,7 @@ Reconciliation MUST NOT silently repair, insert, update or delete stock or ledge
 1. Seed warehouse stock `9.000` against ledger `10.000`, representing a `2.000 KWD` difference at `2.000 KWD` per unit.
 2. Run reconciliation twice.
 3. Verify identical findings, warehouse stock `9.000`, ledger balance `10.000`, unchanged movement count and `0.000 KWD` financial effect.
-4. Verify an attempted ordinary ledger edit returns HTTP `403` with `STOCK_LEDGER_IMMUTABLE`.
+4. Attempt an ordinary SQL `UPDATE` of the audited movement as `app_user`. Verify SQLSTATE `42501` and unchanged evidence.
 
 #### FR-055 — Independent negative-stock findings
 
@@ -1082,7 +1100,7 @@ Audit result limits MUST NOT silently exclude stock keys. Total finding counts a
 1. As `app_user` in the appropriate tenant context, read an existing opening of `10.000` and insert a valid `2.000` receipt worth `4.000 KWD` through the posting contract.
 2. Independently attempt `UPDATE`, `DELETE` and `TRUNCATE` against the ledger.
 3. Verify each database operation fails with SQLSTATE `42501` and the ledger remains at `12.000`.
-4. Verify any equivalent ordinary application mutation request returns HTTP `403` with `STOCK_LEDGER_IMMUTABLE`.
+4. Re-read history through the existing GET operation after each failed transaction and verify the original movement IDs, quantities and balances remain intact.
 
 #### FR-059 — Effective application-role grants
 
@@ -1119,7 +1137,7 @@ The deletion MUST preserve all historical movements and compensate only the stoc
 5. Attempt deletion of an invoice with an ineligible status. Verify HTTP `400` with `PURCHASE_DELETE_INVALID_STATUS`.
 6. Attempt deletion of an otherwise eligible purchase with `1.000 KWD` paid. Verify HTTP `400` with `PURCHASE_HAS_PAYMENTS`.
 7. Attempt to reverse `10.000` with only `2.000` available and no applicable negative authority. Verify HTTP `400` with `INSUFFICIENT_STOCK` and no invoice deletion or financial reversal.
-8. Repeat with applicable negative authority. Verify HTTP `200`, full deduction of `10.000`, balance `-8.000`, one `12.500 KWD` supplier reversal and durable invoice evidence.
+8. Repeat with `pos_profiles.allowNegativeStock` enabled. At baseline verify the same atomic refusal as check 7. Only if T003 documents an independent existing purchase-deletion entitlement, also verify HTTP `200`, full deduction of `10.000`, balance `-8.000`, one `12.500 KWD` supplier reversal and durable invoice evidence for its holder.
 9. Seed a purchase with documented receipt of `6.000` from an invoice quantity of `10.000`, where existing deletion eligibility permits it. Verify reversal of exactly `6.000`, with no fictitious deduction of `4.000`.
 10. Where required historical receipt evidence is insufficient to identify the quantity or warehouse reliably, verify HTTP `409` with `PURCHASE_STOCK_REVERSAL_UNRESOLVED` and no guessed reversal.
 11. Force failure of the reversal movement or its durable reference. Verify HTTP `500` with `STOCK_POSTING_FAILED` and rollback of the invoice deletion, supplier update, stock change and associated financial entries.
@@ -1185,13 +1203,15 @@ A movement MUST carry the branch of the affected warehouse at posting time. A tr
 
 A user with access to one branch MUST NOT obtain another branch's movements, openings, balances, reconciliation findings or export data.
 
+Audit start, results and progress remain company-only. After authentication and applicable operation permissions, check any explicit `branchId` query parameter against actor scope before `requireCompanyScreen`. An out-of-scope selection fails first with `BRANCH_OUT_OF_SCOPE`. An in-scope selection or no selection still requires company access. The audit has no branch filter. Reject a selector from a company-authorised caller with `400 VALIDATION_FAILED` to prevent an unintended company-wide operation. Only an authorised request without a selector may proceed.
+
 **Acceptance criteria**
 
 1. Seed BA with `10.000` worth `20.000 KWD` and BB with `25.000` worth `50.000 KWD`.
 2. Read history, reports, exports and available reconciliation results as a BA-only user. Verify no BB row, balance, amount, identifier or aggregate contribution is disclosed.
 3. Explicitly select BB. Verify HTTP `403` with `BRANCH_OUT_OF_SCOPE`.
 4. Request a BB document by an inaccessible identifier. Verify HTTP `404` with `ROW_NOT_FOUND`.
-5. Attempt a company-wide audit operation requiring company authority. Verify HTTP `403` with `COMPANY_SCOPE_REQUIRED`.
+5. As the BA-only user, request audit start, results and progress separately with BB, with BA and without a selector. Expect HTTP `403` with `BRANCH_OUT_OF_SCOPE` for BB and `COMPANY_SCOPE_REQUIRED` for the other two. Verify no job starts and no findings, counts or progress leak. Verify the company-authorised cases above.
 
 #### FR-068 — Database-enforced ledger integrity
 
@@ -1201,8 +1221,8 @@ The database MUST reject incomplete or inconsistent authoritative movement entri
 
 1. Establish an authoritative balance of `10.000` and attempt malformed entries representing `2.000` units worth `4.000 KWD`.
 2. Verify missing required authoritative fields fail the applicable not-null or check constraint with SQLSTATE `23502` or `23514`.
-3. Verify an invalid signed magnitude or inconsistent authoritative balance fails with SQLSTATE `23514`.
-4. Verify a duplicate authoritative position or opening fails with SQLSTATE `23505`.
+3. Use a fresh posting key and the next unused position. Verify an invalid signed magnitude and a wrong resulting balance independently fail with SQLSTATE `23514`.
+4. In separate transactions use otherwise well-formed rows with fresh IDs and posting keys. Duplicate an ordinary position, then separately repeat a permitted opening at position 1. Both must fail with SQLSTATE `23505` before predecessor or running-balance checks can return `23514`.
 5. Verify an ordinary application request attempting to create legacy metadata returns HTTP `400` with `STOCK_LEDGER_FIELDS_READ_ONLY`.
 6. Verify all refused entries leave stock `10.000`, history unchanged and `0.000 KWD` committed financial effect.
 
@@ -1229,6 +1249,7 @@ The existing movement API, inventory report and stock-movement export MUST expos
 2. Read the API, inventory report and export for the same scope.
 3. Verify all three surfaces agree on the movement identities, quantities, directions, base units and balances `10.000`, `15.000`, `13.000`.
 4. Verify deleted purchase `PUR-0001` for `12.500 KWD` retains its invoice ID and number across all three surfaces.
+5. Link one `10.000` receipt to two compensations of `4.000` and `6.000`. Filter to that invoice. Verify three distinct movement IDs exactly once across pages of size two, report and export, with one invoice identity, total incoming `10.000`, outgoing `10.000` and net `0.000`.
 
 #### FR-071 — Filter-independent balances
 
@@ -1310,7 +1331,7 @@ No path may silently clamp, silently reduce the quantity or create an undocument
 **Acceptance criteria**
 
 1. From available `2.000`, request a decrement of `5.000` worth `10.000 KWD` without applicable authority. Verify HTTP `400` with `INSUFFICIENT_STOCK`, stock `2.000` and no movement.
-2. Repeat with applicable server-verified authority. Verify outgoing magnitude `5.000`, signed effect `-5.000`, balance `-3.000` and the full `10.000 KWD` business amount where applicable.
+2. Repeat only on a path with verified authority from the Negative stock table. For all other paths repeat check 1 with an unrelated enabled profile. Verify outgoing magnitude `5.000`, signed effect `-5.000`, balance `-3.000` and the full `10.000 KWD` business amount where applicable.
 3. Repeat without authority while supplying `allowNegativeStock: true` in client-controlled input. Verify the client claim grants no permission and the operation returns HTTP `400` with `INSUFFICIENT_STOCK`.
 4. Set `10.000` physical stock with `3.000` reserved for unrelated operations. Attempt an ordinary sale of `8.000` worth `16.000 KWD`. Verify HTTP `400` with `INSUFFICIENT_STOCK` and unchanged reservations.
 5. Deduct exactly the available `7.000` for `14.000 KWD`. Verify physical stock `3.000`, reserved stock `3.000` and available stock `0.000`.
@@ -1418,7 +1439,7 @@ Required fixture groups include:
 - Transfer approval, shipment, receipt, transit loss, reversal and cancellation.
 - Reservation changes without physical movements.
 - Initial receipt into a missing stock row.
-- Authorised and unauthorised negative-stock deductions for every applicable writer.
+- Insufficient-stock refusal for every decrement writer and full negative deduction only with proven applicable authority.
 - Exact fractional quantities, monetary rounding and precision boundaries.
 - Unavailable base-unit conversions and overflow.
 - Historical migration with apparently complete, ambiguous and null-warehouse movements.
@@ -1448,6 +1469,8 @@ Use `*.pg.test.ts` against local throwaway PostgreSQL 18 only for genuine concur
 | Concurrent first receipts | Missing row, receipts `2.500` and `3.750` at `2.000 KWD` | One stock row, final `6.250`, total `12.500 KWD` |
 | Opposing transfers | A `20.000`, B `10.000`, transfer `3.000` A to B and `2.000` B to A at `2.000 KWD` | After shipment and receipt A `19.000`, B `11.000`, no `40P01` |
 | Opposite multi-item order | X `10.000`, Y `10.000`, two documents each deducting `2.000` from both | X `6.000`, Y `6.000`, combined `16.000 KWD`, no deadlock |
+| W10 opposite reservation orders | Two orders X/Y and Y/X each reserve `2.000` per item from `10.000` each, then release concurrently | Reserved each `0.000` to `4.000` to `0.000`, physical each `10.000`, unchanged positions, zero movements, no `40P01` |
+| W12 GRN contention | Hold the GRN counter, a required stock row and `tenant_usage` in three independent runs | Counter wait holds no stock locks. Stock wait holds the counter and leaves `tenant_usage` free. A separate storage wait holds the counter and all stock locks. After release each receipt posts exactly once without `40P01` |
 | Missing and existing stock rows | X `10.000`, Y absent, concurrent receipts of X `2.000` and Y `3.000` per document | X `14.000`, Y `6.000`, one Y row, `20.000 KWD` received |
 | Purchase deletion versus sale | `10.000` available, reversal `10.000` worth `12.500 KWD` competing with ordinary sale `2.000` | Only the valid serialized outcome commits. The insufficient operation returns HTTP `400` `INSUFFICIENT_STOCK` |
 | Stock posting followed by competing GL refusal | `10.000`, proposed deduction `3.000` worth `6.000 KWD` | Failed transaction leaves stock `10.000`, zero committed movement and monetary effect |
@@ -1505,7 +1528,7 @@ These gates describe future implementation acceptance. This specification does n
 - Stable refusal codes added by this specification are technical contract definitions for previously unstructured errors. They do not establish additional product permissions.
 - Existing movement references remain compatible with sales, purchase, work-order and transfer reporting.
 - Existing per-line bulk validation may continue, with explicit line statuses and codes. A transaction-level failure must never commit partial ledger state.
-- No new monetary valuation or costing policy is introduced.
+- Existing money rules remain in force pending the I02 owner decision. Do not infer a residual policy from quantity rounding.
 - The PM determines the migration number, posting-position representation, durable-reference representation and missing-key serialization mechanism during planning, subject to the observable requirements in this specification.
 - The writer inventory must be refreshed against the integration head before implementation.
 - Database-only assertions are verified through database privileges, constraints and SQLSTATEs. HTTP assertions apply to the corresponding application operations.

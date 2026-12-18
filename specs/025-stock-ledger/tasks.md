@@ -1,13 +1,3 @@
-محتوى `specs/025-stock-ledger/tasks.md` جاهز أدناه. **لم أعدّل أي ملف**. `spec.md` بالفعل خالي من علامات الاستيضاح.
-
-- **97 مهمة** مرتبة، باختبارات قبل التنفيذ.
-- تغطية كل `FR-001–FR-079` و`W01–W20` و`SC-001–SC-020` والسيناريوهات الـ38.
-- ترتيب القصص حسب الاعتماديات الفنية، لأن كلها `P1`.
-- دمج 6.1 وتعيين رقم الترحيل ما زالا معلقين.
-- Spec Kit استرجع القالب بنجاح. بيئة القراءة فقط منعت حفظ `.specify/feature.json`.
-- لم أشغّل اختبارات أو migrations.
-
-````markdown
 # Tasks: Stock Ledger with Running Balance
 
 **Feature**: 025-stock-ledger  
@@ -17,7 +7,7 @@
 **Input**: `specs/025-stock-ledger/spec.md`, `specs/025-stock-ledger/plan.md`  
 **Dependency**: Station 6.1 — `specs/018-units-of-measure/spec.md`  
 **Migration**: `drizzle/NNNN_stock_ledger.sql`  
-**Status**: Planned
+**Status**: Drafted. I02 requires an owner decision before T002.
 
 ## Execution rules
 
@@ -48,9 +38,9 @@
 
 **Purpose**: Confirm the integrated design and establish implementation boundaries.
 
-- [ ] T001 Run `/speckit-analyze` against `specs/025-stock-ledger/spec.md`, `specs/025-stock-ledger/plan.md` and `specs/025-stock-ledger/tasks.md`. Complete the heavy plan critique and resolve material inconsistencies before implementation.
-- [ ] T002 Integrate the accepted station 6.1 implementation and confirm the base-unit, exact conversion, document snapshot and normalized sale-line contracts against `specs/018-units-of-measure/spec.md`, `src/lib/db/schema.ts` and `src/app/api/sales/route.ts`.
-- [ ] T003 Refresh the runtime writer inventory in `specs/025-stock-ledger/plan.md` against the integrated head. Search direct, aliased, indirect and raw SQL stock mutations, imports, replacements, deletes and movement writes. Record each additional writer, exact path and assigned regression test.
+- [ ] T001 Obtain the owner decision for I02 under **Open questions for owner** in `specs/025-stock-ledger/spec.md`. Record the dated owner decision, responsible station and agreed boundary with 6.1. Align the plan, acceptance tests and tasks with that decision. Recheck the constitution, rerun `/speckit-analyze` on the three artifacts and complete the heavy plan critique. Resolve material inconsistencies before T002.
+- [ ] T002 Only after T001 records the responsible station, integrate the accepted station 6.1 implementation and confirm the base-unit, exact conversion, document snapshot and normalized sale-line contracts against `specs/018-units-of-measure/spec.md`, `src/lib/db/schema.ts` and `src/app/api/sales/route.ts`.
+- [ ] T003 Refresh the runtime writer inventory in `specs/025-stock-ledger/plan.md` against the integrated head. Search direct, aliased, indirect and raw SQL stock mutations, imports, replacements, deletes and movement writes. Record each additional writer, exact path and assigned regression test. For each decrement record the existing applicable server authority and its scope or explicitly record none. Verify W06 POS profile binding independently of W14–W16.
 - [ ] T004 Confirm the PM-assigned migration number against `drizzle/meta/_journal.json`. Record the coordinated implementation boundaries, writer ownership and required lock-order corrections in `specs/025-stock-ledger/plan.md` and check them against `docs/pospay/LOCK_ORDER.md`.
 
 **Checkpoint**: Integrated conversion contract, complete writer inventory, migration assignment and implementation boundaries confirmed.
@@ -61,7 +51,7 @@
 
 - [ ] T005 Create reusable isolated fixtures in `src/lib/inventory/testing/stock-ledger-fixtures.ts` for two tenants, multiple branches and warehouses, tracked items, services, reservations, serials, 6.1 units, actors, documents, money snapshots, historical data, controlled corruption and transaction failure injection.
 - [ ] T006 [P] Create `src/app/api/__tests__/stock-ledger-writers.pglite.test.ts` with a parameterized W01–W20 acceptance matrix and every additional T003 writer. Compare exact stock and movement effects, legitimate exceptions, business amounts and the absence of unmatched changes as small as `0.001`.
-- [ ] T007 [P] Create `src/app/api/__tests__/stock-ledger-refusals.pglite.test.ts` covering all 39 normative refusal rows in `specs/025-stock-ledger/spec.md`. Exercise applicable real handlers, verify status and machine-readable field, and compare complete before/after business snapshots. Use database-only assertions where the specification requires them.
+- [ ] T007 [P] Create `src/app/api/__tests__/stock-ledger-refusals.pglite.test.ts` covering all 38 normative HTTP refusal rows in `specs/025-stock-ledger/spec.md`. Exercise applicable real handlers, verify status and machine-readable field, and compare complete before/after business snapshots. Use database-only assertions where the specification requires them.
 - [ ] T008 [P] Create `src/app/api/__tests__/stock-ledger-money.pglite.test.ts` covering server totals, `1.500 × 2.500 = 3.750 KWD`, rejection of `3.749`, `0.125 × 1.004 = 0.126 KWD`, currency minor units, auto-post on/off, cash, receivables, supplier reversals, GL failures and financial neutrality.
 - [ ] T009 [P] Create `src/lib/inventory/__tests__/stock-ledger-writer-guard.test.ts` to detect unauthorized runtime mutations of `current_stock`, ledger positions and movement rows, including aliases and raw SQL. Allow only documented migration, fixture, initialization, reservation, metadata and privileged-erasure boundaries.
 - [ ] T010 [P] Create `e2e/tests/stock-ledger.spec.ts` covering existing movement screens, reporting, stale-count resolution and audit results in Arabic RTL and English LTR at 390, 820, 1024 and 1440 px, including loading, empty, refusal, negative, deleted-reference and unavailable states.
@@ -76,17 +66,17 @@
 
 ### Tests first
 
-- [ ] T011 [P] [US5] Create `src/lib/inventory/__tests__/stock-ledger-migration.pglite.test.ts` covering FR-036–FR-044, FR-046 and FR-047. Verify historical business fields by ID, exact opening quantities, origin, branch and unit, reruns after sales, later implicit-zero keys, invalid relationships, journal order and full rollback after a later migration failure.
-- [ ] T012 [P] [US5] Create `src/lib/inventory/__tests__/stock-ledger-access.pglite.test.ts` applying the broad-grant behaviour from `drizzle/0073_rls_app_role.sql`. Verify effective inherited grants, forced RLS, scoped SELECT/INSERT, two-tenant isolation and SQLSTATE `42501` for forbidden movement and evidence mutations.
-- [ ] T013 [P] [US5] Create `src/lib/inventory/__tests__/stock-ledger-integrity.pglite.test.ts` covering malformed authoritative rows, invalid signs, arithmetic, duplicate positions/openings, unauthorized legacy or cutover classifications, unpaired stock changes, initial non-zero inserts and history replacement. Assert applicable SQLSTATEs `23502`, `23514`, `23505` and `42501`.
+- [ ] T011 [P] [US5] Create `src/lib/inventory/__tests__/stock-ledger-migration.pglite.test.ts` covering FR-036–FR-044, FR-046 and FR-047. Verify historical business fields by ID, exact opening quantities, origin, branch and unit, reruns after sales, later implicit-zero keys, invalid relationships, journal order and full rollback after a later migration failure. Include FR-044 as the no-history fixture under FR-036. Verify one opening of `8.000` and the subsequent sale balance `6.750` after writer integration.
+- [ ] T012 [P] [US5] Create `src/lib/inventory/__tests__/stock-ledger-access.pglite.test.ts` applying the broad-grant behaviour from `drizzle/0073_rls_app_role.sql`. Verify effective inherited grants, forced RLS, scoped SELECT/INSERT, two-tenant isolation and SQLSTATE `42501` for forbidden movement and evidence mutations. Attempt `UPDATE`, `DELETE` and `TRUNCATE` in separate transactions. Verify unchanged rows after each rollback. T064 verifies the GET response after T073. No mutation route is required.
+- [ ] T013 [P] [US5] Create `src/lib/inventory/__tests__/stock-ledger-integrity.pglite.test.ts` covering malformed authoritative rows, invalid signs, arithmetic, duplicate positions/openings, unauthorized legacy or cutover classifications, unpaired stock changes, initial non-zero inserts and history replacement. Assert applicable SQLSTATEs `23502`, `23514`, `23505` and `42501`. Isolate duplicate ordinary position and repeated valid opening (`23505` each) with fresh IDs and posting keys. Separately try a fresh next position with wrong arithmetic (`23514`). Verify rollback after each case.
 - [ ] T014 [P] [US5] Create `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` with the isolated `TEST_PG_URL` harness, independent connections and deterministic barriers. Race migration against a `2.000` receipt from `10.000`, proving both permitted boundaries finish at `12.000` with one receipt effect.
 - [ ] T015 [P] [US5] Create `src/app/api/__tests__/stock-ledger-deletion.pglite.test.ts` covering W19, W20, ordinary item and warehouse deletion at zero stock, permitted deactivation, denied ordinary erasure, authorized tenant erasure and preservation of the second tenant's ledger and deletion references.
 
 ### Implementation
 
-- [ ] T016 [US5] Extend `src/lib/db/schema.ts` with `warehouse_stock.ledger_position`, the planned movement metadata, `stock_take_items.expected_ledger_position` and `stock_purchase_deletion_refs`. Reuse integrated 6.1 fields and model tenant-safe relationships, checks and indexes.
+- [ ] T016 [US5] Extend `src/lib/db/schema.ts` with `warehouse_stock.ledger_position`, the planned movement metadata, `stock_take_items.expected_ledger_position` and `stock_purchase_deletion_refs`. Reuse integrated 6.1 fields and model tenant-safe relationships, checks and indexes. Include receipt identity, scoped receipt-line links and `purchase_receipt_items.posted_base_quantity` with explicit zero for unposted lines and null for unknown historical evidence.
 - [ ] T017 [US5] Implement the exclusive cutover and backfill in `drizzle/NNNN_stock_ledger.sql`. Validate relationships, preserve historical business fields, classify legacy rows, identify uninitialized stock keys, create exactly one signed `opening_balance` per existing key and finalize migrated positions at 1 and new positions at 0.
-- [ ] T018 [US5] Add authoritative position, opening and posting-identity uniqueness, source and reversal indexes, completeness checks, arithmetic insertion validation and deferred stock-to-movement pairing in `drizzle/NNNN_stock_ledger.sql`. Preserve multiple legitimate transitions in one transaction.
+- [ ] T018 [US5] Add authoritative position, opening and posting-identity uniqueness, source and reversal indexes, completeness checks, arithmetic insertion validation and deferred stock-to-movement pairing in `drizzle/NNNN_stock_ledger.sql`. Preserve multiple legitimate transitions in one transaction. Use immediate unique indexes before `AFTER INSERT` arithmetic validation. Enforce the tenant-safe receipt line relationship, one W12 incoming movement per posted line and agreement with the recorded base quantity.
 - [ ] T019 [US5] Enforce forced RLS, effective append-only privileges, mutation-denial triggers and protected erasure semantics in `drizzle/NNNN_stock_ledger.sql`. Reject application-created legacy or cutover exceptions and fail validation when forbidden effective grants remain.
 - [ ] T020 [US5] Register `drizzle/NNNN_stock_ledger.sql` in `drizzle/meta/_journal.json` with the contiguous PM-assigned number and strictly newer `when`. Keep the migration compatible with the existing enclosing startup transaction.
 - [ ] T021 [P] [US5] Implement W19 and item deletion integrity in `src/app/api/warehouses/[id]/route.ts` and `src/app/api/items/[id]/route.ts`. Return `409 RESOURCE_HAS_HISTORY` when deletion would invalidate retained identities and preserve permitted deactivation.
@@ -107,11 +97,11 @@
 - [ ] T023 [P] [US2] Create `src/lib/inventory/__tests__/stock-ledger-posting.pglite.test.ts` covering stored balances, canonical signs, signed corrections, implicit zero, equal timestamps, sequential positions, repeated effects, no-op changes, missing keys, undeclared keys and `409 STOCK_LEDGER_INCONSISTENT`.
 - [ ] T024 [P] [US2] Create `src/lib/inventory/__tests__/stock-ledger-quantity.pglite.test.ts` covering exact thousandths, ten `0.100` deductions, positive magnitudes, quantity and variance overflow, `1.0001`, converted `0.0005`, missing conversions, two boxes of six, immutable unit snapshots and independence from currency rounding.
 - [ ] T025 [P] [US2] Create `src/app/api/__tests__/stock-ledger-scope.pglite.test.ts` covering independent tenant/warehouse/item balances, foreign body references, inaccessible IDs, actor and cost-centre validation, explicit branch refusals, contradictory branch stamps and unchanged data in both tenants.
-- [ ] T026 [P] [US2] Create `src/app/api/__tests__/stock-ledger-negative.pglite.test.ts` with every applicable decrement writer. Test ordinary refusal, applicable server-authorized full deduction from `2.000` to `-3.000`, already-negative stock, false client flags, unrelated profiles, unavailable permissions, reservation ownership, holds and serial validation.
+- [ ] T026 [P] [US2] Create `src/app/api/__tests__/stock-ledger-negative.pglite.test.ts` from the T003 operation matrix. Test refusal for every unauthorised decrement, including a POS profile on a purchase. Exercise `2.000` to `-3.000` only with a verified applicable source. Test already-negative stock, client flags, unrelated profiles, outages, reservations, holds and serial validation.
 - [ ] T027 [P] [US2] Create `src/app/api/__tests__/stock-ledger-replay.pglite.test.ts` covering repeated sale lines `1.250` and `2.750`, distinct movement identities, balances `8.750` and `6.000`, identical replay, changed-content conflict and invalid repeated transitions.
 - [ ] T028 [P] [US2] Create `src/app/api/__tests__/stock-ledger-rollback.pglite.test.ts` covering failed stock persistence, failed movement insertion, required GL failure, transaction abort, authoritative position collision and exhausted `40P01`, `40001` and `55P03` handling. Verify complete financial and physical rollback.
 - [ ] T029 [P] [US2] Create `src/app/api/__tests__/stock-ledger-counts.pglite.test.ts` covering W04, shortages, surpluses, unchanged counts, untrusted pre-cutover references, intervening sale, sale followed by return restoring the same quantity, explicit recount and resolved signed variance.
-- [ ] T030 [US2] Extend `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` with ordinary competing sales, authorized negative sales, held receipt versus sale, locked depletion versus sale and sale versus stock take. Verify actual waits, accepted totals, continuous positions and stale refusals.
+- [ ] T030 [US2] Extend `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` with ordinary competing sales, POS sales with proven authority (otherwise assert refusal as in US2.2), held receipt versus sale, locked depletion versus sale and sale versus stock take. Verify actual waits, accepted totals, continuous positions and stale refusals.
 - [ ] T031 [US2] Extend `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` with both first-receipt fixtures, opposite item and warehouse orders, mixed missing/existing keys, tracked insertion ordering, unrelated-tenant progress, stock before GL, competing GL refusal and real lock timeout. Assert successful races never produce `40P01`.
 
 ### Implementation
@@ -120,7 +110,7 @@
 - [ ] T033 [P] [US2] Implement `src/lib/inventory/stock-errors.ts` and extend `src/lib/errors/catalogue.ts` and `src/lib/errors/message-keys.ts` with the stable refusal contract, preserving existing compatible codes, branch reasons, import issues and retry semantics.
 - [ ] T034 [US2] Integrate protected-field detection with `src/lib/validation/helpers.ts`, `src/lib/validation/schemas/stock.ts`, `src/lib/validation/schemas/items.ts`, `src/lib/validation/schemas/sales.ts` and `src/lib/validation/schemas/purchases.ts`. Detect ledger fields before schema stripping and preserve exact quantity inputs through validation.
 - [ ] T035 [US2] Implement `src/lib/inventory/stock-locks.ts`. Collect the complete key set, lock sorted items, acquire deduplicated transaction advisory keys in deterministic actual-key order, lock existing stock `FOR UPDATE` by item then warehouse, and initialize missing keys at zero only after the complete lock pass.
-- [ ] T036 [US2] Implement `prepareStockPosting` in `src/lib/inventory/stock-posting.ts` using the caller's tenant transaction. Resolve scoped references, tracking, unit conversion, entitlement, reservations, serial context, aggregate demand, replay identities and consistency against the latest authoritative movement.
+- [ ] T036 [US2] Implement `prepareStockPosting` in `src/lib/inventory/stock-posting.ts` using the caller's tenant transaction. Resolve scoped references, tracking, unit conversion, entitlement, reservations, serial context, aggregate demand, replay identities and consistency against the latest authoritative movement. Use the T003 operation matrix. Reject insufficient stock by default and never propagate POS authority to purchases.
 - [ ] T037 [US2] Implement `postStockMovement` in `src/lib/inventory/stock-posting.ts` and extend `stockMovementInsert` in `src/lib/branches/inserts.ts`. Compute exact signed effects from locked state, validate availability, advance stock and position atomically, append immutable branch-stamped evidence and update prepared state for subsequent lines.
 - [ ] T038 [US2] Integrate W06 and sale preparation in `src/app/api/sales/route.ts` and `src/lib/sales/sale-finalisation.ts`. Preserve 6.1 normalized quantities, repeated-line identity, replay, source fields and money. Gather all sale and ingredient keys before tracked inserts and propagate required posting failures.
 - [ ] T039 [P] [US2] Capture expected quantity and position together in `src/app/api/stock-takes/route.ts`. Implement explicit refresh and recount handling in `src/app/api/stock-takes/[id]/items/route.ts` and expose authorized reference state in `src/app/api/stock-takes/[id]/route.ts`.
@@ -138,22 +128,25 @@
 ### Tests first
 
 - [ ] T042 [P] [US3] Create `src/app/api/__tests__/stock-ledger-transfers.pglite.test.ts` covering W05, approval, release, shipment, full receipt, short receipt, ordered loss, equal timestamps, serial shortfalls, branch stamping, in-transit cancellation, insufficient reversal stock and completed reverse transfers.
-- [ ] T043 [P] [US3] Create `src/app/api/__tests__/stock-ledger-purchases.pglite.test.ts` covering W12–W16, exact base conversion, receipt, optional PO invoice updates, already-received quantities, receipt cancellation, purchase submission/cancellation and supplier returns with existing accounting effects.
-- [ ] T044 [P] [US3] Create `src/app/api/__tests__/stock-ledger-purchase-deletion.pglite.test.ts` covering all eleven FR-061 checks, repeated deletion, multiple receipts, previous compensation, partial receipt of `6.000` against `10.000`, unresolved historical evidence, retained `P1` and `PUR-0001`, supplier reversal once and failures during evidence insertion.
+- [ ] T043 [P] [US3] Create `src/app/api/__tests__/stock-ledger-purchases.pglite.test.ts` covering W12–W16, exact base conversion, receipt, optional PO invoice updates, already-received quantities, receipt cancellation, purchase submission/cancellation and supplier returns with existing accounting effects. Run the shared PO-line fixture A/B/C in the writer inventory. Verify receipt and line IDs, zero posted for B, cancellation balances `11.000` then `8.000`, exact reversal links, repeat protection, W13 independence and atomic refusal for ambiguous legacy evidence.
+- [ ] T044 [P] [US3] Create `src/app/api/__tests__/stock-ledger-purchase-deletion.pglite.test.ts` covering all eleven FR-061 checks, repeated deletion, multiple receipts, previous compensation, partial receipt of `6.000` against `10.000`, unresolved historical evidence, retained `P1` and `PUR-0001`, supplier reversal once and failures during evidence insertion. Check FR-061.8 with an enabled POS profile and expect `400 INSUFFICIENT_STOCK` at baseline. Require T003 proof before any purchase-specific negative success. Include one `10.000` receipt compensated in two parts (`4.000` and `6.000`) with both associations retained for T064.
 - [ ] T045 [P] [US3] Create `src/app/api/__tests__/stock-ledger-sale-reversals.pglite.test.ts` covering W06–W08, partial customer returns, sale voids, immutable originals, actor and cost-centre linkage, repeated void, recipe consumption across split payments and reservation-only serial sharing.
-- [ ] T046 [P] [US3] Create `src/app/api/__tests__/stock-ledger-orders.pglite.test.ts` covering W09–W11, layaway completion, reservation creation/release, owned-reservation fulfilment and exactly one physical deduction without duplicate financial effects.
+- [ ] T046 [P] [US3] Create `src/app/api/__tests__/stock-ledger-orders.pglite.test.ts` covering W09–W11, layaway completion, reservation creation/release, owned-reservation fulfilment and exactly one physical deduction without duplicate financial effects. Verify W10 preserves physical quantities, positions and movement counts during both reserve and release.
 - [ ] T047 [P] [US3] Create `src/app/api/__tests__/stock-ledger-work-orders.pglite.test.ts` covering W17–W18, actual invoiced parts, single compensation, unchanged unrelated stock and the existing `8.000 KWD` reversal exactly once.
 - [ ] T048 [US3] Extend `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` with opposing transfers ending at A `19.000` and B `11.000`, purchase deletion versus sale, PO invoicing versus sale and receipt cancellation contention. Verify serialized outcomes, complete rollback and absence of successful-path deadlocks.
+
+  - Race W10 orders X/Y and Y/X through reserve, then release. Use independent connections and barriers to observe waits on the same first sorted key. Verify `4.000` then `0.000` reserved per item, physical `10.000`, unchanged positions and zero movements.
+  - For W12 use a two-line GRN. Block the GRN counter and verify another connection can acquire the affected item, advisory and stock locks. Separately block the last sorted stock row. Verify the receipt holds the counter and preceding stock locks while a probe can still lock `tenant_usage`. In a third run block `tenant_usage` and verify the receipt holds the counter and both stock rows when it waits. Confirm actual waits, release blockers, and verify exactly one movement per posted line, no duplicate GRN and no `40P01`.
 
 ### Implementation
 
 - [ ] T049 [US3] Integrate W07 in `src/app/api/sales/[id]/route.ts`. Prepare the full stock set before tracked inserts, compensate only outstanding physical effects and preserve original movements, serials, reservations, source references and existing financial reversals.
 - [ ] T050 [US3] Integrate W08 in `src/lib/pos/split-issuance.ts`, `src/app/api/restaurant-orders/[id]/route.ts` and `src/app/api/sales/route.ts`. Include ingredient demand in shared preparation, consume recipes once across issuance and keep `reserveSerialShare` reservation-only.
 - [ ] T051 [P] [US3] Integrate W09 in `src/app/api/layaways/[id]/complete/route.ts`. Prepare all stock before tracked inserts and GL operations and apply the completion deduction exactly once.
-- [ ] T052 [P] [US3] Integrate W10–W11 in `src/app/api/sales-orders/[id]/route.ts` and `src/app/api/sales-orders/[id]/create-invoice/route.ts`. Preserve reservation-only changes and release only owned reservations during physical fulfilment.
-- [ ] T053 [P] [US3] Integrate W12 in `src/app/api/purchase-orders/[id]/receive/route.ts`. Post actual accepted base quantities and retain source-line identity and existing receipt amounts.
-- [ ] T054 [US3] Integrate W13 in `src/app/api/purchase-orders/[id]/create-invoice/route.ts`. Prepare outstanding receipt keys before tracked inserts, fiscal years and GL accounts. Suppress duplicate receipts when already received or stock updates are disabled.
-- [ ] T055 [P] [US3] Integrate W14 in `src/app/api/purchase-receipts/[id]/route.ts`. Compensate actual outstanding receipt quantities and enforce full authorized deductions or atomic refusal.
+- [ ] T052 [P] [US3] Integrate W10–W11 in `src/app/api/sales-orders/[id]/route.ts` and `src/app/api/sales-orders/[id]/create-invoice/route.ts`. Preserve reservation-only changes and release only owned reservations during physical fulfilment. For reserve and release, lock the order, collect every line and use T035 sorted item, advisory and stock locks before the first write. Do not post movements or advance positions for W10.
+- [ ] T053 [P] [US3] Integrate W12 in `src/app/api/purchase-orders/[id]/receive/route.ts`. Validate all lines, call `nextDocumentNumber` for GRN before T035, then complete stock locking before any tracked insert or `tenant_usage` lock. Persist receipt and line IDs, actual posted base quantities and PO references atomically with movements. Preserve amounts and record explicit zero with no posting for `updateStock=false`.
+- [ ] T054 [US3] Integrate W13 in `src/app/api/purchase-orders/[id]/create-invoice/route.ts`. Prepare outstanding receipt keys before tracked inserts, fiscal years and GL accounts. Suppress duplicate receipts when already received or stock updates are disabled. Reconcile PO lines with W12 evidence. Keep invoice-only postings separate from GRN lines.
+- [ ] T055 [P] [US3] Integrate W14 in `src/app/api/purchase-receipts/[id]/route.ts`. Lock and validate the receipt. Under the full stock lock set reverse only line-linked posted quantities less prior compensation, linking each original movement. Cancel proven unposted lines without physical effects. Preserve PO bookkeeping, apply FR-077 and refuse ambiguous evidence atomically with `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED`.
 - [ ] T056 [US3] Implement `src/lib/inventory/purchase-stock-reversal.ts` to resolve actual receipts and previous compensations per tenant, item, warehouse and receipt. Refuse ambiguous evidence with `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED` and construct immutable purchase-deletion references.
 - [ ] T057 [US3] Integrate W15 in `src/app/api/purchases/[id]/route.ts`. Preserve submission, cancellation, draft/pending eligibility and payment checks. Append required compensation and durable evidence, apply existing supplier reversal once, remove eligible invoice records and retain all movements atomically.
 - [ ] T058 [P] [US3] Integrate W16 in `src/app/api/purchases/[id]/return/route.ts` using the exact accepted supplier-return quantity, existing monetary policy and source linkage.
@@ -173,9 +166,9 @@
 - [ ] T061 [P] [US1] Create `src/app/api/__tests__/stock-ledger-adjustments.pglite.test.ts` covering W01–W02, zero and non-zero initial stock, add/subtract/set, signed shortages and surpluses, metadata-only updates, no-ops, protected fields, services and non-tracked items.
 - [ ] T062 [P] [US1] Create `src/app/api/__tests__/stock-ledger-import.pglite.test.ts` covering movement import prohibition at parse, preview and execution, valid item-import openings, exact precision refusal, transactional row creation and absence of additional accounting.
 - [ ] T063 [P] [US1] Create `src/app/api/__tests__/stock-ledger-bulk.pglite.test.ts` covering W03, mixed signed adjustments, independent invalid lines, HTTP `200` line results, unauthorized branch rollback and persistence failure rollback.
-- [ ] T064 [P] [US1] Create `src/app/api/__tests__/stock-ledger-readers.pglite.test.ts` covering API, report and export field parity, opening origin, signed direction, unit snapshots, deleted invoice evidence, equal timestamps, stable pagination, search, filters, legacy nulls and opening exclusion from turnover, waste and valuation.
+- [ ] T064 [P] [US1] Create `src/app/api/__tests__/stock-ledger-readers.pglite.test.ts` covering API, report and export field parity, opening origin, signed direction, unit snapshots, deleted invoice evidence, equal timestamps, stable pagination, search, filters, legacy nulls and opening exclusion from turnover, waste and valuation. After T073 verify the T012 post-refusal history through GET. Use the T044 two-compensation fixture. Assert three unique IDs across pages of size two, no inflated counts, matching invoice identity, incoming and outgoing `10.000` each and zero net on all three readers.
 - [ ] T065 [P] [US1] Create `src/app/api/__tests__/stock-ledger-reader-access.pglite.test.ts` covering authentication, `manageInventory`, independent report/export permissions, permission outages, branch and warehouse selection, cross-tenant joins, hidden identifiers, search, totals and pagination.
-- [ ] T066 [P] [US1] Create `src/app/api/__tests__/stock-ledger-journey.pglite.test.ts` implementing all six US1 scenarios and the plan's end-to-end quickstart, including `10.500 KWD`, `8.500 KWD`, `2.250 KWD`, filtered balance `13.125` and rejection of the forged `100.000` balance.
+- [ ] T066 [P] [US1] Create `src/app/api/__tests__/stock-ledger-journey.pglite.test.ts` implementing all six US1 scenarios and only the posting and reader steps of the Quickstart (reconciliation belongs to T091), including `10.500 KWD`, `8.500 KWD`, `2.250 KWD`, filtered balance `13.125` and rejection of the forged `100.000` balance.
 
 ### Implementation
 
@@ -184,14 +177,14 @@
 - [ ] T069 [P] [US1] Implement W03 in `src/app/api/stock-adjustments/bulk/preview/route.ts` and `src/app/api/stock-adjustments/bulk/route.ts`. Share exact validation, derive signed differences at execution, preserve valid per-line outcomes and abort transaction-level failures.
 - [ ] T070 [US1] Update `src/lib/import-export/entity-config.ts`, `src/app/api/import/parse-headers/route.ts`, `src/app/api/import/preview/route.ts` and `src/app/api/import/execute/route.ts` to support validated item openings and consistently reject direct movement imports.
 - [ ] T071 [US1] Integrate item opening creation in `src/lib/import-export/run-import-job.ts` at the actual insertion boundary. Atomically create the item, stock key and `item_import` opening while preserving structured line failures.
-- [ ] T072 [US1] Implement the shared projection in `src/lib/inventory/stock-history.ts` using explicit tenant-safe joins, posting-time branch stamps, exact decimal strings, bigint position strings, immutable unit snapshots, null legacy values, reversal links and durable deleted-purchase references.
+- [ ] T072 [US1] Implement the shared projection in `src/lib/inventory/stock-history.ts` using explicit tenant-safe joins, posting-time branch stamps, exact decimal strings, bigint position strings, immutable unit snapshots, null legacy values, reversal links and durable deleted-purchase references. Group scoped evidence by tenant and movement ID before joining. Preserve one row per movement for searches, totals, pagination and exports.
 - [ ] T073 [US1] Update `src/app/api/stock-movements/route.ts` and `src/lib/validation/schemas/stock.ts` to use the shared projection, `manageInventory`, scoped warehouse and branch validation, deterministic ordering, unique pagination tie-breakers and filter-independent balances.
 - [ ] T074 [P] [US1] Update `src/lib/reports/inventory.ts`, `src/app/api/reports/stock-movement/route.ts` and `src/app/api/reports/waste-analysis/route.ts` to consume authoritative movement information and exclude openings from operational totals.
 - [ ] T075 [P] [US1] Update `src/app/api/export/route.ts` and `src/lib/import-export/entity-config.ts` to expose consistent movement fields, scoped references, deleted invoice identity and explicit unavailable historical balances while retaining independent export permissions.
 - [ ] T076 [P] [US1] Implement bilingual ledger presentation in `src/app/c/[slug]/stock-movements/page.tsx`, `src/app/c/[slug]/stock-movements/movement-notes.ts` and `src/app/(dashboard)/stock-movements/page.tsx`. Display all planned columns, signed quantities, openings, reversals, negative balances and unavailable history. Disable invalid deleted-document links.
 - [ ] T077 [P] [US1] Align `src/app/c/[slug]/accounting/reports/stock-movement/page.tsx` with the shared movement contract, exact quantities, stored balances, scoped filters, reference presentation and report export behaviour.
 
-**Checkpoint**: All six US1 scenarios pass. The filtered `8.500 KWD` sale displays `13.125` across history, report and export.
+**Checkpoint**: All six US1 scenarios pass. The filtered `8.500 KWD` sale displays `13.125` across history, report and export. Reconciliation is verified separately in T091 after US4.
 
 ## Phase 7 — User Story 4: Reconcile stock and investigate discrepancies (P1)
 
@@ -201,17 +194,17 @@
 
 ### Tests first
 
-- [ ] T078 [P] [US4] Create `src/lib/inventory/__tests__/stock-ledger-audit.pglite.test.ts` covering FR-048–FR-055 and FR-057. Seed all nine FR-051 fixtures, independent negative findings, correct final balances with corrupt intermediate balances, differences of `±0.001`, repeated read-only runs and 501 scoped discrepancies.
+- [ ] T078 [P] [US4] Create `src/lib/inventory/__tests__/stock-ledger-audit.pglite.test.ts` covering FR-048–FR-055 and FR-057. Seed all ten FR-051 fixtures including isolated positions `1,3,4` ending at correct stock `13.000` and position 4 (one `STOCK_POSITION_GAP`, expected 2, observed 3, no balance mismatch), independent negative findings, correct final balances with corrupt intermediate balances, differences of `±0.001`, repeated read-only runs and 501 scoped discrepancies.
 - [ ] T079 [P] [US4] Create `src/lib/inventory/__tests__/stock-ledger-audit-references.pglite.test.ts` covering sale voids, receipt cancellation, purchase deletion evidence, genuine orphan references, ordinary corrections, financial neutrality and opening compatibility across stock, sale, purchase and accounting audits.
-- [ ] T080 [P] [US4] Create `src/app/api/__tests__/stock-ledger-audit-access.pglite.test.ts` covering branch-specific refusal, company-wide authority, cross-tenant results, progress and stored finding access, scoped metadata, total versus displayed counts and explicit truncation.
+- [ ] T080 [P] [US4] Create `src/app/api/__tests__/stock-ledger-audit-access.pglite.test.ts` covering branch-specific refusal, company-wide authority, cross-tenant results, progress and stored finding access, scoped metadata, total versus displayed counts and explicit truncation. For start, results and progress, give the BA-only actor route permission. Test `?branchId=<BB>` (`403 BRANCH_OUT_OF_SCOPE`), BA and no selector separately (`403 COMPANY_SCOPE_REQUIRED`). Verify no job or data disclosure. Test a company user with a selector (`400 VALIDATION_FAILED`) and successful unfiltered access.
 - [ ] T081 [US4] Extend `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` with reconciliation during a paused `3.000` receipt from `10.000`. Verify complete `10.000` or `13.000` snapshots, rollback visibility and zero false mismatches.
 
 ### Implementation
 
-- [ ] T082 [US4] Replace inconsistent signed-sum logic in `src/lib/audit/stock-audit.ts` with consistent-snapshot, set-based authoritative replay. Partition by tenant, warehouse and item, calculate expected intermediate balances cumulatively and compare final balances and positions with zero tolerance.
-- [ ] T083 [US4] Extend `src/lib/audit/types.ts` and `src/lib/audit/runner.ts` for structured findings, scoped identities, expected and actual balances, signed differences, relevant movements, informational legacy states and complete counts before detail limits.
+- [ ] T082 [US4] Replace inconsistent signed-sum logic in `src/lib/audit/stock-audit.ts` with consistent-snapshot, set-based authoritative replay. Partition by tenant, warehouse and item, calculate expected intermediate balances cumulatively and compare final balances and positions with zero tolerance. Compare each distinct authoritative position with its predecessor plus one starting at 1, independently of duplicate detection and arithmetic. Report each missing range once.
+- [ ] T083 [US4] Extend `src/lib/audit/types.ts` and `src/lib/audit/runner.ts` for structured findings, scoped identities, expected and actual balances, signed differences, relevant movements, informational legacy states and complete counts before detail limits. Include `STOCK_POSITION_GAP`, expected and observed positions and the first affected movement.
 - [ ] T084 [P] [US4] Update `src/lib/audit/sale-audit.ts`, `src/lib/audit/purchase-audit.ts` and `src/lib/audit/accounting-audit.ts` to recognize legitimate openings, compensating movements and durable deleted-purchase evidence while retaining genuine orphan detection.
-- [ ] T085 [US4] Enforce authorized result and progress access in `src/app/api/audit/route.ts` and `src/app/api/audit/progress/route.ts`. Preserve company-wide audit requirements and expose complete totals, displayed counts and truncation without unauthorized disclosure.
+- [ ] T085 [US4] Enforce authorized result and progress access in `src/app/api/audit/route.ts` and `src/app/api/audit/progress/route.ts`. Preserve company-wide audit requirements and expose complete totals, displayed counts and truncation without unauthorized disclosure. After authentication and route permissions validate `branchId` scope before `requireCompanyScreen`. Enforce FR-067 selector refusal before starting jobs, checking status or reading results.
 - [ ] T086 [US4] Update `src/app/c/[slug]/settings/system-audit/page.tsx` to present actionable discrepancy details, separate negative and legacy findings, explicit truncation and unavailable values using existing permissions and bilingual responsive controls.
 
 **Checkpoint**: All eight US4 scenarios pass. A correct final quantity cannot conceal broken intermediate continuity. All 501 seeded discrepancies are counted.
@@ -223,8 +216,8 @@
 - [ ] T087 [P] Complete Arabic and English translation parity in `messages/ar/inventory.json`, `messages/en/inventory.json`, `messages/ar/reports.json`, `messages/en/reports.json`, `messages/ar/importExport.json`, `messages/en/importExport.json`, `messages/ar/errors.json`, `messages/en/errors.json`, `messages/ar/auditChecks.json`, `messages/en/auditChecks.json`, `messages/ar/settings.json` and `messages/en/settings.json`.
 - [ ] T088 [P] Migrate affected existing fixtures in `src/app/api/__tests__/branch-stamps-stock.pglite.test.ts`, `src/app/api/__tests__/sale-void-stock-lock-order.pglite.test.ts`, `src/app/api/__tests__/serial-reserved-stock.pglite.test.ts`, `src/app/api/__tests__/service-stock-guards.pglite.test.ts`, `src/app/api/__tests__/stock-transfer-receive.pglite.test.ts` and `src/app/api/__tests__/stock-transfer-transit-loss.pglite.test.ts`. Preserve regression assertions and reconcile additional affected fixtures identified by T003.
 - [ ] T089 Re-run the integrated writer search and execute `src/lib/inventory/__tests__/stock-ledger-writer-guard.test.ts` and `src/app/api/__tests__/stock-ledger-writers.pglite.test.ts`. Record the final path-to-test inventory in `specs/025-stock-ledger/plan.md` and require zero unexplained runtime writers.
-- [ ] T090 Update `docs/pospay/LOCK_ORDER.md` with verified integrated paths, sorted item/advisory/stock locking, missing-row creation, tracked inserts, PO invoicing, sales, work orders, transfers and GL ordering. Keep the corresponding order comment in `src/lib/validation/tenant-references.ts` aligned.
-- [ ] T091 Run `npx jest --runInBand stock-ledger`. Verify the integrated journey in `src/app/api/__tests__/stock-ledger-journey.pglite.test.ts`, reconcile final stock `12.000`, introduce a controlled `0.001` discrepancy and verify exact detection and deleted-purchase traceability.
+- [ ] T090 Update `docs/pospay/LOCK_ORDER.md` with verified integrated paths, sorted item/advisory/stock locking, missing-row creation, tracked inserts, PO invoicing, sales, work orders, transfers and GL ordering. Keep the corresponding order comment in `src/lib/validation/tenant-references.ts` aligned. Include W10 reserve/release and W12 GRN before stock before `tenant_usage`.
+- [ ] T091 After US4 (including T082), extend T066 in `src/app/api/__tests__/stock-ledger-journey.pglite.test.ts` with the remaining Quickstart checks. Run `npx jest --runInBand stock-ledger`. Verify zero discrepancies at `12.000`, then physical `12.001` yields exactly `+0.001`. Verify deleted-purchase traceability in a clean fixture.
 - [ ] T092 Run `npx jest --runInBand stock-ledger-concurrency.pg.test.ts` against isolated local PostgreSQL 18. Verify every race in `src/app/api/__tests__/stock-ledger-concurrency.pg.test.ts` participates through barriers, produces expected serialized outcomes and retains all existing deadlock regression coverage. A skipped race suite is insufficient.
 - [ ] T093 Run `e2e/tests/stock-ledger.spec.ts` using `playwright.config.ts` against isolated test infrastructure. Verify all eight viewport/direction combinations per changed screen, Latin digits, Gregorian tenant dates, exact quantities, currency precision, keyboard access, visible focus, 44 px phone/tablet targets, retained table columns, internal scrolling and zero page overflow.
 - [ ] T094 Measure representative isolated migration and reconciliation fixtures using `src/lib/inventory/__tests__/stock-ledger-migration.pglite.test.ts` and `src/lib/inventory/__tests__/stock-ledger-audit.pglite.test.ts`. Verify opening coverage, indexed latest-movement access, complete audit counting and absence of historical replay during ordinary posting.
@@ -251,7 +244,7 @@ Before T041, T076, T077 and T086:
 
 | Phase | Tasks | Prerequisites |
 |---|---|---|
-| Setup | T001–T004 | Clarified specification and implementation plan |
+| Setup | T001–T004 | T001 records I02 resolution and repeats analysis before T002 |
 | Foundation | T005–T010 | T001–T004 |
 | US5 | T011–T022 | Foundation and PM migration assignment |
 | US2 | T023–T041 | US5 schema and persistence protections |
@@ -263,7 +256,7 @@ Before T041, T076, T077 and T086:
 ### Dependency graph
 
 ```text
-Station 6.1 integration
+I02 owner decision and planning recheck (T001) before 6.1 integration (T002)
         |
         v
 Setup and shared acceptance infrastructure
@@ -288,7 +281,7 @@ US3 — Document compensation      US1 — Item and adjustment writers
          US4 — Independent reconciliation
                       |
                       v
-         Integration, gates and heavy review
+         T091 complete Quickstart, gates and heavy review
 ```
 
 ### Parallel execution examples
@@ -338,7 +331,7 @@ Each row maps the complete acceptance criteria of its original identifier to exe
 | FR-008 | T023, T066 |
 | FR-009 | T061, T066 |
 | FR-010 | T013, T023, T028 |
-| FR-011 | T044, T045 |
+| FR-011 | T043, T044, T045 |
 | FR-012 | T024 |
 
 ### Functional requirements — Atomic posting and writer coverage
@@ -352,11 +345,11 @@ Each row maps the complete acceptance criteria of its original identifier to exe
 | FR-017 | T028 |
 | FR-018 | T027, T044, T045 |
 | FR-019 | T027 |
-| FR-020 | T046, T061 |
+| FR-020 | T046, T048, T061 |
 | FR-021 | T011, T061 |
 | FR-022 | T008, T061 |
 | FR-023 | T063 |
-| FR-024 | T006, T026, T089 |
+| FR-024 | T006, T026, T043, T046, T048, T089 |
 | FR-025 | T006, T009, T089 |
 | FR-026 | T062 |
 
@@ -364,11 +357,11 @@ Each row maps the complete acceptance criteria of its original identifier to exe
 
 | Acceptance ID | Test tasks |
 |---|---|
-| FR-027 | T031 |
-| FR-028 | T031 |
+| FR-027 | T031, T048 |
+| FR-028 | T031, T048 |
 | FR-029 | T030 |
 | FR-030 | T031 |
-| FR-031 | T031 |
+| FR-031 | T031, T048 |
 | FR-032 | T042 |
 | FR-033 | T008, T028, T031 |
 | FR-034 | T043, T048 |
@@ -395,13 +388,13 @@ Each row maps the complete acceptance criteria of its original identifier to exe
 
 | Acceptance ID | Test tasks |
 |---|---|
-| FR-048 | T078 |
-| FR-049 | T078 |
+| FR-048 | T078, T091 |
+| FR-049 | T078, T091 |
 | FR-050 | T078 |
 | FR-051 | T078 |
 | FR-052 | T078 |
 | FR-053 | T081 |
-| FR-054 | T007, T078 |
+| FR-054 | T012, T078 |
 | FR-055 | T030, T078 |
 | FR-056 | T079 |
 | FR-057 | T078, T080 |
@@ -410,10 +403,10 @@ Each row maps the complete acceptance criteria of its original identifier to exe
 
 | Acceptance ID | Test tasks |
 |---|---|
-| FR-058 | T007, T012 |
+| FR-058 | T012, T064 |
 | FR-059 | T012 |
 | FR-060 | T045 |
-| FR-061 | T044 |
+| FR-061 | T026, T044 |
 | FR-062 | T015 |
 | FR-063 | T012, T015 |
 | FR-064 | T012, T025 |
@@ -427,14 +420,14 @@ Each row maps the complete acceptance criteria of its original identifier to exe
 | Acceptance ID | Test tasks |
 |---|---|
 | FR-069 | T064, T066 |
-| FR-070 | T064 |
+| FR-070 | T044, T064, T091 |
 | FR-071 | T064, T066 |
 | FR-072 | T064 |
 | FR-073 | T010, T064 |
 | FR-074 | T064 |
 | FR-075 | T065 |
 | FR-076 | T010, T093 |
-| FR-077 | T006, T026 |
+| FR-077 | T006, T026, T044 |
 | FR-078 | T029, T030 |
 | FR-079 | T008, T044, T066 |
 
@@ -453,11 +446,11 @@ T006 executes the complete writer matrix. The following dedicated suites supply 
 | W07 | Sale void | T006, T045 |
 | W08 | Split issuance and recipe deduction | T006, T045 |
 | W09 | Layaway completion | T006, T046 |
-| W10 | Sales-order reservation | T006, T046 |
+| W10 | Sales-order reservation | T006, T046, T048 |
 | W11 | Sales-order invoicing | T006, T046 |
-| W12 | Purchase-order receipt | T006, T043 |
+| W12 | Purchase-order receipt | T006, T043, T048 |
 | W13 | Purchase-order invoicing | T006, T043, T048 |
-| W14 | Purchase-receipt cancellation | T006, T043 |
+| W14 | Purchase-receipt cancellation | T006, T043, T048 |
 | W15 | Purchase submission, cancellation and deletion | T006, T043, T044 |
 | W16 | Supplier return | T006, T043 |
 | W17 | Work-order invoicing | T006, T047 |
@@ -492,7 +485,7 @@ Scenario identifiers below correspond to the numbered scenarios in `spec.md`.
 | US3.5 | T045 |
 | US3.6 | T044 |
 | US3.7 | T044 |
-| US3.8 | T044 |
+| US3.8 | T026, T044 |
 | US3.9 | T044 |
 | US3.10 | T042 |
 | US4.1 | T078 |
@@ -527,11 +520,11 @@ Scenario identifiers below correspond to the numbered scenarios in `spec.md`.
 | SC-009 | T011 |
 | SC-010 | T011, T013, T014 |
 | SC-011 | T078, T080 |
-| SC-012 | T042, T045, T046, T061 |
+| SC-012 | T042, T045, T046, T048, T061 |
 | SC-013 | T064, T066 |
 | SC-014 | T008, T043, T044, T045, T047 |
 | SC-015 | T010, T011, T064 |
-| SC-016 | T006, T026 |
+| SC-016 | T006, T026, T044 |
 | SC-017 | T044, T064, T079 |
 | SC-018 | T029, T030 |
 | SC-019 | T007, T028 |
@@ -553,6 +546,9 @@ Scenario identifiers below correspond to the numbered scenarios in `spec.md`.
 | Missing and existing stock rows | T031 |
 | Purchase deletion versus sale | T048 |
 | PO invoicing versus sale | T048 |
+| W10 opposite reservation and release orders | T048 |
+| W12 GRN, stock and storage contention | T048 |
+| Receipt cancellation contention | T048 |
 | Competing GL refusal | T031 |
 | Reconciliation during posting | T081 |
 | Migration versus receipt | T014 |
@@ -560,7 +556,7 @@ Scenario identifiers below correspond to the numbered scenarios in `spec.md`.
 
 ### Stable refusal acceptance
 
-T007 covers every normative HTTP refusal. Dedicated test tasks verify the relevant business and persistence effects.
+T007 covers all 38 normative HTTP refusals. T012 covers ledger immutability at the database boundary. Dedicated test tasks verify the relevant business and persistence effects.
 
 | HTTP | Stable identifier | Additional test tasks |
 |---|---|---|
@@ -571,10 +567,10 @@ T007 covers every normative HTTP refusal. Dedicated test tasks verify the releva
 | 404 | `ROW_NOT_FOUND` | T025, T044, T065 |
 | 404 | `WAREHOUSE_NOT_FOUND` | T025 |
 | 404 | `ITEM_NOT_FOUND` | T025 |
-| 400 | `VALIDATION_FAILED` | T025 |
+| 400 | `VALIDATION_FAILED` | T025, T080 |
 | 409 | `BRANCH_MISMATCH` | T025, T042 |
 | 400 | `WAREHOUSE_REQUIRED` | T013, T023 |
-| 400 | `INSUFFICIENT_STOCK` | T026, T030, T042, T044 |
+| 400 | `INSUFFICIENT_STOCK` | T026, T030, T042, T043, T044 |
 | 400 | `INVALID_STOCK_QUANTITY` | T023, T024 |
 | 400 | `STOCK_QUANTITY_PRECISION` | T024, T062, T063 |
 | 400 | `STOCK_QUANTITY_OVERFLOW` | T024 |
@@ -594,15 +590,21 @@ T007 covers every normative HTTP refusal. Dedicated test tasks verify the releva
 | 400 | `INVALID_DOCUMENT_STATE` | T027, T045 |
 | 400 | `PURCHASE_DELETE_INVALID_STATUS` | T044 |
 | 400 | `PURCHASE_HAS_PAYMENTS` | T044 |
-| 409 | `PURCHASE_STOCK_REVERSAL_UNRESOLVED` | T044 |
+| 409 | `PURCHASE_STOCK_REVERSAL_UNRESOLVED` | T043, T044 |
 | 409 | `RESOURCE_HAS_HISTORY` | T015 |
 | 409 | `STOCK_LEDGER_INCONSISTENT` | T023 |
-| 403 | `STOCK_LEDGER_IMMUTABLE` | T007, T012 |
 | 503 | `PERMISSIONS_UNAVAILABLE` | T026, T065 |
 | 409 | `STOCK_CONCURRENCY_CONFLICT` | T028 |
 | 503 | `STOCK_LOCK_TIMEOUT` | T028, T031 |
 | 500 | `STOCK_POSTING_FAILED` | T028, T044, T063 |
 | 500 | `GL_POSTING_FAILED` | T008, T028, T031 |
+
+| Database-only refusal | SQLSTATE | Test tasks |
+|---|---|---|
+| Application-role update, delete or truncate | `42501` | T012 |
+| Missing authoritative fields | `23502` or `23514` | T013 |
+| Invalid sign or fresh position with wrong arithmetic | `23514` | T013 |
+| Duplicate position or opening | `23505` | T013 |
 
 ## Implementation strategy
 
@@ -674,9 +676,8 @@ The concurrency run requires an isolated local PostgreSQL 18 target through the 
 | Named runtime writers | 20/20 |
 | User-story acceptance scenarios | 38/38 |
 | Success criteria | 20/20 |
-| Normative HTTP refusals | 39/39 |
+| Normative HTTP refusals | 38/38 |
 
 All implementation tasks use sequential checklist identifiers, applicable story labels and repository-relative paths. The migration number remains reserved for PM assignment.
 
 Acceptance mapping represents planned coverage. Execution evidence is required before marking any task complete.
-````

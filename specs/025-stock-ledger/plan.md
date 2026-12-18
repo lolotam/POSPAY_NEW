@@ -1,9 +1,3 @@
-راجعت النسخة الحالية من `spec.md` على الفرع `inv/6.2-ledger-spec`، عند `c2b798ad`، بما فيها التعديلات المحلية الموجودة مسبقًا. قرارات المالك الثلاثة محسومة، وعلامات `[NEEDS CLARIFICATION]` محذوفة بالفعل.
-
-**لم أعدّل أي ملف، ولم أشغّل migrations أو اختبارات.** الخطة التالية جاهزة لـ `specs/025-stock-ledger/plan.md`. اعتمدت على مواصفة 6.1 من فرعها المنفصل، والتكامل النهائي مرتبط بنسختها المدمجة.
-
----
-
 # Implementation Plan: Stock Ledger with Running Balance
 
 **Branch**: `inv/6.2-ledger-spec` | **Date**: 2026-12-19 | **Spec**: [spec.md](./spec.md)
@@ -54,7 +48,7 @@ Coverage includes FR-001–FR-079 and SC-001–SC-020.
 | Performance | Indexed balance lookup and append. No historical replay on ordinary posting. Full scoped reconciliation through set-based queries. |
 | Scope | W01–W20, indirect callers, supported item imports, history, reporting, export and audit |
 
-No new valuation policy, financial ledger, batch allocation, FIFO layer or negative-stock permission belongs to this station.
+The current design covers physical quantities only. Valuation residual ownership remains open under I02. It introduces no financial ledger, batch allocation, FIFO layer or negative-stock permission.
 
 ## Constitution Check
 
@@ -68,7 +62,7 @@ No new valuation policy, financial ledger, batch allocation, FIFO layer or negat
 | IV. Migration Discipline | One numbered journaled migration, transactional backfill, no applied migration edits | PASS |
 | V. Arabic-First Responsive UI | Existing screens, ui-sdk, bilingual translations and eight viewport/direction combinations | PASS |
 | VI. Production and Secret Safety | Design and isolated validation only. No production operations | PASS |
-| VII. Spec-Driven Delivery | Clarifications resolved, heavy pipeline, independent testing and review | PASS |
+| VII. Spec-Driven Delivery | Q1–Q3 final. Resolve I02 and repeat the planning check before T002 | PENDING |
 
 These results assess the design. Implementation gates remain pending.
 
@@ -80,17 +74,11 @@ These results assess the design. Implementation gates remain pending.
 specs/025-stock-ledger/
 ├── spec.md
 ├── plan.md
-├── research.md
-├── data-model.md
-├── contracts/
-│   ├── stock-posting.md
-│   ├── stock-history.md
-│   └── reconciliation.md
-├── quickstart.md
-└── tasks.md                 # Subsequent /speckit-tasks phase
+├── tasks.md
+└── analysis.md
 ```
 
-The Phase 0 and Phase 1 designs are consolidated below for this read-only delivery.
+This plan is the authoritative location for the Phase 0 research, Phase 1 data model, posting, history and reconciliation contracts, and Quickstart validation. These sections are embedded here. The directory lists the existing artifacts.
 
 ### Source code
 
@@ -192,6 +180,8 @@ Station 6.2 consumes that contract. It must not introduce a second conversion en
 
 Reconfirm the integrated conversion interface and physical quantity precision before implementation. Station 025 requires rejection of quantities that cannot be represented exactly at three decimal places.
 
+**I02 blocks T002.** The 6.1 specification assigns cumulative valuation rounding residuals to 6.2. The proposed physical ledger does not account for them. Obtain and record the owner's dated station assignment in the specification, reconcile the two scopes with the PM and repeat the Constitution Check. If assigned here, first include the approved monetary rules, acceptance criteria, tests and tasks. Preserve exact transaction totals independently of rounded unit costs.
+
 ### R6. Existing implementation findings
 
 | Finding | Required correction |
@@ -202,6 +192,9 @@ Reconfirm the integrated conversion interface and physical quantity precision be
 | Purchase and transfer reversals use `GREATEST(0, ...)` | Apply full authorized changes or refuse |
 | Purchase deletion removes `stock_movements` | Preserve movements and append compensation |
 | Sale finalisation locks stock line by line | Prepare the complete stock lock set first |
+| W10 reserves or releases in line order | Prepare all stock locks before changing reservations |
+| W12 numbers the GRN after posting and references only the PO | Take the counter first and link each movement to its receipt line |
+| W14 subtracts accepted quantities even for unposted receipts | Reverse only evidenced outstanding physical postings |
 | Stock audit uses inconsistent signs and a tolerance | Replay exact authoritative movements |
 | Audit queries limit results before complete reporting | Count all findings before limiting detail |
 | Movement history relies on RLS and timestamp ordering | Add explicit tenant predicates and deterministic ordering |
@@ -238,6 +231,7 @@ Add:
 | `opening_origin` | `varchar(20)` | `cutover`, `item_creation` or `item_import` |
 | `base_unit_code` | `varchar(50)` | Immutable base-unit snapshot aligned with 6.1 |
 | `source_line_id` | `uuid` | Originating document line where applicable |
+| `purchase_receipt_id` | `uuid` | W12/W14 receipt identity alongside the original business reference |
 | `reverses_movement_id` | `uuid` | Original movement compensated by this entry |
 | `posting_key` | `text` | Stable operation and line identity for replay protection |
 
@@ -246,6 +240,8 @@ Reuse equivalent fields supplied by the integrated 6.1 schema.
 `balance_after`, `posting_position` and warehouse remain nullable exclusively for legacy compatibility. Database constraints and insertion guards enforce authoritative completeness.
 
 For indirect sources without a UUID line, retain a deterministic source-line discriminator in `posting_key`.
+
+For new W12 receipts, store `purchase_receipt_items.posted_base_quantity` as exact `numeric(12,3)`. Zero explicitly records no posting. Reserve null for historical or otherwise unknown evidence. Validate the tenant, receipt, line, PO line, warehouse and item together. Require a tenant-safe link from `(tenant_id, purchase_receipt_id, source_line_id)` to the receipt line for new W12 movements. Preserve `purchase_order_receive` and the PO reference ID. Index the receipt-line lookup and enforce one incoming posting per posted W12 line. Validate that its quantity matches the line at transaction end.
 
 ### 3. Movement conventions
 
@@ -316,7 +312,7 @@ Do not use a cascading foreign key to the deleted purchase.
 
 Support multiple receipts, partial receipts and previous reversals. Preserve existing correlated evidence when no further compensation is necessary.
 
-Enable and force RLS. Apply the same append-only protection as the ledger. Register the relation in the privileged tenant-erasure workflow.
+Enable and force RLS. Apply the same append-only protection as the ledger. Register the relation in the privileged tenant-erasure workflow. Keep a single invoice identity per tenant and receipt movement across all its associations.
 
 ### 6. Stock-take reference state
 
@@ -378,15 +374,15 @@ Account explicitly for `drizzle/0073_rls_app_role.sql`.
 - Verify effective privileges, including inherited permissions.
 - Fail migration validation if forbidden effective privileges remain.
 - Install mutation-denial triggers as defense in depth, raising `42501`.
-- Reject application insertion of legacy or cutover-only classifications.
-- Validate each authoritative insertion against the locked operational position, resulting balance and predecessor.
+- Reject application insertion of legacy or cutover-only classifications. Keep permissions, row shape, mandatory fields, allowed origins and valid signs independent of balance arithmetic.
+- Let immediate unique indexes on position and opening reject structurally valid duplicates with `23505`. Perform predecessor, position progression and resulting balance checks in an `AFTER INSERT` row trigger after uniqueness, never in a `BEFORE INSERT` arithmetic guard. Compare to the locked operational state for this posting, excluding the new row from predecessor lookup. Reject a fresh position with invalid arithmetic using `23514`. Append each movement before advancing the next line.
 - Use a deferred stock-change constraint trigger to require the matching immutable movement for every physical balance or position transition.
 - Require ordinary new warehouse-stock rows to initialize at zero before their first physical posting.
 - Prevent ordinary removal or replacement of stock identities with history.
 
 Preserve the existing privileged tenant-erasure boundary. Restrict its exception to the established privileged database context and the authorized tenant. Never grant deletion authority to `app_user` or introduce a client-controlled bypass.
 
-Validate `relrowsecurity`, `relforcerowsecurity` and effective privileges in PGlite.
+Validate `relrowsecurity`, `relforcerowsecurity` and effective privileges in PGlite. Test forbidden `UPDATE`, `DELETE` and `TRUNCATE` separately as `app_user` (`42501`). The history route is GET-only. No HTTP mutation handler is required.
 
 The PR must include a **Data change** section describing historical classification, opening creation, operational position initialization, new evidence records and privilege changes.
 
@@ -470,9 +466,9 @@ Preserve the original financial line amounts independently.
 
 Resolve authority through the existing effective server-side entitlement applicable to the actor and operation.
 
-At the planning baseline, `pos_profiles.allowNegativeStock` exists. A standalone role permission has not been established.
+Use the operation matrix under **Negative stock** in the specification. For a W06 POS sale verify the active actor/register assignment, tenant, branch and operation before using `pos_profiles.allowNegativeStock`. No other decrement has a verified source at baseline. In particular W14–W16 cannot inherit a POS setting.
 
-Validate the current actor's applicable profile, register, tenant and operational context. A supplied boolean, role name or unrelated register cannot grant authority.
+T003 must record the exact existing resolver or absence of authority per decrement at integration. Test every absence with an enabled unrelated profile and a client flag. Run success cases only against a proven grant. No synthetic grants or role-name shortcuts.
 
 When applicable authority cannot be established, refuse insufficient stock. A permission-resolution outage returns `503 PERMISSIONS_UNAVAILABLE`.
 
@@ -508,11 +504,11 @@ Paths starting with `api/` are relative to `src/app/`. Paths starting with `lib/
 | W07 | `api/sales/[id]/route.ts` | Reuse complete lock preparation and append sale-void compensation |
 | W08 | `lib/pos/split-issuance.ts` | Route `deductOrderRecipes` through shared posting. Preserve reservation-only `reserveSerialShare` |
 | W09 | `api/layaways/[id]/complete/route.ts` | Post the physical deduction once during completion |
-| W10 | `api/sales-orders/[id]/route.ts` | Reservation-only exception. Preserve physical balance and position |
+| W10 | `api/sales-orders/[id]/route.ts` | Reserve and release through stage 11 lock preparation only. Preserve physical balance and position |
 | W11 | `api/sales-orders/[id]/create-invoice/route.ts` | Release owned reservations and deduct exactly once |
-| W12 | `api/purchase-orders/[id]/receive/route.ts` | Post actual received quantities when physical receipt applies |
+| W12 | `api/purchase-orders/[id]/receive/route.ts` | Number GRN before stage 11. Persist per-line posted quantities and receipt links |
 | W13 | `api/purchase-orders/[id]/create-invoice/route.ts` | Post only outstanding physical receipts when enabled. Correct lock ordering |
-| W14 | `api/purchase-receipts/[id]/route.ts` | Compensate actual accepted receipt quantities |
+| W14 | `api/purchase-receipts/[id]/route.ts` | Reverse only outstanding physical postings for this receipt and line |
 | W15 | `api/purchases/[id]/route.ts` | Migrate submission, cancellation and eligible deletion. Remove movement deletion |
 | W16 | `api/purchases/[id]/return/route.ts` | Post the full accepted supplier return with source linkage |
 | W17 | `api/work-orders/[id]/invoice/route.ts` | Deduct invoiced physical parts once |
@@ -549,7 +545,7 @@ Document narrow exceptions for migration, fixture setup, reservation-only change
 
 Station 6.1 owns base-unit definitions, conversion factors, entered document quantities and conversion snapshots.
 
-Station 6.2 owns the physical posting boundary, authoritative positions and balances.
+Station 6.2 owns the physical posting boundary, authoritative positions and balances. The valuation boundary is provisional until R5 is resolved.
 
 For `src/app/api/sales/route.ts`:
 
@@ -600,6 +596,8 @@ Preserve existing document-specific locking before entering the stock stage.
 
 No later item or warehouse-stock lock may be discovered after entering the storage-trigger or GL stage.
 
+W10 locks the sales order at stage 4, collects all lines, then uses steps 1–4 for both reserve and release before updating any reservation. Revalidate availability and ownership under lock. Preserve existing missing-row rules. Do not invoke physical posting, advance positions or emit movements. W11 includes these keys in its single fulfilment pass.
+
 Move premature tracked inserts and GL operations in affected handlers. Review sale creation, PO invoicing, layaways, work-order invoicing and cancellation particularly closely.
 
 For newly created items, preallocate their identifiers and prepare the complete intended key set before tracked insertion. Already-created rows owned by the transaction require no competing external row acquisition.
@@ -642,6 +640,13 @@ Preserve all remaining statuses, branch `reason` values and structured import co
 Preserve required loss reasons, serial-shortfall validation and independent branch stamps.
 
 A shipment of `6.000` into destination stock `5.000`, with actual receipt `5.000`, produces balances `11.000` then `10.000`.
+
+### Purchase-order receipt and cancellation
+
+1. W12 validates the whole request and resolves all lines in the tenant transaction. Call `nextDocumentNumber(tx, tenantId, DOCUMENT_SERIES.purchaseReceipt, ...)` once for the GRN at stage 10, before item, advisory and warehouse-stock locks. Prepare the entire stage 11 set before any tracked insert can acquire `tenant_usage` at stage 12, including creation of missing rows.
+2. Insert the receipt and lines with their IDs and actual posted base quantities. Append each positive posting with that receipt and line identity in the same transaction. With `updateStock=false` retain the numbered receipt and explicit zero per line without stock writes or movements.
+3. W13 retains its invoice source. Check existing physical postings by PO line, preserve eligibility and quantity limits, and never duplicate received stock or treat an unposted GRN as proof of a posting.
+4. W14 locks the scoped receipt and checks cancellation eligibility. Resolve each line's incoming evidence, prepare all affected stock keys, then recheck the original quantity less prior linked compensations under lock. For a proven zero, cancel the document and restore PO receipt bookkeeping without touching physical stock. Otherwise apply FR-077 to the outstanding quantity and link each reversal via `reverses_movement_id`. Preserve the receipt and line IDs. Reject ambiguous or conflicting evidence with `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED` and roll back. A PO reference or accepted quantity alone cannot establish a historical posting.
 
 ### Purchase deletion
 
@@ -708,8 +713,11 @@ Expose:
 | `referenceNumber` | Available document number, including deleted purchases |
 | `reversesMovementId` | Compensation linkage |
 | `createdAt`, `createdBy`, `costCenterId` | Existing audit information |
+| `purchaseReceiptId`, `sourceLineId` | Receipt and line identifiers where applicable |
 
 Return unavailable historical values explicitly. Never fabricate zero balances or infer ambiguous historical adjustment directions.
+
+Produce exactly one row per scoped `movement.id`. Map receipt and reversal associations to their respective movement IDs, then aggregate evidence by tenant and movement ID before joining to movements. Retain the unique invoice identity and all authorised links. Use `EXISTS` for evidence searches. Compute counts, turnover, ordering, pagination and exports from this same projection. Never multiply a receipt by its compensation count. Audit replay also starts from unique movement rows.
 
 Use deterministic ordering that preserves authoritative per-key position, including equal timestamps. Preserve stable pagination with unique tie-breakers.
 
@@ -725,7 +733,7 @@ Exclude openings from purchase, sale, waste and operational turnover calculation
 - Filter historical movements using their posting-time branch stamps.
 - Validate explicitly selected warehouse and branch identifiers.
 - Prevent unauthorized aggregate, count, reference and search disclosures.
-- Preserve company-wide authority requirements for the existing system audit.
+- For audit start, results and progress, authenticate and check applicable route permissions first. Validate explicit `branchId` against scope before `requireCompanyScreen`. Return `403 BRANCH_OUT_OF_SCOPE` for an inaccessible selection. Require company scope even for an accessible selector or no selector (`403 COMPANY_SCOPE_REQUIRED`). A company caller supplying a selector gets `400 VALIDATION_FAILED` because there is no branch audit. Apply these checks before reads, counts, job status or startup. Preserve hierarchy `reason` values.
 
 ## Reconciliation
 
@@ -734,6 +742,8 @@ Replace the current signed-sum audit in `src/lib/audit/stock-audit.ts`.
 Use a consistent read snapshot, preferably one set-based SQL statement containing the authoritative movement replay, latest balances, stock-key comparison and finding counts.
 
 Partition by tenant, warehouse and item. Order by authoritative position.
+
+Independently check the sorted distinct non-null authoritative positions per key with `lag(posting_position, 1, 0)`. If the observed position exceeds the previous one plus one, report one `STOCK_POSITION_GAP` per missing range with the first missing position, observed position and following movement ID. Count duplicates separately on the original rows. Exclude legacy movements and accept an untouched implicit-zero key. For `1,3,4` with correct arithmetic and operational position 4, report only the gap at 2.
 
 Calculate each expected intermediate balance cumulatively from the opening or permitted implicit zero. Compare it against the stored balance independently of the previous stored value.
 
@@ -751,6 +761,7 @@ MISSING_WAREHOUSE_STOCK
 STOCK_BALANCE_MISMATCH
 STOCK_CONTINUITY_MISMATCH
 DUPLICATE_STOCK_POSITION
+STOCK_POSITION_GAP
 DUPLICATE_STOCK_OPENING
 INCOMPLETE_STOCK_MOVEMENT
 LEGACY_WAREHOUSE_UNAVAILABLE
@@ -846,11 +857,11 @@ Use `*.pglite.test.ts` with the Node Jest environment and real database persiste
 | `stock-ledger-posting.pglite.test.ts` | Exact quantities, signs, absolute corrections, positions, repeated lines and missing rows |
 | `stock-ledger-writers.pglite.test.ts` | All W01–W20 acceptance scenarios and discovered integration writers |
 | `stock-ledger-access.pglite.test.ts` | Two tenants, branch scope, permissions, RLS, effective grants and mutation denial |
-| `stock-ledger-purchases.pglite.test.ts` | Partial receipts, returns, cancellation, eligible deletion and durable references |
+| `stock-ledger-purchases.pglite.test.ts` | Unposted cancellation, same-item partial receipts, returns, cancellation, eligible deletion and durable references |
 | `stock-ledger-transfers.pglite.test.ts` | Shipment, receipt, loss, cancellation, serials and reverse transfers |
 | `stock-ledger-counts.pglite.test.ts` | Signed variance, stale count and intervening changes restoring the original balance |
-| `stock-ledger-audit.pglite.test.ts` | Independent replay, intermediate corruption, missing keys, negative stock, legacy information and 501 findings |
-| `stock-ledger-readers.pglite.test.ts` | API, report and export parity, filtering, ordering and pagination |
+| `stock-ledger-audit.pglite.test.ts` | Independent replay, position gaps with correct arithmetic, intermediate corruption, missing keys, negative stock, legacy information and 501 findings |
+| `stock-ledger-readers.pglite.test.ts` | API, report and export parity for one receipt with multiple compensations, exact counts and totals, filtering, ordering and pagination |
 | `stock-ledger-import.pglite.test.ts` | Opening stock import and refusal of direct movement imports |
 | `stock-ledger-money.pglite.test.ts` | Exact successful monetary effects and complete rollback on stock or GL failure |
 
@@ -878,12 +889,14 @@ Use independent connections and deterministic synchronization barriers. Assert a
 |---|---|
 | Sale `3.000` versus sale `4.000` from `10.000` | `3.000`, continuous balances |
 | Two ordinary sales of `4.000` from `5.000` | One success, one refusal, `1.000` |
-| Two authorized sales of `4.000` from `5.000` | `-3.000`, separate negative finding |
+| Two POS sales of `4.000` each from `5.000` with proven applicable authority | `-3.000`, separate negative finding |
 | Sale `3.000` versus receipt `5.000` from `10.000` | `12.000` |
 | Sale versus stale stock take | `409 STALE_STOCK_COUNT` |
 | Concurrent first receipts `2.500` and `3.750` | One row, `6.250` |
 | Opposing transfers | A `19.000`, B `11.000` |
 | Opposite multi-item input order | X `6.000`, Y `6.000` |
+| W10 reserve then release X/Y and Y/X concurrently | Reserved `4.000` then `0.000` each, physical `10.000` each and unchanged positions |
+| W12 waits on GRN, stock and storage in independent runs | Prove counter before stock and all stock before `tenant_usage`. Verify one posting per receipt |
 | Mixed existing and missing keys | X `14.000`, Y `6.000` |
 | Purchase deletion versus sale | Only valid serialized operations commit |
 | PO invoicing versus sale | Both valid effects preserved |
@@ -918,9 +931,9 @@ The concurrency suite requires the existing isolated local `TEST_PG_URL` configu
 | Sale | `-2.125` | `13.125` | `8.500 KWD` |
 | Stock take | `-1.125` | `12.000` | `2.250 KWD` shortage equivalent |
 
-Verify the filtered sale retains balance `13.125` across history, report and export.
+**T066 (US1)** covers the transactions above and verifies the filtered sale retains balance `13.125` across history, report and export. The US1 checkpoint ends here.
 
-Reconcile the final stock against the ledger. Expect zero mismatches.
+**T091 (after US4 and T082)** extends the journey with reconciliation of `12.000` against the ledger. Expect zero mismatches.
 
 Repeat with a controlled physical discrepancy of `0.001`. Expect an exact signed finding.
 
@@ -930,15 +943,15 @@ Verify a deleted eligible purchase retains its original receipt, compensating mo
 
 | Phase | Scope | Dependency |
 |---|---|---|
-| A | Integrate 6.1 contract, refresh writer inventory and document lock corrections | 6.1 integration |
+| A | Integrate 6.1 contract, refresh writer inventory and document lock corrections | Dated I02 resolution before T002 and 6.1 integration |
 | B | Schema, migration, openings, grants, triggers and fixture infrastructure | A |
 | C | Exact quantity utilities, lock preparation and central posting helper | B |
 | D | Item creation, import, manual adjustments, bulk and stock takes | C |
 | E | Sales, returns, voids, restaurant recipes, splits, layaways and sales orders | C and shared sales coordination |
 | F | Purchasing, receipt cancellation, supplier returns and eligible deletion | C |
 | G | Transfers, work orders and deletion boundaries | C |
-| H | Reconciliation, audit compatibility and shared reader projection | B–G |
-| I | Ledger UI, reports, exports and translations | H |
+| H | Shared history, reports, exports and bilingual ledger UI (US1) | B–G |
+| I | Independent reconciliation, audit compatibility and audit UI (US4) | H |
 | J | Full regression, concurrency, responsive validation and heavy review | All preceding phases |
 
 Implementation may be developed in coordinated parts. Activate the enforcing migration only with a fully compatible writer set.
@@ -1002,17 +1015,17 @@ The additional purchase-deletion reference relation has an immediate caller and 
 
 | Item | Status |
 |---|---|
-| Owner clarifications | Resolved |
-| Phase 0 research | Complete |
+| Owner clarifications | Q1–Q3 final. I02 pending separately before T002 |
+| Phase 0 research | Integration boundary pending I02 |
 | Phase 1 data model | Designed |
 | Posting and reader contracts | Designed |
 | Writer inventory | W01–W20 mapped |
 | Migration and backfill | Designed |
 | Test and concurrency strategy | Designed |
 | UI and localization | Designed |
-| Constitution re-check | PASS at design level |
+| Constitution re-check | Pending I02 resolution and updated plan review |
 | Station 6.1 integration | Pending |
 | Migration number | Pending PM assignment |
 | Implementation and execution gates | Pending |
 
-**Next Spec Kit phase**: `/speckit-tasks`, followed by `/speckit-analyze`.
+**Next Spec Kit phase**: Tasks and initial analysis exist. Resolve I02 and rerun `/speckit-analyze` in T001. Proceed to `/speckit-implement` only after the planning prerequisites and heavy plan critique are satisfied.
