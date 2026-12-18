@@ -23,7 +23,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { absMoney, addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
@@ -97,7 +97,8 @@ import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sal
 // Station 3.4 (loyalty returns): the screen of the return computes the
 // proportion of the money of a return of a sale that redeemed points with
 // the same functions the server runs, so the two never disagree.
-import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney } from '@/lib/sales/loyalty-return'
+import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
@@ -253,6 +254,11 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
     // the way the server computes it.
     tipAmount: typeof sale.tipAmount === 'string' ? sale.tipAmount : null,
     redeemedPoints: typeof sale.redeemedPoints === 'number' ? sale.redeemedPoints : 0,
+    // Station 3.4 (loyalty returns): the delivery fee the original sale
+    // charged. It is part of the base of the proportion, on both sides, so
+    // the screen has to read it the way the server reads it: without it the
+    // screen computes a different refund than the server accepts.
+    deliveryFeeCharged: typeof sale.deliveryFeeCharged === 'string' ? sale.deliveryFeeCharged : null,
     // The tax of the invoice and of the returns that were already posted,
     // split over the components of the template: the proportion of a return
     // of a sale that redeemed points runs on the lines with the tax that is
@@ -3059,7 +3065,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       // The delivery fee is read on BOTH sides of the proportion, the way the
       // server reads it: it is part of the base and it comes back only with the
       // return that takes the last line.
-      originalDeliveryFee: returnSale.deliveryFeeCharged,
+      originalDeliveryFee: includedDeliveryFee({ deliveryFeeCharged: returnSale.deliveryFeeCharged ?? null }),
       currency: currencyCode,
     })
     const computed = computeReturnAmount({
@@ -3115,18 +3121,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // The lines of this return: its lines without the discount of the
     // invoice, the tax that is not in the price included, so both sides of
     // the proportion are read in the same space.
-    const returnedLineTotal = addMoney(
-      subMoney(
-        absMoney(computedReturn.subtotal, currencyCode),
-        absMoney(computedReturn.discount, currencyCode),
-        currencyCode,
-      ),
-      sumMoney(
-        computedReturn.lines.map((line) => absMoney(line.exclusiveLineTaxRefund, currencyCode)),
-        currencyCode,
-      ),
-      currencyCode,
-    )
+    const returnedLineTotal = returnedLineTotalOf({
+      subtotal: computedReturn.subtotal,
+      discount: computedReturn.discount,
+      exclusiveLineTaxRefunds: computedReturn.lines.map((line) => line.exclusiveLineTaxRefund),
+      currency: currencyCode,
+    })
     return loyaltyReturnMoney({
       basis,
       priorReturnedLineTotals: (returnSale?.returns ?? []).map((returned) => lineTotalOf(returned, currencyCode)),

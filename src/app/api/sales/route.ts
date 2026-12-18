@@ -8,7 +8,7 @@ import {deferIfCollecting} from '@/lib/effects/scope'
 import {computeSplitReturn,splitReturnGoods,type Restored} from '@/lib/sales/split-return'
 import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
-import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney } from '@/lib/sales/loyalty-return'
+import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
@@ -3465,18 +3465,12 @@ export async function POST(request: NextRequest) {
               // the invoice, the tax that is not in the price included, so
               // both sides of the proportion are read in the same space
               // (station 3.4, loyalty returns).
-              returnedLineTotalText = addMoney(
-                subMoney(
-                  absMoney(computedReturn.amount.subtotal, currency),
-                  absMoney(computedReturn.amount.discount, currency),
-                  currency,
-                ),
-                sumMoney(
-                  computedReturn.amount.lines.map((line) => absMoney(line.exclusiveLineTaxRefund, currency)),
-                  currency,
-                ),
+              returnedLineTotalText = returnedLineTotalOf({
+                subtotal: computedReturn.amount.subtotal,
+                discount: computedReturn.amount.discount,
+                exclusiveLineTaxRefunds: computedReturn.amount.lines.map((line) => line.exclusiveLineTaxRefund),
                 currency,
-              )
+              })
               // The goods the proportion of the points runs on: the goods of
               // the sale before the redemption, and the goods that came back
               // so far. A part of a split bill reads them from the split

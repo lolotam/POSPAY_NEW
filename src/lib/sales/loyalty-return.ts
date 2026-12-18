@@ -90,6 +90,39 @@ export function lineTotalOf(row: LineTotalRow, currency: string): string {
   )
 }
 
+/**
+ * The lines of THIS return, read in the space both sides of the proportion
+ * are read in: the lines of the return without the discount of the invoice,
+ * the tax that is not in the price included.
+ *
+ * The server of the return and the screen of the return run this one function
+ * over the amount the return computed (computeReturnAmount), so the two never
+ * read the lines of a return differently.
+ */
+export function returnedLineTotalOf(input: {
+  /** The subtotal of the return: its lines without the discount and the tax. */
+  subtotal: string | null | undefined
+  /** The discount of the invoice the return takes off. */
+  discount: string | null | undefined
+  /** The tax of every line of the return that is not in the price. */
+  exclusiveLineTaxRefunds: readonly (string | null | undefined)[]
+  currency: string
+}): string {
+  const { currency } = input
+  return addMoney(
+    subMoney(
+      absMoney(moneyText(input.subtotal ?? '0', currency), currency),
+      absMoney(moneyText(input.discount ?? '0', currency), currency),
+      currency,
+    ),
+    sumMoney(
+      input.exclusiveLineTaxRefunds.map((amount) => absMoney(moneyText(amount ?? '0', currency), currency)),
+      currency,
+    ),
+    currency,
+  )
+}
+
 /** What the proportion of a return of a sale that redeemed points runs on. */
 export interface LoyaltyReturnBasis {
   /** Whether the sale redeemed points and the proportion of the lines applies. */

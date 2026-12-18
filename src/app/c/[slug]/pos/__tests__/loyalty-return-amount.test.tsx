@@ -6,8 +6,9 @@ import POSPage from '../page'
 import { toast } from '@/components/ui/toast'
 import type { RefundableTender } from '@/components/pos/types'
 import { computeReturnRefundPlan, validateRefundSplit, type ReturnRefundBasis } from '@/lib/sales/tenders'
-import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney } from '@/lib/sales/loyalty-return'
-import { addMoney, mulMoney, sumMoney } from '@/lib/money'
+import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
+import { computeReturnAmount } from '@/lib/sales/return-amount'
 import { moneyText } from '@/lib/utils/money-values'
 
 const saleId = '10000000-0000-4000-8000-000000000001'
@@ -55,6 +56,30 @@ const TAXED_SALE = {
       quantity: '3.000',
       unitPrice: '10.000',
       total: '30.000',
+      item: { isGiftCard: false, kind: 'product' },
+      performers: [],
+    },
+  ],
+}
+
+/**
+ * The invoice of the delivery scenario: two units of 1.250 (2.500 of goods)
+ * and a delivery fee of 0.750, paid with 0.500 of points and 2.750 in cash.
+ */
+const DELIVERY_SALE = {
+  id: saleId,
+  invoiceNo: 'INV-300',
+  createdAt: '2026-12-09T10:00:00.000Z',
+  total: '2.750',
+  customer: null,
+  items: [
+    {
+      id: saleLineId,
+      itemId,
+      itemName: 'Coffee',
+      quantity: '2.000',
+      unitPrice: '1.250',
+      total: '2.500',
       item: { isGiftCard: false, kind: 'product' },
       performers: [],
     },
@@ -128,6 +153,9 @@ jest.mock('@/components/pos', () => {
         <button type="button" onClick={() => onLoadSaleForReturn(TAXED_SALE)}>
           load-taxed-return-sale
         </button>
+        <button type="button" onClick={() => onLoadSaleForReturn(DELIVERY_SALE)}>
+          load-delivery-return-sale
+        </button>
       </>
     ),
     VehicleMismatchDialog: () => null,
@@ -152,6 +180,18 @@ const SALON_COMPANY: CompanyContext = {
 }
 
 /** One return that was already posted against the invoice. */
+interface PostedReturnLine {
+  id?: string
+  originalSaleItemId?: string | null
+  itemId: string | null
+  itemName: string
+  unitPrice: string
+  quantity: string
+  total: string
+  discount?: string | null
+  taxAmount?: string | null
+}
+
 interface PostedReturn {
   /** The money the return paid back. */
   total: string
@@ -160,7 +200,7 @@ interface PostedReturn {
   discountAmount: string
   /** The tax of the return, split over the components of the template. */
   taxBreakdown?: unknown
-  items: unknown[]
+  items: PostedReturnLine[]
 }
 
 /** The line of the invoice, as the screen reads it. */
@@ -180,6 +220,8 @@ interface InvoiceDetail {
   taxBreakdown?: unknown
   tipAmount: string
   redeemedPoints: number
+  /** The delivery fee the invoice charged (sales.delivery_fee_charged). */
+  deliveryFeeCharged?: string | null
   /** The tax that is added to the price, as a fraction of the lines. */
   exclusiveTaxRate: string
   line: InvoiceLine
@@ -224,6 +266,22 @@ const TAXED_INVOICE: InvoiceDetail = {
   returns: [],
 }
 
+/**
+ * The invoice with the delivery fee: 2.500 of goods and 0.750 of delivery fee
+ * (a base of 3.250), paid with 0.500 of points and 2.750 in cash.
+ */
+const DELIVERY_INVOICE: InvoiceDetail = {
+  total: '2.750',
+  subtotal: '2.500',
+  discountAmount: '0.000',
+  tipAmount: '0.000',
+  redeemedPoints: 50,
+  deliveryFeeCharged: '0.750',
+  exclusiveTaxRate: '0',
+  line: { unitPrice: '1.250', quantity: '2.000', total: '2.500', taxAmount: null },
+  returns: [],
+}
+
 const REFUNDABLE_TENDERS: RefundableTender[] = [
   { method: 'cash', amount: '2.000', refunded: '0.000', refundable: '2.000' },
 ]
@@ -260,6 +318,93 @@ function serverReturnMoney(invoice: InvoiceDetail, returnedLineTotal: string): s
     priorReturnedMoney: invoice.returns.map((returned) => returned.total),
     returnedLineTotal,
     allOriginalLinesReturned: false,
+    currency: CURRENCY,
+  }).money
+}
+
+/** The request of a return, as the screen sends it. */
+interface ReturnRequest {
+  cartItems: Array<{
+    itemId?: string | null
+    name?: string | null
+    unitPrice: number | string
+    quantity: number | string
+    originalSaleItemId?: string | null
+    serialNumberIds?: string[]
+  }>
+}
+
+/**
+ * The amount POST /api/sales computes for this request: the engine of the
+ * return (computeReturnAmount) and then the proportion of a sale that redeemed
+ * points, over the rows the server reads — the delivery fee the sale charged
+ * included. The screen has to send exactly this amount.
+ */
+function serverReturnMoneyOfRequest(invoice: InvoiceDetail, request: ReturnRequest): string {
+  const basis = loyaltyReturnBasis({
+    redeemedPoints: invoice.redeemedPoints,
+    originalSubtotal: invoice.subtotal,
+    originalDiscount: invoice.discountAmount,
+    originalTaxBreakdown: invoice.taxBreakdown,
+    originalTotal: invoice.total,
+    originalTip: invoice.tipAmount,
+    originalDeliveryFee: includedDeliveryFee({ deliveryFeeCharged: invoice.deliveryFeeCharged ?? null }),
+    currency: CURRENCY,
+  })
+  const computed = computeReturnAmount({
+    originalTotal: basis.applies ? lineTotalOf(invoice, CURRENCY) : moneyText(invoice.total, CURRENCY),
+    originalSubtotal: invoice.subtotal,
+    originalDiscount: invoice.discountAmount || '0',
+    originalLines: [{
+      id: saleLineId,
+      itemId,
+      itemName: 'Coffee',
+      unitPrice: invoice.line.unitPrice,
+      quantity: invoice.line.quantity,
+      total: invoice.line.total,
+      discount: '0.000',
+      taxAmount: invoice.line.taxAmount,
+      taxBreakdown: invoice.line.taxBreakdown,
+    }],
+    existingReturns: invoice.returns.map((returned) => ({
+      total: basis.applies ? lineTotalOf(returned, CURRENCY) : moneyText(returned.total, CURRENCY),
+      discountAmount: returned.discountAmount,
+    })),
+    existingReturnLines: invoice.returns.flatMap((returned) => returned.items.map((line) => ({
+      id: line.id,
+      originalSaleItemId: line.originalSaleItemId,
+      itemId: line.itemId,
+      itemName: line.itemName,
+      unitPrice: line.unitPrice,
+      quantity: line.quantity,
+      total: line.total,
+      discount: line.discount ?? '0.000',
+      taxAmount: line.taxAmount ?? null,
+    }))),
+    cartLines: request.cartItems.map((line) => ({
+      itemId: line.itemId,
+      name: line.name,
+      unitPrice: line.unitPrice,
+      quantity: line.quantity,
+      originalSaleItemId: line.originalSaleItemId,
+      serialNumberIds: line.serialNumberIds,
+    })),
+    currency: CURRENCY,
+  })
+  if (!computed.ok) throw new Error(`the server refuses this return: ${computed.error.code}`)
+  if (!basis.applies) return computed.amount.total
+
+  return loyaltyReturnMoney({
+    basis,
+    priorReturnedLineTotals: invoice.returns.map((returned) => lineTotalOf(returned, CURRENCY)),
+    priorReturnedMoney: invoice.returns.map((returned) => moneyText(returned.total, CURRENCY)),
+    returnedLineTotal: returnedLineTotalOf({
+      subtotal: computed.amount.subtotal,
+      discount: computed.amount.discount,
+      exclusiveLineTaxRefunds: computed.amount.lines.map((line) => line.exclusiveLineTaxRefund),
+      currency: CURRENCY,
+    }),
+    allOriginalLinesReturned: computed.allOriginalLinesReturned,
     currency: CURRENCY,
   }).money
 }
@@ -319,23 +464,7 @@ describe('the amount of a return of a sale that redeemed points (station 3.4, lo
         // The server computes the amount of the return with the proportion of
         // the lines that come back, and the split of the refund has to add
         // up to the money it pays back.
-        const returnedGoods = sumMoney(
-          (body.cartItems ?? []).map((item: { quantity: number; unitPrice: number }) =>
-            mulMoney(
-              String(Math.abs(item.quantity)),
-              moneyText(String(item.unitPrice), CURRENCY),
-              CURRENCY,
-            ),
-          ),
-          CURRENCY,
-        )
-        // The lines of the return, the tax that is not in the price included.
-        const returnedLineTotal = addMoney(
-          returnedGoods,
-          mulMoney(returnedGoods, invoice.exclusiveTaxRate, CURRENCY),
-          CURRENCY,
-        )
-        const serverTotal = serverReturnMoney(invoice, returnedLineTotal)
+        const serverTotal = serverReturnMoneyOfRequest(invoice, body as ReturnRequest)
         const planned = computeReturnRefundPlan({
           ...refundBasis,
           returnTotal: serverTotal,
@@ -397,6 +526,7 @@ describe('the amount of a return of a sale that redeemed points (station 3.4, lo
           taxBreakdown: invoice.taxBreakdown,
           tipAmount: invoice.tipAmount,
           redeemedPoints: invoice.redeemedPoints,
+          deliveryFeeCharged: invoice.deliveryFeeCharged ?? null,
           refundableTenders,
           refundBasis,
           items: [
@@ -549,6 +679,82 @@ describe('the amount of a return of a sale that redeemed points (station 3.4, lo
     expect(expected).toBe('8.000')
     expect(body.refundAmount).toBe(Number(expected))
     expect(body.refundTenders).toEqual([{ method: 'cash', amount: expected }])
+
+    await waitFor(() => {
+      expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
+    })
+    expect(toast.error).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('sends the money the server pays back for a delivery fee and points, on the half return', async () => {
+    invoice = DELIVERY_INVOICE
+    refundableTenders = [{ method: 'cash', amount: '2.750', refunded: '0.000', refundable: '2.750' }]
+    refundBasis = {
+      rows: [{ method: 'cash', amount: '2.750' }],
+      refundedByMethod: [],
+      saleTotal: '2.750',
+      creditedOverpayment: '0.000',
+      receivableOutstanding: '0.000',
+    }
+
+    const user = userEvent.setup({ delay: null })
+    const body = await returnOneUnit(user, '-2', 'load-delivery-return-sale')
+
+    // 2.500 of goods and 0.750 of delivery fee: the base of the proportion is
+    // 3.250 and the customer paid 2.750 (0.500 was redeemed in points). One of
+    // the two units comes back: he gets what he paid for it, 1.250, and the fee
+    // stays until the last return. A screen that does not read the delivery fee
+    // sends 1.375 and the server refuses the split.
+    expect(serverReturnMoneyOfRequest(invoice, body)).toBe('1.250')
+    expect(body.refundAmount).toBe(1.25)
+    expect(body.refundTenders).toEqual([{ method: 'cash', amount: '1.250' }])
+
+    await waitFor(() => {
+      expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
+    })
+    expect(toast.error).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('sends the money the server pays back when the last unit comes back with the delivery fee', async () => {
+    // The first half was already returned and paid 1.250.
+    invoice = {
+      ...DELIVERY_INVOICE,
+      returns: [
+        {
+          total: '1.250',
+          subtotal: '1.250',
+          discountAmount: '0.000',
+          items: [
+            {
+              id: returnedLineId,
+              originalSaleItemId: saleLineId,
+              itemId,
+              itemName: 'Coffee',
+              unitPrice: '1.250',
+              quantity: '1.000',
+              total: '1.250',
+            },
+          ],
+        },
+      ],
+    }
+    refundableTenders = [{ method: 'cash', amount: '2.750', refunded: '1.250', refundable: '1.500' }]
+    refundBasis = {
+      rows: [{ method: 'cash', amount: '2.750' }],
+      refundedByMethod: [{ method: 'cash', amount: '1.250' }],
+      saleTotal: '2.750',
+      creditedOverpayment: '0.000',
+      receivableOutstanding: '0.000',
+    }
+
+    const user = userEvent.setup({ delay: null })
+    const body = await returnOneUnit(user, '-1', 'load-delivery-return-sale')
+
+    // The last unit comes back with the fee: the whole of what the customer
+    // paid, 2.750, minus the 1.250 the first return already paid.
+    expect(serverReturnMoneyOfRequest(invoice, body)).toBe('1.500')
+    expect(body.refundAmount).toBe(1.5)
+    expect(body.refundTenders).toEqual([{ method: 'cash', amount: '1.500' }])
 
     await waitFor(() => {
       expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
