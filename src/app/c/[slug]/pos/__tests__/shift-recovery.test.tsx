@@ -465,6 +465,111 @@ describe('the register recovers from a cash checkout the server refused for want
     }
   }, 20000)
 
+  it('keeps the payment closed when the tip save fails and saves a later tip on blur', async () => {
+    const user = userEvent.setup({ delay: null })
+    const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
+    const tipBill = {
+      ...OPEN_BILL,
+      subtotal: '10.000',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+    }
+    const updatedAt = '2026-12-05T08:01:00.000Z'
+    const fallback = restaurantRegisterFetch()
+    const saves: Record<string, unknown>[] = []
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== billUrl) return fallback(url, init)
+      if (init?.method !== 'PUT') return jsonResponse(tipBill)
+      const fields = JSON.parse(String(init.body))
+      saves.push(fields)
+      if (saves.length === 1) {
+        // A deterministic refusal, not a 5xx: a server error leaves the
+        // command attempt pending (its outcome is unknown) and the register
+        // refuses a different body until it is resolved.
+        return jsonResponse({ error: 'Could not save the tip' }, 400)
+      }
+      return jsonResponse({ ...tipBill, tipAmount: fields.tipAmount, total: '12.000', updatedAt })
+    })
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `?restaurantOrderId=${OPEN_BILL.id}`)
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+      const pay = await screen.findByRole('button', { name: 'Pay Bill' })
+      await waitFor(() => expect(pay).toBeEnabled())
+
+      const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+      await user.clear(tip)
+      await user.type(tip, '1.5')
+      await user.click(pay)
+
+      await waitFor(() => expect(saves).toHaveLength(1))
+      // The failed save settles before the next edit.
+      await waitFor(() => expect(pay).toBeEnabled())
+      expect(screen.queryByRole('button', { name: 'Complete Sale' })).toBeNull()
+
+      // The failed tap is over: a later edit of the tip saves on blur again.
+      await user.clear(tip)
+      await user.type(tip, '2')
+      await user.tab()
+      await waitFor(() => expect(saves).toHaveLength(2))
+      expect(saves[1]).toMatchObject({ tipAmount: '2' })
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  }, 20000)
+
+  it('prices the payment from the total of the bill the tip save returned', async () => {
+    const user = userEvent.setup({ delay: null })
+    const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
+    const tipBill = {
+      ...OPEN_BILL,
+      subtotal: '10.000',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+    }
+    const updatedAt = '2026-12-05T08:01:00.000Z'
+    const accepted = { ...tipBill, tipAmount: '1.500', total: '13.000', updatedAt }
+    const fallback = restaurantRegisterFetch()
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== billUrl) return fallback(url, init)
+      if (init?.method !== 'PUT') return jsonResponse(tipBill)
+      return jsonResponse(accepted)
+    })
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `?restaurantOrderId=${OPEN_BILL.id}`)
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+      const pay = await screen.findByRole('button', { name: 'Pay Bill' })
+      await waitFor(() => expect(pay).toBeEnabled())
+
+      const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+      await user.clear(tip)
+      await user.type(tip, '1.5')
+      await user.click(pay)
+
+      expect(await screen.findByRole('button', { name: 'Complete Sale' })).toBeInTheDocument()
+      expect(screen.getByDisplayValue('13.000')).toBeInTheDocument()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  }, 20000)
+
   it('shows review only for a newer server version after confirming and undoing a split', async () => {
     const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
     const fallback = restaurantRegisterFetch()

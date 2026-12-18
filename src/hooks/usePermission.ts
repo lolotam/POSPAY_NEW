@@ -10,6 +10,18 @@ import { useEffectivePermissions } from './useEffectivePermissions'
  * Uses server-fetched effective permissions (includes tenant overrides).
  * Falls back to system defaults while loading.
  */
+/**
+ * True while the effective permissions of the person of the session are
+ * still being read. A screen waits for them before it starts a read that
+ * depends on a company grant, so the default of the role is never mistaken
+ * for the answer of the server.
+ */
+export function usePermissionsPending(): boolean {
+  const { data: session } = useSession()
+  const { loading } = useEffectivePermissions()
+  return loading && !!session?.user?.tenantId
+}
+
 export function usePermission(permission: Permission): boolean {
   const { data: session } = useSession()
   const { permissions: effectivePerms } = useEffectivePermissions()

@@ -60,11 +60,11 @@ function dispatch(order: { id: string; expectedUpdatedAt: string }, driverName =
   )
 }
 
-it('refuses the dispatch of a delivery to a role that is not allowed the delivery even when it manages the orders', async () => {
+it('refuses the dispatch of a delivery to a role that is not allowed the delivery even when it manages the orders and takes the orders', async () => {
   const order = await deliveryWaitingForItsDriver()
   await overrides([
     ['sales_manager', 'manageRestaurantOrders', true],
-    ['sales_manager', 'takeRestaurantOrders', false],
+    ['sales_manager', 'takeRestaurantOrders', true],
   ])
   await asRole('sales_manager')
 
@@ -104,7 +104,28 @@ it('refuses the dispatch of a delivery to the waiter and leaves the row unchange
   expect(rows[0].updated_at.toISOString()).toBe(order.expectedUpdatedAt)
 })
 
-it.each(['chef', 'manager'])('lets the %s dispatch a delivery', async (role) => {
+it('lets the chef dispatch a delivery when the company took takeRestaurantOrders from the kitchen station', async () => {
+  const order = await deliveryWaitingForItsDriver()
+  await overrides([
+    ['chef', 'manageRestaurantOrders', true],
+    ['chef', 'takeRestaurantOrders', false],
+  ])
+  await asRole('chef')
+
+  const result = await dispatch(order)
+
+  expect(result.status).toBe(200)
+  const accepted = await result.json()
+  expect(accepted.deliveryStatus).toBe('dispatched')
+  const { rows } = await pg.query<{ delivery_status: string; driver_name: string | null }>(
+    'select delivery_status,driver_name from restaurant_orders where id=$1',
+    [order.id],
+  )
+  expect(rows[0].delivery_status).toBe('dispatched')
+  expect(rows[0].driver_name).toBe('Driver')
+})
+
+it.each(['chef', 'manager', 'owner'])('lets the %s dispatch a delivery', async (role) => {
   const order = await deliveryWaitingForItsDriver()
   await overrides([])
   await asRole(role)

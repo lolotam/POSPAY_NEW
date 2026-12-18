@@ -221,6 +221,12 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
       defaultTaxTemplateId: TEMPLATE_A_ID,
       autoPostSales: false,
     })
+
+    // Tenant A has an active cost center; tenant B has only a group row.
+    await testDb.insert(schema.costCenters).values([
+      { tenantId: TENANT_A_ID, name: 'Main', isGroup: false, isActive: true },
+      { tenantId: TENANT_B_ID, name: 'Group', isGroup: true, isActive: true },
+    ])
   }, 240_000)
 
   afterAll(async () => {
@@ -252,6 +258,8 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
     expect(body.templates[0].items[0].rate).toBe('5')
     expect(body.templates[0].items[0].includedInPrice).toBe(false)
     expect(body.defaultTemplateId).toBe(TEMPLATE_A_ID)
+    // The flag of the active cost center of the company, and no accounting data.
+    expect(body.hasCostCenters).toBe(true)
   })
 
   it('never answers the templates of another company', async () => {
@@ -267,6 +275,8 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
     expect(body.templates[0].id).toBe(TEMPLATE_B_ID)
     // The template of the other company never answers here.
     expect(JSON.stringify(body)).not.toContain(TEMPLATE_A_ID)
+    // A group row is not an active cost center.
+    expect(body.hasCostCenters).toBe(false)
   })
 
   it('refuses a person who may not price a document', async () => {

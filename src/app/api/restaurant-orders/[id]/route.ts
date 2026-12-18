@@ -3,7 +3,7 @@ import {settlementContext} from '@/lib/pos/offline/settlement'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
-import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { canRoleHandleOrderType, canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite, hashRequest } from '@/lib/idempotency'
 import { amount, acceptedSettlement, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
@@ -416,7 +416,7 @@ export async function PUT(
       // The dispatch keeps the order type policy of the restaurant as well:
       // the station of the restaurant drives a delivery, and the waiter takes
       // the tables and the cars and never a delivery.
-      if (!canTakeOrderType(session, 'delivery')) {
+      if (!canRoleHandleOrderType(session, 'delivery')) {
         return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
       }
       if (!deliveryStatus || !expectedUpdatedAt || Object.keys(changes).some(field =>

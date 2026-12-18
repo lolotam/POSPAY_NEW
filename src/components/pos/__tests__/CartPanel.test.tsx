@@ -679,6 +679,98 @@ describe('CartPanel layout (restaurant register)', () => {
     await waitFor(() => expect(onOpenPayment).toHaveBeenCalledTimes(1))
   })
 
+  it('saves the tip on blur again after a Pay Bill tap whose save failed', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn()
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveTip = resolve }))
+      .mockReturnValueOnce(true)
+    const onOpenPayment = jest.fn()
+    renderRestaurantCart({ tipAmount: 0, onTipChange, onOpenPayment })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+
+    await act(async () => { resolveTip(false) })
+    await waitFor(() => expect(onOpenPayment).not.toHaveBeenCalled())
+
+    // The press of Pay Bill is over: a later edit must save on blur again.
+    await user.clear(tip)
+    await user.type(tip, '2')
+    fireEvent.blur(tip)
+    expect(onTipChange).toHaveBeenLastCalledWith(2)
+  })
+
+  it('waits for a blur save that is still on its way and keeps the payment closed when it fails', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn((_amount: number) => new Promise<boolean>((resolve) => {
+      resolveTip = resolve
+    }))
+    const onOpenPayment = jest.fn()
+    renderRestaurantCart({ tipAmount: 0, onTipChange, onOpenPayment })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    // Enter blurs the field and starts the save before the tap of Pay Bill.
+    await user.keyboard('{Enter}')
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+    expect(onOpenPayment).not.toHaveBeenCalled()
+
+    await act(async () => { resolveTip(false) })
+    await act(async () => {})
+    expect(onOpenPayment).not.toHaveBeenCalled()
+  })
+
+  it('calls the latest onOpenPayment after the save resolves', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn((_amount: number) => new Promise<boolean>((resolve) => {
+      resolveTip = resolve
+    }))
+    const firstOpenPayment = jest.fn()
+    const latestOpenPayment = jest.fn()
+    const { props, rerender } = renderRestaurantCart({
+      tipAmount: 0,
+      onTipChange,
+      onOpenPayment: firstOpenPayment,
+    })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+
+    rerender(
+      <CompanyContextProvider value={RESTAURANT_COMPANY}>
+        <CartPanel {...props} onOpenPayment={latestOpenPayment} />
+      </CompanyContextProvider>,
+    )
+    await act(async () => { resolveTip(true) })
+    await waitFor(() => expect(latestOpenPayment).toHaveBeenCalledTimes(1))
+    expect(firstOpenPayment).not.toHaveBeenCalled()
+  })
+
+  it('opens the payment once while the first open is still on its way', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveOpen!: () => void
+    const onOpenPayment = jest.fn(() => new Promise<void>((resolve) => { resolveOpen = resolve }))
+    renderRestaurantCart({ tipAmount: 1, onTipChange: jest.fn(), onOpenPayment })
+
+    const pay = screen.getByRole('button', { name: 'Pay Bill' })
+    await user.click(pay)
+    await user.click(pay)
+    expect(onOpenPayment).toHaveBeenCalledTimes(1)
+    await act(async () => { resolveOpen() })
+  })
+
   it('removes the last line of the cart and opens the payment exactly once', async () => {
     const user = userEvent.setup({ delay: null })
     const { props } = renderRestaurantCart()

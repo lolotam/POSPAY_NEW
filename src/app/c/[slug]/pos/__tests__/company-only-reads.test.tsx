@@ -7,6 +7,14 @@ import {
 } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
+import { ROLE_PERMISSIONS } from '@/lib/auth/roles'
+
+// The permission helpers import next/server, which the jsdom runtime has no
+// Request for.
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/c/test-shop/pos',
@@ -37,13 +45,10 @@ jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
 
-// The register reads the permissions of the person; this suite is about the
-// reads of the register, so the person may do everything unless a test takes
-// one permission away.
-jest.mock('@/hooks/usePermission', () => ({
-  usePermission: (permission: string) => !mockDeniedPermissions.has(permission),
-  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
-}))
+// The suite uses the real permission hooks: the server answer of
+// /api/role-permissions/effective is the one that decides what the person may
+// do, so a role and a company override are tested through the same path as
+// the register.
 jest.mock('@/hooks/useDebounce', () => ({ useDebouncedValue: (value: unknown) => value }))
 jest.mock('@/hooks/usePrint', () => ({ quickPrint: jest.fn() }))
 jest.mock('@/hooks/useCurrency', () => ({ useCurrency: () => ({ currency: 'KWD' }) }))
@@ -205,8 +210,10 @@ describe('POSPage company-only reads', () => {
       hold?: Promise<void>
       holdScope?: Promise<void>
       holdCostCenters?: Promise<void>
+      holdPermissions?: Promise<void>
       failAccounting?: boolean
       taxContextFails?: boolean
+      taxContextHasCostCenters?: boolean
       costCenters?: unknown
     } = {},
   ): void {
@@ -219,9 +226,26 @@ describe('POSPage company-only reads', () => {
         if (options.holdScope) await options.holdScope
         return ok(scope)
       }
+      if (url === '/api/role-permissions/effective') {
+        // The effective grants are still on their way.
+        if (options.holdPermissions) await options.holdPermissions
+        const permissions: Record<string, boolean> = {}
+        for (const [permission, roles] of Object.entries(ROLE_PERMISSIONS)) {
+          permissions[permission] = mockSession.role === 'owner' || (roles as readonly string[]).includes(mockSession.role)
+        }
+        for (const denied of mockDeniedPermissions) permissions[denied] = false
+        return ok({
+          permissions,
+          allowedOrderTypes: ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+        })
+      }
       if (url === '/api/sales/tax-context') {
         if (options.taxContextFails) throw new Error('tax context unavailable')
-        return ok({ templates: [], defaultTemplateId: null })
+        return ok({
+          templates: [],
+          defaultTemplateId: null,
+          hasCostCenters: options.taxContextHasCostCenters ?? false,
+        })
       }
       if (url.startsWith('/api/pos-opening-entries')) return ok({ shift: SHIFT })
       if (url.startsWith('/api/accounting/cost-centers')) {
@@ -250,6 +274,7 @@ describe('POSPage company-only reads', () => {
     posts = []
     bodies = []
     __resetMyScopeCacheForTests()
+    __resetSharedReadsForTests()
   })
 
   afterEach(() => {
@@ -316,6 +341,66 @@ describe('POSPage company-only reads', () => {
       expect(urls).toContain('/api/accounting/settings')
       expect(urls).toContain('/api/accounting/cost-centers?all=true')
     })
+  })
+
+  it('refuses the accounting reads of a manager whose viewAccounting is taken away by the company', async () => {
+    // The company took viewAccounting from the manager: the default of the
+    // role may not open the accounting reads before the effective grants arrive.
+    mockSession.role = 'manager'
+    mockDeniedPermissions.add('viewAccounting')
+    mockFetch({ mode: 'company' })
+
+    renderPage()
+
+    expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+    await waitFor(() => expect(urls).toContain('/api/sales/tax-context'))
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+  })
+
+  it('starts no pricing or accounting read until the effective permissions resolve', async () => {
+    let releasePermissions!: () => void
+    const heldPermissions = new Promise<void>((resolve) => {
+      releasePermissions = resolve
+    })
+    mockFetch({ mode: 'company' }, { holdPermissions: heldPermissions })
+
+    renderPage()
+
+    expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+    await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+    await act(async () => {})
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+    expect(urls).not.toContain('/api/sales/tax-context')
+
+    releasePermissions()
+    await waitFor(() => {
+      expect(urls).toContain('/api/accounting/tax-templates?all=true')
+      expect(urls).toContain('/api/accounting/settings')
+      expect(urls).toContain('/api/accounting/cost-centers?all=true')
+    })
+  })
+
+  it('requires a cost center at checkout for a cashier when the tax context reports active cost centers', async () => {
+    mockSession.role = 'cashier'
+    mockDeniedPermissions.add('viewAccounting')
+    mockFetch({ mode: 'company' }, { taxContextHasCostCenters: true })
+    const user = userEvent.setup({ delay: null })
+
+    renderPage()
+
+    await user.click(await screen.findByTestId('add-item'))
+    await waitFor(() =>
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+    )
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+
+    await user.click(screen.getByTestId('force-complete'))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Cost Center is required. Please configure a Cost Center in your POS Profile settings.',
+      ),
+    )
+    expect(posts).not.toContain('/api/sales')
   })
 
   describe('the payment waits for the accounting reads of a company person', () => {
