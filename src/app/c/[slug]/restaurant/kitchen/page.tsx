@@ -409,7 +409,7 @@ function KitchenBoard() {
       {!accessLost && readOnly && (
         <p role="status" className="shrink-0 bg-pp-warning-soft px-4 py-2 text-pp-fg">{t('kitchen.outputsUnknown')}</p>
       )}
-      {!accessLost && <Retractions key={scopeKey} visible={visible} printable={printable} readOnly={readOnly} />}
+      {!accessLost && <Retractions key={'retractions:'+scopeKey} visible={visible} printable={printable} readOnly={readOnly} />}
       <section className="min-w-0 max-h-[40dvh] shrink-0 overflow-y-auto bg-pp-surface-2">
         {outputs.length>1 && <div className="flex flex-wrap gap-2 p-2">
           {[{id:'',name:t('output.all')},...outputs].map(row=><Action key={row.id} aria-pressed={selected===row.id}
@@ -425,7 +425,7 @@ function KitchenBoard() {
           </div>)}
       </section>
 
-      {deliveryEnabled && !accessLost && !readOnly && <OfflineDelivery key={scopeKey} scope={scopeKey} visible={visible} printable={printable}/>}
+      {deliveryEnabled && !accessLost && !readOnly && <OfflineDelivery key={'delivery:'+scopeKey} scope={scopeKey} visible={visible} printable={printable}/>}
       {/* Orders Grid */}
       <div className="flex-1 overflow-auto p-4 bg-pp-bg">
         {refreshing && !accessLost && <p role="status">{t("refreshingKitchen")}</p>}
