@@ -23,7 +23,7 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'test-shop' }),
 }))
 
-const mockSession = { role: 'manager' }
+const mockSession = { role: 'manager', businessType: 'retail' }
 const mockDeniedPermissions = new Set<string>()
 
 jest.mock('next-auth/react', () => ({
@@ -32,7 +32,7 @@ jest.mock('next-auth/react', () => ({
       user: {
         id: 'user-1',
         role: mockSession.role,
-        businessType: 'retail',
+        businessType: mockSession.businessType,
         tenantId: 'tenant-1',
         tenantSlug: 'test-shop',
       },
@@ -269,6 +269,7 @@ describe('POSPage company-only reads', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockSession.role = 'manager'
+    mockSession.businessType = 'retail'
     mockDeniedPermissions.clear()
     urls = []
     posts = []
@@ -281,9 +282,9 @@ describe('POSPage company-only reads', () => {
     global.fetch = originalFetch
   })
 
-  function renderPage() {
+  function renderPage(company: CompanyContext = COMPANY) {
     return renderWithIntl(
-      <CompanyContextProvider value={COMPANY}>
+      <CompanyContextProvider value={company}>
         <POSPage />
       </CompanyContextProvider>,
     )
@@ -573,6 +574,74 @@ describe('POSPage company-only reads', () => {
         ),
       )
       expect(posts).toEqual([])
+    })
+  })
+
+  describe('the kitchen reads follow the permission of the kitchen-orders route', () => {
+    const RESTAURANT_COMPANY: CompanyContext = { ...COMPANY, businessType: 'restaurant' }
+
+    function kitchenUrls(): string[] {
+      return urls.filter((url) => url.startsWith('/api/kitchen-orders'))
+    }
+
+    it('sends no kitchen-orders request for a sales_manager', async () => {
+      // The kitchen-orders route requires takeRestaurantOrders or
+      // manageRestaurantOrders; the sales manager holds neither, so the
+      // register must not start the read that the server would refuse.
+      mockSession.role = 'sales_manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'sales_manager' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(urls).toContain('/api/role-permissions/effective')
+        expect(urls).toContain('/api/sales/tax-context')
+        expect(urls).toContain('/api/pos-opening-entries?current=true')
+      })
+      await act(async () => {})
+      expect(kitchenUrls()).toEqual([])
+    })
+
+    it.each(['manager', 'cashier'] as const)(
+      'still reads the kitchen orders for a %s who holds the permission',
+      async (role) => {
+        mockSession.role = role
+        mockSession.businessType = 'restaurant'
+        mockFetch({ mode: 'company' })
+
+        renderPage({ ...RESTAURANT_COMPANY, role })
+
+        expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+        await waitFor(() => {
+          expect(kitchenUrls()).toContain('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
+          expect(kitchenUrls()).toContain('/api/kitchen-orders?view=outputs')
+        })
+      },
+    )
+
+    it('starts no kitchen-orders read until the effective permissions resolve', async () => {
+      let releasePermissions!: () => void
+      const heldPermissions = new Promise<void>((resolve) => {
+        releasePermissions = resolve
+      })
+      mockSession.role = 'manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { holdPermissions: heldPermissions })
+
+      renderPage(RESTAURANT_COMPANY)
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => {})
+      expect(kitchenUrls()).toEqual([])
+
+      releasePermissions()
+      await waitFor(() => {
+        expect(kitchenUrls()).toContain('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
+        expect(kitchenUrls()).toContain('/api/kitchen-orders?view=outputs')
+      })
     })
   })
 })

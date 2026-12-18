@@ -397,11 +397,20 @@ const usePermissionsPendingHook =
 export default function POSPage() {
   const [prepared,setPrepared] = useState<Prepared>()
   const locale = useLocale()
+  // The kitchen reads of the register ask for one of the two permissions of
+  // the kitchen-orders route. The effective grants wait before a read starts:
+  // the default of the role is not the grant of the company while the map is
+  // on its way.
+  const canTakeRestaurantOrders = usePermission('takeRestaurantOrders')
+  const canManageRestaurantOrders = usePermission('manageRestaurantOrders')
+  const permissionsPending = usePermissionsPendingHook()
+  const canReadKitchenOrders =
+    !permissionsPending && (canTakeRestaurantOrders || canManageRestaurantOrders)
   if (prepared) return <PreparedRegister key={prepared.snapshotId} row={prepared} locale={locale === 'ar' ? 'ar' : 'en'}/>
-  return <KitchenPrintBaseline register><RegisterPage onPrepared={setPrepared}/></KitchenPrintBaseline>
+  return <KitchenPrintBaseline register mayRead={canReadKitchenOrders}><RegisterPage onPrepared={setPrepared} canReadKitchenOrders={canReadKitchenOrders}/></KitchenPrintBaseline>
 }
 
-function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
+function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepared)=>void;canReadKitchenOrders:boolean}) {
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
@@ -4038,7 +4047,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         itemCount={itemCount}
         products={
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {company.businessType==='restaurant' && activeBranchId && canTakeRestaurantOrders && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
+            {company.businessType==='restaurant' && activeBranchId && canReadKitchenOrders && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
               <CashierAutoPrint mobileAlert={mobilePrintAlert} tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
             </div>}
             <ProductGrid
