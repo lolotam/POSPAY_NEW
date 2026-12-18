@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type { PoolClient } from 'pg'
 import { applyJournaledMigration } from '@/lib/db/test-support/replay-migrations'
 
@@ -33,11 +34,24 @@ export function trackPostgresCompetitor(observer: PoolClient, pid: number) {
 
 const exclusion = 'service_appointments_staff_excl'
 
+export function resolveHeadSnapshotPath(metaDir: string, headTag: string): string {
+  const headNumber = Number(/^(\d+)/.exec(headTag)?.[1])
+  if (!Number.isInteger(headNumber)) throw new Error(`Cannot parse migration number from journal head ${headTag}`)
+  const latest = readdirSync(metaDir)
+    .map(name => ({ name, match: /^(\d+)_snapshot\.json$/.exec(name) }))
+    .filter((entry): entry is { name: string; match: RegExpExecArray } => entry.match !== null)
+    .map(entry => ({ name: entry.name, number: Number(entry.match[1]) }))
+    .filter(entry => entry.number <= headNumber)
+    .sort((a, b) => b.number - a.number)[0]
+  if (!latest) throw new Error(`No migration snapshot at or before journal head ${headTag} in ${metaDir}`)
+  return join(metaDir, latest.name)
+}
+
 export async function setupDatabase(admin: PoolClient) {
   const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
   const head = journal.entries.at(-1)
   if (!head) throw new Error('Booking migration journal is empty')
-  const snapshot = JSON.parse(readFileSync(`drizzle/meta/${head.tag.slice(0, 4)}_snapshot.json`, 'utf8')) as {
+  const snapshot = JSON.parse(readFileSync(resolveHeadSnapshotPath('drizzle/meta', head.tag), 'utf8')) as {
     tables: Record<string, unknown>
   }
   const tables = Object.keys(snapshot.tables)
