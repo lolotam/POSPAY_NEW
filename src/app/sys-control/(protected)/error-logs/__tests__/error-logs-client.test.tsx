@@ -93,8 +93,14 @@ describe('the error logs of the super admin', () => {
     return fetchMock
   }
 
-  function rowTime(row: HTMLElement) {
-    return within(row).getAllByRole('cell').at(-1)?.textContent?.trim() ?? ''
+  function expandNameFor(message: string) {
+    const escaped = message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`^Show details for \\u2068${escaped}\\u2069,`)
+  }
+
+  function collapseNameFor(message: string) {
+    const escaped = message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`^Hide details for \\u2068${escaped}\\u2069,`)
   }
 
   it.each([
@@ -156,13 +162,10 @@ describe('the error logs of the super admin', () => {
     renderWithIntl(<ErrorLogsClient />)
 
     await screen.findByRole('table')
-    const rows = screen.getAllByRole('row')
-    const firstTime = rowTime(rows[1])
-    const secondTime = rowTime(rows[2])
-    const firstExpandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${firstTime}\u2069`
-    const secondExpandName = `Show details for \u2068${secondLog.message}\u2069, \u2068${secondTime}\u2069`
-    const firstCollapseName = `Hide details for \u2068${firstLog.message}\u2069, \u2068${firstTime}\u2069`
-    const secondCollapseName = `Hide details for \u2068${secondLog.message}\u2069, \u2068${secondTime}\u2069`
+    const firstExpandName = expandNameFor(firstLog.message)
+    const secondExpandName = expandNameFor(secondLog.message)
+    const firstCollapseName = collapseNameFor(firstLog.message)
+    const secondCollapseName = collapseNameFor(secondLog.message)
 
     const firstButton = screen.getByRole('button', { name: firstExpandName })
     const secondButton = screen.getByRole('button', { name: secondExpandName })
@@ -208,9 +211,7 @@ describe('the error logs of the super admin', () => {
     renderWithIntl(<ErrorLogsClient />)
 
     await screen.findByRole('table')
-    const rows = screen.getAllByRole('row')
-    const expandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${rowTime(rows[1])}\u2069`
-    fireEvent.click(screen.getByRole('button', { name: expandName }))
+    fireEvent.click(screen.getByRole('button', { name: expandNameFor(firstLog.message) }))
     fireEvent.click(screen.getByRole('button', { name: 'Investigating' }))
 
     await waitFor(() => {
@@ -227,9 +228,7 @@ describe('the error logs of the super admin', () => {
     renderWithIntl(<ErrorLogsClient />)
 
     await screen.findByRole('table')
-    const rows = screen.getAllByRole('row')
-    const expandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${rowTime(rows[1])}\u2069`
-    fireEvent.click(screen.getByRole('button', { name: expandName }))
+    fireEvent.click(screen.getByRole('button', { name: expandNameFor(firstLog.message) }))
     fireEvent.click(screen.getByRole('button', { name: 'Add notes' }))
 
     const notesField = await screen.findByLabelText('Resolution notes')
@@ -242,6 +241,25 @@ describe('the error logs of the super admin', () => {
       expect(putCall?.[0]).toBe('/api/sys-control/error-logs')
       expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({ id: firstLog.id, resolutionNotes: 'Checked the invoice handler' })
     })
+  })
+
+  it('gives expand buttons distinct names when message and createdAt repeat', async () => {
+    const duplicateA = makeLog({ id: 'abcdef12-0000-4000-8000-000000000001' })
+    const duplicateB = makeLog({
+      id: '12345678-0000-4000-8000-000000000002',
+      message: duplicateA.message,
+      createdAt: duplicateA.createdAt,
+    })
+    mockFetch([duplicateA, duplicateB])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    await screen.findByRole('table')
+    const buttons = screen.getAllByRole('button', { name: /^Show details for/ })
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].getAttribute('aria-label')).not.toBe(buttons[1].getAttribute('aria-label'))
+    expect(buttons[0]).toHaveAccessibleName(/abcdef12/)
+    expect(buttons[1]).toHaveAccessibleName(/12345678/)
   })
 
   it('shows the empty state without a table', async () => {
