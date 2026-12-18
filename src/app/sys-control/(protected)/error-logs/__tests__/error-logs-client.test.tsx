@@ -1,0 +1,201 @@
+﻿import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
+import ErrorLogsClient from '../ErrorLogsClient'
+
+interface ErrorLogFixture {
+  id: string
+  tenantId: string | null
+  tenantName: string | null
+  tenantSlug: string | null
+  level: 'error' | 'warning' | 'info'
+  source: string
+  message: string
+  stack: string | null
+  context: Record<string, unknown> | null
+  aiAnalysis: string | null
+  aiSuggestion: string | null
+  groupHash: string | null
+  resolvedAt: string | null
+  createdAt: string
+  errorSource: string | null
+  resolutionStatus: string | null
+  resolutionNotes: string | null
+  occurrenceCount: number | null
+  lastOccurredAt: string | null
+  reportedUrl: string | null
+  userDescription: string | null
+  reportedByUserId: string | null
+  reportedByName: string | null
+}
+
+function makeLog(overrides: Partial<ErrorLogFixture> = {}): ErrorLogFixture {
+  return {
+    id: 'log-1',
+    tenantId: 'tenant-1',
+    tenantName: 'Acme Company',
+    tenantSlug: 'acme',
+    level: 'error',
+    source: 'api/invoices',
+    message: 'TypeError: cannot read properties of undefined',
+    stack: 'TypeError: cannot read properties of undefined\n    at handler (src/app/api/invoices/route.ts:42:7)',
+    context: { route: '/api/invoices' },
+    aiAnalysis: null,
+    aiSuggestion: null,
+    groupHash: null,
+    resolvedAt: null,
+    createdAt: '2026-12-18T10:00:00.000Z',
+    errorSource: 'system',
+    resolutionStatus: 'open',
+    resolutionNotes: null,
+    occurrenceCount: 3,
+    lastOccurredAt: '2026-12-18T10:30:00.000Z',
+    reportedUrl: null,
+    userDescription: null,
+    reportedByUserId: null,
+    reportedByName: null,
+    ...overrides,
+  }
+}
+
+const firstLog = makeLog()
+const secondLog = makeLog({
+  id: 'log-2',
+  tenantId: null,
+  tenantName: null,
+  tenantSlug: null,
+  level: 'warning',
+  source: 'pos/checkout',
+  message: 'RangeError: invalid array length',
+  stack: 'RangeError: invalid array length\n    at other (src/app/pos/checkout.ts:10:2)',
+  errorSource: 'frontend',
+  resolutionStatus: 'resolved',
+  reportedByName: 'Layla',
+  occurrenceCount: 1,
+})
+
+describe('the error logs of the super admin', () => {
+  const originalFetch = global.fetch
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  function mockFetch(logs: ErrorLogFixture[]) {
+    const fetchMock = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => ({
+      ok: true,
+      json: async () => ({
+        data: logs,
+        pagination: { page: 1, pageSize: 50, total: logs.length, totalPages: logs.length > 0 ? 1 : 0 },
+        stats: { total24h: logs.length, unresolvedCount: logs.length, userReportsCount: 0, systemCount: logs.length },
+      }),
+    } as Response))
+    global.fetch = fetchMock as unknown as typeof fetch
+    return fetchMock
+  }
+
+  it.each([
+    ['en', ['Level', 'Message', 'Source', 'Tenant', 'Occurrences', 'Status', 'Reporter', 'Time', 'Details']],
+    ['ar', ['المستوى', 'الرسالة', 'المصدر', 'الشركة', 'مرات التكرار', 'الحالة', 'المبلّغ', 'الوقت', 'التفاصيل']],
+  ] as const)('renders the log table headers in %s', async (locale, expectedHeaders) => {
+    mockFetch([firstLog])
+
+    renderWithIntl(<ErrorLogsClient />, { locale })
+
+    const table = await screen.findByRole('table')
+    const headers = within(table).getAllByRole('columnheader').map((cell) => cell.textContent)
+    expect(headers).toEqual(expectedHeaders)
+  })
+
+  it('renders one row per log with its message, tenant, source, status and reporter', async () => {
+    mockFetch([firstLog, secondLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    const table = await screen.findByRole('table')
+    const rows = within(table).getAllByRole('row')
+    expect(rows).toHaveLength(3)
+
+    const firstRow = rows[1]
+    expect(within(firstRow).getByText(firstLog.message)).toBeInTheDocument()
+    expect(within(firstRow).getByText('Acme Company')).toBeInTheDocument()
+    expect(within(firstRow).getByText('System')).toBeInTheDocument()
+    expect(within(firstRow).getByText('api/invoices')).toBeInTheDocument()
+    expect(within(firstRow).getByText('Open')).toBeInTheDocument()
+    expect(within(firstRow).getByText('—')).toBeInTheDocument()
+
+    const secondRow = rows[2]
+    expect(within(secondRow).getByText(secondLog.message)).toBeInTheDocument()
+    expect(within(secondRow).getByText('System')).toBeInTheDocument()
+    expect(within(secondRow).getByText('Frontend')).toBeInTheDocument()
+    expect(within(secondRow).getByText('pos/checkout')).toBeInTheDocument()
+    expect(within(secondRow).getByText('Resolved')).toBeInTheDocument()
+    expect(within(secondRow).getByText('Layla')).toBeInTheDocument()
+  })
+
+  it('wraps the table in its own sideways-scroll region', async () => {
+    mockFetch([firstLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    const table = await screen.findByRole('table')
+    const region = screen.getByRole('region', { name: 'Error log entries' })
+    expect(region).toHaveClass('overflow-x-auto')
+    expect(region).toContainElement(table)
+  })
+
+  it('expands a row to show its detail and collapses it when another row expands', async () => {
+    mockFetch([firstLog, secondLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    await screen.findByRole('table')
+    const firstExpandName = `Show details for \u2068${firstLog.message}\u2069`
+    const secondExpandName = `Show details for \u2068${secondLog.message}\u2069`
+    const firstCollapseName = `Hide details for \u2068${firstLog.message}\u2069`
+    const secondCollapseName = `Hide details for \u2068${secondLog.message}\u2069`
+
+    const firstButton = screen.getByRole('button', { name: firstExpandName })
+    const secondButton = screen.getByRole('button', { name: secondExpandName })
+    expect(firstButton).toHaveAttribute('aria-expanded', 'false')
+    expect(secondButton).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(firstButton)
+
+    expect(await screen.findByText(/at handler/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: firstCollapseName })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: secondExpandName })).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(screen.getByRole('button', { name: secondExpandName }))
+
+    expect(await screen.findByText(/at other/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(/at handler/)).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: secondCollapseName })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: firstExpandName })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('shows the empty state without a table', async () => {
+    mockFetch([])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    expect(await screen.findByText('No errors found')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('refetches with the chosen filter query parameter', async () => {
+    const fetchMock = mockFetch([firstLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    await screen.findByRole('table')
+    fireEvent.change(screen.getByLabelText('Level'), { target: { value: 'error' } })
+
+    await waitFor(() => {
+      const lastInput = fetchMock.mock.calls.at(-1)?.[0]
+      const url = new URL(String(lastInput), 'http://localhost')
+      expect(url.searchParams.get('level')).toBe('error')
+      expect(url.searchParams.get('includeStats')).toBe('true')
+      expect(url.searchParams.get('page')).toBe('1')
+    })
+  })
+})
