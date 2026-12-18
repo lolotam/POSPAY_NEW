@@ -1,7 +1,7 @@
 ﻿import { createTranslator } from 'next-intl'
 import ar from '../../../../messages/ar/sysControl.json'
 import en from '../../../../messages/en/sysControl.json'
-import { adminError, adminLabel } from '../translations'
+import { adminError, adminLabel, adminLabelOrText } from '../translations'
 
 describe.each([
   ['en', en],
@@ -38,6 +38,24 @@ describe.each([
       expect(adminLabel(t, value, 'unavailable')).toBe(sysControl.unavailable)
     },
   )
+
+  it('translates known stored codes for mixed label/text fields', () => {
+    expect(adminLabelOrText(t, 'admin_action')).toBe(sysControl.adminAction)
+    expect(adminLabelOrText(t, 'SUBSCRIPTION_CANCELLED')).toBe(sysControl.subscriptionCancelled)
+    expect(adminLabelOrText(t, 'tenant_storage_cap')).toBe(sysControl.tenantStorageCap)
+  })
+
+  it.each(['Payment dispute pending review', '  سبب مخصص  ', '__proto__', 'constructor', 'toString', 'months_count'])(
+    'preserves stored text %s exactly',
+    (value) => {
+      expect(adminLabelOrText(t, value)).toBe(value)
+    },
+  )
+
+  it.each(['', null, undefined])('uses the translated fallback for empty text %s', (value) => {
+    expect(adminLabelOrText(t, value)).toBe(sysControl.unknown)
+    expect(adminLabelOrText(t, value, 'unavailable')).toBe(sysControl.unavailable)
+  })
 
   it('translates explicit codes, legacy errors and connector reasons', () => {
     expect(adminError(t, { code: 'PLAN_CHANGED', error: 'raw' }, 'failedToLoadPlan')).toBe(sysControl.api_PLAN_CHANGED)

@@ -1,5 +1,5 @@
 'use client'
-import { adminError, adminLabel } from '@/app/sys-control/translations'
+import { adminError, adminLabelOrText } from '@/app/sys-control/translations'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useTranslations } from 'next-intl'
@@ -501,7 +501,7 @@ export default function SubscriptionsPage() {
                       </div>
                       {sub.status === 'locked' && sub.tenant?.lockedReason && (
                         <p className="mt-1 text-pp-xs text-pp-danger">
-                          {t('reason')} {adminLabel(t, sub.tenant.lockedReason)}
+                          {t('reason')} {adminLabelOrText(t, sub.tenant.lockedReason)}
                           {sub.tenant.deletionScheduledAt && (
                             <> {t('deletion')} {formatting.formatCivilDate(sub.tenant.deletionScheduledAt)}</>
                           )}

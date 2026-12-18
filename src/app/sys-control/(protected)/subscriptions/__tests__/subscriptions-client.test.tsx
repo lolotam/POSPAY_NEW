@@ -58,5 +58,21 @@ describe('the subscriptions of the super admin', () => {
       expect(within(table).queryByText('Standard', { exact: true })).not.toBeInTheDocument()
     }
   })
+
+  it.each([
+    ['en', 'Payment dispute pending review'],
+    ['ar', 'تم تعليق الاشتراك لحين مراجعة الطلب'],
+    ['ar', 'Payment dispute pending review'],
+  ] as const)('preserves a custom lock reason in %s: %s', async (locale, lockedReason) => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => [{ ...subscription, status: 'locked', tenant: { ...subscription.tenant, lockedReason } }],
+    } as Response)) as typeof fetch
+
+    renderWithIntl(<SubscriptionsClient />, { locale })
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText(lockedReason, { exact: false })).toBeInTheDocument()
+  })
 })
 

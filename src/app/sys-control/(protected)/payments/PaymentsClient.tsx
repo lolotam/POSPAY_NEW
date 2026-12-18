@@ -1,5 +1,5 @@
 'use client'
-import { adminError, adminLabel } from '@/app/sys-control/translations'
+import { adminError, adminLabel, adminLabelOrText } from '@/app/sys-control/translations'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useTranslations } from 'next-intl'
@@ -942,7 +942,7 @@ export default function PaymentsPage() {
                                 <Badge tone="danger">{t('blocked')}</Badge>
                                 {tx.activationBlockedReason && (
                                   <p className="mt-1 text-pp-xs text-pp-fg-muted">
-                                    {adminLabel(t, tx.activationBlockedReason)}
+                                    {adminLabelOrText(t, tx.activationBlockedReason)}
                                   </p>
                                 )}
                               </>
@@ -1064,11 +1064,11 @@ export default function PaymentsPage() {
                                 {formatting.formatMoney(Number(tx.amount), { currency: tx.currency, symbol: true })}
                               </p>
                               {tx.billingCycle && (
-                                <p className="text-pp-xs text-pp-fg-muted">{adminLabel(t, tx.billingCycle)}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{adminLabelOrText(t, tx.billingCycle)}</p>
                               )}
                             </td>
                             <td className={tableCellClass}>
-                              <p className="text-pp-fg-soft">{tx.paymentMethod ? adminLabel(t, tx.paymentMethod) : '—'}</p>
+                              <p className="text-pp-fg-soft">{tx.paymentMethod ? adminLabelOrText(t, tx.paymentMethod) : '—'}</p>
                             </td>
                             <td className={tableCellClass}>
                               {getPhStatusBadge(tx.status)}

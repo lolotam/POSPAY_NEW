@@ -1,5 +1,5 @@
 'use client'
-import { adminLabel } from '@/app/sys-control/translations'
+import { adminLabel, adminLabelOrText } from '@/app/sys-control/translations'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useTranslations } from 'next-intl'
@@ -237,7 +237,7 @@ export default function AuditLogsPage() {
                   <td className="px-[16px]">
                     <span className="flex items-center gap-[8px]">
                       <FileText aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
-                      <span className="text-pp-xs text-pp-fg md:text-pp-sm">{adminLabel(t, log.resource)}</span>
+                      <span className="text-pp-xs text-pp-fg md:text-pp-sm">{adminLabelOrText(t, log.resource)}</span>
                       {log.resourceId && (
                         <span className="font-mono text-pp-xs text-pp-fg-muted">
                           <bdi dir="ltr">{log.resourceId.slice(0, 8)}...</bdi>

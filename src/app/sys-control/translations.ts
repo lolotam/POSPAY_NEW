@@ -183,3 +183,8 @@ export function adminError(t: AdminTranslations, body: { code?: unknown; error?:
 export function adminLabel(t: AdminTranslations, value: string | null | undefined, fallback: MessageKey = 'unknown') {
   return t(ownKey(labelKeys, value?.toLowerCase()) ?? fallback)
 }
+
+export function adminLabelOrText(t: AdminTranslations, value: string | null | undefined, fallback: MessageKey = 'unknown') {
+  const key = ownKey(labelKeys, value?.toLowerCase())
+  return key ? t(key) : value || t(fallback)
+}
