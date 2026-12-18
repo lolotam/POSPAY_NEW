@@ -11,6 +11,10 @@ export const DEPOSIT_ERROR_CODES = [
   'DEPOSIT_CHECKOUT_CHANGED',
   'DEPOSIT_CHECKOUT_BALANCE',
   'DEPOSIT_CHECKOUT_LINES',
+  'DEPOSIT_AMOUNT_CHANGED',
+  'DEPOSIT_WAMD_CHANGED',
+  'DEPOSIT_CHANGED',
+  'DEPOSIT_REFUND_CHANGED',
   'DEPOSIT_EXCESS_REQUIRED',
   'DEPOSIT_EXCESS_CHANGED',
   'DEPOSIT_EXCESS_METHOD',
@@ -32,6 +36,33 @@ export const DEPOSIT_ERROR_CODES = [
 ] as const
 
 export type DepositErrorCode = typeof DEPOSIT_ERROR_CODES[number]
+
+/**
+ * The codes of the deposit that mean the draft of the booking is stale: the
+ * screen reloads the booking deposit draft when one is loaded and one of
+ * these codes arrives, so the cashier reviews the cart with the new deposit.
+ */
+export const DEPOSIT_DRAFT_RELOAD_CODES = [
+  'DEPOSIT_CHECKOUT_LINES',
+  'DEPOSIT_EXCESS_CHANGED',
+  'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
+  'DEPOSIT_AMOUNT_CHANGED',
+  'DEPOSIT_WAMD_CHANGED',
+  'DEPOSIT_CHANGED',
+  'DEPOSIT_CHECKOUT_CHANGED',
+  'DEPOSIT_CHECKOUT_BALANCE',
+  'DEPOSIT_REFUND_CHANGED',
+] as const
+
+/**
+ * Whether a refusal code asks the screen to reload the booking deposit draft.
+ *
+ * @param code - The code of the refusal of the sale
+ */
+export function reloadsBookingDepositDraft(code: string | null | undefined): boolean {
+  return typeof code === 'string'
+    && (DEPOSIT_DRAFT_RELOAD_CODES as readonly string[]).includes(code)
+}
 
 /**
  * The code of the deposit of a refusal, or undefined when the refusal names
@@ -70,6 +101,7 @@ export type SaleRefusalKey =
   | 'posPage.holdChangedBeforePaying'
   | 'posPage.failedToCompleteSale'
   | 'errors.refusalGeneric'
+  | 'errors.splitTotalChanged'
   | `errors.deposit.${DepositErrorCode}`
 
 /**
@@ -136,6 +168,10 @@ export function saleRefusalAnswer(
   // failure.
   const depositCode = readDepositErrorCode(body)
   if (depositCode) return { kind: 'key', key: depositRefusalMessageKey(depositCode) }
+
+  // The total of a split bill changed under the cashier: the cashier reviews
+  // the cart and tries again with the new total.
+  if (refusalCode === 'SPLIT_TOTAL_CHANGED') return { kind: 'key', key: 'errors.splitTotalChanged' }
 
   // Only a localized stock line wins over the catalogued message; raw server
   // English never does.

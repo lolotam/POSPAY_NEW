@@ -8,6 +8,7 @@ import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
 import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
+import { bookingApi, bookingRequest } from '@/components/appointments/booking-ui'
 import { DepositExcess } from '@/components/pos/DepositExcess'
 import type { ExcessMethod } from '@/lib/appointments/deposits/checkout-plan'
 import { bookingDepositAmounts, canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
@@ -54,7 +55,7 @@ import {
   PendingAttemptDialog,
 } from '@/components/pos'
 import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
-import { saleRefusalAnswer } from '@/lib/pos/sale-refusal'
+import { reloadsBookingDepositDraft, saleRefusalAnswer } from '@/lib/pos/sale-refusal'
 import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal, namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
@@ -1316,9 +1317,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         // The ledger refused a KNET payment because the KNET mode of payment
         // carries no bank account: the cashier fixes it in the settings.
         const knetBankAccount = isKnetBankAccountRefusal(result.json)
+        const depositAnswer = saleRefusalAnswer(result.status, result.json)
+        const depositRefusal = depositAnswer.kind === 'key' &&
+          (depositAnswer.key.startsWith('errors.deposit.') || depositAnswer.key === 'errors.splitTotalChanged')
+          ? t(depositAnswer.key) : null
         toast.error(knetBankAccount ? t('errors.knetBankAccountMissing') :
+          depositRefusal ||
           (error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
           mapped || checkoutError || t('posPage.earlierAttemptRejected'))
+        if (reloadsBookingDepositDraft(error?.code)) await reloadBookingDepositDraft()
       }
     } finally {
       setProcessing(false)
@@ -1526,6 +1533,30 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setBookingCheckout(draft)
     setExcessChoice(undefined)
     return 'imported'
+  }
+
+  /**
+   * Reads the draft of the booking again after a refusal of the deposit that
+   * means the draft changed (station 4.11). The cart stays as the cashier left
+   * it; the deposit and the excess options of the screen follow the new draft.
+   */
+  async function reloadBookingDepositDraft() {
+    const appointment = bookingCheckout?.appointment
+    if (!appointment || !bookingCheckout?.deposit || !activeBranchId) return
+    try {
+      const query = new URLSearchParams({
+        branchId: activeBranchId,
+        expectedVersion: String(appointment.version),
+      })
+      const draft = await bookingRequest<BookingPosDraft>(
+        `${bookingApi}/${encodeURIComponent(appointment.id)}/pos-draft?${query}`,
+      )
+      setBookingCheckout(draft)
+      setExcessChoice(undefined)
+    } catch {
+      // The refusal already tells the cashier the deposit changed; a failed
+      // reload keeps the draft on screen so the cashier can still review the cart.
+    }
   }
 
   function addToCart(item: Item) {
@@ -3943,6 +3974,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             },
           })
           toast.error(answer.kind === 'key' ? t(answer.key) : answer.text)
+          if (reloadsBookingDepositDraft(refusalCode)) await reloadBookingDepositDraft()
         }
       }
     } catch (error) {

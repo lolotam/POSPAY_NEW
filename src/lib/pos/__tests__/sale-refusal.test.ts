@@ -1,11 +1,14 @@
 import { classifyResponse, CONFLICT_422_CODES } from '@/lib/pos/checkout-intent'
 import {
+  DEPOSIT_DRAFT_RELOAD_CODES,
   DEPOSIT_ERROR_CODES,
   depositRefusalMessageKey,
   readDepositErrorCode,
+  reloadsBookingDepositDraft,
   saleRefusalAnswer,
 } from '@/lib/pos/sale-refusal'
 import enPosCheckout from '../../../../messages/en/posCheckout.json'
+import arPosCheckout from '../../../../messages/ar/posCheckout.json'
 
 /**
  * Station 4.11: the excess of the deposit has to be chosen by the cashier.
@@ -126,6 +129,39 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
     expect(classifyResponse(422, { body: { error: 'Idempotency-Key reused with a different request' } })).toBe('conflict')
     expect(classifyResponse(422)).toBe('conflict')
     expect(classifyResponse(422, { body: { code: 'IDEMPOTENCY_CONFLICT' } })).toBe('conflict')
+  })
+
+  it('tells the cashier to review the cart for every code that changes the deposit', () => {
+    const changed = [
+      'DEPOSIT_CHECKOUT_LINES',
+      'DEPOSIT_EXCESS_CHANGED',
+      'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
+      'DEPOSIT_AMOUNT_CHANGED',
+      'DEPOSIT_WAMD_CHANGED',
+      'DEPOSIT_CHANGED',
+      'DEPOSIT_CHECKOUT_CHANGED',
+      'DEPOSIT_CHECKOUT_BALANCE',
+      'DEPOSIT_REFUND_CHANGED',
+    ] as const
+    for (const code of changed) {
+      expect(readDepositErrorCode({ code })).toBe(code)
+      expect(saleRefusalAnswer(409, { code })).toEqual({ kind: 'key', key: `errors.deposit.${code}` })
+      expect(enPosCheckout.errors.deposit[code]).toBe('The deposit changed. Review the cart and try again.')
+      expect(arPosCheckout.errors.deposit[code]).toBe('تغيّر العربون. راجع السلة وحاول مرة أخرى.')
+      expect(reloadsBookingDepositDraft(code)).toBe(true)
+    }
+    expect([...DEPOSIT_DRAFT_RELOAD_CODES].sort()).toEqual([...changed].sort())
+    expect(reloadsBookingDepositDraft('DEPOSIT_EXCESS_REQUIRED')).toBe(false)
+    expect(reloadsBookingDepositDraft(null)).toBe(false)
+  })
+
+  it('tells the cashier to review the cart when a split bill total changed', () => {
+    expect(saleRefusalAnswer(409, { code: 'SPLIT_TOTAL_CHANGED' })).toEqual({
+      kind: 'key',
+      key: 'errors.splitTotalChanged',
+    })
+    expect(enPosCheckout.errors.splitTotalChanged).toBe('The total changed. Review the cart and try again.')
+    expect(arPosCheckout.errors.splitTotalChanged).toBe('تغيّر الإجمالي. راجع السلة وحاول مرة أخرى.')
   })
 
   it('answers a 409 with a refusal of the request, whatever its code is', () => {
