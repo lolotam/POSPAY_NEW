@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import KitchenDisplayPage from '@/app/c/[slug]/restaurant/kitchen/page'
 
@@ -47,6 +47,8 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 jest.mock('@/lib/print/browser-document', () => ({ printPrepared: jest.fn(async () => true) }))
 
 const SCOPE = 'a'.repeat(64)
+const NEXT_SCOPE = 'b'.repeat(64)
+let currentScope = SCOPE
 
 const KITCHEN_ORDER = {
   branchId: 'main',
@@ -85,6 +87,7 @@ function headers(values: Record<string, string>) {
 }
 
 beforeEach(() => {
+  currentScope = SCOPE
   global.fetch = (async (url: string) => {
     const target = String(url)
     if (target.includes('view=outputs')) {
@@ -98,14 +101,14 @@ beforeEach(() => {
       return {
         ok: true,
         headers: headers({
-          'X-Kitchen-Scope': SCOPE,
+          'X-Kitchen-Scope': currentScope,
           'X-Kitchen-Offline-Delivery': '1',
         }),
         json: async () => [KITCHEN_ORDER],
       }
     }
     if (target.includes('offlineDeliveryRequired=true')) {
-      return { ok: true, headers: headers({ 'X-Kitchen-Scope': SCOPE }), json: async () => [] }
+      return { ok: true, headers: headers({ 'X-Kitchen-Scope': currentScope }), json: async () => [] }
     }
     if (target.includes('retractions')) {
       return { ok: true, headers: headers({}), json: async () => [] }
@@ -122,7 +125,7 @@ test('mounts the retractions drawer and the offline delivery panel without a dup
   const original = console.error
   const errors: unknown[][] = []
   const spy = jest.spyOn(console, 'error').mockImplementation((...args: Parameters<typeof console.error>) => {
-    if (typeof args[0] === 'string' && /same key/i.test(args[0])) errors.push(args)
+    if (/same key|unique .?key/i.test(args.map(String).join(' '))) errors.push(args)
     else original.apply(console, args)
   })
 
@@ -130,9 +133,24 @@ test('mounts the retractions drawer and the offline delivery panel without a dup
     renderWithIntl(<KitchenDisplayPage />, { locale: 'en' })
 
     // Both components are siblings of the same parent, so both must mount.
+    await screen.findByRole('region', { name: 'Withdraw kitchen items' })
     await screen.findByTestId('offline-delivery')
+    expect(errors).toEqual([])
+
+    // Let the scope header land, so the nodes below are the settled keyed ones.
+    await act(async () => {})
+    const region = screen.getByRole('region', { name: 'Withdraw kitchen items' })
+    const delivery = screen.getByTestId('offline-delivery')
+
+    // A new scope must remount both keyed siblings, dropping their old state.
+    currentScope = NEXT_SCOPE
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
     await waitFor(() => {
-      expect(document.querySelector('section[aria-label="Withdraw kitchen items"]')).not.toBeNull()
+      expect(screen.getByRole('region', { name: 'Withdraw kitchen items' })).not.toBe(region)
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('offline-delivery')).not.toBe(delivery)
     })
 
     expect(errors).toEqual([])
