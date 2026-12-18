@@ -25,7 +25,12 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
 10. The document-number counter advisory lock — `nextCounterNumber`
    (`src/lib/db/document-number.ts:278`), whose lock is taken in `incrementCounter`
    (`src/lib/db/document-number.ts:226`).
-11. `items` / `warehouse_stock`, and then the writes themselves.
+11. `items` / `warehouse_stock`.
+12. `chart_of_accounts` — the accounts of the ledger, `FOR NO KEY UPDATE`
+    (`src/lib/accounting/gl.ts:438` in `acquireGLLocks` and `src/lib/accounting/gl.ts:610`
+    in `createGLEntries`), and the `fiscal_years` rows `FOR KEY SHARE`
+    (`src/lib/accounting/gl.ts:403`) that precede them inside the same plan. Then the
+    writes themselves.
 
 Every series of documents has a counter key of its own — `'INV'` and `'RTN'` for the
 invoices and the returns, `'WO'` for the work orders — so two requests that number
@@ -51,20 +56,35 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   order (`src/__tests__/deadlock/f1-invoice-customer-order.pg.test.ts`).
 - **The shift row and the branch-bills lock first.** They decide the whole set of rows
   a POS request may write, so no row of that set is locked before them.
+- **The work order before the invoice, for a return too.** The row of a return
+  carries a `workOrderId` (`src/app/api/sales/route.ts:3389`), so its insert takes a
+  `FOR KEY SHARE` on `work_orders` through `sales_work_order_id_work_orders_id_fk`.
+  The return therefore locks that work order (`src/app/api/sales/route.ts:2539`, key
+  share) BEFORE the invoice (`:2551`): the work order of the invoice it answers, and
+  the one its body names when it is another row, in one statement ordered by
+  identifier. A return that held the invoice and asked for the work order at the
+  insert met the cancellation of a work order (work order, then invoice) in the
+  opposite order.
+- **The stock before the accounts of the ledger.** Every writer of both takes the rows
+  of `warehouse_stock` first and the accounts of `chart_of_accounts` after them
+  (`POST /api/sales`, the void of an invoice, the completion of a layaway, the invoice
+  of a work order). The cancellation of a work order used to take the accounts first
+  and the stock after them, and met those writers in the opposite order.
 
 ## Verified paths
 
 | Path | Order it takes |
 |---|---|
-| `POST /api/sales` | shift `sales/route.ts:1136` → branch bills `:1616`, `:1624` → work_order `:2226` → sale `:2514` (return origin) → customers `:2373` → gift_cards `:3203` → counter `:3328` → insert `:3336` |
-| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:764` → restaurant_orders `:781` → sales_orders `:796` → sale `:807` → customers `:817` → customers again `:868` → gift_cards `:899` → stock `:1022` |
+| `POST /api/sales` | shift `sales/route.ts:1136` → branch bills `:1616`, `:1624` → work_order `:2226` (invoice of a work order) → work_order `:2539` (key share, the work order of the invoice a return answers) → sale `:2551` (return origin) → customers `:2373` → gift_cards `:3252` → counter `:3377` → insert `:3385` |
+| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:764` → restaurant_orders `:781` → sales_orders `:796` → sale `:807` → customers `:817` → customers again `:868` → gift_cards `:899` → stock `:1022` → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/[id]/route.ts:1262`, `:1277`) |
 | `POST /api/sales/[id]/payments` | shift `branches/operations.ts:750` → branch bills `payments/route.ts:628` → sale `:652` → customers `:891` |
 | `lockInvoiceExposure` | sale `customers/credit-limit.ts:170` → customers `:173` |
-| `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:379` → work_order `:388` → sale `tenant-references.ts:563` → users `:574` → customers `:585` → sale again `commissions/cancellation.ts:49` → payments `:73` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:926` |
+| `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:433` → work_order `:442` → sale `tenant-references.ts:563` → users `:574` → customers `:585` → sale again `commissions/cancellation.ts:49` → payments `:73` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:968` → accounts of the ledger `gl.ts:438`, `:610` (reached from `work-orders/[id]/route.ts:1042`, `:1046`) |
+| `POST /api/work-orders/[id]/invoice` | shift `invoice/route.ts:108` (`findOpenShiftOfCashier`, FOR UPDATE) → branch bills `:115` (`lockBranchTableBills`) → work_order `:132` → customers `:246` (`lockReferences`) → counter `:611` → items `:627` |
 | `loadSimpleKinds` | estimates `tenant-references.ts:518` → work_order `:543` → sale `:563` → users `:574` → customers `:585` → vehicle `:596` → costCenter `:607` → serviceType `:618` → item `:629` → insuranceCompany `:640` → estimateTemplate `:678` → warehouse `:696` → branch `:707` → appointment `:725` |
 | Booking create | booking key `booking/transaction.ts:20` → users `:8` → customers `booking/create.ts:122` |
 | Booking change | booking key `booking/transaction.ts:20` → users `:8` (no customer lock) |
-| Layaway complete | layaway `layaways/[id]/complete/route.ts:100` → customers `:507` → counter `:518` → warehouse_stock `:603` |
+| Layaway complete | layaway `layaways/[id]/complete/route.ts:100` → customers `:507` → counter `:518` → warehouse_stock `:603` → accounts of the ledger `gl.ts:438`, `:610` (`postSaleToGL` from `layaways/[id]/complete/route.ts:671`) |
 | Gift card redeem | sale `gift-cards/[id]/redeem/route.ts:149` (key share) → gift_cards `:162` |
 | Shift close | shift `pos-opening-entries/[id]/close/route.ts:145` → branch bills `:169` → users `:227` |
 | Held sale | shift `held-sales/[id]/route.ts:227` (share) → branch bills `:297` → held_sales `:308` |
@@ -76,5 +96,20 @@ Not fixed here; they are listed so a later station can close them.
 
 | Path | Order it takes | Meets in the opposite order |
 |---|---|---|
-| `POST /api/work-orders/[id]/invoice` | work_order `invoice/route.ts:108` → customers `:222` → **shift** `:446` → counter `:587` | `POST /api/sales` (shift `sales/route.ts:1136` → customers `:2373`) |
-| `PUT /api/work-orders/[id]` (cancel, no stored `saleId`, pre-read finds no invoice) | work_order `:388` → **customers** `tenant-references.ts:585` → **sale** `commissions/cancellation.ts:49` | `PUT /api/sales/[id]` (sale `:807` → customers `:817`). Tracked by the ticket LOCK-WO-CANCEL-NOLINK |
+
+None known. The three that were listed here are closed:
+
+- `POST /api/work-orders/[id]/invoice` took the work order and the customer before the
+  shift. It now takes the shift and the branch-bills lock first (LOCK-WO-INVOICE-SHIFT,
+  proof `src/app/api/__tests__/lock-wo-invoice-shift.pg.test.ts`).
+- `PUT /api/work-orders/[id]` (cancel, no stored `saleId`, pre-read finds no invoice)
+  locked a customer before it asked for an invoice it could not reach. It is now
+  refused before `assertReferencesAvailable` takes any row lock
+  (LOCK-WO-CANCEL-NOLINK, `src/app/api/work-orders/[id]/route.ts`).
+- `POST /api/sales` (return) held the invoice and asked for the work order at the
+  insert. It now locks that work order first (LOCK-RETURN-WO-FK, proof
+  `src/app/api/__tests__/lock-return-wo-fk.pg.test.ts`).
+
+`PUT /api/work-orders/[id]` (cancel) took the accounts of the ledger before the stock;
+it now takes the stock first (LOCK-STOCK-GL-ORDER, proof
+`src/app/api/__tests__/lock-stock-gl-order.pg.test.ts`).

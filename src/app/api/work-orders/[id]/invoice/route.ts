@@ -22,7 +22,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createWorkOrderInvoiceSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -91,13 +92,36 @@ export async function POST(
       // Station 1.9b, B27: fail when RLS hides the work order.
       assertRowFoundInScope(scopeOf(session), workOrder)
 
+      // LOCK-WO-INVOICE-SHIFT: the shift is the FIRST lock of this write and
+      // the branch lock of the open table bills the second, the order the sale
+      // route and the payment route use
+      // (findOpenShiftOfCashier, FOR UPDATE -> lockBranchTableBills -> the
+      // document -> the customer -> the counter -> the items). This invoice
+      // used to lock the work order and the customer first and the shift last,
+      // so a payment (shift, then customer) and this invoice (customer, then
+      // shift) met on the two locks in the opposite order and PostgreSQL
+      // answered one of them with 40P01.
+      //
+      // The branch is the one the unlocked read carries; the lock of the work
+      // order below re-checks it and the shift is resolved again against the
+      // branch of the locked row when it changed.
+      await findOpenShiftOfCashier(
+        db as unknown as TenantDb,
+        session.user.tenantId,
+        userId,
+        workOrder.branchId,
+      )
+      if (workOrder.branchId) {
+        await lockBranchTableBills(db as unknown as TenantDb, session.user.tenantId, workOrder.branchId)
+      }
+
       // Spec 007, review round 3, finding CB-R3-03: the work order is locked
-      // FOR UPDATE at the first read of the transaction, BEFORE the customer
-      // and the appointments are locked. The update of a work order locks
-      // the work order first as well, and this invoice locked the customer
-      // first and the work order after five statements of stock and shifts:
-      // two requests that shared a customer met on the two locks in the
-      // opposite order, and PostgreSQL answered one of them with 40P01.
+      // FOR UPDATE before the customer and the appointments are locked. The
+      // update of a work order locks the work order first as well, and this
+      // invoice locked the customer first and the work order after five
+      // statements of stock and shifts: two requests that shared a customer
+      // met on the two locks in the opposite order, and PostgreSQL answered
+      // one of them with 40P01.
       const [lockedWorkOrderRow] = await db
         .select({ id: workOrders.id })
         .from(workOrders)

@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter, withScopeElevated, type BranchScope } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
@@ -59,6 +59,60 @@ function parentEstimateIds(
   for (const estimate of linkedEstimates) ids.add(estimate.id)
   for (const line of convertedLines) ids.add(line.estimateId)
   return [...ids]
+}
+
+/**
+ * LOCK-WO-CANCEL-NOLINK: the refusal `resolveWorkOrderCancellationTarget`
+ * (src/lib/commissions/cancellation.ts) gives for an invoiced work order whose
+ * stored link is empty AND whose branch-filtered pre-read found no invoice at
+ * all — decided WITHOUT the row lock that resolver takes on the invoice.
+ *
+ * The route reaches this helper only when the pre-read found nothing, so the
+ * resolver can never resolve an invoice the pre-read did not see: it reads the
+ * same candidates (tenant-wide, scope elevated), and the invoice it would lock
+ * is then verified under the scope of the person, exactly as the resolver
+ * verifies it after its lock. Every branch of the decision is the decision of
+ * the resolver, so the answer of the request is the answer it gives today; the
+ * only difference is that no row is locked on the way.
+ *
+ * The helper throws the refusal (or the scope refusal of `requireBranchAccess`)
+ * and returns normally when the resolver would have resolved an invoice, so
+ * nothing that succeeds today is refused here.
+ */
+async function refuseUnlinkedCancellation(
+  tx: TenantDb,
+  order: { id: string; tenantId: string; branchId: string | null },
+  scope: BranchScope,
+): Promise<void> {
+  const candidates = await withScopeElevated(tx, () => tx
+    .select({ id: sales.id })
+    .from(sales)
+    .where(and(
+      eq(sales.tenantId, order.tenantId),
+      eq(sales.workOrderId, order.id),
+      eq(sales.isReturn, false),
+    ))
+    .limit(2))
+
+  if (candidates.length === 0) {
+    throw new WorkOrderCancellationError('WORK_ORDER_ORIGINAL_NOT_FOUND', 'This work order has no original invoice')
+  }
+  if (candidates.length > 1) {
+    throw new WorkOrderCancellationError('WORK_ORDER_ORIGINAL_AMBIGUOUS', 'This work order has multiple original invoices')
+  }
+
+  // The row the resolver would lock FOR UPDATE, read without the lock under
+  // the scope of the person: the branch policy hides the invoice of another
+  // branch from a scoped person exactly as it hides it from the locked read.
+  const [invoice] = await tx
+    .select()
+    .from(sales)
+    .where(and(eq(sales.tenantId, order.tenantId), eq(sales.id, candidates[0].id)))
+
+  if (!invoice || invoice.isReturn || invoice.workOrderId !== order.id || invoice.branchId !== order.branchId) {
+    throw new WorkOrderCancellationError('WORK_ORDER_LINK_INVALID', 'The linked original invoice could not be verified')
+  }
+  requireBranchAccess(scope, invoice.branchId)
 }
 
 // Issue #24: Expanded workflow with intermediate states
@@ -503,6 +557,22 @@ export async function PUT(
             supplied.push({ kind: 'customer', id: preReadInvoice.customerId, lock: 'update' })
           }
         }
+        // LOCK-WO-CANCEL-NOLINK: an invoiced work order whose stored link is
+        // empty and whose branch-filtered pre-read found NO invoice is refused
+        // HERE, before assertReferencesAvailable takes the first row lock. On
+        // the old order this request locked the customer of its body and only
+        // then asked the resolver for an invoice it cannot reach, so it met the
+        // void of an invoice (sale, then customers) on the two locks in the
+        // opposite order. The pre-read is NOT widened: the refusal is the one
+        // resolveWorkOrderCancellationTarget gives for the same rows, decided
+        // without its lock.
+        if (!currentWorkOrder.saleId && preReadRows.length === 0) {
+          await refuseUnlinkedCancellation(
+            tx as unknown as TenantDb,
+            { id, tenantId: session.user.tenantId, branchId: currentWorkOrder.branchId },
+            scopeOf(session),
+          )
+        }
       }
       await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
 
@@ -802,46 +872,18 @@ export async function PUT(
                 .returning({ id: payments.id })
             : []
 
-        // The ledger writes of this transaction span every fiscal year of the
-        // vouchers it reverses: the sale, its gift card, its payments, the
-        // credit payment and the two WIP vouchers of the work order.
-        //
-        // The plan of the transaction collects them BEFORE the first write, so
-        // the locks are taken in ONE order (the years by identifier, then the
-        // accounts by identifier). A transaction that took an account and then
-        // the row of a year would wait for the closing of that year while the
-        // closing waits for the account (P1 of the review of PR 168).
-        const glVouchers: { voucherType: string; voucherId: string }[] = []
-        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
-          glVouchers.push(
-            { voucherType: 'sale', voucherId: sale.id },
-            { voucherType: 'gift_card_sale', voucherId: sale.id },
-            { voucherType: 'payment', voucherId: sale.id },
-            ...voidedPayments.map((payment) => ({
-              voucherType: 'payment',
-              voucherId: payment.id,
-            })),
-            { voucherType: 'credit_payment', voucherId: sale.id },
-          )
-        }
-        glVouchers.push({ voucherType: 'work_order_part', voucherId: id })
-        if (!saleAlreadyVoided) {
-          glVouchers.push({ voucherType: 'work_order_invoice', voucherId: id })
-        }
-        await planGLReversals(tx, session.user.tenantId, glVouchers)
-
         // If cancelling an invoiced work order, void the sale and reverse credit transactions
+        //
+        // LOCK-STOCK-GL-ORDER: the reversals of the ledger are written AFTER the
+        // stock of the parts is restored (see the block below). The accounts of
+        // the ledger are locked FOR NO KEY UPDATE (src/lib/accounting/gl.ts) and
+        // the rows of the stock FOR UPDATE: every other writer of both takes the
+        // stock first and the accounts after it (POST /api/sales, the void of an
+        // invoice, the completion of a layaway, the invoice of a work order), so a
+        // cancellation that took the accounts first met them on the two locks in
+        // the opposite order and PostgreSQL answered one of the two with 40P01.
         if (currentWorkOrder.status === 'invoiced') {
           if (sale && !saleAlreadyVoided) {
-            // Reverse GL entries for the sale (all voucher types)
-            await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
-            await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)
-            await postVoidToGL(tx, session.user.tenantId, 'payment', sale.id)
-            for (const voidedPayment of voidedPayments) {
-              await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
-            }
-            await postVoidToGL(tx, session.user.tenantId, 'credit_payment', sale.id)
-
             // Void the sale
             await tx.update(sales)
               .set({
@@ -966,6 +1008,48 @@ export async function PUT(
               }))
             }
           }
+        }
+
+        // The ledger writes of this transaction span every fiscal year of the
+        // vouchers it reverses: the sale, its gift card, its payments, the
+        // credit payment and the two WIP vouchers of the work order.
+        //
+        // The plan of the transaction collects them BEFORE the first write of
+        // the ledger, so the locks are taken in ONE order (the years by
+        // identifier, then the accounts by identifier). A transaction that took
+        // an account and then the row of a year would wait for the closing of
+        // that year while the closing waits for the account (P1 of the review
+        // of PR 168). The plan is declared here, after the stock: the stock of
+        // the parts is locked before the accounts, the order every other writer
+        // of both uses (LOCK-STOCK-GL-ORDER).
+        const glVouchers: { voucherType: string; voucherId: string }[] = []
+        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
+          glVouchers.push(
+            { voucherType: 'sale', voucherId: sale.id },
+            { voucherType: 'gift_card_sale', voucherId: sale.id },
+            { voucherType: 'payment', voucherId: sale.id },
+            ...voidedPayments.map((payment) => ({
+              voucherType: 'payment',
+              voucherId: payment.id,
+            })),
+            { voucherType: 'credit_payment', voucherId: sale.id },
+          )
+        }
+        glVouchers.push({ voucherType: 'work_order_part', voucherId: id })
+        if (!saleAlreadyVoided) {
+          glVouchers.push({ voucherType: 'work_order_invoice', voucherId: id })
+        }
+        await planGLReversals(tx, session.user.tenantId, glVouchers)
+
+        // Reverse GL entries for the sale (all voucher types)
+        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
+          await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
+          await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)
+          await postVoidToGL(tx, session.user.tenantId, 'payment', sale.id)
+          for (const voidedPayment of voidedPayments) {
+            await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+          }
+          await postVoidToGL(tx, session.user.tenantId, 'credit_payment', sale.id)
         }
 
         // Reverse WIP GL entries (work_order_part and work_order_invoice vouchers).

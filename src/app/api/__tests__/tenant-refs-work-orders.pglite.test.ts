@@ -2113,6 +2113,39 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
       expect(await documentState()).toEqual(before)
     })
 
+    it('refuses a cancellation with no stored link and no invoice before it locks a row (LOCK-WO-CANCEL-NOLINK)', async () => {
+      // An invoiced work order whose stored link is empty and whose
+      // branch-filtered pre-read finds no invoice at all: the fixture seeds no
+      // invoice, so the resolver answers WORK_ORDER_ORIGINAL_NOT_FOUND.
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.workOrders)
+          .set({ status: 'invoiced', saleId: null })
+          .where(eq(schema.workOrders.id, IDS.workOrderA1))
+      })
+
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      // The body names a customer, so on the old order the validator locked
+      // that customer before the resolver refused the request.
+      const [request, context] = updateRequest(IDS.workOrderA1, {
+        status: 'cancelled',
+        customerId: IDS.customerA,
+        cancellationReason: 'Customer left',
+      })
+      const response = await updateWorkOrder(request, context)
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as { code?: string }
+      expect(body.code).toBe('WORK_ORDER_ORIGINAL_NOT_FOUND')
+
+      // The refusal is given BEFORE assertReferencesAvailable takes a row
+      // lock: no statement of the request locks a customer, a sale or a user.
+      expect(recordedStatements.some((text) => /from "customers"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "sales"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "users"[\s\S]*for update/.test(text))).toBe(false)
+    })
+
     it('refuses a cancellation whose stored invoice belongs to another tenant', async () => {
       const foreignSale = await prepareForeignInvoice()
       await prepareInvoiceableWorkOrder()
