@@ -107,7 +107,7 @@ function seededEmail(key: string): string {
 const ROLES_WITH_RESTAURANT_ORDERS = ['owner', 'manager', 'chef', 'waiter', 'cashier']
 
 interface PersonPlan {
-  key: 'CASHIER' | 'SECOND_CASHIER' | 'COOK' | 'SALES'
+  key: 'CASHIER' | 'SECOND_CASHIER' | 'COOK' | 'SALES' | 'MANAGER' | 'WAITER'
   role: string
 }
 
@@ -116,6 +116,12 @@ const PEOPLE: PersonPlan[] = [
   { key: 'SECOND_CASHIER', role: CASHIER_ROLE },
   { key: 'COOK', role: 'chef' },
   { key: 'SALES', role: 'sales_manager' },
+  // The manager of the station of the restaurant: it may cancel an order
+  // that was already sent to the kitchen.
+  { key: 'MANAGER', role: 'manager' },
+  // The waiter of the tables and of the cars: it takes orders and never
+  // touches a takeaway.
+  { key: 'WAITER', role: 'waiter' },
 ]
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -765,10 +771,12 @@ async function nextShiftNumber(client: pg.Client, tenantId: string): Promise<str
   return 'POS-' + day + '-' + value.padStart(3, '0')
 }
 
+// The people who work on the register of the company: they carry the POS
+// profile of the register and they have an open shift on it.
 async function ensureShifts(
   client: pg.Client,
   tenantId: string,
-  cashierUserIds: string[]
+  registerUserIds: string[]
 ): Promise<number> {
   const profile = await client.query(
     'select ' +
@@ -833,7 +841,7 @@ async function ensureShifts(
   }
 
   let opened = 0
-  for (const userId of cashierUserIds) {
+  for (const userId of registerUserIds) {
     const assignment = await client.query(
       'select ' +
         columnName(posProfileUsers, 'id') +
@@ -1109,12 +1117,15 @@ async function main(): Promise<void> {
     await ensureReservation(client, tenant.id, tenant.timezone, reservedTableId)
     summary.push('reservation: confirmed for today')
 
-    const cashierUserIds = ['CASHIER', 'SECOND_CASHIER']
+    // The people who work on the register of the company: the two cashiers
+    // and the waiter. The manager drives the station of the restaurant and
+    // never works the register, so it carries no profile and no shift.
+    const registerUserIds = ['CASHIER', 'SECOND_CASHIER', 'WAITER']
       .map((key) => people.get(key)?.userId)
       .filter((userId): userId is string => Boolean(userId))
-    const opened = await ensureShifts(client, tenant.id, cashierUserIds)
+    const opened = await ensureShifts(client, tenant.id, registerUserIds)
     summary.push(
-      'shifts open: ' + opened + ' (kept: ' + (cashierUserIds.length - opened) + ')'
+      'shifts open: ' + opened + ' (kept: ' + (registerUserIds.length - opened) + ')'
     )
 
     // The roles the cashiers have in the database right now, read after the

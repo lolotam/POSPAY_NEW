@@ -38,6 +38,11 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
     await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr')
     return {page,context}
   }))
+  // The bill of this suite was already sent to the kitchen, so the cashier
+  // may not cancel it any more: the cancellation is the work of the
+  // station of the restaurant, and the manager of the station does it.
+  const managerContext=await browser.newContext({baseURL,viewport:{width,height:900}})
+  await loginViaAPI(managerContext.request,fixture('MANAGER_EMAIL'),fixture('MANAGER_PASSWORD'),slug)
   try{
    const tableId=fixture('AVAILABLE_TABLE')
    const responses=await Promise.all(devices.map(({context})=>context.request.post('/api/restaurant-orders',{
@@ -74,7 +79,7 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
      return rows.some((row:{id:string;status:string;currentOrderId:string|null})=>
        row.id===tableId&&row.status==='available'&&row.currentOrderId===null)
    },{timeout:index===1&&width===820?20000:15000}))
-   const cancelled=await devices[0].context.request.put('/api/restaurant-orders/'+bill.id,{
+   const cancelled=await managerContext.request.put('/api/restaurant-orders/'+bill.id,{
     headers:{'Idempotency-Key':crypto.randomUUID()},
     data:{status:'cancelled',expectedUpdatedAt:bill.updatedAt,cancellationReason:'Wrong order'}
    })
@@ -143,6 +148,9 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
      }
      expect(await current(target)).toMatchObject({status:writer==='drawer'?'reserved':'available',currentOrderId:null})
    }
-  }finally{await Promise.all(devices.map(d=>d.context.close()))}
+  }finally{
+   await Promise.all(devices.map(d=>d.context.close()))
+   await managerContext.close()
+  }
  })
 }

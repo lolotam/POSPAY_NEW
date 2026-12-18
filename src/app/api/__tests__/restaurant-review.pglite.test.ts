@@ -369,10 +369,11 @@ describe('the roles of the restaurant take the orders', () => {
 /**
  * The cancellation of an order is the work of the station of the restaurant.
  *
- * The cashier takes the orders of the restaurant, closes them and tips them,
- * and never cancels one: the cancellation asks the permission to manage the
- * orders of the restaurant. The close and the tip stay with the people who
- * take the orders.
+ * The cashier takes the orders of the restaurant, closes them, tips them and
+ * cancels one while nothing was sent to the kitchen. Once the kitchen got the
+ * order, the cancellation asks the permission to manage the orders of the
+ * restaurant, and only the station of the restaurant has it. The close and the
+ * tip stay with the people who take the orders.
  */
 describe('the cancellation of an order is the work of the station of the restaurant', () => {
   function sessionOf(role: string, id: string) {
@@ -388,20 +389,55 @@ describe('the cancellation of an order is the work of the station of the restaur
     return body
   }
 
-  it('refuses the cancellation of the cashier and keeps the order', async () => {
+  // An order that was sent to the kitchen carries a batch and its lines: the
+  // kitchen got it, and the cancellation is no longer the work of the person
+  // who takes the orders.
+  async function sentToKitchen(body: Awaited<ReturnType<typeof openBill>>) {
+    const ticket = crypto.randomUUID()
+    await pg.query('insert into kitchen_orders(id,tenant_id,restaurant_order_id) values ($1,$2,$3)',
+      [ticket, f.a.tenantId, body.restaurantOrderId])
+    await pg.query('insert into kitchen_order_items(id,tenant_id,kitchen_order_id,restaurant_order_item_id,submitted_quantity) values ($1,$2,$3,$4,1)',
+      [crypto.randomUUID(), f.a.tenantId, ticket, body.cartItems[0].restaurantOrderItemId])
+  }
+
+  it('lets the cashier cancel an order that was not sent', async () => {
     const body = await openBill()
     sessionOf('cashier', f.cashier)
     const id = body.restaurantOrderId
     const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
       expectedUpdatedAt: body.expectedUpdatedAt, status: 'cancelled', cancellationReason: 'Wrong order',
     }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(200)
+    expect((await pg.query('select status from restaurant_orders where id=$1', [id])).rows).toEqual([{ status: 'cancelled' }])
+  })
+
+  it('refuses the cancellation of the cashier once the order was sent', async () => {
+    const body = await openBill()
+    await sentToKitchen(body)
+    sessionOf('cashier', f.cashier)
+    const id = body.restaurantOrderId
+    const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
+      expectedUpdatedAt: body.expectedUpdatedAt, status: 'cancelled', cancellationReason: 'Wrong order',
+    }), { params: Promise.resolve({ id }) })
     expect(response.status).toBe(403)
-    expect(await response.json()).toEqual({ error: 'Insufficient permissions' })
+    expect(await response.json()).toMatchObject({ code: 'INSUFFICIENT_PERMISSIONS' })
     expect((await pg.query('select status from restaurant_orders where id=$1', [id])).rows).toEqual([{ status: 'open' }])
   })
 
   it('lets the manager cancel the order', async () => {
     const body = await openBill()
+    sessionOf('manager', f.cashier)
+    const id = body.restaurantOrderId
+    const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
+      expectedUpdatedAt: body.expectedUpdatedAt, status: 'cancelled', cancellationReason: 'Wrong order',
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(200)
+    expect((await pg.query('select status from restaurant_orders where id=$1', [id])).rows).toEqual([{ status: 'cancelled' }])
+  })
+
+  it('lets the manager cancel an order that was sent to the kitchen', async () => {
+    const body = await openBill()
+    await sentToKitchen(body)
     sessionOf('manager', f.cashier)
     const id = body.restaurantOrderId
     const response = await PUT(request('restaurant-orders/' + id, 'PUT', {

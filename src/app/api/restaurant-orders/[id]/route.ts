@@ -342,12 +342,24 @@ export async function PUT(
       if (denied) return denied
     }
     // The cancellation of an order is the work of the station of the
-    // restaurant: the cashier takes the orders of the restaurant and closes
-    // them, and never cancels one. The close and the tip stay with the
-    // people who take the orders.
+    // restaurant: the cashier takes the orders of the restaurant, closes
+    // them, and cancels one while nothing was sent to the kitchen. Once the
+    // kitchen got the order, only the station of the restaurant may cancel
+    // it. The close and the tip stay with the people who take the orders.
+    //
+    // What was sent is read from the rows of the order, so the decision is
+    // made inside the transaction that writes the cancellation (round 9):
+    // the permission of the station is asked here, and the sent items are
+    // read there, under the same locks as the write.
+    let mayManageOrders = true
     if (status === 'cancelled') {
       const denied = requirePermission(session,'manageRestaurantOrders')
-      if (denied) return denied
+      if (denied) {
+        // The permissions of the company are not known yet: that is not a
+        // refusal of the order, it is answered as it is.
+        if (denied.status === 503) return denied
+        mayManageOrders = false
+      }
     }
     const changes = parsed.data
     // The order type the role of the person may not take: the waiter takes
@@ -1032,14 +1044,23 @@ export async function PUT(
             if (!cancellationReason) {
               throw new Error('CANCELLATION_REASON_REQUIRED')
             }
+            const tenantDb = tx as unknown as TenantDb
+            // What the kitchen got decides who may cancel the order. The
+            // read is inside the transaction that writes the cancellation:
+            // the rows of the order and the rows of the kitchen are read
+            // under the same locks as the write, and nothing is written when
+            // the refusal is raised.
+            const current = await kitchenProjection(tenantDb,currentOrder,true)
+            if (!mayManageOrders && current.hasSent) {
+              refuse('Only the station of the restaurant may cancel an order that was sent to the kitchen',
+                403,'INSUFFICIENT_PERMISSIONS')
+            }
             updateData.cancellationReason = cancellationReason
             updateData.cancelledAt = new Date()
 
             // Set table back to available if it's a dine_in order (WSR-012)
             await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-            const tenantDb = tx as unknown as TenantDb
-            const current = await kitchenProjection(tenantDb,currentOrder,true)
             const reason = await validateReason(tenantDb,current.tenantId,cancellationReason)
             const correctionId = crypto.randomUUID()
             const at = new Date()

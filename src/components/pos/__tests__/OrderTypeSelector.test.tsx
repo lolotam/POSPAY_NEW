@@ -40,3 +40,25 @@ it('leaves every type open when the role of the person takes them all', () => {
     expect(screen.getByRole('button', { name: label })).toBeEnabled()
   }
 })
+
+/**
+ * Round 9 (P3): the label of a type is never cut.
+ *
+ * The four types sit in one row, and the row is narrow on a phone: the label
+ * wraps instead of disappearing behind an ellipsis, and the button keeps the
+ * height of a finger on every screen.
+ */
+it('wraps the label of a type and keeps the button big enough for a finger', () => {
+  render(<OrderTypeSelector value="dine_in" onChange={jest.fn()} />)
+
+  for (const label of ['Dine In', 'Takeaway', 'Delivery', 'Drive-through']) {
+    const button = screen.getByRole('button', { name: label })
+    expect(button.className).toContain('min-h-[44px]')
+    expect(button.className).toContain('min-w-[44px]')
+    expect(button.className).not.toContain('xl:min-h-0')
+    const text = screen.getByText(label)
+    expect(text.className).not.toContain('truncate')
+    expect(text.className).toContain('break-words')
+    expect(text.className).toContain('text-center')
+  }
+})

@@ -232,7 +232,7 @@
     "dine_in": "محلي",
     "takeaway": "سفري",
     "delivery": "توصيل",
-    "drive_through": "سيارات (درايف ثرو)",
+    "drive_through": "سيارات",
     "bill": "فاتورة",
     "park": "تعليق الفاتورة",
     "note": "ملاحظة للصنف التالي",
@@ -296,7 +296,7 @@
     "dine_in": "صالة",
     "takeaway": "سفري",
     "delivery": "توصيل",
-    "drive_through": "سيارات (درايف ثرو)",
+    "drive_through": "سيارات",
     "failed": "حدّث الطلبات",
     "close": "إغلاق"
   },
@@ -433,7 +433,7 @@
     "dineIn": "محلي",
     "takeaway": "سفري",
     "delivery": "توصيل",
-    "driveThrough": "سيارات (درايف ثرو)",
+    "driveThrough": "سيارات",
     "notAllowed": "دورك لا يسمح بأخذ هذا النوع من الطلب"
   },
   "table": {

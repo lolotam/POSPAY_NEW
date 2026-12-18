@@ -35,7 +35,7 @@
     "unavailable": "الاستئناف غير متاح",
     "takeaway": "سفري",
     "delivery": "توصيل",
-    "drive_through": "سيارات (درايف ثرو)",
+    "drive_through": "سيارات",
     "previous": "السابق",
     "next": "التالي",
     "conflict": "تغيّر الطلب على كاشير آخر. افتح القائمة مجددًا واختر الطلب المحدّث.",
@@ -94,7 +94,7 @@
     "server": "النادل",
     "takeaway": "سفري",
     "delivery": "توصيل",
-    "driveThrough": "سيارات (درايف ثرو)",
+    "driveThrough": "سيارات",
     "dineIn": "صالة"
   },
   "voids": {

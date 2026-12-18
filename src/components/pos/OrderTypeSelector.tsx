@@ -46,6 +46,8 @@ export function OrderTypeSelector({ value, onChange, disabled, allowedTypes, blo
         // why: a button that answers 403 is never left enabled.
         const blocked = !!allowedTypes && !allowedTypes.includes(type)
         const closed = disabled || blocked
+        // The button keeps the floor of a finger on every screen (44px), and the
+        // label wraps inside it instead of being cut.
         return (
         <RegisterChoice aria-pressed={value === type}
           key={type}
@@ -53,14 +55,16 @@ export function OrderTypeSelector({ value, onChange, disabled, allowedTypes, blo
           disabled={closed}
           title={blocked ? blockedReason : undefined}
           aria-describedby={blocked && blockedReason ? blockedReasonId : undefined}
-          className={`flex-1 min-w-0 min-h-[44px] xl:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 md:px-3 rounded-md text-sm font-medium transition-all ${
+          className={`flex-1 min-h-[44px] min-w-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 md:px-3 rounded-md text-sm font-medium transition-all ${
             value === type
               ? 'bg-pp-surface text-pp-primary shadow-pp-sm'
               : 'text-pp-fg-muted hover:text-pp-fg-soft'
           } ${closed ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
           <Icon size={14} className="shrink-0" />
-          <span className="truncate">{label}</span>
+          {/* The label of a type is never cut: it wraps, so the four types
+              stay readable on a phone (round 9). */}
+          <span className="min-w-0 break-words text-center leading-tight">{label}</span>
         </RegisterChoice>
         )
       })}

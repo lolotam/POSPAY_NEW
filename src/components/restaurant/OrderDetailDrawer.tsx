@@ -558,6 +558,13 @@ export function OrderDetailDrawer({
   // that counts, and the money of the order is only collected by a person who
   // may create a sale.
   const mayActOnOrder = !!order && canTakeOrders && allowedOrderTypes.includes(order.orderType as RestaurantOrderType)
+  // What the kitchen got decides who may cancel the order: the people who
+  // drive the station of the restaurant cancel any order, the people who
+  // only take the orders cancel an order while nothing was sent to the
+  // kitchen. The server decides the same thing (round 9): the button
+  // follows it, so a refusal is never a button that answers 403.
+  const nothingSent = !!order && order.items.every(item => (item.sentQuantity ?? 0) === 0)
+  const mayCancelOrder = canManageOrders || (canTakeOrders && nothingSent)
   const mayCollectMoney = mayActOnOrder && canCreateSales
   const isClosed = !order?.splitMode && order?.status === 'closed'
   const isTerminal = order?.status === 'completed' || order?.status === 'cancelled'
@@ -607,7 +614,7 @@ export function OrderDetailDrawer({
                 onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(order.id))}>
                 {t('openPos')}
               </LineButton>}
-              {canManageOrders && (
+              {mayCancelOrder && (
                 <LineButton
                   type="button"
                   onClick={() => setShowCancellationModal(true)}
