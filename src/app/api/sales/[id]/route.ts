@@ -46,6 +46,7 @@ import {
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { errorResponse } from '@/lib/errors/response'
+import { splitIssueCode } from '@/lib/errors/split-issue'
 import { AbortWrite } from '@/lib/idempotency'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
@@ -1447,10 +1448,15 @@ export async function PUT(
     // reason of the refusal. Nothing was written: the transaction rolled back
     // with it.
     if (error instanceof SplitError) {
+      // The refusal of the split names itself with a code of the split. The
+      // contract only knows the codes of its catalogue, so the code of the
+      // refusal is mapped to one of them: a code the catalogue knows is kept,
+      // and any other refusal is a conflict of the bill.
+      const code = splitIssueCode(error.message)
       return errorResponse(
         request,
-        { error: error.message, code: error.message },
-        { status: 409, issue: { code: error.message } },
+        { error: error.message, code },
+        { status: 409, issue: { code } },
       )
     }
     logError('api/sales/[id]', error)

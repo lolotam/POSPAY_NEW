@@ -418,3 +418,103 @@ it('collects the part that replaces a voided part with the serial number the voi
   expect(String(reserved.reserved_stock)).toBe('0.000')
   expect(await unsettledCount(rows, orderId)).toBe(0)
 }, 120000)
+
+/**
+ * The unit of a paid part goes back to the stock and another split reserves
+ * it. The ledger of the reservations is written directly, because the flows
+ * of the app never hand a reserved unit to another split on their own: the
+ * ledger is the record of what happened to the unit, and the split reads it.
+ */
+it('does not take the unit that another split reserved after the void of a paid part', async () => {
+  const scenario = await freshSplitScenario(false, '0.500')
+  const { rows, t7, confirm, partBody, sale, f } = scenario
+  const orderId = t7.order.id
+
+  // A bill of one unit of a serial numbered item, split into two parts.
+  await rows('delete from restaurant_order_items where order_id=$1 and id<>$2', [orderId, t7.sources[0].id])
+  await rows('update restaurant_order_items set item_id=$1, item_name=$2, unit_price=1.000, quantity=1 where id=$3',
+    [f.serialized.id, f.serialized.name, t7.sources[0].id])
+  await rows('update restaurant_orders set subtotal=1.000, total=1.000 where id=$1', [orderId])
+  await rows('update warehouse_stock set current_stock=2.000, reserved_stock=0.000 where item_id=$1', [f.serialized.id])
+  Object.assign(t7.sources[0], { itemId: f.serialized.id, itemName: f.serialized.name, unitPrice: '1.000', quantity: 1 })
+  t7.sources.splice(1)
+
+  // The unit of this bill is its own: the unit of the fixture belongs to the
+  // other tests of the file.
+  const unit = crypto.randomUUID()
+  await rows(
+    `insert into item_serial_numbers(id, tenant_id, warehouse_id, item_id, serial_number, status)
+      values($1,$2,$3,$4,'SPLIT-003','available')`,
+    [unit, f.a.tenantId, f.a1.warehouseId, f.serialized.id])
+
+  const saved = await confirmedSplit(confirm)
+  const postings = await rows(
+    'select part_id, posting_quantity from restaurant_bill_part_lines where order_id=$1', [orderId])
+  // A unit cannot be shared between two parts: the part that carries it is
+  // the one that is collected.
+  const withUnit = saved.split.parts.find(part => postings.some(
+    line => line.part_id === part.id && Number(line.posting_quantity) === 1))!
+
+  // The part that carries the unit is collected with it.
+  const invoice = await read(await sale(
+    withSerials(partBody(withUnit, saved.updatedAt, saved.split.allocationDigest), [unit])))
+  expect(invoice.total).toBe('0.750')
+
+  // The void of the part hands the unit back to the split: it is reserved
+  // again for the part that replaces the voided one.
+  const voided = await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
+    params: Promise.resolve({ id: invoice.id }),
+  })
+  expect(voided.status).toBe(200)
+  expect(await rows('select status from item_serial_numbers where id=$1', [unit]))
+    .toEqual([{ status: 'reserved' }])
+
+  // The unit goes back to the stock and another split of another bill
+  // reserves it: the last movement of the unit belongs to that other split.
+  const otherOrder = crypto.randomUUID()
+  const otherSource = crypto.randomUUID()
+  await rows(
+    `insert into restaurant_orders(id, tenant_id, branch_id, order_no, status, order_type, subtotal, total, updated_at)
+      values($1,$2,$3,$4,'open','delivery',1.000,1.000,now())`,
+    [otherOrder, f.a.tenantId, f.a1.branchId, otherOrder])
+  await rows(
+    `insert into restaurant_order_items(id, tenant_id, order_id, item_id, item_name, quantity, unit_price)
+      values($1,$2,$3,$4,$5,1,1.000)`,
+    [otherSource, f.a.tenantId, otherOrder, f.serialized.id, f.serialized.name])
+  await rows(
+    `insert into serial_number_movements(tenant_id, serial_number_id, from_status, to_status,
+        to_warehouse_id, reference_type, reference_id, changed_by, notes, created_at)
+      values($1,$2,'reserved','available',$3,'split_reservation',$4,$5,'the unit went back to the stock',now()+interval '1 second')`,
+    [f.a.tenantId, unit, f.a1.warehouseId, t7.sources[0].id, f.cashier])
+  await rows(
+    `insert into serial_number_movements(tenant_id, serial_number_id, from_status, to_status,
+        to_warehouse_id, reference_type, reference_id, changed_by, notes, created_at)
+      values($1,$2,'available','reserved',$3,'split_reservation',$4,$5,'reserved by another split',now()+interval '2 seconds')`,
+    [f.a.tenantId, unit, f.a1.warehouseId, otherSource, f.cashier])
+
+  // The part that replaces the voided one is collected: the unit of the other
+  // split is not the unit of this split, so the collection is refused.
+  const parts = await partRows(rows, orderId)
+  const replacement = parts[2]
+  const state = await orderState(rows, orderId)
+  const replacementBody = partBody({
+    id: replacement.id, subtotal: replacement.subtotal, total: replacement.total,
+    lines: replacement.lines.map(line => ({
+      id: String(line.id), restaurantOrderItemId: String(line.restaurant_order_item_id),
+      grossAmount: String(line.gross_amount), quantityNumerator: String(line.quantity_numerator),
+      quantityDenominator: String(line.quantity_denominator),
+    })),
+  }, state.updatedAt, state.digest)
+
+  const refused = await sale(withSerials(replacementBody, [unit]))
+  expect(refused.status).toBe(409)
+  expect(await refused.json()).toMatchObject({ issue: { code: 'SPLIT_SERIAL_UNAVAILABLE' } })
+
+  // The unit of the other split is untouched: it was not sold, and nothing
+  // was written for the part.
+  expect(await rows('select status from item_serial_numbers where id=$1', [unit]))
+    .toEqual([{ status: 'reserved' }])
+  expect(await rows('select id from sales where restaurant_bill_part_id=$1', [replacement.id])).toEqual([])
+  const [stock] = await rows('select reserved_stock from warehouse_stock where item_id=$1', [f.serialized.id])
+  expect(String(stock.reserved_stock)).toBe('1.000')
+}, 120000)

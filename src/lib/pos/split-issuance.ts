@@ -152,25 +152,46 @@ export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines
 /**
  * The serial numbers the split still holds for a source.
  *
- * The status of the serial number is the truth, and not the history of its
- * movements: a serial number belongs to the split while it is reserved for
- * it. A void that hands a serial number back to the split reserves it again,
- * so the part that replaces the voided one finds it, and the sibling part
- * keeps the serial number of its own.
+ * The ledger of the reservations decides who holds a serial number, and not
+ * the status of the unit alone: a unit that went back to the stock and was
+ * reserved by another split is not held by this one any more, even though an
+ * old movement of this source still reserves it.
+ *
+ * The last reserve or release movement of every unit is the one that counts,
+ * and the unit belongs to the split while that movement reserved it FOR THIS
+ * SOURCE. A void that hands a serial number back to the split reserves it
+ * again for the same source, so the part that replaces the voided one finds
+ * it, and the sibling part keeps the serial number of its own.
  */
-async function outstandingSerials(db: TenantDb, tenantId: string,
+async function outstandingSerials(db: TenantDb, tenantId: string, sourceId: string,
   records: Pick<typeof serialNumberMovements.$inferSelect, 'toStatus' | 'serialNumberId'>[]) {
   const candidates = [...new Set(records.map(record => record.serialNumberId))]
   if (!candidates.length) return []
+  // The ledger of the reservations of the units: the last movement of every
+  // unit says who holds it now, and the movements of the other splits are in
+  // it too.
+  const ledger = await db.select({
+    serialNumberId: serialNumberMovements.serialNumberId,
+    referenceId: serialNumberMovements.referenceId,
+    toStatus: serialNumberMovements.toStatus,
+  }).from(serialNumberMovements).where(and(
+    eq(serialNumberMovements.tenantId, tenantId),
+    eq(serialNumberMovements.referenceType, 'split_reservation'),
+    inArray(serialNumberMovements.serialNumberId, candidates),
+  )).orderBy(serialNumberMovements.createdAt, serialNumberMovements.id)
+  const latest = new Map<string, typeof ledger[number]>()
+  for (const movement of ledger) latest.set(movement.serialNumberId, movement)
+  // The status of the unit is the second half of the truth: a unit that is
+  // not reserved any more is not held by anybody.
   const held = await db.select({ id: itemSerialNumbers.id }).from(itemSerialNumbers).where(and(
     eq(itemSerialNumbers.tenantId, tenantId), eq(itemSerialNumbers.status, 'reserved'),
     inArray(itemSerialNumbers.id, candidates),
   ))
   const reserved = new Set(held.map(row => row.id))
-  return records
-    .filter(record => record.toStatus === 'reserved' && reserved.has(record.serialNumberId))
-    .map(record => record.serialNumberId)
-    .filter((id, index, all) => all.indexOf(id) === index)
+  return [...latest.entries()]
+    .filter(([id, movement]) => movement.toStatus === 'reserved' &&
+      movement.referenceId === sourceId && reserved.has(id))
+    .map(([id]) => id)
 }
 
 function lockSerials(db: TenantDb, tenantId: string, itemId: string, warehouseId: string, owned?: string[]) {
@@ -228,7 +249,7 @@ export async function partReservationIssue(db: TenantDb, order: Bill, partId: st
     const { itemId, quantity, serial, stock: tracked } = group[0]
     const history = group.flatMap(r => r.movement ? [r.movement] : [])
     if (!history.length && (!serial || !tracked)) continue
-    const owned = await outstandingSerials(db, tenantId, history)
+    const owned = await outstandingSerials(db, tenantId, sourceId, history)
     if (history.length && !owned.length) continue
     if (history.some(r => owned.includes(r.serialNumberId) && r.warehouseId !== saleWarehouseId)) {
       return 'SPLIT_SERIAL_WAREHOUSE'
@@ -279,7 +300,7 @@ export async function reserveSerialShare(request:Request,db:TenantDb,scope:Branc
     eq(serialNumberMovements.referenceId,id),eq(serialNumberMovements.referenceType,'split_reservation')))
     .orderBy(serialNumberMovements.createdAt,serialNumberMovements.id)
   const first=!records.length
-  const owned=await outstandingSerials(db,tenantId,records)
+  const owned=await outstandingSerials(db,tenantId,id,records)
   if(!first&&!owned.length){
     if(quantity||requested.length)refuseStock()
     return []
