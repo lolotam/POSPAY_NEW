@@ -128,6 +128,11 @@ export async function PUT(
 
       const grantActor = grantActorOf(actor, session.user.tenantId)
 
+      // Hash outside the lock: bcrypt at cost 12 would hold the row ~200-300 ms.
+      // The weak-password refusal stays inside the transaction, in the same order.
+      const newPasswordHash =
+        password && !validatePasswordStrength(password) ? await bcrypt.hash(password, 12) : undefined
+
       // Use transaction with FOR UPDATE lock for optimistic locking
       const result = await db.transaction(async (tx) => {
         // Get current user with lock (RLS scopes the query)
@@ -245,11 +250,10 @@ export async function PUT(
 
         // Hash new password if provided
         if (password) {
-          const passwordError = validatePasswordStrength(password)
-          if (passwordError) {
+          if (newPasswordHash === undefined) {
             throw new Error('INVALID_PASSWORD')
           }
-          updateData.passwordHash = await bcrypt.hash(password, 12)
+          updateData.passwordHash = newPasswordHash
           // A changed password invalidates the sessions of the person at once
           // (src/lib/auth/index.ts reads this column).
           updateData.passwordChangedAt = new Date()
