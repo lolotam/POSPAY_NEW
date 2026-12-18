@@ -16,6 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
@@ -770,7 +771,9 @@ export async function PUT(
         }
       }
       const saleAlreadyVoided = sale?.status === 'void'
-      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
+      const { customer, creditReversal } = sale && !saleAlreadyVoided
+        ? await prepareSaleVoid(scopeOf(session), tx, sale, currency)
+        : { customer: undefined, creditReversal: null }
 
       // Spec 007 (T043): the rows a cancellation consumes are validated against
       // the resolved invoice before the first write: the invoice itself, its
@@ -992,6 +995,24 @@ export async function PUT(
                 createdBy: userId,
               })
             }
+
+            // WO-CANCEL-LOYALTY: the points the invoice earned are taken back and
+            // the points it redeemed are given back, exactly as the void of the
+            // invoice does (PUT /api/sales/[id], src/lib/accounting/void-sale-loyalty.ts).
+            //
+            // The row of the customer is already locked by this request: the
+            // customer of the invoice is one of the references the cancellation
+            // locks for update, and prepareSaleVoid re-reads the points under
+            // that same lock. The reversal therefore takes no new row lock out of
+            // the order of docs/pospay/LOCK_ORDER.md: the insert of the
+            // adjustment only needs the key share this transaction already holds
+            // on the customer and on the invoice.
+            await reverseSaleLoyalty(
+              tx,
+              sale,
+              customer,
+              `Loyalty points reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
+            )
           }
         }
 
