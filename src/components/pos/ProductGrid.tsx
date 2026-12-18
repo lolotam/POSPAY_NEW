@@ -275,6 +275,7 @@ export function ProductGrid({
             return (
               <RegisterChoice
                 key={item.id}
+                data-item-id={item.id}
                 onClick={() => onAddToCart(item)}
                 disabled={isOutOfStock && !isReturnMode}
                 className={`flex h-auto flex-col items-stretch justify-start gap-0 overflow-hidden whitespace-normal bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all ${

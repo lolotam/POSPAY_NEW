@@ -62,3 +62,24 @@ it('wraps the label of a type and keeps the button big enough for a finger', () 
     expect(text.className).toContain('text-center')
   }
 })
+
+/*
+ * The buttons of the design system do not wrap by default (nowrap), so the
+ * selector opts out on the button and the label, and lays the four types out
+ * on a two-column grid: an English label never runs past the cart pane.
+ */
+it('never keeps a type label on one cut line, and lays the types out on a grid', () => {
+  render(<OrderTypeSelector value="dine_in" onChange={jest.fn()} />)
+
+  const selector = screen.getByTestId('order-type-selector')
+  expect(selector).toHaveClass('grid', 'grid-cols-2')
+  for (const label of ['Dine In', 'Takeaway', 'Delivery', 'Drive-through']) {
+    const button = screen.getByRole('button', { name: label })
+    const text = screen.getByText(label)
+    for (const element of [button, text]) {
+      expect(element.className).not.toMatch(/\b(truncate|whitespace-nowrap|text-ellipsis)\b/)
+    }
+    expect(button).toHaveClass('whitespace-normal')
+    expect(text).toHaveClass('whitespace-normal', 'break-words')
+  }
+})
