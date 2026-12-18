@@ -11,7 +11,7 @@
  *                of the cashier (checkOpenShiftForCash).
  *
  *   Sale         POST /api/sales: it locks the shift of the cashier FOR UPDATE
- *                first (src/app/api/sales/route.ts:1136, findOpenShiftOfCashier)
+ *                first (src/app/api/sales/route.ts:1103, findOpenShiftOfCashier)
  *                and the customer after it (src/app/api/sales/route.ts:2373).
  *
  * A payment takes the same two rows in the same order as the sale
@@ -102,6 +102,16 @@ const run = connectionString === undefined ? describe.skip : describe
 
 /** The first lock of the invoice on the shift of the cashier or on a customer. */
 const FIRST_SHIFT_OR_CUSTOMER_LOCK = /from "(?:pos_opening_entries|customers)"[\s\S]*for (?:update|no key update|share|key share)/i
+
+/**
+ * The statements the sale may wait in, matched by the columns of the table they
+ * lock: the search of the open shift of the cashier (`findOpenShiftOfCashier`,
+ * id and branch) and the lock of the row of the customer (id and credit limit).
+ * `pg_stat_activity` cuts the query text at `track_activity_query_size` (1024 by
+ * default), so the FROM of a wide select may be lost; a generic `select "id"` is
+ * never matched, because every id-only lock of the application answers it.
+ */
+const WAITING_ON_SHIFT_OR_CUSTOMER = /^select "id", "branch_id" from "pos_opening_entries"|^select "id", "credit_limit" from "customers"/i
 
 /** The SQLSTATE codes of an error, wherever the driver or the ORM kept them. */
 function sqlStatesOf(error: unknown): string[] {
@@ -209,18 +219,23 @@ run('the invoice of a work order and a sale of the same shift (PostgreSQL)', () 
   }, 30000)
 
   afterEach(async () => {
-    // Every case seeds a fresh random tenant, so a row that could not be
-    // removed never meets the next case; the sweep is best effort.
+    // Every case seeds a fresh random tenant, and nothing is swallowed here: a
+    // delete that fails inside the transaction aborts it (25P02), so a caught
+    // error would roll the whole cleanup back and leave the rows of the case
+    // behind without a word. The rows of the register (its users and its
+    // payment methods) and the rows of the ledger come before the tables they
+    // name.
     const admin = await pool.connect()
     try {
       await admin.query('BEGIN')
       await admin.query("select set_config('app.tenant_id',$1,true), set_config('app.branch_ids','*',true)", [tenantId])
       for (const table of ['activity_logs', 'refunds', 'payments', 'sale_items', 'sales', 'customer_credit_transactions',
-        'stock_movements', 'work_order_parts', 'work_orders', 'pos_opening_entries', 'pos_profiles', 'warehouse_stock',
+        'gl_entries', 'chart_of_accounts', 'fiscal_years', 'stock_movements', 'work_order_parts', 'work_orders',
+        'pos_opening_entries', 'pos_profile_users', 'pos_profile_payment_methods', 'pos_profiles', 'warehouse_stock',
         'items', 'warehouses', 'customers', 'users', 'branches', 'activities', 'document_counters']) {
-        await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId]).catch(() => undefined)
+        await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId])
       }
-      await admin.query('delete from tenants where id=$1', [tenantId]).catch(() => undefined)
+      await admin.query('delete from tenants where id=$1', [tenantId])
       await admin.query('COMMIT')
     } finally { await admin.query('ROLLBACK').finally(() => admin.release()) }
   }, 30000)
@@ -442,10 +457,7 @@ run('the invoice of a work order and a sale of the same shift (PostgreSQL)', () 
       const attemptSale = second.track(runSale.response)
       secondSettled = attemptSale.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       const waitingIn = await blocked(observer, pidInvoice, pidSale)
-      // pg_stat_activity cuts the query text at track_activity_query_size
-      // (1024 by default), so the wide select of the validator may lose its
-      // FROM; its first column is matched as well.
-      expect(waitingIn).toMatch(/from "customers"|from "pos_opening_entries"|^select "id"/i)
+      expect(waitingIn).toMatch(WAITING_ON_SHIFT_OR_CUSTOMER)
       expect(await waitingLocks(observer, pidInvoice)).toBe(0)
 
       release?.()

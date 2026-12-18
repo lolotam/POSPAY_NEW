@@ -28,7 +28,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
-import { checkOpenShiftForCash, type OpenShiftCheck } from '@/lib/pos/open-shift'
+import { checkOpenShiftForCash, openShiftRequiredRefusal, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockReferences,
@@ -102,10 +102,14 @@ export async function POST(
       // shift) met on the two locks in the opposite order and PostgreSQL
       // answered one of them with 40P01.
       //
-      // The branch is the one the unlocked read carries; the lock of the work
-      // order below re-checks it and the shift is resolved again against the
-      // branch of the locked row when it changed.
-      await findOpenShiftOfCashier(
+      // The row this statement locks is the shift the invoice belongs to: the
+      // rule of the cash below is answered from it (validatedOpenShiftId) and
+      // never reads pos_opening_entries again. The branch is the one the
+      // unlocked read carries; a locked work order that names another branch
+      // or another stock location is refused with the 409 of the optimistic
+      // locking, so the branch of the shift and the branch of the locked row
+      // cannot differ.
+      const openShift = await findOpenShiftOfCashier(
         db as unknown as TenantDb,
         session.user.tenantId,
         userId,
@@ -461,19 +465,30 @@ export async function POST(
       }
 
       // Fix round 2, P1-2 (owner decision A): the cash of this invoice is
-      // taken in the open shift of the cashier. The shift is resolved and
-      // locked here, before the lock of the work order, so an invoice never
-      // waits for a shift behind a work order another request already holds.
-      // The refusal comes before the transaction, so it writes nothing at all.
+      // taken in the open shift of the cashier. The shift was locked at the
+      // first lock of this request (findOpenShiftOfCashier, FOR UPDATE), so an
+      // invoice never waits for a shift behind a work order another request
+      // already holds. The refusal comes before the transaction, so it writes
+      // nothing at all.
       const cashMethod = (paymentMethod || 'cash') === 'cash'
       const hasCashTender = cashMethod && compareMoney(paidAmountText.value, '0', currency) > 0
-      let invoiceShiftCheck: OpenShiftCheck = await checkOpenShiftForCash({
-        db,
-        tenantId: session.user.tenantId,
-        branchId: workOrder.branchId,
-        userId,
-        hasCashTender,
-      })
+      // Review round 1, P1-a: the rule of the cash is answered from the row
+      // that was locked above and never reads pos_opening_entries a second
+      // time. A cash invoice whose cashier has no open shift is refused here
+      // with the refusal of the rule itself.
+      const invoiceShiftCheck: OpenShiftCheck = hasCashTender && !openShift
+        ? openShiftRequiredRefusal()
+        : await checkOpenShiftForCash({
+          db,
+          tenantId: session.user.tenantId,
+          branchId: workOrder.branchId,
+          userId,
+          hasCashTender,
+          // Only a cash invoice belongs to the drawer of a shift: an invoice
+          // that takes no cash keeps the answer it had (no shift at all), so
+          // the validated row is passed for the cash alone.
+          validatedOpenShiftId: hasCashTender ? openShift?.id ?? null : null,
+        })
       if (!invoiceShiftCheck.ok) {
         return NextResponse.json(
           {
@@ -512,7 +527,14 @@ export async function POST(
         if (
           lockedWO.total !== workOrder.total ||
           lockedWO.customerId !== workOrder.customerId ||
-          lockedWO.updatedAt.getTime() !== workOrder.updatedAt.getTime()
+          lockedWO.updatedAt.getTime() !== workOrder.updatedAt.getTime() ||
+          // Review round 1, P1-a: the shift was locked for the branch the
+          // unlocked read carried and the stock was checked for the stock
+          // location it carried. A locked row that names another branch or
+          // another stock location is a concurrent change, refused like
+          // every other one instead of being re-resolved.
+          lockedWO.branchId !== workOrder.branchId ||
+          lockedWO.warehouseId !== workOrder.warehouseId
         ) {
           return NextResponse.json({
             error: 'Work order changed. Please refresh and try again.',
@@ -526,22 +548,6 @@ export async function POST(
 
         if (!['draft', 'confirmed', 'in_progress', 'completed'].includes(lockedWO.status)) {
           throw new Error('INVALID_STATUS')
-        }
-
-        // The shift was resolved against the branch the work order carried
-        // before the lock. When the locked row carries another branch, the
-        // shift is resolved again against the branch of the locked row.
-        if (hasCashTender && lockedWO.branchId !== workOrder.branchId) {
-          invoiceShiftCheck = await checkOpenShiftForCash({
-            db: tx,
-            tenantId: session.user.tenantId,
-            branchId: lockedWO.branchId,
-            userId,
-            hasCashTender: true,
-          })
-          if (!invoiceShiftCheck.ok) {
-            throw new Error('OPEN_SHIFT_REQUIRED')
-          }
         }
 
         // The money of this invoice belongs to the drawer of that shift.

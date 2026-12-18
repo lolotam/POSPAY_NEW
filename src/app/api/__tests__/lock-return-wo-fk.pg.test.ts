@@ -2,28 +2,28 @@
 
 /**
  * LOCK-RETURN-WO-FK: the return of an invoice of a work order and the
- * cancellation of that work order meet on two rows in the opposite order.
+ * cancellation of that work order used to meet on two rows in the opposite
+ * order.
  *
  *   Return   POST /api/sales with `returnAgainst` and the `workOrderId` of the
- *            invoice: it locks the ORIGINAL invoice FOR UPDATE
- *            (src/app/api/sales/route.ts:2514) and later inserts the return row,
- *            which carries the same `workOrderId` (src/app/api/sales/route.ts:3389)
- *            and therefore takes a FOR KEY SHARE on the work order through the
- *            foreign key `sales_work_order_id_work_orders_id_fk`
- *            (drizzle/0000_naive_warpath.sql:738, src/lib/db/schema.ts:3586).
- *            The work order itself is NOT locked by the return: every lock of
- *            the work order in that route is guarded by `!isReturn`
- *            (src/app/api/sales/route.ts:2214).
+ *            invoice: it used to lock the ORIGINAL invoice FOR UPDATE and to
+ *            insert the return row afterwards. That row carries the same
+ *            `workOrderId` (src/app/api/sales/route.ts:3487) and therefore takes
+ *            a FOR KEY SHARE on the work order through the foreign key
+ *            `sales_work_order_id_work_orders_id_fk`
+ *            (drizzle/0000_naive_warpath.sql:738, src/lib/db/schema.ts:2585).
+ *            It now locks that work order itself, FOR KEY SHARE, BEFORE the
+ *            invoice (src/app/api/sales/route.ts:2552, then :2564).
  *
  *   Cancel   PUT /api/work-orders/[id] with status 'cancelled': it locks the
- *            work order FOR UPDATE (src/app/api/work-orders/[id]/route.ts:388)
+ *            work order FOR UPDATE (src/app/api/work-orders/[id]/route.ts:552)
  *            and only then the invoice, through the reference of the stored
- *            link (src/lib/validation/tenant-references.ts:563).
+ *            link (src/lib/validation/tenant-references.ts:567).
  *
- * The two requests therefore ask for the same two rows in the opposite order:
- * the return holds the invoice and waits for the work order (KEY SHARE against
- * the FOR UPDATE of the cancellation), the cancellation holds the work order
- * and waits for the invoice. PostgreSQL answers one of them with 40P01.
+ * The two requests used to ask for the same two rows in the opposite order:
+ * the return held the invoice and waited for the work order (KEY SHARE against
+ * the FOR UPDATE of the cancellation), the cancellation held the work order
+ * and waited for the invoice. PostgreSQL answered one of them with 40P01.
  *
  * The suite is a real race on PostgreSQL (constitution III, rule K2): PGlite
  * hands the same session to every checkout, so the two transactions could never
@@ -36,11 +36,11 @@
  *   1. the return runs on its own connection and is stopped by the pool hook
  *      right AFTER the statement that locked the original invoice returned;
  *   2. the cancellation runs on a second connection and is left to wait for
- *      the invoice the return holds: pg_stat_activity proves it waits inside
- *      a statement that reads the sales table (the query text is cut at 1024
- *      characters, so only its first column is matched);
- *   3. the return is released and inserts its row, which asks for the work
- *      order the cancellation holds.
+ *      the row the return holds: pg_stat_activity proves it waits inside the
+ *      statement that locks it (the query text is cut at 1024 characters, so
+ *      the first columns of the table are matched as well);
+ *   3. the return is released and inserts its row, whose foreign key asks for
+ *      the work order the return already holds.
  *
  * The suite passes only when no error carries 40P01 or 55P03 and both requests
  * are answered.
@@ -202,8 +202,10 @@ run('a return against the invoice of a work order and its cancellation (PostgreS
   }, 30000)
 
   afterEach(async () => {
-    // Every case seeds a fresh random tenant, so a row that could not be
-    // removed never meets the next case; the sweep is best effort.
+    // Every case seeds a fresh random tenant, and nothing is swallowed here: a
+    // delete that fails inside the transaction aborts it (25P02), so a caught
+    // error would roll the whole cleanup back and leave the rows of the case
+    // behind without a word.
     const admin = await pool.connect()
     try {
       await admin.query('BEGIN')
@@ -211,9 +213,9 @@ run('a return against the invoice of a work order and its cancellation (PostgreS
       for (const table of ['activity_logs', 'refunds', 'payments', 'sale_items', 'sales', 'customer_credit_transactions',
         'stock_movements', 'work_order_parts', 'work_orders', 'items', 'warehouses', 'customers', 'users', 'branches',
         'activities', 'document_counters']) {
-        await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId]).catch(() => undefined)
+        await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId])
       }
-      await admin.query('delete from tenants where id=$1', [tenantId]).catch(() => undefined)
+      await admin.query('delete from tenants where id=$1', [tenantId])
       await admin.query('COMMIT')
     } finally { await admin.query('ROLLBACK').finally(() => admin.release()) }
   }, 30000)

@@ -2,15 +2,16 @@
 
 /**
  * LOCK-STOCK-GL-ORDER: the cancellation of an invoiced work order and the void
- * of another invoice of the same company meet on the ledger accounts and on
- * the stock of one item in the opposite order.
+ * of another invoice of the same company used to meet on the ledger accounts
+ * and on the stock of one item in the opposite order.
  *
- *   WO cancel   PUT /api/work-orders/[id], status 'cancelled': it posts the
- *               reversals of the ledger FIRST
- *               (src/app/api/work-orders/[id]/route.ts:831 planGLReversals,
- *               :837 postVoidToGL) and restores the stock AFTER them
- *               (src/app/api/work-orders/[id]/route.ts:926, warehouse_stock
- *               FOR UPDATE).
+ *   WO cancel   PUT /api/work-orders/[id], status 'cancelled': it used to post
+ *               the reversals of the ledger FIRST and to restore the stock
+ *               AFTER them. It now restores the stock FIRST
+ *               (src/app/api/work-orders/[id]/route.ts:1096, warehouse_stock
+ *               FOR UPDATE) and posts the reversals of the ledger AFTER it
+ *               (src/app/api/work-orders/[id]/route.ts:1170 planGLReversals,
+ *               :1174 postVoidToGL).
  *
  *   Sale void   PUT /api/sales/[id]: it restores the stock FIRST
  *               (src/app/api/sales/[id]/route.ts:1022, warehouse_stock FOR
@@ -20,7 +21,7 @@
  *
  * The accounts of the ledger are shared by every branch of the company and
  * both reversals name the same accounts, so the two requests ask for the same
- * two rows in the opposite order. The lock of an account is a real row lock:
+ * rows. The lock of an account is a real row lock:
  * src/lib/accounting/gl.ts:438 and src/lib/accounting/gl.ts:610 take
  * `for no key update` on the rows of `chart_of_accounts`, and FOR NO KEY
  * UPDATE conflicts with FOR NO KEY UPDATE.
@@ -34,12 +35,13 @@
  * The interleave:
  *
  *   1. the cancellation runs on its own connection and is stopped by the pool
- *      hook right AFTER its first lock on a row of `chart_of_accounts`
- *      returned, so it holds the accounts and has not asked for the stock yet;
- *   2. the void of the OTHER invoice runs on a second connection: it takes the
- *      stock of the shared item and then waits for the accounts the
- *      cancellation holds (pg_stat_activity proves the wait);
- *   3. the cancellation is released and asks for the stock the void holds.
+ *      hook right AFTER its first lock on a row of `warehouse_stock` or of
+ *      `chart_of_accounts` returned, so it holds that row and has not asked
+ *      for the other one yet;
+ *   2. the void of the OTHER invoice runs on a second connection and is left
+ *      to wait for the row the cancellation holds (pg_stat_activity proves the
+ *      wait);
+ *   3. the cancellation is released.
  *
  * The suite passes only when no error carries 40P01 or 55P03 and both requests
  * are answered with 200.
@@ -103,8 +105,19 @@ jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn
 
 const run = connectionString === undefined ? describe.skip : describe
 
-/** Any statement that locks a row of the accounts of the ledger. */
-const ACCOUNT_ROW_LOCK = /from "chart_of_accounts"[\s\S]*for (?:no key update|update|share)/i
+/** Any statement that locks a row of the stock or of the accounts of the ledger. */
+const STOCK_OR_ACCOUNT_ROW_LOCK = /from "(?:warehouse_stock|chart_of_accounts)"[\s\S]*for (?:no key update|update|share)/i
+
+/**
+ * The statements the void may wait in, matched by the columns of the table they
+ * lock: the lock of the stock reads every column of `warehouse_stock` and the
+ * lock of the accounts reads seven columns of `chart_of_accounts` (the second
+ * pass of `createGLEntries` reads the id alone). `pg_stat_activity` cuts the
+ * query text at `track_activity_query_size` (1024 by default), so the FROM of a
+ * wide select may be lost; a generic `select "id"` is never matched, because
+ * every id-only lock of the application answers it.
+ */
+const WAITING_ON_STOCK_OR_ACCOUNTS = /^select "id", "tenant_id", "warehouse_id", "item_id"|^select "id", "name", "is_active", "tenant_id"|^select "id" from "chart_of_accounts"/i
 
 /** The SQLSTATE codes of an error, wherever the driver or the ORM kept them. */
 function sqlStatesOf(error: unknown): string[] {
@@ -234,8 +247,10 @@ run('a work-order cancel and the void of another invoice share the ledger accoun
   }, 30000)
 
   afterEach(async () => {
-    // Every case seeds a fresh random tenant, so a row that could not be
-    // removed never meets the next case; the sweep is best effort.
+    // Every case seeds a fresh random tenant, and nothing is swallowed here: a
+    // delete that fails inside the transaction aborts it (25P02), so a caught
+    // error would roll the whole cleanup back and leave the rows of the case
+    // behind without a word.
     const admin = await pool.connect()
     try {
       await admin.query('BEGIN')
@@ -243,9 +258,9 @@ run('a work-order cancel and the void of another invoice share the ledger accoun
       for (const table of ['activity_logs', 'refunds', 'payments', 'sale_items', 'sales', 'customer_credit_transactions',
         'gl_entries', 'chart_of_accounts', 'fiscal_years', 'stock_movements', 'work_order_parts', 'work_orders',
         'warehouse_stock', 'items', 'warehouses', 'customers', 'users', 'branches', 'activities', 'document_counters']) {
-        await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId]).catch(() => undefined)
+        await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId])
       }
-      await admin.query('delete from tenants where id=$1', [tenantId]).catch(() => undefined)
+      await admin.query('delete from tenants where id=$1', [tenantId])
       await admin.query('COMMIT')
     } finally { await admin.query('ROLLBACK').finally(() => admin.release()) }
   }, 30000)
@@ -297,7 +312,7 @@ run('a work-order cancel and the void of another invoice share the ledger accoun
    * cleanup honest: a connection that still has a query in flight is never
    * given a second statement and is never handed back to the pool.
    */
-  function trackedClient(client: PoolClient, hold?: () => Promise<void>, pattern: RegExp = ACCOUNT_ROW_LOCK) {
+  function trackedClient(client: PoolClient, hold?: () => Promise<void>, pattern: RegExp = STOCK_OR_ACCOUNT_ROW_LOCK) {
     const proxy = Object.create(client) as PoolClient
     proxy.release = () => {}
     let held = false
@@ -341,13 +356,13 @@ run('a work-order cancel and the void of another invoice share the ledger accoun
   /**
    * The cancellation of the first work order, on the connection of the client.
    * The hook stops the request right AFTER the first statement that locked a
-   * row of `chart_of_accounts`, so the transaction holds the accounts of the
-   * ledger and has not asked for the stock yet.
+   * row of `warehouse_stock` or of `chart_of_accounts`, so the transaction
+   * holds that row and has not asked for the other one yet.
    */
   function cancelRoute(client: PoolClient, hold?: () => Promise<void>): Tracked {
     jest.mocked(authWithCompany).mockResolvedValue(owner() as unknown as Awaited<ReturnType<typeof authWithCompany>>)
     jest.mocked(resolveUserIdRequired).mockResolvedValue(actor)
-    const tracked = trackedClient(client, hold, ACCOUNT_ROW_LOCK)
+    const tracked = trackedClient(client, hold, STOCK_OR_ACCOUNT_ROW_LOCK)
     const request = new NextRequest('https://example.test/api/work-orders/' + orderOne, {
       method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1' },
       body: JSON.stringify({ status: 'cancelled', cancellationReason: 'The customer left' }),
@@ -438,29 +453,29 @@ run('a work-order cancel and the void of another invoice share the ledger accoun
       const reached = new Promise<void>(resolve => { ready = resolve })
       const gate = new Promise<void>(resolve => { release = resolve })
 
-      // The cancellation holds the accounts of the ledger and has not asked
-      // for the stock of the item yet.
+      // The cancellation holds the first row it locked among the stock and the
+      // accounts of the ledger, and has not asked for the other one yet.
       runCancel = cancelRoute(a, async () => { ready(); await gate })
       const attemptCancel = first.track(runCancel.response)
       firstSettled = attemptCancel.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       await within(Promise.race([
         reached,
-        firstSettled.then(() => { throw new Error('The cancellation finished before it locked an account') }),
-      ]), 'the cancellation up to its first lock of an account')
+        firstSettled.then(() => { throw new Error('The cancellation finished before it locked the stock or an account') }),
+      ]), 'the cancellation up to its first lock of the stock or of an account')
 
-      expect(runCancel.pausedOn()).toMatch(ACCOUNT_ROW_LOCK)
+      expect(runCancel.pausedOn()).toMatch(STOCK_OR_ACCOUNT_ROW_LOCK)
 
-      // The void of the other invoice takes the stock of the shared item and
-      // then waits for the accounts the cancellation holds.
+      // The void of the other invoice asks for the row the cancellation holds
+      // and waits inside the statement that locks it.
       runVoid = voidRoute(b)
       const attemptVoid = second.track(runVoid.response)
       secondSettled = attemptVoid.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       const waitingIn = await blocked(observer, pidCancel, pidVoid)
-      expect(waitingIn).toMatch(/from "chart_of_accounts"|^select "id"/i)
+      expect(waitingIn).toMatch(WAITING_ON_STOCK_OR_ACCOUNTS)
       expect(await waitingLocks(observer, pidCancel)).toBe(0)
 
-      // The cancellation asks for the stock the void holds, while the void
-      // waits for the accounts the cancellation holds.
+      // The cancellation is released and finishes; the void then takes the row
+      // it waited for. Neither of them asks for a row the other one holds.
       release?.()
       const cancelled = await within(firstSettled, 'the cancellation')
       const voided = await within(secondSettled, 'the void of the invoice')
