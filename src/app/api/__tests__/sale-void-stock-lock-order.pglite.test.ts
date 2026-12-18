@@ -8,10 +8,11 @@
  * two items could meet on those rows in the opposite order (40P01). They are now
  * read in the order of that key (`src/app/api/sales/[id]/route.ts`).
  *
- * The suite is a real run of the route on PGlite: the invoice is written with its
- * lines inserted in the REVERSE order of their items (the higher `item_id` first),
- * so the physical order of the rows is the descending one, and the locks the void
- * takes are recorded from the statements the route ran.
+ * The suite is a real run of the route on PGlite: the items, the rows of
+ * `warehouse_stock` and the lines of the invoice are all written in the REVERSE
+ * order of their identifiers (the higher one first), so the physical order of
+ * every one of those tables is the descending one, and the statements the void
+ * ran are recorded with the rows they answered.
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
@@ -28,6 +29,8 @@ let pglite: PGliteType
 interface RecordedStatement {
   text: string
   values: unknown[]
+  /** The rows the statement answered, in the order the database returned them. */
+  rows: unknown[]
 }
 const mockSqlLog: RecordedStatement[] = []
 
@@ -37,18 +40,23 @@ jest.mock('@/lib/db/pool', () => {
     const record = (
       q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
       v?: unknown[],
-    ) => {
+    ): RecordedStatement | undefined => {
       const text = typeof q === 'string' ? q : q?.text
       const values = v ?? (typeof q === 'object' ? q?.values : undefined) ?? []
-      if (text) mockSqlLog.push({ text, values: [...values] })
+      if (!text) return undefined
+      const entry: RecordedStatement = { text, values: [...values], rows: [] }
+      mockSqlLog.push(entry)
+      return entry
     }
     return {
       query: async (
         q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
         v?: unknown[],
       ) => {
-        record(q, v)
-        return (await pool.connect()).query(q, v)
+        const entry = record(q, v)
+        const result = await (await pool.connect()).query(q, v)
+        if (entry) entry.rows = [...result.rows]
+        return result
       },
       // The tenant transaction runs on a checked-out client: its statements are
       // recorded as well.
@@ -59,8 +67,10 @@ jest.mock('@/lib/db/pool', () => {
             q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
             v?: unknown[],
           ) => {
-            record(q, v)
-            return client.query(q, v)
+            const entry = record(q, v)
+            const result = await client.query(q, v)
+            if (entry) entry.rows = [...result.rows]
+            return result
           },
           release: () => {},
         }
@@ -195,44 +205,43 @@ async function seed() {
     code: 'MAIN',
     isDefault: true,
   })
-  await db.insert(schema.items).values([
-    {
-      id: ITEM_LOW,
-      tenantId: TENANT_ID,
-      name: 'Low item',
-      sku: 'LOW-1',
-      sellingPrice: '1.000',
-      costPrice: '0.500',
-      trackStock: true,
-      trackSerialNumbers: false,
-    },
-    {
-      id: ITEM_HIGH,
-      tenantId: TENANT_ID,
-      name: 'High item',
-      sku: 'HIGH-1',
-      sellingPrice: '2.000',
-      costPrice: '1.000',
-      trackStock: true,
-      trackSerialNumbers: false,
-    },
-  ])
-  await db.insert(schema.warehouseStock).values([
-    {
-      tenantId: TENANT_ID,
-      warehouseId: WAREHOUSE_ID,
-      itemId: ITEM_LOW,
-      currentStock: STOCK_BEFORE,
-      minStock: '0',
-    },
-    {
-      tenantId: TENANT_ID,
-      warehouseId: WAREHOUSE_ID,
-      itemId: ITEM_HIGH,
-      currentStock: STOCK_BEFORE,
-      minStock: '0',
-    },
-  ])
+  // The items and the rows of the stock are inserted in the REVERSE order of
+  // their identifiers: the physical order of both tables is the descending one,
+  // so a pass that does not order its rows locks them in that order.
+  await db.insert(schema.items).values({
+    id: ITEM_HIGH,
+    tenantId: TENANT_ID,
+    name: 'High item',
+    sku: 'HIGH-1',
+    sellingPrice: '2.000',
+    costPrice: '1.000',
+    trackStock: true,
+    trackSerialNumbers: false,
+  })
+  await db.insert(schema.items).values({
+    id: ITEM_LOW,
+    tenantId: TENANT_ID,
+    name: 'Low item',
+    sku: 'LOW-1',
+    sellingPrice: '1.000',
+    costPrice: '0.500',
+    trackStock: true,
+    trackSerialNumbers: false,
+  })
+  await db.insert(schema.warehouseStock).values({
+    tenantId: TENANT_ID,
+    warehouseId: WAREHOUSE_ID,
+    itemId: ITEM_HIGH,
+    currentStock: STOCK_BEFORE,
+    minStock: '0',
+  })
+  await db.insert(schema.warehouseStock).values({
+    tenantId: TENANT_ID,
+    warehouseId: WAREHOUSE_ID,
+    itemId: ITEM_LOW,
+    currentStock: STOCK_BEFORE,
+    minStock: '0',
+  })
   await db.insert(schema.sales).values({
     id: SALE_ID,
     tenantId: TENANT_ID,
@@ -294,6 +303,25 @@ function firstStockLockOrder() {
     }
   }
   return order
+}
+
+/**
+ * The two statements of the pass that takes the whole set (`lockVoidStockRows`):
+ * each reads the id alone, the per-line lock of a loop reads every column.
+ */
+const isItemsPass = (statement: RecordedStatement) =>
+  /^select "id" from "items"/i.test(statement.text) && /for update/i.test(statement.text)
+
+const isStockPass = (statement: RecordedStatement) =>
+  /^select "id" from "warehouse_stock"/i.test(statement.text) && /for update/i.test(statement.text)
+
+/** The id of every row a statement answered, in the order the database returned them. */
+function returnedIds(statement: RecordedStatement | undefined) {
+  return (statement?.rows ?? []).map((row) =>
+    Array.isArray(row)
+      ? String(row[0])
+      : String(Object.values(row as Record<string, unknown>)[0]),
+  )
 }
 
 /** The index of the statement that first locked the `warehouse_stock` row of an item. */
@@ -382,6 +410,32 @@ describe('the order of the stock locks of the void of an invoice (PGlite)', () =
     expect(Math.max(...itemsLocks)).toBeLessThan(
       Math.min(...ITEM_IDS.map((itemId) => firstStockLockIndex(itemId))),
     )
+
+    // The pass takes the whole set in two statements, and the rows each of them
+    // answered come back in the order it locks them: the items by identifier, the
+    // rows of the stock by item. Both tables were written in the reverse order,
+    // so a pass without its ORDER BY answers them the other way round.
+    const itemsPass = mockSqlLog.find(isItemsPass)
+    const stockPass = mockSqlLog.find(isStockPass)
+    expect(itemsPass).toBeDefined()
+    expect(stockPass).toBeDefined()
+    expect(mockSqlLog.indexOf(itemsPass!)).toBeLessThan(mockSqlLog.indexOf(stockPass!))
+    // The rows alone cannot prove the ORDER BY: the planner answers `id in (…)`
+    // from the index of the primary key, which is the ascending order as well.
+    // The statement itself is therefore checked for the order it locks in.
+    expect(itemsPass!.text).toMatch(/order by "items"\."id" asc/i)
+    expect(stockPass!.text).toMatch(/order by "warehouse_stock"\."item_id" asc/i)
+    expect(returnedIds(itemsPass)).toEqual([ITEM_LOW, ITEM_HIGH])
+
+    const stockRows = await db
+      .select({ id: schema.warehouseStock.id, itemId: schema.warehouseStock.itemId })
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.tenantId, TENANT_ID))
+    const itemOfStockRow = new Map(stockRows.map((row) => [row.id, row.itemId]))
+    expect(returnedIds(stockPass).map((id) => itemOfStockRow.get(id))).toEqual([
+      ITEM_LOW,
+      ITEM_HIGH,
+    ])
 
     const stock = await db
       .select({ itemId: schema.warehouseStock.itemId, currentStock: schema.warehouseStock.currentStock })
