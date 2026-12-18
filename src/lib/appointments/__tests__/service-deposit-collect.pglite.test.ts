@@ -1,0 +1,166 @@
+/** @jest-environment node */
+import { randomUUID } from 'node:crypto'
+import { pg, login, request, bookingFixtureDay } from '../booking/test-support/service-booking'
+import { seedDepositTenants } from '../test-support/service-deposit'
+import { seedBookingEvidence, seedBookingShift } from '../booking/test-support/fixtures'
+import { PUT as terms } from '@/app/api/service-appointments/[id]/deposit/route'
+import { POST as collect } from '@/app/api/service-appointments/[id]/deposit/collect/route'
+import { GET as readSettings, PUT as saveSettings } from '@/app/api/tenant/route'
+import { authWithCompany } from '@/lib/auth'
+import { POST as createBooking } from '@/app/api/service-appointments/route'
+import { POST as previewBooking } from '@/app/api/service-appointments/preview/route'
+import { withTenant } from '@/lib/db'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
+
+let company: Awaited<ReturnType<typeof seedDepositTenants>>
+beforeEach(async () => {
+  company = await seedDepositTenants(pg.query.bind(pg))
+  for (const a of Object.values(company)) {
+    await seedBookingEvidence(pg.query.bind(pg), a, a.appointment)
+    await pg.query('UPDATE items SET selling_price = 8 WHERE id = $1', [a.item])
+  }
+})
+
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
+const term = (id: string, amount: string) => terms(request('PUT', { amount, expectedAppointmentVersion: 1 }, randomUUID()), ctx(id))
+
+it('saves zero without a receipt and refuses excess or excessive precision', async () => {
+  const a = company.eligible
+  login(a)
+  expect((await term(a.appointment, '8.001')).status).toBe(422)
+  expect((await term(a.appointment, '1.0001')).status).toBe(422)
+  expect((await term(a.appointment, '0')).status).toBe(201)
+  expect((await pg.query('SELECT state FROM service_deposits WHERE appointment_id = $1', [a.appointment])).rows)
+    .toEqual([{ state: 'zero' }])
+  expect((await pg.query('SELECT id FROM service_deposit_events WHERE tenant_id = $1', [a.tenantId])).rows).toEqual([])
+})
+
+it('binds the original price to the booking preview and saves ordered terms with the booking', async () => {
+  const a = company.eligible
+  login(a)
+  const day = bookingFixtureDay()
+  await seedBookingShift(pg.query.bind(pg), a, { day })
+  const draft = { branchId: a.east, customerId: a.customer, staffUserId: a.staff,
+    serviceItemIds: [a.item, a.item], scheduledDate: day, scheduledTime: '09:00' }
+  const preview = await previewBooking(request('POST', draft))
+  expect(preview.status).toBe(200)
+  const { previewRevision, depositQuote } = await preview.json()
+  expect(depositQuote).toEqual({ total: '16.000', currency: 'KWD' })
+  const book = (revision: string, depositAmount: string) =>
+    createBooking(request('POST', { ...draft, previewRevision: revision, depositAmount }, randomUUID()))
+  expect((await book(previewRevision, '16.001')).status).toBe(422)
+  expect((await pg.query('SELECT id FROM service_appointments WHERE tenant_id = $1 AND scheduled_date = $2',
+    [a.tenantId, day])).rows).toEqual([])
+  await pg.query('UPDATE items SET selling_price = 7 WHERE id = $1', [a.item])
+  expect((await book(previewRevision, '2.000')).status).toBe(409)
+  const refresh = await (await previewBooking(request('POST', draft))).json()
+  const response = await book(refresh.previewRevision, '2.000')
+  expect(response.status).toBe(201)
+  const { id } = await response.json()
+  const [deposit] = (await pg.query<{ quote_lines: { position: number; price: string }[] }>(
+    'SELECT quote_lines FROM service_deposits WHERE appointment_id = $1', [id])).rows
+  expect(deposit.quote_lines.map(line => [line.position, line.price])).toEqual([[1, '7.000'], [2, '7.000']])
+})
+
+it.each(['cash', 'knet', 'card', 'wamd', 'bank_transfer'])('records and replays %s exactly once', async method => {
+  const a = company.eligible
+  login(a)
+  await pg.query("UPDATE tenants SET salon_wamd_mobile = '+96512345678' WHERE id = $1", [a.tenantId])
+  await pg.query(`INSERT INTO modes_of_payment (tenant_id,name,type,method_key,default_account_id)
+    VALUES ($1,'Card','bank','card',$2),($1,'KNET','bank','knet',$2)`, [a.tenantId, a.bank])
+  expect((await term(a.appointment, '2.000')).status).toBe(201)
+  await pg.query('UPDATE items SET selling_price = 1 WHERE id = $1', [a.item])
+  const key = randomUUID()
+  const shift = { openingId: a.register.openingId, profileId: a.register.profileId }
+  const evidence = method === 'wamd' ? { salonMobile: '+96512345678', reference: 'proof', confirmed: true }
+    : method === 'bank_transfer' ? { reference: 'proof', confirmed: true } : shift
+  const run = (fields = evidence) => collect(request('POST', {
+    method, amount: '2.000', branchId: a.east, expectedAppointmentVersion: 1,
+    expectedDepositVersion: 1, ...fields,
+  }, key), ctx(a.appointment))
+  if (method === 'wamd') expect((await run({ ...evidence, salonMobile: '+96587654321' })).status).toBe(409)
+  if (['cash', 'card', 'knet'].includes(method)) {
+    await pg.query("UPDATE pos_opening_entries SET status = 'closed' WHERE id = $1", [a.register.openingId])
+    expect((await run()).status).toBe(409)
+    await pg.query("UPDATE pos_opening_entries SET status = 'open' WHERE id = $1", [a.register.openingId])
+  }
+  expect((await run()).status).toBe(200)
+  if (['cash', 'card', 'knet'].includes(method)) {
+    await pg.query("UPDATE pos_opening_entries SET status = 'closed' WHERE id = $1", [a.register.openingId])
+  }
+  expect((await run()).status).toBe(200)
+  expect((await pg.query(`SELECT e.method, e.amount, d.quoted_total FROM service_deposit_events e
+    JOIN service_deposits d ON d.id = e.deposit_id WHERE e.tenant_id = $1`, [a.tenantId])).rows)
+    .toEqual([{ method, amount: '2.000', quoted_total: '8.000' }])
+  const closingId = randomUUID()
+  await pg.query(`INSERT INTO pos_closing_entries (id, tenant_id, entry_number, opening_entry_id,
+    pos_profile_id, user_id, branch_id, opening_time, closing_time)
+    VALUES ($1,$2,'deposit-audit',$3,$4,$5,$6,'2000-01-01','2000-01-02')`,
+  [closingId, a.tenantId, a.register.openingId, a.register.profileId, a.actor, a.east])
+  await withTenant({ user: { tenantId: a.tenantId, id: a.actor } }, async tx => {
+    const drawer = await loadShiftDrawerEntry(tx, a.tenantId, a.register.openingId)
+    const prior = await loadShiftDrawerEntry(tx, a.tenantId, a.otherRegister.openingId)
+    const current = await computeShiftDrawerSummary({ db: tx, tenantId: a.tenantId, entry: drawer!, currency: 'KWD' })
+    const other = await computeShiftDrawerSummary({ db: tx, tenantId: a.tenantId, entry: prior!, currency: 'KWD' })
+    const closing = await loadShiftDrawerEntry(tx, a.tenantId, a.register.openingId, closingId)
+    const snapshot = await computeShiftDrawerSummary({ db: tx, tenantId: a.tenantId, entry: closing!, currency: 'KWD' })
+    expect(current.expectedCash).toBe(method === 'cash' ? '22.000' : '20.000')
+    expect(other.expectedCash).toBe('20.000')
+    expect(snapshot.expectedCash).toBe('20.000')
+    if (method === 'card' || method === 'knet') expect(current.expectedByMethod[method]).toBe('2.000')
+  })
+})
+
+it('rejects foreign bank mappings, duplicate transfer proof and ineligible Wamd', async () => {
+  const { eligible: a, ineligible: b } = company
+  login(a)
+  await pg.query("UPDATE tenants SET salon_wamd_mobile = '+96512345678' WHERE id = $1", [a.tenantId])
+  await pg.query(`INSERT INTO service_appointment_lines
+    (tenant_id, appointment_id, item_id, position, service_name, duration_minutes, buffer_minutes)
+    SELECT tenant_id, $2, item_id, position, service_name, duration_minutes, buffer_minutes
+      FROM service_appointment_lines WHERE appointment_id = $1`, [a.appointment, a.otherAppointment])
+  expect((await term(a.appointment, '2.000')).status).toBe(201)
+  expect((await term(a.otherAppointment, '2.000')).status).toBe(201)
+  const transfer = (id: string, branchId: string, method: 'bank_transfer' | 'wamd', amount: string) =>
+    collect(request('POST', { method, amount, branchId, expectedAppointmentVersion: 1, expectedDepositVersion: 1,
+      reference: 'same-proof', confirmed: true, ...(method === 'wamd' && { salonMobile: '+96512345678' }),
+    }, randomUUID()), ctx(id))
+  await pg.query("UPDATE modes_of_payment SET default_account_id = $2 WHERE tenant_id = $1 AND method_key = 'bank_transfer'",
+    [a.tenantId, b.bank])
+  expect((await transfer(a.appointment, a.east, 'bank_transfer', '2.000')).status).toBe(422)
+  await pg.query("UPDATE modes_of_payment SET default_account_id = $2 WHERE tenant_id = $1 AND method_key = 'bank_transfer'",
+    [a.tenantId, a.bank])
+  expect((await transfer(a.appointment, a.east, 'bank_transfer', '2.000')).status).toBe(200)
+  expect((await transfer(a.otherAppointment, a.west, 'bank_transfer', '2.000')).status).toBe(409)
+  expect((await pg.query('SELECT state FROM service_deposits WHERE appointment_id = $1', [a.otherAppointment])).rows)
+    .toEqual([{ state: 'awaiting' }])
+  login(b)
+  expect((await term(b.appointment, '2.00')).status).toBe(201)
+  expect((await transfer(b.appointment, b.east, 'wamd', '2.00')).status).toBe(409)
+})
+
+it('allows only the owner and authorised system manager to write Wamd and records every changed value', async () => {
+  const a = company.eligible
+  const role = async (value: 'owner' | 'manager' | 'system_manager' | 'cashier') => {
+    await pg.query('UPDATE users SET role = $2 WHERE id = $1', [a.actor, value])
+    jest.mocked(authWithCompany).mockResolvedValue({ user: { id: a.actor, tenantId: a.tenantId,
+      tenantSlug: a.tenantId, role: value, accessMode: 'company' },
+    } as unknown as Awaited<ReturnType<typeof authWithCompany>>)
+  }
+  const put = (mobile: string) => saveSettings(request('PUT', { salonWamdMobile: mobile }))
+  await role('owner')
+  expect((await put('+96512345678')).status).toBe(200)
+  expect(await (await readSettings()).json()).toMatchObject({ salonWamdChangedAt: expect.any(String) })
+  await role('manager')
+  expect((await put('+96587654321')).status).toBe(403)
+  expect(await (await readSettings()).json()).toMatchObject({ salonWamdMobile: '+96512345678' })
+  await role('cashier')
+  expect((await put('+96587654321')).status).toBe(403)
+  await role('system_manager')
+  expect((await put('+96587654321')).status).toBe(200)
+  expect((await pg.query(`SELECT user_id, metadata FROM activity_logs WHERE tenant_id = $1 AND entity_type = 'salon-wamd-setting'
+    ORDER BY created_at`, [a.tenantId])).rows).toEqual([
+    { user_id: a.actor, metadata: { previous: null, next: '+96512345678' } },
+    { user_id: a.actor, metadata: { previous: '+96512345678', next: '+96587654321' } },
+  ])
+})

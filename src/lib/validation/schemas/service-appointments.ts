@@ -18,10 +18,10 @@ const previewRevision = z.string().min(1)
 export const bookingCreatePreviewSchema = z.strictObject(create)
 export const bookingMovePreviewSchema = z.strictObject(move)
 export const bookingPreviewSchema = z.union([bookingCreatePreviewSchema, bookingMovePreviewSchema])
-export const bookingCreateSchema = z.strictObject({ ...create, previewRevision })
+export const bookingCreateSchema = z.strictObject({ ...create, previewRevision, depositAmount: z.string().max(32).optional() })
 export const bookingMoveSchema = z.strictObject({ ...move, previewRevision })
 export const bookingStatusSchema = z.discriminatedUnion('action', [
-  z.strictObject({ expectedVersion: version, action: z.enum(['confirm', 'arrive', 'complete']) }),
+  z.strictObject({ expectedVersion: version, action: z.enum(['confirm', 'arrive', 'complete', 'no_show']) }),
   z.strictObject({
     expectedVersion: version,
     action: z.literal('cancel'),

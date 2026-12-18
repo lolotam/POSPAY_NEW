@@ -11,11 +11,13 @@ import { button, primary } from '@/components/attendance/presentation'
 import { useFormatting } from '@/hooks/useFormatting'
 import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError, type AppointmentBranch } from './booking-ui'
 import { BookingDialog, BookingEditor, type BookingLine } from './BookingEditor'
+import { DepositRefund } from './DepositRefund'
+import { DepositAuthority } from './DepositAuthority'
 import { invalidateServiceAppointmentNavigation } from './navigation'
 import { usePendingBookingWrite } from './pending-write'
 import type { BookingStatus } from './ServiceAppointments'
 
-type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete'
+type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete' | 'no_show'
 type History = { version: number; status: BookingStatus; startsAt: string; blockedUntil: string; reason: string | null }
 type Detail = { id: string; version: number; branchId: string; staffUserId: string; startsAt: string; blockedUntil: string;
   scheduledDate: string; needsResolution: boolean; actions: Action[]; lines: BookingLine[]; events: History[]; nextCursor: string | null;
@@ -113,6 +115,8 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     {!detail && (readError ? <Button className={button} onClick={() => setRetry(retry + 1)}>{t('retry')}</Button> : <p role="status">{t('loading')}</p>)}
     {pending && <Button className={primary} disabled={busy} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
     {detail && <>
+      <DepositAuthority appointmentId={id} branches={branches} refresh={refresh} />
+      <DepositRefund key={detail.branchId} branchId={detail.branchId} appointmentId={id} refresh={refresh} />
       {detail.needsResolution && <div className="grid gap-1" role="status">
         <p>{t(detail.actions.includes('move') ? 'resolutionBefore' : 'resolutionAfter')}</p>
         <p>{t('ordinarySale')}</p>

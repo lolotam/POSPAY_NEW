@@ -7,8 +7,11 @@ import { Button } from '@ui-sdk/react/button'
 import { button } from '@/components/attendance/presentation'
 import { bookingApi, bookingRequest, useBookingError } from '@/components/appointments/booking-ui'
 import type { PerformerShare } from './types'
+import type { ExcessMethod } from '@/lib/appointments/deposits/checkout-plan'
 
-export type BookingPosDraft = { customerId: string; lines: { itemId: string; performers: PerformerShare[] }[] }
+export type BookingPosDraft = { customerId: string; lines: { itemId: string; performers: PerformerShare[] }[];
+  appointment?: { id: string; version: number; depositVersion: number | null };
+  deposit?: { available: string; choices: ExcessMethod[]; collectingBranchId: string | null; due: string; excess: string } }
 
 export function BookingDraft({ branchId, blocked, unavailable = false, loading = false, accept }: {
   branchId: string | null; blocked: boolean; unavailable?: boolean; loading?: boolean;

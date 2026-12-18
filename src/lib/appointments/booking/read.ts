@@ -16,6 +16,11 @@ import { bookableService } from './services'
 import { bookingDayBounds, bookingLocalDate, bookingTimes } from './time'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import type { Identity } from '@/lib/attendance/access'
+import { serviceDepositEvents, serviceDeposits } from '@/lib/db/schema'
+import { authorizeDepositBranches } from '../deposits/access'
+import { readDepositLiability } from '../deposits/liability'
+import { fromMinor, toMinor } from '@/lib/money/money'
+import type { ExcessMethod } from '../deposits/checkout-plan'
 
 type Booking = typeof bookings.$inferSelect
 export type BookingAccess = typeof authorizeBooking
@@ -64,9 +69,39 @@ export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionCo
     .where(and(eq(lines.tenantId, tenantId), eq(lines.appointmentId, id))).orderBy(lines.position)
   const ids = [...new Set(snapshots.map(line => line.itemId))]
   if (!ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
-  const active = await tx.select({ id: items.id }).from(items).where(and(bookableService(tenantId), inArray(items.id, ids)))
+  const active = await tx.select({ id: items.id, price: items.sellingPrice }).from(items)
+    .where(and(bookableService(tenantId), inArray(items.id, ids)))
   if (active.length !== ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
-  return bookingSuccess({ customerId: customer.id, lines: snapshots.map(line => ({ ...line,
+  const [deposit] = await tx.select().from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, tenantId),
+    eq(serviceDeposits.appointmentId, id)))
+  const [tenant] = await tx.select({ country: tenants.country, currency: tenants.currency })
+    .from(tenants).where(eq(tenants.id, tenantId))
+  const choices: ExcessMethod[] = []
+  if (deposit?.state === 'held' && await authorizeDepositBranches(tx, session, 'payout', [branchId])) {
+    choices.push('cash', 'credit')
+    const [source] = await tx.select({ method: serviceDepositEvents.method }).from(serviceDepositEvents).where(and(
+      eq(serviceDepositEvents.tenantId, tenantId), eq(serviceDepositEvents.depositId, deposit.id), eq(serviceDepositEvents.kind, 'collect'),
+    ))
+    if (source?.method === 'online') {
+      choices.push('bank_transfer')
+      if (deposit.currency === 'KWD' && tenant?.country === 'KW' && tenant.currency === 'KWD') choices.push('wamd')
+    }
+  }
+  const currency = deposit?.currency ?? tenant?.currency ?? 'KWD'
+  // The money the deposit still holds: the refunds that were already paid out
+  // and the ones that are already promised come out of it first.
+  const liability = deposit ? await readDepositLiability(tx, deposit) : null
+  const available = liability?.free ?? BigInt(0)
+  // A deposit that waits for a refund gives the excess back with that refund,
+  // so the till never offers a second way of paying it out.
+  const deferred = deposit?.state === 'refund_due'
+  const prices = new Map(active.map(item => [item.id, toMinor(item.price ?? '0', currency)]))
+  const price = snapshots.reduce((sum, line) => sum + (prices.get(line.itemId) ?? BigInt(0)), BigInt(0))
+  return bookingSuccess({ appointment: { id, version, depositVersion: deposit?.version ?? null },
+    deposit: { available: fromMinor(available, currency), choices, collectingBranchId: deposit?.collectingBranchId ?? null,
+      due: fromMinor(price > available ? price - available : BigInt(0), currency),
+      excess: fromMinor(!deferred && available > price ? available - price : BigInt(0), currency) },
+    customerId: customer.id, lines: snapshots.map(line => ({ ...line,
     performers: [{ userId: target.staffUserId, shareBps: 10000 }],
   })) })
 }
@@ -106,6 +141,7 @@ function needsResolution(row: Booking, eligible: boolean) {
 export function bookingActions(row: Booking, now: Date, eligible: boolean) {
   const actions: string[] = []
   if (now < row.startsAt && (row.status === 'scheduled' || row.status === 'confirmed')) actions.push('move', 'cancel')
+  if (now > row.startsAt && (row.status === 'scheduled' || row.status === 'confirmed')) actions.push('no_show')
   if (!eligible) return actions
   if (row.status === 'scheduled' && now < row.blockedUntil) actions.push('confirm')
   if (row.status === 'confirmed') actions.push('arrive')

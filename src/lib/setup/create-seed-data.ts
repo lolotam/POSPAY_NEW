@@ -33,6 +33,7 @@ import { getChartOfAccountsForBusinessType, SYSTEM_ACCOUNT_DEFAULTS, type Accoun
 import type { AppLocale } from '@/i18n/config'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
+import { provisionSalonWamdMode, resolveBankAccountId } from '@/lib/accounting/modes-of-payment'
 import enOnboarding from '../../../messages/en/onboarding.json'
 import arOnboarding from '../../../messages/ar/onboarding.json'
 import {
@@ -1201,10 +1202,11 @@ async function seedModesOfPayment(
   })
 
   const cashAccountId = cashAccount?.id || null
-  const bankAccountId = bankGroup?.id || null
-
-  // Delete any existing modes for this tenant to avoid duplicate errors on retry
-  await tx.delete(modesOfPayment).where(eq(modesOfPayment.tenantId, tenantId))
+  const actualBankAccountId = await resolveBankAccountId(tx, tenantId)
+  const bankAccountId = actualBankAccountId ?? bankGroup?.id ?? null
+  const existing: { methodKey: string | null; name: string }[] = await tx.select({
+    methodKey: modesOfPayment.methodKey, name: modesOfPayment.name,
+  }).from(modesOfPayment).where(eq(modesOfPayment.tenantId, tenantId))
 
   const defaultModes = [
     { name: 'Cash', type: 'cash' as const, methodKey: 'cash', accountId: cashAccountId, sortOrder: 1 },
@@ -1213,15 +1215,14 @@ async function seedModesOfPayment(
     { name: 'Cheque', type: 'bank' as const, methodKey: 'cheque', accountId: bankAccountId, sortOrder: 4 },
     // Station 3.4 (decision D1): the money of a KNET tender is money of the
     // bank, never money of the drawer.
-    // Station R36 (P2-a): the mode of payment of KNET carries NO account: the
-    // number 1120 is the GROUP of the banks of the default chart of
-    // accounts, and a group never carries a voucher. The account of the money
-    // of the KNET amounts is the bank account of the company, and it is
-    // resolved where the money is posted.
-    { name: 'KNET', type: 'bank' as const, methodKey: 'knet', accountId: null, sortOrder: 5 },
+    // Station R36 (P2-a): KNET stays unmapped until a postable bank exists.
+    // The default 1120 group cannot carry a KNET voucher.
+    { name: 'KNET', type: 'bank' as const, methodKey: 'knet', accountId: actualBankAccountId, sortOrder: 5 },
   ]
 
   for (const mode of defaultModes) {
+    if (existing.some(row => row.methodKey === mode.methodKey ||
+      (row.methodKey === null && row.name.trim().toLowerCase() === mode.name.toLowerCase()))) continue
     await tx.insert(modesOfPayment).values({
       tenantId,
       name: mode.name,
@@ -1230,8 +1231,10 @@ async function seedModesOfPayment(
       defaultAccountId: mode.accountId,
       isEnabled: true,
       sortOrder: mode.sortOrder,
-    })
+    }).onConflictDoNothing()
   }
+  const tenant = await tx.query.tenants.findFirst({ where: eq(tenants.id, tenantId), columns: { country: true, currency: true } })
+  if (tenant?.country === 'KW' && tenant.currency === 'KWD') await provisionSalonWamdMode(tx, tenantId, actualBankAccountId)
 }
 
 // ==================== SALARY COMPONENTS ====================

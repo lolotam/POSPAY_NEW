@@ -17,6 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const failure = await checkBookingDate(session, write.input.scheduledDate)
     if (failure) return failure
+    // The booking and deposit movement facts share the same scope checks and transaction.
     const { response, branchIds } = await withTenant(session, tx => changeBooking(tx, session, scopeOf(session),
       id, write.key, { action: 'move', intent: write.input }))
     if (response.ok && branchIds && !response.headers.has('Idempotent-Replay')) {

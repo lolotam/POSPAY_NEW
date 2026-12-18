@@ -19,10 +19,12 @@
  */
 
 import { and, eq, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
-import { customerCreditTransactions, payments, posClosingEntries, posOpeningEntries, refunds, sales as saleTable } from '@/lib/db/schema'
+import { compareMoney } from '@/lib/money'
+import { customerCreditTransactions, payments, posClosingEntries, posOpeningEntries, refunds, sales as saleTable,
+  serviceDepositEvents } from '@/lib/db/schema'
 import type { PaymentMethod } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { addMoney, roundMoney } from '@/lib/money'
+import { addMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { notLayawaySummaryRow } from '@/lib/layaways/summary-payment'
@@ -97,6 +99,7 @@ export interface ShiftDrawerEntry {
    * was collected in it (owner decision B).
    */
   extraPayments?: readonly ShiftDrawerPaymentRow[]
+  depositCashPayouts?: readonly string[]
   closingTime?: SQL
 }
 
@@ -241,7 +244,13 @@ export async function loadShiftDrawerEntry(
         })),
       }
     }),
-    extraPayments: foreignRows.map((row) => ({
+    depositCashPayouts: await db.select({ amount: serviceDepositEvents.amount }).from(serviceDepositEvents)
+      .where(and(eq(serviceDepositEvents.tenantId, tenantId), eq(serviceDepositEvents.branchId, entry.branchId),
+        eq(serviceDepositEvents.posOpeningEntryId, openingEntryId), eq(serviceDepositEvents.kind, 'refund'),
+        eq(serviceDepositEvents.method, 'cash'),
+        closingTime ? sql`${serviceDepositEvents.occurredAt} <= (${closingTime} AT TIME ZONE 'UTC')` : undefined,
+      )).then(rows => rows.map(row => row.amount)),
+    extraPayments: [...foreignRows.map((row) => ({
       method: row.method,
       amount: row.amount,
       appliedAmount: row.appliedAmount === null || row.appliedAmount === undefined
@@ -251,7 +260,20 @@ export async function loadShiftDrawerEntry(
       reference: row.reference ?? null,
       receivedBy: row.receivedBy ?? null,
       posOpeningEntryId: row.posOpeningEntryId ?? null,
-    })),
+    })), ...await db.select({
+      method: serviceDepositEvents.method,
+      amount: serviceDepositEvents.amount,
+      appliedAmount: serviceDepositEvents.amount,
+      voidedAt: sql<null>`NULL`,
+      reference: sql<null>`NULL`,
+      receivedBy: serviceDepositEvents.actorId,
+      posOpeningEntryId: serviceDepositEvents.posOpeningEntryId,
+    }).from(serviceDepositEvents).where(and(
+      eq(serviceDepositEvents.tenantId, tenantId), eq(serviceDepositEvents.branchId, entry.branchId),
+      eq(serviceDepositEvents.posOpeningEntryId, openingEntryId),
+      inArray(serviceDepositEvents.kind, ['collect', 'adjust_in']),
+      closingTime ? sql`${serviceDepositEvents.occurredAt} <= (${closingTime} AT TIME ZONE 'UTC')` : undefined,
+    )).then(rows => rows.flatMap(row => row.method ? [{ ...row, method: row.method }] : []))],
   }
 }
 
@@ -286,7 +308,7 @@ export async function computeShiftDrawerSummary(input: {
     .filter((sale) => sale.isReturn && sale.status !== 'void')
     .map((sale) => sale.id)
 
-  const [refundRows, overpaymentRows] = await Promise.all([
+  const [refundRows, overpaymentRows, advanceRows] = await Promise.all([
     returnSaleIds.length > 0
       ? db
           .select({
@@ -317,7 +339,14 @@ export async function computeShiftDrawerSummary(input: {
             entry.closingTime ? lte(customerCreditTransactions.createdAt, entry.closingTime) : undefined,
           ))
       : Promise.resolve([]),
+    saleIds.length ? db.select({ saleId: serviceDepositEvents.saleId, amount: serviceDepositEvents.amount })
+      .from(serviceDepositEvents).where(and(eq(serviceDepositEvents.tenantId, tenantId),
+        inArray(serviceDepositEvents.saleId, saleIds), eq(serviceDepositEvents.kind, 'apply'))) : Promise.resolve([]),
   ])
+  const advances = new Map<string, string>()
+  for (const advance of advanceRows) {
+    if (advance.saleId) advances.set(advance.saleId, addMoney(advances.get(advance.saleId) ?? '0', advance.amount, currency))
+  }
 
   const refundsBySaleId = groupRefundsBySaleId(refundRows)
   const saleCustomerById = new Map(sales.map((sale) => [sale.id, sale.customerId ?? null]))
@@ -343,7 +372,9 @@ export async function computeShiftDrawerSummary(input: {
       status: sale.status,
       isReturn: sale.isReturn,
       total: toAmountText(sale.total),
-      paidAmount: toAmountText(sale.paidAmount),
+      paidAmount: !advances.has(sale.id) ? toAmountText(sale.paidAmount)
+        : compareMoney(sale.paidAmount, advances.get(sale.id)!, currency) > 0
+          ? subMoney(sale.paidAmount, advances.get(sale.id)!, currency) : '0',
       paymentMethod: sale.paymentMethod,
       payments: (sale.payments ?? []).map((payment) => ({
         method: payment.method,
@@ -365,6 +396,13 @@ export async function computeShiftDrawerSummary(input: {
   })
 
   const { textMap: openingByMethod } = resolveShiftOpeningBalances(entry.balances, currency)
+  const depositPayout = sumMoney(entry.depositCashPayouts ?? [], currency)
+  shiftResult.keptByMethod.cash = subMoney(shiftResult.keptByMethod.cash ?? zero, depositPayout, currency)
+  const cash = shiftResult.methodTotals.cash
+  if (cash) {
+    cash.returns = addMoney(cash.returns, depositPayout, currency)
+    cash.netSales = subMoney(cash.netSales, depositPayout, currency)
+  }
   const methods = resolveShiftBreakdownMethods([
     ...entry.balances.flatMap((balance) => balance.paymentMethod ? [balance.paymentMethod] : []),
     ...sales.flatMap((sale) => sale.payments.map((payment) => payment.method)),

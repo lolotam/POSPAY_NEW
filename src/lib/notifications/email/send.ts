@@ -18,6 +18,7 @@ const MONTHLY_LIMIT = 10000
 export async function sendEmailWithLogging(
   request: SendEmailRequest,
   tenant: TenantContext,
+  { redact = false }: { redact?: boolean } = {},
 ): Promise<SendEmailResult & { logId?: string }> {
   const { to, subject, body, textBody, userId, templateId, ...metadata } = request
   const tenantId = tenantIdOf(tenant)
@@ -45,10 +46,10 @@ export async function sendEmailWithLogging(
       recipientType: metadata.recipientType || 'manual',
       recipientId: metadata.recipientId,
       recipientName: metadata.recipientName,
-      recipientContact: primaryRecipient,
+      recipientContact: redact ? '[redacted]' : primaryRecipient,
       templateId,
       subject,
-      content: body,
+      content: redact ? '[redacted]' : body,
       entityType: metadata.entityType,
       entityId: metadata.entityId,
       entityReference: metadata.entityReference,
@@ -67,8 +68,8 @@ export async function sendEmailWithLogging(
     .set({
       status: result.success ? 'sent' : 'failed',
       providerMessageId: result.messageId,
-      providerResponse: result.providerResponse,
-      errorMessage: result.errorMessage,
+      providerResponse: redact ? undefined : result.providerResponse,
+      errorMessage: redact ? result.issue?.code : result.errorMessage,
       sentAt: result.success ? new Date() : null,
     })
     .where(and(eq(notificationLogs.id, logEntry.id), eq(notificationLogs.tenantId, tenantId))),
@@ -87,17 +88,17 @@ export async function sendEmailWithLogging(
         channel: 'email',
         status: result.success ? 'sent' : 'failed',
         recipientType: metadata.recipientType || 'manual',
-        recipientContact,
+        recipientContact: redact ? '[redacted]' : recipientContact,
         templateId,
         subject,
-        content: body,
+        content: redact ? '[redacted]' : body,
         entityType: metadata.entityType,
         entityId: metadata.entityId,
         entityReference: metadata.entityReference,
         provider: 'platform',
         providerMessageId: result.messageId,
-        providerResponse: result.providerResponse,
-        errorMessage: result.errorMessage,
+        providerResponse: redact ? undefined : result.providerResponse,
+        errorMessage: redact ? result.issue?.code : result.errorMessage,
         sentBy: userId,
         sentAt: result.success ? new Date() : null,
       })

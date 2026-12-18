@@ -1,4 +1,4 @@
-import { deleteServiceAppointments } from '@/lib/appointments/booking/cleanup'
+import { deleteServiceAppointments, UnresolvedServiceDeposits } from '@/lib/appointments/booking/cleanup'
 import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
@@ -884,6 +884,10 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true })
   } catch (error) {
+    if (error instanceof UnresolvedServiceDeposits) {
+      return NextResponse.json({ code: error.message, error: 'Resolve outstanding service deposits before deleting the company.' },
+        { status: 409 })
+    }
     const errorMessage = error instanceof Error ? error.message : String(error)
     logError('api/account/companies DELETE', error)
 

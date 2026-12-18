@@ -621,6 +621,7 @@ export async function postSaleVoucherToGL(input: {
   tenderPlan: TenderPlan
   costOfGoodsSold: MoneyInput
   creditAmount?: MoneyInput
+  creditAllocations?: { accountId: string; amount: MoneyInput }[]
   giftCardItemAmount?: MoneyInput
   deliveryFee?: MoneyInput
   customerId?: string | null
@@ -651,6 +652,7 @@ export async function postSaleVoucherToGL(input: {
     total,
     amountPaid: tenderPlan.netMoneyReceived,
     creditAmount: input.creditAmount ?? '0',
+    creditAllocations: input.creditAllocations,
     overpaymentCredit: undefined,
     costOfGoodsSold: moneyText(input.costOfGoodsSold, currency),
     paymentMethod: tenderPlan.largestMethod,

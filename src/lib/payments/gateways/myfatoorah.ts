@@ -562,6 +562,10 @@ class MyfatoorahGateway implements PaymentGateway {
       handled: true,
       orderRef: parsed.orderRef,
       providerRef: parsed.providerRef,
+      paymentStatus: !isRefund && !isDispute
+        ? mapMyfatoorahStatus(textValue(valueAtPath(parsed.data, 'Invoice.Status'))) : undefined,
+      providerTransactionId: !isRefund && !isDispute
+        ? textValue(valueAtPath(parsed.data, 'Transaction.PaymentId')) : null,
       amount: signedAmount,
       currency: signedCurrency,
       refundStatus: isRefund ? firstString(parsed.data, [['Refund', 'Status']]) : null,
@@ -639,6 +643,13 @@ class MyfatoorahGateway implements PaymentGateway {
     // of the answer. The moment the invoice was opened is never used: an
     // invoice may sit open for days.
     const paidAt = readProviderPaidAt(data) ?? (status === 'paid' ? new Date() : null)
+    const transactions = valueAtPath(data, 'InvoiceTransactions')
+    const paidIds = Array.isArray(transactions) ? transactions.flatMap(transaction => {
+      const result = textValue(valueAtPath(transaction, 'TransactionStatus'))?.trim().toUpperCase() ?? ''
+      const id = textValue(valueAtPath(transaction, 'PaymentId'))
+      return SUCCESS_TRANSACTION_STATUSES.includes(result) && id ? [id] : []
+    }) : []
+    const paymentIds = [...new Set(paidIds)]
 
     return {
       status,
@@ -647,6 +658,7 @@ class MyfatoorahGateway implements PaymentGateway {
       currency,
       baseCurrency,
       providerRef: textValue(data.InvoiceId) ?? reference,
+      providerTransactionId: status === 'paid' && paymentIds.length === 1 ? paymentIds[0] : undefined,
       orderRef,
       amount,
       paidAt,

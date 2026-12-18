@@ -12,6 +12,8 @@ import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -268,5 +270,30 @@ describe('the page the customer comes back to (PGlite)', () => {
 
     expect(html).not.toContain('INV-A-1')
     expect(html).not.toContain('Alpha Owner')
+  })
+
+  it('keeps an expired deposit return private and leaves the attempt and liability untouched', async () => {
+    const company = await seedDepositCompany(pglite.query.bind(pglite), { country: 'KW', currency: 'KWD', autoPost: true })
+    const depositId = randomUUID()
+    const orderRef = 'S-deposit-expired'
+    await testDb.insert(schema.serviceDeposits).values({
+      id: depositId, tenantId: company.tenantId, appointmentId: company.appointment, customerId: company.customer,
+      quoteLines: [], quotedTotal: '8.000', agreedAmount: '2.000', currency: 'KWD', state: 'link_pending',
+      createdBy: company.actor,
+    })
+    await testDb.insert(schema.gatewayTransactions).values({
+      provider: 'tap', ownerScope: 'tenant', tenantId: company.tenantId, connectionId: 'private-merchant',
+      orderRef, amount: '2.000', currency: 'KWD', periodMonths: null, depositId, depositBranchId: company.east,
+      createdAt: new Date('2025-01-01T00:00:00Z'), depositExpiresAt: new Date('2025-01-02T00:00:00Z'),
+      paymentUrl: 'https://example.test/private-payment-url',
+    })
+    const before = await testDb.select().from(schema.gatewayTransactions)
+    const html = await pageOf(orderRef)
+    expect(html).toContain(publicPaymentText.notCompleted)
+    for (const value of [depositId, company.customer, company.appointment, company.east, 'private-payment-url', 'private-merchant']) {
+      expect(html).not.toContain(value)
+    }
+    expect(await testDb.select().from(schema.gatewayTransactions)).toEqual(before)
+    expect(await testDb.select().from(schema.serviceDepositEvents)).toEqual([])
   })
 })

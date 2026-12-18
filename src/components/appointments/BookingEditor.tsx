@@ -3,23 +3,25 @@
 import { useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { button, primary } from '@/components/attendance/presentation'
+import { DepositCollection } from './DepositCollection'
 import { useFormatting } from '@/hooks/useFormatting'
 import { invalidateServiceAppointmentNavigation } from './navigation'
 import { usePendingBookingWrite } from './pending-write'
 import {
-  bookingApi, bookingRequest, bookingWrite, BookingDate, BookingPicker, BookingRequestError, BookingSelect, BookingTime, isDecisiveBookingError,
+  bookingApi, bookingRequest, bookingWrite, BookingDate, BookingPicker, BookingRequestError, BookingSelect, BookingTime, control, isDecisiveBookingError,
   type AppointmentBranch, type BookingOption, useBookingError,
 } from './booking-ui'
 
 export type BookingLine = { itemId: string; serviceName: string; position: number; durationMinutes: number; bufferMinutes: number }
 type MoveBooking = { id: string; version: number; branchId: string; staffUserId: string; lines: BookingLine[] }
 type Preview = { previewRevision: string; startsAt: string; serviceEndsAt: string; blockedUntil: string;
-  timeZone: string; branchTimeZone: string; offsetMinutes: number }
+  timeZone: string; branchTimeZone: string; offsetMinutes: number; depositQuote?: { currency: string; total: string } }
 type EditorBody = { branchId: string; staffUserId: string; scheduledDate: string; scheduledTime: string;
   offsetMinutes?: number; customerId?: string; serviceItemIds?: string[]; appointmentId?: string; expectedVersion?: number;
-  previewRevision: string }
+  previewRevision: string; depositAmount?: string }
 type DraftDisplay = { branch?: AppointmentBranch; staff?: BookingOption; customer?: BookingOption; services: BookingOption[] }
 const dialog = 'fixed inset-x-3 top-[5dvh] z-50 mx-auto grid max-h-[90dvh] w-auto max-w-2xl gap-4 overflow-auto rounded-xl border border-pp-border bg-pp-surface p-4 shadow-xl sm:p-6'
 
@@ -68,6 +70,8 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [depositAmount, setDepositAmount] = useState(pending?.body.depositAmount ?? '')
+  const [created, setCreated] = useState<{ id: string; branchId: string }>()
   const alert = useRef<HTMLParagraphElement>(null)
   const branch = branches.find(row => row.id === branchId) ?? pending?.display?.branch
   const branchOptions = branch && !branches.some(row => row.id === branch.id) ? [...branches, branch] : branches
@@ -100,15 +104,18 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
 
   async function save() {
     if ((!pending && !preview) || busy || !navigator.onLine) { if (!navigator.onLine) fail(null); return }
-    const attempt = pending ?? remember({ ...intent, previewRevision: preview!.previewRevision },
+    const attempt = pending ?? remember({ ...intent, previewRevision: preview!.previewRevision,
+      ...(!moving && depositAmount.trim() && { depositAmount: depositAmount.trim() }) },
       { branch, staff, customer, services: lines.map(row => row.service) })
     setBusy(true)
     setError('')
     try {
-      await bookingRequest(moving ? `${bookingApi}/${moving.id}/move` : bookingApi, bookingWrite('POST', attempt.body, attempt.key))
+      const result = await bookingRequest<{ id: string }>(moving ? `${bookingApi}/${moving.id}/move` : bookingApi,
+        bookingWrite('POST', attempt.body, attempt.key))
       clear(attempt)
       invalidateServiceAppointmentNavigation()
-      saved(attempt.body.branchId)
+      if (!moving && attempt.body.depositAmount !== undefined && result.id) setCreated({ id: result.id, branchId: attempt.body.branchId })
+      else saved(attempt.body.branchId)
     } catch (cause) {
       if (isDecisiveBookingError(cause)) {
         clear(attempt)
@@ -118,6 +125,10 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
     } finally { setBusy(false) }
   }
 
+  if (created) return <div className="grid gap-3">
+    <DepositCollection appointmentId={created.id} />
+    <Button className={primary} onClick={() => saved(created.branchId)}>{t('deposit.done')}</Button>
+  </div>
   return <div className="grid min-w-0 gap-4">
     {source && <p className="break-words">{t('fromBranch', { branch: source.name })}</p>}
     <fieldset disabled={busy || !!pending} className="grid min-w-0 gap-4">
@@ -156,8 +167,14 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
       {!!choices.length && <BookingSelect label={t('offset')} value={offset === undefined ? '' : String(offset)}
         rows={choices.map(value => ({ id: String(value), label: t('offsetMinutes', { offset: String(value) }) }))}
         setValue={value => { setOffset(Number(value)); setPreview(undefined); setError('') }} />}
+      {!moving && <label className="grid gap-1">{t('deposit.amount')}
+        <Input className={control} inputMode="decimal" value={depositAmount} onValueChange={setDepositAmount} />
+      </label>}
     </fieldset>
     {preview && <div aria-live="polite" className="grid min-w-0 gap-1 rounded-lg bg-pp-surface-2 p-3 break-words">
+      {preview.depositQuote && <p>{t('deposit.quote', {
+        amount: preview.depositQuote.total, currency: preview.depositQuote.currency,
+      })}</p>}
       <p>{t('tenantInstant')} <bdi>{tenant.formatDateTime(preview.startsAt)} · {preview.timeZone}</bdi></p>
       <p>{t('start')} <bdi>{format.formatDateTime(preview.startsAt)} · {preview.branchTimeZone}</bdi></p>
       <p>{t('finish')} <bdi>{format.formatDateTime(preview.serviceEndsAt)}</bdi></p>
@@ -171,5 +188,6 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
       {pending && refresh && <Button className={button} onClick={refresh}>{t('reloadAgenda')}</Button>}
       <Button className={primary} disabled={busy || (!pending && !preview)} onClick={save}>{t(pending ? 'retryWrite' : 'save')}</Button>
     </div>
+    {moving && <DepositCollection appointmentId={moving.id} />}
   </div>
 }

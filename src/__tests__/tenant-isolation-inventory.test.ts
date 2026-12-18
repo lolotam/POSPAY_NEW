@@ -6,7 +6,10 @@ const REPO_ROOT = path.resolve(__dirname, '../..')
 const SRC_DIR = path.join(REPO_ROOT, 'src')
 const FIXTURE_PATH = path.join(__dirname, 'fixtures', 'tenant-isolation-allowlist.json')
 
-const WRAPPER_RE = /\b(with(Auth)?Tenant(Transaction)?|createAttachmentHandler)\s*[(<]/
+// The wrappers that open the authenticated tenant transaction of the session.
+// The attachment handler and the three handlers of a deposit build their route
+// handler in a library, so the transaction opens there and not in the route.
+const WRAPPER_RE = /\b(with(Auth)?Tenant(Transaction)?|createAttachmentHandler|depositExceptionRoute|depositLinkRoute|refundMutationRoute)\s*[(<]/
 const RAW_DB_RE =
   /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*['"]@\/lib\/db['"]|\b(getSharedPool|getDb)\s*\(|\bnew\s+Pool\s*\(/
 const WITHOUT_RE = /\bwithoutTenant\s*\(/

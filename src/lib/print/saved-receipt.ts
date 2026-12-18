@@ -61,6 +61,9 @@ interface ReceiptSale {
   discountAmount:string
   total:string
   changeAmount?:string
+  appointmentAdvance?: string
+  /** The money the salon still owes on the deposit of the sale. */
+  depositRefundAmount?: string
   items:({ restaurantBillPartLineId?:string; restaurantModifiers?:{name:string}[]|null;restaurantNotes?:string|null;id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> })[]
   payments?:{id:string,method:string,amount:string}[]
   receipt?:{currency:string,profile?:ReceiptOptions['profile'],business?:ReceiptOptions['business'],payments:ReceiptSale['payments']}
@@ -168,7 +171,14 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
       <span>${escapeHtml(receiptTenderLabel(p.method))}</span>
       <span>${receiptFormatting.formatMoney(p.amount, { symbol: false })}</span>
     </div>
-  `).join('')
+  `).join('') + (compareMoney(saleData.appointmentAdvance ?? '0', '0', currencyCode) > 0
+    ? labelWithValue(escapeHtml(t('receipt.appointmentAdvance')),
+      receiptFormatting.formatMoney(saleData.appointmentAdvance!, { symbol: false })) : '')
+    // The money the salon still owes on the deposit of the sale: every open
+    // request of it, the one that was already open and the one of the excess.
+    + (compareMoney(saleData.depositRefundAmount ?? '0', '0', currencyCode) > 0
+      ? labelWithValue(escapeHtml(t('receipt.depositRefundPending')),
+        receiptFormatting.formatMoney(saleData.depositRefundAmount!, { symbol: false })) : '')
 
   // The total of a return is a refund: the lines of the receipt are
   // negative, so the summary has to be negative too (RCPT). The label says

@@ -1,0 +1,53 @@
+import { and, eq } from 'drizzle-orm'
+import { customerCreditTransactions, customers } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { fromMinor, toMinor } from '@/lib/money/money'
+import { sumMoney } from '@/lib/money'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
+import { createExactGLEntries } from '@/lib/accounting/gl'
+
+export async function convertDepositCredit(tx: TenantDb, input: {
+  tenantId: string; customerId: string; sourceId: string; actorId: string; eventId: string
+  amount: string; currency: string; allocations: { accountId: string | null; amount: string }[]; date: string
+}) {
+  const key = and(eq(customers.tenantId, input.tenantId), eq(customers.id, input.customerId))
+  const [customer] = await tx.select({ balance: customers.balance }).from(customers).where(key).for('update')
+  if (!customer) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
+  const balance = fromMinor(toMinor(customer.balance ?? '0', input.currency) + toMinor(input.amount, input.currency),
+    input.currency)
+  const settings = await readCustomerAdvancesAccount(tx, input.tenantId)
+  // The row of the credit is written BEFORE the voucher: the insert takes the
+  // lock of the counter of the company, and the counter comes before the
+  // accounts of the ledger in the order of the locks.
+  const [credit] = await tx.insert(customerCreditTransactions).values({
+    tenantId: input.tenantId, customerId: input.customerId, type: 'add', amount: input.amount,
+    balanceAfter: balance, referenceType: 'service_deposit', referenceId: input.sourceId, createdBy: input.actorId,
+  }).returning({ id: customerCreditTransactions.id })
+  if (settings?.autoPostSales) {
+    const target = settings.advanceAccountId
+    // The money that was never booked is not booked now either: there is no
+    // liability of the customer to release for it.
+    const transfers = input.allocations.filter(part => part.accountId && part.accountId !== target)
+    if (transfers.length) {
+      if (!target) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+      const liability = (account: { currency: string; root_type: string } | null) => {
+        if (!account || account.currency !== input.currency || account.root_type !== 'liability') {
+          throw new Error('DEPOSIT_GL_ACCOUNTS_INVALID')
+        }
+      }
+      await createExactGLEntries(tx, {
+        tenantId: input.tenantId, postingDate: input.date, voucherType: 'service_deposit', voucherId: input.eventId,
+        entries: [
+          ...transfers.map(part => ({ accountId: part.accountId!, debit: part.amount, credit: '0' })),
+          { accountId: target, debit: '0', credit: sumMoney(transfers.map(part => part.amount), input.currency) },
+        ],
+        accounts: [
+          ...[...new Set(transfers.map(part => part.accountId!))].map(accountId => ({ accountId, check: liability })),
+          { accountId: target, check: liability },
+        ],
+      })
+    }
+  }
+  await tx.update(customers).set({ balance }).where(key)
+  return credit.id
+}

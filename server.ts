@@ -436,12 +436,22 @@ app.prepare().then(async () => {
   })
 
   // Graceful shutdown — close WS, HTTP, and DB pools
+  let depositSweep: Promise<void> | undefined
+  const depositTimer = setInterval(() => {
+    if (depositSweep) return
+    depositSweep = import('./src/lib/appointments/deposits/work').then(({ sweepDepositWork }) => sweepDepositWork())
+      .catch(() => { console.error('[Server] Deposit worker failed') })
+      .finally(() => { depositSweep = undefined })
+  }, 5000)
+  depositTimer.unref()
   const shutdown = () => {
+    clearInterval(depositTimer)
     console.log('\nShutting down server...')
     wsManager.shutdown()
     server.close(async () => {
       // Close database pools to release connections
       try {
+        await depositSweep
         const { closeAllPools } = await import('./src/lib/db')
         await closeAllPools()
         console.log('Database pools closed')

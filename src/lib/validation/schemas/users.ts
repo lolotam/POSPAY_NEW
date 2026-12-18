@@ -24,6 +24,7 @@ export const createInviteSchema = z.object({
 
 // PUT /api/tenant
 export const updateTenantSchema = z.object({
+  salonWamdMobile: z.string().regex(/^\+965[0-9]{8}$(?![\s\S])/).nullable().optional(),
   businessType: businessTypeSchema.optional(),
   timezone: z.string().max(100).optional(),
   aiEnabled: z.boolean().optional(),

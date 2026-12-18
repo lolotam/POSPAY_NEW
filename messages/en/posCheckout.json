@@ -137,7 +137,9 @@
       "credit": "Credit",
       "gift_card": "Gift Card",
       "mobile_payment": "Mobile Payment",
-      "knet": "KNET"
+      "knet": "KNET",
+      "online": "Online Payment",
+      "wamd": "Wamd"
     },
     "receipt": {
       "cash": "Cash",
@@ -316,6 +318,8 @@
     }
   },
   "posPage": {
+    "depositRefundPending": "The excess refund is pending at the collecting branch.",
+    "depositRefundPendingAmount": "A deposit refund of {amount} {currency} is pending at the collecting branch.",
     "loadingPos": "Loading POS...",
     "startShiftTitle": "Start Your Shift",
     "startShiftHint": "Open a shift to start making sales",
@@ -543,13 +547,37 @@
     "taxInclusiveLabel": "Tax (incl.):",
     "totalLabel": "TOTAL:",
     "servedBy": "Served by",
+    "appointmentAdvance": "Appointment deposit applied",
+    "depositRefundPending": "Deposit refund still pending",
     "refundTotalLabel": "REFUND:"
   },
   "errors": {
     "openShiftRequired": "Open a shift on this register to accept cash.",
     "shiftNotOpen": "This shift has closed. Open a shift to continue.",
     "shiftRefusalGeneric": "The payment was refused because of the shift. Open a shift and try again.",
-    "refusalGeneric": "The server refused this payment. Check the last sale and try again."
+    "refusalGeneric": "The server refused this payment. Check the last sale and try again.",
+    "deposit": {
+      "DEPOSIT_CHECKOUT_CHANGED": "The deposit changed. Reload the appointment and try again.",
+      "DEPOSIT_CHECKOUT_BALANCE": "The deposit does not cover this sale as it stands.",
+      "DEPOSIT_CHECKOUT_LINES": "The lines of the appointment do not match the sale.",
+      "DEPOSIT_EXCESS_REQUIRED": "Choose how the excess of the deposit is returned.",
+      "DEPOSIT_EXCESS_CHANGED": "The excess of the deposit changed. Choose it again.",
+      "DEPOSIT_EXCESS_METHOD": "The excess is returned with the method already recorded.",
+      "DEPOSIT_REMAINING_CAP": "The amount exceeds the remaining deposit.",
+      "DEPOSIT_DRAWER_SHORT": "The drawer of the collecting branch is short of cash.",
+      "DEPOSIT_PROVIDER_REVIEW": "Resolve the payment provider review first.",
+      "DEPOSIT_TENDER_UNAVAILABLE": "This payment method has no eligible account.",
+      "DEPOSIT_GL_ACCOUNTS_MISSING": "The accounting settings lack the accounts of the deposit.",
+      "DEPOSIT_GL_ACCOUNTS_INVALID": "The accounts of the deposit do not match the sale.",
+      "DEPOSIT_REFUND_SOURCE_UNAVAILABLE": "The receipt of the deposit is unavailable.",
+      "DEPOSIT_SHIFT_REQUIRED": "Open your register shift in this branch first.",
+      "DEPOSIT_INVALID_AMOUNT": "Enter a valid amount for this currency.",
+      "DEPOSIT_QUOTE_CAP": "The deposit cannot exceed the quoted price.",
+      "DEPOSIT_ILLEGAL_STATE": "The state of the deposit does not allow this.",
+      "DEPOSIT_INVALID_BALANCE": "The balance of the deposit is not valid.",
+      "DEPOSIT_CURRENCY_UNSUPPORTED": "The currency of the deposit is not supported.",
+      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "The deposit event carries no accounting evidence."
+    }
   },
   "performers": {
     "sharesInvalid": "Shares must add up to 100%",

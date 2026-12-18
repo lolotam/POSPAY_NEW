@@ -8,7 +8,7 @@ export const bookableService = (tenantId: string) => and(
 
 export function serviceSnapshots(tx: TenantDb, tenantId: string, itemIds: string[]) {
   return tx.select({
-    itemId: items.id, serviceName: items.name, durationMinutes: items.durationMinutes,
+    itemId: items.id, serviceName: items.name, durationMinutes: items.durationMinutes, sellingPrice: items.sellingPrice,
     bufferMinutes: sql<number>`coalesce(${buffers.bufferMinutes}, 0)`,
     bufferVersion: sql<number>`coalesce(${buffers.version}, 0)`,
   }).from(items).leftJoin(buffers, and(eq(buffers.tenantId, tenantId), eq(buffers.itemId, items.id)))

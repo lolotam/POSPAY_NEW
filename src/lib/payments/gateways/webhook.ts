@@ -118,6 +118,7 @@ export interface GatewayTransactionRow {
   periodMonths: number | null
   /** The sale a row of a company pays for. */
   saleId?: string | null
+  depositId?: string | null
   /** The member of the company who created the link. */
   createdBy?: string | null
   /** The payment this row created. */
@@ -173,6 +174,7 @@ export type GatewayWebhookOutcome =
 
 /** The options of the pipeline. */
 export interface GatewayWebhookOptions {
+  tenantId?: string
   /** The HTTP client the connector uses. */
   fetchImpl?: GatewayFetch
   /** The provider whose events this route accepts. */
@@ -243,6 +245,8 @@ export async function handleGatewayWebhook(
     options.provider,
     options.ownerScope,
     options.connectionIds,
+    null,
+    options.tenantId,
   )
   if (candidates.length === 0) {
     logError(
@@ -262,6 +266,9 @@ export async function handleGatewayWebhook(
   for (const candidate of candidates) {
     const candidateConnection = await connectionSource.getConnection(candidate.connectionId)
     if (!candidateConnection) continue
+    if (candidate.depositId && (!options.tenantId || candidate.tenantId !== options.tenantId ||
+      candidateConnection.tenantId !== options.tenantId || candidateConnection.id !== candidate.connectionId ||
+      candidateConnection.mode !== connectionIdMode(candidate.connectionId))) continue
     let candidateGateway: PaymentGateway
     try {
       candidateGateway = createGateway(candidateConnection, fetchImpl)
@@ -272,11 +279,14 @@ export async function handleGatewayWebhook(
     }
     const verified = candidateGateway.verifyWebhook(rawBody, headers)
     if (!verified) continue
+    if (row) {
+      if (row.depositId || candidate.depositId) return { kind: 'not_found' }
+      continue
+    }
     row = candidate
     connection = candidateConnection
     gateway = candidateGateway
     event = verified
-    break
   }
 
   if (!row || !gateway || !event || !connection) {
@@ -336,6 +346,10 @@ export async function handleGatewayWebhook(
     }
   }
 
+  if (row.depositId) {
+    const { applyVerifiedDepositCapture } = await import('./tenant-deposit-payment')
+    return applyVerifiedDepositCapture(row, connection, status, event)
+  }
   return applyGatewayStatus(row, status, event)
 }
 
@@ -434,6 +448,8 @@ async function handleRefundEvent(
       options.provider,
       options.ownerScope,
       scope,
+      null,
+      options.tenantId,
     )
 
     // The row of the charge may carry no reference of the provider: the
@@ -458,6 +474,7 @@ async function handleRefundEvent(
             options.ownerScope,
             scope,
             reference.orderRef,
+            options.tenantId,
           )
 
     // The row is the one of the very connection that verified the signature.
@@ -610,6 +627,7 @@ async function findTransactionCandidates(
   ownerScope: GatewayOwnerScope,
   connectionIds?: readonly string[],
   trustedOrderRef?: string | null,
+  tenantId?: string,
 ): Promise<GatewayTransactionRow[]> {
   // The kind of the event decides how the row is found: a refund or a dispute
   // is matched by the signed reference of the provider only, and by the order
@@ -653,7 +671,9 @@ async function findTransactionCandidates(
     or(...conditions),
     // The route of the platform never touches a tenant row, and the other way round.
     eq(gatewayTransactions.ownerScope, ownerScope),
+    eq(gatewayTransactions.provider, provider),
   ]
+  if (tenantId) filters.push(eq(gatewayTransactions.tenantId, tenantId))
   if (connectionIds && connectionIds.length > 0) {
     // The route only accepts the rows of the connections it serves: a row of
     // another connection is not even read.
@@ -754,6 +774,7 @@ export async function applyGatewayStatus(
   event: GatewayVerifiedEvent | null = null,
   options: { allowReviewRetry?: boolean; context?: TenantContext } = {},
 ): Promise<GatewayWebhookOutcome> {
+  if (row.depositId) return { kind: 'ignored' }
   // A provider that names every attempt with a reference of its own
   // (UPayments) tells a failed attempt from a failed payment: the customer
   // may pay the same link again with another attempt, and the provider says
@@ -917,6 +938,7 @@ export async function applyPaidPayment(
   event: GatewayVerifiedEvent | null,
   status: GatewayStatusResult,
 ): Promise<GatewayWebhookOutcome> {
+  if (row.depositId) return { kind: 'ignored' }
   // A row of the platform always names its account: the shape of the row is
   // held by a check of the database. The guard is here so a row that somehow
   // does not is a loud failure and never a silent one.
@@ -1477,7 +1499,6 @@ async function markFailed(
 
   const saleId = row.ownerScope === 'tenant' ? (row.saleId ?? null) : null
   const tenantId = row.tenantId ?? null
-
   if (saleId && tenantId && canOpenTransaction(client)) {
     // The row of a company is written under the lock of its sale: the flag
     // of the row says whether the sale may be charged again, and the path
@@ -1844,8 +1865,9 @@ async function flagRefundOrDisputeForReview(
   const saleId = row.ownerScope === 'tenant' ? (row.saleId ?? null) : null
   const tenantId = row.tenantId ?? null
 
-  const updated =
-    saleId && tenantId && canOpenTransaction(db)
+  const updated = row.depositId && tenantId
+    ? await (await import('./tenant-deposit-payment')).underGatewayDepositLock(tenantId, row.depositId, write)
+    : saleId && tenantId && canOpenTransaction(db)
       ? await db.transaction(async (tx) => {
           await lockSaleForPayment(tx, tenantId, saleId)
 

@@ -314,6 +314,7 @@ export const tenants = pgTable('tenants', {
   slug: varchar('slug', { length: 100 }).notNull().unique(), // subdomain
   email: varchar('email', { length: 255 }).notNull(),
   phone: varchar('phone', { length: 50 }),
+  salonWamdMobile: varchar('salon_wamd_mobile', { length: 16 }),
   address: text('address'),
   logoUrl: text('logo_url'),
   logoSize: integer('logo_size'), // Logo file size in bytes (for storage tracking)
@@ -347,6 +348,8 @@ export const tenants = pgTable('tenants', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   check('tenants_offline_revision_check', sql`pos_offline_settings_revision>=0`),
+  check('tenants_salon_wamd_mobile_check', sql`salon_wamd_mobile IS NULL
+    OR (country = 'KW' AND currency = 'KWD' AND salon_wamd_mobile ~ '^[+]965[0-9]{8}$')`),
   index('idx_tenants_deletion_scheduled').on(table.deletionScheduledAt).where(sql`${table.deletionScheduledAt} IS NOT NULL`),
   index('idx_tenants_locked_at').on(table.lockedAt).where(sql`${table.lockedAt} IS NOT NULL`),
   check('tenants_file_storage_cap_override_bytes_non_negative', sql`${table.fileStorageCapOverrideBytes} >= 0`),
@@ -1436,7 +1439,9 @@ export const customerCreditTransactions = pgTable('customer_credit_transactions'
   notes: text('notes'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  unique('customer_credit_transactions_tenant_id_id_key').on(table.tenantId, table.id),
+])
 
 // ==================== VEHICLES (Auto Service) ====================
 
@@ -7069,6 +7074,13 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // The sale is named with the company on both sides of the key: a row of a
   // company may only name a sale of its own company.
   saleId: uuid('sale_id'),
+  depositId: uuid('deposit_id'),
+  depositBranchId: uuid('deposit_branch_id'),
+  depositExpiresAt: timestamp('deposit_expires_at', { withTimezone: true }),
+  depositClosedAt: timestamp('deposit_closed_at', { withTimezone: true }),
+  depositCloseReason: text('deposit_close_reason'),
+  providerTransactionId: text('provider_transaction_id'),
+  providerOrderId: text('provider_order_id'),
   // The payment this row created. It is set in the same statement that makes
   // the row a success, so a row that is a success always names its payment.
   paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'set null' }),
@@ -7133,6 +7145,28 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // One payment belongs to one row: a payment that is applied to two rows
   // would be paid out twice.
   uniqueIndex('gateway_transactions_payment_id_key').on(table.paymentId),
+  unique('gateway_transactions_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('gateway_transactions_deposit_target_key').on(table.tenantId, table.depositId, table.id),
+  uniqueIndex('gateway_transactions_pending_deposit_key').on(table.tenantId, table.depositId)
+    // The cast of the enum is written here because the database prints it:
+    // the predicate of the index has to read the same in the catalog and in
+    // the schema, or the schema drifts away from the database.
+    .where(sql`deposit_id IS NOT NULL AND status = 'pending'::gateway_transaction_status`),
+  uniqueIndex('gateway_transactions_provider_transaction_key').on(table.connectionId, table.provider, table.providerTransactionId)
+    .where(sql`provider_transaction_id IS NOT NULL`),
+  index('gateway_transactions_deposit_idx').on(table.tenantId, table.depositId).where(sql`deposit_id IS NOT NULL`),
+  index('gateway_transactions_deposit_expiry_idx').on(table.tenantId, table.depositExpiresAt)
+    // The cast of the enum is written here because the database prints it:
+    // the predicate of the index has to read the same in the catalog and in
+    // the schema, or the schema drifts away from the database.
+    .where(sql`deposit_id IS NOT NULL AND status = 'pending'::gateway_transaction_status`),
+  foreignKey({ name: 'gateway_transactions_deposit_fk', columns: [table.tenantId, table.depositId],
+    foreignColumns: [serviceDeposits.tenantId, serviceDeposits.id] }),
+  foreignKey({ name: 'gateway_transactions_deposit_branch_fk', columns: [table.tenantId, table.depositBranchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  check('gateway_transactions_provider_identity', sql`
+    (provider_transaction_id IS NULL OR btrim(provider_transaction_id) <> '')
+    AND (provider_order_id IS NULL OR btrim(provider_order_id) <> '')`),
   // The sale of a row of a company is a sale of that company: the key names
   // the company on both sides, so a row cannot name the sale of another
   // company.
@@ -7150,10 +7184,19 @@ export const gatewayTransactions = pgTable('gateway_transactions', {
   // account.
   check(
     'gateway_transactions_scope_shape_check',
-    sql`(
-      (${table.ownerScope} = 'platform' AND ${table.accountId} IS NOT NULL AND ${table.periodMonths} IS NOT NULL AND ${table.saleId} IS NULL AND ${table.paymentId} IS NULL)
-      OR
-      (${table.ownerScope} = 'tenant' AND ${table.saleId} IS NOT NULL AND ${table.accountId} IS NULL AND ${table.subscriptionId} IS NULL AND ${table.pendingCompanyId} IS NULL)
+    sql`(deposit_id IS NULL AND deposit_branch_id IS NULL AND deposit_expires_at IS NULL
+        AND deposit_closed_at IS NULL AND deposit_close_reason IS NULL AND (
+      (owner_scope = 'platform' AND account_id IS NOT NULL AND period_months IS NOT NULL AND sale_id IS NULL AND payment_id IS NULL)
+      OR (owner_scope = 'tenant' AND sale_id IS NOT NULL AND account_id IS NULL AND subscription_id IS NULL AND pending_company_id IS NULL)
+    )) OR (owner_scope = 'tenant' AND deposit_id IS NOT NULL AND deposit_branch_id IS NOT NULL
+      AND sale_id IS NULL AND payment_id IS NULL AND period_months IS NULL
+      AND account_id IS NULL AND subscription_id IS NULL AND pending_company_id IS NULL
+      AND amount > 0 AND amount < 'Infinity'::numeric
+      AND deposit_expires_at IS NOT NULL AND isfinite(deposit_expires_at) AND deposit_expires_at > created_at
+      AND ((deposit_closed_at IS NULL AND deposit_close_reason IS NULL)
+        OR (deposit_closed_at IS NOT NULL AND isfinite(deposit_closed_at) AND deposit_closed_at >= created_at
+          AND COALESCE(btrim(deposit_close_reason), '') <> '' AND status <> 'pending'))
+      AND (status <> 'success' OR (provider_transaction_id IS NOT NULL AND succeeded_at IS NOT NULL AND isfinite(succeeded_at)))
     )`,
   ),
 ])
@@ -9893,8 +9936,384 @@ export const serviceAppointmentEvents = pgTable('service_appointment_events', {
   check('service_appointment_events_interval', sql`isfinite(starts_at) AND isfinite(blocked_until) AND blocked_until > starts_at`),
   check('service_appointment_events_kind', sql`(kind = 'created' AND status = 'scheduled')
     OR (kind = 'moved' AND status IN ('scheduled', 'confirmed'))
-    OR (kind IN ('confirmed', 'arrived', 'completed', 'cancelled') AND kind = status::text)`),
+    OR (kind IN ('confirmed', 'arrived', 'completed', 'cancelled', 'no_show') AND kind = status::text)`),
   check('service_appointment_events_reason', sql`(kind = 'cancelled' AND reason IS NOT NULL
     AND char_length(reason) BETWEEN 1 AND 500 AND reason = btrim(reason, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF'))
     OR (kind <> 'cancelled' AND reason IS NULL)`),
+])
+
+export const serviceWaitlistEntries = pgTable('service_waitlist_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  version: integer('version').notNull().default(1),
+  branchId: uuid('branch_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  customerId: uuid('customer_id'),
+  createdBy: uuid('created_by').notNull(),
+  appointmentId: uuid('appointment_id'),
+  contactName: text('contact_name'),
+  phone: text('phone'),
+  email: text('email'),
+  identityKey: text('identity_key').notNull(),
+  state: text('state').notNull(),
+  preferredDate: date('preferred_date').notNull(),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('service_waitlist_entries_tenant_id_id_key').on(table.tenantId, table.id),
+  check('service_waitlist_entries_timestamps', sql`isfinite(created_at) AND isfinite(updated_at) AND version > 0`),
+  foreignKey({ name: 'deposit_waitlist_branch_id_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'deposit_waitlist_item_id_fk', columns: [table.tenantId, table.itemId],
+    foreignColumns: [items.tenantId, items.id] }),
+  foreignKey({ name: 'deposit_waitlist_customer_id_fk', columns: [table.tenantId, table.customerId],
+    foreignColumns: [customers.tenantId, customers.id] }),
+  foreignKey({ name: 'deposit_waitlist_created_by_fk', columns: [table.tenantId, table.createdBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_waitlist_appointment_id_fk', columns: [table.tenantId, table.appointmentId],
+    foreignColumns: [serviceAppointments.tenantId, serviceAppointments.id] }),
+  check('service_waitlist_identity', sql`btrim(identity_key) <> '' AND (customer_id IS NOT NULL
+    OR COALESCE(btrim(phone), '') <> '' OR COALESCE(btrim(email), '') <> '')`),
+  check('service_waitlist_state', sql`state IN ('waiting', 'booked', 'withdrawn') AND ((state = 'booked') = (appointment_id IS NOT NULL))`),
+  check('service_waitlist_schedule', sql`isfinite(joined_at) AND isfinite(preferred_date)`),
+  uniqueIndex('service_waitlist_active_key').on(table.tenantId, table.identityKey, table.itemId, table.preferredDate).where(sql`state = 'waiting'`),
+  uniqueIndex('service_waitlist_appointment_key').on(table.tenantId, table.appointmentId).where(sql`appointment_id IS NOT NULL`),
+  index('service_waitlist_waiting_idx').on(table.tenantId, table.branchId, table.preferredDate, table.joinedAt, table.id).where(sql`state = 'waiting'`),
+])
+
+export const serviceDeposits = pgTable('service_deposits', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  version: integer('version').notNull().default(1),
+  appointmentId: uuid('appointment_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  collectingBranchId: uuid('collecting_branch_id'),
+  earnedBranchId: uuid('earned_branch_id'),
+  saleId: uuid('sale_id'),
+  createdBy: uuid('created_by').notNull(),
+  quoteLines: jsonb('quote_lines').notNull(),
+  quotedTotal: decimal('quoted_total', { precision: 14, scale: 3 }).notNull(),
+  agreedAmount: decimal('agreed_amount', { precision: 14, scale: 3 }).notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  state: text('state').notNull(),
+  collected: decimal('collected', { precision: 14, scale: 3 }).notNull().default('0'),
+  applied: decimal('applied', { precision: 14, scale: 3 }).notNull().default('0'),
+  refunded: decimal('refunded', { precision: 14, scale: 3 }).notNull().default('0'),
+  credited: decimal('credited', { precision: 14, scale: 3 }).notNull().default('0'),
+  refundReserved: decimal('refund_reserved', { precision: 14, scale: 3 }).notNull().default('0'),
+}, (table) => [
+  unique('service_deposits_tenant_id_id_key').on(table.tenantId, table.id),
+  check('service_deposits_timestamps', sql`isfinite(created_at) AND isfinite(updated_at) AND version > 0`),
+  foreignKey({ name: 'service_deposits_appointment_id_fk', columns: [table.tenantId, table.appointmentId],
+    foreignColumns: [serviceAppointments.tenantId, serviceAppointments.id] }),
+  foreignKey({ name: 'service_deposits_customer_id_fk', columns: [table.tenantId, table.customerId],
+    foreignColumns: [customers.tenantId, customers.id] }),
+  foreignKey({ name: 'service_deposits_collecting_branch_id_fk', columns: [table.tenantId, table.collectingBranchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'service_deposits_earned_branch_id_fk', columns: [table.tenantId, table.earnedBranchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'service_deposits_sale_id_fk', columns: [table.tenantId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.id] }),
+  foreignKey({ name: 'service_deposits_created_by_fk', columns: [table.tenantId, table.createdBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  uniqueIndex('service_deposits_appointment_key').on(table.tenantId, table.appointmentId),
+  uniqueIndex('service_deposits_sale_key').on(table.tenantId, table.saleId).where(sql`sale_id IS NOT NULL`),
+  index('service_deposits_customer_idx').on(table.tenantId, table.customerId),
+  check('service_deposits_quote', sql`jsonb_typeof(quote_lines) = 'array' AND agreed_amount BETWEEN 0 AND quoted_total
+    AND quoted_total < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')`),
+  check('service_deposits_totals', sql`(collected >= 0 AND collected < 'Infinity'::numeric)
+    AND (applied >= 0 AND applied < 'Infinity'::numeric)
+    AND (refunded >= 0 AND refunded < 'Infinity'::numeric)
+    AND (credited >= 0 AND credited < 'Infinity'::numeric)
+    AND (refund_reserved >= 0 AND refund_reserved < 'Infinity'::numeric)`),
+  check('service_deposits_liability_cap', sql`applied + refunded + credited + refund_reserved <= collected`),
+  check('service_deposits_application', sql`(sale_id IS NULL) = (earned_branch_id IS NULL) AND (applied = 0 OR sale_id IS NOT NULL)`),
+  check('service_deposits_state', sql`
+    (state = 'zero' AND collected = 0 AND collecting_branch_id IS NULL)
+    OR (state IN ('awaiting', 'link_pending', 'unpaid_closed') AND agreed_amount > 0 AND collected = 0 AND collecting_branch_id IS NULL)
+    OR (collected > 0 AND collecting_branch_id IS NOT NULL AND (
+      (state IN ('held', 'decision_due') AND collected > applied + refunded + credited + refund_reserved)
+      OR state = 'refund_due'
+      OR (state = 'settled' AND refund_reserved = 0)
+    ))`),
+])
+
+export const serviceDepositEvents = pgTable('service_deposit_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  insertedXact: text('inserted_xact').notNull().default(sql`pg_current_xact_id()::text`),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  depositId: uuid('deposit_id').notNull(),
+  operationId: uuid('operation_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  actorId: uuid('actor_id'),
+  approverId: uuid('approver_id'),
+  posOpeningEntryId: uuid('pos_opening_entry_id'),
+  gatewayTransactionId: uuid('gateway_transaction_id'),
+  refundId: uuid('refund_id'),
+  sourceEventId: uuid('source_event_id'),
+  saleId: uuid('sale_id'),
+  creditTransactionId: uuid('credit_transaction_id'),
+  advanceAccountId: uuid('advance_account_id'),
+  tenderAccountId: uuid('tender_account_id'),
+  fromBranchId: uuid('from_branch_id'),
+  toBranchId: uuid('to_branch_id'),
+  kind: text('kind').notNull(),
+  actorKind: text('actor_kind').notNull(),
+  reason: text('reason'),
+  method: text('method'),
+  postingState: text('posting_state').notNull(),
+  reference: text('reference'),
+  transferReference: text('transfer_reference'),
+  sequence: integer('sequence').notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  salonWamdMobileSnapshot: varchar('salon_wamd_mobile_snapshot', { length: 16 }),
+  approvalEvidence: jsonb('approval_evidence'),
+}, (table) => [
+  unique('service_deposit_events_tenant_id_id_key').on(table.tenantId, table.id),
+  check('service_deposit_events_timestamps', sql`isfinite(created_at)`),
+  unique('service_deposit_events_source_key').on(table.tenantId, table.depositId, table.id),
+  unique('service_deposit_events_operation_key')
+    .on(table.tenantId, table.depositId, table.operationId, table.kind, table.sourceEventId).nullsNotDistinct(),
+  foreignKey({ name: 'deposit_events_deposit_id_fk', columns: [table.tenantId, table.depositId],
+    foreignColumns: [serviceDeposits.tenantId, serviceDeposits.id] }),
+  foreignKey({ name: 'deposit_events_branch_id_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'deposit_events_actor_id_fk', columns: [table.tenantId, table.actorId],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_events_approver_id_fk', columns: [table.tenantId, table.approverId],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_events_sale_id_fk', columns: [table.tenantId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.id] }),
+  foreignKey({ name: 'deposit_events_credit_transaction_id_fk', columns: [table.tenantId, table.creditTransactionId],
+    foreignColumns: [customerCreditTransactions.tenantId, customerCreditTransactions.id] }),
+  foreignKey({ name: 'deposit_events_advance_account_id_fk', columns: [table.tenantId, table.advanceAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  foreignKey({ name: 'deposit_events_tender_account_id_fk', columns: [table.tenantId, table.tenderAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  foreignKey({ name: 'deposit_events_from_branch_id_fk', columns: [table.tenantId, table.fromBranchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'deposit_events_to_branch_id_fk', columns: [table.tenantId, table.toBranchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'deposit_events_shift_fk', columns: [table.tenantId, table.branchId, table.posOpeningEntryId],
+    foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id] }),
+  foreignKey({ name: 'deposit_events_gateway_fk', columns: [table.tenantId, table.depositId, table.gatewayTransactionId],
+    foreignColumns: [gatewayTransactions.tenantId, gatewayTransactions.depositId, gatewayTransactions.id] }),
+  foreignKey({ name: 'deposit_events_refund_fk', columns: [table.tenantId, table.depositId, table.refundId],
+    foreignColumns: [serviceDepositRefunds.tenantId, serviceDepositRefunds.depositId, serviceDepositRefunds.id] }),
+  foreignKey({ name: 'deposit_events_source_fk', columns: [table.tenantId, table.depositId, table.sourceEventId],
+    foreignColumns: [table.tenantId, table.depositId, table.id] }),
+  uniqueIndex('service_deposit_event_sequence_key').on(table.tenantId, table.depositId, table.sequence),
+  uniqueIndex('service_deposit_event_initial_key').on(table.tenantId, table.depositId).where(sql`kind = 'collect'`),
+  uniqueIndex('service_deposit_event_gateway_key').on(table.tenantId, table.gatewayTransactionId).where(sql`gateway_transaction_id IS NOT NULL`),
+  uniqueIndex('service_deposit_event_refund_key').on(table.tenantId, table.refundId).where(sql`kind = 'refund'`),
+  uniqueIndex('service_deposit_event_cash_voucher_key').on(table.tenantId, table.branchId, table.reference)
+    .where(sql`kind = 'refund' AND method = 'cash'`),
+  uniqueIndex('service_deposit_event_credit_key').on(table.tenantId, table.creditTransactionId).where(sql`credit_transaction_id IS NOT NULL`),
+  uniqueIndex('service_deposit_event_apply_key').on(table.tenantId, table.saleId, table.sourceEventId).where(sql`kind = 'apply'`),
+  // The database prints the list of the kinds as an ANY over an array, so
+  // the predicate is written the way the catalog reads it back.
+  uniqueIndex('service_deposit_event_approval_key').on(table.tenantId, table.sourceEventId).where(sql`(kind = ANY (ARRAY['adjust_in', 'waive']) OR (kind = 'decision' AND approver_id IS NOT NULL))`),
+  uniqueIndex('service_deposit_event_transfer_key').on(table.tenantId, table.tenderAccountId,
+    sql`(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END)`, sql`lower(btrim(transfer_reference))`)
+    .where(sql`transfer_reference IS NOT NULL`),
+  index('service_deposit_event_branch_idx').on(table.tenantId, table.branchId, table.occurredAt),
+  index('service_deposit_event_shift_idx').on(table.tenantId, table.posOpeningEntryId, table.method).where(sql`pos_opening_entry_id IS NOT NULL`),
+  check('service_deposit_event_amount', sql`sequence > 0 AND isfinite(occurred_at) AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
+    AND ((kind IN ('collect', 'adjust_in', 'apply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)
+      OR (kind IN ('move', 'waive', 'decision', 'approve') AND amount = 0))`),
+  check('service_deposit_event_actor', sql`(actor_kind = 'staff' AND actor_id IS NOT NULL) OR
+    (actor_kind = 'gateway' AND method IS NOT DISTINCT FROM 'online')`),
+  check('service_deposit_event_move', sql`(kind = 'move' AND from_branch_id IS NOT NULL AND to_branch_id IS NOT NULL
+    AND from_branch_id <> to_branch_id) OR (kind <> 'move' AND from_branch_id IS NULL AND to_branch_id IS NULL)`),
+  check('service_deposit_event_approval', sql`
+    (kind NOT IN ('waive', 'approve', 'adjust_in') OR
+      (approver_id IS NOT NULL AND COALESCE(btrim(reason), '') <> ''))
+    AND (kind <> 'adjust_in' OR source_event_id IS NOT NULL)
+    AND ((kind IN ('approve', 'waive') AND approval_evidence IS NOT NULL AND jsonb_typeof(approval_evidence) = 'object')
+      OR (kind NOT IN ('approve', 'waive') AND approval_evidence IS NULL))`),
+  check('service_deposit_event_posting', sql`posting_state IN ('posted', 'disabled', 'not_applicable')
+    AND (posting_state <> 'posted' OR advance_account_id IS NOT NULL)
+    AND ((kind IN ('apply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))
+    AND ((kind = 'apply') = (sale_id IS NOT NULL))
+    AND ((kind = 'refund') = (refund_id IS NOT NULL))
+    AND ((kind = 'credit') = (credit_transaction_id IS NOT NULL))`),
+  check('service_deposit_event_method', sql`
+    ((kind IN ('collect', 'adjust_in') AND COALESCE(method, '') IN ('cash', 'card', 'knet', 'online', 'wamd', 'bank_transfer'))
+      OR (kind = 'refund' AND COALESCE(method, '') IN ('cash', 'wamd', 'bank_transfer'))
+      OR (kind NOT IN ('collect', 'adjust_in', 'refund') AND method IS NULL))
+    AND (COALESCE(method IN ('cash', 'card', 'knet'), false) = (pos_opening_entry_id IS NOT NULL))
+    AND ((method IS NOT DISTINCT FROM 'online') = (gateway_transaction_id IS NOT NULL))
+    AND (method IS NULL OR method NOT IN ('wamd', 'bank_transfer') OR tender_account_id IS NOT NULL)`),
+  check('service_deposit_transfer_evidence', sql`
+    (method IS DISTINCT FROM 'wamd' OR currency = 'KWD')
+    AND ((method IS NOT DISTINCT FROM 'wamd' AND kind IN ('collect', 'adjust_in')
+        AND COALESCE(salon_wamd_mobile_snapshot, '') ~ '^[+]965[0-9]{8}$')
+      OR ((method IS DISTINCT FROM 'wamd' OR kind NOT IN ('collect', 'adjust_in')) AND salon_wamd_mobile_snapshot IS NULL))
+    AND ((COALESCE(method IN ('wamd', 'bank_transfer'), false) AND transfer_reference IS NOT NULL
+        AND transfer_reference = btrim(transfer_reference) AND transfer_reference <> '')
+      OR ((method IS NULL OR method NOT IN ('wamd', 'bank_transfer')) AND transfer_reference IS NULL))`),
+])
+
+export const serviceDepositRefunds = pgTable('service_deposit_refunds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  version: integer('version').notNull().default(1),
+  depositId: uuid('deposit_id').notNull(),
+  operationId: uuid('operation_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  requestedBy: uuid('requested_by').notNull(),
+  selectedBy: uuid('selected_by'),
+  bankAccountId: uuid('bank_account_id'),
+  approvedBy: uuid('approved_by'),
+  confirmedBy: uuid('confirmed_by'),
+  purpose: text('purpose').notNull(),
+  state: text('state').notNull(),
+  checkoutMethod: text('checkout_method'),
+  requestedMethod: text('requested_method'),
+  actualMethod: text('actual_method'),
+  reason: text('reason'),
+  payoutReference: text('payout_reference'),
+  destinationMobileRef: text('destination_mobile_ref'),
+  destinationIbanRef: text('destination_iban_ref'),
+  transferReference: text('transfer_reference'),
+  selectedAt: timestamp('selected_at', { withTimezone: true }),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+}, (table) => [
+  unique('service_deposit_refunds_tenant_id_id_key').on(table.tenantId, table.id),
+  check('service_deposit_refunds_timestamps', sql`isfinite(created_at) AND isfinite(updated_at) AND version > 0`),
+  unique('service_deposit_refunds_target_key').on(table.tenantId, table.depositId, table.id),
+  foreignKey({ name: 'deposit_refunds_deposit_id_fk', columns: [table.tenantId, table.depositId],
+    foreignColumns: [serviceDeposits.tenantId, serviceDeposits.id] }),
+  foreignKey({ name: 'deposit_refunds_branch_id_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'deposit_refunds_requested_by_fk', columns: [table.tenantId, table.requestedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_refunds_selected_by_fk', columns: [table.tenantId, table.selectedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_refunds_bank_account_id_fk', columns: [table.tenantId, table.bankAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  foreignKey({ name: 'deposit_refunds_approved_by_fk', columns: [table.tenantId, table.approvedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_refunds_confirmed_by_fk', columns: [table.tenantId, table.confirmedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  uniqueIndex('service_deposit_refund_operation_key').on(table.tenantId, table.depositId, table.operationId),
+  uniqueIndex('service_deposit_refund_cash_voucher_key').on(table.tenantId, table.branchId, table.payoutReference).where(sql`actual_method = 'cash'`),
+  check('service_deposit_refund_state', sql`
+    purpose IN ('cancel', 'no_show', 'excess', 'adjustment') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
+    AND (purpose <> 'adjustment' OR (approved_by IS NOT NULL AND COALESCE(btrim(reason), '') <> ''))
+    AND ((state = 'due' AND selected_by IS NULL AND selected_at IS NULL AND requested_method IS NULL)
+      OR (state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND selected_by IS NOT NULL
+        AND selected_at IS NOT NULL AND isfinite(selected_at) AND requested_method IS NOT NULL))
+    AND ((state = 'confirmed' AND actual_method IS NOT NULL AND actual_method = requested_method
+        AND confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL AND isfinite(confirmed_at)
+        AND COALESCE(btrim(payout_reference), '') <> '' AND payout_reference = btrim(payout_reference))
+      OR (state <> 'confirmed' AND actual_method IS NULL AND confirmed_by IS NULL AND confirmed_at IS NULL
+        AND payout_reference IS NULL))
+    AND (state <> 'rejected' OR COALESCE(btrim(reason), '') <> '')`),
+  check('service_deposit_refund_method', sql`
+    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer'))
+    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer'))
+    AND ((purpose = 'excess' AND COALESCE(checkout_method, '') IN ('cash', 'wamd', 'bank_transfer')
+        AND (requested_method IS NULL OR requested_method = checkout_method))
+      OR (purpose <> 'excess' AND checkout_method IS NULL))
+    AND (currency = 'KWD' OR (requested_method IS DISTINCT FROM 'wamd' AND checkout_method IS DISTINCT FROM 'wamd'))
+    AND (COALESCE(requested_method IN ('wamd', 'bank_transfer'), false) = (bank_account_id IS NOT NULL))`),
+  check('service_deposit_refund_evidence', sql`
+    ((requested_method IS NOT DISTINCT FROM 'wamd' AND COALESCE(btrim(destination_mobile_ref), '') <> ''
+        AND destination_iban_ref IS NULL)
+      OR (requested_method IS NOT DISTINCT FROM 'bank_transfer' AND COALESCE(btrim(destination_iban_ref), '') <> ''
+        AND destination_mobile_ref IS NULL)
+      OR ((requested_method IS NULL OR requested_method = 'cash') AND destination_mobile_ref IS NULL
+        AND destination_iban_ref IS NULL))
+    AND ((state = 'confirmed' AND actual_method IN ('wamd', 'bank_transfer')
+        AND COALESCE(btrim(transfer_reference), '') <> '' AND transfer_reference = btrim(transfer_reference))
+      OR ((state <> 'confirmed' OR actual_method = 'cash') AND transfer_reference IS NULL))`),
+])
+
+export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_instructions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  depositId: uuid('deposit_id').notNull(),
+  refundId: uuid('refund_id').notNull(),
+  selectedBy: uuid('selected_by').notNull(),
+  bankAccountId: uuid('bank_account_id'),
+  method: text('method').notNull(),
+  destination: text('destination'),
+  state: text('state').notNull().default('selected'),
+  evidence: text('evidence'),
+  version: integer('version').notNull().default(2),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique('service_deposit_instruction_tenant_id_key').on(table.tenantId, table.id),
+  unique('service_deposit_instruction_refund_key').on(table.tenantId, table.refundId),
+  // The database prints the list of the states as an ANY over an array, so
+  // the predicate is written the way the catalog reads it back.
+  uniqueIndex('service_deposit_refund_open_key').on(table.tenantId, table.depositId).where(sql`state = ANY (ARRAY['selected', 'uncertain'])`),
+  foreignKey({ name: 'deposit_instruction_refund_fk', columns: [table.tenantId, table.depositId, table.refundId],
+    foreignColumns: [serviceDepositRefunds.tenantId, serviceDepositRefunds.depositId, serviceDepositRefunds.id] }),
+  foreignKey({ name: 'deposit_instruction_select_actor_fk', columns: [table.tenantId, table.selectedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_instruction_account_fk', columns: [table.tenantId, table.bankAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  check('deposit_instruction_method', sql`
+    (method = 'cash' AND destination IS NULL AND bank_account_id IS NULL)
+    OR (method IN ('wamd', 'bank_transfer') AND COALESCE(btrim(destination), '') <> '' AND bank_account_id IS NOT NULL)`),
+  check('deposit_instruction_state', sql`
+    state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND version >= 2
+    AND isfinite(created_at) AND isfinite(updated_at)
+    AND (state = 'selected' OR COALESCE(btrim(evidence), '') <> '')`),
+])
+
+export const serviceDepositWork = pgTable('service_deposit_work', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  version: integer('version').notNull().default(1),
+  operationId: uuid('operation_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  requestedBy: uuid('requested_by').notNull(),
+  waitlistId: uuid('waitlist_id'),
+  gatewayTransactionId: uuid('gateway_transaction_id'),
+  kind: text('kind').notNull(),
+  recipientKey: text('recipient_key'),
+  locale: text('locale'),
+  state: text('state').notNull(),
+  providerMessageId: text('provider_message_id'),
+  resultCode: text('result_code'),
+  availableAt: timestamp('available_at', { withTimezone: true }).notNull(),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  attempts: integer('attempts').default(0).notNull(),
+}, (table) => [
+  unique('service_deposit_work_tenant_id_id_key').on(table.tenantId, table.id),
+  check('service_deposit_work_timestamps', sql`isfinite(created_at) AND isfinite(updated_at) AND version > 0`),
+  foreignKey({ name: 'deposit_work_branch_id_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'deposit_work_requested_by_fk', columns: [table.tenantId, table.requestedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'deposit_work_waitlist_id_fk', columns: [table.tenantId, table.waitlistId],
+    foreignColumns: [serviceWaitlistEntries.tenantId, serviceWaitlistEntries.id] }),
+  foreignKey({ name: 'deposit_work_gateway_transaction_id_fk', columns: [table.tenantId, table.gatewayTransactionId],
+    foreignColumns: [gatewayTransactions.tenantId, gatewayTransactions.id] }),
+  unique('service_deposit_work_operation_key').on(table.tenantId, table.operationId, table.kind, table.recipientKey).nullsNotDistinct(),
+  index('service_deposit_work_due_idx').on(table.tenantId, table.state, table.availableAt),
+  check('service_deposit_work_target', sql`
+    ((kind = 'link_create' AND gateway_transaction_id IS NOT NULL AND waitlist_id IS NULL
+        AND recipient_key IS NULL AND locale IS NULL)
+      OR (kind IN ('sms', 'email') AND ((gateway_transaction_id IS NULL) <> (waitlist_id IS NULL))
+        AND COALESCE(btrim(recipient_key), '') <> '' AND COALESCE(locale, '') IN ('ar', 'en')))`),
+  check('service_deposit_work_state', sql`attempts >= 0 AND isfinite(available_at)
+    AND ((state = 'processing' AND locked_until IS NOT NULL AND isfinite(locked_until))
+      OR (state IN ('pending', 'sent', 'failed', 'unknown', 'cancelled') AND locked_until IS NULL))`),
 ])

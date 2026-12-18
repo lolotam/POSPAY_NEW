@@ -1,4 +1,10 @@
 {
+  "salonWamd": {
+    "title": "رقم ومض للصالون",
+    "save": "حفظ رقم ومض",
+    "changed": "تم تغيير رقم ومض للصالون. تحقّق من الرقم الجديد قبل مشاركة تعليمات الدفع.",
+    "saved": "تم حفظ رقم ومض."
+  },
   "offlineIdle": {
     "customerCap": "حد الائتمان لكل عميل",
     "deviceCap": "حد الائتمان المشترك للجهاز",
@@ -820,6 +826,9 @@
       "manageCustomerCredit": "إدارة ائتمان العملاء",
       "manageAppointments": "إدارة المواعيد",
       "manageServiceAppointments": "إدارة مواعيد الخدمات",
+      "collectServiceDeposits": "تحصيل عربونات الحجز",
+      "payServiceDepositRefunds": "صرف استردادات عربونات الحجز",
+      "approveServiceDepositExceptions": "اعتماد استثناءات عربونات الحجز",
       "manageRestaurantOrders": "إدارة طلبات المطعم",
       "manageTables": "إدارة الطاولات",
       "manageInsuranceEstimates": "إدارة تقديرات التأمين",

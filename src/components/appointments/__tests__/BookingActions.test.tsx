@@ -6,6 +6,8 @@ import { ServiceBufferEditor } from '../ServiceBufferEditor'
 import { reply } from '@/components/attendance/test-support'
 
 jest.mock('@/hooks/useWebSocket', () => ({ useDataChange: jest.fn() }))
+jest.mock('../DepositRefund', () => ({ DepositRefund: () => null }))
+jest.mock('../DepositAuthority', () => ({ DepositAuthority: () => null }))
 
 beforeAll(() => {
   if (typeof CSS.supports !== 'function') Object.defineProperty(CSS, 'supports', { value: () => false, configurable: true })

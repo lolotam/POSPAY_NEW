@@ -7,6 +7,7 @@ import {
   payments,
   refunds,
   sales,
+  serviceDepositEvents,
 } from '@/lib/db/schema'
 import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
@@ -37,6 +38,7 @@ type DbLike = any
 export interface SalePaymentAllocations {
   /** The payments of the sale that were not voided. */
   directPaid: string
+  appointmentAdvance?: string
   /** The payment entries that were allocated to the sale. */
   peAllocated: string
   /** The journal entries that were reconciled with the sale. */
@@ -557,11 +559,17 @@ export async function readSalePaymentAllocations(
         .where(eq(sales.id, saleId))
     : []
 
-  return computeSalePaymentAllocations(
+  const [advance] = await db.select({ amount: sql<string>`coalesce(sum(${serviceDepositEvents.amount}), 0)` })
+    .from(serviceDepositEvents).where(and(eq(serviceDepositEvents.tenantId, tenantId),
+      eq(serviceDepositEvents.saleId, saleId), eq(serviceDepositEvents.kind, 'apply'),
+      branchFilter(paymentsScope, serviceDepositEvents.branchId),
+      asOfEnd ? sql`${serviceDepositEvents.occurredAt} < ${asOfEnd}::timestamp AT TIME ZONE 'UTC'` : undefined))
+  const appointmentAdvance = moneyText(advance?.amount ?? '0', currency)
+  const allocation = computeSalePaymentAllocations(
     {
       header: headerRow
         ? {
-            paidAmount: headerRow.paidAmount ?? null,
+            paidAmount: headerRow.paidAmount == null ? null : subMoney(headerRow.paidAmount, appointmentAdvance, currency),
             status: headerRow.status ?? null,
             voidedAt: headerRow.voidedAt ?? null,
             createdAt: headerRow.createdAt ?? null,
@@ -603,6 +611,7 @@ export async function readSalePaymentAllocations(
     asOfDate,
     asOfEnd,
   )
+  return { ...allocation, appointmentAdvance }
 }
 
 /**
@@ -1020,6 +1029,7 @@ export function saleOutstanding(
   const totalPaid = sumMoney(
     [
       allocations.directPaid,
+      allocations.appointmentAdvance ?? '0',
       allocations.peAllocated,
       allocations.jeAllocated,
       // The money of a sale that carries no payment row is on its header
@@ -1035,6 +1045,7 @@ export function saleOutstanding(
   const settled = sumMoney(
     [
       allocations.directPaid,
+      allocations.appointmentAdvance ?? '0',
       allocations.peAllocated,
       allocations.jeAllocated,
       allocations.legacyHeaderPaid,

@@ -1,4 +1,8 @@
 import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
+import { lockDepositCheckoutSale } from '@/lib/appointments/deposits/checkout'
+import { readSaleOpenRefundTotal } from '@/lib/appointments/deposits/liability'
+import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
+import { serviceDeposits } from '@/lib/db/schema'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -221,6 +225,9 @@ export async function GET(
         payments:receiptPayments.filter(row=>!isLegacyHeaderPinRow(row))
           .map(({id,amount,method})=>({id,amount,method})),
       }
+      // The money the salon still owes on the deposit of this sale: EVERY open
+      // request of it. The receipt of the customer carries that money.
+      const depositRefundAmount = await readSaleOpenRefundTotal(db, tenantId, sale.id)
 
       // Filter payment data to only include safe fields. The amount of a
       // receipt is written at the decimals of the currency, so the answer
@@ -396,7 +403,7 @@ export async function GET(
           : (sale.paymentMethod ?? undefined),
         headerPaidAmount: layawaySubstitution.unverified
           ? undefined
-          : moneyText(sale.paidAmount, currency),
+          : subMoney(sale.paidAmount, allocations.appointmentAdvance ?? '0', currency),
         // The money of the sale that was paid before the tenders existed: it
         // is a tender of the sale like any other, and a return may pay it
         // back (station 3.4, fix round 7).
@@ -561,6 +568,8 @@ export async function GET(
       if (scope.mode === 'company') {
         return NextResponse.json({
           ...sale,
+          appointmentAdvance: allocations.appointmentAdvance,
+          depositRefundAmount,
           ...receiptDeliveryFees,
           splitRefundBasis,
           receipt,
@@ -658,6 +667,8 @@ export async function GET(
 
       return NextResponse.json({
         ...saleWithoutHeader,
+        appointmentAdvance: inScopeAllocations.appointmentAdvance,
+        depositRefundAmount,
         ...receiptDeliveryFees,
         splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,
@@ -742,6 +753,7 @@ export async function PUT(
     const result = await withTenant(session, async (db) => {
       // Use transaction for atomic operations
       return db.transaction(async (tx) => {
+        await setBookingLockTimeout(tx)
         // The currency of the tenant decides the decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
 
@@ -831,6 +843,7 @@ export async function PUT(
               .for('update')
           : []
 
+        await lockDepositCheckoutSale(tx, session.user.tenantId, id)
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
           .select()
@@ -861,6 +874,9 @@ export async function PUT(
         }
 
         requireBranchAccess(scopeOf(session), sale.branchId)
+        const [deposit] = await tx.select({ id: serviceDeposits.id }).from(serviceDeposits)
+          .where(and(eq(serviceDeposits.tenantId, session.user.tenantId), eq(serviceDeposits.saleId, sale.id)))
+        if (deposit) throw new Error('DEPOSIT_SALE_REQUIRES_RETURN')
 
         // Station 1.8: the movements of the void carry the branch of the
         // invoice they undo. Every invoice carries that branch after the
@@ -1445,6 +1461,9 @@ export async function PUT(
       )
     }
     if(message==='SPLIT_VOID')return NextResponse.json({error:'SPLIT_VOID'},{status:409})
+    if (message === 'DEPOSIT_SALE_REQUIRES_RETURN') {
+      return NextResponse.json({ code: message, error: 'Use a return for an invoice funded by a booking deposit.' }, { status: 409 })
+    }
     if (message === 'ALREADY_VOIDED') {
       return errorResponse(
         request,

@@ -97,6 +97,23 @@ export default function SettingsPage() {
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
   const [settingsSearch, setSettingsSearch] = useState('')
+  const [wamd, setWamd] = useState<{ eligible: boolean; mobile: string; changed: boolean }>()
+  const mayEditWamd = isCompanyScope && (session?.user?.role === 'owner' || session?.user?.role === 'system_manager')
+
+  async function saveWamd() {
+    if (!wamd || !mayEditWamd) return
+    try {
+      const response = await fetch('/api/tenant', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ salonWamdMobile: wamd.mobile.trim() || null }) })
+      if (!response.ok) { toast.error(describeStatus(response.status)); return }
+      const result = await response.json()
+      setWamd(value => value && ({ ...value, mobile: result.salonWamdMobile ?? '',
+        changed: value.changed || result.salonWamdChanged }))
+      toast.success(t('salonWamd.saved'))
+    } catch {
+      toast.error(describeNetwork())
+    }
+  }
 
   // AI toggle state
   const [aiEnabled, setAiEnabled] = useState(session?.user?.aiEnabled ?? false)
@@ -120,6 +137,8 @@ export default function SettingsPage() {
           const data = await res.json()
           setAiEnabled(data.aiEnabled ?? false)
           setAiConsentAcceptedAt(data.aiConsentAcceptedAt ?? null)
+          setWamd({ eligible: data.country === 'KW' && data.currency === 'KWD',
+            mobile: data.salonWamdMobile ?? '', changed: !!data.salonWamdChangedAt })
         }
       } catch { /* silent */ }
     }
@@ -353,6 +372,15 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      {session?.user?.role === 'owner' && wamd?.changed && <p role="status"
+        className="rounded border border-pp-border bg-pp-surface-2 p-3">{t('salonWamd.changed')}</p>}
+      {wamd?.eligible && <section className="grid gap-2 rounded border border-pp-border p-4">
+        <label className="grid gap-1">{t('salonWamd.title')}
+          <Input className={hierarchyStyles.input} type="tel" value={wamd.mobile} readOnly={!mayEditWamd}
+            onValueChange={mobile => setWamd(value => value && ({ ...value, mobile }))} />
+        </label>
+        {mayEditWamd && <Button onClick={saveWamd} className={hierarchyStyles.primaryButton}>{t('salonWamd.save')}</Button>}
+      </section>}
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
         <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label={t('index.breadcrumb.home')}>

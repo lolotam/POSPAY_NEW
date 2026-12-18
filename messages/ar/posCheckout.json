@@ -137,7 +137,9 @@
       "credit": "ائتمان",
       "gift_card": "بطاقة هدايا",
       "mobile_payment": "دفع عبر الجوال",
-      "knet": "كي نت"
+      "knet": "كي نت",
+      "online": "دفع عبر الإنترنت",
+      "wamd": "وامد"
     },
     "receipt": {
       "cash": "نقداً",
@@ -316,6 +318,8 @@
     }
   },
   "posPage": {
+    "depositRefundPending": "رد فائض العربون بانتظار الصرف في فرع التحصيل.",
+    "depositRefundPendingAmount": "استرداد عربون بمبلغ {amount} {currency} بانتظار الصرف في فرع التحصيل.",
     "loadingPos": "جارٍ تحميل نقطة البيع...",
     "startShiftTitle": "ابدأ ورديتك",
     "startShiftHint": "افتح وردية لبدء إجراء المبيعات",
@@ -543,13 +547,37 @@
     "taxInclusiveLabel": "الضريبة (شاملة):",
     "totalLabel": "الإجمالي:",
     "servedBy": "المنفّذ:",
+    "appointmentAdvance": "عربون الموعد المطبّق",
+    "depositRefundPending": "استرداد العربون ما زال بانتظار الصرف",
     "refundTotalLabel": "المسترد:"
   },
   "errors": {
     "openShiftRequired": "افتح وردية على جهاز نقطة البيع هذا لتحصيل المدفوعات النقدية.",
     "shiftNotOpen": "أُغلقت هذه الوردية. افتح وردية للمتابعة.",
     "shiftRefusalGeneric": "تم رفض الدفع بسبب الوردية. افتح وردية وحاول مرة أخرى.",
-    "refusalGeneric": "رفض الخادم هذه العملية. راجع آخر فاتورة وحاول مرة أخرى."
+    "refusalGeneric": "رفض الخادم هذه العملية. راجع آخر فاتورة وحاول مرة أخرى.",
+    "deposit": {
+      "DEPOSIT_CHECKOUT_CHANGED": "تغيّر العربون. أعد تحميل الموعد وحاول مرة أخرى.",
+      "DEPOSIT_CHECKOUT_BALANCE": "العربون لا يغطي هذه الفاتورة كما هي.",
+      "DEPOSIT_CHECKOUT_LINES": "بنود الموعد لا تطابق الفاتورة.",
+      "DEPOSIT_EXCESS_REQUIRED": "اختر طريقة إعادة الفائض.",
+      "DEPOSIT_EXCESS_CHANGED": "تغيّر فائض العربون. اختره مرة أخرى.",
+      "DEPOSIT_EXCESS_METHOD": "يُرَد الفائض بالطريقة المسجَّلة مسبقًا.",
+      "DEPOSIT_REMAINING_CAP": "المبلغ يتجاوز المتبقي من العربون.",
+      "DEPOSIT_DRAWER_SHORT": "نقدة درج الفرع المحصِّل غير كافية.",
+      "DEPOSIT_PROVIDER_REVIEW": "عالج مراجعة مزوّد الدفع أولًا.",
+      "DEPOSIT_TENDER_UNAVAILABLE": "طريقة الدفع هذه بلا حساب مؤهَّل.",
+      "DEPOSIT_GL_ACCOUNTS_MISSING": "إعدادات المحاسبة تنقصها حسابات العربون.",
+      "DEPOSIT_GL_ACCOUNTS_INVALID": "حسابات العربون لا تطابق الفاتورة.",
+      "DEPOSIT_REFUND_SOURCE_UNAVAILABLE": "إيصال العربون غير متاح.",
+      "DEPOSIT_SHIFT_REQUIRED": "افتح وردية الصندوق في هذا الفرع أولًا.",
+      "DEPOSIT_INVALID_AMOUNT": "أدخل مبلغًا صالحًا لهذه العملة.",
+      "DEPOSIT_QUOTE_CAP": "لا يمكن أن يتجاوز العربون السعر المقتبس.",
+      "DEPOSIT_ILLEGAL_STATE": "حالة العربون لا تسمح بهذا الإجراء.",
+      "DEPOSIT_INVALID_BALANCE": "رصيد العربون غير صالح.",
+      "DEPOSIT_CURRENCY_UNSUPPORTED": "عملة العربون غير مدعومة.",
+      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "حدث العربون بلا مستند محاسبي."
+    }
   },
   "performers": {
     "sharesInvalid": "مجموع النسب لازم يكون 100%",

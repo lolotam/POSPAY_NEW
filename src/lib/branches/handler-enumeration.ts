@@ -58,6 +58,18 @@ export const SCOPE_MARKERS: readonly string[] = [
 
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 
+/** A handler the enumeration read from a route file. */
+interface ParsedHandler {
+  /** The HTTP method of the handler. */
+  method: string
+  /** The body of the handler, empty when the handler lives in a library. */
+  body: string
+  /** True when the route file re-exports the handler of another module. */
+  reExport: boolean
+  /** The factory a delegated handler is built with, when the export calls one. */
+  factory?: string
+}
+
 export interface EnumeratedHandler {
   /** The route file, relative to the repository root, with forward slashes. */
   file: string
@@ -211,9 +223,9 @@ function declaredFunctions(source: string): Map<string, string> {
  * handed to the factory. Such a handler is reported with `reExport: true` and
  * its closure is the whole file.
  */
-function exportedHandlers(source: string): Array<{ method: string; body: string; reExport: boolean }> {
-  const handlers: Array<{ method: string; body: string; reExport: boolean }> = []
-  const patterns: Array<{ pattern: RegExp; reExport: boolean }> = [
+function exportedHandlers(source: string): ParsedHandler[] {
+  const handlers: ParsedHandler[] = []
+  const patterns: Array<{ pattern: RegExp; reExport: boolean; factory?: boolean }> = [
     {
       pattern: /export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\(/g,
       reExport: false,
@@ -226,9 +238,19 @@ function exportedHandlers(source: string): Array<{ method: string; body: string;
       pattern: /export\s+const\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*=\s*[A-Za-z_$][\w$]*\s*\.\s*[A-Za-z_$][\w$]*\s*;?/g,
       reExport: true,
     },
+    // A delegated factory (`export const POST = depositExceptionRoute(true)`):
+    // the body of the handler lives in the library, and the arguments of the
+    // call are the configuration of the handler. The enumeration resolves the
+    // factory through the import of the route file, so the guard reads the
+    // code that really decides what the handler reads.
+    {
+      pattern: /export\s+const\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*=\s*([A-Za-z_$][\w$]*)\s*\(/g,
+      reExport: false,
+      factory: true,
+    },
   ]
 
-  for (const { pattern, reExport } of patterns) {
+  for (const { pattern, reExport, factory } of patterns) {
     let match: RegExpExecArray | null
     while ((match = pattern.exec(source)) !== null) {
       const method = match[1]
@@ -236,6 +258,10 @@ function exportedHandlers(source: string): Array<{ method: string; body: string;
       if (handlers.some((handler) => handler.method === method)) continue
       if (reExport) {
         handlers.push({ method, body: source, reExport: true })
+        continue
+      }
+      if (factory) {
+        handlers.push({ method, body: '', reExport: false, factory: match[2] })
         continue
       }
       const body = bodyOf(source, match.index + match[0].length - 1)
@@ -388,6 +414,42 @@ export function schemaTableSymbols(repoRoot: string): Map<string, string> {
   return symbols
 }
 
+/**
+ * The source of the factory a delegated handler is built with.
+ *
+ * A route that builds its handler with a factory (`export const POST =
+ * depositExceptionRoute(true)`) has no body of its own: the code that reads the
+ * request lives in the library. The factory is resolved through the import of
+ * the route file, so the closure of the handler is the code that really
+ * decides what it reads.
+ *
+ * @param repoRoot - The root of the repository
+ * @param relPath - The route file, relative to the repository root
+ * @param source - The source of the route file, comments removed
+ * @param factory - The name of the factory
+ */
+export function delegatedFactorySource(
+  repoRoot: string,
+  relPath: string,
+  source: string,
+  factory: string
+): string | null {
+  const imported = new RegExp(
+    `import\\s*\\{[^}]*\\b${factory}\\b[^}]*\\}\\s*from\\s*['"]([^'"]+)['"]`
+  ).exec(source)
+  if (!imported) return null
+
+  const spec = imported[1]
+  const base = spec.startsWith('@/')
+    ? path.join(repoRoot, 'src', spec.slice(2))
+    : path.resolve(path.dirname(path.join(repoRoot, relPath)), spec)
+
+  for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {
+    if (fs.existsSync(candidate)) return stripComments(fs.readFileSync(candidate, 'utf8'))
+  }
+  return null
+}
+
 function collectRouteFiles(dir: string, results: string[]): string[] {
   if (!fs.existsSync(dir)) return results
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -429,12 +491,17 @@ export function enumerateHandlers(repoRoot: string, branchTables: ReadonlySet<st
     const functions = declaredFunctions(source)
     const imported = importedSchemaSymbols(source)
 
-    for (const { method, body, reExport } of exportedHandlers(source)) {
+    for (const { method, body, reExport, factory } of exportedHandlers(source)) {
       // The closure: the handler and the functions of the same file it calls.
       // A re-exported handler has no body here, so its closure is the whole
       // file: the factory configuration is what decides what it reads.
       let closure = ''
-      if (reExport) {
+      if (factory) {
+        // A delegated factory: the body of the handler lives in the library,
+        // so the closure is the source of the factory, resolved through the
+        // import of the route file.
+        closure = delegatedFactorySource(repoRoot, relPath, source, factory) ?? source
+      } else if (reExport) {
         closure = source
       } else {
         const seen = new Set<string>()

@@ -147,7 +147,7 @@ it('keeps departed assignments and permits a reasoned future cancellation', asyn
     [a.tenantId, a.staff])
   const current = await result(await detail(request(), context(id)), 200)
   expect(current).toMatchObject({ version: 1, needsResolution: true, actions: ['move', 'cancel'] })
-  await result(await status(request('POST', { expectedVersion: 1, action: 'no_show' }, randomUUID()), context(id)), 400)
+  await result(await status(request('POST', { expectedVersion: 1, action: 'no_show' }, randomUUID()), context(id)), 409)
   const confirm = await result(await status(request('POST', { expectedVersion: 1, action: 'confirm' }, randomUUID()), context(id)), 409)
   expect(confirm).toEqual({ code: 'STAFF_UNAVAILABLE' })
   await result(await status(request('POST', { expectedVersion: 2, action: 'cancel', reason: 'Some reason' }, randomUUID()), context(id)), 409)

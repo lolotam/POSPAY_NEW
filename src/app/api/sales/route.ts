@@ -1,5 +1,10 @@
 import { attemptWhere, paymentAttemptView, refuseAttempt, verifyPaymentAttempt } from '@/lib/pos/payment-attempts'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
+import { randomUUID } from 'node:crypto'
+import { finishDepositCheckout, planDepositCheckoutPosting, prepareDepositCheckout } from '@/lib/appointments/deposits/checkout'
+import { depositCollectionAccount } from '@/lib/appointments/deposits/posting'
+import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import { hasReservedSerialConflict } from '@/lib/inventory/serial-numbers'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import {settlementContext} from '@/lib/pos/offline/settlement'
@@ -1006,6 +1011,11 @@ export async function POST(request: NextRequest) {
     // Execute with RLS tenant context. The write and its idempotency key share one
     // transaction: an error rolls both back, so the same key can be retried.
     const execute = async (db: TenantDb) => {
+        // The timeout of the lock of the booking: a sale that books an
+        // appointment waits for the lock of the appointment instead of
+        // failing at once.
+        if (parsed.data.appointment) await setBookingLockTimeout(db)
+
         // Station 3.4 (attempt-backed sales): the attempt is read BEFORE the
         // idempotency key is reserved, and the person who may settle it is
         // checked before the key is read at all.
@@ -1044,6 +1054,7 @@ export async function POST(request: NextRequest) {
               eq(users.tenantId, session.user.tenantId),
             )).limit(1)
           : []
+        // The membership of the actor (K2): a replay must come from the same membership.
         const membership = idempotencyKey
           ? await resolveMembership(
               db,
@@ -1199,6 +1210,11 @@ export async function POST(request: NextRequest) {
           const saleActorId = attemptKey ? attemptPreview!.actor : userId
 
           const reviewed=decision?await reviewedShift(db,session.user.tenantId,request):undefined
+          if (parsed.data.appointment) {
+            if (isReturn || workOrderId || restaurantOrderId || binding || !idempotencyKey) {
+              return NextResponse.json({ code: 'DEPOSIT_CHECKOUT_CHANGED' }, { status: 409 })
+            }
+          }
           let effectiveShiftId: string | null = reviewed?.openingId ?? posOpeningEntryId ?? null
           if (!effectiveShiftId && !decision) {
             // The search takes the lock of the shift FOR UPDATE (fix round 3,
@@ -2189,6 +2205,17 @@ export async function POST(request: NextRequest) {
           // Calculate payment amounts using final totals
           const totalAmount = finalTotal
           const creditUsed = moneyNumber(creditAmount || 0, currency)
+          const appointment = parsed.data.appointment
+          const appointmentSaleId = appointment ? randomUUID() : undefined
+          const checkout = appointment && appointmentSaleId ? await prepareDepositCheckout(db, session, scopeOf(session), {
+            appointment, saleId: appointmentSaleId, actorId: userId, branchId: operationBranchId,
+            customerId, currency, bill: moneyText(totalAmount, currency), lines: expandedCartItems,
+          }) : null
+          const appliedDeposit = checkout?.amount ?? '0'
+          const tenderTotal = subMoney(totalAmount, appliedDeposit, currency)
+          if (checkout && compareMoney(creditUsed, tenderTotal, currency) > 0) {
+            return NextResponse.json({ code: 'DEPOSIT_CHECKOUT_BALANCE' }, { status: 409 })
+          }
 
           // Station 3.4: the plan of the list of tenders. The server decides
           // what every tender is, how much cash was handed over and how much
@@ -2210,7 +2237,7 @@ export async function POST(request: NextRequest) {
 
             const tenderInput = {
               tenders: bodyPayments!,
-              total: moneyText(totalAmount, currency),
+              total: moneyText(tenderTotal, currency),
               creditUsed: moneyText(creditUsed, currency),
               currency,
             }
@@ -2249,7 +2276,9 @@ export async function POST(request: NextRequest) {
           const cashCardAmount = tenderPlan
             ? moneyNumber(tenderPlan.moneyTotal, currency)
             : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
-          const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
+          // The deposit of the appointment is money of the customer that was
+          // collected before the sale: it is part of what was paid.
+          const totalPaid = moneyNumber(addMoney(addMoney(cashCardAmount, creditUsed, currency), appliedDeposit, currency), currency)
           const protectedTenders = paymentAttempt && verifyPaymentAttempt(paymentAttempt, {
             total: moneyText(totalAmount, currency), credit: moneyText(creditUsed, currency), currency,
             points: loyaltyPointsRedeemed ?? 0,
@@ -2257,7 +2286,6 @@ export async function POST(request: NextRequest) {
               method: effectivePaymentMethod, amount: moneyText(cashCardAmount, currency), giftCardId,
             }],
           })
-
           // A return never produces a customer overpayment, and a sale with a
           // list of tenders does not either: the excess of the tenders is the
           // change, and the change is never credited to a customer.
@@ -2538,6 +2566,7 @@ export async function POST(request: NextRequest) {
             // request only locks it for key share (the foreign key of the sale needs that).
             const customerRowChanges =
               creditUsed > 0 ||
+              appointment?.excess?.method === 'credit' ||
               (overpayment > 0 && addOverpaymentToCredit) ||
               (loyaltyPointsRedeemed ?? 0) > 0 ||
               // Earning loyalty points writes the row of the customer, so the lock must
@@ -3237,7 +3266,7 @@ export async function POST(request: NextRequest) {
                     : (originalSale.paymentMethod ?? undefined),
                   headerPaidAmount: layawaySubstitution.unverified
                     ? undefined
-                    : moneyText(originalSale.paidAmount, currency),
+                    : subMoney(originalSale.paidAmount, allocations.appointmentAdvance ?? '0', currency),
                   // The money of the sale that was paid before the tenders
                   // existed: it is a tender of the sale like any other, and a
                   // return may pay it back (station 3.4, fix round 7).
@@ -3559,9 +3588,7 @@ export async function POST(request: NextRequest) {
             }
 
             // Gift card redemption: the card is locked and checked before the
-            // counter (station 1.10, D2), so the lock order of this route is
-            // customer -> gift card -> counter -> the insert of the sale ->
-            // the usage row. The redeem route takes the lock of the card
+            // counter, as required by docs/pospay/LOCK_ORDER.md. The redeem route takes the lock of the card
             // before it writes its transaction, so a POS sale and a
             // redemption of the same card cannot deadlock. The balance of
             // the card is written below, where the sale exists.
@@ -3749,11 +3776,16 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            // The invoice/return number comes from the per-tenant counter. It is taken right
-            // before the insert, so a check that returns an error never burns a number.
-            // Lock order (station 1.10, F5/F6/F7): document -> work order / restaurant
-            // order / original sale -> customer -> gift card -> counter -> insert -> hold -> usage.
+            // Follow docs/pospay/LOCK_ORDER.md: reserve the document number before locking inventory.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
+            const lockedItemIds = [...new Set(txCartItems.flatMap(line => line.itemId ? [line.itemId] : []))].sort()
+            if (lockedItemIds.length) {
+              await tx.select({ id: items.id }).from(items).where(and(eq(items.tenantId, session.user.tenantId),
+                inArray(items.id, lockedItemIds))).orderBy(items.id).for('update')
+              await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(
+                eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
+                inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
+            }
 
             if(restaurant && part && (part.first || part.last)){
               const batch=await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic,
@@ -3762,6 +3794,7 @@ export async function POST(request: NextRequest) {
             }
             // Create sale
             const saleResult = await tx.insert(sales).values(salesInsert({
+              id: appointmentSaleId,
               tenantId: session.user.tenantId,
               // The invoice belongs to the person who owns the shift of the
               // sale: the cashier who protected the attempt, also when a
@@ -4144,7 +4177,7 @@ export async function POST(request: NextRequest) {
               return leg && (leg.method==='card'||leg.method==='knet') ?
                 {...row,terminalId:leg.terminalId,terminalBusinessDate:leg.businessDate}:row
             }),
-            invoiceTotal: invoiceTotalText,
+            invoiceTotal: subMoney(invoiceTotalText, appliedDeposit, currency),
             change: saleChangeText,
             appliedCredit: moneyText(creditUsed, currency),
             shiftId: effectiveShiftId ?? null,
@@ -4981,6 +5014,53 @@ export async function POST(request: NextRequest) {
               // never taken off the amount of the gift card items: the money
               // of the gift card items is paid by the tenders of the sale,
               // and the liability of the gift cards is what the sale creates.
+              const saleCreditAmount = addMoney(creditUsed, appliedDeposit, currency)
+              let creditAllocations: { accountId: string; amount: string }[] | undefined
+              // The accounts of the money of the deposit that the sale applies
+              // are part of the plan of the locks of the transaction.
+              const depositAccounts: string[] = []
+              if (checkout?.allocations.length) {
+                const settings = await readCustomerAdvancesAccount(tx, session.user.tenantId)
+                if (settings?.autoPostSales) {
+                  creditAllocations = []
+                  for (const { event, amount } of checkout.allocations) {
+                    if (event.postingState === 'posted') {
+                      // The money of a collection that WAS booked is the money
+                      // of the liability of the customer: only the share of the
+                      // receipts that were booked is debited on the account of
+                      // the advance, and that account is never debited without
+                      // the credit that booked it.
+                      if (!event.advanceAccountId) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+                      creditAllocations.push({ accountId: event.advanceAccountId, amount })
+                      depositAccounts.push(event.advanceAccountId)
+                      continue
+                    }
+                    // The money of a collection that was never booked is booked
+                    // as the money that came in, on the account it came in
+                    // through: no liability is invented for a collection that
+                    // never had one. The drawer carries the money of the
+                    // drawer, and the bank carries the money of the bank.
+                    const tender = await depositCollectionAccount(tx, session.user.tenantId, currency,
+                      event.method, event.tenderAccountId)
+                    if (!tender) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+                    creditAllocations.push({ accountId: tender, amount })
+                    depositAccounts.push(tender)
+                  }
+                  if (creditUsed > 0) {
+                    if (!settings.advanceAccountId) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+                    creditAllocations.push({ accountId: settings.advanceAccountId, amount: moneyText(creditUsed, currency) })
+                    depositAccounts.push(settings.advanceAccountId)
+                  }
+                }
+              }
+              // The accounts the checkout of the deposit writes are taken with
+              // the accounts of the voucher of the sale: every account of the
+              // ledger is then locked once, in the order of its identifier
+              // (docs/pospay/LOCK_ORDER.md).
+              if (checkout) {
+                await planDepositCheckoutPosting(tx, session.user.tenantId, checkout, appointment?.excess?.method,
+                  currency, depositAccounts)
+              }
               if (tenderPlan) {
                 await postSaleVoucherToGL({
                   splitInvoice:Boolean(part||returnPart),
@@ -4997,7 +5077,8 @@ export async function POST(request: NextRequest) {
                   },
                   tenderPlan,
                   costOfGoodsSold: totalCOGS,
-                  creditAmount: creditUsed,
+                  creditAmount: saleCreditAmount,
+                  creditAllocations,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee,
                   customerId: customerId || null,
@@ -5030,7 +5111,8 @@ export async function POST(request: NextRequest) {
                   deliveryFee,
                   deliveryFeeReturnAgainst,
                   amountPaid: glAmountPaid,
-                  creditAmount: creditUsed,
+                  creditAmount: saleCreditAmount,
+                  creditAllocations,
                   overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
                     ? overpaymentCredited
                     : undefined,
@@ -5200,7 +5282,12 @@ export async function POST(request: NextRequest) {
 
           // The anomaly and the audit checks run after the commit: they read a sale that
           // is really written, and a replay runs none of them.
+          const depositResult = checkout && appointmentSaleId ? await finishDepositCheckout(db, checkout, session, scopeOf(session), {
+            saleId: appointmentSaleId, actorId: userId, openingId: effectiveShiftId,
+            method: appointment?.excess?.method, usedStoreCredit: creditUsed > 0,
+          }) : undefined
           afterCommit.effect = () => {
+            depositResult?.publish()
             // AI: Anomaly detection (fire-and-forget)
             if (!isReturn) {
               checkSaleAnomalies(COMPANY_SCOPE, session.user.tenantId, {
@@ -5273,7 +5360,12 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
             partCount:part.count,allocatedTotal:part.total,remainingTotal:sumMoney(part.remaining,currency),
             ...splitSettlementResult(result.id, part.remaining),completionRequired:false,automaticBatchId} :
-            restaurant ? {...result,restaurantOrderUpdatedAt} : result)
+            restaurant ? {...result,restaurantOrderUpdatedAt} : checkout ? { ...result, appointmentAdvance: checkout.amount,
+              depositRefundDue: depositResult?.refundDue === true,
+              // The money the salon still owes on the deposit of this sale: every
+              // open request of it, the one that was already open and the one of
+              // the excess of the sale.
+              depositRefundAmount: depositResult?.refundAmount } : result)
         }, {
           operationBranch: () => operationBranchId,
           scope: scopeOf(session),
@@ -5314,6 +5406,9 @@ export async function POST(request: NextRequest) {
 
     return response
   } catch (error) {
+    if (error instanceof Error && /^DEPOSIT_[A-Z_]+$/.test(error.message)) {
+      return NextResponse.json({ code: error.message, error: error.message }, { status: 409 })
+    }
     const conflict = terminalReferenceConflict(request, error)
     if (conflict) return conflict
     if(settlementContext(request)?.late)throw error

@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import { branchFilter, requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { branches, customers, employeeProfiles, serviceAppointmentEvents as events, serviceAppointmentLines,
-  serviceAppointments as bookings } from '@/lib/db/schema'
+  serviceAppointments as bookings, tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
-import { hashRequest } from '@/lib/idempotency/server'
+import { AbortWrite, hashRequest } from '@/lib/idempotency/server'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import type { bookingCreateSchema, bookingCreatePreviewSchema, bookingMovePreviewSchema } from '@/lib/validation/schemas/service-appointments'
 import { authorizeBooking, canPerformBooking } from './access'
@@ -14,6 +15,10 @@ import { bookingActions, bookingReadRefusal, readBookingBranch, readBookingTarge
 import { lockBookingServices, readServiceLines } from './services'
 import { bookingTimes, resolveBookingTime } from './time'
 import { lockBookingRows } from './transaction'
+import { lockServiceDeposit } from '../deposits/transaction'
+import { insertDepositTerms } from '../deposits/collection'
+import { quoteDepositLines } from '../deposits/balance'
+import { fromMinor } from '@/lib/money/money'
 
 type CreateIntent = z.infer<typeof bookingCreatePreviewSchema>
 type MoveIntent = z.infer<typeof bookingMovePreviewSchema>
@@ -58,8 +63,15 @@ export async function prepareBooking(tx: TenantDb, tenantId: string, intent: Cre
   }
   const { branchZone } = zone
   const interval = { branchId: intent.branchId, staffUserId: intent.staffUserId, branchZone, startsAt, blockedUntil: times.blockedUntil }
-  const previewRevision = hashRequest('booking.preview.v1', { tenantId }, JSON.parse(JSON.stringify({ intent, timing, times, branchZone, snapshots })))
-  return { previewRevision, timing, times, snapshots, interval }
+  const priced = snapshots.flatMap(row => 'sellingPrice' in row && typeof row.sellingPrice === 'string'
+    ? [{ price: row.sellingPrice }] : [])
+  const [tenant] = priced.length ? await tx.select({ currency: tenants.currency }).from(tenants)
+    .where(eq(tenants.id, tenantId)) : []
+  const depositQuote = tenant ? { currency: tenant.currency,
+    total: fromMinor(quoteDepositLines(priced, tenant.currency).total, tenant.currency) } : undefined
+  const previewRevision = hashRequest('booking.preview.v1', { tenantId },
+    JSON.parse(JSON.stringify({ intent, timing, times, branchZone, snapshots, depositQuote })))
+  return { previewRevision, timing, times, snapshots, interval, depositQuote }
 }
 
 export async function previewBooking(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
@@ -89,7 +101,7 @@ export async function previewBooking(tx: TenantDb, session: TenantSessionContext
     return bookingFailure('STAFF_UNAVAILABLE', 409)
   }
   return bookingSuccess({ ...plan.timing, ...plan.times, branchTimeZone: plan.interval.branchZone,
-    previewRevision: plan.previewRevision, available: true })
+    previewRevision: plan.previewRevision, depositQuote: plan.depositQuote, available: true })
 }
 
 export function publishBooking(tenantId: string, id: string, action: 'created' | 'updated', branchIds: string[]) {
@@ -98,18 +110,21 @@ export function publishBooking(tenantId: string, id: string, action: 'created' |
 
 export function createBookingWriter(authorize = authorizeBooking, receipt = writeBookingReceipt) {
   return async (tx: TenantDb, session: TenantSessionContext, scope: BranchScope, key: string,
-    { previewRevision, ...intent }: z.infer<typeof bookingCreateSchema>) => {
+    { previewRevision, depositAmount, ...intent }: z.infer<typeof bookingCreateSchema>) => {
     const tenantId = session.user.tenantId
     if (scope.mode === 'scoped' && !scope.branchIds.includes(intent.branchId)) return bookingReadRefusal(tx, session, authorize)
     const initial = await authorize(tx, session, intent.branchId)
     if (!initial) return bookingReadRefusal(tx, session, authorize)
     await setBookingLockTimeout(tx)
+    const appointmentId = randomUUID()
     const locked = await lockBookingRows(tx, tenantId, { actorId: initial.actor.id,
-      requestedStaffId: intent.staffUserId, branchIds: [intent.branchId] })
+      requestedStaffId: intent.staffUserId, branchIds: [intent.branchId] },
+    () => lockServiceDeposit(tx, tenantId, appointmentId))
     if (!locked) return bookingFailure('STAFF_UNAVAILABLE', 409)
     const access = await authorize(tx, session, intent.branchId)
     if (!access) return bookingFailure('NOT_FOUND', 404)
-    return receipt(tx, tenantId, access.actor, key, { action: 'create', intent: { ...intent, previewRevision } }, {
+    return receipt(tx, tenantId, access.actor, key, { action: 'create', intent: { ...intent, previewRevision,
+      ...(depositAmount !== undefined && { depositAmount }) } }, {
       scope, operationBranch: () => intent.branchId,
       authorizeReplay: async evidence => {
         const current = evidence.resourceId && await readBookingTarget(tx, tenantId, scope, evidence.resourceId)
@@ -139,7 +154,7 @@ export function createBookingWriter(authorize = authorizeBooking, receipt = writ
       }
       requireBranchAccess(fresh.scope, intent.branchId)
       const [row] = await tx.insert(bookings).values({
-        tenantId, branchId: intent.branchId, staffUserId, customerId: intent.customerId, createdBy: fresh.actor.id,
+        id: appointmentId, tenantId, branchId: intent.branchId, staffUserId, customerId: intent.customerId, createdBy: fresh.actor.id,
         createdAt: now, updatedAt: now,
         scheduledDate: intent.scheduledDate, scheduledTime: intent.scheduledTime, ...plan.timing,
         durationMinutes: plan.times.durationMinutes, bufferMinutes: plan.times.bufferMinutes, blockedUntil: plan.times.blockedUntil,
@@ -151,6 +166,10 @@ export function createBookingWriter(authorize = authorizeBooking, receipt = writ
       await tx.insert(events).values({ tenantId, appointmentId: row.id, version: row.version, kind: 'created',
         branchId: row.branchId, actorId: fresh.actor.id, staffUserId, status: row.status, startsAt: row.startsAt,
         blockedUntil: row.blockedUntil, recordedAt: now })
+      if (depositAmount !== undefined) {
+        const terms = await insertDepositTerms(tx, row, fresh.actor.id, depositAmount)
+        if (!terms.ok) throw new AbortWrite(terms)
+      }
       await audit({ action: 'create', entityId: row.id, createdAt: now })
       return bookingSuccess({ id: row.id, version: row.version, status: row.status }, 201)
     })

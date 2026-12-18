@@ -9,6 +9,10 @@ import { usePendingBookingWrite } from '../pending-write'
 import { useDataChange } from '@/hooks/useWebSocket'
 
 jest.mock('@/hooks/useWebSocket', () => ({ useDataChange: jest.fn() }))
+jest.mock('../ServiceWaitlist', () => ({ ServiceWaitlist: () => null }))
+jest.mock('../DepositRefund', () => ({ DepositRefund: () => null }))
+jest.mock('../DepositAuthority', () => ({ DepositAuthority: () => null }))
+jest.mock('../DepositCollection', () => ({ DepositCollection: () => null }))
 const mockRefresh = jest.fn()
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => '/service-appointments',
   useRouter: () => ({ refresh: mockRefresh }) }))

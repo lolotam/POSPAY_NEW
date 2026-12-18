@@ -1,0 +1,131 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Input } from '@ui-sdk/react/input'
+import { button, primary } from '@/components/attendance/presentation'
+import { BookingSelect, bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError } from './booking-ui'
+import { usePendingBookingWrite } from './pending-write'
+import { DepositLink } from './DepositLink'
+
+type Method = 'cash' | 'card' | 'knet' | 'wamd' | 'bank_transfer'
+type Detail = {
+  appointmentVersion: number
+  branchId: string
+  currency: string
+  quotedTotal: string | null
+  canAgree: boolean
+  deposit: { version: number; state: string; agreedAmount: string } | null
+  salonMobile: string | null
+  methods: Method[]
+  openings: { id: string; profileId: string; name: string }[]
+}
+
+export function DepositCollection({ appointmentId }: { appointmentId: string }) {
+  const t = useTranslations('serviceAppointments')
+  const describe = useBookingError()
+  const path = `${bookingApi}/${appointmentId}/deposit`
+  const [detail, setDetail] = useState<Detail>()
+  const [amount, setAmount] = useState('')
+  const [method, setMethod] = useState('')
+  const [openingId, setOpeningId] = useState('')
+  const [reference, setReference] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [revision, refresh] = useState(0)
+  const { pending, remember, clear } = usePendingBookingWrite<object, boolean>('deposit', appointmentId)
+  const uncertain = !!pending
+  useEffect(() => {
+    let active = true
+    bookingRequest<Detail>(path).then(value => { if (active) setDetail(value) }, () => {
+      if (active) setError(t('deposit.loadFailed'))
+    })
+    return () => { active = false }
+  }, [path, revision, t])
+
+  if (!detail) return error ? <p role="alert">{error}</p> : <p role="status">{t('deposit.loading')}</p>
+  const { deposit } = detail
+  const manual = method === 'wamd' || method === 'bank_transfer'
+  const opening = detail.openings.find(row => row.id === openingId)
+  const methods = detail.methods.filter(value => value === 'bank_transfer'
+    || (value === 'wamd' ? !!detail.salonMobile : detail.openings.length > 0))
+  const label = (value: Method) => ({
+    cash: t('deposit.cash'), card: t('deposit.card'), knet: t('deposit.knet'),
+    wamd: t('deposit.wamd'), bank_transfer: t('deposit.bankTransfer'),
+  })[value]
+
+  async function send(collection: boolean, body: object) {
+    if (!navigator.onLine) { setError(t('deposit.offline')); return }
+    const current = pending ?? remember(body, collection)
+    setBusy(true)
+    setError('')
+    try {
+      const result = await bookingRequest<{ version?: number }>(current.display ? path + '/collect' : path,
+        bookingWrite(current.display ? 'POST' : 'PUT', current.body, current.key))
+      clear(current)
+      if (current.display && deposit) setDetail(detail => detail && ({ ...detail, methods: [],
+        deposit: { ...deposit, state: 'held', version: result.version ?? deposit.version } }))
+      else refresh(value => value + 1)
+    } catch (cause) {
+      setError(describe(cause))
+      if (isDecisiveBookingError(cause) && cause.status < 500) {
+        clear(current)
+        if (cause.status === 409) refresh(value => value + 1)
+      }
+    } finally { setBusy(false) }
+  }
+
+  return <section className="grid gap-3 rounded-lg border border-pp-border p-3" aria-label={t('deposit.title')}>
+    <h3 className="font-semibold">{t('deposit.title')}</h3>
+    {detail.quotedTotal !== null && <p>{t('deposit.quote', { amount: detail.quotedTotal, currency: detail.currency })}</p>}
+    {deposit && <p>{t('deposit.agreed', { amount: deposit.agreedAmount, currency: detail.currency })}</p>}
+    {deposit?.state === 'held' && <p role="status">{t('deposit.collected')}</p>}
+    {deposit?.state === 'zero' && <p>{t('deposit.zero')}</p>}
+    {deposit?.state === 'link_pending' && <p role="status">{t('deposit.pending')}</p>}
+    {deposit && <DepositLink appointmentId={appointmentId} branchId={detail.branchId}
+      appointmentVersion={detail.appointmentVersion} depositVersion={deposit.version}
+      onChange={() => refresh(value => value + 1)} />}
+    {detail.canAgree && <div className="grid gap-2">
+      <Input className={control} aria-label={t('deposit.amount')} inputMode="decimal"
+        value={amount} onValueChange={setAmount} disabled={busy || uncertain} />
+      <Button className={primary} disabled={busy || (!uncertain && !amount.trim())}
+        onClick={() => send(false, { amount, expectedAppointmentVersion: detail.appointmentVersion })}>
+        {t(uncertain ? 'retryWrite' : 'deposit.agree')}
+      </Button>
+    </div>}
+    {deposit && ['awaiting', 'link_pending'].includes(deposit.state) && methods.length > 0 && <div className="grid gap-2">
+      <BookingSelect label={t('deposit.method')} rows={methods.map(value => ({ id: value, label: label(value) }))}
+        value={method} setValue={value => { setMethod(value); setReference(''); setConfirmed(false) }} disabled={busy || uncertain} />
+      {method && !manual && <BookingSelect label={t('deposit.shift')}
+        rows={detail.openings.map(row => ({ id: row.id, label: row.name }))}
+        value={openingId} setValue={setOpeningId} disabled={busy || uncertain} />}
+      {manual && <div className="grid gap-2">
+        {method === 'wamd' && <p><bdi>{detail.salonMobile}</bdi></p>}
+        <Input className={control} aria-label={t('deposit.reference')} value={reference}
+          onValueChange={setReference} disabled={busy || uncertain} />
+        <label className="flex min-h-[44px] items-center gap-2">
+          <Checkbox checked={confirmed} onCheckedChange={value => setConfirmed(value === true)}
+            disabled={busy || uncertain} className="size-5 rounded border border-pp-border">
+            <CheckboxIndicator>✓</CheckboxIndicator>
+          </Checkbox>
+          {t('deposit.verified')}
+        </label>
+      </div>}
+      <Button className={button} disabled={busy || (!uncertain && (!methods.some(value => value === method) || (manual ? !confirmed || !reference.trim() : !opening)))}
+        onClick={() => send(true, {
+          method, amount: deposit.agreedAmount.replace(/(\.\d{2})0$/, '$1'),
+          branchId: detail.branchId, expectedDepositVersion: deposit.version,
+          expectedAppointmentVersion: detail.appointmentVersion,
+          ...(manual ? { reference, confirmed, ...(method === 'wamd' && { salonMobile: detail.salonMobile }) }
+            : { openingId, profileId: opening?.profileId }),
+        })}>{t(uncertain ? 'retryWrite' : 'deposit.collect')}</Button>
+    </div>}
+    {deposit?.state === 'awaiting' && methods.length === 0 && <p>{t('deposit.unavailable')}</p>}
+    {pending && !detail.canAgree && !(deposit?.state === 'awaiting' && methods.length > 0) &&
+      <Button className={button} disabled={busy} onClick={() => send(!!pending.display, pending.body)}>{t('retryWrite')}</Button>}
+    {error && <p role="alert">{error}</p>}
+  </section>
+}

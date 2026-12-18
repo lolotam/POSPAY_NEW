@@ -2,14 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { tenants } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { activityLogs, tenants, users } from '@/lib/db/schema'
+import { and, desc, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation'
 import { updateTenantSchema } from '@/lib/validation/schemas/users'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { localUser } from '@/lib/attendance/access'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import { logActivityTx } from '@/lib/utils/activity-log'
+
+const salonWamdSetting = 'salon-wamd-setting'
 
 // GET tenant settings (tax rate, currency, etc.)
 export async function GET() {
@@ -28,6 +33,7 @@ export async function GET() {
           businessType: true,
           currency: true,
           country: true,
+          salonWamdMobile: true,
           taxRate: true,
           taxInclusive: true,
           timezone: true,
@@ -43,7 +49,12 @@ export async function GET() {
         return NextResponse.json({ error: 'Tenant not found' }, { status: 404 })
       }
 
-      return NextResponse.json(tenant)
+      const [notice] = session.user.role === 'owner' ? await db.select({ changedAt: activityLogs.createdAt })
+        .from(activityLogs).where(and(eq(activityLogs.tenantId, tenant.id), eq(activityLogs.entityType, salonWamdSetting)))
+        .orderBy(desc(activityLogs.createdAt)).limit(1) : []
+      return NextResponse.json({ ...tenant, salonWamdChangedAt: notice?.changedAt ?? null }, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
     })
   } catch (error) {
     logError('api/tenant', error)
@@ -71,7 +82,8 @@ export async function PUT(request: NextRequest) {
 
       const parsed = await validateBody(request, updateTenantSchema)
       if (!parsed.success) return parsed.response
-      const { businessType, timezone, aiEnabled, taxRate, taxInclusive } = parsed.data
+      const { businessType, timezone, aiEnabled, taxRate, taxInclusive, salonWamdMobile } = parsed.data
+      const tenantId = session.user.tenantId
 
       // The default activity is the authority for the business type (K7): the
       // type is changed in Settings -> Activities, never through the tenant
@@ -86,6 +98,27 @@ export async function PUT(request: NextRequest) {
       // Build update data
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const updateData: Record<string, any> = { updatedAt: new Date() }
+      let mobileChange: { actorId: string; previous: string | null; next: string | null } | undefined
+      if (salonWamdMobile !== undefined) {
+        const actor = await localUser(db, tenantId, session.user.id, session.user.accountId)
+        const [person] = actor ? await db.select({ role: users.role }).from(users)
+          .where(and(eq(users.tenantId, tenantId), eq(users.id, actor.id))).for('share') : []
+        if (!actor || !person || !['owner', 'system_manager'].includes(person.role)
+          || (await requireFreshPermission(db, { userId: actor.id, accountId: actor.accountId,
+            permission: 'manageSettings' })).kind !== 'granted') {
+          return NextResponse.json({ code: 'SALON_WAMD_WRITE_FORBIDDEN' }, { status: 403 })
+        }
+        const [current] = await db.select({
+          previous: tenants.salonWamdMobile, country: tenants.country, currency: tenants.currency,
+        }).from(tenants).where(eq(tenants.id, tenantId)).for('update')
+        if (!current || (salonWamdMobile !== null && (current.country !== 'KW' || current.currency !== 'KWD'))) {
+          return NextResponse.json({ code: 'SALON_WAMD_INELIGIBLE' }, { status: 422 })
+        }
+        updateData.salonWamdMobile = salonWamdMobile
+        if (current.previous !== salonWamdMobile) {
+          mobileChange = { actorId: actor.id, previous: current.previous, next: salonWamdMobile }
+        }
+      }
 
       if (timezone !== undefined) {
         // Validate timezone using Intl API
@@ -125,12 +158,18 @@ export async function PUT(request: NextRequest) {
 
       await db.update(tenants)
         .set(updateData)
-        .where(eq(tenants.id, session.user.tenantId))
+        .where(eq(tenants.id, tenantId))
+      if (mobileChange) {
+        await logActivityTx(db, {
+          tenantId, userId: mobileChange.actorId, action: 'update', entityType: salonWamdSetting, entityId: tenantId,
+          metadata: { previous: mobileChange.previous, next: mobileChange.next },
+        })
+      }
 
       // Broadcast tenant settings update
       logAndBroadcast(session.user.tenantId, 'tenant', 'updated', session.user.tenantId)
 
-      return NextResponse.json({ success: true, ...updateData })
+      return NextResponse.json({ success: true, ...updateData, salonWamdChanged: !!mobileChange })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.

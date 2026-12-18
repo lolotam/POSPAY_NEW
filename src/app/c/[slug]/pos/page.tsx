@@ -8,7 +8,9 @@ import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
 import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
-import { canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
+import { DepositExcess } from '@/components/pos/DepositExcess'
+import type { ExcessMethod } from '@/lib/appointments/deposits/checkout-plan'
+import { bookingDepositAmounts, canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
 import { createInitialSaleState, defaultSalePaymentMethod } from '@/lib/pos/sale-state'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
@@ -140,6 +142,9 @@ import { checkoutStockMessage } from '@/lib/sales/checkout-stock-message'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
+  depositRefundDue?: boolean
+  /** The money the salon still owes on the deposit of the sale. */
+  depositRefundAmount?: string
   restaurantOrderUpdatedAt?: string
   id?: string
   invoiceNo?: string
@@ -155,6 +160,36 @@ type SaleResponse = {
  * A tender without an amount is a tender nobody has put money on yet, so the
  * default method of the POS profile may still be applied to it.
  */
+/**
+ * The codes of the deposit that the checkout of a sale can answer with. The
+ * screen shows the sentence of the code instead of the generic refusal, so
+ * the cashier knows whether the deposit changed, the excess is wrong or the
+ * ledger is missing an account.
+ */
+const DEPOSIT_ERROR_CODES = [
+  'DEPOSIT_CHECKOUT_CHANGED',
+  'DEPOSIT_CHECKOUT_BALANCE',
+  'DEPOSIT_CHECKOUT_LINES',
+  'DEPOSIT_EXCESS_REQUIRED',
+  'DEPOSIT_EXCESS_CHANGED',
+  'DEPOSIT_EXCESS_METHOD',
+  'DEPOSIT_REMAINING_CAP',
+  'DEPOSIT_DRAWER_SHORT',
+  'DEPOSIT_PROVIDER_REVIEW',
+  'DEPOSIT_TENDER_UNAVAILABLE',
+  'DEPOSIT_GL_ACCOUNTS_MISSING',
+  'DEPOSIT_GL_ACCOUNTS_INVALID',
+  'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
+  'DEPOSIT_SHIFT_REQUIRED',
+  'DEPOSIT_INVALID_AMOUNT',
+  'DEPOSIT_QUOTE_CAP',
+  'DEPOSIT_ILLEGAL_STATE',
+  'DEPOSIT_INVALID_BALANCE',
+  'DEPOSIT_CURRENCY_UNSUPPORTED',
+  'DEPOSIT_POSTING_EVIDENCE_REQUIRED',
+] as const
+type DepositErrorCode = typeof DEPOSIT_ERROR_CODES[number]
+
 function tenderCarriesAmount(amount: string | undefined): boolean {
   const text = (amount ?? '').trim()
   if (text === '') return false
@@ -493,6 +528,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   // Payment state
   const [showPayment, setShowPayment] = useState(initialSale.showPayment)
+  const [bookingCheckout, setBookingCheckout] = useState<BookingPosDraft>()
+  const [excessChoice, setExcessChoice] = useState<{ amount: string; method: ExcessMethod }>()
   const [paymentMethod, setPaymentMethodValue] = useState(initialSale.paymentMethod)
   const [refundMethod, setRefundMethod] = useState(initialSale.refundMethod)
   const [amountPaid, setAmountPaidValue] = useState(initialSale.amountPaid)
@@ -1454,6 +1491,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     if (result.kind !== 'ready') return result.kind
     setCart(result.rows)
     setSelectedCustomer(result.customer)
+    setBookingCheckout(draft)
+    setExcessChoice(undefined)
     return 'imported'
   }
 
@@ -1977,6 +2016,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   })
 
   function clearCart() {
+    setBookingCheckout(undefined)
+    setExcessChoice(undefined)
     saleGeneration.current += 1
     const initial = createInitialSaleState(posProfile)
     setCart(initial.cart)
@@ -2175,6 +2216,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   async function holdSale() {
+    if (bookingCheckout?.appointment) return
     if (config.enableKitchenSend) return
     if (cart.length === 0) return
     setHoldingInProgress(true)
@@ -3222,6 +3264,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
    * modifiers of the lines are in the body, so they count when an attempt is compared
    * with the checkout on screen.
    */
+  function depositForTotal(payable: string) {
+    const available = bookingCheckout?.deposit?.available ?? '0'
+    const amounts = bookingDepositAmounts(payable, available, currencyCode)
+    return { ...amounts, needsChoice: compareMoney(amounts.excess, '0', currencyCode) > 0 && excessChoice?.amount !== amounts.excess }
+  }
+
   function buildSaleRequestBody(): {
     body: Record<string, unknown>
     creditVal: number
@@ -3230,7 +3278,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   } {
     const tip = config.enableTips ? tipAmount : 0
     const payableTotalText = computePayableTotalText(tip)
-    const payableTotal = moneyNumber(payableTotalText, currencyCode)
+    const deposit = depositForTotal(payableTotalText)
+    const payableTotal = moneyNumber(deposit.due, currencyCode)
     const creditVal = parseFloat(creditAmount) || 0
     // Station 3.4: the request carries the list of the tenders, in the order
     // the cashier built them in. The amount of every tender is exact decimal
@@ -3252,6 +3301,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     )
 
     const body = {
+      appointment: bookingCheckout?.appointment && { ...bookingCheckout.appointment,
+        excess: compareMoney(deposit.excess, '0', currencyCode) > 0 && !deposit.needsChoice ? excessChoice : undefined },
       customerId: selectedCustomer?.id,
       vehicleId: selectedVehicle?.id,
       warehouseId: posWarehouse?.id,
@@ -3487,7 +3538,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     if (generation !== saleGeneration.current) return
     setCustomerCredit(credit)
     const tip = config.enableTips ? tipAmount : 0
-    const payableText = computePayableTotalText(tip)
+    const payableText = depositForTotal(computePayableTotalText(tip)).due
+    setExcessChoice(undefined)
     setAmountPaid(payableText)
     setCreditAmount('')
     // Station 3.4: the sale starts with one tender: the method of the profile
@@ -3647,6 +3699,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // The body of the request is built by one function: the payment sends it and the
     // recovery of an earlier attempt compares the cart with it (station 1.10, F9).
     const { body, creditVal, amountVal, payableTotal } = buildSaleRequestBody()
+    if (depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).needsChoice) return
     if (creditVal < 0 || amountVal < 0) {
       toast.error(t('posPage.negativeAmounts'))
       return
@@ -3722,6 +3775,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         // F10: the same handler as the resend of an earlier attempt: the gift cards of
         // the sale, the completion of the restaurant order, the receipt and the reset.
         handleSaleSuccess(resolved.attempt, sale, { resetCart: true, fallbackTotal: payableTotal })
+        if (sale.depositRefundDue) toast.info(sale.depositRefundAmount
+          ? t('posPage.depositRefundPendingAmount', { amount: sale.depositRefundAmount, currency: currencyCode })
+          : t('posPage.depositRefundPending'))
       } else if (outcome === 'retry-same') {
         // The answer was lost: the attempt stays pending and the cashier decides what to do
         // with it (resend it or discard it).
@@ -3764,6 +3820,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           const performersError = performersErrorMessage(result.json)
           const descriptor = resolveErrorDescriptor(result.json)
           const mapped = descriptor ? errorDisplay.describe(descriptor) : null
+          // A refusal of the deposit has a sentence of its own: the cashier
+          // reads why the deposit refused the sale instead of a generic failure.
+          const depositCode = typeof error?.code === 'string'
+            && (DEPOSIT_ERROR_CODES as readonly string[]).includes(error.code) ? error.code as DepositErrorCode : undefined
+          const depositMessage = depositCode ? t(`errors.deposit.${depositCode}`) : null
           const localizedStock = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
           // Only a localized stock line wins over the catalogued message; raw server English never does.
           const stockError = localizedStock && localizedStock !== error?.error ? localizedStock : null
@@ -3775,7 +3836,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
                 // A refusal the screen does not know is answered in the words of the
                 // screen, never with the English sentence of the server (fix round 2,
                 // P2-11).
-                : stockError || mapped || (refusalCode
+                : depositMessage || stockError || mapped || (refusalCode
                   ? t('errors.refusalGeneric')
                   : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale'))
           )
@@ -4060,11 +4121,18 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           }}/>
       </>}
       <POSPaymentModal
+        appliedDeposit={isReturnMode ? undefined : depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).applied}
+        needsExcessChoice={!isReturnMode && depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).needsChoice}
+        excessControl={!isReturnMode && bookingCheckout?.deposit &&
+          compareMoney(depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).excess, '0', currencyCode) > 0 &&
+          <DepositExcess amount={depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).excess}
+            currency={currencyCode} methods={bookingCheckout.deposit.choices} choose={setExcessChoice}
+            selected={depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).needsChoice ? undefined : excessChoice?.method} />}
         splitOrderId={confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
         isOpen={showPayment}
-        onClose={() => setShowPayment(false)}
+        onClose={() => { setExcessChoice(undefined); setShowPayment(false) }}
         onCompleteSale={completeSale}
         isReturnMode={isReturnMode}
         total={isReturnMode ? moneyNumber(returnTotalText, currencyCode) : total}
@@ -4097,7 +4165,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         enabledRefundMethods={enabledRefundMethods}
         loyaltyProgram={loyaltyProgram}
         loyaltyPointsToRedeem={loyaltyPointsToRedeem}
-        setLoyaltyPointsToRedeem={setLoyaltyPointsToRedeem}
+        setLoyaltyPointsToRedeem={value => { setExcessChoice(undefined); setLoyaltyPointsToRedeem(value) }}
         showLoyaltyRedeem={showLoyaltyRedeem}
         setShowLoyaltyRedeem={setShowLoyaltyRedeem}
         tierRedeemRate={tierRedeemRate}

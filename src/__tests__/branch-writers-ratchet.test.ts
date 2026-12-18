@@ -355,6 +355,10 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/lib/accounting/void-sale-loyalty.ts', table: 'loyaltyTransactions', count: 1 },
   { file: 'src/lib/appointments/booking/create.ts', table: 'serviceAppointmentLines', count: 1 },
+  // Station 4.11: the payment link of a deposit is a child row of the deposit,
+  // and the appointment is its stamped parent: the branch of the parent is
+  // checked with the scope of the person before the row is written.
+  { file: 'src/lib/appointments/deposits/payment-link.ts', table: 'gatewayTransactions', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
   { file: 'src/lib/leave/notices.ts', table: 'leaveDecisionNotices', count: 1 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
@@ -471,6 +475,15 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderParts', count: 1 },
   { file: 'src/app/api/work-orders/[id]/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/app/api/work-orders/[id]/services/route.ts', table: 'workOrderServices', count: 2 },
+  // Station 4.11: the attempt of a deposit is a child row of the deposit, and
+  // the deposit is a child row of the appointment: the branch of the stamped
+  // parent is checked with the scope of the person before the row is written.
+  { file: 'src/lib/appointments/deposits/checkout.ts', table: 'gatewayTransactions', count: 1 },
+  { file: 'src/lib/appointments/deposits/collection.ts', table: 'gatewayTransactions', count: 1 },
+  { file: 'src/lib/appointments/deposits/exceptions.ts', table: 'gatewayTransactions', count: 1 },
+  { file: 'src/lib/appointments/deposits/noshow.ts', table: 'gatewayTransactions', count: 1 },
+  { file: 'src/lib/appointments/deposits/payment-link.ts', table: 'gatewayTransactions', count: 1 },
+  { file: 'src/lib/appointments/deposits/refunds.ts', table: 'gatewayTransactions', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'itemSerialNumbers', count: 2 },
   // The other open links of the sale are suspended when the money of one of
   // its links was taken and is not settled: a sale is paid once, and the
@@ -513,6 +526,11 @@ const CHILD_SYSTEM_PATHS: ReadonlySet<string> = new Set([
   'src/lib/setup/create-seed-data.ts',
   'src/lib/payments/gateways/provider-check.ts',
   'src/lib/payments/gateways/webhook.ts',
+  // Station 4.11: the expiry of the unpaid deposit links and the capture of a
+  // provider are the work of the system: no person of a company is behind
+  // them, so there is no branch scope to check them against.
+  'src/lib/appointments/deposits/work.ts',
+  'src/lib/payments/gateways/tenant-deposit-payment.ts',
 ])
 
 function isChildSystemPath(relPath: string): boolean {

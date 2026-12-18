@@ -98,6 +98,9 @@ it('routes PGlite journal readers through the extension-aware factory', () => {
     'src/lib/db/test-support/restaurant-bill-split-fixture.ts',
     'src/lib/db/test-support/restaurant-fixture.ts',
     'src/lib/leave/test-support/leave-overtime.ts',
+    // The webhook of a deposit builds its privileged adapter over the client of
+    // the booking fixture; the fixture itself comes from the replay factory.
+    'src/app/api/payments/webhook/[provider]/[connectionId]/__tests__/service-deposit-webhook.pglite.test.ts',
   ])
   const violations = ['src', 'scripts', 'e2e', 'stress-tests'].flatMap(sourceFiles).filter(path => {
     if (path === 'src/lib/db/test-support/replay-pglite.ts') return false

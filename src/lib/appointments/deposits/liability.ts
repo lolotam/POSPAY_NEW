@@ -1,0 +1,206 @@
+import { and, eq, isNull, or, sql } from 'drizzle-orm'
+import { serviceDepositEvents, serviceDepositRefunds, serviceDepositRefundInstructions, serviceDeposits } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { fromMinor, toMinor } from '@/lib/money/money'
+
+type Deposit = typeof serviceDeposits.$inferSelect
+
+/** One event of the deposit: the append-only ledger of its money. */
+export type DepositFact = typeof serviceDepositEvents.$inferSelect
+
+/**
+ * One receipt of the deposit: the money that came in, with the part of it that
+ * has already been spent (applied on a sale, refunded to the customer, or
+ * converted into store credit).
+ */
+export type DepositSource = {
+  event: DepositFact
+  collected: bigint
+  used: bigint
+  /** The money of the receipt that has not left the deposit yet. */
+  free: bigint
+  /** The part of it that an open refund has already claimed. */
+  reserved: bigint
+  /** The part of it that may still be applied, refunded or credited. */
+  spendable: bigint
+}
+
+/**
+ * The liability of a deposit: what the salon still owes the customer, and
+ * which receipt every unit of it comes from.
+ *
+ * The numbers are the ones of the events of the deposit, never the ones of the
+ * row of the deposit: the row is a projection of the events, and the events are
+ * the truth.
+ */
+export type DepositLiability = {
+  facts: DepositFact[]
+  collected: bigint
+  applied: bigint
+  refunded: bigint
+  credited: bigint
+  /** The money the salon still owes: collected - applied - refunded - credited. */
+  remaining: bigint
+  /** The part of the remaining money an open refund has already claimed. */
+  reserved: bigint
+  /** The money that may still be applied, refunded or credited: remaining - reserved. */
+  free: bigint
+  /** The receipts of the deposit, with the part of each of them that is free. */
+  sources: DepositSource[]
+}
+
+const ZERO = BigInt(0)
+
+/** The events of the deposit, in the order they were written. */
+export async function readDepositFacts(tx: TenantDb, deposit: Deposit) {
+  return tx.select().from(serviceDepositEvents).where(and(
+    eq(serviceDepositEvents.tenantId, deposit.tenantId), eq(serviceDepositEvents.depositId, deposit.id),
+  )).orderBy(serviceDepositEvents.sequence)
+}
+
+/**
+ * The refunds of the deposit that are still open: the money they hold is
+ * promised to the customer and may not be spent twice.
+ */
+export async function readOpenDepositRefunds(tx: TenantDb, deposit: Deposit) {
+  return tx.select({ refund: serviceDepositRefunds, instruction: serviceDepositRefundInstructions })
+    .from(serviceDepositRefunds).leftJoin(serviceDepositRefundInstructions, and(
+      eq(serviceDepositRefundInstructions.tenantId, serviceDepositRefunds.tenantId),
+      eq(serviceDepositRefundInstructions.refundId, serviceDepositRefunds.id),
+    )).where(and(
+      eq(serviceDepositRefunds.tenantId, deposit.tenantId), eq(serviceDepositRefunds.depositId, deposit.id),
+      eq(serviceDepositRefunds.state, 'due'),
+      or(isNull(serviceDepositRefundInstructions.id),
+        sql`${serviceDepositRefundInstructions.state} IN ('selected', 'uncertain')`),
+      sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_events AS payout
+        WHERE payout.tenant_id = ${serviceDepositRefunds.tenantId}
+          AND payout.refund_id = ${serviceDepositRefunds.id} AND payout.kind = 'refund')`,
+    ))
+}
+
+/**
+ * The liability of a deposit, from its events.
+ *
+ * The money that left the deposit (applied on a sale, refunded, converted into
+ * store credit) is spread over the receipts of the deposit in the order they
+ * were written, so every receipt carries the part of it that is still free.
+ * A refund that is bigger than the first receipt takes what it can from it and
+ * continues with the next one.
+ *
+ * @param facts - The events of the deposit, in order
+ * @param currency - The currency of the deposit
+ * @param reserved - The money the open refunds of the deposit have claimed
+ */
+export function depositLiability(facts: DepositFact[], currency: string, reserved = ZERO): DepositLiability {
+  const amount = (event: DepositFact) => toMinor(event.amount, currency)
+  const receipts = facts.filter(event => event.kind === 'collect' || event.kind === 'adjust_in')
+  const collected = receipts.reduce((total, event) => total + amount(event), ZERO)
+  const applied = facts.filter(event => event.kind === 'apply').reduce((total, event) => total + amount(event), ZERO)
+  const refunded = facts.filter(event => event.kind === 'refund').reduce((total, event) => total + amount(event), ZERO)
+  const credited = facts.filter(event => event.kind === 'credit').reduce((total, event) => total + amount(event), ZERO)
+
+  // The money that left the deposit, in the order it left it.
+  const consumed = facts
+    .filter(event => event.kind === 'apply' || event.kind === 'credit' || event.kind === 'refund')
+    .map(amount)
+  const free = receipts.map(event => amount(event))
+  const used = receipts.map(() => ZERO)
+  for (const consumption of consumed) {
+    let left = consumption
+    for (let index = 0; index < free.length && left > ZERO; index += 1) {
+      const take = left < free[index] ? left : free[index]
+      free[index] -= take
+      used[index] += take
+      left -= take
+    }
+  }
+
+  // The money the open refunds have claimed belongs to the oldest receipts
+  // first, so the money that may still be spent is always the money that was
+  // never promised to anybody.
+  const claims = receipts.map(() => ZERO)
+  let unclaimed = reserved
+  for (let index = 0; index < free.length && unclaimed > ZERO; index += 1) {
+    const take = unclaimed < free[index] ? unclaimed : free[index]
+    claims[index] = take
+    unclaimed -= take
+  }
+
+  const remaining = collected - applied - refunded - credited
+  const sources: DepositSource[] = receipts.map((event, index) => ({
+    event, collected: amount(event), used: used[index], free: free[index],
+    reserved: claims[index], spendable: free[index] - claims[index],
+  }))
+  return {
+    facts, collected, applied, refunded, credited, remaining,
+    reserved, free: remaining - reserved, sources,
+  }
+}
+
+/**
+ * The liability of a deposit, read from the database.
+ *
+ * @param tx - The transaction of the company
+ * @param deposit - The deposit of the company
+ * @param options - The money the open refunds have already claimed, when the
+ *   caller has read them
+ */
+export async function readDepositLiability(tx: TenantDb, deposit: Deposit,
+  options?: { reserved?: bigint }): Promise<DepositLiability> {
+  const facts = await readDepositFacts(tx, deposit)
+  const reserved = options?.reserved ?? (await readOpenDepositRefunds(tx, deposit))
+    .reduce((total, row) => total + toMinor(row.refund.amount, deposit.currency), ZERO)
+  return depositLiability(facts, deposit.currency, reserved)
+}
+
+/**
+ * The money a sale still owes to its customer: the sum of EVERY open refund
+ * request of the deposit of the sale.
+ *
+ * The receipt of the customer carries that money, and the till that pays it
+ * out reads the same number.
+ *
+ * @param tx - The transaction of the company
+ * @param tenantId - The company of the sale
+ * @param saleId - The sale the deposit was applied on
+ */
+export async function readSaleOpenRefundTotal(tx: TenantDb, tenantId: string, saleId: string): Promise<string | null> {
+  const [deposit] = await tx.select().from(serviceDeposits).where(and(
+    eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.saleId, saleId)))
+  if (!deposit) return null
+  const open = await readOpenDepositRefunds(tx, deposit)
+  if (!open.length) return null
+  const total = open.reduce((sum, row) => sum + toMinor(row.refund.amount, deposit.currency), BigInt(0))
+  return fromMinor(total, deposit.currency)
+}
+
+/**
+ * The parts of the receipts of a deposit that pay for an amount.
+ *
+ * The money is spread over the receipts in the order they were written, and
+ * every receipt pays up to what it still has free.
+ *
+ * @param sources - The receipts of the deposit and their free part
+ * @param amount - The money to spread
+ */
+export function allocateDepositSources(sources: DepositSource[], amount: bigint) {
+  const parts: { event: DepositFact; amount: bigint }[] = []
+  let left = amount
+  for (const source of sources) {
+    if (left <= ZERO) break
+    const take = left < source.spendable ? left : source.spendable
+    if (take > ZERO) parts.push({ event: source.event, amount: take })
+    left -= take
+  }
+  return parts
+}
+
+/**
+ * The receipt that pays for an amount: the first one that still has money
+ * free. A refund that is bigger than that receipt continues with the next one.
+ *
+ * @param sources - The receipts of the deposit and their free part
+ */
+export function depositSourceOf(sources: DepositSource[]) {
+  return sources.find(source => source.free > ZERO) ?? sources[0] ?? null
+}

@@ -1268,6 +1268,13 @@
       "when": 1797528192756,
       "tag": "0180_pos_payment_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1797542018639,
+      "tag": "0181_service_deposits",
+      "breakpoints": true
     }
   ]
 }

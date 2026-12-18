@@ -655,6 +655,7 @@ class UpaymentsGateway implements PaymentGateway {
       handled: parsed.handled,
       orderRef: parsed.orderRef,
       providerRef: parsed.providerRef,
+      paymentStatus: parsed.kind === 'payment' ? mapUpaymentsResult(parsed.result) : undefined,
       amount,
       currency,
       refundStatus: parsed.kind === 'refund' ? result : null,
@@ -729,6 +730,7 @@ class UpaymentsGateway implements PaymentGateway {
       currency,
       baseCurrency: this.connection.baseCurrency,
       providerRef: textValue(transaction.track_id) ?? key,
+      providerTransactionId: status === 'paid' ? textValue(transaction.track_id) ?? undefined : undefined,
       // The reference of our order is the one the provider calls
       // merchant_requested_order_id: its own order_id is its own number.
       orderRef,

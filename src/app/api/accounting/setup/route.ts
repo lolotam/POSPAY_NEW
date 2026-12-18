@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { chartOfAccounts, accountingSettings, modesOfPayment } from '@/lib/db/schema'
-import { sql, isNotNull } from 'drizzle-orm'
+import { chartOfAccounts, accountingSettings, modesOfPayment, tenants } from '@/lib/db/schema'
+import { eq, sql, isNotNull } from 'drizzle-orm'
+import { provisionSalonWamdMode, resolveBankAccountId } from '@/lib/accounting/modes-of-payment'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { getChartOfAccountsForBusinessType, SYSTEM_ACCOUNT_DEFAULTS, type AccountTemplate } from '@/lib/accounting/default-coa'
 import { logError } from '@/lib/ai/error-logger'
@@ -108,19 +109,19 @@ export async function POST(_request: NextRequest) {
       // Seed default modes of payment
       const defaultModes = [
         { name: 'Cash', type: 'cash' as const, methodKey: undefined as string | undefined, sortOrder: 1 },
-        { name: 'Bank Transfer', type: 'bank' as const, methodKey: undefined as string | undefined, sortOrder: 2 },
-        { name: 'Credit Card', type: 'bank' as const, methodKey: undefined as string | undefined, sortOrder: 3 },
+        { name: 'Bank Transfer', type: 'bank' as const, methodKey: 'bank_transfer', sortOrder: 2 },
+        { name: 'Credit Card', type: 'bank' as const, methodKey: 'card', sortOrder: 3 },
         { name: 'Cheque', type: 'bank' as const, methodKey: undefined as string | undefined, sortOrder: 4 },
         // Station 3.4 (decision D1): KNET is a payment method of its own and
-        // its money is money of the bank. It is the only mode of payment of
-        // the setup that carries a key, so the posting of a KNET tender finds
-        // its account.
+        // its money is money of the bank. The key resolves the configured
+        // KNET account for both sales and standalone deposit receipts.
         { name: 'KNET', type: 'bank' as const, methodKey: 'knet', sortOrder: 5 },
       ]
 
       // Map modes to default accounts where possible
       const cashAccountId = accountNumberToId.get('1110') || null // Cash account
       const bankAccountId = accountNumberToId.get('1120') || null // Bank Accounts group (individual bank COA entries are created when bank accounts are added)
+      const actualBankAccountId = await resolveBankAccountId(db, tenantId)
 
       for (const mode of defaultModes) {
         await db.insert(modesOfPayment).values({
@@ -133,13 +134,24 @@ export async function POST(_request: NextRequest) {
           // chart of accounts, and a group never carries a voucher: the
           // account of the money of the KNET amounts is the bank account of
           // the company, and it is resolved where the money is posted.
+          //
+          // The other keyed bank tenders (a bank transfer, a card) point at
+          // the bank account of the company when one exists: the default
+          // 1120 group cannot carry a deposit voucher, so a keyed tender
+          // stays unmapped until a postable bank exists. A company that has
+          // no bank account of its own yet keeps the group of the banks,
+          // the way the other bank tenders do.
           defaultAccountId: isKnet(mode.methodKey)
             ? null
-            : mode.type === 'cash' ? cashAccountId : bankAccountId,
+            : mode.methodKey
+              ? actualBankAccountId ?? bankAccountId
+              : mode.type === 'cash' ? cashAccountId : bankAccountId,
           isEnabled: true,
           sortOrder: mode.sortOrder,
-        })
+        }).onConflictDoNothing()
       }
+      const tenant = await db.query.tenants.findFirst({ where: eq(tenants.id, tenantId), columns: { country: true, currency: true } })
+      if (tenant?.country === 'KW' && tenant.currency === 'KWD') await provisionSalonWamdMode(db, tenantId, actualBankAccountId)
 
       logAndBroadcast(tenantId, 'account', 'created', settings.id)
 

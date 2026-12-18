@@ -1,0 +1,229 @@
+﻿/** @jest-environment node */
+import { randomUUID } from 'node:crypto'
+import { login, pg, request } from '../booking/test-support/service-booking'
+import { seedCollectedDeposit, seedDepositCompany } from '../test-support/service-deposit'
+import { reserveFixture } from '../booking/test-support/fixtures'
+import { POST as approve } from '@/app/api/service-appointments/[id]/deposit/approval/route'
+import { POST as adjust } from '@/app/api/service-appointments/[id]/deposit/adjust/route'
+import { POST as status } from '@/app/api/service-appointments/[id]/status/route'
+import { POST as disposition } from '@/app/api/service-appointments/[id]/deposit/disposition/route'
+import { GET as attention } from '@/app/api/service-appointments/attention/route'
+import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
+import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
+import { bookingActions } from '../booking/read'
+import type { serviceAppointments } from '@/lib/db/schema'
+
+it('only permits absence strictly after start, and never after arrival or closure', () => {
+  const startsAt = new Date('2026-12-20T09:00:00Z')
+  const row = { startsAt, blockedUntil: new Date(startsAt.getTime() + 40 * 60_000), status: 'scheduled' } as typeof serviceAppointments.$inferSelect
+  expect(bookingActions(row, startsAt, true)).not.toContain('no_show')
+  expect(bookingActions(row, new Date(startsAt.getTime() + 1), true)).toContain('no_show')
+  expect(bookingActions({ ...row, status: 'confirmed' }, new Date(startsAt.getTime() + 1), true))
+    .toEqual(expect.arrayContaining(['arrive', 'no_show']))
+  for (const status of ['arrived', 'completed', 'cancelled', 'no_show'] as const) {
+    expect(bookingActions({ ...row, status }, new Date(startsAt.getTime() + 1), true)).not.toContain('no_show')
+  }
+})
+
+it('closes a zero visit once and counts only the requested customer and scope', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01' })
+  await pg.query(`INSERT INTO service_deposits (tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+    agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,'[]',8,0,'KWD','zero',$4)`, [a.tenantId,id,a.customer,a.actor])
+  const response = await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params: Promise.resolve({ id }) })
+  expect(response.status).toBe(200)
+  expect((await pg.query('SELECT state, collected FROM service_deposits WHERE appointment_id=$1', [id])).rows)
+    .toEqual([{ state: 'zero', collected: '0.000' }])
+  await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01', branch: a.west, staff: a.otherStaff, status: 'no_show' })
+  await pg.query("UPDATE users SET access_mode='scoped' WHERE id=$1", [a.actor])
+  await pg.query('INSERT INTO user_scopes (tenant_id,user_id,branch_id) VALUES ($1,$2,$3)', [a.tenantId,a.actor,a.east])
+  expect(await (await attention(request('GET', undefined, undefined, { customerId: a.customer }))).json()).toEqual({ rows: [], count: 1 })
+  expect(await (await attention(request('GET', undefined, undefined, { customerId: randomUUID() }))).json()).toEqual({ rows: [], count: 0 })
+})
+
+it('closes an unpaid link without a money event and refuses a stale arrival', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01', status: 'confirmed' })
+  const params = Promise.resolve({ id })
+  const deposit = randomUUID()
+  const attempt = randomUUID()
+  await pg.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+    agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',8,2,'KWD','link_pending',$5)`,
+  [deposit,a.tenantId,id,a.customer,a.actor])
+  await pg.query(`INSERT INTO gateway_transactions (id,tenant_id,owner_scope,provider,connection_id,order_ref,
+    amount,currency,period_months,deposit_id,deposit_branch_id,deposit_expires_at)
+    VALUES ($1,$2,'tenant','tap','fixture',$1::uuid::text,2,'KWD',NULL,$3,$4,now()+interval '1 hour')`,
+  [attempt,a.tenantId,deposit,a.east])
+  expect((await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(200)
+  expect((await status(request('POST', { action: 'arrive', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(409)
+  expect((await pg.query('SELECT status,deposit_close_reason FROM gateway_transactions WHERE id=$1', [attempt])).rows)
+    .toEqual([{ status: 'cancelled', deposit_close_reason: 'booking_no_show' }])
+  expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows).toEqual([{ state: 'unpaid_closed' }])
+  expect((await pg.query('SELECT id FROM service_deposit_events WHERE deposit_id=$1', [deposit])).rows).toEqual([])
+})
+
+it('credits only the money a partial refund left of the deposit', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01' })
+  const params = Promise.resolve({ id })
+  const deposit = randomUUID()
+  await pg.transaction(async tx => {
+    await seedCollectedDeposit(tx, { tenantId: a.tenantId, appointmentId: id, customerId: a.customer,
+      actorId: a.actor, branchId: a.east, currency: 'KWD', openingId: a.register.openingId },
+      { depositId: deposit, amount: '3' })
+  })
+  // The manager refunds a part of the deposit, and the money goes back to the customer.
+  const intent = { action: 'decrease', amount: '1', expectedVersion: 1, reason: 'Approved partial refund' }
+  const issued = await approve(request('POST', intent, randomUUID()), { params })
+  expect(issued.status).toBe(201)
+  const { approvalId } = await issued.json()
+  expect((await adjust(request('POST', { ...intent, approvalId }, randomUUID()), { params })).status).toBe(200)
+  const [refund] = (await pg.query<{ id: string }>(
+    "SELECT id FROM service_deposit_refunds WHERE deposit_id=$1 AND purpose='adjustment'", [deposit])).rows
+  const payout = Promise.resolve({ id, refundId: refund.id })
+  expect((await selectRefund(request('POST', { method: 'cash', amount: '1', version: 1 }, randomUUID()),
+    { params: payout })).status).toBe(200)
+  expect((await confirmRefund(request('POST', { version: 2, reference: 'partial-cash', confirmed: true,
+    openingId: a.register.openingId, profileId: a.register.profileId }, randomUUID()),
+    { params: payout })).status).toBe(200)
+  // The visit is missed, and the money that is left becomes store credit.
+  expect((await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(200)
+  const [current] = (await pg.query<{ version: number }>('SELECT version FROM service_deposits WHERE id=$1',
+    [deposit])).rows
+  expect((await disposition(request('POST', { method: 'credit', expectedAppointmentVersion: 2,
+    expectedDepositVersion: current.version, amount: '2' }, randomUUID()), { params })).status).toBe(200)
+  expect((await pg.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
+    .toEqual([{ balance: '2.000' }])
+  expect((await pg.query('SELECT type,amount,balance_after FROM customer_credit_transactions WHERE customer_id=$1',
+    [a.customer])).rows).toEqual([{ type: 'add', amount: '2.000', balance_after: '2.000' }])
+  // The money of the deposit reconciles: 3.000 collected = 1.000 refunded + 2.000 credited.
+  expect((await pg.query('SELECT collected, applied, refunded, credited, state FROM service_deposits WHERE id=$1',
+    [deposit])).rows).toEqual([{ collected: '3.000', applied: '0.000', refunded: '1.000', credited: '2.000',
+    state: 'settled' }])
+})
+
+it('credits the money of the receipts that the refund left, not the receipts it emptied', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01' })
+  const params = Promise.resolve({ id })
+  const deposit = randomUUID()
+  const refund = randomUUID()
+  // The customer paid 2.000 and the manager collected 3.000 more, and the
+  // refund of 3.000 was recorded against the first receipt: that receipt is
+  // empty and the second one still holds 2.000.
+  await pg.transaction(async tx => {
+    await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
+      agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',8,2,'KWD','awaiting',$5)`,
+    [deposit, a.tenantId, id, a.customer, a.actor])
+    await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+      branch_id,actor_id,actor_kind,method,tender_account_id,transfer_reference,posting_state,occurred_at)
+      VALUES ($1,$2,1,gen_random_uuid(),'collect',2,'KWD',$3,$4,'staff','bank_transfer',$5,'receipt-1','disabled',now())`,
+    [a.tenantId, deposit, a.east, a.actor, a.bank])
+    await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+      branch_id,actor_id,actor_kind,approver_id,reason,approval_evidence,posting_state,occurred_at)
+      VALUES ($1,$2,2,gen_random_uuid(),'approve',0,'KWD',$3,$4,'staff',$4,'Approved increase','{}'::jsonb,
+        'not_applicable',now())`, [a.tenantId, deposit, a.east, a.actor])
+    await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+      branch_id,actor_id,actor_kind,method,tender_account_id,transfer_reference,approver_id,reason,posting_state,
+      occurred_at,source_event_id)
+      SELECT $1,$2,3,gen_random_uuid(),'adjust_in',3,'KWD',$3,$4,'staff','bank_transfer',$5,'receipt-2',$4,
+        'Approved increase','disabled',now(),
+        (SELECT id FROM service_deposit_events WHERE deposit_id=$2 AND kind='approve' LIMIT 1)`,
+    [a.tenantId, deposit, a.east, a.actor, a.bank])
+    await tx.query("UPDATE service_deposits SET collected=5, state='held', collecting_branch_id=$2 WHERE id=$1",
+    [deposit, a.east])
+    await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
+      branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,$6,'adjustment','3.000','KWD',$4,$5,$5,
+      'Partial refund','due')`, [refund, a.tenantId, deposit, a.east, a.actor, randomUUID()])
+    await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+      branch_id,actor_id,actor_kind,method,tender_account_id,transfer_reference,posting_state,occurred_at,refund_id,
+      source_event_id)
+      SELECT $1,$2,4,gen_random_uuid(),'refund','3.000','KWD',$3,$4,'staff','bank_transfer',$5,'partial-refund-1',
+        'disabled',now(),$6,(SELECT id FROM service_deposit_events WHERE deposit_id=$2 AND kind='collect' LIMIT 1)`,
+    [a.tenantId, deposit, a.east, a.actor, a.bank, refund])
+    await tx.query("UPDATE service_deposits SET refunded='3.000' WHERE id=$1", [deposit])
+  })
+  expect((await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(200)
+  const [current] = (await pg.query<{ version: number }>('SELECT version FROM service_deposits WHERE id=$1',
+    [deposit])).rows
+  expect((await disposition(request('POST', { method: 'credit', expectedAppointmentVersion: 2,
+    expectedDepositVersion: current.version, amount: '2' }, randomUUID()), { params })).status).toBe(200)
+  expect((await pg.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
+    .toEqual([{ balance: '2.000' }])
+  expect((await pg.query('SELECT collected, applied, refunded, credited, state FROM service_deposits WHERE id=$1',
+    [deposit])).rows).toEqual([{ collected: '5.000', applied: '0.000', refunded: '3.000', credited: '2.000',
+    state: 'settled' }])
+})
+
+it('turns a deposit that was never booked into store credit when the company starts booking its sales', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01' })
+  const params = Promise.resolve({ id })
+  const deposit = randomUUID()
+  await pg.transaction(async tx => {
+    await seedCollectedDeposit(tx, { tenantId: a.tenantId, appointmentId: id, customerId: a.customer,
+      actorId: a.actor, branchId: a.east, currency: 'KWD', openingId: a.register.openingId },
+      { depositId: deposit })
+  })
+  // The company turns its accounting on after the deposit was collected: the
+  // money of the deposit was never booked, so it is never booked now either.
+  await pg.query('UPDATE accounting_settings SET auto_post_sales=true WHERE tenant_id=$1', [a.tenantId])
+  expect((await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(200)
+  const [current] = (await pg.query<{ version: number }>('SELECT version FROM service_deposits WHERE id=$1',
+    [deposit])).rows
+  expect((await disposition(request('POST', { method: 'credit', expectedAppointmentVersion: 2,
+    expectedDepositVersion: current.version, amount: '2' }, randomUUID()), { params })).status).toBe(200)
+  expect((await pg.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
+    .toEqual([{ balance: '2.000' }])
+  expect((await pg.query("SELECT posting_state FROM service_deposit_events WHERE deposit_id=$1 AND kind='collect'",
+    [deposit])).rows).toEqual([{ posting_state: 'disabled' }])
+  expect((await pg.query('SELECT count(*)::int AS count FROM gl_entries WHERE tenant_id=$1', [a.tenantId])).rows)
+    .toEqual([{ count: 0 }])
+})
+
+it.each(['credit', 'refund'] as const)('records a missed visit once and resolves it by %s', async method => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01' })
+  const params = Promise.resolve({ id })
+  const deposit = randomUUID()
+  await pg.transaction(async tx => {
+    await seedCollectedDeposit(tx, { tenantId: a.tenantId, appointmentId: id, customerId: a.customer,
+      actorId: a.actor, branchId: a.east, currency: 'KWD', openingId: a.register.openingId }, { depositId: deposit })
+  })
+  const mark = () => status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })
+  expect((await mark()).status).toBe(200)
+  expect((await mark()).status).toBe(409)
+  expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows).toEqual([{ state: 'decision_due' }])
+  const alerts = await attention(request())
+  expect(alerts.status).toBe(200)
+  expect((await alerts.json()).rows).toEqual([expect.objectContaining({ id, status: 'no_show' })])
+  const decide = () => disposition(request('POST', { method, expectedAppointmentVersion: 2, expectedDepositVersion: 2,
+    amount: '2' }, randomUUID()), { params })
+  expect((await decide()).status).toBe(200)
+  expect((await decide()).status).toBe(409)
+  expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows)
+    .toEqual([{ state: method === 'credit' ? 'settled' : 'refund_due' }])
+  if (method === 'credit') {
+    expect((await pg.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
+      .toEqual([{ balance: '2.000' }])
+    expect((await pg.query('SELECT type,amount,balance_after FROM customer_credit_transactions WHERE customer_id=$1', [a.customer])).rows)
+      .toEqual([{ type: 'add', amount: '2.000', balance_after: '2.000' }])
+  } else {
+    const [refund] = (await pg.query<{ id: string }>('SELECT id FROM service_deposit_refunds WHERE deposit_id=$1 AND purpose=\'no_show\'', [deposit])).rows
+    const payoutParams = Promise.resolve({ id, refundId: refund.id })
+    expect((await selectRefund(request('POST', { method: 'cash', amount: '2', version: 1 }, randomUUID()), { params: payoutParams })).status).toBe(200)
+    const confirm = () => confirmRefund(request('POST', { version: 2, reference: 'no-show-cash', confirmed: true,
+      openingId: a.register.openingId, profileId: a.register.profileId }, randomUUID()), { params: payoutParams })
+    expect((await confirm()).status).toBe(200)
+    expect((await confirm()).status).toBe(409)
+    expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows).toEqual([{ state: 'settled' }])
+  }
+  expect((await pg.query("SELECT count(*)::int AS count FROM service_appointment_events WHERE appointment_id=$1 AND kind='no_show'", [id])).rows)
+    .toEqual([{ count: 1 }])
+})
