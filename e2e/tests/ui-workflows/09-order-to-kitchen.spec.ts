@@ -1,7 +1,7 @@
 import ar from '../../../messages/ar/pos.json'
 import en from '../../../messages/en/pos.json'
 import { expect, test, type Page } from '@playwright/test'
-import { loginViaAPI, navigateTo, posClickItem, setLocaleCookie } from './ui-helpers'
+import { loginViaAPI, navigateTo, openCartPane, posClickItem, setLocaleCookie } from './ui-helpers'
 
 function configured(key: string) {
   const value = process.env[key]
@@ -13,6 +13,13 @@ async function checkLayout(page: Page, width: number) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   if (width < 1024) {
     for (const button of await page.locator('button:visible:enabled').all()) {
+      // The Next dev overlay renders its buttons inside a shadow root hosted by
+      // NEXTJS-PORTAL; it is not part of the product UI.
+      const inDevOverlay = await button.evaluate(el => {
+        const root = el.getRootNode()
+        return root instanceof ShadowRoot && root.host.tagName === 'NEXTJS-PORTAL'
+      })
+      if (inDevOverlay) continue
       const box = await button.boundingBox()
       expect(Math.min(box?.height ?? 0, box?.width ?? 0)).toBeGreaterThanOrEqual(44)
     }
@@ -85,10 +92,13 @@ for (const locale of ['ar', 'en'] as const) {
           await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
           await checkLayout(page, width)
         }
+        // The order type and the cart live behind the register's Cart tab on phones
+        await openCartPane(pos)
         await pos.getByRole('button',{name:/Takeaway|سفري/i}).click()
         await posClickItem(pos, 'Hummus')
         const cart=(locale==='ar'?ar:en).cart
         const note='بدون ملح • Please pack separately • '.repeat(4).trim()
+        await openCartPane(pos)
         await pos.getByRole('button',{name:cart.editInstructions}).first().click()
         await pos.getByLabel(cart.instructions).fill(note)
         await Promise.all([
@@ -99,6 +109,7 @@ for (const locale of ['ar', 'en'] as const) {
           pos.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/items') && r.ok()),
           posClickItem(pos,'Hummus'),
         ])
+        await openCartPane(pos)
         const [response] = await Promise.all([
           pos.waitForResponse(r => r.request().method() === 'POST' && /\/restaurant-orders\/[^/]+\/send$/.test(r.url())),
           pos.getByRole('button', { name: /send to kitchen|إرسال.*مطبخ/i }).click(),
@@ -133,6 +144,7 @@ for (const locale of ['ar', 'en'] as const) {
         await number.click()
         await pos.getByRole('button',{name:/Open in POS|فتح في نقطة البيع/i}).click()
         await expect(pos).toHaveURL(new RegExp('restaurantOrderId='+order.id))
+        await openCartPane(pos)
         await expect(pos.getByText('Hummus').first()).toBeVisible()
         for (const [action,label] of [['all_ready',/All Ready|الكل جاهز/i],['mark_served',/Mark Served|تقديم الأصناف/i]] as const){
           const [result]=await Promise.all([

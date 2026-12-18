@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test'
-import {loginViaAPI,navigateTo,setLocaleCookie} from './ui-helpers'
+import {loginViaAPI,navigateTo,openCartPane,setLocaleCookie} from './ui-helpers'
 
 function fixture(key:string){
  const value=process.env['KITCHEN_'+key]
@@ -12,6 +12,7 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
   expect(origin.origin).toBe(baseURL)
   expect(['localhost','127.0.0.1','[::1]']).toContain(origin.hostname)
   const slug=fixture('TEST_SLUG')
+  const runningBillsLabel=locale==='ar'?'الفواتير المفتوحة':'Running bills'
   const devices=await Promise.all(['CASHIER','SECOND_CASHIER'].map(async role=>{
     const context=await browser.newContext({baseURL,viewport:{width,height:900}})
     await loginViaAPI(context.request,fixture(role+'_EMAIL'),fixture(role+'_PASSWORD'),slug)
@@ -40,8 +41,13 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
    expect(responses.find(r=>!r.ok())?.status()).toBe(409)
    const bill=await responses.find(r=>r.ok())!.json()
    for(const {page} of devices){
-    await page.getByRole('button',{name:/Running bills|الفواتير المفتوحة/i}).click()
+    // The running bills button sits in the cart pane, which is behind the
+    // register's Cart tab on phones. Its name is exact: an occupied table
+    // button also carries the "Running bills" label for screen readers.
+    await openCartPane(page)
+    await page.getByRole('button',{name:runningBillsLabel,exact:true}).click()
     await page.getByRole('button',{name:bill.orderNo}).click()
+    await openCartPane(page)
     await expect(page.getByText('Hummus').first()).toBeVisible()
    }
    const releaseReads=devices.map(({page},index)=>page.waitForResponse(async response=>{
