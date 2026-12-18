@@ -50,7 +50,24 @@ it('offers the collection of the deposit to the person who may collect it (P1-8)
   await screen.findByText(/ordinary POS/i)
 
   await waitFor(() => expect(mockDepositCollection).toHaveBeenCalled())
-  expect(mockDepositCollection.mock.calls[0][0]).toEqual({ appointmentId: visit.id })
+  // Station 4.11 (Carbon round 4, finding 9): the card is given the counter of
+  // the refresh, so it reads the deposit again when the appointment changes.
+  expect(mockDepositCollection.mock.calls[0][0]).toEqual({ appointmentId: visit.id, refresh: 0 })
+})
+
+it('offers the card of the deposit to the person who may see it (finding 9)', async () => {
+  renderActions({ canSeeDeposit: true })
+  await screen.findByText(/ordinary POS/i)
+
+  await waitFor(() => expect(mockDepositCollection).toHaveBeenCalled())
+  expect(mockDepositCollection.mock.calls[0][0]).toEqual({ appointmentId: visit.id, refresh: 0 })
+})
+
+it('keeps the card of the deposit away from a person who may neither see nor collect it (finding 9)', async () => {
+  renderActions({ canSeeDeposit: false, canCollect: false })
+  await screen.findByText(/ordinary POS/i)
+
+  expect(mockDepositCollection).not.toHaveBeenCalled()
 })
 
 it('offers no collection without the permission to collect (P1-8)', async () => {

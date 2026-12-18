@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import messages from '../../../../messages/en/serviceAppointments.json'
 import { DepositCollection } from '../DepositCollection'
@@ -51,4 +51,36 @@ it('hides Wamd when the tenant is not eligible', async () => {
   </NextIntlClientProvider>)
   fireEvent.click(await screen.findByRole('combobox', { name: 'Collection method' }))
   expect(screen.queryByRole('option', { name: 'Wamd' })).not.toBeInTheDocument()
+})
+
+/**
+ * Station 4.11 (Carbon round 4, finding 9): the card is a card of the deposit.
+ * When there is no deposit and the person may not agree one, it has nothing to
+ * say, and it renders nothing at all: a card that shows nothing is only noise
+ * on the panel of the appointment.
+ */
+it('renders nothing when there is no deposit and the person may not agree one', async () => {
+  jest.mocked(bookingRequest).mockResolvedValue({ ...detail, canAgree: false, deposit: null })
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: messages }}>
+    <DepositCollection appointmentId="fixture" />
+  </NextIntlClientProvider>)
+
+  await waitFor(() => expect(screen.queryByText(messages.deposit.loading)).toBeNull())
+  expect(screen.queryByRole('region', { name: messages.deposit.title })).toBeNull()
+  expect(screen.queryByText(messages.deposit.agreed)).toBeNull()
+})
+
+/**
+ * The card never takes the alert of the panel of the appointment: its own
+ * failure is a polite line of the card, and the alert of the panel stays for
+ * the actions of the appointment.
+ */
+it('keeps its own failure out of the alert of the panel', async () => {
+  jest.mocked(bookingRequest).mockRejectedValue(new Error('the network is gone'))
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: messages }}>
+    <DepositCollection appointmentId="fixture" />
+  </NextIntlClientProvider>)
+
+  expect(await screen.findByText(messages.deposit.loadFailed)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
 })

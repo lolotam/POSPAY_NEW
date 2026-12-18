@@ -50,12 +50,24 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     return () => { active = false }
   }, [path, revision, refresh, t])
 
-  if (!detail) return error ? <p role="alert">{error}</p> : <p role="status">{t('deposit.loading')}</p>
-  const { deposit } = detail
+  // The card of the deposit never takes the alert of the panel of the
+  // appointment: its own failure is a polite line of the card, and the alert
+  // of the panel stays for the actions of the appointment.
+  if (!detail) return error ? <p role="status">{error}</p> : <p role="status">{t('deposit.loading')}</p>
+  const deposit = detail.deposit ?? null
+  // Station 4.11 (Carbon round 4, finding 9): the card is a card of the
+  // deposit. When there is no deposit and the person may not agree one, it has
+  // nothing to say, and it renders nothing at all: a card that shows nothing
+  // is only noise on the panel of the appointment. A write that is still
+  // pending keeps its card, because the cashier has to be able to retry it.
+  if (!deposit && !detail.canAgree && !pending) return null
   const manual = method === 'wamd' || method === 'bank_transfer'
-  const opening = detail.openings.find(row => row.id === openingId)
-  const methods = detail.methods.filter(value => value === 'bank_transfer'
-    || (value === 'wamd' ? !!detail.salonMobile : detail.openings.length > 0))
+  // The answer of the server is read as it comes: a card never crashes the
+  // panel of the appointment because an answer was not the answer it wanted.
+  const openings = detail.openings ?? []
+  const opening = openings.find(row => row.id === openingId)
+  const methods = (detail.methods ?? []).filter(value => value === 'bank_transfer'
+    || (value === 'wamd' ? !!detail.salonMobile : openings.length > 0))
   const label = (value: Method) => ({
     cash: t('deposit.cash'), card: t('deposit.card'), knet: t('deposit.knet'),
     wamd: t('deposit.wamd'), bank_transfer: t('deposit.bankTransfer'),
@@ -104,7 +116,7 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
       <BookingSelect label={t('deposit.method')} rows={methods.map(value => ({ id: value, label: label(value) }))}
         value={method} setValue={value => { setMethod(value); setReference(''); setConfirmed(false) }} disabled={busy || uncertain} />
       {method && !manual && <BookingSelect label={t('deposit.shift')}
-        rows={detail.openings.map(row => ({ id: row.id, label: row.name }))}
+        rows={openings.map(row => ({ id: row.id, label: row.name }))}
         value={openingId} setValue={setOpeningId} disabled={busy || uncertain} />}
       {manual && <div className="grid gap-2">
         {method === 'wamd' && <p><bdi>{detail.salonMobile}</bdi></p>}
@@ -130,6 +142,6 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     {deposit?.state === 'awaiting' && methods.length === 0 && <p>{t('deposit.unavailable')}</p>}
     {pending && !detail.canAgree && !(deposit?.state === 'awaiting' && methods.length > 0) &&
       <Button className={button} disabled={busy} onClick={() => send(!!pending.display, pending.body)}>{t('retryWrite')}</Button>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="status">{error}</p>}
   </section>
 }

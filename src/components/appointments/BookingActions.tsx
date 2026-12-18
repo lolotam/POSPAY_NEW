@@ -125,8 +125,14 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
       {/* Station 4.11 (Carbon round 4, finding 9): the card of the deposit is
           shown to the people who may view the appointment or schedule it. The
           tools of the collection stay inside the card: they are the ones the
-          answer of GET /[id]/deposit offers (canAgree and methods). */}
-      {detail.canSeeDeposit !== false && <DepositCollection appointmentId={id} refresh={refresh} />}
+          answer of GET /[id]/deposit offers (canAgree and methods).
+
+          The card is only offered to the people the server named: the card
+          reads the deposit on its own, so a card that the server did not
+          offer would read a deposit nobody may see and would take the alert
+          of the panel away from the actions of the appointment. */}
+      {(detail.canSeeDeposit === true || detail.canCollect === true) &&
+        <DepositCollection appointmentId={id} refresh={refresh} />}
       <DepositRefund key={detail.collectingBranchId ?? detail.branchId}
         branchId={detail.collectingBranchId ?? detail.branchId} appointmentId={id} refresh={refresh} />
       {detail.needsResolution && <div className="grid gap-1" role="status">
