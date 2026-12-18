@@ -203,12 +203,14 @@ export function CartPanel({
   return (
     <div
       data-cart-region="root"
-      className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-pp-surface md:border-s shadow-pp-lg overflow-y-auto md:overflow-hidden md:h-full md:min-h-0"
+      className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-pp-surface md:border-s shadow-pp-lg overflow-y-auto md:h-full md:min-h-0"
     >
-      {/* Cart Header */}
+      {/* The panel is one scroll column on every size. The header, the lines
+          and the footer keep their natural height, so a short screen scrolls
+          the panel instead of cutting a part of it away. */}
       <div
         data-cart-region="header"
-        className={`px-5 py-4 border-b md:shrink-0 md:overflow-y-auto md:max-xl:max-h-[30dvh] ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
+        className={`px-5 py-4 border-b md:shrink-0 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
       >
         <div className="flex items-center justify-between mb-3">
           <div>
@@ -223,7 +225,7 @@ export function CartPanel({
           {isReturnMode && (
             <KitchenButton
               onClick={onCancelReturnMode}
-              className="px-3 py-1.5 bg-pp-surface-3 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3"
+              className="px-3 py-1.5 min-h-[44px] xl:min-h-0 bg-pp-surface-3 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3"
             >
               {t('common.cancel')}
             </KitchenButton>
@@ -386,10 +388,12 @@ export function CartPanel({
         )}
       </div>
 
-      {/* Cart Items */}
+      {/* Cart Items. On md+ the lines take the height of their content and
+          never shrink below a usable height, so the root scrolls them with
+          the rest of the panel instead of clipping the last line. */}
       <div
         data-cart-region="lines"
-        className="flex-none overflow-visible md:flex-1 md:min-h-0 md:overflow-y-auto"
+        className="flex-none overflow-visible md:grow md:shrink-0 md:basis-auto md:min-h-[180px]"
       >
         {cart.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
@@ -468,7 +472,7 @@ export function CartPanel({
                   {/* Quantity Controls */}
                   {item.quantityShare ? <div className="flex min-w-0 flex-wrap gap-1">
                     {([1,2] as const).map(divisor=><KitchenButton key={divisor} type="button"
-                      className="min-h-11 min-w-11 rounded border px-2 text-sm"
+                      className="min-h-[44px] min-w-[44px] rounded border px-2 text-sm"
                       data-testid={divisor===2?'return-half':'return-full'} disabled={divisor===2&&Boolean(item.serialNumberIds?.length)}
                       onClick={()=>onSplitShare?.(item.cartLineId,divisor)}>
                       {t(divisor===1?'billSplit.fullShare':'billSplit.halfShare')}
@@ -544,22 +548,20 @@ export function CartPanel({
         )}
       </div>
 
-      {/* Cart Footer */}
+      {/* Cart Footer. The summary of the sale stays in the normal flow of
+          the root, so it scrolls with the lines instead of covering them. */}
       <div
         data-cart-region="footer"
-        className={`border-t md:sticky md:bottom-0 md:shrink-0 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
+        className={`border-t md:shrink-0 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
       >
-        {/* The secondary content of the footer scrolls on its own, so an
-            exceptional amount of content never pushes the Pay action out of
-            the panel. */}
-        <div className="md:max-h-[45dvh] md:overflow-y-auto">
+        <div data-cart-region="footer-secondary">
         {/* Held Sales Indicator */}
-        {!isReturnMode && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px]">{t('openQueue')}</a>}
+        {!isReturnMode && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
         {!isReturnMode && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}
-            className="w-full px-5 py-3 bg-pp-warning-soft border-b border-pp-warning flex items-center justify-between hover:bg-pp-warning-soft transition-colors"
+            className="w-full px-5 py-3 min-h-[44px] xl:min-h-0 bg-pp-warning-soft border-b border-pp-warning flex items-center justify-between hover:bg-pp-warning-soft transition-colors"
           >
             <div className="flex items-center gap-2 text-pp-warning">
               <Clock size={18} />
@@ -664,18 +666,6 @@ export function CartPanel({
               <span>-{displayMoney(loyaltyRedeemValue, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
           )}
-          <div className={`flex justify-between text-2xl font-bold pt-2 border-t ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
-            <span>{isReturnMode ? t('cart.refund') : t('cart.total')}</span>
-            <span>{displayMoney(isReturnMode ? Math.abs(total) : (() => {
-              const tip = config.enableTips ? (tipAmount || 0) : 0
-              const rawPayable = addMoney(
-                subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
-                toAmountText(tip),
-                currencyCode,
-              )
-              return compareMoney(rawPayable, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawPayable
-            })(), currencyCode, { symbol: true, locale: moneyLocale })}</span>
-          </div>
         </div>
 
         </div>
@@ -685,9 +675,9 @@ export function CartPanel({
           {/* Send to Kitchen (Restaurant) */}
         {!isReturnMode && (!config.enableKitchenSend || !onSendToKitchen) && kitchenDocuments}
         {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
-          <div className="px-5 pb-2">
+          <div data-cart-region="footer-kitchen" className="px-5 pb-2">
             {restaurantReview && (
-              <KitchenButton type="button" className="min-h-11 min-w-11 w-full text-pp-primary" disabled={restaurantPending}
+              <KitchenButton type="button" className="min-h-[44px] min-w-[44px] w-full text-pp-primary" disabled={restaurantPending}
                 onClick={restaurantReview.onReview}>{restaurantReview.label}</KitchenButton>
             )}
             {restaurantError && <p role="alert" className="text-sm text-pp-danger">{restaurantError}</p>}
@@ -706,9 +696,29 @@ export function CartPanel({
         )}
 
         {paymentNotice}
+      </div>
 
-        {/* Action Buttons */}
-        <div className="px-5 pb-5 grid grid-cols-3 gap-3 [&>button]:min-h-[44px]">
+      {/* The grand total and the payment actions are the only part of the panel
+          that stays pinned: the seller's last step remains visible while the
+          rest of the content scrolls under the bar. */}
+      <div
+        data-cart-region="footer-actions"
+        className={`md:sticky md:bottom-0 z-10 shrink-0 border-t px-5 pt-3 pb-5 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
+      >
+        <div className={`flex justify-between text-2xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
+          <span>{isReturnMode ? t('cart.refund') : t('cart.total')}</span>
+          <span>{displayMoney(isReturnMode ? Math.abs(total) : (() => {
+            const tip = config.enableTips ? (tipAmount || 0) : 0
+            const rawPayable = addMoney(
+              subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
+              toAmountText(tip),
+              currencyCode,
+            )
+            return compareMoney(rawPayable, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawPayable
+          })(), currencyCode, { symbol: true, locale: moneyLocale })}</span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 mt-3 [&>button]:min-h-[44px]">
           <KitchenButton
             onClick={onClearCart}
             disabled={restaurantPending || cart.length === 0}

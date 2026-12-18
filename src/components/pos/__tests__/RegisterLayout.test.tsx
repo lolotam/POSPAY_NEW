@@ -463,7 +463,7 @@ describe('RegisterLayout with a real restaurant cart', () => {
     window.matchMedia = originalMatchMedia
   })
 
-  it('bounds the cart and lets the lines scroll on their own at 1024px', async () => {
+  it('scrolls the cart as one column and pins the payment actions at 1024px', async () => {
     createMatchMediaController(true)
 
     render(
@@ -476,11 +476,12 @@ describe('RegisterLayout with a real restaurant cart', () => {
 
     const root = document.querySelector('[data-cart-region="root"]') as HTMLElement
     const lines = document.querySelector('[data-cart-region="lines"]') as HTMLElement
-    const footer = document.querySelector('[data-cart-region="footer"]') as HTMLElement
+    const actions = document.querySelector('[data-cart-region="footer-actions"]') as HTMLElement
 
-    expect(root).toHaveClass('md:h-full', 'md:min-h-0', 'md:overflow-hidden')
-    expect(lines).toHaveClass('md:flex-1', 'md:min-h-0', 'md:overflow-y-auto')
-    expect(footer).toHaveClass('md:sticky', 'md:bottom-0', 'md:shrink-0')
+    expect(root).toHaveClass('md:h-full', 'md:min-h-0', 'overflow-y-auto')
+    expect(root).not.toHaveClass('md:overflow-hidden')
+    expect(lines).toHaveClass('md:min-h-[180px]')
+    expect(actions).toHaveClass('md:sticky', 'md:bottom-0')
 
     // The desktop wrapper keeps its neutral contents form: the panel is the
     // only thing that bounds itself.
@@ -504,9 +505,9 @@ describe('RegisterLayout with a real restaurant cart', () => {
     const cartTab = screen.getByRole('tab', { name: 'Cart (7)' })
     await user.click(cartTab)
 
-    const footer = document.querySelector('[data-cart-region="footer"]') as HTMLElement
-    expect(footer).toBeInstanceOf(HTMLElement)
-    expect(footer.contains(screen.getByRole('button', { name: 'Pay Bill' }))).toBe(true)
+    const root = document.querySelector('[data-cart-region="root"]') as HTMLElement
+    expect(root).toBeInstanceOf(HTMLElement)
+    expect(root.contains(screen.getByRole('button', { name: 'Pay Bill' }))).toBe(true)
 
     // The product pane is hidden, the cart pane carries the register.
     expect(screen.getByRole('tabpanel')).toHaveAttribute(
