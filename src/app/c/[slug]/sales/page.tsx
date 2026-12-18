@@ -8,17 +8,18 @@ import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
 import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
+import { Button } from '@ui-sdk/react/button'
 import { absMoney, addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
-import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
+import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download, XCircle, CheckCircle, AlertTriangle, Info } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { Pagination } from '@/components/ui/pagination'
-import { AlertModal } from '@/components/ui/alert-modal'
 import { CancellationReasonModal } from '@/components/modals'
 import { useCurrency } from '@/hooks/useCurrency'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -31,6 +32,29 @@ import { useErrorDisplay } from '@/lib/errors/adapter'
 import { isStaffProfileMissingRefusal } from '@/lib/pos/payment-refusal'
 import { Input } from '@/components/ui/input'
 import { PaymentMethodCell } from '@/components/sales/PaymentMethodCell'
+
+type AlertVariant = 'error' | 'success' | 'warning' | 'info'
+
+// The alert of the list (the refusal of a payment, the result of a void) is a
+// dialog of ui-sdk: the icon and the button keep the colour of its kind.
+const ALERT_ICONS = { error: XCircle, success: CheckCircle, warning: AlertTriangle, info: Info }
+const ALERT_ICON_CLASSES = {
+  error: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
+  success: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
+  warning: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-400',
+  info: 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400',
+}
+const ALERT_BUTTON_CLASSES = {
+  error: 'bg-red-600 hover:bg-red-700 focus:ring-red-500',
+  success: 'bg-green-600 hover:bg-green-700 focus:ring-green-500',
+  warning: 'bg-yellow-600 hover:bg-yellow-700 focus:ring-yellow-500',
+  info: 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-500',
+}
+
+function AlertIcon({ variant }: { variant: AlertVariant }) {
+  const Icon = ALERT_ICONS[variant]
+  return <Icon size={20} aria-hidden="true" />
+}
 
 interface SaleItem extends ReceiptShareLine {
   id: string
@@ -154,6 +178,7 @@ function hasBalanceDue(sale: Sale, currency: string): boolean {
 
 export default function SalesPage() {
   const t = useTranslations('sales')
+  const ui = useTranslations('ui')
   const splitText=useTranslations('pos.billSplit')
   const { describe, describeNetwork } = useErrorDisplay()
   const { currency: currencyCode } = useCurrency()
@@ -1090,13 +1115,41 @@ export default function SalesPage() {
         )
       })()}
 
-    <AlertModal
-      isOpen={alertModal.open}
-      onClose={() => setAlertModal({ ...alertModal, open: false })}
-      title={alertModal.title}
-      message={alertModal.message}
-      variant={alertModal.variant}
-    />
+    <Dialog
+      open={alertModal.open}
+      modal
+      onOpenChange={(open) => { if (!open) setAlertModal({ ...alertModal, open: false }) }}
+    >
+      <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)] transition-opacity" />
+      <DialogContent className="fixed inset-0 z-50 m-auto h-fit w-[calc(100%-2rem)] max-w-md gap-0 rounded border-0 bg-pp-surface p-0 text-pp-fg shadow-xl">
+        <div className="flex items-center justify-between border-b border-pp-border px-4 py-3">
+          <DialogTitle className="m-0 text-base font-semibold text-pp-fg">{alertModal.title}</DialogTitle>
+          <DialogClose
+            aria-label={ui('dialog.closeDialog')}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border-0 bg-transparent p-1 text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg"
+          >
+            <X size={18} aria-hidden="true" />
+          </DialogClose>
+        </div>
+        <div className="flex items-start gap-3 px-4 py-3">
+          <div className={`shrink-0 rounded-full p-2 ${ALERT_ICON_CLASSES[alertModal.variant]}`}>
+            <AlertIcon variant={alertModal.variant} />
+          </div>
+          <DialogDescription className="m-0 flex-1 pt-0.5 text-sm text-pp-fg-soft">
+            {alertModal.message}
+          </DialogDescription>
+        </div>
+        <div className="flex justify-end gap-2 rounded-b border-t border-pp-border bg-pp-surface-2 px-4 py-3">
+          <Button
+            type="button"
+            onClick={() => setAlertModal({ ...alertModal, open: false })}
+            className={`h-auto min-h-[44px] min-w-[44px] rounded border-0 px-3 py-1.5 text-sm text-pp-primary-fg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 ${ALERT_BUTTON_CLASSES[alertModal.variant]}`}
+          >
+            {ui('dialog.ok')}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
 
     <CancellationReasonModal
       isOpen={showVoidModal}

@@ -1,7 +1,9 @@
 'use client'
 import {BillSplitPanel} from './BillSplitPanel'
 import { redemptionRefusal, type RedemptionRefusal } from './split-payment'
-import { Button as StationButton } from '@ui-sdk/react/button'
+import { Button } from '@ui-sdk/react/button'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { Input } from '@ui-sdk/react/input'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCallback, useEffect, useRef } from 'react'
@@ -9,10 +11,8 @@ import { addMoney, compareMoney, fromMinor, moneyInputStep, parseMoneyInput, rou
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
-import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { cn } from '@/lib/utils'
 import { useCurrency } from '@/hooks/useCurrency'
 import { intlLocaleOf, resolveLocale } from '@/i18n/config'
 import { getCurrencyNotes } from '@/lib/utils/countries'
@@ -42,6 +42,13 @@ const CHECKOUT_PAYMENT_METHODS = [
   'mobile_payment',
   'knet',
 ] as const
+
+// The look of the buttons and the fields of the checkout, written on the ui-sdk
+// parts: the components of the SDK ship no styles of their own.
+const BUTTON_BASE =
+  'inline-flex items-center justify-center whitespace-nowrap rounded text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60'
+const INPUT_BASE =
+  'flex w-full rounded border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm transition-colors placeholder:text-pp-fg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-ring disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm max-md:text-[16px] max-xl:min-h-[44px] max-xl:min-w-[44px]'
 
 interface POSPaymentModalProps {
   isOpen: boolean
@@ -452,6 +459,19 @@ export function POSPaymentModal({
     setAmountPaid(amount)
   }
 
+  const ui = useTranslations('ui')
+  const contentRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  // A field React focused with its own autoFocus keeps the focus; otherwise the
+  // dialog opens on its close button.
+  const resolveInitialFocus = useCallback((): HTMLElement | undefined => {
+    const content = contentRef.current
+    if (!content) return undefined
+    const active = content.ownerDocument.activeElement
+    if (active instanceof HTMLElement && active !== content && content.contains(active)) return active
+    return closeButtonRef.current ?? content
+  }, [])
+
   const removeTender = (id: string) => {
     // The sale always keeps one tender: a sale without a tender has nothing
     // to pay with.
@@ -465,67 +485,95 @@ export function POSPaymentModal({
     }
   }
 
+  const footer = (
+    <div className="flex flex-wrap gap-3">
+      {splitOrderId&&!isReturnMode&&!processing&&<BillSplitPanel orderId={splitOrderId} currency={currencyCode}
+        minRedemptionPoints={loyaltyProgram?.minRedemptionPoints}/>}
+      <Button
+        type="button"
+        onClick={onClose}
+        disabled={processing}
+        className={cn(BUTTON_BASE, 'h-auto min-h-[44px] min-w-[44px] xl:min-h-0 flex-1 px-3 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2')}
+      >
+        {t('payment.cancel')}
+      </Button>
+      <Button
+        type="button"
+        data-testid="pos-submit" onClick={onCompleteSale}
+        disabled={
+          processing ||
+          // A redemption the server would refuse never leaves the screen.
+          (!isReturnMode && !!redemptionIssue) ||
+          (isReturnMode && refundMethod === 'credit' && !selectedCustomer) ||
+          (!isReturnMode && hasOnAccountTender && !selectedCustomer) ||
+          (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) ||
+          (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active')) ||
+          // Station 3.4: the sale is confirmed when nothing remains due. A
+          // sale that is put on the account of a customer may keep a
+          // balance: the customer owes it.
+          (!isReturnMode && !hasOnAccountTender && compareMoney(balanceDueText, zeroText, currencyCode) > 0) ||
+          // Station 3.4 (decision D3): the split of the refund has to add
+          // up to the amount of the refund.
+          (isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && !refundSplitValid)
+        }
+        className={`min-w-[44px] min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
+          isReturnMode
+            ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
+            : compareMoney(balanceDueText, zeroText, currencyCode) > 0
+            ? 'bg-pp-warning hover:bg-pp-warning active:bg-pp-warning'
+            : 'bg-pp-success hover:bg-pp-success active:bg-pp-success'
+        }`}
+      >
+        {processing ? (
+          <span className="flex items-center justify-center gap-2">
+            <Loader2 className="animate-spin" size={20} aria-hidden="true" />
+            {t('payment.processing')}
+          </span>
+        ) : isReturnMode ? (
+          t('payment.refundTitle')
+        ) : (
+          t('payment.completeSale')
+        )}
+      </Button>
+    </div>
+  )
+
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={closeUnlessProcessing}
-      showCloseButton={!processing}
-      title={isReturnMode ? t('payment.refundTitle') : t('payment.title')}
-      size="md"
-      footer={
-        <div className="flex flex-wrap gap-3">
-          {splitOrderId&&!isReturnMode&&!processing&&<BillSplitPanel orderId={splitOrderId} currency={currencyCode}
-            minRedemptionPoints={loyaltyProgram?.minRedemptionPoints}/>}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            disabled={processing}
-            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 flex-1 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
-          >
-            {t('payment.cancel')}
-          </Button>
-          <StationButton
-            type="button"
-            data-testid="pos-submit" onClick={onCompleteSale}
-            disabled={
-              processing ||
-              // A redemption the server would refuse never leaves the screen.
-              (!isReturnMode && !!redemptionIssue) ||
-              (isReturnMode && refundMethod === 'credit' && !selectedCustomer) ||
-              (!isReturnMode && hasOnAccountTender && !selectedCustomer) ||
-              (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) ||
-              (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active')) ||
-              // Station 3.4: the sale is confirmed when nothing remains due. A
-              // sale that is put on the account of a customer may keep a
-              // balance: the customer owes it.
-              (!isReturnMode && !hasOnAccountTender && compareMoney(balanceDueText, zeroText, currencyCode) > 0) ||
-              // Station 3.4 (decision D3): the split of the refund has to add
-              // up to the amount of the refund.
-              (isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && !refundSplitValid)
-            }
-            className={`min-w-[44px] min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
-              isReturnMode
-                ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
-                : compareMoney(balanceDueText, zeroText, currencyCode) > 0
-                ? 'bg-pp-warning hover:bg-pp-warning active:bg-pp-warning'
-                : 'bg-pp-success hover:bg-pp-success active:bg-pp-success'
-            }`}
-          >
-            {processing ? (
-              <span className="flex items-center justify-center gap-2">
-                <Loader2 className="animate-spin" size={20} aria-hidden="true" />
-                {t('payment.processing')}
-              </span>
-            ) : isReturnMode ? (
-              t('payment.refundTitle')
-            ) : (
-              t('payment.completeSale')
-            )}
-          </StationButton>
-        </div>
-      }
+    <Dialog
+      open={isOpen}
+      modal
+      closeOnOutsidePress={false}
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen) return
+        // The back gesture of a phone never dismisses the checkout.
+        if (details.reason === 'swipe' || details.reason === 'back') {
+          details.cancel()
+          return
+        }
+        closeUnlessProcessing()
+      }}
     >
+      <DialogBackdrop className="bg-[var(--pp-overlay)] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+      <DialogContent
+        ref={contentRef}
+        initialFocus={resolveInitialFocus}
+        className="fixed inset-0 z-50 m-auto h-fit max-h-[90dvh] w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-lg flex flex-col gap-0 overflow-hidden rounded-pp-md border-0 bg-pp-surface p-0 text-pp-fg shadow-pp-md transition-all duration-200 data-starting-style:opacity-0 data-starting-style:translate-y-4 data-ending-style:opacity-0 data-ending-style:translate-y-4"
+      >
+        <div className="flex flex-shrink-0 items-center justify-between border-b border-pp-border px-4 py-3">
+          <DialogTitle className="m-0 pe-10 text-base font-semibold text-pp-fg">
+            {isReturnMode ? t('payment.refundTitle') : t('payment.title')}
+          </DialogTitle>
+          {!processing && (
+            <DialogClose
+              ref={closeButtonRef}
+              aria-label={ui('dialog.closeDialog')}
+              className="absolute top-2 end-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-pp-sm border-0 bg-transparent p-1 text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg xl:min-h-8 xl:min-w-8"
+            >
+              <X size={18} className="size-[18px]" aria-hidden="true" />
+            </DialogClose>
+          )}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm text-pp-fg-soft">
       <div className="space-y-5">
         <OfflineStatus locale={registerLocale}/>
         <a href="/pos/register" className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs">{t('queueAccess')}</a>
@@ -604,7 +652,7 @@ export function POSPaymentModal({
                   : refundableTenders.length > 0 && !paidRefundMethods.has(methodId)
                 const selected = !disabled && refundMethod === methodId
                 return (
-                  <StationButton
+                  <Button
                     key={methodId}
                     type="button"
                     onClick={() => setRefundMethod(methodId)}
@@ -621,7 +669,7 @@ export function POSPaymentModal({
                         {tenderLabel(methodId)}
                       </span>
                     </span>
-                  </StationButton>
+                  </Button>
                 )
               })}
             </div>
@@ -658,7 +706,6 @@ export function POSPaymentModal({
                       </FieldDescription>
                       <Input
                         type="number"
-                        size="default"
                         min={0}
                         step={moneyInputStep(currencyCode)}
                         value={share?.amount ?? ''}
@@ -670,7 +717,7 @@ export function POSPaymentModal({
                           onRefundSplitChange(next)
                         }}
                         aria-label={tenderLabel(tender.method)}
-                        className="w-32 min-h-[44px] min-w-[44px] xl:min-h-0"
+                        className={cn(INPUT_BASE, 'h-8 w-32 px-2.5 py-1 min-h-[44px] min-w-[44px] xl:min-h-0')}
                       />
                     </div>
                   </Field>
@@ -701,7 +748,6 @@ export function POSPaymentModal({
                 <div className="flex gap-2">
                   <Input
                     type="number"
-                    size="default"
                     min={0}
                     max={selectedCustomer.loyaltyPoints}
                     value={loyaltyPointsToRedeem}
@@ -710,9 +756,9 @@ export function POSPaymentModal({
                       setLoyaltyPointsToRedeem(val > 0 ? String(val) : '')
                     }}
                     placeholder={t('payment.pointsToRedeem')}
-                    className="flex-1 min-h-[44px] min-w-[44px] xl:min-h-0"
+                    className={cn(INPUT_BASE, 'h-8 flex-1 px-2.5 py-1 min-h-[44px] min-w-[44px] xl:min-h-0')}
                   />
-                  <StationButton
+                  <Button
                     type="button"
                     onClick={() => {
                       // The redemption is refused with a sentence of its own: the
@@ -738,7 +784,7 @@ export function POSPaymentModal({
                     className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
                   >
                     {t('payment.apply')}
-                  </StationButton>
+                  </Button>
                 </div>
                 {loyaltyRedeemPoints > 0 && (
                   <p className="text-xs text-pp-accent">
@@ -748,25 +794,25 @@ export function POSPaymentModal({
                     })}
                   </p>
                 )}
-                <StationButton
+                <Button
                   type="button"
                   onClick={() => { setLoyaltyPointsToRedeem(''); setShowLoyaltyRedeem(false) }}
                   className="min-w-[44px] min-h-[44px] text-xs text-pp-fg-muted hover:text-pp-fg-soft"
                 >
                   {t('payment.cancel')}
-                </StationButton>
+                </Button>
               </div>
             ) : (
               <div className="flex gap-2">
-                <StationButton
+                <Button
                   type="button"
                   onClick={() => setShowLoyaltyRedeem(true)}
                   className="min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
                 >
                   {t('payment.redeemPoints')}
-                </StationButton>
+                </Button>
                 {loyaltyRedeemPoints > 0 && (
-                  <StationButton
+                  <Button
                     type="button"
                     onClick={() => {
                       setLoyaltyPointsToRedeem('')
@@ -779,7 +825,7 @@ export function POSPaymentModal({
                     className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >
                     {t('payment.clear')}
-                  </StationButton>
+                  </Button>
                 )}
               </div>
             )}
@@ -802,7 +848,7 @@ export function POSPaymentModal({
               <span className="text-lg font-bold text-pp-success">{displayMoney(customerCredit, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
             <div className="flex gap-2">
-              <StationButton
+              <Button
                 type="button"
                 onClick={() => {
                   const customerCreditText = moneyText(customerCredit, currencyCode)
@@ -817,9 +863,9 @@ export function POSPaymentModal({
                 className="min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success active:bg-pp-success"
               >
                 {t('payment.useCredit')}
-              </StationButton>
+              </Button>
               {compareMoney(creditUsedText, zeroText, currencyCode) > 0 && (
-                <StationButton
+                <Button
                   type="button"
                   onClick={() => {
                     setCreditAmount('')
@@ -828,7 +874,7 @@ export function POSPaymentModal({
                   className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
                   {t('payment.clear')}
-                </StationButton>
+                </Button>
               )}
             </div>
           </div>
@@ -844,7 +890,7 @@ export function POSPaymentModal({
               {enabledPaymentMethods.map(pm => {
                 const Icon = PAYMENT_METHOD_ICONS[pm.paymentMethod] || Banknote
                 return (
-                  <StationButton
+                  <Button
                     key={pm.paymentMethod}
                     type="button"
                     onClick={() => {
@@ -873,7 +919,7 @@ export function POSPaymentModal({
                         {tenderLabel(pm.paymentMethod)}
                       </span>
                     </span>
-                  </StationButton>
+                  </Button>
                 )
               })}
             </div>
@@ -911,15 +957,13 @@ export function POSPaymentModal({
                     </span>
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
                       onClick={() => removeTender(tender.id)}
                       disabled={tenders.length <= 1}
                       // The control names the tender it removes: every row of
                       // the list carries its own tender.
                       aria-label={t('payment.removeTenderNamed', { method: tenderLabel(tender.method) })}
                       title={t('payment.removeTender')}
-                      className="min-h-[44px] min-w-[44px] text-pp-fg-muted hover:text-pp-danger disabled:opacity-40"
+                      className={cn(BUTTON_BASE, 'h-8 w-8 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger active:bg-pp-surface-3 disabled:opacity-40')}
                     >
                       <X size={16} aria-hidden="true" />
                     </Button>
@@ -930,10 +974,9 @@ export function POSPaymentModal({
 
             <Button
               type="button"
-              variant="outline"
               onClick={addTender}
               disabled={tenders.length >= 10}
-              className="mt-3 w-full min-h-[44px] min-w-[44px] xl:min-h-0 gap-2"
+              className={cn(BUTTON_BASE, 'mt-3 w-full h-8 px-3 py-1.5 gap-2 min-h-[44px] min-w-[44px] xl:min-h-0 border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm hover:bg-pp-surface-2 active:bg-pp-surface-3 active:border-pp-fg-soft')}
             >
               <Plus size={16} aria-hidden="true" />
               {t('payment.addTender')}
@@ -951,15 +994,14 @@ export function POSPaymentModal({
             <div className="flex gap-2">
               <Input
                 type="text"
-                size="default"
                 value={giftCardNumber}
                 onChange={(e) => setGiftCardNumber(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') onLookupGiftCard() }}
                 placeholder={t('payment.giftCardNumberPlaceholder')}
-                className="flex-1 min-h-[44px] min-w-[44px] xl:min-h-0"
+                className={cn(INPUT_BASE, 'h-8 flex-1 px-2.5 py-1 min-h-[44px] min-w-[44px] xl:min-h-0')}
                 autoFocus
               />
-              <StationButton
+              <Button
                 type="button"
                 onClick={onLookupGiftCard}
                 disabled={giftCardLookupLoading || !giftCardNumber.trim()}
@@ -968,7 +1010,7 @@ export function POSPaymentModal({
                 className="min-h-[44px] min-w-[44px] px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning active:bg-pp-warning disabled:opacity-50"
               >
                 {giftCardLookupLoading ? <Loader2 className="animate-spin" size={18} aria-hidden="true" /> : <Search size={18} aria-hidden="true" />}
-              </StationButton>
+              </Button>
             </div>
             {giftCardInfo && (
               <div className="mt-3 p-3 bg-pp-surface rounded-xl border border-pp-warning">
@@ -1017,7 +1059,6 @@ export function POSPaymentModal({
             </label>
             <Input
               type="number"
-              size="lg"
               step={moneyInputStep(currencyCode)}
               min={0}
               value={amountPaid}
@@ -1031,16 +1072,15 @@ export function POSPaymentModal({
                   : nonNegativeText
                 setAmountPaid(moneyText(clampedText, currencyCode))
               }}
-              className="min-h-[44px] min-w-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
+              className={cn(INPUT_BASE, 'h-9 px-3 py-1.5 min-h-[44px] min-w-[44px] xl:min-h-0 text-xl sm:text-xl font-bold')}
             />
             <div className="flex flex-wrap gap-2 mt-3">
               {quickAmounts.map((qa) => (
                 <Button
                   key={qa.id}
                   type="button"
-                  variant="secondary"
                   onClick={() => setAmountPaid(moneyText(qa.value, currencyCode))}
-                  className="h-auto min-h-[44px] min-w-[44px] shrink-0 px-4 py-2 bg-pp-surface-2 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
+                  className={cn(BUTTON_BASE, 'h-auto px-4 py-2 gap-1.5 min-h-[44px] min-w-[44px] shrink-0 bg-pp-surface-2 text-pp-fg-soft shadow-sm hover:bg-pp-surface-3 active:bg-pp-surface-3 active:brightness-90')}
                 >
                   {qa.label}
                 </Button>
@@ -1084,6 +1124,11 @@ export function POSPaymentModal({
           </div>
         )}
       </div>
-    </Modal>
+        </div>
+        <div className="flex-shrink-0 rounded-b-pp-md border-t border-pp-border bg-pp-surface-2 px-4 py-3">
+          {footer}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
