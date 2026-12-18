@@ -3,7 +3,6 @@
 import {
   RESTAURANT_ORDER_TYPES,
   allowedOrderTypesFor,
-  canTakeOrderTypeFor,
 } from '../restaurant-order-type-policy'
 import { orderTypeEnum } from '@/lib/db/schema'
 import { orderTypeValues } from '@/lib/validation/schemas/common'
@@ -24,29 +23,26 @@ describe('the order types a person may take', () => {
 
   it('gives the tables and the cars to the waiter', () => {
     expect(allowedOrderTypesFor('waiter', true)).toEqual(['dine_in', 'drive_through'])
-    expect(canTakeOrderTypeFor('waiter', true, 'dine_in')).toBe(true)
-    expect(canTakeOrderTypeFor('waiter', true, 'drive_through')).toBe(true)
-    expect(canTakeOrderTypeFor('waiter', true, 'takeaway')).toBe(false)
-    expect(canTakeOrderTypeFor('waiter', true, 'delivery')).toBe(false)
   })
 
   it('gives no order type to a person who may not take a restaurant order', () => {
     expect(allowedOrderTypesFor('sales_manager', false)).toEqual([])
-    expect(canTakeOrderTypeFor('sales_manager', false, 'takeaway')).toBe(false)
-    expect(canTakeOrderTypeFor('technician', false, 'dine_in')).toBe(false)
+    expect(allowedOrderTypesFor('technician', false)).toEqual([])
+    expect(allowedOrderTypesFor('waiter', false)).toEqual([])
   })
 
-  it('gives every type to a role outside the restaurant when the company opens the permission to it', () => {
+  it('gives no order type to a role outside the restaurant', () => {
     // A company may grant the permission to take restaurant orders to a role
-    // that is not a role of the restaurant. That role has no order of its own
-    // to keep, so it takes every type.
-    expect(allowedOrderTypesFor('pos_user', true)).toEqual([...RESTAURANT_ORDER_TYPES])
+    // that is not a role of the restaurant, and to a custom role of it. The
+    // rule is an allow-list: that role takes nothing, because the orders of
+    // the restaurant belong to the roles of the restaurant.
+    expect(allowedOrderTypesFor('pos_user', true)).toEqual([])
+    expect(allowedOrderTypesFor('sales_manager', true)).toEqual([])
+    expect(allowedOrderTypesFor('not_a_role', true)).toEqual([])
   })
 
   it('gives no order type to a role that cannot be read', () => {
     expect(allowedOrderTypesFor('', true)).toEqual([])
-    expect(canTakeOrderTypeFor('', true, 'takeaway')).toBe(false)
-    expect(allowedOrderTypesFor('not_a_role', true)).toEqual([...RESTAURANT_ORDER_TYPES])
   })
 
   it('names the order types of the database', () => {

@@ -11,12 +11,12 @@ import { allowedOrderTypesFor, type RestaurantOrderType } from './restaurant-ord
  * a person with a custom role is judged on the base role of that custom
  * role. The server knows both, and it knows the grants of the company, so
  * the answer it gives is the one the routes will apply.
+ *
+ * A role that is not a role of the restaurant takes no order type, even when
+ * the company opened the permission to take restaurant orders to it: the
+ * rule of the policy is an allow-list, and it fails closed.
  */
 export interface OrderTypeAccess {
-  /** The role the decisions are taken on: the base role of the custom role. */
-  role: string
-  /** Whether the person holds the permission to take restaurant orders. */
-  mayTakeRestaurantOrders: boolean
   /** The order types the person may take. */
   types: readonly RestaurantOrderType[]
 }
@@ -33,8 +33,6 @@ export function orderTypeAccess(session: Session | CompanySession | null): Order
   )
   const role = sessionEffectiveRole(session)
   return {
-    role,
-    mayTakeRestaurantOrders,
     types: allowedOrderTypesFor(role, mayTakeRestaurantOrders),
   }
 }

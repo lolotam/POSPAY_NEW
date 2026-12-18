@@ -6,7 +6,7 @@ import {requireBranchAccess} from '@/lib/branches/scope'
 import {validateBody} from '@/lib/validation/helpers'
 import {posOfflineActions as actions,posOfflineGrants as grants,posOfflineReviews as reviews} from '@/lib/db/schema'
 import {proof,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
-import {authenticated,consume,locked,fail,profile,sellingAccess} from '@/lib/pos/offline/device'
+import {authenticated,consume,locked,fail,orderingAccess,profile} from '@/lib/pos/offline/device'
 import {fresh} from '@/lib/pos/offline/webauthn'
 import {event,replay} from '@/lib/pos/offline/replay'
 
@@ -18,7 +18,7 @@ export async function POST(request:Request){
    if(!parsed.success)return parsed.response
    const {deviceId,originalGrantId,currentGrantId,actionIds}=parsed.data
    const {db,tenantId,userId}=c
-   sellingAccess(c)
+   orderingAccess(c)
    const bills=await db.select({id:actions.clientOrderId}).from(actions).where(and(
      eq(actions.tenantId,tenantId),eq(actions.deviceId,deviceId),
      eq(actions.grantId,originalGrantId),eq(actions.userId,userId),inArray(actions.id,actionIds)))

@@ -1014,7 +1014,7 @@ export async function POST(request: NextRequest) {
         // bill leaves nothing half settled and no key reserved.
         if (restaurantOrderId && !isReturn) {
             const [storedOrder] = await db
-                .select({ orderType: restaurantOrders.orderType })
+                .select({ orderType: restaurantOrders.orderType, branchId: restaurantOrders.branchId })
                 .from(restaurantOrders)
                 .where(and(
                     eq(restaurantOrders.id, restaurantOrderId),
@@ -1022,6 +1022,12 @@ export async function POST(request: NextRequest) {
                 ))
                 .limit(1)
             if (!storedOrder) {
+                return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
+            }
+            // The scope of the branch comes before the type of the order: an
+            // order of another branch is answered like an order that does not
+            // exist, and never as a refusal of its type.
+            if (!isRowInScope(scopeOf(session), storedOrder)) {
                 return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })
             }
             if (!canActOnStoredOrderType(session, storedOrder.orderType)) {

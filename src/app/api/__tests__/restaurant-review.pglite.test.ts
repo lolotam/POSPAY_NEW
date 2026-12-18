@@ -367,6 +367,74 @@ describe('the roles of the restaurant take the orders', () => {
 })
 
 /**
+ * The cancellation of an order is the work of the station of the restaurant.
+ *
+ * The cashier takes the orders of the restaurant, closes them and tips them,
+ * and never cancels one: the cancellation asks the permission to manage the
+ * orders of the restaurant. The close and the tip stay with the people who
+ * take the orders.
+ */
+describe('the cancellation of an order is the work of the station of the restaurant', () => {
+  function sessionOf(role: string, id: string) {
+    ;(authWithCompany as jest.Mock).mockResolvedValue({
+      user: { id, tenantId: f.a.tenantId, tenantSlug: 'kitchen-a', role, mode: 'company',
+        isOwner: role === 'owner', businessType: 'restaurant' },
+    })
+  }
+
+  async function openBill() {
+    const body = await bill()
+    await pg.query("update restaurant_orders set status='open' where id=$1", [body.restaurantOrderId])
+    return body
+  }
+
+  it('refuses the cancellation of the cashier and keeps the order', async () => {
+    const body = await openBill()
+    sessionOf('cashier', f.cashier)
+    const id = body.restaurantOrderId
+    const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
+      expectedUpdatedAt: body.expectedUpdatedAt, status: 'cancelled', cancellationReason: 'Wrong order',
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'Insufficient permissions' })
+    expect((await pg.query('select status from restaurant_orders where id=$1', [id])).rows).toEqual([{ status: 'open' }])
+  })
+
+  it('lets the manager cancel the order', async () => {
+    const body = await openBill()
+    sessionOf('manager', f.cashier)
+    const id = body.restaurantOrderId
+    const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
+      expectedUpdatedAt: body.expectedUpdatedAt, status: 'cancelled', cancellationReason: 'Wrong order',
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(200)
+    expect((await pg.query('select status from restaurant_orders where id=$1', [id])).rows).toEqual([{ status: 'cancelled' }])
+  })
+
+  it('keeps the close of the cashier', async () => {
+    const body = await openBill()
+    sessionOf('cashier', f.cashier)
+    const id = body.restaurantOrderId
+    const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
+      expectedUpdatedAt: body.expectedUpdatedAt, status: 'closed',
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(200)
+    expect((await pg.query('select status from restaurant_orders where id=$1', [id])).rows).toEqual([{ status: 'closed' }])
+  })
+
+  it('keeps the tip of the cashier', async () => {
+    const body = await openBill()
+    sessionOf('cashier', f.cashier)
+    const id = body.restaurantOrderId
+    const response = await PUT(request('restaurant-orders/' + id, 'PUT', {
+      expectedUpdatedAt: body.expectedUpdatedAt, tipAmount: '0.500',
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(200)
+    expect((await pg.query('select tip_amount from restaurant_orders where id=$1', [id])).rows).toEqual([{ tip_amount: '0.500' }])
+  })
+})
+
+/**
  * Owner decision D1: whether the waiter collects the money is a setting of the
  * company.
  *

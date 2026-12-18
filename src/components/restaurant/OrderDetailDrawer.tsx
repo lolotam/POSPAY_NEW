@@ -141,6 +141,9 @@ export function OrderDetailDrawer({
   // counter.
   const canTakeOrders = usePermission('takeRestaurantOrders')
   const canCreateSales = usePermission('createSales')
+  // The cancellation of an order is the work of the station of the
+  // restaurant: the button is only there for the people who drive it.
+  const canManageOrders = usePermission('manageRestaurantOrders')
   const allowedOrderTypes = useAllowedOrderTypes()
   const orderTypeLabels: Record<string, string> = {
     dine_in: tPos('orderType.dineIn'),
@@ -604,14 +607,16 @@ export function OrderDetailDrawer({
                 onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(order.id))}>
                 {t('openPos')}
               </LineButton>}
-              <LineButton
-                type="button"
-                onClick={() => setShowCancellationModal(true)}
-                disabled={processingAction}
-                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-danger bg-transparent hover:bg-pp-danger-soft active:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger shadow-none rounded transition-colors"
-              >
-                {t('drawer.cancelOrder')}
-              </LineButton>
+              {canManageOrders && (
+                <LineButton
+                  type="button"
+                  onClick={() => setShowCancellationModal(true)}
+                  disabled={processingAction}
+                  className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-danger bg-transparent hover:bg-pp-danger-soft active:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger shadow-none rounded transition-colors"
+                >
+                  {t('drawer.cancelOrder')}
+                </LineButton>
+              )}
               <div className="flex gap-2">
                 {isOpen_ && (
                   <LineButton

@@ -3959,10 +3959,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         </Suspense>
         {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}
           timeZone={formatting.context.timeZone} catalog={{menu:items,tables,customers,links:cart.flatMap(line=>line.modifiers??[])}}/>}
-        {/* The register of the offline money belongs to the people who may
-            collect it: the register of the offline sale is refused for the
-            others. */}
-        {company.businessType==="restaurant" && userId && canCollectPayment && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
+        {/* The register of the offline orders belongs to the people who take
+            the orders: the waiter prepares his register and writes the orders
+            of his tables and of his cars without a connection. The money of
+            the register stays with the people who may collect it, so the
+            controls of the cart ask the permission of the collection. */}
+        {company.businessType==="restaurant" && userId && canTakeRestaurantOrders && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
           tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
         {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
         {config.enableKitchenSend && activeBranchId && canTakeRestaurantOrders && <div className="flex shrink-0 flex-wrap gap-2 px-2 py-1">

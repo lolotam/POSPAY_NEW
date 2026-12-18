@@ -22,6 +22,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const result = await withAuthTenant(async (session, db) => {
     const resource = validateParams(await params, idParamSchema)
     if (!resource.success) return resource.response
+    // The screen of the print decides which permission the ticket needs. The
+    // first gate does not read the body: a caller who may print neither ticket
+    // is refused before the request itself is read.
+    const deniedTake = requirePermission(session, 'takeRestaurantOrders')
+    const deniedManage = requirePermission(session, 'manageRestaurantOrders')
+    if (deniedTake && deniedManage) return deniedTake
     const body = await validateBody(request, printRequest)
     if (!body.success) return body.response
     // The ticket of the cashier belongs to the people who take the orders:

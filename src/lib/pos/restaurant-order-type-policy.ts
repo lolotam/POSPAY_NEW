@@ -18,13 +18,40 @@ export type RestaurantOrderType = (typeof RESTAURANT_ORDER_TYPES)[number]
 export const ORDER_TYPE_NOT_ALLOWED = 'ORDER_TYPE_NOT_ALLOWED'
 
 /** Every order type of the restaurant. */
-export const ALL_ORDER_TYPES: readonly RestaurantOrderType[] = RESTAURANT_ORDER_TYPES
+const ALL_ORDER_TYPES: readonly RestaurantOrderType[] = RESTAURANT_ORDER_TYPES
 
 /**
  * The order types of the waiter: the orders of the tables and the orders of
  * the cars, and never a takeaway or a delivery.
  */
-export const WAITER_ORDER_TYPES: readonly RestaurantOrderType[] = ['dine_in', 'drive_through']
+const WAITER_ORDER_TYPES: readonly RestaurantOrderType[] = ['dine_in', 'drive_through']
+
+/**
+ * The order types of the roles of the restaurant.
+ *
+ * The list is an allow-list: a role that is not named here takes no order
+ * type at all. The roles of the restaurant are the owner, the manager, the
+ * cashier, the chef and the waiter.
+ *
+ * The owner, the manager and the cashier take every type of the restaurant:
+ * the counter takes the takeaway and the delivery of the house, and the
+ * station of the restaurant drives them.
+ *
+ * The chef takes every type as well: the chef takes the orders of the
+ * restaurant when the station of the kitchen asks him to, and he takes them
+ * as the counter does, the whole of them and not a part.
+ *
+ * The waiter takes the orders of the tables and of the cars, and never a
+ * takeaway or a delivery, because the counter and the driver are the ones of
+ * those orders.
+ */
+const ORDER_TYPES_BY_ROLE: Record<string, readonly RestaurantOrderType[]> = {
+  owner: ALL_ORDER_TYPES,
+  manager: ALL_ORDER_TYPES,
+  cashier: ALL_ORDER_TYPES,
+  chef: ALL_ORDER_TYPES,
+  waiter: WAITER_ORDER_TYPES,
+}
 
 /**
  * The order types a person may take.
@@ -32,33 +59,15 @@ export const WAITER_ORDER_TYPES: readonly RestaurantOrderType[] = ['dine_in', 'd
  * The permission to take restaurant orders is the gate: a person who does
  * not hold it takes no order type at all, whatever their role is.
  *
- * A person who holds it takes every type, except the waiter: the waiter
- * takes the orders of the tables and of the cars, and never a takeaway or
- * a delivery, because the counter and the driver are the ones of those
- * orders. A company may grant the permission to a role that is not a role
- * of the restaurant (a pos_user, for example); that role then takes every
- * type, because it has no order of its own to keep.
+ * A role that is not a role of the restaurant takes no order type either,
+ * even when the company opened the permission to take restaurant orders to
+ * it: a custom role of a pos_user or of a sales_manager is not a role of
+ * the restaurant, and it takes nothing. The rule fails closed.
  */
 export function allowedOrderTypesFor(
   role: string,
   mayTakeRestaurantOrders: boolean,
 ): readonly RestaurantOrderType[] {
   if (!role || !mayTakeRestaurantOrders) return []
-  if (role === 'waiter') return WAITER_ORDER_TYPES
-  return ALL_ORDER_TYPES
-}
-
-/**
- * May the person of this role take an order of this type?
- *
- * The role is the base role of the person: a person with a custom role is
- * judged on the base role of the custom role, the same way the permissions
- * are judged (see hasPermission in src/lib/auth/roles.ts).
- */
-export function canTakeOrderTypeFor(
-  role: string,
-  mayTakeRestaurantOrders: boolean,
-  type: string,
-): boolean {
-  return allowedOrderTypesFor(role, mayTakeRestaurantOrders).includes(type as RestaurantOrderType)
+  return ORDER_TYPES_BY_ROLE[role] ?? []
 }

@@ -26,16 +26,13 @@ export async function GET() {
     )
 
     // The order types the person may take are decided on the server: the
-    // role of the membership is not the role of a person with a custom role,
-    // and the grants of the company may open the permission to a role that
-    // is not a role of the restaurant. The screen reads the answer of the
-    // server, so a button is never enabled for a refusal the server will
-    // answer.
+    // role of the membership is not the role of a person with a custom role.
+    // The screen reads the answer of the server, so a button is never enabled
+    // for a refusal the server will answer.
     const access = orderTypeAccess(session)
 
     return NextResponse.json({
       permissions,
-      effectiveRole: access.role,
       allowedOrderTypes: access.types,
     })
   } catch (error) {

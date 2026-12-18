@@ -11,7 +11,7 @@ import {lockBranchTableBills} from '../open-table-bills'
 import {acceptedLine,assertUnpaid,lockBill,lockDiningTables,releaseTable,nextBillVersion,priceBill,refuse,type Bill} from '../restaurant-bill'
 import {kitchenProjection} from '../restaurant-kitchen'
 import {resolveSalePosProfileRules} from '../profile-rules'
-import {locked,profile,sellingAccess,type Context} from './device'
+import {locked,orderingAccess,profile,type Context} from './device'
 import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import {canActOnStoredOrderType,canTakeOrderType} from '../restaurant-order-type-access'
 
@@ -31,7 +31,7 @@ export async function resolveOfflineShift(db:Context['db'],tenantId:string,userI
 export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,itemId:string,price:string}[]){
  const {db,userId,tenantId}=c
  const {branchId,openingId,posProfileId,deviceId}=input
- sellingAccess(c)
+ orderingAccess(c)
  await lockCashIdentity(db,tenantId,input.clientOrderId)
  const d=await locked(c,deviceId)
  const scope=scopeOf(c.session)

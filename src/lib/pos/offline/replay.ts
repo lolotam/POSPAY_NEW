@@ -26,9 +26,16 @@ import {preparedBody,directBody,type PreparedCommand} from '@/lib/validation/sch
 import {withDeferredEffects,deferIfCollecting,flushEffects} from '@/lib/effects/scope'
 import {broadcastChange,logAndBroadcast} from '@/lib/websocket/broadcast'
 import {canonical} from './queue'
-import {authenticated,deviceWhere,fail,locked,digest,profile,sellingAccess,type Context,type Device} from './device'
+import {authenticated,deviceWhere,fail,locked,digest,orderingAccess,profile,sellingAccess,type Context,type Device} from './device'
 import {historical} from './pricing'
 import {resolveOfflineShift,writeOrder} from './orders'
+
+/**
+ * The operations of the register that take the money of a sale. They ask the
+ * permission to create a sale, the orders and the kitchen ask the permission
+ * to take the orders only.
+ */
+const MONEY_OPERATIONS=new Set<string>(['sale.create','payment.verify','order.complete'])
 
 export function signature(d:Device,message:string,signature:string){
  const key=createPublicKey({key:d.publicKey as import('node:crypto').JsonWebKey,format:'jwk'})
@@ -169,7 +176,7 @@ export async function resolveDependent(c:EvidenceContext,row:Row,parentId:string
 
 export async function replay(c:Context,command:PreparedCommand,releaseExpired=false){
  const {db,tenantId,userId}=c
- sellingAccess(c)
+ orderingAccess(c)
  await lockCashIdentity(db,tenantId,command.clientOrderId)
  const d=await locked(c,command.deviceId)
  requireBranchAccess(scopeOf(c.session),d.branchId)
@@ -179,6 +186,10 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  const [grant]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.id,command.grantId),
    eq(grants.branchId,d.branchId),eq(grants.userId,userId),eq(grants.deviceId,d.id),eq(grants.grantVersion,d.grantVersion),isNull(grants.revokedAt)))
  if(!grant||grant.membershipId!==c.membershipId||!(grant.permissions as string[]).includes(command.operation))return fail()
+ // The money of the register is the money of the sale: the sale and the
+ // settlement of an order ask the permission to create a sale on top of the
+ // permission to take the orders.
+ if(MONEY_OPERATIONS.has(command.operation))sellingAccess(c)
  if(command.operation==='payment.verify')await lockTerminal(c,terminalBody.parse(command.body).terminalId)
  const reserved=await reserve(c,d,command)
  if(command.frozen&&reserved.replayed&&canonical((reserved.row.requestBody as PreparedCommand).frozen??null)!==canonical(command.frozen))return fail(409,'COMMAND_CHANGED')
@@ -279,6 +290,15 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
 
 export async function direct(request:Request,operation:string,id?:string,lineId?:string){
  return authenticated(request,requireBranchAccess,async c=>{
+   // The permission of the money comes BEFORE the shape of the body: a person
+   // who may not sell never learns what a sale body must look like. The
+   // answer is the refusal of the register, not the details of a schema.
+   let requested: unknown
+   try{
+     const peeked=await request.clone().json() as {prepared?:{operation?:unknown}}
+     requested=peeked?.prepared?.operation
+   }catch{requested=undefined}
+   if(typeof requested==='string'&&MONEY_OPERATIONS.has(requested))sellingAccess(c)
    const parsed=await validateBody(request,directBody,{keepNulls:true})
    if(!parsed.success)return parsed.response
    const action=parsed.data.prepared

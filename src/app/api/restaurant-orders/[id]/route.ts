@@ -265,14 +265,26 @@ export async function PUT(
     // The order type of the order the person touches: the waiter takes the
     // orders of the tables and of the cars, and never touches a takeaway or
     // a delivery, not even one that is already there.
-    const storedOrderType = await withTenant(session, async (db) => {
-      const [row] = await db.select({ orderType: restaurantOrders.orderType })
+    //
+    // The order is read on the transaction the request already holds. The
+    // offline register runs inside the transaction of the company: a second
+    // transaction would end that one, drop its savepoint, and the write of
+    // the register would lose the rollback it is built on.
+    const readStoredOrder = async (db: TenantDb) => {
+      const [row] = await db.select({ orderType: restaurantOrders.orderType, branchId: restaurantOrders.branchId })
         .from(restaurantOrders)
         .where(and(eq(restaurantOrders.id, id), eq(restaurantOrders.tenantId, session.user.tenantId)))
         .limit(1)
-      return row?.orderType
-    })
-    if (storedOrderType && !canTakeOrderType(session, storedOrderType)) {
+      return row
+    }
+    const storedOrder = binding ? await readStoredOrder(binding.db) : await withTenant(session, readStoredOrder)
+    // The scope of the branch comes before the type of the order: an order of
+    // another branch is answered like an order that does not exist, and never
+    // as a refusal of its type.
+    if (storedOrder) {
+      assertRowFoundInScope(scopeOf(session), visibleRow(scopeOf(session), storedOrder))
+    }
+    if (storedOrder?.orderType && !canTakeOrderType(session, storedOrder.orderType)) {
       return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
     }
     if(!binding && await isPrepared(request))return direct(request,'order.update',id)
@@ -327,6 +339,14 @@ export async function PUT(
     }
     if (status === 'completed' && !skipSaleCreation) {
       const denied = requirePermission(session,'createSales')
+      if (denied) return denied
+    }
+    // The cancellation of an order is the work of the station of the
+    // restaurant: the cashier takes the orders of the restaurant and closes
+    // them, and never cancels one. The close and the tip stay with the
+    // people who take the orders.
+    if (status === 'cancelled') {
+      const denied = requirePermission(session,'manageRestaurantOrders')
       if (denied) return denied
     }
     const changes = parsed.data

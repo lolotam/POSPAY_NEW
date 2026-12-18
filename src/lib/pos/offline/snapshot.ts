@@ -16,13 +16,13 @@ import { items, tenants, warehouses, posOpeningEntries, posProfiles, posProfileP
   posOfflineGrants as grants, posOfflineCredentials as credentials, posOfflineDevices as devices } from '@/lib/db/schema'
 import { projectOrders } from '../restaurant-kitchen'
 import type { downloadRequest, readyRequest, gapRequest } from '@/lib/validation/schemas/offline-pos'
-import { audit, consume, type Context, deviceWhere, digest, fail, locked, profile, retry, sellingAccess } from './device'
+import { audit, consume, type Context, deviceWhere, digest, fail, locked, orderingAccess, profile, retry } from './device'
 import { signedPayload } from './credential'
 import { keyRing, signed } from './signing'
 
 async function facts(c:Context,input:z.infer<typeof downloadRequest>){
   const {db,tenantId,userId}=c
-  sellingAccess(c)
+  orderingAccess(c)
   const d=await locked(c,input.deviceId)
   const {branchId,posProfileId}=d
   if(d.storageGap)return fail(409,'RECONCILIATION_REQUIRED')
