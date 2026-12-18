@@ -123,10 +123,14 @@ import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposi
 import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
 import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { reserveFixture, seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
+import { COMPANY_SCOPE } from '@/lib/branches/scope'
 import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
 import { depositAppliedOnSale } from '@/lib/appointments/deposits/return'
-import { depositLiability, type DepositFact } from '@/lib/appointments/deposits/liability'
+import {
+  allocateDepositSources, depositLeftovers, depositLiability, type DepositFact,
+} from '@/lib/appointments/deposits/liability'
 import { allocateDepositReturnShare, depositReturnShareMinor } from '@/lib/appointments/deposits/return-share'
+import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { fromMinor, toMinor } from '@/lib/money/money'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -205,6 +209,11 @@ type ReturnCase = {
   quantities: number[]
   /** The part of the sale the customer does not pay at the till: it goes on the account of the customer. */
   onAccount: boolean
+  /**
+   * The number of returns that are posted before the open request of the staff
+   * is paid out. null when the case carries no open request.
+   */
+  adjustmentAfter: number | null
 }
 
 /**
@@ -287,8 +296,30 @@ function buildCase(seed: number, index: number): ReturnCase {
   // and the whole of the other lines.
   quantities.push(1000 - taken)
   returns.push(saleTotal - returns.reduce((total, amount) => total + amount, BigInt(0)))
+  // The open request of the staff is paid out while the returns happen: after
+  // 0 to returns.length - 1 of them, so the returns that follow read a deposit
+  // that was already paid back; sometimes it is paid out after all of them.
+  const adjustmentAfter = reserved > BigInt(0)
+    ? (rng.next() < 0.2 ? returns.length : rng.int(0, returns.length - 1))
+    : null
   return { seed, index, lines, linePrices, saleTotal, depositTotal, reserved, applied, excess,
-    receipts, returns, quantities, onAccount }
+    receipts, returns, quantities, onAccount, adjustmentAfter }
+}
+
+/** The features a set of cases covers, printed with the seed so a failure is reproducible. */
+function caseFeatures(cases: ReturnCase[]) {
+  return {
+    cases: cases.length,
+    onAccount: cases.filter(c => c.onAccount).length,
+    excess: cases.filter(c => c.excess > BigInt(0)).length,
+    adjustment: cases.filter(c => c.reserved > BigInt(0)).length,
+    interleavedAdjustment: cases.filter(c => c.adjustmentAfter !== null && c.adjustmentAfter < c.returns.length).length,
+    nonUniformLines: cases.filter(c => c.lines >= 2 && new Set(c.linePrices).size === c.lines).length,
+    mixedReceipts: cases.filter(c => {
+      const posted = c.receipts.filter(receipt => receipt.posted).length
+      return posted > 0 && posted < c.receipts.length
+    }).length,
+  }
 }
 
 /** The failure of a case: it names the seed and the case, so it can be rebuilt. */
@@ -336,6 +367,82 @@ function runPureCase(c: ReturnCase) {
   const saleId = `sale-${c.index}`
   const facts: DepositFact[] = []
   let sequence = 0
+  const appliedByReceipt = new Map<string, bigint>()
+  const givenBack = new Map<string, bigint>()
+  let taken = BigInt(0)
+  let returnsDone = 0
+  let adjustmentOpen = false
+
+  /**
+   * Holds every invariant of the money of the deposit after one step:
+   *   - the ledger of every receipt balances and never gives more than it took,
+   *   - the money that is left is the money the salon owes, and the open
+   *     requests (the staff request and the requests of the returns) claim the
+   *     money that is owed and never more,
+   *   - the returns never take more than what the deposit applied, and the
+   *     last return of the sale takes the exact money that is left,
+   *   - no store credit is ever issued on the way.
+   */
+  const checkStep = (stage: string) => {
+    const reservedOpen = (adjustmentOpen ? c.reserved : BigInt(0)) + taken
+    const liability = depositLiability(facts, CURRENCY, reservedOpen)
+    checkTrue(c, `${stage}: the money that is left is never negative`,
+      liability.remaining >= BigInt(0), `remaining=${liability.remaining}`)
+    check(c, `${stage}: the free money is the remaining money less the open claims`,
+      liability.free, liability.remaining - reservedOpen)
+    checkTrue(c, `${stage}: the open claims never exceed the remaining money`,
+      reservedOpen <= liability.remaining, `reserved=${reservedOpen} remaining=${liability.remaining}`)
+    let freeTotal = BigInt(0)
+    let reservedTotal = BigInt(0)
+    liability.sources.forEach(source => {
+      checkTrue(c, `${stage}: no receipt of the deposit gives more than it took`,
+        source.used >= BigInt(0) && source.free >= BigInt(0) && source.reserved >= BigInt(0)
+        && source.spendable >= BigInt(0),
+        `used=${source.used} free=${source.free} reserved=${source.reserved}`)
+      check(c, `${stage}: the free part of a receipt is what it took less what it gave back`,
+        source.free + source.used, source.collected)
+      checkTrue(c, `${stage}: a receipt reserves at most what it still has free`,
+        source.reserved <= source.free, `reserved=${source.reserved} free=${source.free}`)
+      freeTotal += source.free
+      reservedTotal += source.reserved
+    })
+    check(c, `${stage}: the money that is left is the money the salon owes`,
+      freeTotal, liability.remaining)
+    check(c, `${stage}: the claims of the open requests are the money they claim`,
+      reservedTotal, reservedOpen)
+    check(c, `${stage}: the return of a deposit never issues a store credit`,
+      facts.filter(event => event.kind === 'credit').length, 0)
+
+    const applied = depositAppliedOnSale(facts, saleId, CURRENCY)
+    checkTrue(c, `${stage}: the money applied on the sale is never negative`,
+      applied.netApplied >= BigInt(0), `net=${applied.netApplied}`)
+    checkTrue(c, `${stage}: the money applied on the sale never exceeds what the sale took`,
+      applied.netApplied <= applied.grossApplied, `net=${applied.netApplied} gross=${applied.grossApplied}`)
+    checkTrue(c, `${stage}: the sale never takes more than the deposit applied`,
+      applied.grossApplied <= c.applied, `gross=${applied.grossApplied} applied=${c.applied}`)
+    let appliedTotal = BigInt(0)
+    appliedByReceipt.forEach(amount => { appliedTotal += amount })
+    check(c, `${stage}: the money taken from the receipts is the money applied on the sale`,
+      appliedTotal, applied.grossApplied)
+    givenBack.forEach((amount, receiptId) => {
+      checkTrue(c, `${stage}: a receipt never gives back more than it took`,
+        amount <= (appliedByReceipt.get(receiptId) ?? BigInt(0)),
+        `receipt=${receiptId} given=${amount} applied=${appliedByReceipt.get(receiptId) ?? BigInt(0)}`)
+    })
+    const unapplied = facts.filter(event => event.kind === 'unapply')
+      .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
+    check(c, `${stage}: the returns give back exactly what they took from the sale`,
+      unapplied, taken)
+    checkTrue(c, `${stage}: the returns never take more than the deposit applied`,
+      taken <= c.applied, `taken=${taken} applied=${c.applied}`)
+    if (returnsDone === c.returns.length) {
+      // The last return of the sale takes the EXACT money that was left of the
+      // deposit: the rounding of the shares never leaves a fil behind.
+      check(c, `${stage}: the last return leaves nothing applied on the sale`, applied.netApplied, BigInt(0))
+      check(c, `${stage}: the returns take exactly what the deposit applied`, taken, c.applied)
+    }
+  }
+
   // The receipts of the deposit.
   c.receipts.forEach((receipt, index) => {
     facts.push(fact({
@@ -343,38 +450,67 @@ function runPureCase(c: ReturnCase) {
       sequence: ++sequence, postingState: receipt.posted ? 'posted' : 'disabled',
       advanceAccountId: receipt.posted ? 'advance' : null,
     }))
+    checkStep(`after the receipt ${index}`)
   })
-  // The money an open request of the staff has claimed: it takes the oldest
-  // receipts of the deposit first, and the money it claims is not spendable.
-  let claimed = c.reserved
-  const spendable = c.receipts.map(receipt => {
-    const take = claimed < receipt.amount ? claimed : receipt.amount
-    claimed -= take
-    return receipt.amount - take
-  })
+  // The request of the staff is opened once the receipts are in: the money it
+  // claims is not spendable.
+  adjustmentOpen = c.reserved > BigInt(0)
+  checkStep('after the receipts')
+
   // The money the sale took from the receipts, in the order the receipts were
-  // written (the way the checkout takes it).
-  let left = c.applied
-  c.receipts.forEach((receipt, index) => {
-    if (left <= BigInt(0)) return
-    const take = spendable[index] < left ? spendable[index] : left
-    if (take <= BigInt(0)) return
-    left -= take
+  // written (the way the checkout takes it): the money that an open request
+  // of the staff has claimed is not spendable.
+  const beforeSale = depositLiability(facts, CURRENCY, c.reserved)
+  const applyParts = allocateDepositSources(beforeSale.sources, c.applied)
+  check(c, 'the applied money is spread over the receipts without a loss',
+    applyParts.reduce((total, part) => total + part.amount, BigInt(0)), c.applied)
+  for (const part of applyParts) {
+    const receiptId = part.event.id
+    appliedByReceipt.set(receiptId, (appliedByReceipt.get(receiptId) ?? BigInt(0)) + part.amount)
     facts.push(fact({
-      id: `apply-${index}`, kind: 'apply', amount: fromMinor(take, CURRENCY), sequence: ++sequence,
-      saleId, sourceEventId: `receipt-${index}`, postingState: 'not_applicable',
+      id: `apply-${receiptId}`, kind: 'apply', amount: fromMinor(part.amount, CURRENCY), sequence: ++sequence,
+      saleId, sourceEventId: receiptId, postingState: 'not_applicable',
     }))
+    checkStep(`after the application on the receipt ${receiptId}`)
+  }
+
+  // The excess of the deposit leaves the salon at the sale: the receipts that
+  // the bill did not touch pay for it, one refund event per receipt.
+  const excessParts = depositLeftovers(beforeSale.sources, c.applied)
+  check(c, 'the excess of the deposit is spread over the receipts without a loss',
+    excessParts.reduce((total, part) => total + part.amount, BigInt(0)), c.excess)
+  excessParts.forEach((part, index) => {
+    facts.push(fact({
+      id: `excess-${index}`, kind: 'refund', amount: fromMinor(part.amount, CURRENCY), sequence: ++sequence,
+      sourceEventId: part.source.event.id, postingState: 'disabled',
+    }))
+    checkStep(`after the excess refund ${index}`)
   })
-  const appliedByReceipt = new Map<string, bigint>()
-  facts.filter(event => event.kind === 'apply').forEach(event => {
-    appliedByReceipt.set(event.sourceEventId ?? '', (appliedByReceipt.get(event.sourceEventId ?? '') ?? BigInt(0))
-      + toMinor(event.amount, CURRENCY))
-  })
+
+  /**
+   * The open request of the staff is paid out: every other open request (the
+   * requests of the returns that were already posted) keeps its claim, and the
+   * payout is spread over the receipts that can pay it, one refund event per
+   * receipt.
+   */
+  const payAdjustment = (stage: string) => {
+    const others = depositLiability(facts, CURRENCY, taken)
+    const parts = allocateDepositSources(others.sources, c.reserved)
+    check(c, `${stage}: the payout of the open request is spread over the receipts without a loss`,
+      parts.reduce((total, part) => total + part.amount, BigInt(0)), c.reserved)
+    adjustmentOpen = false
+    parts.forEach((part, index) => {
+      facts.push(fact({
+        id: `adjustment-refund-${index}`, kind: 'refund', amount: fromMinor(part.amount, CURRENCY),
+        sequence: ++sequence, sourceEventId: part.event.id, postingState: 'disabled',
+      }))
+      checkStep(`${stage} after the payout part ${index}`)
+    })
+  }
+
+  if (c.adjustmentAfter === 0) payAdjustment('after the sale')
 
   let priorReturnedTotal = BigInt(0)
-  let taken = BigInt(0)
-  const givenBack = new Map<string, bigint>()
-
   c.returns.forEach((returnTotal, index) => {
     const last = index === c.returns.length - 1
     const { applications, netApplied, grossApplied } = depositAppliedOnSale(facts, saleId, CURRENCY)
@@ -392,10 +528,6 @@ function runPureCase(c: ReturnCase) {
     checkTrue(c, 'the share of a return is never negative', share >= BigInt(0), String(share))
     checkTrue(c, 'the share of a return never exceeds the return itself',
       share <= returnTotal, `share=${share} return=${returnTotal}`)
-    // The money the returns took never exceeds the money the deposit applied.
-    taken += share
-    checkTrue(c, 'the returns never take more than the deposit applied',
-      taken <= c.applied, `taken=${taken} applied=${c.applied}`)
 
     // The money comes back to the receipts that funded the sale, in the order
     // the sale took it from them.
@@ -406,40 +538,18 @@ function runPureCase(c: ReturnCase) {
       const application = applications.find(item => item.id === part.id)!
       const receiptId = facts.find(event => event.id === application.id)?.sourceEventId ?? ''
       givenBack.set(receiptId, (givenBack.get(receiptId) ?? BigInt(0)) + part.amount)
-      // A receipt never gives back more than it took.
-      checkTrue(c, 'a receipt never gives back more than it took',
-        (givenBack.get(receiptId) ?? BigInt(0)) <= (appliedByReceipt.get(receiptId) ?? BigInt(0)),
-        `receipt=${receiptId} given=${givenBack.get(receiptId)} applied=${appliedByReceipt.get(receiptId)}`)
+      taken += part.amount
       facts.push(fact({
         id: `unapply-${index}-${part.id}`, kind: 'unapply', amount: fromMinor(part.amount, CURRENCY),
         sequence: ++sequence, sourceEventId: part.id, postingState: 'not_applicable',
       }))
+      checkStep(`after the return ${index} part ${part.id}`)
     }
+    returnsDone += 1
     priorReturnedTotal += returnTotal
+    checkStep(`after the return ${index}`)
+    if (c.adjustmentAfter === returnsDone) payAdjustment(`after the return ${index}`)
   })
-
-  // The last return of the sale takes the EXACT money that was left of the
-  // deposit: the rounding of the shares never leaves a fil behind.
-  const after = depositAppliedOnSale(facts, saleId, CURRENCY)
-  check(c, 'the last return leaves nothing applied on the sale', after.netApplied, BigInt(0))
-  check(c, 'the returns take exactly what the deposit applied', taken, c.applied)
-
-  // The ledger of the deposit: every receipt carries what it took, and the
-  // money that is left is the money the salon still owes.
-  const liability = depositLiability(facts, CURRENCY, BigInt(0))
-  liability.sources.forEach(source => {
-    checkTrue(c, 'no receipt of the deposit gives more than it took',
-      source.used >= BigInt(0) && source.free >= BigInt(0), `used=${source.used} free=${source.free}`)
-    check(c, 'the free part of a receipt is what it took less what it gave back',
-      source.free + source.used, source.collected)
-  })
-  check(c, 'the money that is left is the money the salon owes',
-    liability.sources.reduce((total, source) => total + source.free, BigInt(0)), liability.remaining)
-  // The share of the return never leaves money the return did not bring back:
-  // that is what keeps the store credit of the customer from being issued on
-  // the way. The real layer checks the store credit itself, in the database.
-  check(c, 'the return of a deposit never issues a store credit',
-    facts.filter(event => event.kind === 'credit').length, 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -505,15 +615,18 @@ it('holds the property of the return of a deposit over 520 random cases (pure)',
   const failures: string[] = []
   console.log('[property-test] the pure layer: ' + PURE_CASES + ' cases, the seed of the case index is'
     + ' 1000 + index * 7919, from 1000 to ' + (1000 + (PURE_CASES - 1) * 7919))
+  const cases: ReturnCase[] = []
   for (let index = 0; index < PURE_CASES; index += 1) {
     const seed = 1000 + index * 7919
     const c = buildCase(seed, index)
+    cases.push(c)
     try {
       runPureCase(c)
     } catch (error) {
       failures.push((error as Error).message)
     }
   }
+  console.log('[property-test] the pure layer features: ' + JSON.stringify(caseFeatures(cases)))
   expect(failures).toEqual([])
 }, 300000)
 
@@ -521,15 +634,18 @@ it('holds the property of the return of a deposit over 44 random cases (the real
   const failures: string[] = []
   console.log('[property-test] the real layer: ' + REAL_CASES + ' cases, the seed of the case index is'
     + ' 500000 + index * 104729, from 500000 to ' + (500000 + (REAL_CASES - 1) * 104729))
+  const cases: ReturnCase[] = []
   for (let index = 0; index < REAL_CASES; index += 1) {
     const seed = 500000 + index * 104729
     const c = buildCase(seed, index)
+    cases.push(c)
     try {
       await runRealCase(c)
     } catch (error) {
       failures.push(`[seed=${c.seed} case=${c.index}] ${describeError(error)}`)
     }
   }
+  console.log('[property-test] the real layer features: ' + JSON.stringify(caseFeatures(cases)))
   expect(failures).toEqual([])
 }, 1800000)
 
@@ -596,6 +712,169 @@ async function runRealCase(c: ReturnCase) {
     agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',8,2,$5,'awaiting',$6)`,
   [depositId, company.tenantId, appointmentId, company.customer, CURRENCY, company.actor])
   let collected = BigInt(0)
+  let returnsPosted = 0
+
+  /**
+   * Holds every invariant of the money of the deposit after one step, directly
+   * against the rows of the database:
+   *   - every receipt carries its voucher or no voucher at all, the voucher
+   *     balances, and the Customer Advances account is the liability of the
+   *     booked receipts as the events name it,
+   *   - the liability of the deposit from the events is the row of the deposit,
+   *     and the open requests claim the money that is owed and never more,
+   *   - the returns never take more than what the deposit applied, and the last
+   *     return of the sale takes the exact money that is left,
+   *   - the outstanding of the sale on account is the money the customer still
+   *     owes, and the share of the deposit never stays in the receivable,
+   *   - no store credit is ever issued, with or without a sale on account.
+   */
+  const verify = async (stage: string, activeSaleId: string | null) => {
+    const [deposit] = (await query(`SELECT applied, collected, refunded, credited, state
+      FROM service_deposits WHERE id=$1`, [depositId])).rows as
+      { applied: string; collected: string; refunded: string; credited: string; state: string }[]
+    check(c, `${stage}: the receipts collected are all the receipts of the case`,
+      toMinor(deposit.collected, CURRENCY), c.depositTotal)
+    check(c, `${stage}: the deposit never credits the money of the customer`,
+      toMinor(deposit.credited, CURRENCY), BigInt(0))
+    const events = (await query(`SELECT id, sequence, kind, amount, source_event_id, posting_state, sale_id
+      FROM service_deposit_events WHERE deposit_id=$1 ORDER BY sequence`, [depositId])).rows as
+      { id: string; sequence: number; kind: string; amount: string; source_event_id: string | null;
+        posting_state: string; sale_id: string | null }[]
+    const factsDb = events.map(event => fact({
+      id: event.id, kind: event.kind, amount: event.amount, sequence: Number(event.sequence),
+      sourceEventId: event.source_event_id, postingState: event.posting_state, saleId: event.sale_id,
+    }))
+    const meta = (await query(`SELECT
+      (SELECT COALESCE(SUM(r.amount),0) FROM service_deposit_refunds r
+        WHERE r.tenant_id=$1 AND r.deposit_id=$2 AND r.state='due'
+          AND NOT EXISTS (SELECT 1 FROM service_deposit_events e
+            WHERE e.tenant_id=r.tenant_id AND e.refund_id=r.id AND e.kind='refund')) AS reserved,
+      (SELECT count(*)::int FROM service_deposit_events e
+        WHERE e.deposit_id=$2 AND e.kind='credit') AS credit_events,
+      (SELECT count(*)::int FROM customer_credit_transactions t
+        WHERE t.tenant_id=$1 AND t.customer_id=$3) AS credit_rows`,
+    [company.tenantId, depositId, company.customer])).rows[0] as
+      { reserved: string; credit_events: number; credit_rows: number }
+    check(c, `${stage}: the return of a deposit never issues a credit event`, meta.credit_events, 0)
+    check(c, `${stage}: the sale on account never issues a store credit`, meta.credit_rows, 0)
+
+    const reserved = toMinor(meta.reserved, CURRENCY)
+    const liability = depositLiability(factsDb, CURRENCY, reserved)
+    checkTrue(c, `${stage}: the money that is left is never negative`,
+      liability.remaining >= BigInt(0), `remaining=${liability.remaining}`)
+    check(c, `${stage}: the free money is the remaining money less the open claims`,
+      liability.free, liability.remaining - reserved)
+    checkTrue(c, `${stage}: the open claims never exceed the remaining money`,
+      reserved <= liability.remaining, `reserved=${reserved} remaining=${liability.remaining}`)
+    let freeTotal = BigInt(0)
+    let reservedTotal = BigInt(0)
+    liability.sources.forEach(source => {
+      checkTrue(c, `${stage}: no receipt of the deposit gives more than it took`,
+        source.used >= BigInt(0) && source.free >= BigInt(0) && source.reserved >= BigInt(0)
+        && source.spendable >= BigInt(0),
+        `used=${source.used} free=${source.free} reserved=${source.reserved}`)
+      check(c, `${stage}: the free part of a receipt is what it took less what it gave back`,
+        source.free + source.used, source.collected)
+      checkTrue(c, `${stage}: a receipt reserves at most what it still has free`,
+        source.reserved <= source.free, `reserved=${source.reserved} free=${source.free}`)
+      freeTotal += source.free
+      reservedTotal += source.reserved
+    })
+    check(c, `${stage}: the money that is left is the money the salon owes`,
+      freeTotal, liability.remaining)
+    check(c, `${stage}: the claims of the open requests are the money they claim`,
+      reservedTotal, reserved)
+
+    if (activeSaleId) {
+      const applied = depositAppliedOnSale(factsDb, activeSaleId, CURRENCY)
+      check(c, `${stage}: the sale took the exact money the deposit applied`,
+        applied.grossApplied, c.applied)
+      checkTrue(c, `${stage}: the money applied on the sale is never negative`,
+        applied.netApplied >= BigInt(0), `net=${applied.netApplied}`)
+      checkTrue(c, `${stage}: the money applied on the sale never exceeds what the sale took`,
+        applied.netApplied <= applied.grossApplied, `net=${applied.netApplied} gross=${applied.grossApplied}`)
+      check(c, `${stage}: the row of the deposit carries the money the sale still holds`,
+        toMinor(deposit.applied, CURRENCY), applied.netApplied)
+      const unapplied = applied.grossApplied - applied.netApplied
+      checkTrue(c, `${stage}: the returns never take more than the deposit applied`,
+        unapplied <= c.applied, `unapplied=${unapplied} applied=${c.applied}`)
+      if (returnsPosted === c.returns.length) {
+        check(c, `${stage}: the last return leaves nothing applied on the sale`,
+          applied.netApplied, BigInt(0))
+        check(c, `${stage}: the returns take exactly what the deposit applied`,
+          unapplied, c.applied)
+      }
+
+      // The money of the sale on the account of the customer (the receivable).
+      const allocations = await withTenant(session, tx => readSalePaymentAllocations(
+        { elevated: true }, COMPANY_SCOPE, tx, company.tenantId, activeSaleId, CURRENCY))
+      const returnedRows = (await query(`SELECT COALESCE(SUM(total),0) AS total FROM sales
+        WHERE tenant_id=$1 AND return_against=$2 AND is_return=true AND status <> 'void'`,
+      [company.tenantId, activeSaleId])).rows[0] as { total: string }
+      const returnedTotal = toMinor(returnedRows.total, CURRENCY)
+      const outstanding = saleOutstanding(
+        fromMinor(c.saleTotal, CURRENCY), allocations, CURRENCY).outstanding
+      if (c.onAccount) {
+        // The share of the return that the deposit funded goes back to the
+        // deposit: it is NOT what the return took down of the receivable.
+        const expectedReduced = returnedTotal - unapplied
+        check(c, `${stage}: the return takes the receivable down by the part no deposit funded`,
+          toMinor(allocations.returnReceivableReduced, CURRENCY), expectedReduced)
+        const remainingDue = c.saleTotal - c.applied - expectedReduced
+        const expectedOutstanding = remainingDue > BigInt(0) ? remainingDue : BigInt(0)
+        check(c, `${stage}: the outstanding of the sale on account is the money the customer still owes`,
+          toMinor(outstanding, CURRENCY), expectedOutstanding)
+      } else {
+        check(c, `${stage}: the paid sale has no outstanding left`,
+          toMinor(outstanding, CURRENCY), BigInt(0))
+      }
+    }
+
+    // The ledger of the deposit: every receipt carries its voucher or none,
+    // the voucher balances, and the balance of Customer Advances is the
+    // liability of the receipts that were booked.
+    const receiptEvents = events.filter(event => event.kind === 'collect' || event.kind === 'adjust_in')
+    const booked = new Set(receiptEvents.filter(event => event.posting_state === 'posted').map(event => event.id))
+    if (receiptEvents.length) {
+      const placeholders = receiptEvents.map((_event, index) => `$${index + 1}`).join(',')
+      const voucherRows = (await query(`SELECT voucher_id, COALESCE(SUM(debit),0) AS debit,
+        COALESCE(SUM(credit),0) AS credit, count(*)::int AS count
+        FROM gl_entries WHERE voucher_id IN (${placeholders}) GROUP BY voucher_id`,
+      receiptEvents.map(event => event.id))).rows as
+        { voucher_id: string; debit: string; credit: string; count: number }[]
+      const byVoucher = new Map(voucherRows.map(row => [row.voucher_id, row]))
+      for (const receipt of receiptEvents) {
+        const entries = byVoucher.get(receipt.id)
+        if (booked.has(receipt.id)) {
+          checkTrue(c, `${stage}: the voucher of a booked receipt writes its legs`,
+            !!entries && entries.count > 0, `legs=${entries?.count ?? 0}`)
+          check(c, `${stage}: the voucher of a booked receipt balances`,
+            toMinor(entries?.debit ?? '0', CURRENCY), toMinor(entries?.credit ?? '0', CURRENCY))
+        } else {
+          check(c, `${stage}: a receipt that was never booked carries no voucher`,
+            entries?.count ?? 0, 0)
+        }
+      }
+    }
+    const byId = new Map(events.map(event => [event.id, event]))
+    const bookedCollected = receiptEvents.filter(event => booked.has(event.id))
+      .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
+    const appliedFromBooked = events.filter(event => event.kind === 'apply'
+      && booked.has(event.source_event_id ?? ''))
+      .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
+    const returnedToBooked = events.filter(event => event.kind === 'unapply'
+      && booked.has(byId.get(event.source_event_id ?? '')?.source_event_id ?? ''))
+      .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
+    const refundedFromBooked = events.filter(event => event.kind === 'refund'
+      && booked.has(event.source_event_id ?? ''))
+      .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
+    const expectedAdvance = bookedCollected - appliedFromBooked + returnedToBooked - refundedFromBooked
+    const advance = (await query(`SELECT COALESCE(SUM(credit),0) AS credit,
+      COALESCE(SUM(debit),0) AS debit FROM gl_entries WHERE account_id=$1`,
+    [company.advance])).rows[0] as { credit: string; debit: string }
+    check(c, `${stage}: the balance of the Customer Advances account is the liability of the deposit`,
+      toMinor(advance.credit, CURRENCY) - toMinor(advance.debit, CURRENCY), expectedAdvance)
+  }
   let sequence = 0
   for (const [index, receipt] of c.receipts.entries()) {
     if (receipt.amount <= BigInt(0)) continue
@@ -661,8 +940,10 @@ async function runRealCase(c: ReturnCase) {
     }
   }
 
+  await verify('after the receipts', null)
+
   // An open request of the staff: the money it claims is not spendable, and
-  // it is paid out after the sale and the returns.
+  // it is paid out while the sale and the returns happen.
   let depositVersion = 1
   let adjustmentId: string | null = null
   if (c.reserved > BigInt(0)) {
@@ -679,6 +960,7 @@ async function runRealCase(c: ReturnCase) {
       { version: number }[]
     depositVersion = current.version
   }
+  await verify('after the open adjustment', null)
 
   // The sale: the deposit funds it through the real checkout of the route.
   const warehouse = (await query('SELECT id FROM warehouses WHERE tenant_id=$1 AND branch_id=$2',
@@ -720,6 +1002,32 @@ async function runRealCase(c: ReturnCase) {
   // is the line the prices of the case name.
   const firstPrice = c.linePrices[0]
   const firstLine = lines.find(line => toMinor(line.unit_price, CURRENCY) === firstPrice)!
+
+  // The open request of the staff is paid out: the money of the customer
+  // leaves the salon, and the receipts that pay for it are the ones the
+  // ledger of the deposit names.
+  const payAdjustment = async (stage: string) => {
+    if (!adjustmentId) return
+    const payout = Promise.resolve({ id: appointmentId, refundId: adjustmentId })
+    const selected = await selectRefund(depositRequest(
+      { method: 'cash', amount: fromMinor(c.reserved, CURRENCY), version: 1 }),
+      { params: payout })
+    if (selected.status !== 200) {
+      throw caseFailure(c, 'the request of the money of the customer was refused',
+        JSON.stringify(await selected.json()), 200)
+    }
+    const confirmed = await confirmRefund(depositRequest({ version: 2, reference: 'property-payout', confirmed: true,
+      openingId: company.register.openingId, profileId: company.register.profileId }),
+      { params: payout })
+    if (confirmed.status !== 200) {
+      throw caseFailure(c, 'the payout of the money of the customer was refused',
+        JSON.stringify(await confirmed.json()), 200)
+    }
+    await verify(stage, saleId)
+  }
+
+  await verify('after the sale', saleId)
+  if (adjustmentId && c.adjustmentAfter === 0) await payAdjustment('after the sale')
 
   // The returns: the real route, one after the other.
   // The money the deposit applied on the sale, before the returns took it back.
@@ -771,84 +1079,13 @@ async function runRealCase(c: ReturnCase) {
     checkTrue(c, 'the returns never take more than the deposit applied',
       taken <= grossApplied, `taken=${taken} applied=${grossApplied}`)
 
-  }
-
-  // The open request of the staff is paid out: the money of the customer
-  // leaves the salon, and the receipts that pay for it are the ones the
-  // ledger of the deposit names.
-  if (adjustmentId) {
-    const payout = Promise.resolve({ id: appointmentId, refundId: adjustmentId })
-    const selected = await selectRefund(depositRequest(
-      { method: 'cash', amount: fromMinor(c.reserved, CURRENCY), version: 1 }),
-      { params: payout })
-    if (selected.status !== 200) {
-      throw caseFailure(c, 'the request of the money of the customer was refused',
-        JSON.stringify(await selected.json()), 200)
-    }
-    const confirmed = await confirmRefund(depositRequest({ version: 2, reference: 'property-payout', confirmed: true,
-      openingId: company.register.openingId, profileId: company.register.profileId }),
-      { params: payout })
-    if (confirmed.status !== 200) {
-      throw caseFailure(c, 'the payout of the money of the customer was refused',
-        JSON.stringify(await confirmed.json()), 200)
+    returnsPosted += 1
+    await verify(`after the return ${index}`, saleId)
+    if (adjustmentId && c.adjustmentAfter === returnsPosted) {
+      await payAdjustment(`after the return ${index}`)
     }
   }
 
-  // The last return takes the EXACT money that was left of the deposit.
-  const deposit = (await query('SELECT applied, collected, refunded, credited, state FROM service_deposits WHERE id=$1',
-    [depositId])).rows[0] as { applied: string; collected: string; refunded: string; credited: string; state: string }
-  check(c, 'the last return leaves nothing applied on the sale',
-    toMinor(deposit.applied, CURRENCY), BigInt(0))
-  // No store credit is issued on the way.
-  check(c, 'the return of a deposit never issues a store credit',
-    (await query('SELECT count(*)::int AS count FROM customer_credit_transactions WHERE reference_id=$1',
-      [depositId])).rows[0].count as number, 0)
-  check(c, 'the return of a deposit never issues a credit event',
-    (await query("SELECT count(*)::int AS count FROM service_deposit_events WHERE deposit_id=$1 AND kind='credit'",
-      [depositId])).rows[0].count as number, 0)
-
-  // The ledger: the voucher of every booked receipt balances, a receipt that
-  // was never booked carries no voucher at all, and the balance of the
-  // Customer Advances account is the liability of the deposit.
-  const events = (await query(`SELECT id, kind, amount, source_event_id, posting_state FROM service_deposit_events
-    WHERE deposit_id=$1 ORDER BY sequence`, [depositId])).rows as
-    { id: string; kind: string; amount: string; source_event_id: string | null; posting_state: string }[]
-  const byId = new Map(events.map(event => [event.id, event]))
-  const receipts = events.filter(event => event.kind === 'collect' || event.kind === 'adjust_in')
-  const booked = new Set(receipts.filter(event => event.posting_state === 'posted').map(event => event.id))
-  for (const receipt of receipts) {
-    const entries = (await query('SELECT COALESCE(SUM(debit),0) AS debit, COALESCE(SUM(credit),0) AS credit, count(*)::int AS count FROM gl_entries WHERE voucher_id=$1',
-      [receipt.id])).rows[0] as
-      { debit: string; credit: string; count: number }
-    if (booked.has(receipt.id)) {
-      check(c, 'the voucher of a booked receipt balances',
-        toMinor(entries.debit, CURRENCY), toMinor(entries.credit, CURRENCY))
-      checkTrue(c, 'the voucher of a booked receipt writes its two legs', entries.count > 0,
-        `legs=${entries.count}`)
-    } else {
-      check(c, 'a receipt that was never booked carries no voucher', entries.count, 0)
-    }
-  }
-  // The liability of the booked money: what came in, less what the sale took,
-  // plus what the returns gave back.
-  const bookedCollected = receipts.filter(event => booked.has(event.id))
-    .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
-  const appliedFromBooked = events.filter(event => event.kind === 'apply'
-    && booked.has(event.source_event_id ?? ''))
-    .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
-  const returnedToBooked = events.filter(event => event.kind === 'unapply'
-    && booked.has(byId.get(event.source_event_id ?? '')?.source_event_id ?? ''))
-    .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
-  // The money that left the deposit: the payout of the excess of the sale and
-  // the payout of the request of the staff. Every one of them names the
-  // receipt its money came from, and only a receipt that WAS booked carries
-  // the liability of the customer.
-  const refundedFromBooked = events.filter(event => event.kind === 'refund'
-    && booked.has(event.source_event_id ?? ''))
-    .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
-  const expected = bookedCollected - appliedFromBooked + returnedToBooked - refundedFromBooked
-  const advance = (await query('SELECT COALESCE(SUM(credit),0) AS credit, COALESCE(SUM(debit),0) AS debit FROM gl_entries WHERE account_id=$1',
-    [company.advance])).rows[0] as { credit: string; debit: string }
-  check(c, 'the balance of the Customer Advances account is the liability of the deposit',
-    toMinor(advance.credit, CURRENCY) - toMinor(advance.debit, CURRENCY), expected)
+  // The last step of the case: every invariant still holds after everything.
+  await verify('after the last step', saleId)
 }
