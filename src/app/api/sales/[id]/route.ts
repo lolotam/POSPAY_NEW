@@ -725,8 +725,10 @@ export async function GET(
  * `POST /api/sales` takes `items` FOR UPDATE before the rows of
  * `warehouse_stock` (`src/lib/sales/sale-finalisation.ts:145`).
  *
- * So the whole set is taken here, once: the items by identifier (the lock the
- * finalisation of a sale takes), then the rows of `warehouse_stock` by item.
+ * So the whole set is taken here, once: the items by identifier with FOR KEY
+ * SHARE (the lock the inserts take anyway, so a stock writer that holds
+ * warehouse_stock and then inserts never waits on it), then the rows of
+ * `warehouse_stock` by item.
  * The per-line `FOR UPDATE` selects of the loops stay: they re-lock rows this
  * transaction already holds.
  */
@@ -743,7 +745,7 @@ async function lockVoidStockRows(
     .from(items)
     .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
     .orderBy(asc(items.id))
-    .for('update')
+    .for('key share')
 
   await tx
     .select({ id: warehouseStock.id })

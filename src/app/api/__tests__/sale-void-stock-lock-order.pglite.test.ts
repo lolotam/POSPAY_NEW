@@ -284,7 +284,7 @@ const isStockLock = (statement: RecordedStatement) =>
   statement.text.includes('from "warehouse_stock"') && /for update/i.test(statement.text)
 
 const isItemsLock = (statement: RecordedStatement) =>
-  statement.text.includes('from "items"') && /for update/i.test(statement.text)
+  statement.text.includes('from "items"') && /for key share/i.test(statement.text)
 
 /**
  * The item of every `warehouse_stock` row the void locked, in the order of the
@@ -310,7 +310,7 @@ function firstStockLockOrder() {
  * each reads the id alone, the per-line lock of a loop reads every column.
  */
 const isItemsPass = (statement: RecordedStatement) =>
-  /^select "id" from "items"/i.test(statement.text) && /for update/i.test(statement.text)
+  /^select "id" from "items"/i.test(statement.text) && /for key share/i.test(statement.text)
 
 const isStockPass = (statement: RecordedStatement) =>
   /^select "id" from "warehouse_stock"/i.test(statement.text) && /for update/i.test(statement.text)

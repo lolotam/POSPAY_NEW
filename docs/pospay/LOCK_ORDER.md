@@ -75,7 +75,8 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   before the insert.
 - **The stock rows of a void, before any insert.** The void of an invoice takes
   every row of the stock it is going to write in one pass before its first insert:
-  the `items` rows by identifier (`FOR UPDATE`, the lock `POST /api/sales` takes),
+  the `items` rows by identifier (`FOR KEY SHARE`: the lock its inserts take anyway, so a stock
+  writer that holds `warehouse_stock` and then inserts into `stock_movements` never waits on it),
   then the `warehouse_stock` rows by `item_id` (`src/app/api/sales/[id]/route.ts`,
   `lockVoidStockRows`). Its loops then insert into `stock_movements`,
   `serial_number_movements` or `warehouse_stock` (the row a line finds missing):
