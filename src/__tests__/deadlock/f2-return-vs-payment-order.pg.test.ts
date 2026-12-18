@@ -3,7 +3,7 @@
 /**
  * F2: a POS return and a collection of its original invoice.
  * Different cashiers each lock their own shift before contending on the
- * same branch bills lock and original sale.
+ * same original sale row.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -51,7 +51,8 @@ interface WorkerHarness {
   roleStorage: AsyncLocalStorage<WorkerRole>
   pgErrors: CapturedPgError[]
   pids: Partial<Record<WorkerRole, number>>
-  beforeQuery?: (role: WorkerRole, sql: string) => Promise<void>
+  beforeQuery?: (role: WorkerRole, sql: string, pid: number, params: unknown[]) => Promise<void>
+  afterQuery?: (role: WorkerRole, sql: string, pid: number, params: unknown[]) => Promise<void>
 }
 
 const harness: WorkerHarness = {
@@ -106,18 +107,14 @@ function lockingStatement(sql: string): string | undefined {
   return sql
 }
 
-async function waitForBlocking(pool: Pool, expectedLock: string): Promise<boolean> {
+async function waitForBlocking(pool: Pool, posPid: number, paymentPid: number): Promise<boolean> {
   const deadline = Date.now() + 3_000
   while (Date.now() < deadline) {
-    const { pos, payment } = harness.pids
-    if (pos !== undefined && payment !== undefined) {
-      const { rows } = await pool.query<{ waiting: boolean; query: string }>(
-        `SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS waiting, query
-         FROM pg_stat_activity WHERE pid = $2::int`,
-        [pos, payment],
-      )
-      if (rows[0]?.waiting && lockingStatement(rows[0].query) === expectedLock) return true
-    }
+    const { rows } = await pool.query<{ waiting: boolean }>(
+      'SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS waiting',
+      [posPid, paymentPid],
+    )
+    if (rows[0]?.waiting) return true
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   return false
@@ -130,12 +127,8 @@ function makeTestPool() {
       const role = harness.roleStorage.getStore()
       await client.query("SET lock_timeout = '5000ms'; SET statement_timeout = '5000ms'")
 
-      if (role) {
-        const pidRes = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
-        if (pidRes.rows[0]?.pid) {
-          harness.pids[role] = pidRes.rows[0].pid
-        }
-      }
+      const pidRes = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+      const pid = pidRes.rows[0].pid
 
       const originalQuery = client.query.bind(client)
       const wrappedQuery = async (
@@ -143,11 +136,13 @@ function makeTestPool() {
         values?: unknown[],
       ): Promise<QueryResult> => {
         const sql = queryText(queryOrText)
+        const params = values ?? (typeof queryOrText === 'string' ? [] : queryOrText.values ?? [])
         if (role && harness.beforeQuery) {
-          await harness.beforeQuery(role, sql)
+          await harness.beforeQuery(role, sql, pid, params)
         }
+        let result: QueryResult
         try {
-          return await (originalQuery as (q: unknown, v?: unknown[]) => Promise<QueryResult>)(
+          result = await (originalQuery as (q: unknown, v?: unknown[]) => Promise<QueryResult>)(
             queryOrText,
             values,
           )
@@ -162,6 +157,10 @@ function makeTestPool() {
           }
           throw error
         }
+        if (role && harness.afterQuery) {
+          await harness.afterQuery(role, sql, pid, params)
+        }
+        return result
       }
 
       return new Proxy(client, {
@@ -431,6 +430,7 @@ describePg('F2: return vs payment lock order (real PostgreSQL)', () => {
 
   afterEach(async () => {
     harness.beforeQuery = undefined
+    harness.afterQuery = undefined
     const pool = getAdminPool()
     while (createdTenants.length > 0) {
       const tenantId = createdTenants.pop()!
@@ -446,7 +446,7 @@ describePg('F2: return vs payment lock order (real PostgreSQL)', () => {
     }
   })
 
-  it('return and collection serialize on the branch lock with separate cashier shifts', async () => {
+  it('return and collection serialize on the original sale row with separate cashier shifts', async () => {
     const pool = getAdminPool()
     const fixture = await seedFixture(pool)
     createdTenants.push(fixture.tenantId)
@@ -469,41 +469,46 @@ describePg('F2: return vs payment lock order (real PostgreSQL)', () => {
       },
     }))
 
-    const posHoldsBranch = createDeferred()
-    const paymentReadyForReturn = createDeferred()
+    const posHoldsSale = createDeferred()
+    const paymentIssuingSale = createDeferred()
     let posPausedOnce = false
-    const paymentIssuingBranch = createDeferred()
-    let paymentWaitedOnBranch = false
+    let paymentWaitedOnSale = false
     const lockOrder: Record<WorkerRole, string[]> = { pos: [], payment: [] }
 
     const releaseBoth = () => {
-      posHoldsBranch.resolve()
-      paymentIssuingBranch.resolve()
-      paymentReadyForReturn.resolve()
+      posHoldsSale.resolve()
+      paymentIssuingSale.resolve()
     }
+
+    const locksOriginalSale = (sql: string, params: unknown[]) =>
+      lockingStatement(sql) === 'sale' && params.includes(fixture.pendingSaleId)
 
     harness.pgErrors = []
     harness.pids = {}
-    harness.beforeQuery = async (role, sql) => {
+    harness.beforeQuery = async (role, sql, pid, params) => {
       const lock = lockingStatement(sql)
       if (lock) lockOrder[role].push(lock)
 
-      if (role === 'pos' && !posPausedOnce && lock === 'sale') {
-        posPausedOnce = true
-        // The return holds its shift and branch advisory lock before locking the original sale.
-        posHoldsBranch.resolve()
-        try {
-          await paymentIssuingBranch.promise
-          paymentWaitedOnBranch = await waitForBlocking(pool, 'branch-bills')
-        } finally {
-          paymentReadyForReturn.resolve()
-        }
-        await paymentReadyForReturn.promise
+      if (role === 'payment' && locksOriginalSale(sql, params)) {
+        harness.pids.payment = pid
+        paymentIssuingSale.resolve()
       }
-
-      if (role === 'payment' && lock === 'branch-bills') {
-        await posHoldsBranch.promise
-        paymentIssuingBranch.resolve()
+    }
+    harness.afterQuery = async (role, sql, pid, params) => {
+      if (role === 'pos' && !posPausedOnce && locksOriginalSale(sql, params)) {
+        // An ordinary retail return has no restaurant order or split part,
+        // so it does not take the branch-bills lock. Both routes lock the
+        // original sale FOR UPDATE before locking the customer.
+        // Pause after PostgreSQL has acquired the sale lock, before the return
+        // can proceed to the customer lock or commit.
+        posPausedOnce = true
+        harness.pids.pos = pid
+        posHoldsSale.resolve()
+        await paymentIssuingSale.promise
+        const paymentPid = harness.pids.payment
+        if (paymentPid !== undefined) {
+          paymentWaitedOnSale = await waitForBlocking(pool, pid, paymentPid)
+        }
       }
     }
 
@@ -549,6 +554,7 @@ describePg('F2: return vs payment lock order (real PostgreSQL)', () => {
       }),
       harness.roleStorage.run('payment', async () => {
         try {
+          await posHoldsSale.promise
           return await addSalePayment(paymentReq, {
             params: Promise.resolve({ id: fixture.pendingSaleId }),
           })
@@ -564,14 +570,13 @@ describePg('F2: return vs payment lock order (real PostgreSQL)', () => {
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, paymentRes.status]).toEqual([200, 200])
     expect(posPausedOnce).toBe(true)
-    expect(paymentWaitedOnBranch).toBe(true)
+    expect(paymentWaitedOnSale).toBe(true)
     expect(lockOrder.payment[0]).toBe('shift')
     expect(lockOrder.payment.filter((lock) => ['shift', 'branch-bills', 'sale', 'customer'].includes(lock)))
       .toEqual(['shift', 'branch-bills', 'sale', 'customer'])
 
     expect(lockOrder.pos[0]).toBe('shift')
-    expect(lockOrder.pos.indexOf('branch-bills')).toBeGreaterThan(0)
-    expect(lockOrder.pos.indexOf('sale')).toBeGreaterThan(lockOrder.pos.indexOf('branch-bills'))
+    expect(lockOrder.pos.indexOf('sale')).toBeGreaterThan(0)
     expect(lockOrder.pos.indexOf('customer')).toBeGreaterThan(lockOrder.pos.indexOf('sale'))
 
     // Returning 20.000 refunds the original 10.000 cash and cancels 10.000
