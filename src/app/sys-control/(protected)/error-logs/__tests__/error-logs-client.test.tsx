@@ -262,6 +262,45 @@ describe('the error logs of the super admin', () => {
     expect(buttons[1]).toHaveAccessibleName(/12345678/)
   })
 
+  it('shows full source, tenant and reporter in the expanded detail and labels the empty reporter cell', async () => {
+    const longSource = 'api/sys-control/very/deep/path/to/invoices/recalculate'
+    const longTenant = 'Very Long Company Name For Truncation Check'
+    const longReporter = 'Abdullah Mohammed Al-Sabah'
+    const reportedLog = makeLog({
+      id: 'log-reported',
+      message: 'Failure inside a deeply nested path',
+      source: longSource,
+      tenantName: longTenant,
+      reportedByName: longReporter,
+    })
+    const unreportedLog = makeLog({
+      id: 'log-unreported',
+      message: 'Failure without a reporter',
+      source: 'short/source',
+      tenantName: 'Other Company',
+      reportedByName: null,
+    })
+    mockFetch([reportedLog, unreportedLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    await screen.findByRole('table')
+    const rowsBefore = screen.getAllByRole('row')
+    expect(within(rowsBefore[2]).getByText('Not reported')).toBeInTheDocument()
+    expect(within(rowsBefore[2]).getByRole('cell', { name: 'Not reported' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: expandNameFor(reportedLog.message) }))
+
+    await screen.findByText(/at handler/)
+    const detailRow = screen
+      .getAllByRole('row')
+      .find((row) => within(row).queryAllByRole('cell').length === 1)
+    if (!detailRow) throw new Error('expanded detail row not found')
+    expect(within(detailRow).getByText(longSource)).toBeInTheDocument()
+    expect(within(detailRow).getByText(longTenant)).toBeInTheDocument()
+    expect(within(detailRow).getByText(longReporter)).toBeInTheDocument()
+  })
+
   it('shows the empty state without a table', async () => {
     mockFetch([])
 

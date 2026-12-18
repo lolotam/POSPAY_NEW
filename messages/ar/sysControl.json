@@ -165,6 +165,7 @@
   "errorLogsTable": "مدخلات سجل الأخطاء",
   "occurrencesColumn": "مرات التكرار",
   "reporter": "المبلّغ",
+  "notReported": "لم يُبلَّغ عنه",
   "expandRowFor": "عرض تفاصيل {message}، {time} ({id})",
   "collapseRowFor": "إخفاء تفاصيل {message}، {time} ({id})",
   "manageUserSupportConversations": "إدارة محادثات دعم المستخدمين",

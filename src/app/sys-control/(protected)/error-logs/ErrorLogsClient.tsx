@@ -364,7 +364,7 @@ export default function SysControlErrorLogsPage() {
                             <span
                               dir="ltr"
                               title={log.message}
-                              className="block w-fit max-w-[180px] self-start truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[220px] md:text-pp-sm xl:max-w-[20ch]"
+                              className="block w-fit max-w-[130px] self-start truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[145px] md:text-pp-sm"
                             >
                               {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
                             </span>
@@ -385,7 +385,7 @@ export default function SysControlErrorLogsPage() {
                             <bdi
                               dir="ltr"
                               title={log.source}
-                              className="block max-w-[100px] truncate font-mono text-pp-2xs text-pp-fg-muted md:max-w-[110px] xl:max-w-[90px]"
+                              className="block max-w-[90px] truncate font-mono text-pp-2xs text-pp-fg-muted md:max-w-[100px]"
                             >
                               {log.source}
                             </bdi>
@@ -393,7 +393,7 @@ export default function SysControlErrorLogsPage() {
                         </td>
                         <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
                           <span
-                            className="inline-flex max-w-[100px] min-w-0 items-center gap-[4px] whitespace-nowrap rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft md:max-w-[100px] xl:max-w-[110px]"
+                            className="inline-flex max-w-[100px] min-w-0 items-center gap-[4px] whitespace-nowrap rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft xl:max-w-[110px]"
                             title={tenantLabel}
                           >
                             <Building2 aria-hidden="true" className="size-[10px] shrink-0" />
@@ -414,14 +414,17 @@ export default function SysControlErrorLogsPage() {
                         <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
                           {log.reportedByName ? (
                             <span
-                              className="inline-flex max-w-[90px] min-w-0 items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:max-w-[100px] md:text-pp-sm xl:max-w-[100px]"
+                              className="inline-flex max-w-[90px] min-w-0 items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:max-w-[100px] md:text-pp-sm"
                               title={log.reportedByName}
                             >
                               <User aria-hidden="true" className="size-[12px] shrink-0 text-pp-fg-muted" />
                               <bdi className="min-w-0 truncate">{log.reportedByName}</bdi>
                             </span>
                           ) : (
-                            <span aria-hidden="true" className="text-pp-fg-muted">—</span>
+                            <>
+                              <span aria-hidden="true" className="text-pp-fg-muted">—</span>
+                              <span className="sr-only">{t('notReported')}</span>
+                            </>
                           )}
                         </td>
                         <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
@@ -432,7 +435,7 @@ export default function SysControlErrorLogsPage() {
                         </td>
                       </tr>
                       {isExpanded && (
-                        <tr className={cn('border-b border-pp-border', isDimmed && 'opacity-60')}>
+                        <tr className={cn('border-b border-pp-border hover:bg-transparent', isDimmed && 'opacity-60')}>
                           <td colSpan={COLUMN_COUNT} className="whitespace-normal px-[8px] pb-[16px] pt-[12px] md:px-[12px] xl:px-[10px]">
                             <div className="min-w-0 max-w-[calc(100vw-64px)] space-y-[12px] md:max-w-[600px] xl:max-w-[720px]">
                               {log.userDescription && (
@@ -594,6 +597,26 @@ export default function SysControlErrorLogsPage() {
                                     <p className="mt-[4px] text-pp-xs italic text-pp-fg-muted">{t('noNotes')}</p>
                                   )}
                                 </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-[16px] gap-y-[6px] text-pp-xs text-pp-fg-muted">
+                                <span className="inline-flex min-w-0 items-center gap-[4px]">
+                                  <span className="font-semibold uppercase">{t('sourceLabel')}:</span>
+                                  <bdi dir="ltr" className="break-words font-mono text-pp-fg-soft [overflow-wrap:anywhere]">
+                                    {log.source}
+                                  </bdi>
+                                </span>
+                                <span className="inline-flex min-w-0 items-center gap-[4px]">
+                                  <span className="font-semibold uppercase">{t('tenantLabel')}:</span>
+                                  <bdi className="break-words text-pp-fg-soft [overflow-wrap:anywhere]">{tenantLabel}</bdi>
+                                </span>
+                                <span className="inline-flex min-w-0 items-center gap-[4px]">
+                                  <span className="font-semibold uppercase">{t('reporter')}:</span>
+                                  {log.reportedByName ? (
+                                    <bdi className="break-words text-pp-fg-soft [overflow-wrap:anywhere]">{log.reportedByName}</bdi>
+                                  ) : (
+                                    <span className="italic">{t('notReported')}</span>
+                                  )}
+                                </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-[16px] text-pp-xs text-pp-fg-muted">
                                 <span>{t('created')} {formatDate(log.createdAt)}</span>

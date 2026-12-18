@@ -165,6 +165,7 @@
   "errorLogsTable": "Error log entries",
   "occurrencesColumn": "Occurrences",
   "reporter": "Reporter",
+  "notReported": "Not reported",
   "expandRowFor": "Show details for {message}, {time} ({id})",
   "collapseRowFor": "Hide details for {message}, {time} ({id})",
   "manageUserSupportConversations": "Manage user support conversations",
