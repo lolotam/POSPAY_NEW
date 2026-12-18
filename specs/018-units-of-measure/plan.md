@@ -10,7 +10,7 @@
 **Constitution**: v1.1.1  
 **Repository revision inspected**: `20a411c0c881ead972605a7d7461b4a35fd03294`  
 **Migration**: `drizzle/NNNN_units_of_measure.sql` — number reserved by the PM in merge order.  
-**Status**: Proposed implementation design, ready for the mandatory plan critique.
+**Status**: Draft. Resolve [H02, H05 and H06](./spec.md#open-questions-for-owner) before plan approval and implementation.
 
 ## Summary
 
@@ -55,7 +55,7 @@ No further owner decision is required for these behaviours.
 | **Testing** | Jest 30, PGlite `0.5.16`, React Testing Library, Playwright, local disposable PostgreSQL for genuine concurrency races |
 | **Target Platform** | Existing multi-tenant web application, online POS and supported offline POS reconciliation |
 | **Project Type** | Single Next.js application with API routes, shared domain libraries, PostgreSQL and existing realtime infrastructure |
-| **Performance Goals** | Indexed exact barcode lookup, batched conversion resolution, deterministic lock acquisition, no per-line catalogue query loop, no additional stock ledger |
+| **Performance Goals** | Indexed exact barcode lookup, at most three catalogue reads per resolution pass for 1–500 lines, a 120-second migration rehearsal budget (section 9.3), deterministic lock acquisition, no per-line catalogue query loop, no additional stock ledger |
 | **Constraints** | Tenant isolation, exact three-decimal physical inventory, currency-specific minor units, immutable accepted snapshots, existing reservation and posting timing, coordinated restaurant integration |
 | **Scale/Scope** | All existing tenants and items, eight user stories, 112 functional requirements, seven primary commercial line tables, held sales, recipe ingredients, waste records and their downstream consumers |
 
@@ -73,11 +73,11 @@ No new decimal dependency, external conversion service or independent inventory 
 | IV. Migration Discipline | PASS | One PM-numbered additive migration, newer journal timestamp, idempotent backfill, transaction compatibility and reconciliation evidence. |
 | V. Arabic-First, Responsive UI | PASS | Arabic and English translations, ui-sdk controls, eight viewport-direction combinations, accessible interactions and contained tables. |
 | VI. Production and Secret Safety | PASS | No production operations required for planning or implementation testing. Existing deployment authority remains unchanged. |
-| VII. Spec-Driven Delivery | PASS | Clarifications incorporated, mandatory plan critique, independent implementation and testing, heavy review and PM-controlled integration. |
+| VII. Spec-Driven Delivery | OPEN | Clarifications incorporated, mandatory plan critique, independent implementation and testing, heavy review and PM-controlled integration. |
 
-**Pre-research result**: PASS.
+**Pre-research result**: Recheck principle VII after the owner answers the additional workflow questions.
 
-**Post-design result**: PASS at design level. Implementation gates and runtime evidence remain outstanding.
+**Post-design result**: Open pending those answers, plan critique and analysis. Runtime evidence remains outstanding.
 
 ## Project Structure
 
@@ -266,7 +266,7 @@ The inspected journal currently ends at `0181_restaurant_drive_through`. This do
 
 ### Research conclusion
 
-All business clarifications are resolved. The proposed technical decisions are reviewable without reopening Q1, Q2, Q3 or the ten accepted defaults.
+Q1, Q2, Q3 and the ten defaults are final. Record the separate H02, H05 and H06 decisions before finalising this plan.
 
 ---
 
@@ -359,6 +359,8 @@ One direct conversion relationship between an item and a unit.
 
 Reject non-finite numeric values explicitly. PostgreSQL numeric typemods may round excess scale during assignment. Validate unrounded request text before writing.
 
+For each enabled entry context, require the increment to fit the destination scale and range exactly before casting. At scale three require the scale-four coefficient to be divisible by ten. Accept `0.0010`, reject `0.0001` with `400 UOM_INCREMENT_INVALID`. Consumption-only recipe and waste entries allow `0.0001`. Check newly enabled contexts on updates too. Restaurant portions remain integers. Validate each actual quantity against its column, step and physical rules independently.
+
 ### 1.3 Exactly one active base
 
 Use two complementary mechanisms.
@@ -370,12 +372,11 @@ Apply the deferred check to relevant item creation, mapping insert/update/delete
 
 An authorised base replacement for an unused item occurs in one transaction.
 
-1. Lock the item.
-2. Check physical stock, reservations, movements and historical or open document references.
-3. Demote the old base.
-4. Promote the replacement factor-one mapping.
-5. Update the compatibility label.
-6. Verify final configuration and record the audit change.
+1. Acquire section 6 locks for the complete old and proposed configurations, including barcode keys and existing stock.
+2. Recheck stock, reservations, movements, history and open references. Require all mapping IDs and expected versions.
+3. Require explicit removal or full redefinition of every retained alternative, including the demoted base. Re-enter factors relative to the new base, increments, contexts, defaults, barcode assignments, base cost and selling price, and explicit overrides or clears. Never infer a ratio from the old configuration.
+4. Reject any incomplete replacement with `400 UOM_DEFINITION_INVALID`. Validate the complete result before clearing old defaults, retiring removed mappings and promoting the new active factor-one base.
+5. Update the compatibility label, bump all affected versions and audit the change. Roll back every change if any check fails.
 
 Refuse replacement with `409 UOM_BASE_LOCKED` when protected history exists.
 
@@ -399,7 +400,7 @@ Reuse the existing unique tenant-item parent key.
 
 Register a transaction-safe base creation path for item API creation, imports, onboarding, setup data and existing direct insert callers. An invoker-rights item insert trigger provides compatibility coverage for insert paths that do not explicitly construct a mapping.
 
-The trigger creates or reuses the tenant's matching unit and creates a factor-one base mapping. Explicit structured configuration is subsequently applied in the same transaction.
+The invoker trigger resolves the tenant vocabulary and inserts a factor-one mapping from the prelocked creation plan in section 6.3. Treat the first tracked insert inside any trigger as position 12 even if it precedes the outer item storage trigger. Apply explicit configuration in the same transaction.
 
 An omitted `unit` on an item update preserves the existing base identity.
 
@@ -449,6 +450,8 @@ Rules:
 - New eligible item-linked writes must persist a complete snapshot, including factor-one legacy-client submissions.
 - Accepted snapshots are immutable. Document progress counters remain mutable through their existing lifecycle.
 - Direct database validation and application validation must agree on factor, sign, measurement and quantity consistency.
+
+For sale-priced lines with a derived rate, persist `pricing_base_amount numeric(14,3)` (the accepted base rate in currency units) alongside the exact factor. A non-null basis denotes a derived rate, including a zero basis. Explicit prices retain their authorised amount and a null basis. Preserve this distinction in holds, order conversions, measured lines, trusted offline evidence and prints. Store the rounded line charge separately. Never reconstruct it from a scale-three unit price projection.
 
 Where existing posting conventions use negative quantities, preserve the sign in the snapshot and use absolute values for physical eligibility comparisons.
 
@@ -503,6 +506,8 @@ Where an existing restaurant order line carries a configured commercial unit bef
 - Preserve the independent commercial fractions and existing allocation totals.
 - Ensure the aggregate physical allocation equals the original accepted physical quantity.
 - Preserve existing split restrictions for serial-numbered items and gift cards.
+
+Payment shares do not divide inventory. For separately issued invoices keep the exact commercial numerator and denominator. Never feed the cumulatively rounded commercial `postingQuantity` into stock or return eligibility. Persist the allocation in each issued line’s `base_quantity` with its order-line and split ancestry. Require exact thousandths, whole pieces where applicable, and conservation across all shares before issuance. Validate split snapshots against this allocation and their parent rather than multiplying a rounded share by the factor. Void reverses only the historical allocation, returns are capped by it, and reissue may consume only released entitlement once. H02 gates the choice for five pieces split equally. Test the approved explicit allocation or atomic refusal and a valid split through return, void and reissue.
 
 The current `split_invoice_guard()` compares serial counts with `abs(NEW.quantity)`. Update its affected serial check in the new migration to use the applicable physical count for structured lines, preserving its existing ancestry, payment, refund and immutability checks.
 
@@ -588,6 +593,8 @@ An unresolved historical relationship remains readable. A new consumption operat
 Reuse existing movement document references and add exact source-line references where a movement cannot otherwise distinguish commercial lines of the same item.
 
 For new movement lineage, use nullable tenant-bound source columns for sale, purchase and receipt lines where applicable. Preserve existing `reference_type`, `reference_id`, branch and warehouse fields.
+
+For `serial_number_movements` retain the serial ID and add nullable `purchase_item_id` and `purchase_receipt_item_id` with tenant-bound FKs to the original posting lines. Require the applicable source for new purchase movements. Validate the serial’s item against the source item and record the source on inverse movements. Preserve unverified legacy references without guessing ownership.
 
 No new inventory ledger or valuation layer is introduced.
 
@@ -689,7 +696,7 @@ For each item:
 
 No carton size, density, packaging quantity or measurement relationship is inferred from text.
 
-A legacy item labelled `علبة` with stock `10` and cost `3.000` remains worth `30.000 KWD`.
+Ten units with the legacy Arabic box label at `3.000 KWD` each retain a value of `30.000 KWD`.
 
 ### 2.4 Historical document compatibility
 
@@ -717,7 +724,7 @@ Examples:
 | `kg` | `kg` | Factor-one mapping is valid. |
 | `kg` | `g` | Unresolved until explicitly configured. |
 | `kg` | `litre` | Unresolved. No density inference. |
-| `علبة` | `علبة` | Factor-one mapping is valid. |
+| Arabic box label | Same Arabic box label | Factor-one mapping is valid. |
 
 Preserve historical waste cost and entered quantity.
 
@@ -905,9 +912,9 @@ item
 physical direction
 ```
 
-Keep individual source-line allowances, serial assignments and measurement validation independent.
+Validate each commercial snapshot independently before storing `numeric(12,3)`, including quotes, holds, reservations, orders, fulfilments, weighed lines, receipts (each received, accepted and rejected amount), purchases, sales, returns and serial allocations. Availability sums already valid lines. Two independently returnable lines of `0.0025 kg` fail atomically with `400 UOM_QTY_NOT_REPRESENTABLE` even if their sum fits.
 
-Do not aggregate across unrelated requests, different locations, different items or unrelated posting events.
+Only ingredient contributions without independent physical entitlements remain rational through yield and waste adjustment until grouped by the five keys above. Check precision once per resulting movement. Never net opposite directions. Log-only waste retains its exact equivalent without a movement.
 
 Example:
 
@@ -943,9 +950,7 @@ proportionalUnitPrice =
     baseSellingPrice × conversionFactor
 ```
 
-Use the applicable currency's authorised minor-unit precision when establishing the commercial unit price.
-
-Calculate the commercial line total using the selected unit price and entered commercial quantity. Apply existing modifiers, tax, discount and rounding rules at their established boundaries.
+Validate base and explicit prices in currency minor units. Carry the derived rate as `ExactRatio` in minor units per selected unit. Preserve a zero override. For a derived rate, multiply the base minor units, exact factor and entered quantity (or measured quantity once), then call `moneyFromRatio` once for the line. Apply existing modifier, discount and tax rules at their established boundaries. Compare price assertions against the exact rate and totals against the rounded line.
 
 ```text
 24 × 0.350 KWD = 8.400 KWD
@@ -1032,13 +1037,17 @@ targetCumulative =
       / originalBase
     )
 
-thisAllocation =
-    targetCumulative - previouslyAllocatedMinor
+remaining = originalComponentMinor - previouslyAllocatedMinor
+thisAllocation = cumulativeReturnedBase == originalBase
+    ? remaining
+    : max(0, min(remaining, targetCumulative - previouslyAllocatedMinor))
 ```
 
-Bound allocations by the remaining entitlement. The final eligible return receives the exact remaining amount.
+Use nonnegative magnitudes, then apply the accounting sign. Reject inconsistent history or a negative remainder before allocation. Recheck the net entitlement and tender caps. Advance the running totals in stable line order for repeated entries.
 
 When a previous return has been cancelled, rebuild the active allocation state from persisted non-cancelled records and preserve their actual recorded amounts.
+
+Regression for a 3-fils component over seven pieces: four one-piece returns allocate `0, 1, 0, 1` fils. Cancel returns one and three. Two pieces and 2 fils remain allocated. The next single piece targets 1 fil cumulatively and gets zero instead of −1. The last four pieces receive exactly the remaining 1 fil.
 
 Examples:
 
@@ -1078,7 +1087,7 @@ Physical deduction = 0.350 kg
 COGS = 0.420 KWD
 ```
 
-A supported measurement of `350 g` produces the same physical and monetary result.
+A supported measurement of `350 g` produces the same physical and monetary result. The exact rate is `2400 × 0.001 = 2.4` fils/g. Multiplication by 350 produces 840 fils. Regression tests must expose the erroneous earlier rounding to 2 fils/g and 700 fils total. Use the same basis in ordinary sale pricing, lookup, profile checks and replay.
 
 Reject unsupported measurement configurations, missing measurements and non-weighable items.
 
@@ -1146,25 +1155,28 @@ The save transaction must record the actor, timestamp and previous/new values us
 
 ### 4.3 Commercial-line contract
 
+Example request envelope for a purchase with an eligible item line:
+
 ```json
 {
-  "itemId": "<item-id>",
-  "itemUnitId": "<carton-mapping-id>",
-  "unitVersion": 3,
-  "quantity": "2.000",
-  "unitPrice": "6.000",
-  "conversionFactor": "24",
-  "baseQuantity": "48.000"
+  "uomContractVersion": 1,
+  "items": [{
+    "itemId": "<item-id>",
+    "itemUnitId": "<carton-mapping-id>",
+    "unitVersion": 3,
+    "quantity": "2.000",
+    "unitPrice": "6.000",
+    "conversionFactor": "24",
+    "baseQuantity": "48.000"
+  }]
 }
 ```
 
-- `itemUnitId` is required for eligible unit-aware submissions.
-- `conversionFactor` and `baseQuantity` supplied by the client are assertions.
-- The server independently resolves and verifies both values.
-- A versioned unit-aware request identifies its contract version so omission can be distinguished from a legacy payload.
-- An explicitly empty, null, malformed or inaccessible mapping identifier never selects a default.
-- New clients submit the selected mapping even when it is the base mapping.
-- A supported legacy payload containing no conversion fields resolves to the base mapping, irrespective of the configured commercial default.
+- Parse the original keys before coercion. The only supported explicit root `uomContractVersion` is integer `1`. For queued actions it belongs to the commercial command body. Reject null, strings, unknown versions and misplaced version fields with `400 UOM_SNAPSHOT_INVALID`.
+- Only an absent marker and no UOM metadata anywhere qualify as legacy. Resolve eligible new legacy lines at factor one. Preserve existing server-owned historical transitions and non-catalogue exemptions. For an unversioned request, first reject any explicit invalid or inaccessible mapping with `400 UOM_REFERENCE_INVALID` (US8.AC-8). Otherwise any UOM metadata without the root marker gives `400 UOM_SNAPSHOT_INVALID`.
+- In v1 every eligible line requires `itemUnitId`, including base selections. A missing key anywhere, including mixed lines, gives `400 UOM_UNIT_REQUIRED` for the whole transaction. Null, blank, malformed, nonexistent or inaccessible IDs give `400 UOM_REFERENCE_INVALID`. Wrong accessible item gives `400 UOM_ITEM_MISMATCH`.
+- Require a positive integer `unitVersion` for current selections. Missing, null or invalid revisions give `400 UOM_SNAPSHOT_INVALID`, stale revisions give `409 UOM_CONFIG_STALE`. Historical source snapshots supply their own revision.
+- Optional `conversionFactor` and `baseQuantity` are assertions only. Recompute when omitted. Reject null or malformed assertions with `400 UOM_SNAPSHOT_INVALID` and disagreements with the specific factor or base mismatch code.
 
 Use `validateBody()` with strict or null-preserving parsing where required. The current general preprocessing removes empty strings and nulls, which would otherwise make explicit invalid identifiers indistinguishable from omissions.
 
@@ -1190,6 +1202,8 @@ Never accept a client-created snapshot as historical evidence.
 
 Preserve leading zeros. Treat identifiers as strings.
 
+`GET /api/items/barcode-lookup` accepts `context=sale` (legacy default) or `context=purchase`, the barcode, warehouse and, for purchase entry, supplier and optional source-line ID. Check the corresponding transaction permission, tenant, branch, warehouse, supplier and item ownership. Return `context`, `priceSource`, currency and the exact rate as decimal text alongside the fields below. For purchase use the matching accepted supplier document line and snapshot first. Otherwise use the selected supplier’s existing base cost history times the exact factor, falling back to the existing item base cost as in purchase entry. Validate any supplied source, never silently substitute another supplier. Revalidate on posting. A 0.250 KWD supplier base cost selects a 6.000 KWD carton of 24 even when its selling price is 7.800 KWD.
+
 For an exact scan:
 
 1. Resolve tenant and authorised warehouse scope.
@@ -1200,10 +1214,13 @@ For an exact scan:
 6. Validate context and activation.
 7. Return the selected mapping, effective unit price and physical availability.
 
-Example response:
+Example sale response:
 
 ```json
 {
+  "context": "sale",
+  "priceSource": "explicit",
+  "currency": "KWD",
   "itemId": "<item-id>",
   "itemUnitId": "<carton-mapping-id>",
   "unitCode": "carton",
@@ -1217,7 +1234,7 @@ Example response:
 }
 ```
 
-An explicitly unauthorised warehouse returns `400 UOM_REFERENCE_INVALID`. An identifier with no visible eligible item returns `404 UOM_BARCODE_NOT_FOUND`.
+An explicitly unauthorised warehouse returns `400 UOM_REFERENCE_INVALID`. No visible match returns `404 UOM_BARCODE_NOT_FOUND`. A unique visible match to an inactive unit or mapping returns `400 UOM_UNIT_INACTIVE` before context pricing. Keep inactive identifiers reserved across all three sources until authorised audited clearing or atomic reassignment under old and new namespace locks. Reactivation preserves any retained claim. Never fall back to another package.
 
 A purchase-only barcode cannot authorise a sale.
 
@@ -1243,7 +1260,7 @@ A concurrent duplicate assignment must return `409 UOM_BARCODE_DUPLICATE` for th
 
 Use a shared typed error map in `src/lib/uom/errors.ts` and the existing API error infrastructure.
 
-The complete status/code matrix in [spec.md](./spec.md#stable-refusal-contract) is binding. Maintain one executable test case per status/code pair.
+The complete status/code matrix in [spec.md](./spec.md#stable-refusal-contract) is binding. Maintain separate handler cases per negative acceptance criterion, input variant and originating workflow, even when pairs repeat.
 
 | HTTP | Codes |
 |---|---|
@@ -1298,6 +1315,8 @@ Use exact ratios when ranking. Display rounding must not change ranking.
 
 Lock the source PO and relevant original lines.
 
+PO-linked receipt entry is gated by H05. Always retain the PO line ID, original unit, factor, price and value. If alternate entry is approved, store the entered receipt mapping and received/accepted/rejected snapshots separately, compare in base units and apply the confirmed value allocation to the original line with exact residuals. Never cast an inexact equivalent back into the PO commercial counter. If original entry is required, enforce its saved increment and reject conflicting selection before writing.
+
 Group repeated submitted receipt entries by PO line identifier before validating the remaining allowance.
 
 ```text
@@ -1325,6 +1344,8 @@ Eligible value = 24.000 KWD
 
 Persist the actual stock-posting decision and accepted source-line value.
 
+On physical receipt or direct purchase posting, validate distinct eligible serials for each accepted whole base item across the request. Link serial movements to the originating receipt or purchase line by tenant and item. Rejected units create none. Validate existing serial ownership, availability, warehouse and source under lock before any return or cancellation. Prevent a second issue or reversal on retry.
+
 Update the cumulative PO quantities once per source line. Derive completion from each line's remaining allowance.
 
 #### Invoice creation
@@ -1338,7 +1359,9 @@ An invoice based on existing receipts must not increment received quantities aga
 
 Preserve `STOCK_ALREADY_UPDATED` when a second physical increase is requested for previously posted stock.
 
-Use accepted quantities and accepted historical prices. Preserve the existing duplicate-invoice protection.
+Compute billable base and value per accepted receipt line under the source locks, subtracting non-cancelled invoice allocations including pending invoices. Aggregate repeated requests by source before checking both caps. For simultaneous receiving and invoicing, consume the outstanding PO allowance once and retain posting lineage. Reject duplicate claims without changing counters or obligations. Cancelling a receipt-backed invoice releases only its billing allocation and reverses its financial effects.
+
+H06 must settle the lifecycle before modifying the current PO-wide guard or terminal `invoice_created` transition. If multiple invoices are approved, keep the PO receivable while quantities remain, allow only unbilled sources and close only after receiving and billing reconcile. Otherwise retain the one-active-invoice guard and implement the owner’s chosen handling of the remainder. Test 4 + 6 against 10, including duplicate attempts and cancellation, under the recorded decision.
 
 #### Direct purchasing and cost history
 
@@ -1351,11 +1374,17 @@ Use accepted quantities and accepted historical prices. Preserve the existing du
 
 #### Cancellation and supplier returns
 
-Use the original purchase line for entitlement and its actual posting evidence for stock reversal.
+Lock and verify the original purchase line and its PO and receipt lineage in section 6 order. Financial entitlement belongs to the invoice line. Resolve physical origin from its own `stock_posted=true` or the linked `purchase_receipt_item_id` with posted accepted stock. Match tenant, PO line, item, warehouse and movement evidence. Cap a goods return by both remaining invoiced quantity and original posted quantity less active returns and reversals. Unposted sources have no physical effect. Refuse ambiguous or inconsistent evidence with `400 UOM_SNAPSHOT_INVALID`.
 
 Three pieces returned against a `6.000 KWD` carton of 24 produce a `0.750 KWD` supplier adjustment.
 
 Reversing an invoice that did not post stock must not reverse a separate receipt's stock movement.
+
+For a receipt of 24 followed by an invoice with `stock_posted=false`, returning three goods leaves 21. In a fresh fixture, cancelling that invoice leaves 24 and cancelling the eligible receipt then removes 24 once. Never cancel stock already returned or still encumbered by an active dependent document.
+
+#### Dealership import linkage
+
+Exercise `POST /api/vehicle-imports`, its `[id]` update and `[id]/calculate-tax` with a scoped `purchaseOrderId`. Resolve `vehicle_imports.purchase_order_id` to the authorised PO and read configured quantities from its lines. Check supplier and business scope. Keep USD `cifCurrency` and exchange-rate handling confined to the existing dealership import calculation. Receipt posting uses the PO snapshot once, while ordinary `/api/purchases`, sales and company currency retain existing GCC rules. No new currency field on a PO or ordinary purchase.
 
 ### 5.2 Sales adapter and restaurant coordination
 
@@ -1461,6 +1490,12 @@ A void reads stored physical quantities directly. It must never multiply an alre
 
 For sales-order invoices, reverse the exact fulfilled order lines and restore reservations only while the source order remains eligible.
 
+#### Return previews
+
+Use `POST /api/sales/[id]/return-preview` and `POST /api/purchases/[id]/return-preview`. Apply the corresponding posting permission, tenant and branch scope, strict v1 body and original-line validation. Accept the same proposed return lines (source line ID, selected mapping, quantity and optional proposed tender split) without requiring a client total. In one consistent read snapshot invoke the posting resolver and `allocateReturnEntitlement`. Return 200 with currency, source IDs, prior remaining base, requested base, component amounts, refund or supplier credit, remaining allowance after the proposal and applicable tender caps as decimal strings. Use the same refusal codes as posting.
+
+Write nothing, including counters, reservations and allocations. Discard stale UI responses. At submission reload active returns and tender state under source locks, recompute and recheck all limits. A stale quantity gets the applicable overrun or exhaustion error, a stale submitted total gets `400 UOM_TOTAL_MISMATCH`. A preview never guarantees eligibility.
+
 ### 5.4 Held sales and shared availability
 
 **Coverage**: US5, FR-043–049.
@@ -1509,7 +1544,7 @@ On resume:
 - Use base quantities for COGS and stock.
 - Prevent duplicate completion effects.
 
-A two-carton layaway represents 48 physical pieces. It cannot complete against only 47 genuinely available pieces.
+With stock 72 and zero reserved, creation records demand 48 and leaves both balances unchanged. Completion at the selected warehouse checks competing commitments, posts 48 once and leaves 24 and zero reserved. With only 47 available, refuse without changing either balance or consuming the layaway.
 
 Do not introduce an additional warehouse reservation at creation where the existing workflow has no corresponding location-bound reservation.
 
@@ -1619,6 +1654,10 @@ A verified captured sale of 24 pieces at `8.400 KWD` remains that sale after a c
 
 Where validation would require substituting the current 20-piece factor or changing the captured price, refuse with `409 UOM_OFFLINE_CONVERSION_CONFLICT`.
 
+Keep `POST /api/pos/offline/sync` atomic per action. Preserve batch authentication and chain validation before execution. For a conversion conflict, roll back any business writes, persist the existing review outcome once by action identity, and append an ordered result with `actionId`, `status: 409`, `code`, `error` and the existing outcome. Continue independent actions. Use the existing dependency handling for blocked successors. Never discard earlier confirmations by returning early on this conflict.
+
+For one or more such conflicts return HTTP 409 with top-level `code: UOM_OFFLINE_CONVERSION_CONFLICT`, usable `error` and the complete normal envelope including `results`. All-success batches retain HTTP 200. The sync client parses this specific 409 envelope before generic error handling, acknowledges confirmed/replayed actions and keeps conflicts for review. Retry with the same action identities and valid envelope evidence returns stored outcomes without repeating sales, movements, payments or review records.
+
 Preserve existing offline review and evidence handling. Do not create an additional offline product or bypass current reconciliation controls.
 
 ---
@@ -1643,7 +1682,7 @@ The authoritative order is [docs/pospay/LOCK_ORDER.md](../../docs/pospay/LOCK_OR
 | 8 | `customers` and applicable existing supplier-account coordination |
 | 9 | `gift_cards` |
 | 10 | Existing document-number advisory counters |
-| 10a | Tenant barcode namespace advisory keys, sorted, when assigning identifiers |
+| 10a | Sorted tenant namespace keys for barcode, PLU, item match, auto-created lookup, unit-code and serial uniqueness, including absent keys |
 | 11a | All affected `items`, sorted by identifier |
 | 11b | Referenced `units_of_measure` and `item_units`, sorted by identifier |
 | 11c | `warehouse_stock`, sorted by item and warehouse |
@@ -1653,16 +1692,20 @@ The authoritative order is [docs/pospay/LOCK_ORDER.md](../../docs/pospay/LOCK_OR
 
 The new subpositions refine the existing order. They do not move the established shift, order, invoice, customer, counter, stock or ledger anchors.
 
-Document exact purchasing-source and catalogue-only suborders in `LOCK_ORDER.md` during implementation.
+The matrix below fixes the suborders. T029 mirrors them in `LOCK_ORDER.md` and T152 checks each actual path. Acquire all existing rows in stable ID order within each group, headers before their lines. Take the strongest required mode on first access. Prelock each existing FK parent at least `FOR KEY SHARE`, use conflicting locks for mutable eligibility, allocation and version reads, and update locks for writes. Read candidate IDs without locks, acquire the complete set, then revalidate. Abort and restart discovery on a changed lock set. Never append earlier locks after a tracked write.
+
+At position 4 acquire applicable holds, layaways, restaurant orders and split parts, sales orders, estimates, requisitions, supplier quotations, POs, receipts, vehicle imports and recipes in that order. At 6 acquire sales then purchases, their original lines and active dependent allocations before recalculation. At 7 lock actors and performers, at 8 customers then suppliers, then other scoped FK parents (branch, warehouse, category, vehicle and payment references in fixed table and ID order) before 9. Keep existing feature-only guards before their first shared anchor. Number multiple series in sorted key order. If a counter insert would fire storage tracking, take its advisory lock at 10 and defer the tracked write to 12.
+
+In the matrix, **inventory** means positions 11a–11d in order for the entire request. Acquire items, vocabulary, mappings, stock, then serials. Include FK parents even for non-stock lines. Omit unused groups. Guard absent warehouse rows by their item lock. At 11d lock existing serials, then serial movements and cost history by ID before writes. Include the 10a serial namespace for new identifiers. **Storage** means the earliest listed tracked insert or delete, including any nested trigger or missing stock insertion. An update alone need not touch usage. **Ledger** always means fiscal years before accounts, then GL writes. Never discover a new parent through a later insert.
 
 ### 6.2 Configuration locking
 
 For a configuration update:
 
 1. Resolve scoped references without taking later-chain locks.
-2. Acquire sorted barcode namespace keys when relevant.
+2. Acquire actor and lookup parents and the sorted namespace keys, including old and new barcode and unit codes when relevant.
 3. Acquire the affected item rows.
-4. Acquire referenced vocabulary and mapping rows in deterministic order.
+4. Acquire referenced vocabulary and mapping rows in deterministic order. Then acquire all applicable stock and serial rows.
 5. Recheck versions, context, activation, history and barcode availability.
 6. Apply configuration changes.
 7. Write the audit record after required locks.
@@ -1680,23 +1723,30 @@ A transaction must never combine a factor of 24 with an unintended current facto
 
 ### 6.3 Transaction-specific requirements
 
-| Path | Required lock sequence |
-|---|---|
-| Catalogue configuration | Namespace keys when needed, items, vocabulary, mappings, applicable stock/history checks, audit. |
-| Item import | Precompute batch identifiers, namespace keys, existing items, mappings, applicable stock, tracked writes. |
-| Purchase receipt | PO header, original PO lines, applicable supplier references, receipt counter, items, mappings, stock, serials, tracked receipt and movement writes. |
-| Receipt cancellation | Resolve PO without locking, lock PO before receipt and source lines, items, mappings, stock, serials, reversal writes. |
-| PO invoice | PO and relevant receipt sources, supplier, counter, items, mappings, stock where applicable, tracked invoice writes, ledger. |
-| Direct purchase | Purchase document, supplier, counter when needed, items, mappings, stock, tracked writes, ledger. |
-| Supplier return | Original purchase and source lines, supplier, counter, items, mappings, stock, serials, tracked writes, ledger. |
-| Checkout | Shift, branch bills, deposits where applicable, order/work-order/original invoice, users, customers, gift cards, counter, complete item and mapping set, stock, serials, tracked writes, ledger. |
-| Customer return | Shift, branch bills where applicable, work-order parent locks before original invoice, original invoice, customers, gift cards, counter, inventory locks, tracked writes, ledger. |
-| Sale void | Branch bills, restaurant/sales orders, original sale, customer, gift cards, inventory locks, tracked writes, ledger. |
-| Hold create/update | Applicable shift and branch bills, hold revision, configuration and availability locks, hold write. |
-| Layaway completion | Layaway, customer, counter, items, mappings, stock, tracked writes, ledger. |
-| SO confirmation/cancellation | Sales order and source lines, items, mappings, stock, reservation changes. |
-| SO invoicing | Sales order, customer, counter, items, mappings, stock, tracked writes, ledger. |
-| Restaurant settlement | Existing shift and branch locks, order, applicable customer and counter, complete product and ingredient item set, mappings, stock, serials, tracked writes, ledger. |
+| Path | Ordered locks before storage, including FK parents | First possible storage write and tail |
+|---|---|---|
+| Unit create, update or deactivate, mapping edit, barcode transfer, base replacement or deletion | Actor, both old and new namespace sets, all affected items, vocabulary, mappings, relevant stock and serials. Recheck history under the item locks without locking earlier documents. | Unit or mapping insert/delete, otherwise audit. Delete unused children before the item. |
+| Item create, direct insert, onboarding, seed and batch import | Actor and lookup parents, counters if any, namespace set and complete inventory set for the batch. | Earliest lookup, vocabulary, item or trigger-created mapping insert, then stock and audit. See batch protocol below. |
+| Bulk pricing | Actor, all target items, vocabulary and mappings, then verify versions. | Price history or audit. Preview is read-only. |
+| Quotation, requisition conversion, PO create/edit/bulk action | Requisition, quotation, PO, actor, supplier, counter, inventory parents. | New quotation or PO header, otherwise first changed line insert/delete or audit. |
+| PO receive or receipt edit/cancel | PO, receipt, dependent purchase sources, actor, supplier, warehouse, receipt counter if issuing, inventory. | Receipt header or first receipt-line, stock or reversal movement write. |
+| PO invoice, including receive-on-invoice | PO, receipts, existing invoice allocations, actor, supplier, warehouse, counters, inventory. | New receipt or purchase header, then lines, movements and ledger. |
+| Direct purchase, edits and posting | Linked PO, receipts, purchase and lines, actor, supplier, warehouse, counter, inventory. | Purchase header, changed line, serial or stock movement, then ledger when posting. |
+| Supplier return, purchase or return cancellation | PO, receipt, original purchase, affected returns and allocations, actor, supplier, warehouse, counter if issuing, inventory. | Return header or first reversal movement, then supplier adjustments and ledger. |
+| Vehicle import with PO | PO and lines, existing import, actor, supplier, vehicle reference and counter as applicable. Read accepted PO snapshots only. | Import insert or audit. No inventory posting. |
+| Hold create, edit or release | Shift, branch bills, hold revision, actor, customer, inventory. | Hold insert/delete or audit. Checkout consumption follows checkout below. |
+| Layaway create, edit or complete | Applicable shift and branch bills, layaway, actor, customer, counter, inventory. Resolve warehouse stock only on completion. | Layaway, line or payment insert, or completion sale, then movements and applicable ledger. |
+| Sales order confirmation, release and invoice | Applicable shift and branch bills, sales order, actor, customer, counter, inventory. | Order or line insert/delete, reservation write or invoice, then movements and applicable ledger. |
+| Estimates and work-order parts, compatibility invoice and cancellation | Applicable shift and branch bills, estimate, work order, linked invoice, users, customer, counter, inventory including held demand. | Estimate/part change, sale or reversal movement, then applicable ledger. |
+| Restaurant order edit, bill split, issue and reissue | Applicable shift and branch bills, order and split ancestry, existing sale if applicable, users, customer, counter, inventory. | Order, order line, split part or invoice insert, then any settlement follows checkout. |
+| Checkout, hold consumption and restaurant settlement | Shift, branch bills, deposit, hold, orders and split sources, recipes, work orders, original sales, users, customers, gift cards, counter, inventory including ingredients. | Earliest hold delete, sale or missing stock insert, then lines, serials, ingredient movements, commissions and ledger. |
+| Customer return, void or return cancellation | Applicable shift, branch bills, deposits, orders, work orders including implicit parents, original and affected sales, users, customers, gift cards, counter if needed, inventory. | Return invoice or first reversal movement, then serial, loyalty, commission and ledger effects. |
+| Recipe edit and log-only waste | Recipe and ingredient sources, actor, location, inventory parents. | Recipe, ingredient or waste row. No stock movement. |
+| Payment attempt and offline action | Existing identity and device guards, then applicable shift and complete target path above. Include evidence FK parents and original action identity. | First tracked attempt, action, event, review or target write only after required locks. No later stock discovery. |
+| Tenant teardown | Under the existing tenant lifecycle exclusion, prelock affected parents in global order, including inventory. | First tracked child deletion, then mappings before vocabulary and items. |
+| Lookup, return preview, reports, export projections, AI reads, print, availability and bulk preview | Scoped consistent reads without row locks. | None for reads. Separate audit or job writes cannot acquire later business locks. |
+
+**Batch and trigger protocol.** For each import transaction (up to 500 rows), stage the whole batch before auto-creating even one lookup. Resolve existing IDs and preassign new ones. Lock sorted old and new keys for the union, including missing vocabulary and lookup keys, then all existing inventory rows. Recheck matches, collisions and versions under lock. Only now insert missing lookup or vocabulary rows in key order, then items. The item insert trigger reuses the protected unit and creates the new base against the transaction’s own item. Treat the earlier of the item count trigger and the nested mapping storage trigger as a storage write even when no new vocabulary row is needed. Neither may acquire a new shared namespace, item, mapping or stock lock afterward. Newly inserted private rows need no competing parent lock. Prepare the same keys for single inserts before the first tracked operation. Direct multi-row callers must use this preparation too. Deferred integrity triggers only verify the locked final state. Abort the batch on a changed discovery set and rebuild it in a fresh transaction, including any fallback from bulk to individual processing.
 
 ### 6.4 Existing ordering issues to resolve
 
@@ -1904,6 +1954,10 @@ src/app/api/purchases/[id]/route.ts
 src/app/api/purchases/[id]/items/route.ts
 src/app/api/purchases/[id]/items/[itemId]/route.ts
 src/app/api/purchases/[id]/return/route.ts
+src/app/api/purchases/[id]/return-preview/route.ts
+src/app/api/vehicle-imports/route.ts
+src/app/api/vehicle-imports/[id]/route.ts
+src/app/api/vehicle-imports/[id]/calculate-tax/route.ts
 
 src/app/api/items/[id]/supplier-costs/route.ts
 src/app/api/items/[id]/cost-history/route.ts
@@ -2022,6 +2076,7 @@ src/app/api/pos/payment-attempts/route.ts
 
 ```text
 src/app/api/sales/route.ts
+src/app/api/sales/[id]/return-preview/route.ts
 ```
 
 Commercial commission bases remain governed by the existing salon policies. Adapt physical return fractions and source comparisons where necessary without introducing a commission-policy change.
@@ -2318,7 +2373,13 @@ Preserve existing commercial revenue, currency, accounting basis and report scop
 **Create**
 
 ```text
-src/lib/uom/__tests__/fixtures.ts
+src/lib/uom/test-support/fixtures.ts
+src/lib/uom/__tests__/commissions.pglite.test.ts
+src/lib/uom/__tests__/ai-projections.pglite.test.ts
+src/lib/uom/__tests__/tenant-predicates.pglite.test.ts
+src/lib/uom/__tests__/dealership-import.pglite.test.ts
+src/lib/uom/__tests__/return-preview.pglite.test.ts
+src/components/ui/__tests__/public-contracts.test.tsx
 src/lib/uom/__tests__/refusal-contract.pglite.test.ts
 src/lib/uom/__tests__/legacy-compatibility.pglite.test.ts
 src/lib/uom/__tests__/atomicity.pglite.test.ts
@@ -2391,6 +2452,7 @@ Each applicable line displays:
 
 - Selected quantity and unit.
 - Supplier price per selected unit.
+- Purchase scan with scoped supplier pricing, exact equivalent and price-source display. Keep the selected mapping when the supplier cost refreshes.
 - Equivalent base quantity.
 - Commercial line total.
 - Applicable remaining receivable quantity.
@@ -2483,18 +2545,7 @@ The inspected worktree did not contain installed `node_modules`. Planning consul
 
 All new visible text and refusal explanations go through the translation files.
 
-| English | Arabic |
-|---|---|
-| Base unit | الوحدة الأساسية |
-| Purchase unit | وحدة الشراء |
-| Sale unit | وحدة البيع |
-| Conversion factor | معامل التحويل |
-| Quantity increment | خطوة الكمية |
-| Equivalent quantity | الكمية المكافئة |
-| Unit selling price | سعر بيع الوحدة |
-| Available quantity | الكمية المتاحة |
-| Remaining returnable quantity | الكمية المتبقية للإرجاع |
-| Choose a smaller base unit to record this quantity accurately. | اختر وحدة أساسية أصغر لتسجيل هذه الكمية بدقة. |
+Provide matching Arabic and English keys for base, purchase and sale units, conversion factor, quantity increment, equivalent quantity, unit selling price, available quantity, remaining returnable quantity and guidance to choose a smaller base unit for exact recording.
 
 Use Latin digits, Gregorian dates, tenant currency precision and existing tenant date, clock and time-zone preferences.
 
@@ -2682,6 +2733,18 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - Existing alternative mappings remain intact.
 - Ambiguous identifiers and consumption records appear in the reconciliation output.
 
+#### Tenant-sensitive integrations
+
+- T100 and T108 use `commissions.pglite.test.ts` for actual commission posting, partial reversal, cancellation and replay. Give A a discounted carton of 24 and B a carton of 12 with different rates. Return three A pieces and apply 3/24 of eligible historical commission under the existing policy. Verify only A’s entries change, cancellation restores the allocation once and foreign line or performer substitutions fail.
+- T020 and T147 use `ai-projections.pglite.test.ts` for real chat-tool queries, insights and action validation. Use matching codes in A and B, factors 24 and 12, distinct costs and a three-piece partial return. Assert scoped base quantities, original costs, appropriate net totals and no B data or unauthorised branch data. Exercise exports with the same fixture.
+- T036, T112 and T020 share `tenant-predicates.pglite.test.ts`. For each changed query inspect emitted SQL and bound tenant values as well as persisted results under RLS. Include import ID and alternate-key reads and updates, item/PLU/category and stock joins, supplier lookup, AI subqueries and export filters. Every tenant alias is constrained directly or by equality to a tenant-filtered parent. Require explicit tenant IDs on inserts. Compare both tenants after success and refusal.
+
+#### Local performance acceptance
+
+Use reproducible engineering budgets for T154. Seed PGlite with 10 tenants, 1,000 items each, 20 distinct legacy labels per tenant, two warehouse balances per item and 50,000 historical lines overall. Exclude fixture loading. Time the journal migration through commit on a fresh copy, then replay the data step. Require each run within 120 seconds, exactly 10,000 base mappings, stable IDs and zero reconciliation differences. Record runtime, hardware and elapsed times.
+
+After adding an alternative per item and running `ANALYZE`, count catalogue reads for 1, 50 and 500 distinct lines. Allow at most three set queries per resolution pass (items, vocabulary, mappings), independent of batch size. Capture separate preflight and locked counts. Inspect `EXPLAIN (ANALYZE, BUFFERS)` for scoped barcode, PLU, mapping and source-line probes with normal planner settings. Require index or bitmap index access on each large target, no full target scan on selective probes. Add missing indexes in the numbered migration and repeat before acceptance.
+
 ### 9.4 Refusal invariants
 
 Every negative API integration test asserts:
@@ -2717,12 +2780,16 @@ Use real independent connections and deterministic barriers. Avoid timing-only a
 | Multi-item checkout overlaps reversal | Valid sequential outcome with exact stock and financial effects. |
 | Opposite item input order | Deterministic item and stock locking without deadlock. |
 | Cross-table barcode/PLU assignment | Exactly one effective identifier claim survives. |
+| Mixed import versus configuration | One valid base per item, coherent versions, no lost change. |
+| Mixed import versus checkout | One consistent accepted snapshot or stale refusal, exact stock and money. |
 
 No race may treat a server error, deadlock or statement timeout as an acceptable business refusal.
 
 ### 9.6 UI and end-to-end tests
 
 Use `e2e/tests/critical/units-of-measure.spec.ts` for end-to-end interactions.
+
+At a fixed instant spanning midnight across tenant zones, vary the tenant date format and 12/24-hour clock in both locales. Check Gregorian dates, local times and Latin digits in entry, reports and prints. For every migrated wrapper compile existing prop contracts and imports and render its public interactions against the pre-migration baseline.
 
 Cover:
 
@@ -2961,7 +3028,3 @@ No constitutional deviation is proposed.
 The two new tenant tables have direct present-day callers. The additional snapshot, lineage, physical-counter and posting-evidence fields support historical reversibility, exact receipt processing, source-specific fulfilment and the owner's accepted conversion policies.
 
 The `bigint` arithmetic helpers, deferred base-integrity constraint and barcode namespace coordination address requirements that existing three-decimal quantity utilities and independent unique indexes cannot enforce.
-
----
-
-**Read-only delivery status**: The plan is supplied in this response for `specs/018-units-of-measure/plan.md`. No files were created or modified. The write-producing Spec Kit setup step was intentionally omitted. No migration, implementation, automated gate, browser verification or production operation was executed. The PM-assigned migration number and mandatory plan critique remain pending.

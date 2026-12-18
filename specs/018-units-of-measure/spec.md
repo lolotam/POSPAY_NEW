@@ -1,8 +1,8 @@
 # Feature Specification: Station 6.1 — Units of measure and automatic conversion
 
-**Feature Branch**: `018-units-of-measure` (proposed)  
+**Feature Branch**: `inv/6.1-uom-spec`\
 **Created**: 2026-12-19  
-**Status**: Clarified 2026-12-19  
+**Status**: Owner clarifications recorded on 2026-12-19. Three additional workflow questions remain open.\
 **Station**: 6.1  
 **Tier**: Heavy — money, inventory integrity and tenant isolation  
 **Input**: Buy by carton, sell by piece, automatic conversion.  
@@ -18,7 +18,7 @@ The carton and the bottle belong to the same item. They share one stock balance,
 
 ### Current state
 
-Verified against repository revision `083af2a0`.
+Exploration baseline `083af2a0`. The plan records the later design review baseline. T003 verifies the integration head before implementation.
 
 | Area | Current behaviour |
 | --- | --- |
@@ -79,6 +79,8 @@ Unless an acceptance criterion supplies its own figures, tests use the following
 | **M — Measured item** | Base `kg`, weighable, selling price 2.400 KWD/kg, base cost 1.200 KWD/kg | 5.000 kg, 0.000 kg reserved, 6.000 KWD inventory value |
 | **S — Serial devices** | Base `pcs`, carton factor 12, twelve eligible serial numbers, carton selling price 120.000 KWD, base cost 6.000 KWD/device | 12 devices, 0 reserved, 72.000 KWD inventory value |
 | **T — Tenant isolation** | Companies A and B each have their own W item, warehouse, units, users and documents | Each company independently holds 48 pieces valued at 12.000 KWD |
+
+The Arabic box label in legacy fixtures is the string formed by Unicode code points `U+0639 U+0644 U+0628 U+0629`. Use the actual characters in tests and compare them unchanged.
 
 Unless stated otherwise:
 
@@ -182,7 +184,7 @@ These codes define the station's observable refusal behaviour. Unrelated existin
 
 ### Refusal invariants
 
-Every refusal specified below includes all of these assertions, even where the scenario repeats only the directly affected quantities.
+Every refusal specified below includes all of these assertions, even where the scenario repeats only the directly affected quantities. For offline sync the transaction boundary is one action. Compare each refused action with its own starting state, excluding required review evidence and effects of other confirmed actions.
 
 1. No partial document, line, movement, reservation, fulfilment, allocation, serial assignment or configuration change is committed.
 2. Physical and reserved quantities remain exactly at their pre-request values.
@@ -386,7 +388,7 @@ Migrate a tenant containing legacy items, active holds, purchase orders, sales, 
 **Acceptance Scenarios**
 
 1. **Given** a legacy item with `unit = pcs`, 48 pieces, 6 reserved, a 0.250 KWD cost and a 0.350 KWD selling price, **When** migration completes, **Then** it has exactly one factor-one piece mapping and all four numeric values remain unchanged.
-2. **Given** a legacy item with `unit = علبة`, 10 units and a cost of 3.000 KWD each, **When** migration completes, **Then** the original label remains available, factor is 1 and its stock value remains 30.000 KWD.
+2. **Given** a legacy item with the Arabic box label, 10 units and a cost of 3.000 KWD each, **When** migration completes, **Then** the original label remains available, factor is 1 and its stock value remains 30.000 KWD.
 3. **Given** an existing invoice for five units at 0.350 KWD without conversion information, **When** it is viewed or reversed, **Then** its historical quantity remains five base units and the eligible reversal restores five units and 1.750 KWD.
 4. **Given** a recipe labelled `g` whose ingredient is stored as `kg`, **When** migration completes without a confirmed relationship, **Then** the discrepancy is reported for review and 10.000 kg of stock valued at 12.000 KWD remains unchanged.
 5. **Given** a legacy hold for two units at 3.000 KWD each, **When** the hold is resumed after migration, **Then** it represents two base units and 6.000 KWD.
@@ -433,7 +435,7 @@ The system MUST provide a tenant-owned catalogue of units of measure with a stab
 
 **Acceptance criteria**
 
-1. Create `pcs` with Arabic name `قطعة`, English name `Piece` and active status in company A. Reopening returns the same identifier and fields. Its associated 48 pieces and 12.000 KWD inventory value remain unchanged.
+1. Create `pcs` with Arabic name formed from `U+0642 U+0637 U+0639 U+0629`, English name `Piece` and active status in company A. Reopening returns the same identifier and fields. Its associated 48 pieces and 12.000 KWD inventory value remain unchanged.
 2. Company B can independently create `pcs` with a different identifier.
 3. A duplicate normalised code in company A returns HTTP 409 `UOM_CODE_DUPLICATE`.
 4. Omitting a required name or code returns HTTP 400 `UOM_DEFINITION_INVALID`.
@@ -512,7 +514,7 @@ The system MUST prevent duplicate mappings for the same tenant, item and unit.
 
 **FR-009 — Quantity increments and contexts**
 
-Each mapping MUST define its permitted quantity increment and applicable transaction contexts.
+Each mapping MUST define its permitted quantity increment and applicable transaction contexts. Validate the step against every enabled input column before saving. Purchase, sale and return quantities at scale three accept `0.0010` but reject `0.0001` with HTTP 400 `UOM_INCREMENT_INVALID`. Consumption-only recipe and waste inputs at scale four accept `0.0001`. Enabling a stricter context must revalidate the step. Physical divisibility and final posting precision are separate checks.
 
 **Acceptance criteria**
 
@@ -527,7 +529,7 @@ The system MUST refuse a base-unit replacement after the item has stock, movemen
 
 **Acceptance criteria**
 
-1. An unused item with 0 stock, 0 reserved, no movements and 0.000 KWD transaction history can be configured with its intended base before trading.
+1. An unused item with 0 stock, 0 reserved, no movements and 0.000 KWD transaction history can be configured with its intended base before trading. Require a complete replacement configuration, including explicit removal or redefinition of each former alternative against the new base, base costs and prices, overrides, barcodes, contexts and defaults. Reject omissions with HTTP 400 `UOM_DEFINITION_INVALID` and preserve the entire prior configuration.
 2. Independently test 48 current pieces, six reserved pieces, a historical 24-piece movement with zero closing stock, and a historical 8.400 KWD invoice. Each attempted replacement returns HTTP 409 `UOM_BASE_LOCKED`.
 3. The original base identity, historical quantities, monetary values and reservations remain unchanged in every refusal.
 
@@ -608,13 +610,13 @@ Converted inventory quantities MUST fit the existing `numeric(12,3)` stock preci
 
 **FR-018 — Owner-selected precision policy**
 
-The system MUST apply Q3 option A. It MUST preserve exact intermediate quantities, aggregate within the same applicable stock-posting operation and refuse an unrepresentable final physical quantity. It MUST request a smaller suitable base unit without rounding or expanding inventory precision.
+The system MUST apply Q3 option A. It MUST preserve exact intermediate quantities, aggregate within the same applicable stock-posting operation and refuse an unrepresentable final physical quantity. It MUST request a smaller suitable base unit without rounding or expanding inventory precision. Each commercial snapshot (including a hold, order, quotation, sale, purchase or layaway), receipt component, reservation, fulfilment, return and serial allocation carries an independent physical entitlement. Validate it before aggregation for availability. Only exact consumption intermediates sharing one posting, tenant, location, item and direction can combine before the precision check. Log-only waste has no stock boundary.
 
 **Acceptance criteria**
 
 1. One 2.5000 g portion of P produces an exact 0.0025 kg intermediate and 0.010 KWD cost. Posting returns HTTP 400 `UOM_QTY_NOT_REPRESENTABLE` and leaves 1.000 kg in stock.
 2. Two such portions in the same applicable operation produce exactly 0.005 kg, cost 0.020 KWD and leave 0.995 kg.
-3. Separate postings, locations or items cannot be combined to conceal an unrepresentable quantity. Each independently unrepresentable posting returns HTTP 400 `UOM_QTY_NOT_REPRESENTABLE`.
+3. Separate postings, locations or items cannot be combined to conceal an unrepresentable quantity. Each independently unrepresentable posting returns HTTP 400 `UOM_QTY_NOT_REPRESENTABLE`. Two independently returnable sale lines of 0.0025 kg each fail together even though two ingredient contributions of that size in one deduction succeed.
 4. A suitable gram-based item can represent 2.500 g exactly. No existing kilogram-based balance is automatically rescaled.
 
 **FR-019 — Quantity validity and physical divisibility**
@@ -653,7 +655,7 @@ A conversion failure MUST refuse the complete affected transaction without leavi
 
 **FR-022 — Purchase-unit selection**
 
-Supplier quotations, purchase orders, purchase receipts and direct purchases MUST allow an authorised purchase unit to be selected.
+Supplier quotations, purchase orders, purchase receipts and direct purchases MUST allow an authorised purchase unit to be selected. For PO-linked receiving, the accepted source remains authoritative under FR-024. See H05 for the unresolved entry-unit choice.
 
 **Acceptance criteria**
 
@@ -683,7 +685,7 @@ The purchasing workflow MUST retain the original unit and factor when converting
 
 **FR-025 — Partial receiving limits**
 
-Partial receiving MUST enforce the original line's remaining receivable base quantity, including repeated entries for that line in one request.
+Partial receiving MUST enforce the original line's remaining receivable base quantity, including repeated entries for that line in one request. Track received base quantity independently of accepted, invoiced and returned amounts. Invoicing existing receipts consumes no further receiving allowance.
 
 **Acceptance criteria**
 
@@ -713,7 +715,7 @@ Only accepted quantities that the existing workflow posts to inventory MUST affe
 
 **FR-028 — Prevent duplicate stock increases**
 
-Creating an invoice for stock already received MUST NOT add that stock a second time. Existing `STOCK_ALREADY_UPDATED` protection MUST remain effective.
+Creating an invoice for stock already received MUST NOT add that stock a second time. Existing `STOCK_ALREADY_UPDATED` protection MUST remain effective. Every billed quantity and value must be traceable to an accepted source line. Exclude rejected quantities and prevent duplicate billing under retry or concurrent submission. See H06 for the remaining six cartons after a partial invoice.
 
 **Acceptance criteria**
 
@@ -723,7 +725,7 @@ Creating an invoice for stock already received MUST NOT add that stock a second 
 
 **FR-029 — Purchase cancellation, reversal and supplier returns**
 
-Purchase cancellation, reversal and supplier returns MUST use the original converted quantities and applicable historical amounts. Compatible different-unit supplier returns apply Q2 option A.
+Purchase cancellation, reversal and supplier returns MUST use the original converted quantities and applicable historical amounts. Compatible different-unit supplier returns apply Q2 option A. Invoice cancellation reverses only its own postings. For a physical supplier return, follow `purchase_receipt_item_id` when the receipt posted stock. A receipt-backed invoice with `stock_posted=false` still supports returning three of its 24 posted pieces for 0.750 KWD. A source that never posted stock cannot cause a physical reversal.
 
 **Acceptance criteria**
 
@@ -824,7 +826,7 @@ A weighed sale MUST derive its physical quantity from the validated measurement 
 **Acceptance criteria**
 
 1. A quantity-one weighed line for M measuring 0.350 kg at 2.400 KWD/kg charges 0.840 KWD and reduces stock from 5.000 to 4.650 kg.
-2. A supported 350 g measurement produces the same 0.350 kg deduction and 0.840 KWD charge.
+2. A supported 350 g measurement produces the same 0.350 kg deduction and 0.840 KWD charge. Carry the exact 0.0024 KWD/g rate through multiplication. Using 0.002 KWD/g and charging 0.700 KWD fails acceptance.
 3. A missing, zero or negative required weight returns HTTP 400 `UOM_MEASUREMENT_INVALID`.
 4. A submitted total of 0.294 KWD arising from applying the weight twice returns HTTP 400 `UOM_TOTAL_MISMATCH`.
 
@@ -847,12 +849,12 @@ Existing modifier, discount, tax, serial-number, split-bill and POS profile rest
 1. An authorised 0.400 KWD discount on an 8.400 KWD carton produces an 8.000 KWD pre-tax amount. A configured 5% exclusive tax produces 0.400 KWD tax and an 8.400 KWD total. Physical demand remains 24 pieces.
 2. With discounts disabled, the same discount returns HTTP 403 `DISCOUNT_NOT_ALLOWED`.
 3. An invalid required modifier selection returns HTTP 400 `MODIFIER_SELECTION_INVALID`.
-4. Splitting the valid 8.400 KWD bill into two 4.200 KWD payments consumes 24 pieces once.
+4. Splitting the valid 8.400 KWD bill into two 4.200 KWD payments consumes 24 pieces once. A payment split creates no new physical entitlement. For separate restaurant invoices preserve the commercial fractions and independently reversible physical allocations. See H02 for indivisible shares.
 5. A serial-numbered carton with eleven of twelve required serials returns HTTP 400 `UOM_SERIAL_COUNT_MISMATCH`.
 
 **FR-041 — Physical serial allocation**
 
-Serial-number requirements MUST be evaluated against the number of physical base units being allocated or returned.
+Serial-number requirements MUST be evaluated against the number of physical base units being allocated or returned. At purchase receipt or direct stock posting, one S carton requires twelve distinct eligible serials for the tenant, item and location. Reject shortages, duplicates and foreign serials without partial writes. After a factor change, supplier returns remove only the selected original serials and an independent full cancellation reverses all twelve once. Receipt-backed billing creates no additional serials.
 
 **Acceptance criteria**
 
@@ -910,9 +912,9 @@ Layaway creation and completion MUST preserve the agreed unit, quantity and pric
 
 **Acceptance criteria**
 
-1. Create a two-carton layaway for 16.800 KWD against 72 pieces. The applicable reservation calculation accounts for 48 pieces.
+1. Create a two-carton company layaway for 16.800 KWD against 72 pieces. Persist demand of 48 pieces. Creation leaves warehouse stock at 72 and reserved quantity at zero. Resolve the warehouse and check availability at completion.
 2. Complete the layaway after a current factor change to 20. The resulting invoice preserves two cartons, 48 pieces and 16.800 KWD.
-3. Stock becomes 24 pieces and cost of goods sold is 12.000 KWD exactly once.
+3. Stock becomes 24 pieces and cost of goods sold is 12.000 KWD exactly once. No warehouse reservation remains.
 4. If competing commitments leave only 47 pieces available at a required availability check, the response is HTTP 400 `INSUFFICIENT_STOCK`.
 
 **FR-047 — Sales-order lifecycle**
@@ -1008,13 +1010,13 @@ A return MUST NOT use the current catalogue selling price or a replacement packa
 
 **FR-055 — Exact partial refunds and final reconciliation**
 
-Partial financial allocations MUST use exact minor-unit arithmetic. The final eligible return MUST reconcile the remaining refundable amount without exceeding the original entitlement.
+Partial financial allocations MUST use exact minor-unit arithmetic. The final eligible return MUST reconcile the remaining refundable amount without exceeding the original entitlement. After cancellation, retain the actual allocations of active returns. For each component magnitude, clamp the cumulative target less the amount already allocated to the range from zero through the remaining entitlement. Assign the full residual on exhaustion. Apply direction only after allocation.
 
 **Acceptance criteria**
 
 1. A 10.000 KWD carton represents 24 pieces. Returning one piece refunds 0.417 KWD.
 2. Returning the remaining 23 pieces refunds exactly 9.583 KWD. Total restored quantity is 24 and cumulative refunds are exactly 10.000 KWD.
-3. Exercise repeated partial returns with different group sizes. At every step cumulative refunds remain at or below 10.000 KWD.
+3. Exercise repeated partial returns with different group sizes. At every step cumulative refunds remain at or below 10.000 KWD. Include nonconsecutive cancellations where prior rounding exceeds the next cumulative target. Neither party receives a negative allocation.
 4. A further return after full reconciliation returns HTTP 400 `SALE_FULLY_RETURNED`.
 
 **FR-056 — Historical physical reversals**
@@ -1074,7 +1076,7 @@ A document's unit price MUST represent the price of its selected commercial unit
 
 **FR-061 — Optional alternative-unit selling price**
 
-The system MUST support Q1 option A. An explicit alternative-unit selling price takes precedence. Without an override, the applicable selling price is the base selling price multiplied by the conversion factor.
+The system MUST support Q1 option A. An explicit alternative-unit selling price takes precedence. Without an override, the applicable selling price is the base selling price multiplied by the conversion factor. Retain the exact rate and its source through pricing, snapshots, replay and reprints. Multiply by the entered quantity or validated measurement before rounding the line once. A rounded display rate never determines a total.
 
 **Acceptance criteria**
 
@@ -1147,7 +1149,7 @@ KWD, BHD and OMR MUST retain three currency decimals. SAR, AED and QAR MUST reta
 1. An exact commercial line calculation of 1.2345 in KWD, BHD and OMR rounds to 1.235 in each currency.
 2. An exact commercial line calculation of 1.235 in SAR, AED and QAR rounds to 1.24 in each currency.
 3. One carton of 24 consumes exactly 24 pieces regardless of currency. A KWD carton at 8.400 KWD remains 8.400 KWD.
-4. Repeat an existing authorised dealership import purchase with a configured unit and preserve its existing permitted currency and converted physical quantity. No new foreign-currency eligibility is introduced.
+4. Repeat an existing authorised dealership import purchase with a configured unit and preserve its existing permitted currency and converted physical quantity. No new foreign-currency eligibility is introduced. Link a USD CIF record through `vehicle_imports.purchase_order_id` to an authorised PO with a configured unit. Verify the PO snapshot and receipt quantity independently of the import currency. Ordinary purchases remain in company currency.
 
 **FR-068 — Server-calculated totals**
 
@@ -1175,7 +1177,7 @@ Unit conversion MUST NOT introduce duplicate customer, supplier, cash drawer or 
 
 **FR-070 — Optional unit barcode**
 
-A tenant MUST be able to associate a distinct barcode with an active item-unit mapping.
+A tenant MUST be able to associate a distinct barcode with an active item-unit mapping. Deactivation retains the existing claim under FR-073. A visible inactive match returns HTTP 400 `UOM_UNIT_INACTIVE`. An invisible match remains indistinguishable from a missing code. Reuse requires explicit authorised, audited clearing or reassignment under FR-071.
 
 **Acceptance criteria**
 
@@ -1244,7 +1246,7 @@ A purchase-only unit barcode MUST NOT permit an otherwise prohibited sale.
 
 **Acceptance criteria**
 
-1. A purchase-only carton barcode selects 24 pieces at 6.000 KWD in authorised purchase entry.
+1. A purchase-only carton barcode selects 24 pieces at 6.000 KWD in authorised purchase entry. Scan in purchase context with a valid supplier source and post one carton. Verify 6.000 KWD, 24 added pieces and no sale. Reset W before the POS refusal.
 2. Using it for POS checkout returns HTTP 400 `UOM_CONTEXT_NOT_ALLOWED`.
 3. Stock remains 48 pieces and no 8.400 KWD sale, 6.000 KWD cost posting or reservation is created.
 
@@ -1352,9 +1354,9 @@ Existing non-empty item unit labels MUST be preserved. Null or blank labels MUST
 
 **Acceptance criteria**
 
-1. Existing `pcs`, `kg` and `علبة` labels remain available after migration.
+1. Existing `pcs`, `kg` and Arabic box labels remain available after migration.
 2. Null, empty and whitespace-only labels receive the `pcs` fallback.
-3. Ten existing `علبة` units costing 3.000 KWD each remain ten base units worth 30.000 KWD. No packaging factor is inferred.
+3. Ten existing units with the Arabic box label costing 3.000 KWD each remain ten base units worth 30.000 KWD. No packaging factor is inferred.
 
 **FR-087 — Numerical migration invariants**
 
@@ -1373,7 +1375,7 @@ Migration MUST NOT infer carton sizes, weights, densities or other relationships
 
 **Acceptance criteria**
 
-1. Migrate items labelled `carton`, `box`, `علبة` and `kg` without explicit relationships.
+1. Migrate items labelled `carton`, `box`, the Arabic box label and `kg` without explicit relationships.
 2. Each mapping has factor 1. Ten legacy cartons at 3.000 KWD remain ten inventory units valued at 30.000 KWD.
 3. No inferred 12-piece, 24-piece or 1,000-gram alternative is created.
 4. A new transaction requesting an unconfigured inferred conversion receives HTTP 400 `UOM_INCOMPATIBLE_UNIT`.
@@ -1412,7 +1414,7 @@ Existing open orders, holds and layaways MUST remain resumable using their origi
 
 **FR-092 — Legacy omission and explicit selection**
 
-An omitted unit identifier from a legacy client MUST mean the base unit. New unit-aware screens MUST submit the actual selected unit.
+An omitted unit identifier from a legacy client MUST mean the base unit. New unit-aware screens MUST submit the actual selected unit. The request root carries integer `uomContractVersion: 1` for structured submissions. Omission is legacy only when every line lacks UOM fields. Mixed submissions require explicit selection on every eligible line. Null, empty and malformed values never trigger legacy fallback. The per-line `unitVersion` identifies a mapping revision only. See plan section 4.3 for validation order.
 
 **Acceptance criteria**
 
@@ -1428,7 +1430,7 @@ Existing `items.unit`, `recipe_ingredients.unit` and `waste_log.unit` text MUST 
 
 **Acceptance criteria**
 
-1. Reopen a migrated item labelled `علبة`, a recipe labelled `g` and a waste log labelled `g`. All original labels remain readable.
+1. Reopen a migrated item with the Arabic box label, a recipe labelled `g` and a waste log labelled `g`. All original labels remain readable.
 2. A new 100 g flour waste entry uses the structured gram mapping and calculates 0.100 kg and 0.120 KWD.
 3. A conflicting mapping for another accessible item returns HTTP 400 `UOM_ITEM_MISMATCH`.
 4. A free-text label without a configured relationship cannot alter 10.000 kg of inventory or establish an inferred conversion.
@@ -1565,7 +1567,7 @@ Existing retry, duplicate-submission and offline-reconciliation protections MUST
 
 1. Submit the same protected one-carton checkout for 8.400 KWD twice. Exactly one 24-piece deduction and one 8.400 KWD sale exist.
 2. Reconcile a valid offline sale captured as one carton of 24 at 8.400 KWD. Its accepted physical quantity remains 24 pieces.
-3. If its conversion can no longer be verified without changing the captured transaction, return HTTP 409 `UOM_OFFLINE_CONVERSION_CONFLICT`. No stock or money is posted by that attempt.
+3. If its conversion can no longer be verified without changing the captured transaction, return HTTP 409 `UOM_OFFLINE_CONVERSION_CONFLICT`. No stock or money is posted by that attempt. Sync is atomic per action. A conversion conflict yields HTTP 409 with the ordered `results` for the batch, including successful actions and the conflicted action ID, code and error. Preserve successful outcomes on retry. Do not execute dependent actions whose prerequisite failed.
 4. Reconciliation never substitutes a current factor of 20 for an unverified historical factor of 24.
 
 #### L. User interface and reporting
@@ -1752,8 +1754,9 @@ Proposed common information for item-linked lines:
 | `base_unit_code` | varchar(50) | Historical stock unit |
 | `conversion_factor` | numeric(20,9) | Factor accepted for this line |
 | `base_quantity` | numeric(12,3) | Validated physical quantity |
+| `pricing_base_amount` | numeric(14,3), nullable | Accepted base selling rate when a derived price must be reproduced |
 
-Existing `quantity` and `unit_price` retain their commercial meaning. Existing financial fields remain authoritative for the document's recorded money.
+Existing `quantity` and `unit_price` retain their commercial meaning. Existing financial fields remain authoritative for the document's recorded money. For derived rates, snapshot the base selling price and factor so sub-minor-unit rates remain reproducible. The stored line amount is authoritative.
 
 Where the document uses a different quantity field, such as `quantity_received`, the corresponding snapshot follows that field's meaning.
 
@@ -1767,6 +1770,7 @@ Additional proposed fields:
 | `purchase_receipt_items` | `base_quantity_rejected` | Physical quantity rejected |
 | `sales_order_items` | `fulfilled_base_quantity` | Cumulative fulfilled physical quantity |
 | `purchase_items` | `original_purchase_item_id` | Exact source line for supplier returns |
+| `purchase_items` | `purchase_order_item_id`, `purchase_receipt_item_id`, `stock_posted` | Identify accepted sources and whether the invoice itself moved stock |
 | `sale_items` | `original_sale_item_id` | Reuse the existing customer-return reference |
 | `sale_items` | `measured_quantity` | Preserve the physical measurement when commercial quantity alone is insufficient |
 
@@ -1924,7 +1928,7 @@ The first two examples use an ingredient costing 4.000 KWD/kg.
 - **SC-002**: Across all acceptance examples, the selected commercial quantity and equivalent base quantity remain consistent through quotation, order, receipt, invoice, sale, return and cancellation.
 - **SC-003**: Receiving a purchase order and subsequently invoicing it produces exactly one inventory increase for the quantity received. Four accepted cartons produce 96 pieces and one applicable 24.000 KWD obligation.
 - **SC-004**: A sale containing one carton of 24 and five pieces consumes exactly 29 pieces, including when the two lines have different prices. The total is 10.150 KWD with proportional pricing and 9.550 KWD with the specified carton override.
-- **SC-005**: Every tested hold, layaway and sales-order reservation uses the correct physical quantity. Completing or cancelling a document releases or consumes that quantity exactly once.
+- **SC-005**: Every tested hold, layaway demand and sales-order reservation uses the correct physical quantity. Completing or cancelling a document releases or consumes that quantity exactly once.
 - **SC-006**: Every tested full return or void restores the original physical quantity and eligible financial value, including transactions whose current conversion configuration has changed.
 - **SC-007**: Cumulative partial refunds never exceed the original refundable amount. A final full return reconciles to the original permitted amount within zero minor units of difference.
 - **SC-008**: Supplier quotations expressed in different packaging units can be compared by equivalent base-unit cost without losing their original quoted amounts. The reference comparison identifies 0.240 KWD per piece as cheaper than 0.250 KWD.
@@ -2052,6 +2056,10 @@ Required races:
 | An item-unit change overlaps checkout | Factor 24 at 8.400 KWD changes to factor 20 at 7.000 KWD | A successful sale uses a consistent accepted snapshot. A stale conflicting request returns HTTP 409 `UOM_CONFIG_STALE`. |
 | Two users assign the same barcode concurrently | `000777` is available | Exactly one assignment succeeds. The other returns HTTP 409 `UOM_BARCODE_DUPLICATE`. Stock and money remain unchanged. |
 | Converted multi-item checkout overlaps a stock reversal using the same item rows | W and W12 share the affected transaction paths | The result matches a valid sequential execution with exact physical and monetary effects. No partial state survives. |
+| Multi-item checkout in opposite input orders | Two carts each contain one W and one W12 carton | Both complete for 25.200 KWD in total, leaving both stocks at zero. |
+| Barcode assignment overlaps an item barcode or PLU change | Shared identifier in one tenant | One assignment wins. The other receives HTTP 409 `UOM_BARCODE_DUPLICATE`. |
+| Mixed create/update import overlaps configuration | Reverse W and W12 order and include a new item whose trigger creates its base | Exactly one base per item, no lost configuration or partial update. |
+| Mixed create/update import overlaps checkout | Use the same batch and sell an affected carton | Checkout uses one consistent snapshot or returns HTTP 409 `UOM_CONFIG_STALE`. Stock and money match the accepted operations. |
 
 The resulting transactions must preserve stock and money invariants and complete without an introduced `40P01` deadlock or `57014` statement timeout.
 
@@ -2236,7 +2244,15 @@ It does not depend on completion of stations 6.2, 6.3 or 6.7.
 - Expansion of inventory stock or reservation precision to four decimal places.
 - Silent rounding or truncation of unrepresentable final physical quantities.
 
-## Owner questions
+## Open questions for owner
+
+These workflow choices require owner decisions before plan approval. The existing Clarifications remain final.
+
+- **H02 — Separate restaurant invoices.** For two equal commercial shares of a five-piece carton, should the system require an explicit whole-piece allocation (for example, two and three), or refuse that invoice split and allow separate payments on one bill? Neither option rounds stock. Which invoice owns each returnable piece after void and reissue?
+- **H05 — PO-linked receiving.** May staff receive 12 loose pieces against a one-carton PO for 24 pieces at 6.000 KWD, or must entry use the original carton and its increment? If alternate entry is allowed, should the accepted PO value be prorated to 3.000 KWD for those 12 pieces?
+- **H06 — Partial PO invoicing.** After receiving and invoicing four of ten cartons for 24.000 KWD, may the remaining six be received and billed on a second invoice for 36.000 KWD on the same PO? If one active invoice per PO must remain, how should the outstanding six be billed?
+
+## Historical owner decisions
 
 The following business decisions were settled before `/speckit-plan`. The original decision options and recommendations are retained for traceability. The owner selected option A for all three questions on 2026-12-19. The examples use KWD and exclude tax unless stated otherwise.
 
@@ -2304,7 +2320,7 @@ Whole-piece and serial-numbered items remain subject to physical divisibility co
 
 FR-016 through FR-020, FR-078 through FR-082 and the inventory quantity data contract.
 
-## Proposed business defaults for owner confirmation
+## Accepted business defaults
 
 All ten recommended defaults below were accepted as written by the owner on 2026-12-19. The alternatives are retained as the original decision context.
 
