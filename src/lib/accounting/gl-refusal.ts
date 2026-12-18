@@ -55,6 +55,15 @@ export class GLAccountsMissingError extends Error {
   }
 }
 
+export class GiftCardTenderIsLiabilityError extends Error {
+  readonly code = 'GIFT_CARD_TENDER_IS_LIABILITY'
+
+  constructor() {
+    super('The payment account cannot be the gift card liability account.')
+    this.name = 'GiftCardTenderIsLiabilityError'
+  }
+}
+
 /** The coded answer of a refused posting. */
 export interface GLRefusal {
   status: 400
@@ -67,6 +76,10 @@ export interface GLRefusal {
  * must not wear its code.
  */
 export function glRefusal(error: unknown): GLRefusal | null {
+  if (error instanceof GiftCardTenderIsLiabilityError) {
+    return { status: 400, body: { error: error.message, code: error.code } }
+  }
+
   if (error instanceof GLAccountsMissingError) {
     return {
       status: 400,
@@ -143,6 +156,7 @@ const KNOWN_REFUSAL_KINDS = [
   'AccountingPeriodClosedError',
   'GLAccountsMissingError',
   'GLAccountInvalidError',
+  'GiftCardTenderIsLiabilityError',
   'GLFiscalYearNotFoundError',
   'LayawayPostingAccountsMissingError',
   'LayawayPostingFailedError',

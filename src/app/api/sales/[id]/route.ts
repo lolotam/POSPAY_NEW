@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { flushEffects } from '@/lib/effects/scope'
-import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
+import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders, loyaltyTransactions } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -498,7 +498,15 @@ export async function GET(
         id: returned.id,
         ...(sale.restaurantBillPartId&&returned.branchId===sale.branchId?{invoiceNo:returned.invoiceNo}:{}),
         total: returned.total,
+        // Station 3.4 (loyalty returns): the subtotal of the return is the
+        // value of the goods that came back, and the screen of the return
+        // needs it to run the same proportion of the money the server runs.
+        subtotal: returned.subtotal,
         discountAmount: returned.discountAmount,
+        // Station 3.4 (loyalty returns): the tax of the return that is not
+        // in the price is part of the lines the screen reads the proportion
+        // on, exactly as the server reads it.
+        taxBreakdown: returned.taxBreakdown,
         items: (returned.items || []).map((item) => ({
           itemId: item.itemId,
           itemName: item.itemName,
@@ -517,6 +525,23 @@ export async function GET(
           restaurantReturnQuantityDenominator:item.restaurantReturnQuantityDenominator,
         })),
       }))
+
+      // Station 3.4 (loyalty returns): the points the original sale redeemed.
+      // A sale that redeemed none keeps every rule of the return it had
+      // before; a sale that redeemed some is refunded in the proportion of the
+      // goods that come back. The screen of the return runs the same
+      // functions over this number, so the amount it sends and the amount the
+      // server accepts are the same number. The rows carry no branch, so a
+      // scoped person reads the same number as a company person.
+      const redeemRows = await db
+        .select({ points: loyaltyTransactions.points })
+        .from(loyaltyTransactions)
+        .where(and(
+          eq(loyaltyTransactions.tenantId, tenantId),
+          eq(loyaltyTransactions.saleId, id),
+          eq(loyaltyTransactions.type, 'redeem'),
+        ))
+      const redeemedPoints = redeemRows.reduce((sum, row) => sum - row.points, 0)
 
       const splitRefundBasis=sale.restaurantBillPartId&&!sale.isReturn ? {
         invoice:{total:sale.total,restaurantLoyaltyReduction:sale.restaurantLoyaltyReduction,restaurantAllocatedTotal:sale.restaurantAllocatedTotal,
@@ -563,6 +588,10 @@ export async function GET(
           totalPaid: moneyText(totalPaid, currency),
           balanceDue: moneyText(outstanding, currency),
           returns: publicReturns,
+          // Station 3.4 (loyalty returns): the points the original sale
+          // redeemed. The screen of the return computes the amount of the
+          // return with them, the way the server does.
+          redeemedPoints,
         }, printMetadata)
       }
 
@@ -637,6 +666,11 @@ export async function GET(
         layawayReceiptsHidden: layawaySubstitution.isLayawaySale,
         ...(mayPostReturn
           ? {
+              // Station 3.4 (loyalty returns): the points the original sale
+              // redeemed. The screen of the return needs them for the
+              // proportion of the money of a return, so they are answered
+              // where the basis of the return is answered, and nowhere else.
+              redeemedPoints,
               refundableTenders: refundable.ok ? refundable.plan.tenders : [],
               refundBasis: scopedRefundBasis,
               refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',

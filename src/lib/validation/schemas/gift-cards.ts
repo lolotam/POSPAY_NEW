@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normalizeMethodKey } from '@/lib/accounting/knet-method'
 import {
   paginatedSearchSchema,
   optionalUuid,
@@ -38,6 +39,10 @@ export const redeemGiftCardSchema = z.object({
 // POST /api/gift-cards/[id]/reload
 export const reloadGiftCardSchema = z.object({
   amount: positiveCurrencySchema,
+  paymentMethod: z.preprocess(
+    (value) => typeof value === 'string' ? normalizeMethodKey(value) : value,
+    z.enum(['cash', 'card', 'knet', 'bank_transfer']),
+  ).default('cash'),
 })
 
 // GET /api/gift-cards/lookup?cardNumber=XXX

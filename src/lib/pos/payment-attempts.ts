@@ -1,0 +1,99 @@
+import { and, eq } from 'drizzle-orm'
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { posPaymentAttempts } from '@/lib/db/schema'
+import { AbortWrite } from '@/lib/idempotency'
+import { compareMoneyExact } from '@/lib/money'
+import { physical, protectionFields, terminalState, type Evidence, type Resolution } from './terminal-attempt-core'
+
+export const posSaleProtection = z.object({
+  ...protectionFields, operation: z.literal('pos_sale'), posOpeningEntryId: z.string().uuid(),
+}).strict()
+
+export type AttemptResults = {
+  evidence?: Record<number, Evidence>
+  commands?: Record<number, string>
+  resolution?: Resolution
+  /**
+   * True when the snapshot of the terms could no longer be sold when the
+   * manager verified the approval. The attempt stays open in `review` and only
+   * `review_required` and `verified_compensated` remain: the snapshot is never
+   * sold a second time.
+   */
+  saleRefused?: boolean
+}
+
+type AttemptRow = typeof posPaymentAttempts.$inferSelect
+
+/** The leg that puts the sale on the account of the customer: it is not a money tender. */
+const ON_ACCOUNT_LEG = 'credit'
+
+export const OPEN_PAYMENT_ATTEMPT_STATES = ['pending', 'review', 'approved']
+export const openPaymentAttempt = (state: string) => OPEN_PAYMENT_ATTEMPT_STATES.includes(state)
+
+export function attemptWhere(tenantId: string, attemptKey: string) {
+  return and(eq(posPaymentAttempts.tenantId, tenantId), eq(posPaymentAttempts.attemptKey, attemptKey))
+}
+
+export function refuseAttempt(code: string, status = 400, message?: string): never {
+  throw new AbortWrite(NextResponse.json({ error: message ?? code, code }, { status }))
+}
+
+export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
+  return {
+    attemptKey: row.attemptKey,
+    attemptRevision: row.version,
+    state: row.state,
+    terms: row.terms as z.infer<typeof posSaleProtection>,
+    results: (row.results as AttemptResults).evidence ?? {},
+    saleId: row.saleId,
+    canResolve,
+  }
+}
+
+/**
+ * Checks that the sale the client sends is the sale the attempt protected.
+ *
+ * The reference of the terminal is the evidence of the attempt: the
+ * reference the cashier typed in the payment modal is never compared with
+ * it, and the payment row of the sale carries the reference of the terminal
+ * (the receipt of the terminal is the proof of the payment, not the text of
+ * the cashier).
+ *
+ * The legs of the sale are the legs of the terms, in the same order, and each
+ * terminal leg keeps its own terminal and its own business date: a sale may
+ * be paid on two terminals.
+ */
+export function verifyPaymentAttempt(row: AttemptRow, sale: {
+  total: string
+  credit: string
+  currency: string
+  points: number
+  legs: readonly { method: string; amount: string | number; giftCardId?: string | null; reference?: string | null }[]
+}) {
+  const { terms, results } = paymentAttemptView(row, false)
+  if (sale.currency !== row.currency || compareMoneyExact(sale.total, row.amount) !== 0 ||
+    compareMoneyExact(sale.credit, terms.creditAmount) !== 0 || sale.points !== terms.loyaltyPointsRedeemed ||
+    sale.legs.length !== terms.payments.length || terminalState(terms.payments, results, row.currency) !== 'approved' ||
+    sale.legs.some((leg, index) => {
+      const expected = terms.payments[index]
+      return leg.method !== expected.method || compareMoneyExact(String(leg.amount), expected.amount) !== 0 ||
+        (leg.giftCardId ?? null) !== (expected.giftCardId ?? null)
+    })) refuseAttempt('POS_ATTEMPT_TERMS', 409)
+  // The answer is read by the index of the MONEY tender of the sale: the
+  // rows of the sale are written from the money tenders of its plan, and a
+  // leg that puts the sale on the account of the customer is not one of them.
+  // The evidence stays on the index of the leg inside the terms, so a credit
+  // leg before a terminal leg never shifts the terminal of the row that is
+  // written (the payment row of the terminal would otherwise carry no
+  // terminal and no reference, and a cash row would inherit the terminal of
+  // the leg that follows the credit one).
+  return terms.payments
+    .map((leg, index) => ({ leg, index }))
+    .filter(({ leg }) => leg.method !== ON_ACCOUNT_LEG)
+    .map(({ leg, index }) => physical(leg) ? {
+      reference: results[index]?.reference ?? null,
+      terminalId: leg.terminalId,
+      terminalBusinessDate: leg.businessDate,
+    } : null)
+}

@@ -150,6 +150,7 @@ const genericSaleSchema = z.object({
   refundTenders: z.array(refundTenderSchema).min(1).max(20).optional(),
   warehouseId: optionalUuid,
   posOpeningEntryId: optionalUuid,
+  attemptKey: z.string().uuid().optional(),
   costCenterId: optionalUuid,
   loyaltyPointsRedeemed: z.coerce.number().int().min(0).optional(),
   workOrderId: optionalUuid,
@@ -268,7 +269,8 @@ export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
     }
     restaurant=parsed.data
   }
-  return {...sale.data, ...(restaurant && {restaurant})}
+  const { attemptKey, ...legacySale } = sale.data
+  return {...legacySale, ...(!restaurant?.restaurantBillPartId && attemptKey && {attemptKey}), ...(restaurant && {restaurant})}
 })
 
 export const salesByStaffQuerySchema = z.object({

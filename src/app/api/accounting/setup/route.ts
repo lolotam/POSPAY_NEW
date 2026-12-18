@@ -1,3 +1,4 @@
+import { isKnet } from '@/lib/accounting/knet-method'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -132,7 +133,7 @@ export async function POST(_request: NextRequest) {
           // chart of accounts, and a group never carries a voucher: the
           // account of the money of the KNET amounts is the bank account of
           // the company, and it is resolved where the money is posted.
-          defaultAccountId: mode.methodKey === 'knet'
+          defaultAccountId: isKnet(mode.methodKey)
             ? null
             : mode.type === 'cash' ? cashAccountId : bankAccountId,
           isEnabled: true,

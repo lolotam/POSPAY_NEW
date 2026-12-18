@@ -1,5 +1,9 @@
 'use client'
 
+import { TerminalAttemptDialog, legReference, needsTerminalProtection } from '@/components/pos/TerminalAttemptDialog'
+import { protectedTerminalCheckout, releasableAttempt } from '@/lib/pos/checkout-intent'
+import { redemptionRefusal, type RedemptionRefusal } from '@/components/pos/split-payment'
+
 import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
@@ -90,6 +94,11 @@ import { isRefundMethod } from '@/lib/sales/refund-methods'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
+// Station 3.4 (loyalty returns): the screen of the return computes the
+// proportion of the money of a return of a sale that redeemed points with
+// the same functions the server runs, so the two never disagree.
+import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
@@ -240,10 +249,27 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
     total: sale.total,
     subtotal: sale.subtotal,
     discountAmount: typeof sale.discountAmount === 'string' ? sale.discountAmount : null,
+    // Station 3.4 (loyalty returns): the tip of the invoice and the points
+    // it redeemed. The screen needs them to compute the amount of the return
+    // the way the server computes it.
+    tipAmount: typeof sale.tipAmount === 'string' ? sale.tipAmount : null,
+    redeemedPoints: typeof sale.redeemedPoints === 'number' ? sale.redeemedPoints : 0,
+    // Station 3.4 (loyalty returns): the delivery fee the original sale
+    // charged. It is part of the base of the proportion, on both sides, so
+    // the screen has to read it the way the server reads it: without it the
+    // screen computes a different refund than the server accepts.
+    deliveryFeeCharged: typeof sale.deliveryFeeCharged === 'string' ? sale.deliveryFeeCharged : null,
+    // The tax of the invoice and of the returns that were already posted,
+    // split over the components of the template: the proportion of a return
+    // of a sale that redeemed points runs on the lines with the tax that is
+    // not in the price, and the screen reads the same rows the server reads.
+    taxBreakdown: sale.taxBreakdown,
     items: sale.items,
     returns: sale.returns.map((returned) => ({
       total: returned.total,
+      subtotal: typeof returned.subtotal === 'string' ? returned.subtotal : null,
       discountAmount: typeof returned.discountAmount === 'string' ? returned.discountAmount : null,
+      taxBreakdown: returned.taxBreakdown,
       items: returned.items,
     })),
   }
@@ -1162,7 +1188,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
    * The attempt is read from the storage again, so an attempt that expired or that belongs to
    * another cashier is never sent (station 1.10, F2).
    */
-  async function resendPendingAttempt() {
+  async function resendPendingAttempt(protectedSale = false) {
     if (!pendingAttempt || !userId) return
     const scope = { tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId }
     const stored = getPendingAttempt(scope)
@@ -1173,13 +1199,22 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       toast.error(t('posPage.pendingAttemptUnavailable'))
       return
     }
+    if (protectedTerminalCheckout(stored) !== protectedSale) return
     setPendingAttempt(stored)
     setProcessing(true)
     try {
-      const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
+      const result = await submitCheckout({
+        fetchImpl: fetch,
+        attempt: protectedSale ? { ...stored, body: { ...(stored.body as object), attemptKey: stored.key } } : stored,
+      })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
       const outcome = result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       const keepPending = outcome === 'rejected' && keepCardStockRefusal(stored, result.json)
+      if (protectedSale && outcome !== 'done') {
+        recordOutcome(scope, 'retry-same')
+        toast.error(t('terminalAttempt.saleRefused'))
+        return
+      }
       recordOutcome(scope, keepPending ? 'retry-same' : outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -1303,7 +1338,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   /** Drops the stored attempt: the cashier decides that it must not be sent again. */
   function discardPendingAttempt() {
-    if (!pendingAttempt || !userId || restaurantPayment(pendingAttempt)) return
+    if (!pendingAttempt || !userId) return
+    // A split part and a restaurant payment that was sent are never dropped: their
+    // evidence is the only one there is. An ordinary terminal attempt is released:
+    // the server holds its state, so the cashier may drop the client evidence when
+    // the terminal refused the charge or when the attempt is not there at all.
+    if (!releasableAttempt(pendingAttempt)) return
     clearIntent({ tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId })
     setPendingAttempt(null)
     setRecoveryOpen(false)
@@ -2765,6 +2805,32 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const loyaltyRedeemPoints = parseInt(loyaltyPointsToRedeem) || 0
   const customerTier = loyaltyProgram?.tiers?.find(t => t.tier === (selectedCustomer?.loyaltyTier || 'bronze') && t.isActive)
   const tierRedeemRate = customerTier ? parseFloat(customerTier.redeemRate) : 1
+  /**
+   * The refusal of the loyalty redemption of the cart, as the server prices it
+   * (`priceRedemption`): the points must reach the minimum of the program, and their
+   * value must not be more than the amount that is payable BEFORE the tip.
+   */
+  function loyaltyRedemptionRefusal(): RedemptionRefusal | null {
+    if (isReturnMode || !loyaltyProgram || !selectedCustomer) return null
+    return redemptionRefusal({
+      points: loyaltyRedeemPoints,
+      minPoints: loyaltyProgram.minRedemptionPoints,
+      rate: customerTier?.redeemRate ?? '1',
+      factor: loyaltyProgram.conversionFactor,
+      currency: currencyCode,
+      preTipPayable: toAmountText(total),
+    })
+  }
+
+  /** The sentence of a refused redemption, in the language of the cashier. */
+  function redemptionRefusalMessage(issue: RedemptionRefusal): string {
+    if (issue === 'LOYALTY_BELOW_MINIMUM') {
+      return t('payment.loyaltyBelowMinimum', { min: loyaltyProgram?.minRedemptionPoints ?? 0 })
+    }
+    if (issue === 'LOYALTY_OVER_PRE_TIP_CAP') return t('payment.loyaltyOverCap')
+    return t('payment.loyaltyError')
+  }
+
   const loyaltyRedeemValue = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
         redemptionValue(loyaltyRedeemPoints, customerTier?.redeemRate ?? '1', loyaltyProgram.conversionFactor, currencyCode),
@@ -2979,14 +3045,44 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const computed=computeSplitReturn(split.invoice,split.items,split.history,returnSale.returns,
         cart.map(item=>({...item,quantityShare:Math.abs(item.quantity)===item.splitDisplayQuantity?item.quantityShare:undefined})),
         split.allocations,new Map(),currencyCode,new Map())
-      return computed.ok?computed.amount:null
+      // Station 3.4 (loyalty returns): the money of a part of a split bill
+      // is settled by the split return itself, and the proportion of the
+      // points is not run on it.
+      return computed.ok
+        ? { ...computed.amount, allOriginalLinesReturned: computed.allOriginalLinesReturned, isSplitRefund: true, loyaltyBasis: null }
+        : null
     }
-    const computed = computeReturnAmount({
+    // Station 3.4 (loyalty returns): the basis of the proportion of a return
+    // of a sale that was paid partly with points. A sale that redeemed none
+    // keeps every rule of the return it had before.
+    const loyaltyBasis = loyaltyReturnBasis({
+      redeemedPoints: returnSale.redeemedPoints ?? 0,
+      originalSubtotal: returnSale.subtotal,
+      originalDiscount: returnSale.discountAmount,
+      originalTaxBreakdown: returnSale.taxBreakdown,
       originalTotal: returnSale.total,
+      originalTip: returnSale.tipAmount,
+      // The delivery fee is read on BOTH sides of the proportion, the way the
+      // server reads it: it is part of the base and it comes back only with the
+      // return that takes the last line.
+      originalDeliveryFee: includedDeliveryFee({ deliveryFeeCharged: returnSale.deliveryFeeCharged ?? null }),
+      currency: currencyCode,
+    })
+    const computed = computeReturnAmount({
+      // The lines of the sale, and not the money that was left after the
+      // redemption, are what the return of such a sale runs on.
+      originalTotal: loyaltyBasis.applies ? lineTotalOf(returnSale, currencyCode) : returnSale.total,
       originalSubtotal: returnSale.subtotal,
       originalDiscount: returnSale.discountAmount || '0',
       originalLines: returnSale.items,
-      existingReturns: returnSale.returns,
+      // The returns that were already posted are read on the lines they
+      // took back, for the same reason.
+      existingReturns: loyaltyBasis.applies
+        ? returnSale.returns.map((returned) => ({
+            total: lineTotalOf(returned, currencyCode),
+            discountAmount: returned.discountAmount,
+          }))
+        : returnSale.returns,
       existingReturnLines: returnSale.returns.flatMap((returned) => returned.items),
       cartLines: cart.map((item) => ({
         itemId: item.itemId,
@@ -3001,13 +3097,45 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       })),
       currency: currencyCode,
     })
-    return computed.ok ? computed.amount : null
+    if (!computed.ok) return null
+    return {
+      ...computed.amount,
+      allOriginalLinesReturned: computed.allOriginalLinesReturned,
+      isSplitRefund: false,
+      loyaltyBasis,
+    }
   }, [isReturnMode, returnSale, cart, currencyCode])
 
   // The amount of the return the screen works with: the server's
   // calculation when it is there, and the cart of the cashier otherwise.
-  const returnTotalText =
-    computedReturn?.total ?? roundMoney(toAmountText(Math.abs(total)), currencyCode)
+  // Station 3.4 (loyalty returns): a sale that redeemed points is refunded
+  // in the proportion of the goods that come back, so the money of the
+  // return is what the customer really paid for those goods, and not the
+  // whole of the money that was left after the redemption. The server runs
+  // the same functions over the same rows, so the amount here and the amount
+  // the server accepts are the same number.
+  const returnTotalText = useMemo(() => {
+    if (!computedReturn) return roundMoney(toAmountText(Math.abs(total)), currencyCode)
+    const basis = computedReturn.loyaltyBasis
+    if (!basis || !basis.applies) return computedReturn.total
+    // The lines of this return: its lines without the discount of the
+    // invoice, the tax that is not in the price included, so both sides of
+    // the proportion are read in the same space.
+    const returnedLineTotal = returnedLineTotalOf({
+      subtotal: computedReturn.subtotal,
+      discount: computedReturn.discount,
+      exclusiveLineTaxRefunds: computedReturn.lines.map((line) => line.exclusiveLineTaxRefund),
+      currency: currencyCode,
+    })
+    return loyaltyReturnMoney({
+      basis,
+      priorReturnedLineTotals: (returnSale?.returns ?? []).map((returned) => lineTotalOf(returned, currencyCode)),
+      priorReturnedMoney: (returnSale?.returns ?? []).map((returned) => returned.total),
+      returnedLineTotal,
+      allOriginalLinesReturned: computedReturn.allOriginalLinesReturned,
+      currency: currencyCode,
+    }).money
+  }, [computedReturn, returnSale, currencyCode, total])
 
   const refundPlan = useMemo(() => {
     if (!refundBasis) return null
@@ -3146,7 +3274,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         ? payingTenders.map((tender) => ({
             method: tender.method,
             amount: moneyText(tender.amount, currencyCode),
-            reference: tender.reference || undefined,
+            // A leg that is paid with a terminal carries the reference of the terminal
+            // evidence (the terminal dialog records it), so a reference typed in the
+            // payment modal is never sent with it: the server compares the two and
+            // refuses the sale with POS_ATTEMPT_TERMS.
+            reference: legReference(tender.method, tender.reference),
             giftCardId: tender.giftCardId || undefined,
           }))
         : undefined,
@@ -3503,6 +3635,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       return
     }
 
+    // The redemption is priced before the request leaves the register: a redemption the
+    // server would refuse must never reach the terminal, or the card is charged for a
+    // sale that is refused afterwards.
+    const redemptionIssue = loyaltyRedemptionRefusal()
+    if (redemptionIssue) {
+      toast.error(redemptionRefusalMessage(redemptionIssue))
+      return
+    }
+
     // The body of the request is built by one function: the payment sends it and the
     // recovery of an earlier attempt compares the cart with it (station 1.10, F9).
     const { body, creditVal, amountVal, payableTotal } = buildSaleRequestBody()
@@ -3525,12 +3666,17 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         toast.error(t('posPage.sessionMissingSale'))
         return
       }
+      const protectTerminal = needsTerminalProtection(body)
+      if (protectTerminal && !body.posOpeningEntryId) {
+        toast.error(t('terminalAttempt.shiftRequired'))
+        return
+      }
       const resolved = resolveSubmitAttempt({
         tenantId,
         userId,
         kind: 'sale', billId:restaurantOrderId??undefined,
         endpoint: '/api/sales',
-        body,
+        body: protectTerminal ? { ...body, terminalProtection: true } : body,
         intentKey: checkoutIntent?.kind === 'sale' ? checkoutIntent.key : null,
         // The id of the checkout is stored with the attempt (station 1.10, R1).
         checkoutId: checkoutIntent?.kind === 'sale' ? checkoutIntent.checkoutId : null,
@@ -3543,7 +3689,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       // A stored attempt is never replaced by a new key: an answer that was lost must not
       // become a second sale (station 1.10, F1).
       if (resolved.conflict) {
-        if (restaurantPayment(resolved.attempt)) {
+        if (restaurantPayment(resolved.attempt) || protectedTerminalCheckout(resolved.attempt)) {
           setPendingAttempt(resolved.attempt)
           setRecoveryOpen(true)
         } else {
@@ -3556,6 +3702,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         setPendingAttempt(resolved.attempt)
         setRecoveryOpen(true)
         toast.error(t('posPage.cartChanged'))
+        return
+      }
+
+      if (protectedTerminalCheckout(resolved.attempt)) {
+        setPendingAttempt(resolved.attempt)
+        setShowPayment(false)
+        setRecoveryOpen(true)
         return
       }
 
@@ -4040,10 +4193,16 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
       {/* The recovery window only hides itself: the stored attempt survives a close and is
           dropped by the explicit discard, after its own confirmation (station 1.10, F2). */}
+      {recoveryOpen && pendingAttempt && protectedTerminalCheckout(pendingAttempt) && (
+        <TerminalAttemptDialog key={pendingAttempt.key} attemptKey={pendingAttempt.key}
+          checkout={pendingAttempt} currency={currencyCode} processing={processing}
+          onClose={() => setRecoveryOpen(false)} onFinish={() => resendPendingAttempt(true)}
+          onRelease={discardPendingAttempt} />
+      )}
       <PendingAttemptDialog
-        isOpen={recoveryOpen && pendingAttempt !== null}
+        isOpen={recoveryOpen && pendingAttempt !== null && !protectedTerminalCheckout(pendingAttempt)}
         onClose={() => setRecoveryOpen(false)}
-        onResend={resendPendingAttempt}
+        onResend={() => resendPendingAttempt()}
         onDiscard={pendingAttempt && restaurantPayment(pendingAttempt) ? undefined : requestDiscardPendingAttempt}
         processing={processing}
       />

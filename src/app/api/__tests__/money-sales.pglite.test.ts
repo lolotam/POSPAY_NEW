@@ -434,6 +434,7 @@ async function seedLoyalty(
   await testDb.insert(schema.loyaltyPrograms).values({
     tenantId: KWD_TENANT_ID,
     name: 'Fil rewards',
+    minRedemptionPoints: 0,
     conversionFactor,
     collectionFactor,
     status: 'active',
@@ -760,7 +761,6 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     { scenario: 'flooring a final product below one fil', factor: '0.0001', rate: '1.00', points: 5, total: '12.239', tier: 'silver' as const, active: true },
     { scenario: 'missing tier defaults to one', factor: '0.1000', rate: '2.00', points: 3, total: '11.939', tier: 'bronze' as const, active: true },
     { scenario: 'inactive tier defaults to one', factor: '0.1000', rate: '2.00', points: 3, total: '11.939', tier: 'silver' as const, active: false },
-    { scenario: 'loyalty value exceeds the sale', factor: '1.0000', rate: '2.00', points: 10, total: '0.000', tier: 'silver' as const, active: true },
   ])('computes loyalty with $scenario (F1)', async ({ factor, rate, points, total, tier, active }) => {
     await seedLoyalty(factor, rate)
     await testDb.update(schema.customers).set({ loyaltyTier: tier }).where(eq(schema.customers.id, CUSTOMER_ID))
@@ -782,6 +782,16 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       `receivable 0.000/${total}`,
       `receivable ${total}/0.000`,
     ])
+  })
+
+  it('refuses a redemption above the pre-tip payable and writes nothing (F1)', async () => {
+    await seedLoyalty('1.0000', '2.00')
+    const response = await postFilSale({
+      customerId: CUSTOMER_ID, loyaltyPointsRedeemed: 10, total: '0.000', amountPaid: '0.000',
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'LOYALTY_OVER_PRE_TIP_CAP' })
+    await expectNoSaleWrites()
   })
 
   it('earns loyalty points from the server total when collectionFactor > 0 (F1)', async () => {
@@ -1700,7 +1710,13 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(await customerBalance()).toBe(balance)
   })
 
-  it('posts the same sales vouchers for a mixed gift-card cart with and without credited overpayment', async () => {
+  it('refuses a mixed gift-card cart whose new gift card is not covered by real money', async () => {
+    // 10.999 of a new gift card and 2.000 of a regular item, paid with 9.235
+    // in cash and 4.000 of the store credit of the customer. The money that
+    // comes in is 9.235, and the new gift card is 10.999: the store credit of
+    // the customer would fund the liability the sale creates, so the sale is
+    // refused. The refusal runs before the sale is written, so nothing at all
+    // is posted.
     const total = 12.999
     const payment = {
       amountPaid: 9.235,
@@ -1711,18 +1727,51 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       ],
     }
     await testDb.update(schema.customers).set({ balance: INITIAL_CREDIT }).where(eq(schema.customers.id, CUSTOMER_ID))
+    const before = await persistedSaleState()
+
+    const refused = await requestCustomerSale(total, payment)
+    expect(refused.status).toBe(400)
+    await expect(refused.json()).resolves.toMatchObject({ code: 'GIFT_CARD_TENDER_IS_LIABILITY' })
+
+    expect(await persistedSaleState()).toEqual(before)
+    expect(await customerBalance()).toBe(INITIAL_CREDIT)
+  })
+
+  it('posts the same sales vouchers for a mixed gift-card cart with and without credited overpayment', async () => {
+    // 10.999 of a new gift card and 2.000 of a regular item, paid with 11.235
+    // in cash and 2.000 of the store credit of the customer: the money that
+    // comes in (11.235) covers the whole of the new gift card (10.999) and
+    // leaves 0.236, and the store credit pays the regular item alone. The
+    // customer hands over 13.235 for 12.999, so 0.236 is an overpayment: the
+    // first sale gives it back as change and the second credits it.
+    const total = 12.999
+    const payment = {
+      amountPaid: 11.235,
+      creditAmount: 2,
+      cartItems: [
+        { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+        { itemId: KWD_ITEM_IDS[2], name: 'Regular item', quantity: 1, unitPrice: 2 },
+      ],
+    }
+    await testDb.update(schema.customers).set({ balance: INITIAL_CREDIT }).where(eq(schema.customers.id, CUSTOMER_ID))
     const withoutCredit = await createCustomerSale(total, payment)
     const balanceWithoutOverpayment = await customerBalance()
     const withCredit = await createCustomerSale(total, { ...payment, addOverpaymentToCredit: true })
-    expect(await customerBalance()).toBe(sumMoney([balanceWithoutOverpayment, '-4.000', '0.236'], 'KWD'))
+    expect(await customerBalance()).toBe(sumMoney([balanceWithoutOverpayment, '-2.000', '0.236'], 'KWD'))
 
     const saleRows = await ledgerRowsOf(KWD_LEDGER, 'sale', withoutCredit)
     const giftCardRows = await ledgerRowsOf(KWD_LEDGER, 'gift_card_sale', withoutCredit)
-    // gift-card overpayment posting is a follow-up (PR #36 review round 2)
+    // The voucher of the sale carries the regular item alone (2.000): its
+    // receivable, the revenue, the 2.000 of store credit that settles it, and
+    // the 0.236 of cash that is left once the gift card is taken off the money
+    // that was handed over. The new gift card is posted by its own voucher,
+    // funded by the cash of the sale.
     expect(saleRows).toEqual([
-      'advance 4.000/0.000',
+      'advance 2.000/0.000',
+      'cash 0.236/0.000',
       'income 0.000/2.000',
-      'receivable 0.000/4.000',
+      'receivable 0.000/0.236',
+      'receivable 0.000/2.000',
       'receivable 2.000/0.000',
     ])
     expect(giftCardRows).toEqual([

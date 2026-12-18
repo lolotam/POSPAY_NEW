@@ -882,6 +882,38 @@ it('protects a conflicting restaurant collection from generic discard until an a
 })
 
 
+it('releases an ordinary terminal attempt of a restaurant order the terminal refused',()=>{
+  const storage=createMemoryStorage(),clock=createClock(120)
+  const options={storage,clock}
+  const scope={tenantId:'tenant',userId:'cashier',kind:'sale' as const,billId:'order-1'}
+  // An ordinary (non-split) attempt of a restaurant order that is paid with a
+  // terminal: the server holds its state, so the cashier may drop the client
+  // evidence when the terminal refused the charge.
+  const body={restaurantOrderId:'order-1',total:'4.750',terminalProtection:true}
+  resolveSubmitAttempt({...scope,endpoint:'/api/sales',body},options)
+  recordOutcome(scope,'retry-same',options)
+  clearIntent(scope,options)
+  expect(getPendingAttempt(scope,options)).toBeNull()
+})
+
+it('keeps the evidence of a split part and of a restaurant payment that was sent',()=>{
+  const storage=createMemoryStorage(),clock=createClock(120)
+  const options={storage,clock}
+  // A split part is released through the flow of the bill, never here. The
+  // split panel stores its attempt with the method of its request.
+  const splitScope={tenantId:'tenant',userId:'cashier',kind:'sale' as const,billId:'split:order-1'}
+  const splitBody={restaurantOrderId:'order-1',restaurantBillPartId:'part-1',total:'4.750'}
+  const splitIntent=beginIntent(splitScope,options)
+  persistAttempt(splitIntent,{method:'POST',endpoint:'/api/sales',body:splitBody},options)
+  clearIntent(splitScope,options)
+  expect(getPendingAttempt(splitScope,options)).not.toBeNull()
+  // A restaurant payment that was sent may have committed: its evidence stays.
+  const sentScope={tenantId:'tenant',userId:'cashier',kind:'sale' as const,billId:'order-2'}
+  resolveSubmitAttempt({...sentScope,endpoint:'/api/sales',body:{restaurantOrderId:'order-2',total:'4.750'}},options)
+  clearIntent(sentScope,options)
+  expect(getPendingAttempt(sentScope,options)).not.toBeNull()
+})
+
 it('retains an uncertain later collection separately from whole-bill checkout',()=>{
   const storage=createMemoryStorage()
   const clock=createClock(1000)

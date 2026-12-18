@@ -1,5 +1,6 @@
 'use client'
 import {BillSplitPanel} from './BillSplitPanel'
+import { redemptionRefusal, type RedemptionRefusal } from './split-payment'
 import { Button as StationButton } from '@ui-sdk/react/button'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
@@ -285,6 +286,32 @@ export function POSPaymentModal({
       )
     : 0
 
+  // The redemption is priced before the sale leaves the screen, exactly as the server
+  // prices it (priceRedemption): the points must reach the minimum of the program and
+  // their value must not be more than the amount that is payable BEFORE the tip. A
+  // redemption the server would refuse must never reach the terminal, or the card is
+  // charged for a sale that is refused afterwards.
+  const redemptionIssue: RedemptionRefusal | null =
+    !isReturnMode && loyaltyProgram && selectedCustomer
+      ? redemptionRefusal({
+          points: loyaltyRedeemPoints,
+          minPoints: loyaltyProgram.minRedemptionPoints,
+          rate: String(tierRedeemRate),
+          factor: loyaltyProgram.conversionFactor,
+          currency: currencyCode,
+          preTipPayable: toAmountText(total),
+        })
+      : null
+
+  /** The sentence of a refused redemption, in the language of the cashier. */
+  const loyaltyRefusalMessage = (issue: RedemptionRefusal) => {
+    if (issue === 'LOYALTY_BELOW_MINIMUM') {
+      return t('payment.loyaltyBelowMinimum', { min: loyaltyProgram?.minRedemptionPoints ?? 0 })
+    }
+    if (issue === 'LOYALTY_OVER_PRE_TIP_CAP') return t('payment.loyaltyOverCap')
+    return t('payment.loyaltyError')
+  }
+
   // Station 3.4, fix round 7 (Codex P2 #2): the gift card pre-fills the
   // amount of its tender with the balance of the card, or with what is
   // still due for that tender. The other tenders of the sale are already
@@ -423,14 +450,6 @@ export function POSPaymentModal({
     }
   }
 
-  const setActiveTenderReference = (reference: string) => {
-    onTendersChange(
-      tenders.map((tender, index) =>
-        index === tenders.length - 1 ? { ...tender, reference } : tender,
-      ),
-    )
-  }
-
   return (
     <Modal
       isOpen={isOpen}
@@ -440,7 +459,8 @@ export function POSPaymentModal({
       size="md"
       footer={
         <div className="flex flex-wrap gap-3">
-          {splitOrderId&&!isReturnMode&&!processing&&<BillSplitPanel orderId={splitOrderId} currency={currencyCode}/>}
+          {splitOrderId&&!isReturnMode&&!processing&&<BillSplitPanel orderId={splitOrderId} currency={currencyCode}
+            minRedemptionPoints={loyaltyProgram?.minRedemptionPoints}/>}
           <Button
             type="button"
             variant="outline"
@@ -455,6 +475,8 @@ export function POSPaymentModal({
             data-testid="pos-submit" onClick={onCompleteSale}
             disabled={
               processing ||
+              // A redemption the server would refuse never leaves the screen.
+              (!isReturnMode && !!redemptionIssue) ||
               (isReturnMode && refundMethod === 'credit' && !selectedCustomer) ||
               (!isReturnMode && hasOnAccountTender && !selectedCustomer) ||
               (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) ||
@@ -678,14 +700,14 @@ export function POSPaymentModal({
                   <StationButton
                     type="button"
                     onClick={() => {
+                      // The redemption is refused with a sentence of its own: the
+                      // points are never applied and the tip is never reduced to
+                      // pay for a redemption the server would refuse.
+                      if (redemptionIssue) {
+                        return
+                      }
                       const pts = parseInt(loyaltyPointsToRedeem) || 0
-                      if (pts < loyaltyProgram.minRedemptionPoints) {
-                        return
-                      }
                       const valueText = redemptionValue(pts, String(tierRedeemRate), loyaltyProgram.conversionFactor, currencyCode)
-                      if (compareMoney(valueText, toAmountText(total), currencyCode) > 0) {
-                        return
-                      }
                       setShowLoyaltyRedeem(false)
                       const newTotalRaw = addMoney(
                         subMoney(toAmountText(total), valueText, currencyCode),
@@ -747,6 +769,11 @@ export function POSPaymentModal({
               </div>
             )}
           </div>
+        )}
+
+        {/* The refusal of a redemption: the points are not applied and the sale is not sent. */}
+        {!isReturnMode && redemptionIssue && (
+          <p role="alert" className="text-sm text-pp-danger">{loyaltyRefusalMessage(redemptionIssue)}</p>
         )}
 
         {/* Customer Credit */}
@@ -896,24 +923,6 @@ export function POSPaymentModal({
               <Plus size={16} aria-hidden="true" />
               {t('payment.addTender')}
             </Button>
-          </div>
-        )}
-
-        {/* The reference of the terminal, for a card or a KNET tender */}
-        {!isReturnMode && (paymentMethod === 'card' || paymentMethod === 'knet') && (
-          <div>
-            <label htmlFor="payment-terminal-reference" className="block text-sm font-semibold text-pp-fg-soft mb-2">
-              {t('payment.reference')}
-            </label>
-            <Input
-              id="payment-terminal-reference"
-              type="text"
-              size="default"
-              value={activeTender?.reference ?? ''}
-              onChange={(e) => setActiveTenderReference(e.target.value)}
-              placeholder={t('payment.referencePlaceholder')}
-              className="min-h-[44px] xl:min-h-0"
-            />
           </div>
         )}
 

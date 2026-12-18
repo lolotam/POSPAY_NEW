@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { giftCards, giftCardTransactions } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { addMoney, compareMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
@@ -46,7 +46,7 @@ export async function POST(
       const { id } = paramsParsed.data
       const parsed = await validateBody(request, reloadGiftCardSchema)
       if (!parsed.success) return parsed.response
-      const { amount } = parsed.data
+      const { amount, paymentMethod } = parsed.data
 
       const currency = await getTenantCurrency(db, session!.user.tenantId)
       const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
@@ -65,7 +65,7 @@ export async function POST(
         const [currentCard] = await tx
           .select()
           .from(giftCards)
-          .where(eq(giftCards.id, id))
+          .where(and(eq(giftCards.id, id), eq(giftCards.tenantId, session!.user.tenantId)))
           .for('update')
 
         if (!currentCard) {
@@ -99,7 +99,7 @@ export async function POST(
             currentBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
             status: newStatus,
           })
-          .where(eq(giftCards.id, id))
+          .where(and(eq(giftCards.id, id), eq(giftCards.tenantId, session!.user.tenantId)))
           .returning()
 
         // Create transaction record
@@ -126,6 +126,7 @@ export async function POST(
             giftCardId: id,
             transactionId: transaction.id,
             amount: reloadAmount,
+            paymentMethod,
           })
         } catch (glErr) {
           if (glRefusal(glErr)) throw glErr

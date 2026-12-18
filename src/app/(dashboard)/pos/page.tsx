@@ -1,5 +1,8 @@
 'use client'
 
+import { TerminalAttemptDialog, needsTerminalProtection } from '@/components/pos/TerminalAttemptDialog'
+import { protectedTerminalCheckout } from '@/lib/pos/checkout-intent'
+
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
@@ -798,7 +801,7 @@ export default function POSPage() {
    * The attempt is read from the storage again, so an attempt that expired or that belongs to
    * another cashier is never sent (station 1.10, F2).
    */
-  async function resendPendingAttempt() {
+  async function resendPendingAttempt(protectedSale = false) {
     if (!pendingAttempt || !userId) return
     const scope = { tenantId, userId, kind: pendingAttempt.kind }
     const stored = getPendingAttempt(scope)
@@ -809,12 +812,21 @@ export default function POSPage() {
       toast.error('The pending attempt is no longer available. Check the last sale before starting a new one.')
       return
     }
+    if (protectedTerminalCheckout(stored) !== protectedSale) return
     setPendingAttempt(stored)
     setProcessing(true)
     try {
-      const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
+      const result = await submitCheckout({
+        fetchImpl: fetch,
+        attempt: protectedSale ? { ...stored, body: { ...(stored.body as object), attemptKey: stored.key } } : stored,
+      })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
       const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      if (protectedSale && outcome !== 'done') {
+        recordOutcome(scope, 'retry-same')
+        toast.error(t('terminalAttempt.saleRefused'))
+        return
+      }
       recordOutcome(scope, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -1592,12 +1604,17 @@ export default function POSPage() {
         toast.error('The cashier session is missing, the sale was not sent.')
         return
       }
+      const protectTerminal = needsTerminalProtection(body)
+      if (protectTerminal && !body.posOpeningEntryId) {
+        toast.error(t('terminalAttempt.shiftRequired'))
+        return
+      }
       const resolved = resolveSubmitAttempt({
         tenantId,
         userId,
         kind: 'sale',
         endpoint: '/api/sales',
-        body,
+        body: protectTerminal ? { ...body, terminalProtection: true } : body,
         intentKey: checkoutIntent?.kind === 'sale' ? checkoutIntent.key : null,
         // The id of the checkout is stored with the attempt (station 1.10, R1).
         checkoutId: checkoutIntent?.kind === 'sale' ? checkoutIntent.checkoutId : null,
@@ -1610,6 +1627,11 @@ export default function POSPage() {
       // A stored attempt is never replaced by a new key: an answer that was lost must not
       // become a second sale (station 1.10, F1).
       if (resolved.conflict) {
+        if (protectedTerminalCheckout(resolved.attempt)) {
+          setPendingAttempt(resolved.attempt)
+          setRecoveryOpen(true)
+          return
+        }
         setConflictNotice({ open: true, kind: 'sale' })
         toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
         return
@@ -1618,6 +1640,13 @@ export default function POSPage() {
         setPendingAttempt(resolved.attempt)
         setRecoveryOpen(true)
         toast.error('The previous payment is still being confirmed. Resend it or discard it before starting a new one.')
+        return
+      }
+
+      if (protectedTerminalCheckout(resolved.attempt)) {
+        setPendingAttempt(resolved.attempt)
+        setShowPayment(false)
+        setRecoveryOpen(true)
         return
       }
 
@@ -2746,10 +2775,16 @@ export default function POSPage() {
 
       {/* The recovery window only hides itself: the stored attempt survives a close and is
           dropped by the explicit discard, after its own confirmation (station 1.10, F2). */}
+      {recoveryOpen && pendingAttempt && protectedTerminalCheckout(pendingAttempt) && (
+        <TerminalAttemptDialog key={pendingAttempt.key} attemptKey={pendingAttempt.key}
+          checkout={pendingAttempt} currency={currencyCode} processing={processing}
+          onClose={() => setRecoveryOpen(false)} onFinish={() => resendPendingAttempt(true)}
+          onRelease={discardPendingAttempt} />
+      )}
       <PendingAttemptDialog
-        isOpen={recoveryOpen && pendingAttempt !== null}
+        isOpen={recoveryOpen && pendingAttempt !== null && !protectedTerminalCheckout(pendingAttempt)}
         onClose={() => setRecoveryOpen(false)}
-        onResend={resendPendingAttempt}
+        onResend={() => resendPendingAttempt()}
         onDiscard={requestDiscardPendingAttempt}
         processing={processing}
       />

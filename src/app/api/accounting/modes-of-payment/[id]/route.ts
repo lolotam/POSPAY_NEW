@@ -9,6 +9,7 @@ import { updateModeOfPaymentSchema } from '@/lib/validation/schemas/accounting'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { normalizeMethodKey } from '@/lib/accounting/knet-method'
 import { knetBankAccountRefusal } from '@/lib/accounting/modes-of-payment'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -116,7 +117,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const updateData: Record<string, unknown> = { updatedAt: new Date() }
     if (name !== undefined) updateData.name = name
     if (type !== undefined) updateData.type = type
-    if (methodKey !== undefined) updateData.methodKey = methodKey || null
+    if (methodKey !== undefined) updateData.methodKey = normalizeMethodKey(methodKey)
     if (defaultAccountId !== undefined) updateData.defaultAccountId = defaultAccountId
     if (isEnabled !== undefined) updateData.isEnabled = isEnabled
     if (sortOrder !== undefined) updateData.sortOrder = sortOrder

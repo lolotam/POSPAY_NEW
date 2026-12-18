@@ -1,0 +1,244 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { isKnet } from '@/lib/accounting/knet-method'
+import type { paymentAttemptView } from '@/lib/pos/payment-attempts'
+import type { CheckoutAttempt } from '@/lib/pos/checkout-intent'
+import { moneyText } from '@/lib/utils/money-values'
+import { PendingAttemptDialog } from './PendingAttemptDialog'
+import { ManagerDecision } from './TerminalManagerDecision'
+
+type SalePayment = { method: string; amount: string | number; giftCardId?: string }
+type SaleBody = {
+  restaurantBillPartId?: string
+  paymentMethod?: string
+  payments?: SalePayment[]
+  amountPaid?: number | string
+  total: number | string
+  creditAmount?: number | string
+  loyaltyPointsRedeemed?: number
+  posOpeningEntryId?: string
+  /** The customer of the cart: the server prices the redemption against it. */
+  customerId?: string
+  /** The tip the sale collects: the pre-tip cap is counted without it. */
+  tipAmount?: number | string
+}
+type View = ReturnType<typeof paymentAttemptView> & { created?: boolean }
+const endpoint = '/api/pos/payment-attempts'
+const control = 'min-h-11 rounded-lg border px-3 disabled:opacity-50'
+/**
+ * True when the leg is paid with a terminal (a card or a KNET).
+ *
+ * The name of the method is normalised, so KNET is recognised whatever case it
+ * was written in.
+ */
+export const isTerminal = (method?: string) => method === 'card' || isKnet(method)
+
+/**
+ * The reference of a leg of the sale.
+ *
+ * A leg that is paid with a terminal carries NO typed reference: the reference
+ * of the terminal evidence is the one that is recorded (the terminal dialog
+ * records it), and a second reference would be refused by the server with
+ * POS_ATTEMPT_TERMS. A leg that is not paid with a terminal keeps the
+ * reference the cashier typed.
+ */
+export function legReference(method: string, reference?: string): string | undefined {
+  return isTerminal(method) ? undefined : reference || undefined
+}
+
+export function needsTerminalProtection(body: object) {
+  const sale = body as SaleBody
+  return !sale.restaurantBillPartId &&
+    (sale.payments?.some(leg => isTerminal(leg.method)) ||
+      (isTerminal(sale.paymentMethod) && Number(sale.amountPaid) > 0))
+}
+
+export function TerminalAttemptDialog({ attemptKey, checkout, currency, processing, onClose, onFinish, onRelease, onSettled }: {
+  attemptKey: string
+  checkout?: CheckoutAttempt
+  currency: string
+  processing?: boolean
+  onClose: () => void
+  onFinish?: () => Promise<void>
+  onRelease?: () => void
+  /**
+   * Called when a command of this dialog settled the attempt (the sale of a
+   * verified approval exists). The caller reads its own numbers again: the sale
+   * is on the shift the attempt was protected on.
+   */
+  onSettled?: () => void
+}) {
+  const t = useTranslations('posCheckout.terminalAttempt')
+  const split = useTranslations('pos.billSplit')
+  const [row, setRow] = useState<View>()
+  const [missing, setMissing] = useState(false)
+  const [mayCharge, setMayCharge] = useState(false)
+  const [error, setError] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const writing = useRef(false)
+  // The terminal of every leg that is paid with one: a sale may be paid with two
+  // terminals, and each leg names the terminal it is charged on.
+  const [terminals, setTerminals] = useState<Record<number, { terminalId: string; businessDate: string }>>({})
+  const [reference, setReference] = useState('')
+  const [amount, setAmount] = useState('')
+  const sale = checkout?.body as SaleBody | undefined
+  const saleLegs: SalePayment[] = sale
+    ? sale.payments ?? [{ method: sale.paymentMethod!, amount: sale.amountPaid ?? 0 }]
+    : []
+  const terminalLegs = saleLegs
+    .map((leg, index) => (isTerminal(leg.method) ? index : -1))
+    .filter(index => index >= 0)
+  const terminalsReady = terminalLegs.every(index =>
+    !!terminals[index]?.terminalId.trim() && !!terminals[index]?.businessDate)
+  function setTerminal(index: number, field: 'terminalId' | 'businessDate', value: string) {
+    setTerminals(current => ({
+      ...current,
+      [index]: { terminalId: current[index]?.terminalId ?? '', businessDate: current[index]?.businessDate ?? '', [field]: value },
+    }))
+  }
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    setError(false)
+    try {
+      const response = await fetch(endpoint + '?attemptKey=' + encodeURIComponent(attemptKey), { signal, cache: 'no-store' })
+      if (response.status === 404) { setMissing(true); return }
+      if (!response.ok) throw new Error()
+      setRow(await response.json())
+      setMissing(false)
+    } catch {
+      if (!signal?.aborted) setError(true)
+    }
+  }, [attemptKey])
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(controller.signal)
+    return () => controller.abort()
+  }, [refresh])
+
+  async function command(body: object) {
+    if (writing.current) return
+    writing.current = true
+    setBusy(true)
+    setError(false)
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      })
+      if (!response.ok) throw new Error()
+      const updated: View = await response.json()
+      setRow(updated)
+      setMissing(false)
+      if (updated.created) setMayCharge(true)
+      setReference('')
+      setAmount('')
+      // The attempt is settled: the sale exists. The caller has to read its own
+      // numbers again (the money of the shift the attempt was settled on).
+      if (updated.state === 'settled') onSettled?.()
+    } catch {
+      setMayCharge(false)
+      await refresh()
+      setError(true)
+    } finally {
+      writing.current = false
+      setBusy(false)
+    }
+  }
+
+  function protect() {
+    if (!sale) return
+    const legs = saleLegs
+    return command({
+      action: 'protect_payment', operation: 'pos_sale', attemptKey, currency, posOpeningEntryId: sale.posOpeningEntryId,
+      total: moneyText(sale.total, currency), creditAmount: moneyText(sale.creditAmount ?? 0, currency),
+      loyaltyPointsRedeemed: sale.loyaltyPointsRedeemed ?? 0,
+      // The customer is named by the terms: the server prices the redemption
+      // against the account of that customer before the terminal is charged.
+      // A client that redeems points without naming the customer cannot be
+      // priced there, so the field is only sent when there is a customer.
+      ...(sale.customerId ? { customerId: sale.customerId } : {}),
+      // The tip of the sale: the pre-tip cap is counted without it.
+      tipAmount: moneyText(sale.tipAmount ?? 0, currency),
+      // The request of the sale the terminal is charged for. The server keeps
+      // it with the terms, once, and creates the sale from it when a manager
+      // verifies the approval: the sale that is recorded is the sale the
+      // terminal was charged for.
+      sale: { ...sale, attemptKey },
+      // Every leg that is paid with a terminal names the terminal it is charged on:
+      // a sale with two terminal legs is charged on two terminals.
+      payments: legs.map((leg, index) => ({
+        method: leg.method.toLowerCase(), amount: moneyText(leg.amount, currency), giftCardId: leg.giftCardId,
+        ...(isTerminal(leg.method) && {
+          terminalId: terminals[index]?.terminalId ?? '',
+          businessDate: terminals[index]?.businessDate ?? '',
+        }),
+      })),
+    })
+  }
+
+  // The answer of the server may be an attempt without terms (a row of an older
+  // server): the dialog shows what it knows and nothing else.
+  const index = row?.terms?.payments?.findIndex((leg, i) => isTerminal(leg.method) && !row.results?.[i]) ?? -1
+  const leg = row?.terms?.payments?.[index]
+  const pending = row?.state === 'pending'
+  const approved = row?.state === 'approved'
+  const released = row?.state === 'declined' || row?.state === 'compensated'
+  const canFinish = !!onFinish && (approved || row?.state === 'settled')
+  const working = busy || processing
+  async function record(outcome: 'approved' | 'declined' | 'unknown' | 'partial') {
+    if (!row || !leg) return
+    await command({
+      action: 'record_terminal_evidence', attemptKey, expectedAttemptRevision: row.attemptRevision, legIndex: index,
+      terminalId: leg.terminalId, businessDate: leg.businessDate, currency: row.terms.currency,
+      reference, outcome, actualAmount: outcome === 'approved' ? leg.amount : outcome === 'partial' ? amount : '0',
+      capturedAt: new Date().toISOString(),
+    })
+  }
+
+  return (
+    <PendingAttemptDialog isOpen aboveSplitPanel processing={working} onClose={onClose}
+      message={row ? t('protected') : t('prepare')}
+      onResend={canFinish ? onFinish : undefined} resendLabel={split('finish')}>
+      {error && <p role="alert">{t('requestFailed')}</p>}
+      <fieldset disabled={working} className="grid gap-2">
+        {missing && sale && <>
+          {terminalLegs.map(index => {
+            const leg = saleLegs[index]
+            return <div key={index} className="grid gap-2">
+              <p className="text-xs text-pp-fg-muted">
+                <bdi>{leg.method.toUpperCase()} · {moneyText(leg.amount, currency)} {currency}</bdi>
+              </p>
+              <label>{split('terminal')} <Input className={control} value={terminals[index]?.terminalId ?? ''}
+                onChange={event => setTerminal(index, 'terminalId', event.target.value)} maxLength={64} /></label>
+              <label>{split('businessDate')} <Input className={control} type="date" value={terminals[index]?.businessDate ?? ''}
+                onChange={event => setTerminal(index, 'businessDate', event.target.value)} /></label>
+            </div>
+          })}
+          <Button className={control} disabled={!terminalsReady} onClick={protect}>{split('prepare')}</Button>
+        </>}
+        {pending && leg && <>
+          <p>{mayCharge ? t('chargeOnce') : t('recoverEvidence')}</p>
+          <bdi>{leg.terminalId} · {leg.businessDate} · {leg.amount} {row.terms.currency}</bdi>
+          <label>{split('reference')} <Input className={control} value={reference} onChange={event => setReference(event.target.value)} maxLength={255} /></label>
+          <label>{split('verifiedAmount')} <Input className={control} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
+          <div className="flex flex-wrap gap-2">
+            {(['approved', 'declined', 'unknown', 'partial'] as const).map(outcome =>
+              <Button className={control} key={outcome} disabled={!reference.trim() ||
+                (outcome === 'partial' && !/^\d{1,11}(\.\d{1,3})?$/.test(amount))}
+              onClick={() => record(outcome)}>{outcome === 'partial' ? t('partial') : split(outcome)}</Button>)}
+          </div>
+        </>}
+        {row && row.state && <p>{t('state', { state: t(row.state as 'pending' | 'approved' | 'review' | 'declined' | 'compensated' | 'settled') })}</p>}
+        {row && row.canResolve && (pending || approved || row.state === 'review') &&
+          <ManagerDecision key={row.attemptRevision} pending={{ ...row, revision: row.attemptRevision }}
+            approveLabel={t('verifyApproval')} submit={command} />}
+        {(released || (missing && !error)) && onRelease &&
+          <Button className={control} onClick={onRelease}>{t('release')}</Button>}
+        {(!row || row.state === 'review' || pending || approved) &&
+          <Button className={control} onClick={() => { setMayCharge(false); void refresh() }}>{t('refresh')}</Button>}
+      </fieldset>
+    </PendingAttemptDialog>
+  )
+}

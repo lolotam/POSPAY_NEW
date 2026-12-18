@@ -201,7 +201,7 @@ export async function PUT(
       })
 
       if (!existingPayout) {
-        return NextResponse.json({ error: 'Commission payout not found' }, { status: 404 })
+        return NextResponse.json({ error: 'Commission payout not found', code: 'COMMISSION_PAYOUT_NOT_FOUND' }, { status: 404 })
       }
 
       // Build update data based on status transition
@@ -357,7 +357,7 @@ export async function PUT(
       return payoutStatusConflictResponse()
     }
     if (error instanceof PayoutNotFoundError) {
-      return NextResponse.json({ error: 'Commission payout not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Commission payout not found', code: 'COMMISSION_PAYOUT_NOT_FOUND' }, { status: 404 })
     }
 
     // Station R36: the ledger refused the posting of the money (a KNET amount

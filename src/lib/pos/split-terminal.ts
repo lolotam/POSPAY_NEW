@@ -7,7 +7,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import {invoiceAfterRedemption} from '@/lib/sales/invoice-total'
 import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,activityLogs, restaurantBillParts, restaurantOrders, sales } from '@/lib/db/schema'
-import { compareMoneyExact, toMinor, subMoney, sumMoney } from '@/lib/money'
+import { compareMoneyExact, toMinor, subMoney } from '@/lib/money'
 import { branchFilter, requireBranchAccess, type BranchScope, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { AbortWrite, hashRequest } from '@/lib/idempotency'
@@ -15,33 +15,20 @@ import { planSplitTenders } from '@/lib/sales/tenders'
 import { type Bill, nextBillVersion, readSplit, refuse, splitSettlementResult, unsettledSplitParts } from './restaurant-bill'
 import { partReservationError, partReservationIssue } from './split-issuance'
 
+import { terminalLeg, recordEvidence, resolvePayment, applyTerminalCommand, physical, type Evidence, type Resolution } from './terminal-attempt-core'
+
 const money=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
 const key=z.string().uuid()
-const identity={terminalId:z.string().trim().min(1).max(64),businessDate:z.iso.date()}
-const leg=z.object({method:z.enum(['cash','card','knet','bank_transfer','credit','gift_card']),amount:money,
-  terminalId:identity.terminalId.optional(),businessDate:identity.businessDate.optional(),giftCardId:key.optional()}).strict()
 const protection=z.object({action:z.literal('protect_payment'),attemptKey:key,
   operation:z.enum(['pos_settlement','orders_settlement','later_collection']),expectedUpdatedAt:z.string().datetime().optional(),
   restaurantBillPartId:key.optional(),saleId:key.optional(),expectedOutstanding:money.optional(),posOpeningEntryId:key.optional(),
   allocationDigest:z.string().regex(/^[a-f0-9]{64}$/),currency:z.string().length(3),allocatedTotal:money.optional(),
   additionalTipAmount:money.default('0'),creditAmount:money.default('0'),loyaltyPointsRedeemed:z.number().int().nonnegative().default(0),
-  total:money,payments:z.array(leg).min(1).max(20)}).strict()
-const revision={attemptKey:key,expectedAttemptRevision:z.number().int().positive()}
-const result={legIndex:z.number().int().min(0).max(19),...identity,currency:z.string().length(3),reference:z.string().trim().min(1).max(255)}
-export const terminalCommand=z.discriminatedUnion('action',[protection,
-  z.object({action:z.literal('record_terminal_evidence'),...revision,...result,actualAmount:money,
-    outcome:z.enum(['approved','declined','unknown','partial']),capturedAt:z.string().datetime({offset:true}),
-    approvalCode:z.string().regex(/^[A-Za-z0-9-]{1,32}(?![\s\S])/, 'INVALID_APPROVAL_CODE').optional()}).strict(),
-  z.object({action:z.literal('resolve_terminal_payment'),...revision,decisionId:key,
-    decision:z.enum(['verified_approved','verified_declined','verified_compensated','review_required']),
-    cashAlreadyCounted:money.optional(),cashReceivedSeparately:money.optional(),cashReceived:money.optional(),cashReturned:money.optional(),
-    evidenceReference:z.string().trim().min(1).max(255),reason:z.string().trim().min(1).max(500),
-    terminalResults:z.array(z.object({...result,method:z.enum(['card','knet']),amount:money,result:z.enum(['approved','declined']),
-      compensation:z.object({kind:z.enum(['reversal','refund']),reference:z.string().trim().min(1),originalReference:z.string().min(1),
-        amount:money,currency:z.string(),status:z.literal('confirmed'),completedAt:z.string().datetime({offset:true})}).strict().optional()
-    }).strict()).max(20)}).strict()
-])
+  total:money,payments:z.array(terminalLeg).min(1).max(20)}).strict()
+export const terminalCommand=z.discriminatedUnion('action',[protection,recordEvidence,resolvePayment])
 type Terms=z.infer<typeof protection>
+export { physical, terminalState } from './terminal-attempt-core'
+export type { Resolution } from './terminal-attempt-core'
 export function terminalReferenceConflict(request: Request, error: unknown) {
   // Drizzle wraps the driver error in cause.
   const seen = new Set<unknown>()
@@ -58,27 +45,9 @@ export function terminalReferenceConflict(request: Request, error: unknown) {
   return null
 }
 
-type Evidence={outcome:string;reference:string;actualAmount:string;currency:string}
-export type Resolution=Extract<z.infer<typeof terminalCommand>,{action:'resolve_terminal_payment'}>
 // Only an authenticated internal dispatch can bind a manager decision.
 export const managerResolutions=new WeakMap<Request,Resolution>()
 export type Attempt={openingId?:string;redemption?:Awaited<ReturnType<typeof priceRedemption>>;terms:Terms;actor:string;revision:number;intentDigest:string;results:Record<number,Evidence>;state:string;version:string}
-export const physical=(l:{method:string})=>l.method==='card'||l.method==='knet'
-export function terminalState(legs:{method:string;amount:string}[],results:Record<number,Evidence>,currency:string){
-  const states=legs.map((leg,i)=>{
-    if(!physical(leg))return null
-    const row=results[i]
-    if(!row)return 'pending'
-    if(row.currency!==currency)return 'review'
-    if(row.outcome==='declined'&&compareMoneyExact(row.actualAmount,'0')===0)return 'declined'
-    return row.outcome==='approved'&&compareMoneyExact(row.actualAmount,leg.amount)===0?'approved':'review'
-  }).filter(Boolean)
-  if(states.includes('review'))return 'review'
-  if(states.includes('pending'))return 'pending'
-  if(states.every(s=>s==='declined'))return 'declined'
-  return states.every(s=>s==='approved')?'approved':'review'
-}
-
 export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScope,order:Bill,input:z.infer<typeof terminalCommand>,actor:string,manager:boolean){
   const {tenantId,branchId,id}=order
   requireBranchAccess(scope, branchId)
@@ -113,14 +82,17 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
       const {outstanding}=saleOutstanding(locked.total,allocations,input.currency)
       if(compareMoneyExact(outstanding,input.expectedOutstanding!)!==0)refuse('SPLIT_CHANGED',409)
     }
-    const member=order.customerId?await db.query.customers.findFirst({where:and(eq(customers.tenantId,tenantId),
+    if (later && (input.loyaltyPointsRedeemed > 0 || compareMoneyExact(input.creditAmount, '0') !== 0 ||
+      compareMoneyExact(input.additionalTipAmount, '0') !== 0)) refuse('SPLIT_TERMS')
+    const member=input.loyaltyPointsRedeemed && order.customerId?await db.query.customers.findFirst({where:and(eq(customers.tenantId,tenantId),
       eq(customers.id,order.customerId))}):null
-    const redemption=input.loyaltyPointsRedeemed?await priceRedemption(db,tenantId,member,input.loyaltyPointsRedeemed,input.currency):undefined
-    if(redemption && 'error' in redemption)refuse(redemption.error!)
+    const preTipPayable = subMoney(part.total, part.tipAmount, input.currency)
+    const redemption = input.loyaltyPointsRedeemed
+      ? await priceRedemption(db, tenantId, member, input.loyaltyPointsRedeemed, input.currency, preTipPayable)
+      : undefined
+    if (redemption && 'error' in redemption) refuse(redemption.error!, 400, redemption.code)
     if(!later&&compareMoneyExact(input.total,invoiceAfterRedemption(part.total,'0','0',redemption?.value??'0',
       input.additionalTipAmount,input.currency))!==0)refuse('SPLIT_TOTAL_CHANGED',409)
-    if(later&&(redemption||compareMoneyExact(input.creditAmount,'0')!==0||compareMoneyExact(input.additionalTipAmount,'0')!==0))
-      refuse('SPLIT_TERMS')
     const plan=planSplitTenders({tenders:input.payments,total:input.total,creditUsed:input.creditAmount,
       customerId:order.customerId,currency:input.currency},later?'later':'issue')
     if(!plan.ok)refuse(plan.error.code)
@@ -143,54 +115,7 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
     partId=current.id
     attempt=current.pendingAttempt as Attempt
     if(attempt.revision!==input.expectedAttemptRevision||attempt.version!==order.updatedAt.toISOString())refuse('SPLIT_REVISION',409)
-    if(input.action==='resolve_terminal_payment'?!manager:actor!==attempt.actor&&!manager)refuse('Forbidden',403)
-    const legs=attempt.terms.payments
-    const check=(row:{legIndex:number;terminalId:string;businessDate:string})=>{
-      const original=legs[row.legIndex]
-      if(!original||!physical(original)||original.terminalId!==row.terminalId||original.businessDate!==row.businessDate)refuse('SPLIT_LEG')
-      return original
-    }
-    if(input.action==='record_terminal_evidence'){
-      check(input)
-      if(attempt.results[input.legIndex]||attempt.state!=='pending')refuse('SPLIT_REVIEW_REQUIRED',409)
-      attempt.results[input.legIndex]=input
-      const state=terminalState(legs,attempt.results,attempt.terms.currency)
-      attempt.state=state==='declined'&&legs.some(leg=>leg.method==='cash'&&compareMoneyExact(leg.amount,'0')>0)
-        ?'review':state
-    }else if(input.decision==='review_required')attempt.state='review'
-    else{
-      const cash=sumMoney(legs.filter(l=>l.method==='cash').map(l=>l.amount),attempt.terms.currency)
-      if(input.decision==='verified_compensated' && (input.cashReceived===undefined||input.cashReturned===undefined||
-        compareMoneyExact(input.cashReceived,input.cashReturned)!==0||compareMoneyExact(input.cashReceived,cash)>0))
-        refuse('SPLIT_RESTITUTION')
-      if(input.decision==='verified_declined' && (compareMoneyExact(input.cashReceived??'0','0')!==0 ||
-        (compareMoneyExact(cash,'0')>0 && input.cashReceived===undefined)))refuse('SPLIT_RESTITUTION')
-      const reversals=new Set<string>()
-      const approvals=new Set(input.terminalResults.filter(row=>row.result==='approved').map(row=>row.reference))
-      const seen=new Set<number>()
-      for(const row of input.terminalResults){
-        const original=check(row)
-        const prior=attempt.results[row.legIndex]
-        if(row.result==='declined'&&compareMoneyExact(row.amount,'0')!==0)refuse('SPLIT_EVIDENCE')
-        if(seen.has(row.legIndex)||row.method!==original.method||row.currency!==attempt.terms.currency||
-          (prior?.outcome==='approved'&&(row.result!=='approved'||prior.reference!==row.reference||
-            compareMoneyExact(prior.actualAmount,row.amount)!==0)))refuse('SPLIT_EVIDENCE')
-        seen.add(row.legIndex)
-        if(input.decision==='verified_compensated'&&row.result==='approved'){
-          const c=row.compensation
-          if(!c||reversals.has(c.reference)||approvals.has(c.reference)||c.originalReference!==row.reference||c.currency!==row.currency||
-            compareMoneyExact(c.amount,row.amount)!==0)refuse('SPLIT_RESTITUTION')
-          reversals.add(c.reference)
-        }else if(row.compensation)refuse('SPLIT_EVIDENCE')
-        attempt.results[row.legIndex]={...row,outcome:row.result,actualAmount:row.result==='approved'?row.amount:'0'}
-      }
-      if(seen.size!==legs.filter(physical).length)refuse('SPLIT_EVIDENCE')
-      const state=terminalState(legs,attempt.results,attempt.terms.currency)
-      if(input.decision==='verified_compensated')attempt.state='compensated'
-      else if(input.decision==='verified_'+state)attempt.state=state
-      else refuse('SPLIT_EVIDENCE')
-    }
-    attempt.revision++
+    applyTerminalCommand(attempt,input,actor,manager,refuse)
   }
   const [version]=await db.update(restaurantOrders).set({updatedAt:nextBillVersion}).where(and(eq(restaurantOrders.tenantId,tenantId),
     eq(restaurantOrders.branchId,branchId),eq(restaurantOrders.id,id))).returning({at:restaurantOrders.updatedAt})

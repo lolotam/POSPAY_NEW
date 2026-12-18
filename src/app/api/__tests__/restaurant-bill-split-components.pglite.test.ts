@@ -4,6 +4,8 @@ import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scen
 it('restaurant bill split components',async()=>{
   const {f,sale,confirm}=splitScenario()
   await splitScenario().rows("update restaurant_orders set status='closed' where id=$1",[f.t7.order.id])
+  await splitScenario().rows('update loyalty_programs set min_redemption_points=0 where id=$1 and tenant_id=$2',
+    [f.program.id, f.a.tenantId])
   const {body}=await confirm(f.member.id)
   const invoice=await sale({...body,tipAmount:'0',additionalTipAmount:'0.200',total:'3.160',amountPaid:'3.160',loyaltyPointsRedeemed:29})
   expect(invoice.status).toBe(200)
@@ -20,6 +22,9 @@ it('restaurant bill split components',async()=>{
   const zero={status:'completed',restaurantBillPartId:other.id,allocationDigest:body.allocationDigest,
     expectedUpdatedAt:result.updatedAt,posOpeningEntryId:f.openings[0].id,total:'0.000',payments:[],loyaltyPointsRedeemed:200}
   expect((await order(zero)).status).toBe(400)
+  const overCap = await order({...zero, loyaltyPointsRedeemed: 201, confirmZero: true})
+  expect(overCap.status).toBe(400)
+  expect(await overCap.json()).toMatchObject({ code: 'LOYALTY_OVER_PRE_TIP_CAP' })
   const complete=await order({...zero,confirmZero:true})
   expect(complete.status).toBe(200)
   const final=await complete.json()

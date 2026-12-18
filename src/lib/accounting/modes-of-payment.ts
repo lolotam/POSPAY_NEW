@@ -16,7 +16,7 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
-import { KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
+import { isKnet, KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -32,6 +32,25 @@ export { KNET_METHOD_KEY }
 
 /** The name the mode of payment carries in the interface of the company. */
 export const KNET_MODE_NAME = 'KNET'
+
+/**
+ * The characters the normalisation of the helper of the method of payment
+ * removes (src/lib/accounting/knet-method.ts): the whitespace of
+ * ECMAScript, the same set `String.prototype.trim()` removes.
+ *
+ * The class of POSIX (`[[:space:]]`) is NOT used, because it depends on the
+ * locale of the server: it never removes U+FEFF, and it removes U+00A0
+ * only in some locales (PGlite and some containers run with LC_CTYPE=C).
+ * The SQL and the helper have to read the SAME key: a key the helper calls
+ * KNET is a key the SQL finds.
+ */
+const trimmedModeKeyChars = sql.raw(
+  '[\\u0009\\u000A\\u000B\\u000C\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]',
+)
+
+// Match legacy keys as well as keys stored by the current routes.
+export const normalizedModeKey = sql<string>`lower(regexp_replace(${modesOfPayment.methodKey}, '^${trimmedModeKeyChars}+|${trimmedModeKeyChars}+$', '', 'g'))`
+const preferCanonicalKnet = sql`(${modesOfPayment.methodKey} = ${KNET_METHOD_KEY}) desc`
 
 /**
  * Reads an account of the company and keeps it only when it is a bank account
@@ -83,12 +102,18 @@ export async function readBankAccountId(
  */
 export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
   const [mode] = await db
-    .select({ defaultAccountId: modesOfPayment.defaultAccountId })
+    .select({ id: modesOfPayment.id, defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+      eq(normalizedModeKey, KNET_METHOD_KEY),
+      // A mode of payment the owner switched off is not a mapping any more:
+      // the money of a KNET amount never lands on the account of a row that
+      // is disabled, the way the mode of payment of any other method is
+      // ignored when it is disabled (resolvePaymentAccountFromMode).
+      eq(modesOfPayment.isEnabled, true),
     ))
+    .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
     .limit(1)
 
   return mode?.defaultAccountId ?? null
@@ -104,13 +129,19 @@ export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promi
  * of account is not a candidate.
  */
 async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
+  const methodKey = 'bank_transfer'
   const [bankMode] = await db
     .select({ defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, 'bank_transfer'),
+      eq(normalizedModeKey, methodKey),
+      // A mode of payment the owner switched off is not a candidate: the bank
+      // account of the company is looked for in its settings and in its chart
+      // of accounts instead.
+      eq(modesOfPayment.isEnabled, true),
     ))
+    .orderBy(sql`(${modesOfPayment.methodKey} = ${methodKey}) desc`, asc(modesOfPayment.id))
     .limit(1)
 
   const bankModeAccountId = await readBankAccountId(db, tenantId, bankMode?.defaultAccountId)
@@ -181,7 +212,7 @@ export async function knetBankAccountRefusal(
   methodKey: string | null | undefined,
   defaultAccountId: string | null | undefined,
 ): Promise<GLAccountInvalidError | null> {
-  if (methodKey !== KNET_METHOD_KEY) return null
+  if (!isKnet(methodKey)) return null
 
   // A mode of payment without an account is allowed: the money of the KNET
   // amounts lands on the default bank account of the company until the owner
@@ -235,6 +266,12 @@ export async function knetBankAccountRefusal(
  * account. It is filled in here as soon as the company has one, so the mode
  * of payment of KNET never keeps a `null` account and the KNET money is
  * never posted to the cash account of the company.
+ *
+ * A mode of payment that the owner SWITCHED OFF is not a mapping: it never
+ * takes control of the posting of a KNET amount, and it is never written
+ * here. The money of a KNET amount then lands on the bank account of the
+ * company, the way it lands on it when the company has no mode of payment
+ * of KNET at all.
  */
 export async function ensureKnetModeOfPayment(
   db: DbOrTx,
@@ -249,12 +286,17 @@ export async function ensureKnetModeOfPayment(
   accountId?: string | null,
 ): Promise<string | null> {
   const [existing] = await db
-    .select({ defaultAccountId: modesOfPayment.defaultAccountId })
+    .select({ id: modesOfPayment.id, defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+      eq(normalizedModeKey, KNET_METHOD_KEY),
+      // A mode of payment the owner switched off is not a mapping (see
+      // readKnetModeAccountId): it never takes control of the posting of a
+      // KNET amount, and it is never written here.
+      eq(modesOfPayment.isEnabled, true),
     ))
+    .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
     .limit(1)
 
   if (existing) {
@@ -296,7 +338,8 @@ export async function ensureKnetModeOfPayment(
         .set({ defaultAccountId: resolvedAccountId })
         .where(and(
           eq(modesOfPayment.tenantId, tenantId),
-          eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+          eq(modesOfPayment.id, existing.id),
+          eq(normalizedModeKey, KNET_METHOD_KEY),
           eq(modesOfPayment.defaultAccountId, existing.defaultAccountId),
         ))
         .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
@@ -324,7 +367,8 @@ export async function ensureKnetModeOfPayment(
       .set({ defaultAccountId: resolvedAccountId })
       .where(and(
         eq(modesOfPayment.tenantId, tenantId),
-        eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+        eq(modesOfPayment.id, existing.id),
+        eq(normalizedModeKey, KNET_METHOD_KEY),
         isNull(modesOfPayment.defaultAccountId),
       ))
       .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
@@ -342,7 +386,29 @@ export async function ensureKnetModeOfPayment(
 
   const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
 
-  await db.insert(modesOfPayment).values({
+  // A row whose key is KNET once normalised (` KNET `, `KNET`, `\u00A0knet`) IS
+  // the row of KNET of the company. The read above only keeps the ENABLED rows,
+  // and the unique index of the method is built on the RAW `method_key`, so an
+  // insert would not conflict with a legacy row that was written with another
+  // case or with spaces: it would create a SECOND, enabled KNET row next to the
+  // row the owner switched off.
+  //
+  // The row that is switched off is read here, on the normalised key, so it is
+  // found whatever it was written with. A row that is switched off is not a
+  // mapping and is never written here: the money of the KNET amounts lands on
+  // the bank account of the company, and the row of the owner is left alone.
+  const [disabled] = await db
+    .select({ id: modesOfPayment.id })
+    .from(modesOfPayment)
+    .where(and(
+      eq(modesOfPayment.tenantId, tenantId),
+      eq(normalizedModeKey, KNET_METHOD_KEY),
+      eq(modesOfPayment.isEnabled, false),
+    ))
+    .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
+    .limit(1)
+
+  if (!disabled) await db.insert(modesOfPayment).values({
     tenantId,
     name: KNET_MODE_NAME,
     type: 'bank',
@@ -367,7 +433,21 @@ export async function ensureKnetModeOfPayment(
   // read again here, and the account it carries is validated: the caller
   // posts to the account of the row, never to the account it had picked
   // before the race.
-  return readValidatedKnetAccount(db, tenantId)
+  const currentAccountId = await readKnetModeAccountId(db, tenantId)
+  if (currentAccountId) return validatedBankAccountId(db, tenantId, currentAccountId)
+
+  // No ENABLED row carries the money of the bank: the row that owns the key
+  // of the mode of payment of KNET is a row the owner SWITCHED OFF (the
+  // write above changed nothing at all), or the row of the company was
+  // written with no account.
+  //
+  // A row that is disabled is not a mapping: the money of the KNET amounts
+  // lands on the bank account of the company (the one the caller resolved),
+  // and never on the account of the disabled row. The disabled row is left
+  // alone: the owner switched it off.
+  if (!resolvedAccountId) return null
+
+  return readBankAccountId(db, tenantId, resolvedAccountId)
 }
 
 /**

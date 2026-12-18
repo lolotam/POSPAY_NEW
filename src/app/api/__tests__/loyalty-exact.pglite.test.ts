@@ -98,9 +98,9 @@ async function customerPoints() {
   return customer.points
 }
 
-async function program(collectionFactor: string, earnRate: string, conversionFactor = '0.0100', redeemRate = '1.00') {
+async function program(collectionFactor: string, earnRate: string, conversionFactor = '0.0100', redeemRate = '1.00', minRedemptionPoints = 0) {
   await db.insert(schema.loyaltyPrograms).values({
-    tenantId, name: 'Rewards', collectionFactor, conversionFactor, status: 'active',
+    tenantId, name: 'Rewards', collectionFactor, conversionFactor, minRedemptionPoints, status: 'active',
   })
   await db.insert(schema.loyaltyTiers).values({
     tenantId, tier: 'bronze', name: 'Bronze', minPoints: 0, earnRate, redeemRate, isActive: true,
@@ -139,19 +139,19 @@ it.each([
   expect(await loyaltyRows()).toMatchObject([{ type: 'redeem', points: -1, balanceAfter: 99 }])
 })
 
-async function sellThree(unitPrice: number) {
-  const body = saleBody({ unitPrice, total: unitPrice * 3 })
+async function sellThree(unitPrice: number, points = 0, total = unitPrice * 3) {
+  const body = saleBody({ unitPrice, total })
   const cartItems = (body.cartItems as { itemId: string; name: string; unitPrice: number }[])
     .map((item) => ({ ...item, quantity: 3 }))
   const result = await post({
-    ...body, cartItems, subtotal: unitPrice * 3,
-    ...(unitPrice === 0 ? { payments: undefined, paymentMethod: 'cash', amountPaid: 0 } : {}),
+    ...body, cartItems, subtotal: unitPrice * 3, loyaltyPointsRedeemed: points,
+    ...(total === 0 ? { payments: undefined, paymentMethod: 'cash', amountPaid: 0 } : {}),
   })
   expect(result).toMatchObject({ status: 200 })
   return { saleId: result.body.id as string, cartItems }
 }
 
-async function returnUnits(original: Awaited<ReturnType<typeof sellThree>>, quantity: number) {
+async function submitReturn(original: Awaited<ReturnType<typeof sellThree>>, quantity: number) {
   const result = await post({
     ...baseSale,
     payments: undefined,
@@ -165,7 +165,12 @@ async function returnUnits(original: Awaited<ReturnType<typeof sellThree>>, quan
     refundMethod: 'cash',
   })
   expect(result).toMatchObject({ status: 200 })
-  return (await loyaltyRows()).find((row) => row.saleId === result.body.id)?.points ?? 0
+  return { invoice: result.body, adjustments: (await loyaltyRows()).filter(row => row.saleId === result.body.id) }
+}
+
+async function returnUnits(original: Awaited<ReturnType<typeof sellThree>>, quantity: number) {
+  const { adjustments } = await submitReturn(original, quantity)
+  return adjustments.find(row => row.type === 'reversal')?.points ?? 0
 }
 
 it('reverses 3 + 3 + 4 points across three equal returns', async () => {
@@ -218,4 +223,160 @@ it('reverses zero points when the original total is zero', async () => {
     tenantId, customerId, saleId: original.saleId, type: 'earn', points: 10, balanceAfter: 110,
   })
   expect(await returnUnits(original, 3)).toBe(0)
+})
+
+
+it.each([
+  ['full', [3], [7], 100],
+  ['partial', [1], [2], 102],
+  ['two partials', [1, 2], [2, 5], 100],
+] as const)('restores redeemed points on %s returns and reverses earned points', async (_case, quantities, restored, balance) => {
+  await program('3.5', '1', '0.0010')
+  const original = await sellThree(1, 7, 2.993)
+  await db.insert(schema.loyaltyTransactions).values({
+    tenantId: otherTenantId, customerId: otherCustomerId, saleId: original.saleId,
+    type: 'redeem', points: -90, balanceAfter: 0,
+  })
+  for (const [index, quantity] of quantities.entries()) {
+    const { invoice, adjustments } = await submitReturn(original, quantity)
+    expect(adjustments).toContainEqual(expect.objectContaining({
+      type: 'restore', points: restored[index],
+      notes: `Restored ${restored[index]} redeemed points for ${invoice.invoiceNo}`,
+    }))
+    expect(adjustments).toContainEqual(expect.objectContaining({
+      type: 'reversal', points: quantity === 3 ? -10 : quantity === 2 ? -7 : -3,
+    }))
+  }
+  expect(await customerPoints()).toBe(balance)
+  expect((await loyaltyRows()).filter(row => row.type === 'restore').reduce((sum, row) => sum + row.points, 0))
+    .toBe(restored.reduce<number>((sum, points) => sum + points, 0))
+})
+
+it('floors the balance at zero for spent earnings before crediting back redeemed points', async () => {
+  await program('3.5', '1', '0.0010')
+  const original = await sellThree(1, 7, 2.993)
+  await db.update(schema.customers).set({ loyaltyPoints: 2 }).where(customerWhere)
+  const { adjustments } = await submitReturn(original, 3)
+  expect(adjustments).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'reversal', points: -10, balanceAfter: 0 }),
+    expect.objectContaining({ type: 'restore', points: 7, balanceAfter: 7 }),
+  ]))
+  expect(await customerPoints()).toBe(7)
+})
+
+/**
+ * Station 3.4 (loyalty returns): a sale that was paid partly with points is
+ * refunded in the proportion of the GOODS that come back. The proportion used
+ * to run on the total the customer paid AFTER the redemption, so one item of
+ * three gave back the whole of the cash that was left and restored every point
+ * the sale redeemed, and no later return was possible.
+ */
+describe('a return of a sale that was paid partly with points', () => {
+  /** 1 point is worth 0.010 KWD. */
+  const CONVERSION = '0.0100'
+
+  async function sell(unitPrice: number, quantity: number, points: number, total: number) {
+    const body = saleBody({ unitPrice, total })
+    const cartItems = (body.cartItems as { itemId: string; name: string; unitPrice: number }[])
+      .map((item) => ({ ...item, quantity }))
+    const result = await post({
+      ...body, cartItems, subtotal: unitPrice * quantity, loyaltyPointsRedeemed: points,
+      ...(total === 0 ? { payments: undefined, paymentMethod: 'cash', amountPaid: 0 } : {}),
+    })
+    expect(result).toMatchObject({ status: 200 })
+    return { saleId: result.body.id as string, cartItems, unitPrice }
+  }
+
+  function returnOf(original: Awaited<ReturnType<typeof sell>>, quantity: number) {
+    return post({
+      ...baseSale,
+      payments: undefined,
+      paymentMethod: 'cash',
+      cartItems: original.cartItems.map((item) => ({ ...item, quantity: -quantity })),
+      subtotal: -quantity * original.unitPrice,
+      total: -quantity * original.unitPrice,
+      amountPaid: 0,
+      isReturn: true,
+      returnAgainst: original.saleId,
+      refundMethod: 'cash',
+    })
+  }
+
+  async function submitReturn(original: Awaited<ReturnType<typeof sell>>, quantity: number) {
+    const result = await returnOf(original, quantity)
+    expect(result).toMatchObject({ status: 200 })
+    return {
+      invoice: result.body,
+      restored: (await loyaltyRows()).filter((row) => row.saleId === result.body.id)
+        .find((row) => row.type === 'restore')?.points ?? 0,
+    }
+  }
+
+  it('gives back a third of the money and a third of the points when one item of three comes back', async () => {
+    // 3 x 10.000 of goods, 2000 points worth 20.000, 10.000 paid in cash.
+    await program('0', '1', CONVERSION)
+    await db.update(schema.customers).set({ loyaltyPoints: 5000 }).where(customerWhere)
+    const original = await sell(10, 3, 2000, 10)
+
+    const first = await submitReturn(original, 1)
+    expect(first.invoice.total).toBe('3.333')
+    expect(first.restored).toBe(666)
+    expect(await customerPoints()).toBe(5000 - 2000 + 666)
+
+    // The other two items can still be returned: the sale is not fully returned.
+    // The restore is CUMULATIVE: the target is the points the whole of what
+    // came back so far takes, and only the part the earlier returns did not
+    // take is restored now, so floor(2000 x 20.000 / 30.000) - 666 = 667.
+    // The money is cumulative too: the target is what the goods that came back
+    // SO FAR are worth (10.000 x 20.000 / 30.000 = 6.667) and this return only
+    // pays what the first one did not (6.667 - 3.333).
+    const second = await submitReturn(original, 1)
+    expect(second.invoice.total).toBe('3.334')
+    expect(second.restored).toBe(667)
+
+    // The last return settles the balance of the money: the three returns give
+    // back the 10.000 the customer paid, and not 3 x 3.333 = 9.999.
+    const third = await submitReturn(original, 1)
+    expect(third.invoice.total).toBe('3.333')
+    // The last return settles the points the sale redeemed, and no more.
+    expect(third.restored).toBe(2000 - 666 - 667)
+    expect(await customerPoints()).toBe(5000)
+    // The money the three returns gave back is exactly what was paid.
+    expect(Number(first.invoice.total) + Number(second.invoice.total) + Number(third.invoice.total))
+      .toBe(10)
+  })
+
+  it('restores half the points and half the money when half of a 10.000 bill comes back', async () => {
+    // 2 x 5.000 of goods, 200 points worth 2.000, 8.000 paid in cash.
+    await program('0', '1', CONVERSION)
+    await db.update(schema.customers).set({ loyaltyPoints: 1000 }).where(customerWhere)
+    const original = await sell(5, 2, 200, 8)
+
+    const half = await submitReturn(original, 1)
+    expect(half.invoice.total).toBe('4.000')
+    expect(half.restored).toBe(100)
+    expect(await customerPoints()).toBe(1000 - 200 + 100)
+
+    const rest = await submitReturn(original, 1)
+    expect(rest.invoice.total).toBe('4.000')
+    expect(rest.restored).toBe(100)
+    expect(await customerPoints()).toBe(1000)
+  })
+
+  it('restores the points of a sale that was paid with points only, and gives no money back', async () => {
+    // 3 x 10.000 of goods, 3000 points worth 30.000: nothing was paid in cash.
+    await program('0', '1', CONVERSION)
+    await db.update(schema.customers).set({ loyaltyPoints: 3000 }).where(customerWhere)
+    const original = await sell(10, 3, 3000, 0)
+
+    const first = await submitReturn(original, 1)
+    expect(first.invoice.total).toBe('0.000')
+    expect(first.restored).toBe(1000)
+    expect(await customerPoints()).toBe(3000 - 3000 + 1000)
+
+    const rest = await submitReturn(original, 2)
+    expect(rest.invoice.total).toBe('0.000')
+    expect(rest.restored).toBe(2000)
+    expect(await customerPoints()).toBe(3000)
+  })
 })

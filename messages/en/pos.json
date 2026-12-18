@@ -17,6 +17,8 @@
     "compensated": "Restitution recorded. Payment hold released.",
     "limit": "Choose 2–50 parts and assign every unit.",
     "loyaltyError": "Check the points balance and loyalty program before retrying.",
+    "loyaltyBelowMinimum": "Redeem at least {min} points, or clear the points.",
+    "loyaltyOverCap": "These points are worth more than the amount payable before the tip. Reduce the points or remove the tip.",
     "stale": "The bill changed. Refresh and review the amounts.",
     "originalTip": "Original tip",
     "issued": "Invoiced",

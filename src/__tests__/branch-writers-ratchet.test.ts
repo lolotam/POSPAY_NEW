@@ -323,7 +323,10 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/sales/[id]/payment-link/route.ts', table: 'gatewayTransactions', count: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'giftCardTransactions', count: 1 },
-  { file: 'src/app/api/sales/route.ts', table: 'loyaltyTransactions', count: 3 },
+  // The four rows of the sale route: the points a sale redeems, the points it
+  // earns, and the two rows of a return against it (the points it earned that
+  // are reversed and the points it redeemed that are restored).
+  { file: 'src/app/api/sales/route.ts', table: 'loyaltyTransactions', count: 4 },
   { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
   { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakeItems', count: 1 },
   { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakes', count: 1 },

@@ -217,7 +217,7 @@ export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOption
     record.kind !== scope.kind || record.billId !== scope.billId
 
   // Never erase the only evidence of a potentially committed restaurant payment.
-  if ((expired && !restaurantPayment(record) && !isSplitAttempt(record)) || otherScope) {
+  if ((expired && !restaurantPayment(record) && !isSplitAttempt(record) && !protectedTerminalCheckout(record)) || otherScope) {
     removeAttempt(storage, checkoutStorageKey(scope))
     return null
   }
@@ -301,11 +301,34 @@ export function setAttemptState(
  *
  * The key of the dropped attempt is remembered as settled: it must not be used again with
  * another body, the server would answer 422 (station 1.10, F1).
+ *
+ * An attempt that may not be released is kept: the evidence of a split part and the
+ * evidence of a restaurant payment that was sent are never dropped here (see
+ * {@link releasableAttempt}).
  */
 export function clearIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
   const pending = getPendingAttempt(scope, options)
-  if (pending && (restaurantPayment(pending)||isSplitAttempt(pending))) return
+  if (pending && !releasableAttempt(pending)) return
   settleIntent(scope, options)
+}
+
+/**
+ * True when the cashier may release the stored attempt: the checkout is dropped and
+ * the next one may start with a new key.
+ *
+ * - A split part is released through its own flow (the split panel of the bill), so it
+ *   is never released here.
+ * - The evidence of a restaurant payment that was sent is never dropped: the sale may
+ *   have committed without the cashier knowing it.
+ * - An ordinary (non-split) terminal attempt is released: the server holds the state of
+ *   the attempt, so the cashier may drop the client evidence when the terminal refused
+ *   the charge (the attempt is declined or compensated) or when the attempt is not
+ *   there at all.
+ */
+export function releasableAttempt(attempt: CheckoutAttempt): boolean {
+  if (isSplitAttempt(attempt)) return false
+  if (restaurantPayment(attempt)) return protectedTerminalCheckout(attempt)
+  return true
 }
 
 function settleIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
@@ -769,4 +792,9 @@ export function restaurantAttempts(scope: CheckoutScope,storage:CheckoutStorage,
     }
   }
   return attempts
+}
+
+export function protectedTerminalCheckout(attempt: CheckoutAttempt) {
+  return attempt.kind === 'sale' && attempt.endpoint === '/api/sales' &&
+    (attempt.body as { terminalProtection?: boolean } | null)?.terminalProtection === true
 }

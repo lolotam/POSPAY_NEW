@@ -1,12 +1,14 @@
+import { attemptWhere, paymentAttemptView, refuseAttempt, verifyPaymentAttempt } from '@/lib/pos/payment-attempts'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import { hasReservedSerialConflict } from '@/lib/inventory/serial-numbers'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {saleFingerprint} from '@/lib/pos/offline/sale-fingerprint'
 import {deferIfCollecting} from '@/lib/effects/scope'
-import {computeSplitReturn,type Restored} from '@/lib/sales/split-return'
+import {computeSplitReturn,splitReturnGoods,type Restored} from '@/lib/sales/split-return'
 import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
+import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
@@ -15,7 +17,7 @@ import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -23,7 +25,7 @@ import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
@@ -888,10 +890,19 @@ export async function POST(request: NextRequest) {
     // any write. A missing key is accepted (owner decision C4) and logged once below.
     const parsedKey = parseIdempotencyKey(request)
     if ('error' in parsedKey) return parsedKey.error
-    const idempotencyKey = parsedKey.key
 
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
+    const { attemptKey } = parsed.data
+    const idempotencyKey = parsedKey.key ?? attemptKey
+    if (attemptKey && (parsed.data.isReturn || binding)) refuseAttempt('POS_ATTEMPT_TERMS')
+    // Station 3.4 (attempt-backed sales): the sale of a protected terminal
+    // attempt is settled under the key of the attempt itself, so an
+    // attempt-backed sale has to carry that very key and no other one. A
+    // different key would settle the same attempt twice.
+    if (attemptKey && parsedKey.key !== attemptKey.toLowerCase()) {
+      refuseAttempt('POS_ATTEMPT_TERMS')
+    }
 
     const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId, heldSaleRevision, payments: bodyPayments, refundTenders: bodyRefundTenders } = parsed.data
 
@@ -995,9 +1006,50 @@ export async function POST(request: NextRequest) {
     // Execute with RLS tenant context. The write and its idempotency key share one
     // transaction: an error rolls both back, so the same key can be retried.
     const execute = async (db: TenantDb) => {
-        // The membership of the actor (K2): a replay must come from the same membership.
+        // Station 3.4 (attempt-backed sales): the attempt is read BEFORE the
+        // idempotency key is reserved, and the person who may settle it is
+        // checked before the key is read at all.
+        //
+        // A manager settles the attempt of a cashier from his own session, so
+        // the key of the attempt used to be written under the id of the
+        // manager. The retry of the cashier, on his own device, was then
+        // refused by the key (403) before this route could answer him, and the
+        // screen of the cashier stayed locked on the attempt for ever. The
+        // attempt owns the sale: the key belongs to the actor of the attempt,
+        // whoever settles it, and an attempt that is already settled answers
+        // with the sale it settled.
+        const attemptPreview = attemptKey
+          ? (await db.select().from(posPaymentAttempts)
+              .where(attemptWhere(session.user.tenantId, attemptKey)))[0]
+          : undefined
+        if (attemptKey) {
+          if (!attemptPreview) refuseAttempt('POS_ATTEMPT_APPROVAL_REQUIRED', 409)
+          // The cashier owns his attempt; a manager may settle it for him.
+          if (attemptPreview.actor !== userId && requirePermission(session, 'manageSales')) {
+            refuseAttempt('POS_ATTEMPT_APPROVAL_REQUIRED', 409)
+          }
+          // The sale of an attempt that is already settled is answered inside
+          // the idempotent write below: the branch of the attempt, the
+          // membership of the actor and the fingerprint of the request are
+          // checked before the sale of another person, of another branch or of
+          // another request may be read at all.
+        }
+
+        // The membership of the actor (K2): a replay must come from the same
+        // membership. The actor of an attempt-backed sale is the cashier who
+        // protected the attempt, whoever settles it.
+        const [attemptActorRow] = attemptKey
+          ? await db.select({ accountId: users.accountId }).from(users).where(and(
+              eq(users.id, attemptPreview!.actor),
+              eq(users.tenantId, session.user.tenantId),
+            )).limit(1)
+          : []
         const membership = idempotencyKey
-          ? await resolveMembership(db, session.user.accountId, session.user.tenantId)
+          ? await resolveMembership(
+              db,
+              attemptKey ? (attemptActorRow?.accountId ?? null) : session.user.accountId,
+              session.user.tenantId,
+            )
           : null
 
         const reservation: IdempotencyReservation | null = idempotencyKey
@@ -1005,7 +1057,7 @@ export async function POST(request: NextRequest) {
               tenantId: session.user.tenantId,
               scope,
               key: idempotencyKey,
-              userId:binding?.reviewerId??userId,
+              userId: attemptKey ? attemptPreview!.actor : (binding?.reviewerId??userId),
               membershipId: membership?.id ?? null,
               membershipActive: membership?.isActive ?? true,
               routeResources,
@@ -1021,6 +1073,48 @@ export async function POST(request: NextRequest) {
         let operationBranchId!: string
 
         return runIdempotentWrite(db, reservation, async () => {
+          // Station 3.4 (attempt-backed sales): an attempt that is already
+          // settled answers with the sale it settled, whatever key the retry
+          // carries.
+          //
+          // It runs INSIDE the idempotent write, so it never runs before the
+          // membership of the actor and the fingerprint of the request were
+          // checked (a deactivated membership is a 403 and the same key with
+          // another body is a 422), and it checks the branch of the attempt
+          // against the scope of the person itself: the answer of an attempt of
+          // another branch is a 403 and never a sale.
+          if (attemptKey && attemptPreview?.state === 'settled' && attemptPreview.saleId) {
+            if (membership && !membership.isActive) {
+              return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+            }
+            requireBranchAccess(scopeOf(session), attemptPreview.branchId)
+            const [settledSale] = await db.select().from(sales).where(and(
+              eq(sales.id, attemptPreview.saleId),
+              eq(sales.tenantId, session.user.tenantId),
+            ))
+            if (settledSale) {
+              // The gift cards the sale issued are part of the answer of the
+              // sale: a retry that lost the first answer must not lose their
+              // numbers.
+              const settledCurrency = await getTenantCurrency(db, session.user.tenantId)
+                .catch(() => DEFAULT_CURRENCY_CODE)
+              const issuedCards = await db
+                .select({ cardNumber: giftCards.cardNumber, currentBalance: giftCards.currentBalance })
+                .from(giftCards)
+                .where(and(
+                  eq(giftCards.tenantId, session.user.tenantId),
+                  eq(giftCards.purchaseSaleId, settledSale.id),
+                ))
+              return NextResponse.json({
+                ...settledSale,
+                generatedGiftCards: issuedCards.map((card) => ({
+                  cardNumber: card.cardNumber,
+                  balance: moneyNumber(card.currentBalance, settledCurrency),
+                })),
+              }, { status: 200 })
+            }
+          }
+
           // A revision-bound hold must still report the original shift conflict.
           const restaurantCheckout = !isReturn && (restaurantOrderId || session.user.businessType === 'restaurant')
           const validateHoldFirst = restaurantCheckout && heldSaleId && heldSaleRevision && !restaurantOrderId
@@ -1032,7 +1126,7 @@ export async function POST(request: NextRequest) {
             }
           }
           const evidence=parsed.data.restaurant
-          if(!decision&&evidence?.attemptKey&&restaurantOrderId){
+          if(!decision&&!attemptKey&&evidence?.attemptKey&&restaurantOrderId){
             if(evidence.attemptKey!==idempotencyKey)refuse('SPLIT_TERMS',409)
             if(session.user.accountId&&!membership?.isActive)refuse('Forbidden',403)
             const recovered=await recoveredSettlement(db,session.user.tenantId,scopeOf(session),userId,
@@ -1093,6 +1187,17 @@ export async function POST(request: NextRequest) {
           // rule of the shift used to accept the write after it found an
           // open shift, and the sale was then recorded outside the drawer of
           // every shift.
+          // Station 3.4 (attempt-backed sales): the attempt is read BEFORE the
+          // shift, for two reasons. A manager who settles the attempt of a
+          // cashier resolves the shift of the cashier and not his own, and an
+          // attempt that is already settled answers with the sale it settled
+          // instead of a refusal (the sale is settled once, whatever key the
+          // retry carries).
+          // The attempt was read, and the person who may settle it was
+          // checked, before the key of the attempt was reserved.
+          // The person the shift of this sale belongs to.
+          const saleActorId = attemptKey ? attemptPreview!.actor : userId
+
           const reviewed=decision?await reviewedShift(db,session.user.tenantId,request):undefined
           let effectiveShiftId: string | null = reviewed?.openingId ?? posOpeningEntryId ?? null
           if (!effectiveShiftId && !decision) {
@@ -1103,7 +1208,7 @@ export async function POST(request: NextRequest) {
             const openShift = await findOpenShiftOfCashier(
               db,
               session.user.tenantId,
-              userId
+              saleActorId
             )
             effectiveShiftId = openShift?.id ?? null
           }
@@ -1143,7 +1248,7 @@ export async function POST(request: NextRequest) {
                 kind: 'shift',
                 openingEntryId: effectiveShiftId,
                 openingLock: binding ? 'no key update' : undefined,
-                actorUserId: userId,
+                actorUserId: saleActorId,
                 requestedWarehouseId: providedWarehouseId ?? null,
               }
             )
@@ -1154,6 +1259,16 @@ export async function POST(request: NextRequest) {
 
             shiftBranchId = shift.branchId
             shiftWarehouseId = shift.warehouseId
+          }
+
+          const paymentAttempt = attemptKey ? (await db.select().from(posPaymentAttempts).where(and(
+            attemptWhere(session.user.tenantId, attemptKey),
+            eq(posPaymentAttempts.actor, saleActorId),
+            shiftBranchId ? eq(posPaymentAttempts.branchId, shiftBranchId) : sql`false`,
+          )).for('update'))[0] : undefined
+          if (attemptKey && (!paymentAttempt || paymentAttempt.state !== 'approved' || !effectiveShiftId ||
+            paymentAttemptView(paymentAttempt, false).terms.posOpeningEntryId !== effectiveShiftId)) {
+            refuseAttempt('POS_ATTEMPT_APPROVAL_REQUIRED', 409)
           }
 
           // Read the hold's operation context first. A shift that opened after
@@ -1192,7 +1307,18 @@ export async function POST(request: NextRequest) {
           const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, db)
           if (quotaError) return quotaError
 
-          const acctError = await requireAccountingConfig(db, session.user.tenantId, 'sale', { readThroughHandle: true })
+          // The cash account of the company is only required when this sale
+          // moves money of the drawer: a card, KNET or bank transfer sale
+          // posts to the account of its own method and never touches the cash
+          // account, so a company that keeps none can still sell.
+          const cashTenderInvolved = isReturn
+            || (usesTenderList
+              ? bodyPayments!.some((tender) => tender.method.trim().toLowerCase() === 'cash')
+              : effectivePaymentMethod === 'cash')
+          const acctError = await requireAccountingConfig(db, session.user.tenantId, 'sale', {
+            readThroughHandle: true,
+            ...(cashTenderInvolved ? {} : { skipAccounts: ['defaultCashAccountId'] }),
+          })
           if (acctError) return acctError
 
           // A money amount must fit the decimals of the currency of the tenant.
@@ -1526,14 +1652,14 @@ export async function POST(request: NextRequest) {
             validatedOpenShiftId: effectiveShiftId,
             branchId: resolvedBranchId,
             warehouseId,
-            userId,
+            userId: saleActorId,
             hasCashTender: compareMoney(cashOfSaleText, '0', currency) > 0,
           })
           if (shiftCheck.ok && shiftCheck.shiftId && !effectiveShiftId) {
             await resolveBranch(db, session.user.tenantId, {
               kind: 'shift',
               openingEntryId: shiftCheck.shiftId,
-              actorUserId: userId,
+              actorUserId: saleActorId,
               requestedWarehouseId: warehouseId,
             })
             effectiveShiftId = shiftCheck.shiftId
@@ -1843,10 +1969,15 @@ export async function POST(request: NextRequest) {
           }
           finalTax = moneyNumber(sumMoney((storedBreakdown ?? []).map((part) => part.amount), currency), currency)
           const exclusiveTax = restaurant?.tax.exclusiveTax ?? computePosExclusiveTax(storedBreakdown ?? [], currency)
+          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
+          const preTipPayable = part
+            ? subMoney(part.total, part.tipAmount, currency)
+            : invoiceAfterRedemption(payableSubtotal, moneyText(finalDiscount, currency),
+                moneyText(exclusiveTax, currency), '0', '0', currency)
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
-            const quote=await priceRedemption(db,session.user.tenantId,customer,loyaltyPointsRedeemed,currency)
-            if('error' in quote)return NextResponse.json({error:quote.error},{status:400})
+            const quote = await priceRedemption(db, session.user.tenantId, customer, loyaltyPointsRedeemed, currency, preTipPayable)
+            if ('error' in quote) return NextResponse.json({ error: quote.error, code: quote.code }, { status: 400 })
             if(part?.terminal && JSON.stringify(part.terminal.redemption,Object.keys(quote).sort())!==JSON.stringify(quote,Object.keys(quote).sort()))
               refuse('SPLIT_LOYALTY_CHANGED',409)
             loyaltyPricedTier=quote.tier
@@ -1858,13 +1989,11 @@ export async function POST(request: NextRequest) {
           }
           const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
-          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
           const serverTotal = invoiceAfterRedemption(payableSubtotal,moneyText(finalDiscount,currency),
             moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
-          // Ordinary redemption can exhaust the invoice. Only the applied amount reconciles it.
+          // The part reconciles including its allocated tip and any added tip.
           if(part){
             const payable=addMoney(part.total,part.addedTip,currency)
-            salonLoyaltyRedeemed=compareMoney(loyaltyValue,payable,currency)>0?payable:loyaltyValue
             if(compareMoney(addMoney(serverTotal,salonLoyaltyRedeemed,currency),payable,currency)!==0)
               refuse('SPLIT_TOTAL_CHANGED',409)
           }
@@ -2121,6 +2250,14 @@ export async function POST(request: NextRequest) {
             ? moneyNumber(tenderPlan.moneyTotal, currency)
             : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
           const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
+          const protectedTenders = paymentAttempt && verifyPaymentAttempt(paymentAttempt, {
+            total: moneyText(totalAmount, currency), credit: moneyText(creditUsed, currency), currency,
+            points: loyaltyPointsRedeemed ?? 0,
+            legs: tenderPlan?.tenders ?? [{
+              method: effectivePaymentMethod, amount: moneyText(cashCardAmount, currency), giftCardId,
+            }],
+          })
+
           // A return never produces a customer overpayment, and a sale with a
           // list of tenders does not either: the excess of the tenders is the
           // change, and the change is never credited to a customer.
@@ -2171,6 +2308,63 @@ export async function POST(request: NextRequest) {
             })
             if (!customer || compareMoney(customer.balance, creditUsed, currency) < 0) {
               return NextResponse.json({ error: 'Insufficient customer credit balance' }, { status: 400 })
+            }
+          }
+
+          // Station 3.4 (gift card funding): the money of a NEW gift card is
+          // money the company receives now, and only a tender that brings money
+          // in may fund it: cash, card, KNET and bank transfer. A sale put on
+          // the account of the customer, the store credit of the customer and
+          // the balance of a gift card may settle the REST of the invoice, and
+          // never the gift card itself: the liability the sale creates would
+          // have no money behind it.
+          //
+          // The check runs HERE, before the transaction of the sale opens, so a
+          // refused sale writes nothing at all (an answer returned from inside
+          // the transaction commits what was written before it).
+          if (!isReturn) {
+            const giftCardItemIdsOfRequest = new Set(
+              tenantItems.filter((item) => item.isGiftCard).map((item) => item.id),
+            )
+            const giftCardAmountText = sumMoney(
+              expandedCartItems
+                .filter((line) => giftCardItemIdsOfRequest.has(line.itemId))
+                .map((line) => moneyText(line.total, currency)),
+              currency,
+            )
+            if (compareMoney(giftCardAmountText, '0', currency) > 0) {
+              const methodKeyOf = (method: string) => method.trim().toLowerCase()
+              const giftCardTenderText = tenderPlan
+                ? sumMoney(
+                    tenderPlan.tenders
+                      .filter((tender) => methodKeyOf(tender.method) === 'gift_card')
+                      .map((tender) => moneyText(tender.amount, currency)),
+                    currency,
+                  )
+                : methodKeyOf(effectivePaymentMethod) === 'gift_card'
+                  ? moneyText(cashCardAmount, currency)
+                  : roundMoney('0', currency)
+              // What the invoice still owes once the sources that bring no
+              // money in are taken off the part that is NOT a gift card. When
+              // it is negative, one of them would fund the new gift card.
+              const fundedWithoutMoney = subMoney(
+                subMoney(
+                  subMoney(moneyText(totalAmount, currency), giftCardAmountText, currency),
+                  moneyText(creditUsed, currency),
+                  currency,
+                ),
+                addMoney(moneyText(onAccountTotalText, currency), giftCardTenderText, currency),
+                currency,
+              )
+              if (compareMoney(fundedWithoutMoney, '0', currency) < 0) {
+                return NextResponse.json(
+                  {
+                    error: 'A new gift card can only be paid with cash, card, KNET or bank transfer.',
+                    code: 'GIFT_CARD_TENDER_IS_LIABILITY',
+                  },
+                  { status: 400 },
+                )
+              }
             }
           }
 
@@ -2468,7 +2662,33 @@ export async function POST(request: NextRequest) {
             const restored=new Map<string,Restored>()
             let partSources: (typeof saleItems.$inferSelect)[]=[]
             let originalLoyaltySaleTotal = '0'
-            let priorLoyaltyReturns: { id: string; total: string }[] = []
+            let allOriginalLinesReturned = false
+            let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null;
+              deliveryFeeCharged?: string | null }[] = []
+            // Station 3.4 (loyalty returns): a sale that was paid partly with
+            // points is refunded in the proportion of the GOODS that come back,
+            // and not in the proportion of the money that was left once the
+            // points were redeemed. The value of the goods of the original sale,
+            // before the redemption, is the basis of both the money that is paid
+            // back and the points that are restored; a return that returns one
+            // item of three restores a third of the points and a third of the
+            // money, and the other two items can still be returned later.
+            let originalRedeemedPoints = 0
+            let originalLineTotalText = '0'
+            let returnedLineTotalText = '0'
+            let loyaltyProportionApplies = false
+            /**
+             * Station 3.4 (loyalty returns): the points of a sale that was
+             * paid partly with points are restored (and its earnings are
+             * reversed) in the proportion of the GOODS that come back, for a
+             * part of a split bill as well: the money of a part is already
+             * settled by the split return, its points were not.
+             */
+            let loyaltyPointsProportionApplies = false
+            /** The lines of the sale before the redemption: the basis of the points. */
+            let loyaltyLineBaseText = '0'
+            /** The lines that came back so far, this return included. */
+            let loyaltyLineReturnedText = '0'
             // Station QA (fix round 1, item 4): the method of the original
             // sale. A return that pays nothing back keeps it.
             let originalSalePaymentMethod: string | null = null
@@ -2671,8 +2891,8 @@ export async function POST(request: NextRequest) {
               returnInstant = await sampleOperationClock(tx)
 
               const existingReturns = await withScopeElevated(tx, () => tx
-                .select({ id: sales.id, total: sales.total, discountAmount: sales.discountAmount,
-                  deliveryFeeCharged: sales.deliveryFeeCharged })
+                .select({ id: sales.id, total: sales.total, subtotal: sales.subtotal, discountAmount: sales.discountAmount,
+                  taxBreakdown: sales.taxBreakdown, deliveryFeeCharged: sales.deliveryFeeCharged })
                 .from(sales)
                 .where(and(
                   eq(sales.tenantId, session.user.tenantId),
@@ -2682,6 +2902,19 @@ export async function POST(request: NextRequest) {
                 )))
               originalLoyaltySaleTotal = originalSale.total
               priorLoyaltyReturns = existingReturns
+
+              // The points the original sale redeemed. A sale that redeemed
+              // none keeps every rule of the return it had before.
+              const originalRedeemRows = await tx
+                .select({ points: loyaltyTransactions.points })
+                .from(loyaltyTransactions)
+                .where(and(
+                  eq(loyaltyTransactions.tenantId, session.user.tenantId),
+                  eq(loyaltyTransactions.saleId, originalSale.id),
+                  eq(loyaltyTransactions.type, 'redeem'),
+                ))
+              originalRedeemedPoints = originalRedeemRows.reduce((sum, row) => sum - row.points, 0)
+              originalLineTotalText = lineTotalOf(originalSale, currency)
 
               // Station QA (fix round 1, item 2): the serial numbers that the
               // returns that were already posted took back. A serial that one
@@ -3145,18 +3378,51 @@ export async function POST(request: NextRequest) {
               // left of the original sale. The screen of the return runs the
               // same function over the same data, so the two never disagree.
               if(!returnPart&&cartItems.some(l=>l.quantityShare))refuse('SPLIT_RETURN_SOURCE')
+              // Station 3.4 (loyalty returns): when the original sale was paid
+              // partly with points, the cap of the return and the check of a
+              // fully returned sale run on the GOODS of the sale. Without it a
+              // return of one item of three would take the whole of the money
+              // that was left after the redemption, and no later return would
+              // be possible.
+              const loyaltyBasis = loyaltyReturnBasis({
+                redeemedPoints: originalRedeemedPoints,
+                originalSubtotal: originalSale.subtotal,
+                originalDiscount: originalSale.discountAmount,
+                originalTaxBreakdown: originalSale.taxBreakdown,
+                originalTotal: originalSale.total,
+                originalTip: originalSale.tipAmount,
+                // The delivery fee is read on BOTH sides of the proportion: it
+                // is part of the base of the sale and it comes back only with
+                // the return that takes the last line, the way the ordinary
+                // return gives it back.
+                originalDeliveryFee: includedDeliveryFee(originalSale),
+                currency,
+              })
+              // The points of the sale are restored (and the points it earned
+              // are reversed) in the proportion of the goods that come back,
+              // for a part of a split bill as well.
+              loyaltyPointsProportionApplies = loyaltyBasis.applies
+              // The money of a part of a split bill is settled by the split
+              // return, which already takes the loyalty redemption of the part
+              // off what it gives back: the proportion of the goods below runs
+              // on an ordinary sale only.
+              loyaltyProportionApplies = loyaltyBasis.applies && !returnPart
               const computedReturn = returnPart ? computeSplitReturn(returnPart,originalSaleItems,existingReturnItems,
                 existingReturns,cartItems,await tx.select().from(restaurantBillPartLines).where(and(
                   eq(restaurantBillPartLines.tenantId,session.user.tenantId),eq(restaurantBillPartLines.branchId,returnPart.branchId),
                   eq(restaurantBillPartLines.orderId,returnPart.restaurantOrderId!),eq(restaurantBillPartLines.partId,returnPart.restaurantBillPartId!)
                 )),performersByOriginalLine,currency,restored) : computeReturnAmount({
-                originalTotal: moneyText(originalSale.total, currency),
+                originalTotal: loyaltyProportionApplies
+                  ? originalLineTotalText
+                  : moneyText(originalSale.total, currency),
                 originalSubtotal: moneyText(originalSale.subtotal, currency),
                 originalDiscount: moneyText(originalSale.discountAmount || '0', currency),
                 originalLines: originalSaleItems,
                 exactSourceLinks: coveredSource || !!returnPart,
                 existingReturns: existingReturns.map((returned) => ({
-                  total: moneyText(returned.total, currency),
+                  total: loyaltyProportionApplies
+                    ? lineTotalOf(returned, currency)
+                    : moneyText(returned.total, currency),
                   discountAmount: returned.discountAmount
                     ? moneyText(returned.discountAmount, currency)
                     : null,
@@ -3183,12 +3449,65 @@ export async function POST(request: NextRequest) {
                 }
               }
 
-              const returnTotalText = computedReturn.amount.total
+              allOriginalLinesReturned = computedReturn.allOriginalLinesReturned
+              // The delivery fee of the original sale comes back only with the
+              // return that takes the last line, the way the ordinary return
+              // gives it back. It is read here, before the base of the points is
+              // built, because the points read the sale in the same space.
               const originalDeliveryFee = includedDeliveryFee(originalSale)
               if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
                   originalDeliveryFee !== '0' && !existingReturns.some(row => includedDeliveryFee(row) !== '0')) {
                 deliveryFeeReturnAgainst = originalSale.id
                 refundedDeliveryFee = originalDeliveryFee
+              }
+              let returnTotalText = computedReturn.amount.total
+              // The lines of this return: its lines without the discount of
+              // the invoice, the tax that is not in the price included, so
+              // both sides of the proportion are read in the same space
+              // (station 3.4, loyalty returns).
+              returnedLineTotalText = returnedLineTotalOf({
+                subtotal: computedReturn.amount.subtotal,
+                discount: computedReturn.amount.discount,
+                exclusiveLineTaxRefunds: computedReturn.amount.lines.map((line) => line.exclusiveLineTaxRefund),
+                currency,
+              })
+              // The goods the proportion of the points runs on: the goods of
+              // the sale before the redemption, and the goods that came back
+              // so far. A part of a split bill reads them from the split
+              // return, which computes them in the space of its own
+              // allocations.
+              const splitGoods = splitReturnGoods(computedReturn)
+              // The points read the sale in the same space as the money: the
+              // goods of the sale and the delivery fee it charged, against the
+              // goods that came back and the fee that came back with them. The
+              // fee is refunded only by the return that takes the last line.
+              loyaltyLineBaseText = splitGoods?.goodsBase ?? addMoney(originalLineTotalText, originalDeliveryFee, currency)
+              loyaltyLineReturnedText = splitGoods?.goodsReturned ?? sumMoney(
+                [
+                  ...priorLoyaltyReturns.map((row) => addMoney(
+                    lineTotalOf(row, currency),
+                    includedDeliveryFee({ deliveryFeeCharged: row.deliveryFeeCharged ?? null }),
+                    currency,
+                  )),
+                  addMoney(returnedLineTotalText, refundedDeliveryFee ?? roundMoney('0', currency), currency),
+                ],
+                currency,
+              )
+              if (loyaltyProportionApplies) {
+                // Station 3.4 (loyalty returns): the money the customer gets
+                // back is what he really paid for the goods that come back:
+                // the money tenders, the store credit he spent and what was
+                // put on his account, without the tip. The plan of the return
+                // below still decides which of the three it is, and caps it at
+                // what is still refundable over the tenders of the sale.
+                returnTotalText = loyaltyReturnMoney({
+                  basis: loyaltyBasis,
+                  priorReturnedLineTotals: priorLoyaltyReturns.map((row) => lineTotalOf(row, currency)),
+                  priorReturnedMoney: priorLoyaltyReturns.map((row) => moneyText(row.total, currency)),
+                  returnedLineTotal: returnedLineTotalText,
+                  allOriginalLinesReturned,
+                  currency,
+                }).money
               }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){
@@ -3444,7 +3763,11 @@ export async function POST(request: NextRequest) {
             // Create sale
             const saleResult = await tx.insert(sales).values(salesInsert({
               tenantId: session.user.tenantId,
-              createdBy: reviewed?.actor??userId,
+              // The invoice belongs to the person who owns the shift of the
+              // sale: the cashier who protected the attempt, also when a
+              // manager settles it from his own session (the report of the
+              // sales by staff must not credit the manager for it).
+              createdBy: reviewed?.actor ?? saleActorId,
               customerId: customerId || null,
               vehicleId: vehicleId || null,
               warehouseId: warehouseId,
@@ -3526,6 +3849,11 @@ export async function POST(request: NextRequest) {
             // once the money that was paid back is known, and the answer
             // carries the row that was really written.
             let saleRow = newSale
+            if (paymentAttempt) {
+              await tx.update(posPaymentAttempts).set({
+                state: 'settled', saleId: newSale.id, version: paymentAttempt.version + 1, updatedAt: new Date(),
+              }).where(attemptWhere(session.user.tenantId, paymentAttempt.attemptKey))
+            }
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
             // number was taken and the sale was written. The deletion fires the storage
@@ -3805,11 +4133,13 @@ export async function POST(request: NextRequest) {
           const { nextOrder: tenderOrder, appliedCreditText } = await recordSaleTenders({
             tx,
             tenantId: session.user.tenantId,
-            userId:reviewed?.actor??userId,
+            userId: reviewed?.actor ?? saleActorId,
             saleId: newSale.id,
             branchId: newSale.branchId,
             currency,
             tenders: tenderRows.map((row,i)=>{
+              const protectedTender = protectedTenders?.[i]
+              if (protectedTender) return { ...row, ...protectedTender }
               const leg=part?.terminal?.terms.payments.filter(p=>p.method!=='credit')[i]
               return leg && (leg.method==='card'||leg.method==='knet') ?
                 {...row,terminalId:leg.terminalId,terminalBusinessDate:leg.businessDate}:row
@@ -3837,7 +4167,7 @@ export async function POST(request: NextRequest) {
               // settled the invoice.
               appliedAmount: toDbAmount(appliedCreditText, currency, { integerDigits: 11 }),
               method: 'credit',
-              receivedBy: userId,
+              receivedBy: saleActorId,
               // The credit of the customer comes after the tenders of the
               // sale, in the order of the tenders.
               sortOrder: tenderOrder,
@@ -4457,7 +4787,7 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            // Handle loyalty point reversal for returns
+            // Handle loyalty point reversal and redemption restoration for returns
             if (isReturn && returnAgainst && customerId) {
               // Find loyalty transactions from the original sale
               const originalLoyaltyTxns = await tx
@@ -4467,11 +4797,14 @@ export async function POST(request: NextRequest) {
                   eq(loyaltyTransactions.tenantId, session.user.tenantId),
                   eq(loyaltyTransactions.customerId, customerId),
                   eq(loyaltyTransactions.saleId, returnAgainst),
-                  eq(loyaltyTransactions.type, 'earn')
+                  inArray(loyaltyTransactions.type, ['earn', 'redeem']),
                 ))
 
               if (originalLoyaltyTxns.length > 0) {
-                const totalEarnedFromOriginal = originalLoyaltyTxns.reduce((sum, t) => sum + t.points, 0)
+                const totalEarnedFromOriginal = originalLoyaltyTxns
+                  .filter(row => row.type === 'earn').reduce((sum, row) => sum + row.points, 0)
+                const totalRedeemedFromOriginal = originalLoyaltyTxns
+                  .filter(row => row.type === 'redeem').reduce((sum, row) => sum - row.points, 0)
                 // Issue #17: Calculate proportional reversal based on return amount vs original sale total
                 // The proportion drives a number of points; it is not a money amount.
                 //
@@ -4495,29 +4828,75 @@ export async function POST(request: NextRequest) {
                 // reversal names the return it belongs to, so the rows of the
                 // returns against this sale are the ones to read.
                 const returnIds = priorLoyaltyReturns.map((row) => row.id)
-                const alreadyReversed = returnIds.length > 0
-                  ? (await tx
-                      .select({ points: loyaltyTransactions.points })
+                const priorAdjustments = returnIds.length > 0
+                  ? await tx
+                      .select({ type: loyaltyTransactions.type, points: loyaltyTransactions.points })
                       .from(loyaltyTransactions)
                       .where(and(
                         eq(loyaltyTransactions.tenantId, session.user.tenantId),
                         eq(loyaltyTransactions.customerId, customerId),
-                        eq(loyaltyTransactions.type, 'reversal'),
+                        inArray(loyaltyTransactions.type, ['reversal', 'restore']),
                         inArray(loyaltyTransactions.saleId, returnIds),
-                      ))).reduce((sum, row) => sum + Math.abs(row.points), 0)
-                  : 0
+                      ))
+                  : []
+                // Station 3.4 (loyalty returns): the goods that came back so far,
+                // the basis of both the points that are restored and the points
+                // that are reversed when the original sale was paid partly with
+                // points (the money that was left after the redemption is not
+                // the value of the goods).
+                // The two sides of the proportion of the points, read in the
+                // same space: the goods of the sale before the redemption, and
+                // the goods that came back so far (this return included).
+                const cumulativeReturnedLineTotal = absMoney(loyaltyLineReturnedText, currency)
+                const loyaltyLineBase = absMoney(loyaltyLineBaseText, currency)
+
+                const alreadyReversed = priorAdjustments
+                  .filter(row => row.type === 'reversal').reduce((sum, row) => sum + Math.abs(row.points), 0)
+                const alreadyRestored = priorAdjustments
+                  .filter(row => row.type === 'restore').reduce((sum, row) => sum + row.points, 0)
 
                 // The target is never more than the points the sale earned, and
                 // only the part that is still owed is taken now.
-                const reversalTarget = reversalTargetPoints(
-                  totalEarnedFromOriginal,
-                  cumulativeReturnedTotal,
-                  absMoney(originalLoyaltySaleTotal, currency),
-                  currency,
-                )
+                const reversalTarget = loyaltyPointsProportionApplies
+                  ? reversalTargetPoints(
+                      totalEarnedFromOriginal,
+                      cumulativeReturnedLineTotal,
+                      loyaltyLineBase,
+                      currency,
+                    )
+                  : reversalTargetPoints(
+                      totalEarnedFromOriginal,
+                      cumulativeReturnedTotal,
+                      absMoney(originalLoyaltySaleTotal, currency),
+                      currency,
+                    )
                 const pointsToReverse = Math.max(0, reversalTarget - alreadyReversed)
 
-                if (pointsToReverse > 0) {
+                // Station 3.4 (loyalty returns): the points that come back are
+                // the points the goods that come back were paid with. The
+                // proportion runs on the goods of the sale (before the
+                // redemption), it is cumulative over the returns of the sale and
+                // it is capped at the points the sale redeemed, so the points
+                // of a sale that was paid with points only are restored in the
+                // proportion of what comes back too.
+                const restoreTarget = allOriginalLinesReturned
+                  ? totalRedeemedFromOriginal
+                  : loyaltyPointsProportionApplies
+                    ? reversalTargetPoints(
+                        totalRedeemedFromOriginal,
+                        cumulativeReturnedLineTotal,
+                        loyaltyLineBase,
+                        currency,
+                      )
+                    : reversalTargetPoints(
+                        totalRedeemedFromOriginal,
+                        cumulativeReturnedTotal,
+                        absMoney(originalLoyaltySaleTotal, currency),
+                        currency,
+                      )
+                const pointsToRestore = Math.max(0, restoreTarget - alreadyRestored)
+
+                if (pointsToReverse > 0 || pointsToRestore > 0) {
                   // The row of the customer was already locked for update after the
                   // original sale and before the counter (F7), so the lock is never
                   // upgraded here.
@@ -4530,16 +4909,31 @@ export async function POST(request: NextRequest) {
                     ))
 
                   if (currentCustomer) {
-                    const newPoints = Math.max(0, (currentCustomer.loyaltyPoints || 0) - pointsToReverse)
-                    await tx.insert(loyaltyTransactions).values({
-                      tenantId: session.user.tenantId,
-                      customerId,
-                      type: 'reversal',
-                      points: -pointsToReverse,
-                      balanceAfter: newPoints,
-                      saleId: newSale.id,
-                      notes: `Reversed ${pointsToReverse} points due to return ${invoiceNo}`,
-                    })
+                    let newPoints = currentCustomer.loyaltyPoints || 0
+                    if (pointsToReverse > 0) {
+                      newPoints = Math.max(0, newPoints - pointsToReverse)
+                      await tx.insert(loyaltyTransactions).values({
+                        tenantId: session.user.tenantId,
+                        customerId,
+                        type: 'reversal',
+                        points: -pointsToReverse,
+                        balanceAfter: newPoints,
+                        saleId: newSale.id,
+                        notes: `Reversed ${pointsToReverse} points due to return ${invoiceNo}`,
+                      })
+                    }
+                    if (pointsToRestore > 0) {
+                      newPoints += pointsToRestore
+                      await tx.insert(loyaltyTransactions).values({
+                        tenantId: session.user.tenantId,
+                        customerId,
+                        type: 'restore',
+                        points: pointsToRestore,
+                        balanceAfter: newPoints,
+                        saleId: newSale.id,
+                        notes: `Restored ${pointsToRestore} redeemed points for ${invoiceNo}`,
+                      })
+                    }
                     await tx.update(customers)
                       .set({
                         loyaltyPoints: newPoints,

@@ -395,6 +395,8 @@ describe('POS receipt i18n', () => {
       serials?: { id: string; serialNumber: string }[]
       // Called when the sale of the receipt is read.
       onSaleFetch?: () => void | Promise<void>
+      // The state of the attempt of a checkout that is paid with a terminal.
+      terminalAttempt?: 'approved'
     } = {},
   ) {
     const salePayload = options.sale ?? SALE
@@ -443,6 +445,17 @@ describe('POS receipt i18n', () => {
             ? BRANCH_OPTIONS
             : BRANCH_OPTIONS.filter((branch) => branch.id !== 'branch-closed'),
         )
+      }
+      // A tender that is paid with a terminal is protected on the server
+      // before the sale is posted (NON-SPLIT-TERMINAL-PROTECTION): the
+      // register reads the attempt of the checkout and only posts the sale of
+      // its snapshot once the terminal approved it.
+      if (options.terminalAttempt && url.startsWith('/api/pos/payment-attempts')) {
+        const attemptKey = new URL(url, 'http://localhost').searchParams.get('attemptKey') ?? ''
+        return ok({
+          attemptKey, attemptRevision: 2, state: options.terminalAttempt, saleId: null, canResolve: false,
+          terms: { currency: 'KWD', payments: [], sale: {} }, results: {},
+        })
       }
       if (url === '/api/sales' && method === 'POST') {
         return ok({ id: salePayload.id, invoiceNo: salePayload.invoiceNo, total: salePayload.total })
@@ -526,6 +539,7 @@ describe('POS receipt i18n', () => {
       sale?: ReceiptSale
       serials?: { id: string; serialNumber: string }[]
       paymentButtonName?: string
+      terminalAttempt?: 'approved'
     } = {},
   ) {
     mockApi(shift, options)
@@ -1090,12 +1104,24 @@ describe('POS receipt i18n', () => {
   })
 
   it('submits raw tender code card in POST /api/sales when completing a sale in Arabic', async () => {
-    await completeSale('ar', makeShift(), { paymentButtonName: 'بطاقة' })
+    // A card tender is protected on the server before the sale is posted
+    // (NON-SPLIT-TERMINAL-PROTECTION): the register opens the terminal dialog
+    // and posts the sale of the snapshot once the attempt is approved. The raw
+    // code of the tender still travels with the request of the sale.
+    const user = await completeSale('ar', makeShift(), {
+      paymentButtonName: 'بطاقة',
+      terminalAttempt: 'approved',
+    })
 
-    const postCall = fetchMock.mock.calls.find(
-      ([url, init]) => url === '/api/sales' && init?.method === 'POST',
-    )
-    expect(postCall).toBeDefined()
+    await user.click(await screen.findByTestId('pending-resend'))
+
+    const postCall = await waitFor(() => {
+      const call = fetchMock.mock.calls.find(
+        ([url, init]) => url === '/api/sales' && init?.method === 'POST',
+      )
+      expect(call).toBeDefined()
+      return call
+    })
     // Station 3.4: the request carries the list of the tenders, and the raw
     // code of the tender travels with it.
     const body = JSON.parse(String((postCall as [string, RequestInit])[1].body))
@@ -1397,7 +1423,11 @@ it.each(['en','ar'] as const)('prints saved delivery fees and zero invoices in %
   const formatting=createFormatting({channel:'receipt',locale,currency:'KWD',dateFormat:null,timeFormat:null,
     timeZone:'Asia/Kuwait',referenceTime:new Date('2026-12-16T10:00:00Z')})
   const messages = locale === 'ar' ? arPosCheckout : enPosCheckout
-  const t = createTranslator({ locale, messages: { posCheckout: messages }, namespace: 'posCheckout' })
+  const translator = createTranslator({ locale, messages: { posCheckout: messages }, namespace: 'posCheckout' })
+  // The receipt builder takes a translator of the namespace of the application;
+  // the one built here answers the keys of these messages only, so it is
+  // adapted instead of widening the type of the builder.
+  const t=(key:string,values?:Record<string,string>)=>translator(key as Parameters<typeof translator>[0],values as Parameters<typeof translator>[1])
   const options={locale,formatting,copy:false,t,fallbackCurrency:'KWD'}
   const base={invoiceNo:'R-1',createdAt:'2026-12-16T10:00:00Z',subtotal:'1.250',
     discountAmount:'0',taxAmount:'0',total:'2.000',items:[]}
