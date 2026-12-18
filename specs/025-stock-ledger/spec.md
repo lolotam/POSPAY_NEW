@@ -520,7 +520,7 @@ For example, a warehouse holds `10.000` units valued at `2.500 KWD` each, for a 
 | B | Reconstruct complete, verifiable histories and use a cutover opening for ambiguous histories. | More historical coverage, greater migration and validation complexity |
 | C | Require complete historical reconstruction before activating the ledger for each affected stock key. | Maximum historical coverage, potentially delays activation until discrepancies are resolved |
 
-**Decision**: Pending.
+**Decision**: see Clarifications 2026-12-19.
 
 ### Q2 — Insufficient stock during deductions and reversals
 
@@ -538,7 +538,7 @@ For example, a supplier return requests `5.000` units at `2.000 KWD` each, worth
 
 Silent clamping is excluded from every option.
 
-**Decision**: Pending.
+**Decision**: see Clarifications 2026-12-19.
 
 ### Q3 — Deleting a purchase that already affected stock
 
@@ -555,4 +555,12 @@ For example, an unpaid pending purchase receives `10.000` units at `1.250 KWD`, 
 
 Purchases that have never affected stock remain subject to the existing deletion rules.
 
-**Decision**: Pending.
+**Decision**: see Clarifications 2026-12-19.
+
+## Clarifications
+
+### Session 2026-12-19 — owner (card), relayed by PM
+
+- Q1 → A: opening balance from the actual warehouse stock at go-live; earlier movements stay, flagged "balance not available".
+- Q2 → A: refuse a decrement below available stock unless the user holds the existing allow-negative permission; no silent zeroing anywhere.
+- Q3 → B (owner chose the non-recommended option): deleting a purchase invoice that already received stock stays allowed as today, but posts a reverse stock movement and keeps a durable reference (id and invoice number) to the deleted invoice; ledger rows stay append-only. Invoices that never received stock delete as today.
