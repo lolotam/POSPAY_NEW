@@ -43398,7 +43398,29 @@
             }
           ],
           "isUnique": true,
-          "where": "kind = 'refund'",
+          "where": "kind = 'refund' AND source_event_id IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_event_refund_null_source_key": {
+          "name": "service_deposit_event_refund_null_source_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "refund_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'refund' AND source_event_id IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -43432,7 +43454,35 @@
             }
           ],
           "isUnique": true,
-          "where": "kind = 'refund' AND method = 'cash'",
+          "where": "kind = 'refund' AND method = 'cash' AND source_event_id IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_event_cash_voucher_null_source_key": {
+          "name": "service_deposit_event_cash_voucher_null_source_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'refund' AND method = 'cash' AND source_event_id IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -43460,7 +43510,29 @@
             }
           ],
           "isUnique": true,
-          "where": "credit_transaction_id IS NOT NULL",
+          "where": "credit_transaction_id IS NOT NULL AND source_event_id IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_event_credit_null_source_key": {
+          "name": "service_deposit_event_credit_null_source_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "credit_transaction_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "credit_transaction_id IS NOT NULL AND source_event_id IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -43538,12 +43610,6 @@
             },
             {
               "expression": "lower(btrim(transfer_reference))",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "COALESCE(\"source_event_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
               "asc": true,
               "isExpression": true,
               "nulls": "last"

@@ -10115,21 +10115,19 @@ export const serviceDepositEvents = pgTable('service_deposit_events', {
   // more than one receipt is written as ONE event per receipt, and every
   // event names the receipt it came from: the key carries the receipt, so
   // the events of one payout never collide with each other.
-  uniqueIndex('service_deposit_event_refund_key').on(table.tenantId, table.refundId, table.sourceEventId).where(sql`kind = 'refund'`),
+  uniqueIndex('service_deposit_event_refund_key').on(table.tenantId, table.refundId, table.sourceEventId).where(sql`kind = 'refund' AND source_event_id IS NOT NULL`),
+  uniqueIndex('service_deposit_event_refund_null_source_key').on(table.tenantId, table.refundId).where(sql`kind = 'refund' AND source_event_id IS NULL`),
   uniqueIndex('service_deposit_event_cash_voucher_key').on(table.tenantId, table.branchId, table.reference, table.sourceEventId)
-    .where(sql`kind = 'refund' AND method = 'cash'`),
-  uniqueIndex('service_deposit_event_credit_key').on(table.tenantId, table.creditTransactionId, table.sourceEventId).where(sql`credit_transaction_id IS NOT NULL`),
+    .where(sql`kind = 'refund' AND method = 'cash' AND source_event_id IS NOT NULL`),
+  uniqueIndex('service_deposit_event_cash_voucher_null_source_key').on(table.tenantId, table.branchId, table.reference).where(sql`kind = 'refund' AND method = 'cash' AND source_event_id IS NULL`),
+  uniqueIndex('service_deposit_event_credit_key').on(table.tenantId, table.creditTransactionId, table.sourceEventId).where(sql`credit_transaction_id IS NOT NULL AND source_event_id IS NOT NULL`),
+  uniqueIndex('service_deposit_event_credit_null_source_key').on(table.tenantId, table.creditTransactionId).where(sql`credit_transaction_id IS NOT NULL AND source_event_id IS NULL`),
   uniqueIndex('service_deposit_event_apply_key').on(table.tenantId, table.saleId, table.sourceEventId).where(sql`kind = 'apply'`),
   // The database prints the list of the kinds as an ANY over an array, so
   // the predicate is written the way the catalog reads it back.
   uniqueIndex('service_deposit_event_approval_key').on(table.tenantId, table.sourceEventId).where(sql`(kind = ANY (ARRAY['adjust_in', 'waive']) OR (kind = 'decision' AND approver_id IS NOT NULL))`),
   uniqueIndex('service_deposit_event_transfer_key').on(table.tenantId, table.tenderAccountId,
-    sql`(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END)`, sql`lower(btrim(transfer_reference))`,
-    // The receipt the money came from: the events of ONE payout never collide
-    // with each other. A collection carries no receipt of its own, and the
-    // proof of a transfer stays unique: the empty receipt stands for every
-    // collection of the company.
-    sql`COALESCE(${table.sourceEventId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
+    sql`(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END)`, sql`lower(btrim(transfer_reference))`)
     .where(sql`transfer_reference IS NOT NULL`),
   index('service_deposit_event_branch_idx').on(table.tenantId, table.branchId, table.occurredAt),
   index('service_deposit_event_shift_idx').on(table.tenantId, table.posOpeningEntryId, table.method).where(sql`pos_opening_entry_id IS NOT NULL`),
