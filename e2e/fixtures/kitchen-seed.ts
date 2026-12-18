@@ -92,6 +92,15 @@ const RESERVED_TABLE = 'E2E-T2'
 const EMAIL_DOMAIN = 'e2e-kitchen.test'
 
 /**
+ * The email of a seeded person. Accounts are global, so the slug is part of
+ * the address: seeding a second company never rotates the passwords of the
+ * first one's people.
+ */
+function seededEmail(key: string): string {
+  return key.toLowerCase() + '.' + SLUG + '@' + EMAIL_DOMAIN
+}
+
+/**
  * The roles that may open a restaurant order today.
  *
  * The list is the manageRestaurantOrders permission of src/lib/auth/roles.ts.
@@ -304,7 +313,7 @@ async function ensurePeople(
   const seeded = new Map<string, SeededPerson>()
 
   for (const person of PEOPLE) {
-    const email = person.key.toLowerCase() + '@' + EMAIL_DOMAIN
+    const email = seededEmail(person.key)
     const password = 'Kt-' + randomBytes(9).toString('base64url') + '1!'
     const passwordHash = await bcrypt.hash(password, 10)
     const fullName = 'Kitchen ' + person.key
@@ -481,28 +490,30 @@ async function readStoredRoles(
 ): Promise<StoredRole[]> {
   if (emails.length === 0) return []
   const result = await client.query(
-    'select ' +
+    // Both tables carry account_id, role and tenant_id: every column is
+    // qualified by its alias so the join is never ambiguous.
+    'select u.' +
       columnName(users, 'email') +
-      ' as email, ' +
+      ' as email, u.' +
       columnName(users, 'role') +
-      ' as user_role, ' +
+      ' as user_role, m.' +
       columnName(accountTenants, 'role') +
       ' as membership_role' +
       ' from ' +
       tableName(users) +
-      ' left join ' +
+      ' u left join ' +
       tableName(accountTenants) +
-      ' on ' +
+      ' m on m.' +
       columnName(accountTenants, 'accountId') +
-      ' = ' +
+      ' = u.' +
       columnName(users, 'accountId') +
-      ' and ' +
+      ' and m.' +
       columnName(accountTenants, 'tenantId') +
-      ' = ' +
+      ' = u.' +
       columnName(users, 'tenantId') +
-      ' where ' +
+      ' where u.' +
       columnName(users, 'tenantId') +
-      ' = $1 and ' +
+      ' = $1 and u.' +
       columnName(users, 'email') +
       ' = any($2)',
     [tenantId, emails]
@@ -1080,7 +1091,7 @@ async function main(): Promise<void> {
       )
       itemId = found.rows.length > 0 ? (found.rows[0] as IdRow).id : null
       for (const person of PEOPLE) {
-        const email = person.key.toLowerCase() + '@' + EMAIL_DOMAIN
+        const email = seededEmail(person.key)
         const userId = await findUserId(client, tenant.id, email)
         if (userId) people.set(person.key, { email, password: '', userId })
       }

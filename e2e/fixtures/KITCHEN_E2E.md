@@ -130,8 +130,9 @@ in the environment.
 
 `seed` (idempotent, one transaction):
 
-- the four people of the fixture (`cashier@e2e-kitchen.test`, 
-  `second_cashier@e2e-kitchen.test`, `cook@e2e-kitchen.test` and `sales@e2e-kitchen.test`),
+- the four people of the fixture (`cashier.<slug>@e2e-kitchen.test`,
+  `second_cashier.<slug>@e2e-kitchen.test`, `cook.<slug>@e2e-kitchen.test` and `sales.<slug>@e2e-kitchen.test`;
+  the slug keeps two seeded companies from sharing accounts),
   with random passwords hashed with bcrypt; every run rotates the
   passwords and rewrites the env file, so the file always holds the passwords that work;
 - the menu item `Hummus`, sku `E2E-HUMMUS`, price `1.250`, in the first category of the
