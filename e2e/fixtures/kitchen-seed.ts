@@ -457,6 +457,68 @@ async function findUserId(
   return result.rows.length > 0 ? (result.rows[0] as IdRow).id : null
 }
 
+/**
+ * The role the database really stores for these people.
+ *
+ * The warning about the role of the cashiers has to read the stored role and
+ * not the default of the environment: the seed writes the role of the people
+ * once, a run in the mode "reset" writes nothing, and the owner can also
+ * change the role of a person in the product itself. The role lives in two
+ * places, the membership of the company (account_tenants.role) and the row of
+ * the person (users.role), and the membership is the one the session of the
+ * product uses.
+ */
+interface StoredRole {
+  email: string
+  userRole: string | null
+  membershipRole: string | null
+}
+
+async function readStoredRoles(
+  client: pg.Client,
+  tenantId: string,
+  emails: string[]
+): Promise<StoredRole[]> {
+  if (emails.length === 0) return []
+  const result = await client.query(
+    'select ' +
+      columnName(users, 'email') +
+      ' as email, ' +
+      columnName(users, 'role') +
+      ' as user_role, ' +
+      columnName(accountTenants, 'role') +
+      ' as membership_role' +
+      ' from ' +
+      tableName(users) +
+      ' left join ' +
+      tableName(accountTenants) +
+      ' on ' +
+      columnName(accountTenants, 'accountId') +
+      ' = ' +
+      columnName(users, 'accountId') +
+      ' and ' +
+      columnName(accountTenants, 'tenantId') +
+      ' = ' +
+      columnName(users, 'tenantId') +
+      ' where ' +
+      columnName(users, 'tenantId') +
+      ' = $1 and ' +
+      columnName(users, 'email') +
+      ' = any($2)',
+    [tenantId, emails]
+  )
+  return result.rows.map((row: { email: string; user_role?: string; membership_role?: string }) => ({
+    email: String(row.email),
+    userRole: row.user_role ?? null,
+    membershipRole: row.membership_role ?? null,
+  }))
+}
+
+/** The role that counts for the session of the product. */
+function effectiveRole(person: StoredRole): string {
+  return person.membershipRole ?? person.userRole ?? ''
+}
+
 async function ensureCategory(client: pg.Client, tenantId: string): Promise<string | null> {
   const existing = await client.query(
     'select ' +
@@ -962,6 +1024,9 @@ async function main(): Promise<void> {
 
   const summary: string[] = []
   const values: Record<string, string> = readEnvFile(ENV_OUT)
+  // The roles the cashiers really have in the database. The warning about them
+  // reads these rows and not the default of the environment.
+  let cashierRoles: StoredRole[] = []
 
   try {
     await client.query('BEGIN')
@@ -1045,6 +1110,18 @@ async function main(): Promise<void> {
       'shifts open: ' + opened + ' (kept: ' + (cashierUserIds.length - opened) + ')'
     )
 
+    // The roles the cashiers have in the database right now, read after the
+    // write of the seed and in the mode "reset" as well, where nothing is
+    // written.
+    const cashierEmails = ['CASHIER', 'SECOND_CASHIER']
+      .map((key) => people.get(key)?.email)
+      .filter((email): email is string => Boolean(email))
+    cashierRoles = await readStoredRoles(client, tenant.id, cashierEmails)
+    const storedRoles = [...new Set(cashierRoles.map(effectiveRole).filter(Boolean))]
+    if (storedRoles.length > 0) {
+      summary.push('cashier role (stored): ' + storedRoles.join(', '))
+    }
+
     // The ids and the origin of the suites.
     values.KITCHEN_DISPOSABLE_ORIGIN = ORIGIN
     values.KITCHEN_TEST_SLUG = SLUG
@@ -1082,11 +1159,20 @@ async function main(): Promise<void> {
   for (const line of summary) console.log('  ' + line)
   console.log('  env file: ' + ENV_OUT)
   console.log('  keys: ' + keys.join(', '))
-  if (!ROLES_WITH_RESTAURANT_ORDERS.includes(CASHIER_ROLE)) {
+  // The warning reads the role the database stores for the cashiers and not
+  // the default of the environment: the default is only what the next run of
+  // the seed would write, and a run in the mode "reset" writes no role at all.
+  const blocked = cashierRoles.filter(
+    (person) => !ROLES_WITH_RESTAURANT_ORDERS.includes(effectiveRole(person))
+  )
+  if (blocked.length > 0) {
+    const stored = [...new Set(blocked.map(effectiveRole))].join(', ')
     console.warn(
-      'Warning: the role "' +
-        CASHIER_ROLE +
-        '" may not open a restaurant order yet. ' +
+      'Warning: the role stored for ' +
+        blocked.map((person) => person.email).join(', ') +
+        ' is "' +
+        stored +
+        '" (users.role / account_tenants.role) and it may not open a restaurant order yet. ' +
         'Run the seed with KITCHEN_SEED_CASHIER_ROLE=manager until the pending roles change lands.'
     )
   }

@@ -1,5 +1,12 @@
 import {expect,test} from '@playwright/test'
-import {loginViaAPI,navigateTo,openCartPane,setLocaleCookie} from './ui-helpers'
+import {
+  expectCartLine,
+  loginViaAPI,
+  navigateTo,
+  openCartPane,
+  setLocaleCookie,
+  waitForRestaurantOrder,
+} from './ui-helpers'
 
 function fixture(key:string){
  const value=process.env['KITCHEN_'+key]
@@ -46,16 +53,27 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
     // button also carries the "Running bills" label for screen readers.
     await openCartPane(page)
     await page.getByRole('button',{name:runningBillsLabel,exact:true}).click()
+    // The register reads the bill of the running bills list from the server,
+    // so the wait is tied to that answer and to the lines it puts in the cart.
+    const orderLoaded=waitForRestaurantOrder(page,bill.id)
     await page.getByRole('button',{name:bill.orderNo}).click()
+    await orderLoaded
     await openCartPane(page)
-    await expect(page.getByText('Hummus').first()).toBeVisible()
+    // The name is read from the cart itself: the product grid shows it too.
+    await expectCartLine(page,'Hummus')
    }
+   // The table list of the register is read again after the cancellation of
+   // the bill, and the answer that releases the table is the one that says so.
+   // The wait is tied to that request (a GET of the table list) and the
+   // timeout is a realistic one: two seconds was too short for a cold dev
+   // server, and the failure looked like a broken test.
    const releaseReads=devices.map(({page},index)=>page.waitForResponse(async response=>{
+     if(response.request().method()!=='GET')return false
      if(!response.url().includes('/api/restaurant-tables?all=true')||!response.ok())return false
      const rows=await response.json()
      return rows.some((row:{id:string;status:string;currentOrderId:string|null})=>
        row.id===tableId&&row.status==='available'&&row.currentOrderId===null)
-   },{timeout:index===1&&width===820?20000:2000}))
+   },{timeout:index===1&&width===820?20000:15000}))
    const cancelled=await devices[0].context.request.put('/api/restaurant-orders/'+bill.id,{
     headers:{'Idempotency-Key':crypto.randomUUID()},
     data:{status:'cancelled',expectedUpdatedAt:bill.updatedAt,cancellationReason:'Wrong order'}

@@ -1,4 +1,4 @@
-import { Page, expect, APIRequestContext, BrowserContext } from '@playwright/test'
+import { Page, expect, APIRequestContext, BrowserContext, Locator } from '@playwright/test'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -558,6 +558,50 @@ async function openRegisterPane(page: Page, pane: RegisterPane): Promise<void> {
     await first.click()
   }
   await expect(first).toHaveAttribute('aria-selected', 'true')
+}
+
+/**
+ * The cart lines of the register.
+ *
+ * The product grid carries the same names as the cart, so a page wide
+ * getByText('Hummus') can be satisfied by the card of the grid and says
+ * nothing about the cart. Every assertion about a cart line reads this
+ * region.
+ */
+export function cartLines(page: Page): Locator {
+  return page.locator('[data-cart-region="lines"]')
+}
+
+/**
+ * Wait until a restaurant order is loaded into the cart of the register.
+ *
+ * The register reads the order of the `restaurantOrderId` parameter with a
+ * GET /api/restaurant-orders/<id> and fills the cart with the lines of the
+ * answer, so the wait is tied to that request and to the lines it produces.
+ * The call has to start before the action that opens the order, because the
+ * answer of the server is not kept for later.
+ */
+export function waitForRestaurantOrder(page: Page, orderId: string, timeout = 20_000): Promise<void> {
+  const answer = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      response.url().includes('/api/restaurant-orders/' + orderId) &&
+      response.ok(),
+    { timeout }
+  )
+  return answer.then(async () => {
+    await expect(cartLines(page).locator('h4')).not.toHaveCount(0, { timeout })
+  })
+}
+
+/**
+ * Assert that the cart of the register shows a line with this name.
+ *
+ * The name is read from the lines region of the cart and never from the whole
+ * page, because the product grid of the register shows the same name.
+ */
+export async function expectCartLine(page: Page, itemName: string, timeout = 15_000): Promise<void> {
+  await expect(cartLines(page).getByText(itemName, { exact: true }).first()).toBeVisible({ timeout })
 }
 
 export async function posSearchItem(page: Page, searchText: string): Promise<void> {

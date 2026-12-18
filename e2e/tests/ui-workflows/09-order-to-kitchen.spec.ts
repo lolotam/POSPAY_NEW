@@ -1,7 +1,15 @@
 import ar from '../../../messages/ar/pos.json'
 import en from '../../../messages/en/pos.json'
 import { expect, test, type Page } from '@playwright/test'
-import { loginViaAPI, navigateTo, openCartPane, posClickItem, setLocaleCookie } from './ui-helpers'
+import {
+  expectCartLine,
+  loginViaAPI,
+  navigateTo,
+  openCartPane,
+  posClickItem,
+  setLocaleCookie,
+  waitForRestaurantOrder,
+} from './ui-helpers'
 
 function configured(key: string) {
   const value = process.env[key]
@@ -25,15 +33,15 @@ async function checkLayout(page: Page, width: number) {
     }
   }
   if (width !== 390) return
-  for (const table of await page.locator('table:visible').all()) {
+  for (const grid of await page.locator('table:visible').all()) {
     for (const [selector, size] of [['th', '11px'], ['td', '12px']] as const) {
-      for (const cell of await table.locator(selector).all()) {
+      for (const cell of await grid.locator(selector).all()) {
         await expect(cell).toBeVisible()
         await expect(cell).toHaveCSS('font-size', size)
         await expect(cell).toHaveCSS('white-space', 'nowrap')
       }
     }
-    expect(await table.evaluate(el => {
+    expect(await grid.evaluate(el => {
       for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
         if (['auto', 'scroll'].includes(getComputedStyle(parent).overflowX)) return true
       }
@@ -98,7 +106,11 @@ for (const locale of ['ar', 'en'] as const) {
         await posClickItem(pos, 'Hummus')
         const cart=(locale==='ar'?ar:en).cart
         const note='بدون ملح • Please pack separately • '.repeat(4).trim()
+        // The cart pane holds the lines and the order controls on a phone, and
+        // the name of the line is read from the cart itself: the product grid
+        // shows the same name.
         await openCartPane(pos)
+        await expectCartLine(pos, 'Hummus')
         await pos.getByRole('button',{name:cart.editInstructions}).first().click()
         await pos.getByLabel(cart.instructions).fill(note)
         await Promise.all([
@@ -110,6 +122,7 @@ for (const locale of ['ar', 'en'] as const) {
           posClickItem(pos,'Hummus'),
         ])
         await openCartPane(pos)
+        await expectCartLine(pos, 'Hummus')
         const [response] = await Promise.all([
           pos.waitForResponse(r => r.request().method() === 'POST' && /\/restaurant-orders\/[^/]+\/send$/.test(r.url())),
           pos.getByRole('button', { name: /send to kitchen|إرسال.*مطبخ/i }).click(),
@@ -142,10 +155,14 @@ for (const locale of ['ar', 'en'] as const) {
         await expect(row.getByRole('cell').nth(4)).toContainText(order.total)
         await checkLayout(pos,width)
         await number.click()
+        // The order is read from the server after the register opens it, so the
+        // wait is tied to that answer and to the lines it puts in the cart.
+        const orderLoaded = waitForRestaurantOrder(pos, order.id)
         await pos.getByRole('button',{name:/Open in POS|فتح في نقطة البيع/i}).click()
         await expect(pos).toHaveURL(new RegExp('restaurantOrderId='+order.id))
+        await orderLoaded
         await openCartPane(pos)
-        await expect(pos.getByText('Hummus').first()).toBeVisible()
+        await expectCartLine(pos, 'Hummus')
         for (const [action,label] of [['all_ready',/All Ready|الكل جاهز/i],['mark_served',/Mark Served|تقديم الأصناف/i]] as const){
           const [result]=await Promise.all([
             kitchen.waitForResponse(r=>r.request().method()==='PUT' && r.url().endsWith('/kitchen-orders/'+batch.id)),
@@ -155,6 +172,9 @@ for (const locale of ['ar', 'en'] as const) {
           expect((await result.json()).outcome).toBe('complete')
         }
         await expect(card).toHaveCount(0)
+        // The pay button lives in the footer of the cart, which the products
+        // pane hides on a phone.
+        await openCartPane(pos)
         await pos.getByRole('button',{name:/Pay Bill|ادفع الفاتورة/i}).click()
         const payment=pos.getByRole('dialog').last()
         await payment.getByRole('button',{name:/Exact|المبلغ بالضبط/i}).first().click()

@@ -81,6 +81,24 @@ The `channel` entry describes the canonical sale of the company, and it has to b
 The formatting suites also read the company credentials from the shared `e2e/.ui-test-state.json`
 state file, so that company has to exist before they run.
 
+## Do not leave another dev server on port 3000
+
+`playwright.config.ts` starts the app with `reuseExistingServer: true`, so a dev server that is
+already listening on port 3000 is reused instead of a new one. The `webServer.env` of the config
+(`NEXT_PUBLIC_APP_DOMAIN` and `NEXT_PUBLIC_LANDING_DOMAIN` empty) is applied only to the server
+that Playwright starts itself. A server that was already running keeps the domains of the `.env`
+of the repo, the login redirects to `app.localhost`, the suites never reach the tenant pages and
+every failure then looks like a broken test instead of the environment it is.
+
+Before a run, check that port 3000 is free and stop the process that holds it:
+
+    # PowerShell
+    Get-NetTCPConnection -LocalPort 3000 -State Listen | Select-Object LocalAddress, LocalPort, OwningProcess
+    Stop-Process -Id <OwningProcess>
+
+The same goes for a server that was started with `npm run dev` in another terminal of the same
+machine: stop it and let Playwright start its own.
+
 ## Prerequisites
 
 The disposable company has to be provisioned with the following before the suites run. The
@@ -189,7 +207,11 @@ change lands, seed the fixture with:
     $env:KITCHEN_SEED_CASHIER_ROLE = 'manager'
     npx tsx e2e/fixtures/kitchen-seed.ts seed
 
-The script warns when the role it wrote cannot open a restaurant order.
+The script warns when the role it wrote cannot open a restaurant order. The warning reads
+the role the database really stores for the two cashiers (`users.role` and
+`account_tenants.role`), not the default of the environment: a run in the mode `reset` writes
+no role at all, and the role of a person can also be changed in the product itself. The role that
+is stored is printed in the summary of the run (`cashier role (stored): ...`).
 
 ### What the seed does not write
 
