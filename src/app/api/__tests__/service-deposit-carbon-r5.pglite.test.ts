@@ -69,7 +69,10 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
-import { POST as createSale } from '@/app/api/sales/route'
+import { GET as listSales, POST as createSale } from '@/app/api/sales/route'
+import { GET as accountsReceivable } from '@/app/api/accounting/reports/accounts-receivable/route'
+import { customerUnpaidBalance } from '@/lib/customers/credit-limit'
+import { readSalePaymentAllocations, readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { reserveFixture, seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
 import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
@@ -246,6 +249,85 @@ async function warehouseOf(company: Awaited<ReturnType<typeof seedPostingCompany
 }
 
 /**
+ * The money of the sale as the single reader, the batch reader and the three
+ * consumers of the batch reader read it (Carbon round 5, finding 1): the aging
+ * report, the list of the sales and the credit limit of the customer.
+ *
+ * The sale is the 10.000 invoice of the appointment that the 4.000 deposit
+ * funded in part. The reader has to show the 4.000 as the advance of the
+ * appointment, never as money of the legacy header of the sale, and the share
+ * of the deposit that every return gave back has to be subtracted from what
+ * that return took down of the receivable of the sale.
+ */
+async function pinSaleMoneyReaders(
+  company: Awaited<ReturnType<typeof seedPostingCompany>>,
+  saleId: string,
+  expected: { reduced: string; outstanding: string },
+) {
+  const saleRow = (await query(`SELECT id, paid_amount, status,
+    to_char(voided_at,'YYYY-MM-DD HH24:MI:SS.US') AS voided_at,
+    to_char(created_at,'YYYY-MM-DD HH24:MI:SS.US') AS created_at FROM sales WHERE id=$1`, [saleId]))
+    .rows[0] as { id: string; paid_amount: string; status: string; voided_at: string | null; created_at: string }
+  const row = {
+    id: saleRow.id, paidAmount: saleRow.paid_amount, status: saleRow.status,
+    voidedAt: saleRow.voided_at, createdAt: saleRow.created_at,
+  }
+  const single = await withTenant(company.session, tx => readSalePaymentAllocations(
+    { elevated: true }, COMPANY_SCOPE, tx, company.tenantId, saleId, CURRENCY))
+  const batch = await withTenant(company.session, tx => readSalePaymentAllocationsBatch(
+    COMPANY_SCOPE, tx, company.tenantId, [row], CURRENCY))
+  const allocation = batch.get(saleId)
+  expect(allocation).toBeDefined()
+  const expectedAllocation = {
+    returnReceivableReduced: expected.reduced,
+    directPaid: '0.000',
+    peAllocated: '0.000',
+    jeAllocated: '0.000',
+    legacyHeaderPaid: '0.000',
+    paymentRowCount: 0,
+    appointmentAdvance: '4.000',
+  }
+  expect(single).toEqual(expectedAllocation)
+  expect(allocation).toEqual(expectedAllocation)
+  expect(saleOutstanding('10.000', single, CURRENCY)).toEqual({ totalPaid: '4.000', outstanding: expected.outstanding })
+  expect(saleOutstanding('10.000', allocation!, CURRENCY)).toEqual({ totalPaid: '4.000', outstanding: expected.outstanding })
+  const money = expected.outstanding === '0' ? '0.000' : expected.outstanding
+
+  // The aging report reads the money of the sale through the batch reader:
+  // an invoice that owes 3.000 is in the report with 3.000 due, and an invoice
+  // that the returns settled is not in the report at all.
+  const today = (await query("SELECT to_char(now(), 'YYYY-MM-DD') AS day")).rows[0].day as string
+  const agingResponse = await accountsReceivable(new NextRequest(
+    `http://localhost/api/accounting/reports/accounts-receivable?asOfDate=${today}`))
+  expect(agingResponse.status).toBe(200)
+  const aging = await agingResponse.json() as {
+    data: Array<{ invoices: Array<{ id: string; outstanding: number }> }>
+    totals: { total: number }
+  }
+  const agingInvoices = aging.data.flatMap(customer => customer.invoices).filter(invoice => invoice.id === saleId)
+  expect(agingInvoices).toEqual(expected.outstanding === '0'
+    ? []
+    : [expect.objectContaining({ id: saleId, outstanding: Number(expected.outstanding) })])
+  expect(aging.totals.total).toBe(Number(expected.outstanding))
+
+  // The list of the invoices answers the balance due of the sale from the
+  // batch reader (with the returns of the page handed over by the list).
+  const listResponse = await listSales(new NextRequest(
+    `http://localhost/api/sales?customerId=${company.customer}&page=1&pageSize=50`))
+  expect(listResponse.status).toBe(200)
+  const list = await listResponse.json() as { data: Array<{ id: string; balanceDue?: string; returnStatus?: string }> }
+  expect(list.data.find(entry => entry.id === saleId)).toMatchObject({
+    balanceDue: money,
+    returnStatus: expected.outstanding === '0' ? 'full' : 'partial',
+  })
+
+  // The credit limit reads the debt of the customer through the batch reader.
+  const unpaid = await withTenant(company.session, tx => customerUnpaidBalance(
+    tx, company.tenantId, company.customer, CURRENCY))
+  expect(unpaid).toBe(money)
+}
+
+/**
  * Station 4.11 (Carbon round 5, finding 1): the exact scenario of the
  * review.
  *
@@ -303,6 +385,17 @@ it('never invents a store credit when a deposit funded a sale the customer paid 
     }))
     const body = await response.json() as { id?: string; error?: string; code?: string }
     expect([index, response.status, body.error ?? body.code ?? '']).toEqual([index, 200, ''])
+    if (index === 0) {
+      // After the first return the customer still owes 3.000: the return of
+      // 5.000 gave 2.000 back to the deposit, so it took 3.000 down of the
+      // receivable. A reader that counts the 2.000 of the deposit twice would
+      // read 1.000 owed here and invent 2.000 of store credit on the second
+      // return.
+      expect(await balanceOf(company.receivable)).toBe(-3)
+      expect((await query('SELECT applied, state, refund_reserved FROM service_deposits WHERE id=$1',
+        [depositId])).rows[0]).toEqual({ applied: '2.000', state: 'refund_due', refund_reserved: '2.000' })
+      await pinSaleMoneyReaders(company, saleId, { reduced: '3.000', outstanding: '3.000' })
+    }
   }
 
   // No store credit was issued on the way: the money of the customer waits
@@ -329,11 +422,24 @@ it('never invents a store credit when a deposit funded a sale the customer paid 
   )).rows[0].amount as string
   expect(Number(claim)).toBe(4)
   // The deposit applied 4.000 and the returns gave every fil of it back.
-  const deposit = (await query('SELECT applied, refunded, credited FROM service_deposits WHERE id=$1',
-    [depositId])).rows[0] as { applied: string; refunded: string; credited: string }
+  const deposit = (await query(
+    'SELECT applied, refunded, credited, state, refund_reserved FROM service_deposits WHERE id=$1',
+    [depositId])).rows[0] as {
+      applied: string; refunded: string; credited: string; state: string; refund_reserved: string
+    }
   expect(Number(deposit.applied)).toBe(0)
   expect(Number(deposit.refunded)).toBe(0)
   expect(Number(deposit.credited)).toBe(0)
+  // The money of the customer is owed again: the deposit waits for the staff
+  // to decide how it is paid out, and the whole claim of 4.000 is reserved.
+  expect(deposit.state).toBe('refund_due')
+  expect(Number(deposit.refund_reserved)).toBe(4)
+
+  // The readers agree with the ledger and with the claim of the customer: the
+  // whole invoice is settled, the advance of the appointment is 4.000 and the
+  // returns took 6.000 down of the receivable (3.000 each). The aging report,
+  // the list of the invoices and the credit limit read the very same figure.
+  await pinSaleMoneyReaders(company, saleId, { reduced: '6.000', outstanding: '0' })
 }, 180000)
 
 /**
