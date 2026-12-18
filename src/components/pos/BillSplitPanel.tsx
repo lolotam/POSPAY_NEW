@@ -259,9 +259,11 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
               {p.deliveryFee && compareMoney(p.deliveryFee, '0', currency) > 0 &&
                 <p>{deliveryFeeLabel} <bdi>{p.deliveryFee} {currency}</bdi></p>}
-              {p.lines.map(l=>{
+              {p.lines.map((l,lIndex)=>{
                 const source=billSources.find(s=>s.id===l.restaurantOrderItemId)
-                return <p data-testid="split-share" key={l.restaurantOrderItemId}>{source?.itemName}
+                // Station QA: a part of a split bill may carry two shares of the
+                // same order item, so the share carries its own key.
+                return <p data-testid="split-share" key={l.id??`share-${l.restaurantOrderItemId}-${lIndex}`}>{source?.itemName}
                   {source&&<> · {t('shareQuantity')} <bdi>{source.quantity}</bdi></>}
                   {' · '}{t('shareFraction')} <bdi>{l.quantityNumerator}/{l.quantityDenominator}</bdi>
                   {' · '}{t('shareAmount')} <bdi>{l.grossAmount} {currency}</bdi>
