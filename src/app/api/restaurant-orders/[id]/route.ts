@@ -363,6 +363,12 @@ export async function PUT(
           const split = await readSplit(db, order, scope)
           if (!split?.currency || split.protected) refuseSplitDeliveryFee(request)
           const issued = split.parts.filter(part => part.saleId)
+          // A part whose invoice was voided is history: its money is not live
+          // any more, because the part that replaced it carries it. The fee of
+          // the delivery is counted once, so only the live parts keep their
+          // fee and the rest of the fee is shared by the parts that are not
+          // settled yet.
+          const live = issued.filter(part => !part.voided)
           if (issued.length || order.status === 'closed') {
             const managerDenied = requirePermission(session, 'manageSales')
             if (managerDenied?.status === 403) refuse('SPLIT_MANAGER_REQUIRED', 403, 'SPLIT_MANAGER_REQUIRED')
@@ -377,7 +383,7 @@ export async function PUT(
           if (compareMoneyExact(fee, order.deliveryFee ?? '0') !== 0) {
             let allocations: ReturnType<typeof allocateDeliveryFee>
             try {
-              allocations = allocateDeliveryFee(currency, fee, issued, unpaid, split.mode === 'equal')
+              allocations = allocateDeliveryFee(currency, fee, live, unpaid, split.mode === 'equal')
             } catch (error) {
               if (error instanceof SplitError || error instanceof MoneyRangeError) refuseSplitDeliveryFee(request)
               throw error

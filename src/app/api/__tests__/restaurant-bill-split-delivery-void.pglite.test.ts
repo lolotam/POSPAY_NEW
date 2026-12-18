@@ -52,6 +52,23 @@ async function deliveryBill(fee = '0.500') {
   return scenario
 }
 
+/**
+ * A delivery bill of two units of a serial numbered item, split into two
+ * parts of one unit each. Every part needs a serial number of its own.
+ */
+async function serialBill() {
+  const scenario = await freshSplitScenario(false, '0.500')
+  const { rows, t7, f } = scenario
+  await rows('delete from restaurant_order_items where order_id=$1 and id<>$2', [t7.order.id, t7.sources[0].id])
+  await rows('update restaurant_order_items set item_id=$1, item_name=$2, unit_price=1.000, quantity=2 where id=$3',
+    [f.serialized.id, f.serialized.name, t7.sources[0].id])
+  await rows('update restaurant_orders set subtotal=2.000, total=2.000 where id=$1', [t7.order.id])
+  await rows('update warehouse_stock set current_stock=2.000, reserved_stock=0.000 where item_id=$1', [f.serialized.id])
+  Object.assign(t7.sources[0], { itemId: f.serialized.id, itemName: f.serialized.name, unitPrice: '1.000', quantity: 2 })
+  t7.sources.splice(1)
+  return scenario
+}
+
 /** The version of the order and the digest of its allocation. */
 async function orderState(rows: Query, orderId: string) {
   const [row] = await rows(
@@ -88,12 +105,26 @@ async function unsettledCount(rows: Query, orderId: string) {
   return Number(row.count)
 }
 
+/** The parts of the bill that are not settled yet, with their money. */
+async function unsettledParts(rows: Query, orderId: string) {
+  return rows(
+    `select p.id, p.total, p.delivery_fee from restaurant_bill_parts p where p.order_id=$1
+      and not exists (select 1 from sales s where s.tenant_id=p.tenant_id and s.restaurant_bill_part_id=p.id
+        and s.is_return=false) order by p.part_no`, [orderId])
+}
+
 /** The parts of the confirmed split of the bill. */
 async function confirmedSplit(confirm: (customerId?: string, count?: number) => Promise<{
   saved: { updatedAt: string; split: { allocationDigest: string; parts: SplitPart[] } }
 }>) {
   const { saved } = await confirm(undefined, 2)
   return saved as unknown as { updatedAt: string; split: { allocationDigest: string; parts: SplitPart[] } }
+}
+
+/** The body of a part, with the serial numbers of its lines. */
+function withSerials(body: object, serialNumberIds: string[]) {
+  const typed = body as unknown as { cartItems: Array<Record<string, unknown>> }
+  return { ...typed, cartItems: typed.cartItems.map(line => ({ ...line, serialNumberIds })) }
 }
 
 it('replaces a voided delivery part and settles the bill again', async () => {
@@ -123,6 +154,20 @@ it('replaces a voided delivery part and settles the bill again', async () => {
   const voidedItems = parts[0].lines.map(line => line.restaurant_order_item_id)
   expect(replacementItems).toEqual(voidedItems)
   expect(await rows('select status from sales where id=$1', [invoice.id])).toEqual([{ status: 'void' }])
+
+  // The fee of the voided part moves to the part that replaces it: the voided
+  // part keeps the fee it carried, because it is the history of the bill.
+  expect(parts[0].delivery_fee).toBe('0.250')
+  expect(parts[2].delivery_fee).toBe('0.250')
+  expect(parts[2].total).toBe(parts[0].total)
+
+  // The fee of the delivery is counted once: the voided invoice is not live.
+  const [live] = await rows(
+    `select sum(delivery_fee_charged) as fee from sales
+      where restaurant_order_id=$1 and status<>'void' and is_return=false`, [orderId])
+  expect(live.fee).toBeNull()
+  const [voidedFee] = await rows('select delivery_fee_charged from sales where id=$1', [invoice.id])
+  expect(voidedFee.delivery_fee_charged).toBe('0.250')
 
   // The summary of the running bills shows the new part as unsettled and the
   // voided part as neither unsettled nor payable.
@@ -160,11 +205,11 @@ it('replaces a voided delivery part and settles the bill again', async () => {
   await read(await sale(secondBody))
 
   // The live part sales and the parts that are not settled add up to the bill.
-  const [live] = await rows(
+  const [liveSale] = await rows(
     `select sum(total) as total, sum(delivery_fee_charged) as fee from sales
       where restaurant_order_id=$1 and status<>'void' and is_return=false`, [orderId])
-  expect(live.total).toBe('2.500')
-  expect(live.fee).toBe('0.500')
+  expect(liveSale.total).toBe('2.500')
+  expect(liveSale.fee).toBe('0.500')
   expect(await unsettledCount(rows, orderId)).toBe(0)
   expect(await rows('select status from restaurant_orders where id=$1', [orderId]))
     .toEqual([{ status: 'completed' }])
@@ -196,30 +241,180 @@ it('writes one replacement part when the void of the same invoice is repeated', 
   expect(await unsettledCount(rows, orderId)).toBe(2)
 }, 120000)
 
-it('moves the fee of the voided part to the part that replaces it', async () => {
+it('reopens a completed order when the invoice of one of its parts is voided', async () => {
   const { t7, rows, confirm, partBody, sale } = await deliveryBill()
+  const orderId = t7.order.id
+  const saved = await confirmedSplit(confirm)
+  const [first, second] = saved.split.parts
+
+  // Both parts are collected: the order is settled and it is not a running
+  // bill any more.
+  const invoice = await read(await sale(partBody(first, saved.updatedAt, saved.split.allocationDigest)))
+  const afterFirst = await orderState(rows, orderId)
+  await read(await sale(partBody(second, afterFirst.updatedAt, afterFirst.digest)))
+  expect(await rows('select status from restaurant_orders where id=$1', [orderId]))
+    .toEqual([{ status: 'completed' }])
+
+  // The void writes the part that replaces the voided one, so the order owes
+  // that money again: it goes back to the state the drawer settles from.
+  const voided = await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
+    params: Promise.resolve({ id: invoice.id }),
+  })
+  expect(voided.status).toBe(200)
+  expect(await rows('select status from restaurant_orders where id=$1', [orderId]))
+    .toEqual([{ status: 'closed' }])
+
+  // The order is a running bill again, with the part that replaces the voided
+  // one as the part that is not settled.
+  const summary = await read(await runningBills(request('restaurant-orders?running=true')))
+  const row = summary.data.find((entry: { id: string }) => entry.id === orderId)
+  expect(row.splitSummary).toEqual({ protected: false, partCount: 3, unsettledPartCount: 1 })
+
+  // The part that replaces the voided one is collected: the order is settled
+  // again.
+  const parts = await partRows(rows, orderId)
+  const replacement = parts[2]
+  const state = await orderState(rows, orderId)
+  const replacementInvoice = await read(await sale(partBody({
+    id: replacement.id, subtotal: replacement.subtotal, total: replacement.total,
+    lines: replacement.lines.map(line => ({
+      id: String(line.id), restaurantOrderItemId: String(line.restaurant_order_item_id),
+      grossAmount: String(line.gross_amount), quantityNumerator: String(line.quantity_numerator),
+      quantityDenominator: String(line.quantity_denominator),
+    })),
+  }, state.updatedAt, state.digest)))
+  expect(replacementInvoice.total).toBe('1.250')
+  expect(await rows('select status from restaurant_orders where id=$1', [orderId]))
+    .toEqual([{ status: 'completed' }])
+  expect(await unsettledCount(rows, orderId)).toBe(0)
+}, 120000)
+
+it('shares the delivery fee of the bill among the parts that are not settled after a void', async () => {
+  const { t7, rows, confirm, partBody, sale, order } = await deliveryBill()
   const orderId = t7.order.id
   const saved = await confirmedSplit(confirm)
   const invoice = await read(await sale(
     partBody(saved.split.parts[0], saved.updatedAt, saved.split.allocationDigest)))
-  expect(invoice.deliveryFeeCharged).toBe('0.250')
-
-  await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
+  const voided = await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
     params: Promise.resolve({ id: invoice.id }),
   })
+  expect(voided.status).toBe(200)
 
-  const parts = await partRows(rows, orderId)
-  // The voided part keeps the fee it carried: it is the history of the bill.
-  expect(parts[0].delivery_fee).toBe('0.250')
-  // The part that replaces it carries the same fee.
-  expect(parts[2].delivery_fee).toBe('0.250')
-  expect(parts[2].total).toBe(parts[0].total)
+  // The fee of the voided part is not live any more: the whole fee of the
+  // delivery is shared by the two parts that are not settled.
+  const state = await orderState(rows, orderId)
+  const raised = await order({ expectedUpdatedAt: state.updatedAt, deliveryFee: '0.800' })
+  expect(raised.status).toBe(200)
+  const raisedParts = await unsettledParts(rows, orderId)
+  expect(raisedParts.map(part => [String(part.delivery_fee), String(part.total)])).toEqual([
+    ['0.400', '1.400'], ['0.400', '1.400'],
+  ])
 
-  // The fee of the delivery is counted once: the voided invoice is not live.
+  // The parts that are not settled and the live invoices add up to the bill
+  // with its delivery: 1.400 + 1.400 = 2.000 + 0.800.
   const [live] = await rows(
-    `select sum(delivery_fee_charged) as fee from sales
+    `select coalesce(sum(total),0) as total from sales
       where restaurant_order_id=$1 and status<>'void' and is_return=false`, [orderId])
-  expect(live.fee).toBeNull()
-  const [voided] = await rows('select delivery_fee_charged from sales where id=$1', [invoice.id])
-  expect(voided.delivery_fee_charged).toBe('0.250')
+  expect(Number(live.total) + raisedParts.reduce((sum, part) => sum + Number(part.total), 0)).toBeCloseTo(2.800, 3)
+
+  // The fee can be lowered as well: the fee of the voided part is never
+  // counted twice.
+  const afterRaise = await orderState(rows, orderId)
+  const lowered = await order({ expectedUpdatedAt: afterRaise.updatedAt, deliveryFee: '0.200' })
+  expect(lowered.status).toBe(200)
+  const loweredParts = await unsettledParts(rows, orderId)
+  expect(loweredParts.map(part => [String(part.delivery_fee), String(part.total)])).toEqual([
+    ['0.100', '1.100'], ['0.100', '1.100'],
+  ])
+}, 120000)
+
+it('refuses the void of the invoice of a part of a table bill', async () => {
+  const { t7, rows, confirm, partBody, sale } = await freshSplitScenario()
+  const orderId = t7.order.id
+  const saved = await confirmedSplit(confirm)
+  const invoice = await read(await sale(
+    partBody(saved.split.parts[0], saved.updatedAt, saved.split.allocationDigest)))
+
+  // A part of a table bill is not voided: the table owns the money of the
+  // bill and no part replaces the voided one.
+  const voided = await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
+    params: Promise.resolve({ id: invoice.id }),
+  })
+  expect(voided.status).toBe(409)
+  expect(await voided.json()).toMatchObject({ error: 'SPLIT_VOID' })
+  expect(await partRows(rows, orderId)).toHaveLength(2)
+  expect(await rows('select status from sales where id=$1', [invoice.id])).toEqual([{ status: 'completed' }])
+}, 120000)
+
+it('does not price the bill again when the invoice of a part is voided', async () => {
+  const { t7, rows, confirm, sale, f } = await deliveryBill()
+  const orderId = t7.order.id
+  const customer = f.unlimited
+  const { saved, body } = await confirm(customer.id, 2)
+  const invoice = await read(await sale(body))
+
+  // The customer of the bill is archived after the invoice was issued: the
+  // void of the part does not read the customer again, because the money of
+  // the invoice is the money the invoice carries.
+  await rows('update customers set archived_at=now(), archived_by=(select u.id from users u where u.tenant_id=customers.tenant_id limit 1) where id=$1', [customer.id])
+  const voided = await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
+    params: Promise.resolve({ id: invoice.id }),
+  })
+  expect(voided.status).toBe(200)
+  const parts = await partRows(rows, orderId)
+  expect(parts).toHaveLength(3)
+  expect(parts[2].total).toBe('1.250')
+  expect(saved.split.allocationDigest).toBeTruthy()
+}, 120000)
+
+it('collects the part that replaces a voided part with the serial number the void handed back', async () => {
+  const { t7, rows, confirm, partBody, sale, f } = await serialBill()
+  const orderId = t7.order.id
+  const secondSerial = crypto.randomUUID()
+  await rows(
+    `insert into item_serial_numbers(id, tenant_id, warehouse_id, item_id, serial_number, status)
+      values($1,$2,$3,$4,'SPLIT-002','available')`,
+    [secondSerial, f.a.tenantId, f.a1.warehouseId, f.serialized.id])
+  const saved = await confirmedSplit(confirm)
+  const [first, second] = saved.split.parts
+
+  // The first part is collected with the first serial number of the item.
+  const invoice = await read(await sale(
+    withSerials(partBody(first, saved.updatedAt, saved.split.allocationDigest), [f.serial.id])))
+  expect(invoice.total).toBe('1.250')
+
+  // The void of the part hands the serial number back to the split: it is
+  // reserved again for the part that replaces the voided one.
+  const voided = await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'The customer cancelled' }), {
+    params: Promise.resolve({ id: invoice.id }),
+  })
+  expect(voided.status).toBe(200)
+  const [serial] = await rows('select status from item_serial_numbers where id=$1', [f.serial.id])
+  expect(serial.status).toBe('reserved')
+  const [stock] = await rows('select reserved_stock from warehouse_stock where item_id=$1', [f.serialized.id])
+  expect(String(stock.reserved_stock)).toBe('2.000')
+
+  // The part that replaces the voided one is collected with the serial number
+  // the void handed back.
+  const parts = await partRows(rows, orderId)
+  const replacement = parts[2]
+  const state = await orderState(rows, orderId)
+  const replacementInvoice = await read(await sale(withSerials(partBody({
+    id: replacement.id, subtotal: replacement.subtotal, total: replacement.total,
+    lines: replacement.lines.map(line => ({
+      id: String(line.id), restaurantOrderItemId: String(line.restaurant_order_item_id),
+      grossAmount: String(line.gross_amount), quantityNumerator: String(line.quantity_numerator),
+      quantityDenominator: String(line.quantity_denominator),
+    })),
+  }, state.updatedAt, state.digest), [f.serial.id])))
+  expect(replacementInvoice.total).toBe('1.250')
+
+  // The sibling part keeps the serial number of its own: the bill is settled
+  // and nothing is reserved any more.
+  const afterReplacement = await orderState(rows, orderId)
+  await read(await sale(withSerials(partBody(second, afterReplacement.updatedAt, afterReplacement.digest),
+    [secondSerial])))
+  const [reserved] = await rows('select reserved_stock from warehouse_stock where item_id=$1', [f.serialized.id])
+  expect(String(reserved.reserved_stock)).toBe('0.000')
+  expect(await unsettledCount(rows, orderId)).toBe(0)
 }, 120000)

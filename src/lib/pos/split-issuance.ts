@@ -149,10 +149,28 @@ export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines
   await releaseTable(db,order)
 }
 
-function outstandingSerials(records: Pick<typeof serialNumberMovements.$inferSelect, 'toStatus' | 'serialNumberId'>[]) {
-  const released = new Set(records.filter(r => r.toStatus === 'available').map(r => r.serialNumberId))
-  return records.filter(r => r.toStatus === 'reserved' && !released.has(r.serialNumberId))
-    .map(r => r.serialNumberId)
+/**
+ * The serial numbers the split still holds for a source.
+ *
+ * The status of the serial number is the truth, and not the history of its
+ * movements: a serial number belongs to the split while it is reserved for
+ * it. A void that hands a serial number back to the split reserves it again,
+ * so the part that replaces the voided one finds it, and the sibling part
+ * keeps the serial number of its own.
+ */
+async function outstandingSerials(db: TenantDb, tenantId: string,
+  records: Pick<typeof serialNumberMovements.$inferSelect, 'toStatus' | 'serialNumberId'>[]) {
+  const candidates = [...new Set(records.map(record => record.serialNumberId))]
+  if (!candidates.length) return []
+  const held = await db.select({ id: itemSerialNumbers.id }).from(itemSerialNumbers).where(and(
+    eq(itemSerialNumbers.tenantId, tenantId), eq(itemSerialNumbers.status, 'reserved'),
+    inArray(itemSerialNumbers.id, candidates),
+  ))
+  const reserved = new Set(held.map(row => row.id))
+  return records
+    .filter(record => record.toStatus === 'reserved' && reserved.has(record.serialNumberId))
+    .map(record => record.serialNumberId)
+    .filter((id, index, all) => all.indexOf(id) === index)
 }
 
 function lockSerials(db: TenantDb, tenantId: string, itemId: string, warehouseId: string, owned?: string[]) {
@@ -210,7 +228,7 @@ export async function partReservationIssue(db: TenantDb, order: Bill, partId: st
     const { itemId, quantity, serial, stock: tracked } = group[0]
     const history = group.flatMap(r => r.movement ? [r.movement] : [])
     if (!history.length && (!serial || !tracked)) continue
-    const owned = outstandingSerials(history)
+    const owned = await outstandingSerials(db, tenantId, history)
     if (history.length && !owned.length) continue
     if (history.some(r => owned.includes(r.serialNumberId) && r.warehouseId !== saleWarehouseId)) {
       return 'SPLIT_SERIAL_WAREHOUSE'
@@ -259,8 +277,9 @@ export async function reserveSerialShare(request:Request,db:TenantDb,scope:Branc
   if(product.trackStock&&!stock)refuseStock()
   const records=await db.select().from(serialNumberMovements).where(and(eq(serialNumberMovements.tenantId,tenantId),
     eq(serialNumberMovements.referenceId,id),eq(serialNumberMovements.referenceType,'split_reservation')))
+    .orderBy(serialNumberMovements.createdAt,serialNumberMovements.id)
   const first=!records.length
-  const owned=outstandingSerials(records)
+  const owned=await outstandingSerials(db,tenantId,records)
   if(!first&&!owned.length){
     if(quantity||requested.length)refuseStock()
     return []

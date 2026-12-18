@@ -24,9 +24,7 @@ import { aggregateTaxBreakdownForCurrency, type TaxBreakdownJson } from '@/lib/u
 import { hashRequest } from '@/lib/idempotency'
 import { mulMoney } from '@/lib/money'
 import { priceBill, refuse, type Bill } from './restaurant-bill'
-import {
-  allocateBill, allocateDeliveryFee, residualSources, type ResidualLine, type SplitSource,
-} from './restaurant-bill-split'
+import { type SplitSource } from './restaurant-bill-split'
 
 /** The priced bill of an order: the lines of the order with their money. */
 export type SplitPricedBill = Awaited<ReturnType<typeof priceBill>>
@@ -173,37 +171,6 @@ export async function insertSplitParts(db: TenantDb, input: {
       total: line.total,
     })))).returning()
   return new Map(storedLines.map(row => [row.partId + ':' + row.restaurantOrderItemId, row.id]))
-}
-
-/**
- * The "remaining" allocation of a part: the rest of the bill in one part.
- *
- * This is the allocation the split route writes when the unpaid parts of a
- * bill are merged: the residual of the lines of the part, allocated to one
- * part, with the fee of the delivery that is left over.
- *
- * `issued` carries the parts that keep their fee: the fee of a part that is
- * voided moves to the part that replaces it, so the fee of the delivery is
- * counted once.
- */
-export function allocateRemainingPart(input: {
-  currency: string
-  sources: SplitBillSource[]
-  lines: ResidualLine[]
-  tip: string
-  fee: string
-  issued: Array<{ deliveryFee: string }>
-  equal: boolean
-}): SplitPartPayload {
-  const basis = residualSources(input.currency, input.sources, input.lines)
-  const [part] = allocateBill(input.currency, basis, input.tip, { mode: 'equal', partCount: 1 }, true)
-  const [fee] = allocateDeliveryFee(input.currency, input.fee, input.issued, [part], input.equal)
-  return {
-    id: '', partNo: 0, mode: 'remaining',
-    subtotal: part.subtotal, discountAmount: part.discountAmount, taxAmount: part.taxAmount,
-    tipAmount: part.tipAmount, deliveryFee: fee.deliveryFee, total: fee.total, allocatedTotal: fee.total,
-    lines: part.lines,
-  }
 }
 
 /**
