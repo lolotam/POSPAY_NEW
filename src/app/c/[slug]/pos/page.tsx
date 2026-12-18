@@ -52,7 +52,7 @@ import {
   PendingAttemptDialog,
 } from '@/components/pos'
 import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
-import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal } from '@/lib/pos/payment-refusal'
+import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal, namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
@@ -1213,7 +1213,19 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const keepPending = outcome === 'rejected' && keepCardStockRefusal(stored, result.json)
       if (protectedSale && outcome !== 'done') {
         recordOutcome(scope, 'retry-same')
-        toast.error(t('terminalAttempt.saleRefused'))
+        // The sale the terminal was charged for was refused. A refusal that
+        // names the setting the cashier has to fix (the bank account of KNET,
+        // the assignment of the cashier on the register of the shift) is
+        // answered with the sentence of that setting: the generic sentence
+        // would send the cashier nowhere (fix round 1, P1-1).
+        const named = namedPaymentRefusal(result.status, result.json)
+        toast.error(
+          named === 'knetBankAccount'
+            ? t('errors.knetBankAccountMissing')
+            : named === 'staffProfileMissing'
+              ? t('posPage.staffProfileMissing')
+              : t('terminalAttempt.saleRefused'),
+        )
         return
       }
       recordOutcome(scope, keepPending ? 'retry-same' : outcome)
@@ -1256,7 +1268,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         const checkoutError = localizedCheckoutError(error?.error)
         // The ledger refused a KNET payment because the KNET mode of payment
         // carries no bank account: the cashier fixes it in the settings.
-        const knetBankAccount = isKnetBankAccountRefusal(stored.body, result.json)
+        const knetBankAccount = isKnetBankAccountRefusal(result.json)
         toast.error(knetBankAccount ? t('errors.knetBankAccountMissing') :
           (error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
           mapped || checkoutError || t('posPage.earlierAttemptRejected'))
@@ -3626,7 +3638,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             // the shared error mapping, not the sentence of the server.
             const descriptor = resolveErrorDescriptor(result.json)
             const mapped = descriptor ? errorDisplay.describe(descriptor) : null
-            const knetBankAccount = isKnetBankAccountRefusal(resolved.attempt.body ?? body, result.json)
+            const knetBankAccount = isKnetBankAccountRefusal(result.json)
             toast.error(knetBankAccount ? t('errors.knetBankAccountMissing')
               : performersError || mapped || error?.error || t('posPage.failedToProcessReturn'))
           }
@@ -3782,7 +3794,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           const stockError = localizedStock && localizedStock !== error?.error ? localizedStock : null
           // The ledger refused a KNET payment because the KNET mode of payment
           // carries no bank account: the cashier fixes it in the settings.
-          const knetBankAccount = isKnetBankAccountRefusal(resolved.attempt.body ?? body, result.json)
+          const knetBankAccount = isKnetBankAccountRefusal(result.json)
           toast.error(
             knetBankAccount
               ? t('errors.knetBankAccountMissing')

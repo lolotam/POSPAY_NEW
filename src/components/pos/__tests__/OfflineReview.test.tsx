@@ -7,6 +7,8 @@ import enSales from '../../../../messages/en/sales.json'
 import arSales from '../../../../messages/ar/sales.json'
 const enReview=enSales.offlineReview,arReview=arSales.offlineReview
 import enR from '../../../../messages/en/restaurant.json'
+import enCheckout from '../../../../messages/en/posCheckout.json'
+import arCheckout from '../../../../messages/ar/posCheckout.json'
 import arR from '../../../../messages/ar/restaurant.json'
 const enKitchen=enR.offlineKitchen,arKitchen=arR.offlineKitchen
 
@@ -259,6 +261,29 @@ it.each([{allocationId:'original'},{terminalId:'K01',terminalReference:'000042',
    await user.type(screen.getByLabelText('Evidence reference'),'000042')
    await user.click(button)
    expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({cashAlreadyCounted:'0',cashReceivedSeparately:'0',evidenceReference:'000042'})
+ }finally{global.fetch=prior}
+})
+
+it.each(['ar','en'] as const)('answers a KNET settle the ledger refused with the sentence of its setting in %s',async locale=>{
+ const prior=global.fetch
+ const user=userEvent.setup()
+ const checkout=locale==='ar'?arCheckout:enCheckout
+ const review=locale==='ar'?arReview:enReview
+ const fetcher=jest.fn(async(_url:string,options?:RequestInit)=>options?.method
+   ?{ok:false,status:400,json:async()=>({error:'Accounting not configured',code:'GL_ACCOUNTS_MISSING',setting:'knet_bank_account'})}
+   :{ok:true,json:async()=>({results:[{id:'case',actionId:'a',revision:2,terminalId:'K01',terminalReference:'000042',
+      terminalMatchState:'matched_approved',terminalMethod:'knet',terminalReportEventId:'report',originalAmount:'2.500',currency:'KWD',
+      decisions:['verify_payment']}]})})
+ global.fetch=fetcher as unknown as typeof fetch
+ try{
+   renderWithIntl(<OfflineReview branchId="branch" locale={locale}/>,{locale})
+   await user.click(screen.getByText(locale==='ar'?'مراجعة الطلبات':'Review orders'))
+   await user.type(await screen.findByRole('textbox',{name:review.reason}),'Report checked')
+   await user.click(screen.getByRole('button',{name:review.settleApproved}))
+   // The refusal names the setting the manager has to fix: the sentence of
+   // that setting is shown, and the generic one is not (fix round 1, P1-1).
+   expect(await screen.findByText(checkout.errors.knetBankAccountMissing)).toBeVisible()
+   expect(screen.queryByText(review.failed)).toBeNull()
  }finally{global.fetch=prior}
 })
 

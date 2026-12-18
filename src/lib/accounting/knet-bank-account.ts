@@ -32,6 +32,7 @@ import { and, eq } from 'drizzle-orm'
 import { chartOfAccounts } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
 import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
+import { knetBankAccountRefusal } from '@/lib/accounting/knet-bank-account-setting'
 import {
   ensureKnetModeOfPayment,
   findAnyBankAccountId,
@@ -91,6 +92,19 @@ async function readAccount(db: DbOrTx, tenantId: string, accountId: string): Pro
  *   account that is not a bank account of the company
  * @throws GLAccountsMissingError when the company has no bank account
  */
+/**
+ * The refusal of the bank account of KNET: the typed refusal of the ledger,
+ * named by the setting the owner has to fix (fix round 1, P2-1).
+ */
+function knetAccountInvalid(message: string) {
+  return knetBankAccountRefusal(new GLAccountInvalidError(message))
+}
+
+/** The company keeps no bank account at all for the money of its KNET amounts. */
+function knetAccountMissing() {
+  return knetBankAccountRefusal(new GLAccountsMissingError())
+}
+
 export async function resolveKnetBankAccount(
   db: DbOrTx,
   tenantId: string,
@@ -105,7 +119,7 @@ export async function resolveKnetBankAccount(
     const row = await readAccount(db, tenantId, modeAccountId)
 
     if (!row) {
-      throw new GLAccountInvalidError(
+      throw knetAccountInvalid(
         'The mode of payment of KNET points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the bank account of the company.',
       )
     }
@@ -121,7 +135,7 @@ export async function resolveKnetBankAccount(
       // A group of any OTHER kind is not a group of banks: the mapping is
       // REFUSED (R36, fix round 2, P4).
       if (row.accountType !== 'bank') {
-        throw new GLAccountInvalidError(
+        throw knetAccountInvalid(
           `The mode of payment of KNET points at "${row.name}", which is a group of accounts and not a group of bank accounts. Go to Settings → Accounting to choose the bank account of the company.`,
         )
       }
@@ -129,11 +143,11 @@ export async function resolveKnetBankAccount(
       // A mapping at an account that is not a bank account (the cash account
       // of the company, for instance) is refused: the money of a KNET amount
       // is money of the bank, never money of the drawer.
-      throw new GLAccountInvalidError(
+      throw knetAccountInvalid(
         `The mode of payment of KNET points at "${row.name}", which is not a bank account. Go to Settings → Accounting to choose the bank account of the company.`,
       )
     } else if (!row.isActive) {
-      throw new GLAccountInvalidError(
+      throw knetAccountInvalid(
         `The bank account of the KNET payments ("${row.name}") cannot carry a voucher. Go to Settings → Accounting to choose another account.`,
       )
     } else {
@@ -142,7 +156,7 @@ export async function resolveKnetBankAccount(
       // the write: another writer may have won the race and named another
       // bank account of the company (R36, fix round 4, P1).
       const accountId = await ensureKnetModeOfPayment(db, tenantId, row.id)
-      if (!accountId) throw new GLAccountsMissingError()
+      if (!accountId) throw knetAccountMissing()
       return accountId
     }
   }
@@ -167,5 +181,5 @@ export async function resolveKnetBankAccount(
   // No bank account at all: the posting is refused instead of posting the
   // money of the bank to the cash account of the company. The mode of
   // payment of KNET is NOT written here: a refusal leaves nothing behind.
-  throw new GLAccountsMissingError()
+  throw knetAccountMissing()
 }

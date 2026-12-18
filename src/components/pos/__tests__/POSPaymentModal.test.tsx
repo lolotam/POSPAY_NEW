@@ -3,7 +3,11 @@ import { cleanup, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
-import { POSPaymentModal } from '@/components/pos/POSPaymentModal'
+import { POSPaymentModal, parseInputMoneyText } from '@/components/pos/POSPaymentModal'
+
+// The panel of the split of a bill is opened from the footer of the modal: it
+// only renders its button here, and it subscribes to nothing while it is shut.
+jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: jest.fn() }))
 import type { Customer, LoyaltyProgram, PaymentMethodConfig, PosTender } from '@/components/pos/types'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
@@ -657,10 +661,12 @@ describe('POSPaymentModal', () => {
     expect(rows[1]).toHaveTextContent('2.209')
     expect(screen.queryByText('Change Due')).not.toBeInTheDocument()
 
-    // Too much on the second tender: the change is shown.
-    await user.click(screen.getByRole('button', { name: '10.000' }))
+    // Too much on the second tender: the change is shown. The notes that are
+    // offered are the multiples of what the second tender still owes (2.209),
+    // so the largest of them is 5.000 and not the 10.000 of the whole invoice.
+    await user.click(screen.getByRole('button', { name: '5.000' }))
     expect(await screen.findByText('Change Due')).toBeInTheDocument()
-    expect(screen.getByText('KWD 7.791')).toBeInTheDocument()
+    expect(screen.getByText('KWD 2.791')).toBeInTheDocument()
     expect(onTendersChangeSpy).toHaveBeenLastCalledWith([
       expect.objectContaining({ id: 'tender-1', method: 'cash', amount: '5.000' }),
       expect.objectContaining({ id: 'tender-2', method: 'cash' }),
@@ -980,10 +986,22 @@ const TOUCH_WIDTHS = [390, 820, 1024]
 const TAILWIND_BREAKPOINTS: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 }
 
 /**
+ * The root font size of the app (src/app/globals.css): a rem of Tailwind is
+ * 3.5 CSS pixels here, not the 16 of the default. A spacing utility of `n` is
+ * `n * 0.25rem`, so `min-h-11` is 38.5px and not 44px (fix round 1, P2-4).
+ */
+const ROOT_FONT_SIZE = 14
+
+/**
  * The minimum a utility class of Tailwind sets for a property at a width: the
  * value of the class that applies at that width and that comes last in the
  * cascade. A class that does not apply at the width is ignored, so `xl:min-h-0`
  * never hides the minimum of a tablet.
+ *
+ * A keyword (`auto`, `fit`, `min-content`, `max-content`, `full`, `screen`)
+ * sets no minimum at all: it is read as zero and it still takes part in the
+ * order of the cascade, so `min-h-11 lg:min-h-auto` is not a minimum on a
+ * desktop.
  */
 function minimumAt(className: string, property: 'min-h' | 'min-w', width: number): number {
   let rank = -1
@@ -996,8 +1014,8 @@ function minimumAt(className: string, property: 'min-h' | 'min-w', width: number
     const raw = utility.slice(property.length + 1)
     const pixels = raw.startsWith('[') && raw.endsWith('px]')
       ? Number(raw.slice(1, -3))
-      : /^\d+$/.test(raw) ? Number(raw) * 4 : null
-    if (pixels === null || !Number.isFinite(pixels)) continue
+      : /^\d+(\.\d+)?$/.test(raw) ? Number(raw) * 0.25 * ROOT_FONT_SIZE : 0
+    if (!Number.isFinite(pixels)) continue
 
     let applies = true
     let order = 0
@@ -1008,7 +1026,10 @@ function minimumAt(className: string, property: 'min-h' | 'min-w', width: number
       if (breakpoint === undefined) continue
       applies = isMax ? width < breakpoint : width >= breakpoint
       const index = Object.keys(TAILWIND_BREAKPOINTS).indexOf(name)
-      order = isMax ? index + 1 : index + 6
+      // Tailwind writes the max-* variants from the LARGEST breakpoint to the
+      // smallest, so the smaller max-width wins when both apply: at 390px
+      // `max-sm:min-h-[44px]` beats `max-xl:min-h-0` (fix round 1, P2-4).
+      order = isMax ? 10 - index : 20 + index
     }
     if (!applies) continue
     if (order >= rank) {
@@ -1040,7 +1061,13 @@ describe('POSPaymentModal touch targets', () => {
     const user = userEvent.setup({ delay: null })
     renderPaymentModal({
       initialPaymentMethod: 'gift_card',
+      // The store credit is in use and points are redeemed, so both Clear
+      // buttons are on screen, and the bill can be split: every conditional
+      // target of the modal is checked (fix round 1, P2-4).
+      initialCreditAmount: '1.000',
       overrides: {
+        splitOrderId: 'order-1',
+        loyaltyRedeemPoints: 200,
         selectedCustomer: LOYALTY_CUSTOMER,
         loyaltyProgram: LOYALTY_PROGRAM,
         customerCredit: 5,
@@ -1051,8 +1078,15 @@ describe('POSPaymentModal touch targets', () => {
       },
     })
 
+    // The conditional targets really are on screen: a check that finds none of
+    // them would pass on a modal that lost them. The store credit is in use and
+    // points are redeemed, so both Clear buttons are here before the form of
+    // the redemption replaces the one of the points.
+    expect(screen.getByTestId('bill-split')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Clear' })).toHaveLength(2)
+
     // The form of the redemption is opened, so its field and its buttons are targets too.
-    await user.click(await screen.findByRole('button', { name: 'Redeem Points' }))
+    await user.click(screen.getByRole('button', { name: 'Redeem Points' }))
 
     // The modal really offers targets to a finger: a screen without any would
     // pass a check of nothing.
@@ -1088,5 +1122,92 @@ describe('POSPaymentModal touch targets', () => {
     for (const width of TOUCH_WIDTHS) {
       expect({ width, small: targetsBelow44(width) }).toEqual({ width, small: [] })
     }
+  })
+})
+
+describe('the minimum a target of the modal keeps at a width', () => {
+  it('reads a rem of Tailwind at the root font size of the app', () => {
+    // min-h-11 is 2.75rem: 38.5px at the 14px root of the app, and 44px only
+    // with the 16px of the default (fix round 1, P2-4).
+    expect(minimumAt('min-h-11', 'min-h', 390)).toBeCloseTo(38.5)
+    expect(minimumAt('min-h-[44px]', 'min-h', 390)).toBe(44)
+  })
+
+  it('lets the smaller max-width win when two of them apply', () => {
+    // Tailwind writes max-xl before max-sm, so at 390px the max-sm class is
+    // the one that is read last.
+    expect(minimumAt('max-xl:min-h-0 max-sm:min-h-[44px]', 'min-h', 390)).toBe(44)
+    expect(minimumAt('max-xl:min-h-[44px] max-sm:min-h-0', 'min-h', 390)).toBe(0)
+    expect(minimumAt('max-sm:min-h-[44px]', 'min-h', 820)).toBe(0)
+  })
+
+  it('reads a keyword as no minimum at all, in the order of the cascade', () => {
+    expect(minimumAt('min-h-11 lg:min-h-auto', 'min-h', 1024)).toBe(0)
+    expect(minimumAt('min-h-11 lg:min-h-auto', 'min-h', 820)).toBeCloseTo(38.5)
+    expect(minimumAt('min-h-11 xl:min-h-fit', 'min-h', 1440)).toBe(0)
+  })
+})
+
+describe('the money text of a field of the modal', () => {
+  it('reads a grouped or Arabic-Indic amount the way it reads the same amount without its separators', () => {
+    // A currency of two decimals: the money module refuses a value with three
+    // decimals instead of rounding it, so a grouped text used to read as zero
+    // while the same text without its separators was rounded (fix round 1,
+    // P1-3).
+    expect(parseInputMoneyText('1250.500', 'SAR')).toBe('1250.50')
+    expect(parseInputMoneyText('1,250.500', 'SAR')).toBe('1250.50')
+    expect(parseInputMoneyText('١٬٢٥٠٫٥٠٠', 'SAR')).toBe('1250.50')
+    expect(parseInputMoneyText('1250.555', 'SAR')).toBe('1250.56')
+    expect(parseInputMoneyText('1,250.555', 'SAR')).toBe('1250.56')
+    expect(parseInputMoneyText('١٬٢٥٠٫٥٥٥', 'SAR')).toBe('1250.56')
+  })
+
+  it('keeps the three decimals of a currency that has three', () => {
+    expect(parseInputMoneyText('1,250.500', 'KWD')).toBe('1250.500')
+    expect(parseInputMoneyText('١٬٢٥٠٫٥٠٠', 'KWD')).toBe('1250.500')
+  })
+
+  it('still reads a text that is no amount as zero', () => {
+    expect(parseInputMoneyText('', 'KWD')).toBe('0.000')
+    expect(parseInputMoneyText('abc', 'KWD')).toBe('0.000')
+    // A separator that is not a grouping of threes is not a number.
+    expect(parseInputMoneyText('1.250,500', 'KWD')).toBe('0.000')
+  })
+})
+
+describe('POSPaymentModal quick amounts', () => {
+  it('suggests the notes of what is still due for the tender that is edited', async () => {
+    // 5.000 was already paid on the card: the cash tender is asked for the
+    // 2.209 that are still due, and the notes are the multiples of 2.209 (fix
+    // round 1, P3-1).
+    renderPaymentModal({
+      initialTenders: [
+        { id: 'tender-1', method: 'card', amount: '5.000' },
+        { id: 'tender-2', method: 'cash', amount: '2.209' },
+      ],
+    })
+
+    expect(await screen.findByText('Total Amount')).toBeInTheDocument()
+    for (const label of ['Exact', '2.250', '2.500', '3.000', '5.000']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    }
+    // The notes of the whole invoice (7.250 and more) are not what the cashier
+    // hands over for this tender.
+    expect(screen.queryByRole('button', { name: '7.250' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '7.500' })).toBeNull()
+  })
+
+  it('takes the notes of the currency of the company when the caller names none', async () => {
+    renderPaymentModal({
+      company: { ...KWD_COMPANY, currency: 'SAR' },
+      overrides: { currency: undefined },
+    })
+
+    expect(await screen.findByText('Total Amount')).toBeInTheDocument()
+    // The notes of the riyal: 50 and 100 are there, and the quarters of the
+    // dinar are not (fix round 1, P2-3).
+    expect(screen.getByRole('button', { name: '50.00' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '100.00' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '7.25' })).toBeNull()
   })
 })

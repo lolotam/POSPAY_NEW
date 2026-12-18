@@ -289,11 +289,16 @@ export default function SalesPage() {
   const {
     pagination: pendingPagination,
     setSearch: setPendingSearch,
+    refresh: refreshPending,
   } = usePaginatedData<Sale>({
     endpoint: '/api/sales',
     entityType: 'sale',
     defaultPageSize: 1,
     additionalParams: pendingParams,
+    // When the pending filter is on, the list itself IS the pending query: its
+    // own total is the count, and a second request for the same rows would
+    // only cost a round trip (fix round 1, P2-2).
+    enabled: statusFilter !== 'pending',
   })
   useEffect(() => {
     setPendingSearch(search)
@@ -369,6 +374,8 @@ export default function SalesPage() {
       if (res.ok) {
         // Refresh sales list
         await fetchSales()
+        // The invoice left the pending list: the count of the filter is read again.
+        refreshPending()
         setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
@@ -423,6 +430,8 @@ export default function SalesPage() {
         setVoidingSaleId(null)
         setAlertModal({ open: true, title: t('salesList.voidedTitle'), message: t(needsTable ? 'salesList.voidTableInUse' : 'salesList.voidedMessage', { invoiceNo: voidingSaleNo }), variant: 'success' })
         fetchSales()
+        // The invoice left the pending list: the count of the filter is read again.
+        refreshPending()
       } else {
         const data = await res.json().catch(() => null)
         // Station 3.4 (decision D5): a sale with an active return is never
@@ -449,7 +458,10 @@ export default function SalesPage() {
     return <PageLoading text={t('salesList.loading')} />
   }
 
-  const pendingCount = pendingPagination.total
+  // The count of the pending filter: the total of the list when that filter is
+  // on (the list is the pending query then), the total of the pending query
+  // otherwise.
+  const pendingCount = statusFilter === 'pending' ? pagination.total : pendingPagination.total
   const hasFilters = statusFilter !== 'all'
 
   return (
@@ -478,7 +490,7 @@ export default function SalesPage() {
       }
       search={search}
       setSearch={setSearch}
-      onRefresh={fetchSales}
+      onRefresh={() => { fetchSales(); refreshPending() }}
       searchPlaceholder={t('salesList.searchPlaceholder')}
       filterContent={
         <>

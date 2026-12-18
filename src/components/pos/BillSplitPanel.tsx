@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
-import { isKnetBankAccountRefusal } from '@/lib/pos/payment-refusal'
+import { namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 import { addMoney, compareMoney, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { ManagerDecision } from './TerminalManagerDecision'
 import { PendingAttemptDialog } from './PendingAttemptDialog'
@@ -49,7 +49,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
   const [selected,select]=useState<string>()
   const [busy,setBusy]=useState(false)
   const [failed,fail]=useState(false)
-  const [error,setError]=useState<ErrorDescriptor|'failed'|'offline'|'limit'|'stale'|'loyaltyError'|'review'|'knetBankAccount'>('failed')
+  const [error,setError]=useState<ErrorDescriptor|'failed'|'offline'|'limit'|'stale'|'loyaltyError'|'review'|'knetBankAccount'|'staffProfileMissing'>('failed')
   const [fresh,setFresh]=useState<string>()
   const epoch=useRef(0)
   const [retry,setRetry]=useState<CheckoutAttempt|null>(null)
@@ -128,8 +128,12 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
         const refusal=await res.json().catch(()=>({}))
         const descriptor=resolveErrorDescriptor(refusal)
         const reason=String(refusal?.code??refusal?.error??'')
-        // A KNET leg the ledger refused because the KNET mode of payment carries no bank account is answered with its own sentence.
-        if(isKnetBankAccountRefusal(existing?.body??payload,refusal))setError('knetBankAccount')
+        // A refusal that names the setting the cashier has to fix (the bank
+        // account of KNET, the assignment of the cashier on the register of the
+        // shift) is answered with the sentence of that setting: the generic
+        // sentence would send the cashier nowhere (fix round 1, P1-1/P1-2).
+        const named=namedPaymentRefusal(res.status,refusal)
+        if(named)setError(named)
         else if(descriptor)setError(descriptor)
         else if(/loyalty|points/i.test(reason))setError('loyaltyError')
         else if(/limit|coverage|too_small|capacity/i.test(reason))setError('limit')
@@ -198,7 +202,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
         className="fixed inset-x-2 top-[5dvh] z-[91] mx-auto max-h-[90dvh] max-w-2xl space-y-3 overflow-auto rounded-xl bg-pp-surface p-4 text-pp-fg">
         <div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle className="font-bold">{t('title')}</DialogTitle>
           <Button className={control} onClick={refresh}>{t('retry')}</Button><DialogClose className={control}>{t('close')}</DialogClose></div>
-        {failed&&<p role="alert">{error==='knetBankAccount'?checkoutErrors('errors.knetBankAccountMissing'):typeof error==='string'?t(error):describe(error)}</p>}
+        {failed&&<p role="alert">{error==='knetBankAccount'?checkoutErrors('errors.knetBankAccountMissing')
+          :error==='staffProfileMissing'?checkoutErrors('posPage.staffProfileMissing'):typeof error==='string'?t(error):describe(error)}</p>}
         {retry&&bill?.id===orderId&&<Button data-testid="split-recover" className={primary} disabled={busy||!isSplitAttempt(retry)||(failed&&error==='offline')}
           onClick={()=>setRecovering(true)}>{t('recover')}</Button>}
         {outcome&&<p role="status">{t(outcome)}</p>}

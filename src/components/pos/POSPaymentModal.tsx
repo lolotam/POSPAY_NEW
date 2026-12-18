@@ -7,7 +7,7 @@ import { Input } from '@ui-sdk/react/input'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCallback, useEffect, useRef } from 'react'
-import { addMoney, compareMoney, fromMinor, moneyInputStep, parseMoneyInput, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
+import { addMoney, compareMoney, fromMinor, moneyInputStep, normalizeMoneyDigits, parseMoneyInput, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
@@ -131,21 +131,36 @@ interface POSPaymentModalProps {
   onLookupGiftCard: () => void
 }
 
+/** A decimal with no grouping at all: the money module rounds it as it is. */
+const PLAIN_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
+
+/**
+ * A decimal whose whole part is grouped in threes, with the comma or with the
+ * Arabic thousands separator (`٬`). A separator in any other place is not a
+ * grouping: `1.250,500` is not read as a number at all.
+ */
+const GROUPED_DECIMAL = /^[+-]?\d{1,3}(?:[,٬]\d{3})+(?:\.\d*)?$/
+
 /**
  * The money text of a field of the screen, at the decimals of the currency.
  *
- * A plain decimal keeps every digit and is rounded by the money module; a text
- * that carries grouping separators or Arabic-Indic digits is read by the parser
- * of the money module, so `1,000` is a thousand and never a one. A text that is
- * no amount at all reads as zero. No float stands between a field and its
- * amount.
+ * A decimal keeps every digit and is rounded by the money module, grouped or
+ * not, in ASCII digits or in Arabic-Indic digits: `1,250.500` and `١٬٢٥٠٫٥٠٠`
+ * are both `1250.500` before the rounding, so a grouped amount is never read
+ * differently from the same amount typed without its separators (fix round 1,
+ * P1-3). The parser of the money module refuses a value with more decimals
+ * than the currency has instead of rounding it, so a grouped text that reached
+ * it used to read as zero without a word.
+ *
+ * A text that is no amount at all reads as zero. No float stands between a
+ * field and its amount.
  */
-function parseInputMoneyText(raw: string, currency: string): string {
+export function parseInputMoneyText(raw: string, currency: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return roundMoney('0', currency)
-  if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
-    return roundMoney(trimmed, currency)
-  }
+  const normalized = normalizeMoneyDigits(trimmed)
+  if (PLAIN_DECIMAL.test(normalized)) return roundMoney(normalized, currency)
+  if (GROUPED_DECIMAL.test(normalized)) return roundMoney(normalized.replace(/[,٬]/g, ''), currency)
   const parsed = parseMoneyInput(trimmed, currency)
   return parsed.ok ? parsed.value : roundMoney('0', currency)
 }
@@ -378,27 +393,29 @@ export function POSPaymentModal({
   // of the currency (three for KWD), so no float rounds an amount.
   const quickAmounts = (() => {
     const zero = roundMoney('0', currencyCode)
-    const rawPayable = addMoney(
-      subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
-      toAmountText(tipAmount || 0),
-      currencyCode,
-    )
-    const payableText = compareMoney(rawPayable, zero, currencyCode) < 0 ? zero : rawPayable
+    // The suggestions are the notes the cashier may hand over for the tender
+    // that is edited: what is still due for THAT tender (fix round 1, P3-1).
+    // The total of the invoice is not what the cashier is asked for once the
+    // store credit, the confirmed bill or an earlier tender took its share.
+    const dueText = activeRemainingText
     const amounts: { id: string; label: string; value: string }[] = [
-      { id: 'exact', label: exactLabel, value: activeRemainingText }
+      { id: 'exact', label: exactLabel, value: dueText }
     ]
-    if (paymentMethod === 'cash' && compareMoney(payableText, zero, currencyCode) > 0) {
+    if (paymentMethod === 'cash' && compareMoney(dueText, zero, currencyCode) > 0) {
       const captionLocale = intlLocaleOf(resolveLocale(registerLocale, null))
-      const notes = getCurrencyNotes(currency || DEFAULT_CURRENCY_CODE)
+      // The notes of the currency of the company: the optional prop is only a
+      // hint of the caller, and the screen formats every amount with the
+      // currency of the company (fix round 1, P2-3).
+      const notes = getCurrencyNotes(currency || currencyCode || DEFAULT_CURRENCY_CODE)
       const noteTexts = notes.map((note) => roundMoney(toAmountText(note), currencyCode))
-      const payableMinor = toMinor(payableText, currencyCode)
+      const dueMinor = toMinor(dueText, currencyCode)
       const seen = new Set<string>()
       const captionOf = (value: string) => displayMoney(value, currencyCode, { locale: captionLocale })
-      // Find the smallest combination of notes >= payableTotal
+      // Find the smallest combination of notes >= the amount that is still due
       for (let i = noteTexts.length - 1; i >= 0; i--) {
         const note = noteTexts[i]
-        if (compareMoney(note, payableText, currencyCode) <= 0) continue
-        // Single note that covers the total
+        if (compareMoney(note, dueText, currencyCode) <= 0) continue
+        // Single note that covers the amount that is still due
         if (!seen.has(note)) {
           seen.add(note)
           amounts.push({ id: `note-${note}`, label: captionOf(note), value: note })
@@ -408,9 +425,9 @@ export function POSPaymentModal({
       for (let i = noteTexts.length - 1; i >= 0; i--) {
         const noteMinor = toMinor(noteTexts[i], currencyCode)
         if (noteMinor <= BigInt(0)) continue
-        const roundedMinor = ((payableMinor + noteMinor - BigInt(1)) / noteMinor) * noteMinor
+        const roundedMinor = ((dueMinor + noteMinor - BigInt(1)) / noteMinor) * noteMinor
         const rounded = fromMinor(roundedMinor, currencyCode)
-        if (compareMoney(rounded, payableText, currencyCode) > 0 && !seen.has(rounded)) {
+        if (compareMoney(rounded, dueText, currencyCode) > 0 && !seen.has(rounded)) {
           seen.add(rounded)
           amounts.push({ id: `rounded-${rounded}`, label: captionOf(rounded), value: rounded })
         }

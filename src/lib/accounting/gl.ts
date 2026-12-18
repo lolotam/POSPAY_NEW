@@ -8,6 +8,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { compareMoney, isZeroMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
+import { knetBankAccountRefusal } from '@/lib/accounting/knet-bank-account-setting'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
 // Both support insert/select/update which is all we need
@@ -529,14 +530,14 @@ export async function createGLEntries(
 
     const account = plan.accounts.get(entry.accountId) ?? null
     if (!account || account.tenantId !== tenantId) {
-      throw new GLAccountInvalidError(
+      throw knetBankAccountRefusal(new GLAccountInvalidError(
         'The money of a KNET payment points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the bank account of the company.',
-      )
+      ))
     }
     if (account.accountType !== 'bank' || account.isGroup) {
-      throw new GLAccountInvalidError(
+      throw knetBankAccountRefusal(new GLAccountInvalidError(
         `The money of a KNET payment cannot be posted to "${account.name}": the money of a KNET amount is money of the bank. Go to Settings → Accounting to choose the bank account of the company.`,
-      )
+      ))
     }
   }
 

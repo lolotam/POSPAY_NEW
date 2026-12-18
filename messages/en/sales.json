@@ -262,7 +262,7 @@
     "enterPaymentAmount": "Please enter a payment amount",
     "paymentError": "Payment Error",
     "failedToAddPayment": "Failed to add payment",
-    "staffProfileMissing": "Your account has no staff profile in this company, so this payment cannot be recorded. Ask the owner to link your account to a staff profile, then try again.",
+    "staffProfileMissing": "You are not assigned to the register of this shift, so this payment cannot be recorded. Ask the owner to assign your account to the POS register of this shift in the POS profile settings, then try again.",
     "failedToVoidSale": "Failed to void sale",
     "error": "Error",
     "itemTable": "Item",

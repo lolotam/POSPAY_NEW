@@ -2,6 +2,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import type { CheckoutAttempt } from '@/lib/pos/checkout-intent'
 import { TerminalAttemptDialog, legReference } from '../TerminalAttemptDialog'
+import enCheckout from '../../../../messages/en/posCheckout.json'
+import enPos from '../../../../messages/en/pos.json'
 
 const attemptKey = '3b0d855e-6173-430e-9ba0-8e2beb98a46c'
 const checkout: CheckoutAttempt = {
@@ -83,6 +85,31 @@ it('offers the release of an ordinary attempt that is not there at all', async (
   const button = await screen.findByRole('button', { name: 'Release checkout' })
   fireEvent.click(button)
   expect(release).toHaveBeenCalledTimes(1)
+})
+
+it('answers a verified approval the ledger refused for the bank account of KNET with its own sentence', async () => {
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({
+      ...row, state: 'review', canResolve: true,
+      results: { 0: { reference: 'report-42', actualAmount: '1.250', outcome: 'approved' } },
+    }) })
+    // The sale of the snapshot was refused: the answer carries the refusal of
+    // the sale route in `sale` (fix round 1, P1-1).
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({
+      error: 'POS_ATTEMPT_SALE_REFUSED', code: 'POS_ATTEMPT_SALE_REFUSED',
+      sale: { error: 'Accounting not configured', code: 'GL_ACCOUNTS_MISSING', setting: 'knet_bank_account' },
+    }) })
+    .mockResolvedValue({ ok: true, json: async () => row })
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  fireEvent.change(await screen.findByLabelText(enPos.billSplit.report), { target: { value: 'terminal log' } })
+  fireEvent.change(screen.getByLabelText(enPos.billSplit.reason), { target: { value: 'verified' } })
+  fireEvent.click(screen.getByRole('button', { name: enCheckout.terminalAttempt.verifyApproval }))
+
+  expect(await screen.findByText(enCheckout.errors.knetBankAccountMissing)).toBeVisible()
+  expect(screen.queryByText(enCheckout.terminalAttempt.requestFailed)).toBeNull()
 })
 
 it('sends no typed reference on a terminal leg and keeps it on the other legs', () => {

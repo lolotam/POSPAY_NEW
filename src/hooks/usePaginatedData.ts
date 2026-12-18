@@ -25,6 +25,14 @@ interface UsePaginatedDataOptions {
   additionalParams?: Record<string, string>
   /** Whether to enable real-time updates (default: true) */
   realtimeEnabled?: boolean
+  /**
+   * Whether the query runs at all (default: true).
+   *
+   * A query that is off sends no request and keeps its last answer, so a
+   * screen that reads the same number from the query it already runs does not
+   * pay for a second request (fix round 1, P2-2).
+   */
+  enabled?: boolean
   /** Search debounce delay in ms (default: 300) */
   searchDebounce?: number
 }
@@ -83,6 +91,7 @@ export function usePaginatedData<T>({
   additionalParams = {},
   realtimeEnabled = true,
   searchDebounce = 300,
+  enabled = true,
 }: UsePaginatedDataOptions): UsePaginatedDataReturn<T> {
   // Initialize page size from localStorage or default
   const [pageSize, setPageSizeState] = useState(() => {
@@ -240,14 +249,15 @@ export function usePaginatedData<T>({
 
   // Initial fetch and fetch on dependencies change
   useEffect(() => {
+    if (!enabled) return
     setLoading(true)
     fetchData()
-  }, [fetchData])
+  }, [fetchData, enabled])
 
   // Real-time updates
   const { isRealtime } = useRealtimeData(fetchData, {
     entityType,
-    enabled: realtimeEnabled,
+    enabled: realtimeEnabled && enabled,
     refreshOnMount: false, // We handle initial fetch above
   })
 
@@ -270,6 +280,13 @@ export function usePaginatedData<T>({
     setDynamicParams(params)
   }, [])
 
+  // A query that is off is never refreshed by hand either: it holds no answer
+  // of its own that the screen does not already read from the query it runs.
+  const refresh = useCallback(() => {
+    if (!enabled) return
+    void fetchData()
+  }, [enabled, fetchData])
+
   return {
     data,
     pagination,
@@ -280,7 +297,7 @@ export function usePaginatedData<T>({
     setPage,
     setPageSize,
     setAdditionalParams,
-    refresh: fetchData,
+    refresh,
     isRealtime,
   }
 }

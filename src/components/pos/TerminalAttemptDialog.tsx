@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { isKnet } from '@/lib/accounting/knet-method'
+import { isKnetBankAccountRefusal } from '@/lib/pos/payment-refusal'
 import type { paymentAttemptView } from '@/lib/pos/payment-attempts'
 import type { CheckoutAttempt } from '@/lib/pos/checkout-intent'
 import { moneyText } from '@/lib/utils/money-values'
@@ -73,11 +74,15 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
   onSettled?: () => void
 }) {
   const t = useTranslations('posCheckout.terminalAttempt')
+  const checkoutErrors = useTranslations('posCheckout')
   const split = useTranslations('pos.billSplit')
   const [row, setRow] = useState<View>()
   const [missing, setMissing] = useState(false)
   const [mayCharge, setMayCharge] = useState(false)
   const [error, setError] = useState(false)
+  // The refusal of the sale of a verified approval names the setting the
+  // cashier has to fix (fix round 1, P1-1).
+  const [refusal, setRefusal] = useState(false)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
   // The terminal of every leg that is paid with one: a sale may be paid with two
@@ -123,11 +128,21 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
     writing.current = true
     setBusy(true)
     setError(false)
+    setRefusal(false)
     try {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })
-      if (!response.ok) throw new Error()
+      if (!response.ok) {
+        // A manager verified the approval and the sale of the snapshot was
+        // refused: the answer carries the refusal of the sale route in `sale`,
+        // and a refusal that names the setting the cashier has to fix is
+        // answered with the sentence of that setting.
+        const answer = await response.json().catch(() => null)
+        const sale = answer && typeof answer === 'object' ? (answer as { sale?: unknown }).sale : null
+        if (isKnetBankAccountRefusal(sale)) setRefusal(true)
+        throw new Error()
+      }
       const updated: View = await response.json()
       setRow(updated)
       setMissing(false)
@@ -201,7 +216,7 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
     <PendingAttemptDialog isOpen aboveSplitPanel processing={working} onClose={onClose}
       message={row ? t('protected') : t('prepare')}
       onResend={canFinish ? onFinish : undefined} resendLabel={split('finish')}>
-      {error && <p role="alert">{t('requestFailed')}</p>}
+      {error && <p role="alert">{refusal ? checkoutErrors('errors.knetBankAccountMissing') : t('requestFailed')}</p>}
       <fieldset disabled={working} className="grid gap-2">
         {missing && sale && <>
           {terminalLegs.map(index => {
