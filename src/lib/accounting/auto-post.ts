@@ -213,6 +213,82 @@ async function resolveRefundAccount(
   return receivableAccountId
 }
 
+/**
+ * Whether the money of a tender may fund a new gift card (owner rule).
+ *
+ * Only money the customer hands over now funds the liability a new gift card
+ * creates: the cash of the drawer, the money of the card terminal, the money
+ * of the KNET and the money of a bank transfer. The store credit of a
+ * customer, the balance of another gift card and a sale on the account of a
+ * customer never fund it.
+ */
+function canFundGiftCard(method: string | null | undefined): boolean {
+  const key = normalizeMethodKey(method)
+  return isKnet(key) || key === 'cash' || key === 'card' || key === 'bank_transfer'
+}
+
+/**
+ * The part of every tender of a sale that funds the gift cards the sale
+ * creates (station 3.4).
+ *
+ * The money of a new gift card is paid by the tenders of the sale, in the
+ * order the cashier gave them, and only by the tenders that bring money in
+ * (owner rule: a new gift card is funded by real money only). The change
+ * comes out of the cash, so the cash that settles the invoice is the cash
+ * that was handed over without the change.
+ *
+ * Every tender keeps its gross amount: the part that funds the gift cards and
+ * the part that pays for the ordinary goods of the sale add up to it exactly.
+ * The money of the gift cards that no tender with money in funds is returned
+ * as `unfunded`: the caller refuses the posting, because the liability would
+ * have no money behind it.
+ */
+function splitGiftCardFunding(
+  tenders: readonly { method: string; amount: string }[],
+  giftCardAmount: string,
+  changeAmount: string,
+  currency: string,
+): { legs: { giftCard: string; ordinary: string }[]; unfunded: string } {
+  const zero = moneyText('0', currency)
+
+  // The change comes out of the cash, in the order of the cash tenders, and a
+  // tender never goes below zero.
+  let changeLeft = changeAmount
+  const net = tenders.map((tender) => {
+    if (
+      normalizeMethodKey(tender.method) !== 'cash' ||
+      compareMoney(changeLeft, zero, currency) <= 0
+    ) {
+      return tender.amount
+    }
+    const taken = compareMoney(tender.amount, changeLeft, currency) < 0
+      ? tender.amount
+      : changeLeft
+    changeLeft = subMoney(changeLeft, taken, currency)
+    return subMoney(tender.amount, taken, currency)
+  })
+
+  // The money of the gift cards comes from the tenders that bring money in,
+  // in the order the cashier gave them.
+  let left = giftCardAmount
+  const giftCard = tenders.map((tender, index) => {
+    if (compareMoney(left, zero, currency) <= 0) return zero
+    if (!canFundGiftCard(tender.method)) return zero
+    const part = compareMoney(net[index], left, currency) < 0 ? net[index] : left
+    if (compareMoney(part, zero, currency) <= 0) return zero
+    left = subMoney(left, part, currency)
+    return part
+  })
+
+  return {
+    legs: tenders.map((tender, index) => ({
+      giftCard: giftCard[index],
+      ordinary: subMoney(tender.amount, giftCard[index], currency),
+    })),
+    unfunded: left,
+  }
+}
+
 interface SalePostingData {
   splitInvoice?:boolean
   saleId: string
@@ -621,32 +697,71 @@ export async function postSaleToGL(
       let cashAccountId: string | null = null
       const sellsGiftCards = compareMoney(giftCardItemAmount, '0', currency) > 0
       let nonGiftCardPayable = subMoney(data.total, giftCardItemAmount, currency)
-      for (const tender of data.tenders) {
+      // The change the cashier gave back leaves the cash account: the cash that
+      // stays in the drawer is the net of the cash tender.
+      const change = moneyText(data.changeAmount ?? '0', currency)
+      // Station 3.4: the money of the gift cards the sale creates is paid by
+      // the tenders of the sale. Only the part of a tender that funds a gift
+      // card is bound to the rules of the gift card funding; the part that
+      // pays for the ordinary goods of the sale goes to the account of the
+      // mode of payment of the tender, the way it always did.
+      const funding = splitGiftCardFunding(
+        data.tenders.map((tender) => ({
+          method: tender.method,
+          amount: moneyText(tender.amount, currency),
+        })),
+        sellsGiftCards ? giftCardItemAmount : moneyText('0', currency),
+        change,
+        currency,
+      )
+      if (compareMoney(funding.unfunded, '0', currency) > 0) {
+        // The money of the gift cards the sale creates is not funded by the
+        // tenders that bring money in: something that is not money would fund
+        // the liability, and the ledger would carry a liability without money
+        // behind it.
+        throw new GiftCardTenderIsLiabilityError()
+      }
+      for (const [index, tender] of data.tenders.entries()) {
         const spendsGiftCard = normalizeMethodKey(tender.method) === 'gift_card'
         if (sellsGiftCards && spendsGiftCard) {
           // Gift card tenders can settle the rest of the invoice without funding the new liability.
           nonGiftCardPayable = subMoney(nonGiftCardPayable, tender.amount, currency)
           if (compareMoney(nonGiftCardPayable, '0', currency) < 0) throw new GiftCardTenderIsLiabilityError()
         }
-        const tenderAccountId = sellsGiftCards && !spendsGiftCard
+        // The part of the tender that funds the gift cards of the sale goes to
+        // the account of the gift card funding; the rest of the tender pays
+        // for the ordinary goods and goes to the account of its own method.
+        const giftCardPart = funding.legs[index].giftCard
+        const ordinaryPart = funding.legs[index].ordinary
+        const giftCardAccountId = compareMoney(giftCardPart, '0', currency) > 0
           ? await resolveGiftCardTenderAccount(tx, tenantId, tender.method, config)
-          : await resolveTenderAccount(tx, tenantId, spendsGiftCard ? 'gift_card' : tender.method, config)
-        if (tender.method === 'cash') cashAccountId = tenderAccountId
-        entries.push({
-          accountId: tenderAccountId,
-          debit: tender.amount,
-          costCenterId,
-          // Station R36: the line of a KNET tender carries the tag of the
-          // money of the bank, and the writer checks the LOCKED row of its
-          // account before it writes the voucher.
-          paymentTag: isKnet(tender.method) ? 'knet' : undefined,
-          remarks: `Payment received (${tender.method})`,
-        })
+          : null
+        const ordinaryAccountId = compareMoney(ordinaryPart, '0', currency) > 0
+          ? await resolveTenderAccount(tx, tenantId, spendsGiftCard ? 'gift_card' : tender.method, config)
+          : null
+        // A tender that lands on one account keeps one line: the money of the
+        // tender is never written twice and never lost.
+        const legs = giftCardAccountId && ordinaryAccountId && giftCardAccountId === ordinaryAccountId
+          ? [{ accountId: giftCardAccountId, amount: addMoney(giftCardPart, ordinaryPart, currency) }]
+          : [
+            ...(giftCardAccountId ? [{ accountId: giftCardAccountId, amount: giftCardPart }] : []),
+            ...(ordinaryAccountId ? [{ accountId: ordinaryAccountId, amount: ordinaryPart }] : []),
+          ]
+        for (const leg of legs) {
+          entries.push({
+            accountId: leg.accountId,
+            debit: leg.amount,
+            costCenterId,
+            // Station R36: the line of a KNET tender carries the tag of the
+            // money of the bank, and the writer checks the LOCKED row of its
+            // account before it writes the voucher.
+            paymentTag: isKnet(tender.method) ? 'knet' : undefined,
+            remarks: `Payment received (${tender.method})`,
+          })
+        }
+        if (tender.method === 'cash') cashAccountId = ordinaryAccountId ?? giftCardAccountId
       }
 
-      // The change the cashier gave back leaves the cash account: the cash that
-      // stays in the drawer is the net of the cash tender.
-      const change = moneyText(data.changeAmount ?? '0', currency)
       if (compareMoney(change, '0', currency) > 0) {
         const changeAccountId = cashAccountId ?? await resolveTenderAccount(tx, tenantId, 'cash', config)
         entries.push({
@@ -1721,7 +1836,7 @@ async function resolveGiftCardTenderAccount(
   // credit of a customer and the balance of a gift card are refused here, so
   // the ledger never debits the cash account of the company for money that was
   // never handed over.
-  if (!knet && key !== 'cash' && key !== 'card' && key !== 'bank_transfer') {
+  if (!canFundGiftCard(key)) {
     throw new GiftCardTenderIsLiabilityError()
   }
   const mappedAccountId = knet

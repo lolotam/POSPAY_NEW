@@ -327,15 +327,23 @@ describe('a return of a sale that was paid partly with points', () => {
     // The restore is CUMULATIVE: the target is the points the whole of what
     // came back so far takes, and only the part the earlier returns did not
     // take is restored now, so floor(2000 x 20.000 / 30.000) - 666 = 667.
+    // The money is cumulative too: the target is what the goods that came back
+    // SO FAR are worth (10.000 x 20.000 / 30.000 = 6.667) and this return only
+    // pays what the first one did not (6.667 - 3.333).
     const second = await submitReturn(original, 1)
-    expect(second.invoice.total).toBe('3.333')
+    expect(second.invoice.total).toBe('3.334')
     expect(second.restored).toBe(667)
 
+    // The last return settles the balance of the money: the three returns give
+    // back the 10.000 the customer paid, and not 3 x 3.333 = 9.999.
     const third = await submitReturn(original, 1)
     expect(third.invoice.total).toBe('3.333')
     // The last return settles the points the sale redeemed, and no more.
     expect(third.restored).toBe(2000 - 666 - 667)
     expect(await customerPoints()).toBe(5000)
+    // The money the three returns gave back is exactly what was paid.
+    expect(Number(first.invoice.total) + Number(second.invoice.total) + Number(third.invoice.total))
+      .toBe(10)
   })
 
   it('restores half the points and half the money when half of a 10.000 bill comes back', async () => {

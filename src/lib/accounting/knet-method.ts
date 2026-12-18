@@ -16,6 +16,18 @@
 /** The key of the mode of payment of KNET. */
 export const KNET_METHOD_KEY = 'knet'
 
+/**
+ * Normalises the key of a method of payment.
+ *
+ * The spaces that are removed are the whitespace of ECMAScript, the same
+ * set `String.prototype.trim()` removes. The SQL that reads the rows of
+ * the modes of payment removes the same set
+ * (src/lib/accounting/modes-of-payment.ts): the two read the SAME key, so
+ * a key this helper calls KNET is a key the SQL finds.
+ *
+ * @param key - The key of the method of payment, as it was written
+ * @returns The normalised key, or null when there is no key at all
+ */
 export function normalizeMethodKey(key: string | null | undefined): string | null {
   return key?.trim().toLowerCase() || null
 }

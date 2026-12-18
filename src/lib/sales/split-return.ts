@@ -118,5 +118,27 @@ export function computeSplitReturn(original:SplitRefundBasis['invoice'],items:It
   const value=full||delta>remaining?remaining:delta<zero?zero:delta
   const amount:ReturnAmount={originalTotal:original.total,subtotal:text(gross),discount:text(discount),tax:text(tax),
     total:text(value),lines,taxBreakdown:aggregateTaxBreakdownForCurrency(lines.map(l=>l.taxBreakdown),currency)}
-  return {ok:true as const,amount,allOriginalLinesReturned:full}
+  // The two sides of the proportion of the loyalty points of the part, in the
+  // space of the allocations of the part: what the part was worth before the
+  // redemption (without its tip), and what the goods that came back so far are
+  // worth (this return included). The money of the part is already settled by
+  // `value` above, which takes the redemption off; the points are not.
+  return {ok:true as const,amount,allOriginalLinesReturned:full,goodsBase:text(base),goodsReturned:text(merchandise)}
+}
+
+/** The goods of a split return: the two sides of the proportion of its points. */
+export type SplitReturnGoods={goodsBase:string;goodsReturned:string}
+
+/**
+ * The goods of a result that comes from `computeSplitReturn`, or `null` for
+ * the result of an ordinary return, which computes no goods of its own.
+ *
+ * The two results are read as one union in the route, where `in` cannot tell
+ * them apart (the type of the ordinary return is not a member of a union with
+ * the split one), so the shape is checked here instead of being narrowed.
+ */
+export function splitReturnGoods(result:unknown):SplitReturnGoods|null{
+  const row=result as Partial<SplitReturnGoods>|null|undefined
+  return row&&typeof row.goodsBase==='string'&&typeof row.goodsReturned==='string'
+    ?{goodsBase:row.goodsBase,goodsReturned:row.goodsReturned}:null
 }

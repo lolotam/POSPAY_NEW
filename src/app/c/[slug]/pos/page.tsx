@@ -23,7 +23,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { absMoney, addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
@@ -94,6 +94,10 @@ import { isRefundMethod } from '@/lib/sales/refund-methods'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
+// Station 3.4 (loyalty returns): the screen of the return computes the
+// proportion of the money of a return of a sale that redeemed points with
+// the same functions the server runs, so the two never disagree.
+import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney } from '@/lib/sales/loyalty-return'
 import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
@@ -244,10 +248,22 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
     total: sale.total,
     subtotal: sale.subtotal,
     discountAmount: typeof sale.discountAmount === 'string' ? sale.discountAmount : null,
+    // Station 3.4 (loyalty returns): the tip of the invoice and the points
+    // it redeemed. The screen needs them to compute the amount of the return
+    // the way the server computes it.
+    tipAmount: typeof sale.tipAmount === 'string' ? sale.tipAmount : null,
+    redeemedPoints: typeof sale.redeemedPoints === 'number' ? sale.redeemedPoints : 0,
+    // The tax of the invoice and of the returns that were already posted,
+    // split over the components of the template: the proportion of a return
+    // of a sale that redeemed points runs on the lines with the tax that is
+    // not in the price, and the screen reads the same rows the server reads.
+    taxBreakdown: sale.taxBreakdown,
     items: sale.items,
     returns: sale.returns.map((returned) => ({
       total: returned.total,
+      subtotal: typeof returned.subtotal === 'string' ? returned.subtotal : null,
       discountAmount: typeof returned.discountAmount === 'string' ? returned.discountAmount : null,
+      taxBreakdown: returned.taxBreakdown,
       items: returned.items,
     })),
   }
@@ -3023,14 +3039,40 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const computed=computeSplitReturn(split.invoice,split.items,split.history,returnSale.returns,
         cart.map(item=>({...item,quantityShare:Math.abs(item.quantity)===item.splitDisplayQuantity?item.quantityShare:undefined})),
         split.allocations,new Map(),currencyCode,new Map())
-      return computed.ok?computed.amount:null
+      // Station 3.4 (loyalty returns): the money of a part of a split bill
+      // is settled by the split return itself, and the proportion of the
+      // points is not run on it.
+      return computed.ok
+        ? { ...computed.amount, allOriginalLinesReturned: computed.allOriginalLinesReturned, isSplitRefund: true, loyaltyBasis: null }
+        : null
     }
-    const computed = computeReturnAmount({
+    // Station 3.4 (loyalty returns): the basis of the proportion of a return
+    // of a sale that was paid partly with points. A sale that redeemed none
+    // keeps every rule of the return it had before.
+    const loyaltyBasis = loyaltyReturnBasis({
+      redeemedPoints: returnSale.redeemedPoints ?? 0,
+      originalSubtotal: returnSale.subtotal,
+      originalDiscount: returnSale.discountAmount,
+      originalTaxBreakdown: returnSale.taxBreakdown,
       originalTotal: returnSale.total,
+      originalTip: returnSale.tipAmount,
+      currency: currencyCode,
+    })
+    const computed = computeReturnAmount({
+      // The lines of the sale, and not the money that was left after the
+      // redemption, are what the return of such a sale runs on.
+      originalTotal: loyaltyBasis.applies ? lineTotalOf(returnSale, currencyCode) : returnSale.total,
       originalSubtotal: returnSale.subtotal,
       originalDiscount: returnSale.discountAmount || '0',
       originalLines: returnSale.items,
-      existingReturns: returnSale.returns,
+      // The returns that were already posted are read on the lines they
+      // took back, for the same reason.
+      existingReturns: loyaltyBasis.applies
+        ? returnSale.returns.map((returned) => ({
+            total: lineTotalOf(returned, currencyCode),
+            discountAmount: returned.discountAmount,
+          }))
+        : returnSale.returns,
       existingReturnLines: returnSale.returns.flatMap((returned) => returned.items),
       cartLines: cart.map((item) => ({
         itemId: item.itemId,
@@ -3045,13 +3087,51 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       })),
       currency: currencyCode,
     })
-    return computed.ok ? computed.amount : null
+    if (!computed.ok) return null
+    return {
+      ...computed.amount,
+      allOriginalLinesReturned: computed.allOriginalLinesReturned,
+      isSplitRefund: false,
+      loyaltyBasis,
+    }
   }, [isReturnMode, returnSale, cart, currencyCode])
 
   // The amount of the return the screen works with: the server's
   // calculation when it is there, and the cart of the cashier otherwise.
-  const returnTotalText =
-    computedReturn?.total ?? roundMoney(toAmountText(Math.abs(total)), currencyCode)
+  // Station 3.4 (loyalty returns): a sale that redeemed points is refunded
+  // in the proportion of the goods that come back, so the money of the
+  // return is what the customer really paid for those goods, and not the
+  // whole of the money that was left after the redemption. The server runs
+  // the same functions over the same rows, so the amount here and the amount
+  // the server accepts are the same number.
+  const returnTotalText = useMemo(() => {
+    if (!computedReturn) return roundMoney(toAmountText(Math.abs(total)), currencyCode)
+    const basis = computedReturn.loyaltyBasis
+    if (!basis || !basis.applies) return computedReturn.total
+    // The lines of this return: its lines without the discount of the
+    // invoice, the tax that is not in the price included, so both sides of
+    // the proportion are read in the same space.
+    const returnedLineTotal = addMoney(
+      subMoney(
+        absMoney(computedReturn.subtotal, currencyCode),
+        absMoney(computedReturn.discount, currencyCode),
+        currencyCode,
+      ),
+      sumMoney(
+        computedReturn.lines.map((line) => absMoney(line.exclusiveLineTaxRefund, currencyCode)),
+        currencyCode,
+      ),
+      currencyCode,
+    )
+    return loyaltyReturnMoney({
+      basis,
+      priorReturnedLineTotals: (returnSale?.returns ?? []).map((returned) => lineTotalOf(returned, currencyCode)),
+      priorReturnedMoney: (returnSale?.returns ?? []).map((returned) => returned.total),
+      returnedLineTotal,
+      allOriginalLinesReturned: computedReturn.allOriginalLinesReturned,
+      currency: currencyCode,
+    }).money
+  }, [computedReturn, returnSale, currencyCode, total])
 
   const refundPlan = useMemo(() => {
     if (!refundBasis) return null

@@ -25,6 +25,9 @@ export type AttemptResults = {
 
 type AttemptRow = typeof posPaymentAttempts.$inferSelect
 
+/** The leg that puts the sale on the account of the customer: it is not a money tender. */
+const ON_ACCOUNT_LEG = 'credit'
+
 export const OPEN_PAYMENT_ATTEMPT_STATES = ['pending', 'review', 'approved']
 export const openPaymentAttempt = (state: string) => OPEN_PAYMENT_ATTEMPT_STATES.includes(state)
 
@@ -77,9 +80,20 @@ export function verifyPaymentAttempt(row: AttemptRow, sale: {
       return leg.method !== expected.method || compareMoneyExact(String(leg.amount), expected.amount) !== 0 ||
         (leg.giftCardId ?? null) !== (expected.giftCardId ?? null)
     })) refuseAttempt('POS_ATTEMPT_TERMS', 409)
-  return terms.payments.map((leg, index) => physical(leg) ? {
-    reference: results[index]?.reference ?? null,
-    terminalId: leg.terminalId,
-    terminalBusinessDate: leg.businessDate,
-  } : null)
+  // The answer is read by the index of the MONEY tender of the sale: the
+  // rows of the sale are written from the money tenders of its plan, and a
+  // leg that puts the sale on the account of the customer is not one of them.
+  // The evidence stays on the index of the leg inside the terms, so a credit
+  // leg before a terminal leg never shifts the terminal of the row that is
+  // written (the payment row of the terminal would otherwise carry no
+  // terminal and no reference, and a cash row would inherit the terminal of
+  // the leg that follows the credit one).
+  return terms.payments
+    .map((leg, index) => ({ leg, index }))
+    .filter(({ leg }) => leg.method !== ON_ACCOUNT_LEG)
+    .map(({ leg, index }) => physical(leg) ? {
+      reference: results[index]?.reference ?? null,
+      terminalId: leg.terminalId,
+      terminalBusinessDate: leg.businessDate,
+    } : null)
 }

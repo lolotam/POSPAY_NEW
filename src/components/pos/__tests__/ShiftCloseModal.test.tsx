@@ -589,3 +589,103 @@ it('refreshes withdrawals independently while preserving a counted amount',async
    expect(input).toHaveValue(21)
  }finally{global.fetch=original}
 })
+
+describe('ShiftCloseModal finishes an approved attempt', () => {
+  const fetchMock = jest.fn()
+  const attemptKey = '9f1c1f2a-4a1e-4a0a-9a2a-2b1c0d3e4f50'
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    global.fetch = fetchMock as unknown as typeof fetch
+  })
+
+  it('offers the finish action inside the attempt dialog and creates the sale of the snapshot', async () => {
+    // The snapshot the server kept with the terms of the attempt: the sale of
+    // an approved attempt is created from it, with the key of the attempt.
+    const snapshot = {
+      posOpeningEntryId: 'shift-1', total: '4.750', subtotal: '4.750',
+      amountPaid: '4.750', paymentMethod: 'card', cartItems: [],
+    }
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      const target = String(url)
+      if (target.includes('/api/pos/payment-attempts')) {
+        return {
+          ok: true,
+          json: async () => ({
+            attemptKey, attemptRevision: 2, state: 'approved', saleId: null, canResolve: false,
+            terms: { currency: 'KWD', payments: [], sale: snapshot }, results: {},
+          }),
+        }
+      }
+      if (target.endsWith('/api/sales') && init?.method === 'POST') {
+        return { ok: true, json: async () => ({ id: 'sale-1' }) }
+      }
+      if (target.includes('/close')) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            code: 'POS_PAYMENT_ATTEMPTS_PENDING',
+            error: 'POS_PAYMENT_ATTEMPTS_PENDING',
+            paymentAttempts: [{ attemptKey, amount: '4.750', currency: 'KWD' }],
+          }),
+        }
+      }
+      return { ok: true, json: async () => EMPTY_SHIFT }
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const closeButton = await screen.findByRole('button', { name: /close shift/i })
+    await waitFor(() => expect(closeButton).toBeEnabled())
+    fireEvent.click(closeButton)
+
+    // The card of the attempt says the action is to record the approved payment.
+    const card = await screen.findByRole('button', { name: new RegExp(attemptKey) })
+    fireEvent.click(card)
+
+    // The dialog of the attempt has to be able to do it: the button exists only
+    // when the modal passes the finish action to the dialog.
+    const finish = await screen.findByTestId('pending-resend')
+    expect(finish).toBeVisible()
+    fireEvent.click(finish)
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).endsWith('/api/sales') && (init as { method?: string } | undefined)?.method === 'POST',
+      )
+      expect(call).toBeDefined()
+      const init = call?.[1] as { headers: Record<string, string>; body: string }
+      expect(init.headers['Idempotency-Key']).toBe(attemptKey)
+      expect(JSON.parse(String(init.body))).toEqual({ ...snapshot, attemptKey })
+    })
+  })
+})

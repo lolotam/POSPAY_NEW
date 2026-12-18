@@ -101,6 +101,8 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   // cashier sees what the terminal did and what may be done next.
   const [attemptStates, setAttemptStates] = useState<Record<string, string>>({})
   const [selectedAttempt, setSelectedAttempt] = useState<string>()
+  // Bumped when an attempt was finished, so the states are read again.
+  const [attemptRefresh, setAttemptRefresh] = useState(0)
   const splitLabel = useTranslations('pos.billSplit')
   // Station 2.7d: the instant the shift was opened at is read in the zone of
   // the screen, never in the zone of the machine.
@@ -256,7 +258,38 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
       cancelled = true
       controller.abort()
     }
-  }, [paymentAttempts])
+  }, [paymentAttempts, attemptRefresh])
+
+  /**
+   * Finishes an approved attempt from the close of the shift.
+   *
+   * The card of the attempt says the action is "Finish", so the dialog has to
+   * be able to do it: the sale of the attempt is created from the snapshot the
+   * server kept with the terms, with the key of the attempt as its
+   * Idempotency-Key — the very request the screen of the POS sends when it
+   * resends a protected checkout, and the one a manager sends when he settles
+   * the attempt. The server answers the sale of an attempt that is already
+   * settled, so the cashier may press it again.
+   */
+  async function finishAttempt(attemptKey: string) {
+    try {
+      const attempt = await fetch('/api/pos/payment-attempts?attemptKey=' + encodeURIComponent(attemptKey),
+        { cache: 'no-store' })
+      if (!attempt.ok) throw new Error('attempt')
+      const row = await attempt.json() as { terms?: { sale?: Record<string, unknown> } }
+      const sale = row.terms?.sale
+      if (!sale) throw new Error('snapshot')
+      const response = await fetch('/api/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
+        body: JSON.stringify({ ...sale, attemptKey }),
+      })
+      if (!response.ok) throw new Error('sale')
+    } catch {
+      toast.error(terminalLabel('saleRefused'))
+    }
+    setAttemptRefresh(current => current + 1)
+  }
 
   /** What the cashier may do with an attempt, in the state it is in. */
   function attemptActionLabel(state: string): string | undefined {
@@ -500,7 +533,8 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             )
           })}
           {selectedAttempt && <TerminalAttemptDialog key={selectedAttempt} attemptKey={selectedAttempt}
-            currency={currency} onClose={() => setSelectedAttempt(undefined)} />}
+            currency={currency} onClose={() => setSelectedAttempt(undefined)}
+            onFinish={() => finishAttempt(selectedAttempt)} />}
           {openBills.length > 0 && (
             <div className="rounded border border-pp-warning bg-pp-warning-soft p-3">
               <p className="flex items-center gap-2 text-sm font-medium text-pp-warning">

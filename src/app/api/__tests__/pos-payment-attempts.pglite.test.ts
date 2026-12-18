@@ -137,6 +137,20 @@ it('prices the loyalty redemption before the terminal is charged', async () => {
     .toEqual([])
 })
 
+it('refuses a redemption without a customer before the terminal is charged', async () => {
+  const { rows, protection } = scenario()
+  const attemptKey = crypto.randomUUID()
+  // The terms redeem points without naming the customer: the sale route
+  // refuses a redemption without a customer, so the attempt is refused here,
+  // before the terminal is charged.
+  const refused = await command({ ...protection, attemptKey, loyaltyPointsRedeemed: 100 })
+  expect(refused.status).toBe(400)
+  expect(await refused.json()).toMatchObject({ code: 'LOYALTY_CUSTOMER_REQUIRED' })
+  // No attempt row: the terminal is never charged for a sale the server refuses.
+  expect(await rows('select attempt_key from pos_payment_attempts where attempt_key=$1', [attemptKey]))
+    .toEqual([])
+})
+
 it('writes the reference of the terminal, not the one the cashier typed', async () => {
   const { rows, sale, checkout, protection, evidence, reference } = scenario()
   expect((await command(protection)).status).toBe(200)
@@ -193,4 +207,56 @@ it('does not read, record or resolve the attempt of another company', async () =
   expect(await resolved.json()).toMatchObject({ code: 'POS_ATTEMPT_NOT_FOUND' })
   expect(await rows('select state from pos_payment_attempts where attempt_key=$1', [attemptKey]))
     .toEqual([{ state: 'pending' }])
+})
+
+it('never sells the snapshot of a refused attempt a second time', async () => {
+  const { f, rows, checkout, protection, evidence, attemptKey, reference } = scenario()
+  const stock = 'update warehouse_stock set current_stock=$1 where item_id=$2 and warehouse_id=$3'
+  // The snapshot cannot be sold yet: the stock of the item is empty.
+  await rows(stock, ['0', f.a1.line.itemId, f.a1.warehouseId])
+  try {
+    expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+    expect((await command(evidence)).status).toBe(200)
+
+    const approval = (revision: number) => ({
+      action: 'resolve_terminal_payment', attemptKey, expectedAttemptRevision: revision,
+      decisionId: crypto.randomUUID(), decision: 'verified_approved',
+      evidenceReference: 'Terminal report', reason: 'Checked the terminal',
+      terminalResults: [{ ...identity, legIndex: 0, method: 'card', amount: '1.250', currency: 'KWD',
+        reference, result: 'approved' }],
+    })
+    const sales = async () =>
+      (await rows('select id from sales where tenant_id=$1 and is_return=false', [f.a.tenantId]))
+        .map(row => row.id as string)
+
+    const refused = await command(approval(2))
+    expect({ status: refused.status, body: await refused.json() }).toMatchObject({
+      status: 409, body: { code: 'POS_ATTEMPT_SALE_REFUSED', sale: { code: 'INSUFFICIENT_STOCK' } },
+    })
+    expect(await rows('select state,sale_id from pos_payment_attempts where attempt_key=$1', [attemptKey]))
+      .toEqual([{ state: 'review', sale_id: null }])
+    const before = new Set(await sales())
+
+    // The stock is back: the snapshot could be sold now.
+    await rows(stock, ['10', f.a1.line.itemId, f.a1.warehouseId])
+
+    // The manager asks for a review: the attempt stays in review.
+    const review = await command({
+      action: 'resolve_terminal_payment', attemptKey, expectedAttemptRevision: 3,
+      decisionId: crypto.randomUUID(), decision: 'review_required',
+      evidenceReference: 'Terminal report', reason: 'Checked the terminal', terminalResults: [],
+    })
+    expect(review.status).toBe(200)
+
+    // The snapshot was already refused: it is never sold a second time.
+    const again = await command(approval(4))
+    expect({ status: again.status, body: await again.json() }).toMatchObject({
+      status: 409, body: { code: 'POS_ATTEMPT_SALE_REFUSED' },
+    })
+    expect(await rows('select state,sale_id from pos_payment_attempts where attempt_key=$1', [attemptKey]))
+      .toEqual([{ state: 'review', sale_id: null }])
+    expect((await sales()).filter(id => !before.has(id))).toEqual([])
+  } finally {
+    await rows(stock, ['10', f.a1.line.itemId, f.a1.warehouseId])
+  }
 })

@@ -14,6 +14,7 @@ import { NextRequest } from 'next/server'
 import { splitScenario } from '@/lib/db/test-support/split-scenario'
 import { authWithCompany } from '@/lib/auth'
 import { POST } from '@/app/api/pos/payment-attempts/route'
+import { POST as createSale } from '@/app/api/sales/route'
 import { POST as closeShift } from '@/app/api/pos-opening-entries/[id]/close/route'
 
 const endpoint = 'http://localhost/api/pos/payment-attempts'
@@ -146,9 +147,47 @@ it('creates the sale of the protected snapshot and settles the attempt', async (
   expect(await rows('select reference,terminal_id from payments where sale_id=$1', [created[0]]))
     .toEqual([{ reference, terminal_id: identity.terminalId }])
 
+  // The invoice and its payment belong to the cashier who owns the shift and
+  // the attempt, not to the manager who settled it: the report of the sales by
+  // staff must not credit the manager for the sale of the cashier.
+  expect(await rows('select created_by from sales where id=$1', [created[0]]))
+    .toEqual([{ created_by: f.cashier }])
+  expect(await rows('select received_by from payments where sale_id=$1', [created[0]]))
+    .toEqual([{ received_by: f.cashier }])
+
   // The very same decision again is a replay: the sale is settled once.
   expect((await command(decision)).status).toBe(200)
   expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
+})
+
+it('answers the cashier with the settled sale when he sends the attempt again', async () => {
+  const { f, attemptKey, signIn, protection, evidence, checkout, approval, state, sales } = scenario()
+  const before = new Set(await sales())
+  expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+
+  // A manager settles the attempt of the cashier from his own session: the key
+  // of the attempt is written by the manager, and the attempt is settled.
+  signIn(f.colleague, 'manager')
+  expect((await command(approval())).status).toBe(200)
+  const created = (await sales()).filter(id => !before.has(id))
+  expect(created).toHaveLength(1)
+  expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
+
+  // The cashier sends the very same checkout again from his own device, with
+  // the key of the attempt. He is answered with the sale that was settled: the
+  // screen of the cashier is not locked on the attempt for ever, and the sale
+  // is not created a second time.
+  signIn(f.cashier, 'owner')
+  const response = await createSale(new NextRequest('http://localhost/api/sales', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
+    body: JSON.stringify({ ...checkout, attemptKey }),
+  }))
+  expect(response.status).toBe(200)
+  expect((await response.json()).id).toBe(created[0])
+  expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
+  expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
 })
 
 it('refuses a verified approval when the terms carry no snapshot', async () => {

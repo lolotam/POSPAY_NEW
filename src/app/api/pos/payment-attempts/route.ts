@@ -98,10 +98,14 @@ export async function POST(request: Request) {
         // against the account of that customer, exactly as POST /api/sales
         // prices it. A client that redeems points without naming the
         // customer cannot be priced here (the balance and the tier of the
-        // customer are unknown), so the sale route prices it later.
-        if (input.loyaltyPointsRedeemed > 0 && input.customerId) {
+        // customer are unknown), and the sale route refuses a redemption
+        // without a customer too: the attempt is refused here, before the
+        // terminal is charged for a sale the server would refuse later.
+        if (input.loyaltyPointsRedeemed > 0) {
+          const customerId = input.customerId
+          if (!customerId) refuseAttempt('LOYALTY_CUSTOMER_REQUIRED', 400, 'A customer is required to redeem loyalty points')
           const member = await db.query.customers.findFirst({ where: and(
-            eq(customers.tenantId, tenantId), eq(customers.id, input.customerId)) })
+            eq(customers.tenantId, tenantId), eq(customers.id, customerId)) })
           if (!member) refuseAttempt('LOYALTY_CUSTOMER_INVALID', 400, 'Invalid customer')
           // The cart of the sale is not known yet, so the pre-tip payable of
           // the cart is not known either: the terms carry what the sale
@@ -161,8 +165,11 @@ export async function POST(request: Request) {
         refuseAttempt(code.replace(/^SPLIT_/, 'POS_ATTEMPT_'), status))
       const [updated] = await db.update(posPaymentAttempts).set({
         state: next.state, version: next.revision, updatedAt: new Date(),
+        // The refusal of the sale is remembered: a decision never erases it,
+        // so the snapshot of a refused attempt is never sold a second time.
         results: { evidence: next.results, commands: { ...stored.commands, [row.version]: hash },
-          resolution: input.action === 'resolve_terminal_payment' ? input : stored.resolution },
+          resolution: input.action === 'resolve_terminal_payment' ? input : stored.resolution,
+          ...(stored.saleRefused ? { saleRefused: true } : {}) },
         ...(input.action === 'resolve_terminal_payment' && { resolvedBy: actor, resolvedAt: new Date() }),
       }).where(where).returning()
       if (approve) approvedKey = input.attemptKey

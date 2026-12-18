@@ -227,11 +227,41 @@ export interface ReturnSaleData {
   subtotal: string
   /** The discount of the invoice of the original sale. */
   discountAmount: string | null
+  /**
+   * The tax of the original sale, split over the components of the template.
+   * Only the components that are not in the price are read by the proportion
+   * of a return of a sale that redeemed points.
+   */
+  taxBreakdown?: unknown
+  /**
+   * The tip the original sale charged. A return of goods never gives a tip
+   * back, so the tip is left out of the money a return pays (station 3.4,
+   * loyalty returns).
+   */
+  tipAmount?: string | null
+  /**
+   * The points the original sale redeemed. A sale that redeemed none keeps
+   * every rule of the return it had before; a sale that redeemed some is
+   * refunded in the proportion of the goods that come back (station 3.4,
+   * loyalty returns).
+   */
+  redeemedPoints?: number | null
   /** The lines of the original sale. */
   items: ReturnLineData[]
   /** The returns that were already posted against the original sale. */
   returns: {
     total: string
+    /**
+     * The tax of the return, split over the components of the template. Only
+     * the components that are not in the price are read by the proportion of
+     * a return of a sale that redeemed points.
+     */
+    taxBreakdown?: unknown
+    /**
+     * The subtotal of the return: its lines without the discount of the
+     * invoice. It is the value of the goods that came back.
+     */
+    subtotal?: string | null
     discountAmount: string | null
     items: ReturnLineData[]
   }[]
