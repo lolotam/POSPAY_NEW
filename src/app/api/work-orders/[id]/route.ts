@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
+import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, costCenters, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
 import { eq, and, sql, inArray, or, type SQL } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
@@ -16,13 +16,14 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
-import type { TenantDb } from '@/lib/db/tenant-context'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
+  refuseUnlinkedCancellation,
   resolveWorkOrderCancellationTarget,
   WorkOrderCancellationError,
 } from '@/lib/commissions/cancellation'
@@ -35,7 +36,9 @@ import {
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import {
   assertReferencesAvailable,
+  normalizeReferenceId,
   referenceErrorResponse,
+  ReferenceUnavailableError,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
 import { hasForeignFileDependencies, hasForeignInspectionChildren } from '@/lib/validation/ownership-checks'
@@ -59,6 +62,114 @@ function parentEstimateIds(
   for (const estimate of linkedEstimates) ids.add(estimate.id)
   for (const line of convertedLines) ids.add(line.estimateId)
   return [...ids]
+}
+
+/**
+ * The availability of the supplied references, checked WITHOUT a row lock.
+ *
+ * It is the check `assertReferencesAvailable` makes — the row exists, it belongs
+ * to the tenant of the request, and it is inside the branch scope where the kind
+ * is branch dependent — with the row locks left out. This route needs it for the
+ * answers that come before any row is locked (review round 1, P2-a): the refusal
+ * of an unavailable reference keeps the place it has in the order of the answers,
+ * and a cancellation that is refused for an unlinked invoice locks no customer,
+ * no user and no sale.
+ *
+ * The rows are locked further down by `assertReferencesAvailable`, which is the
+ * check that decides what the request may write. Only the kinds this route
+ * supplies are read here; the validator covers every kind.
+ */
+async function assertSuppliedReferencesAvailableUnlocked(
+  tx: TenantDb,
+  session: TenantSessionContext,
+  refs: readonly TenantReference[],
+): Promise<void> {
+  if (refs.length === 0) return
+  const tenantId = session.user.tenantId
+  const scope = scopeOf(session)
+
+  /** The ids of one kind, in the canonical form, without duplicates. */
+  const idsOf = (kind: TenantReference['kind']): string[] => {
+    const ids = new Set<string>()
+    for (const ref of refs) {
+      if (ref.kind !== kind) continue
+      const id = normalizeReferenceId(ref.id)
+      // An identifier that is not a uuid can never match a row: it is refused
+      // here as the validator refuses it, instead of reaching the database.
+      if (!id) throw new ReferenceUnavailableError()
+      ids.add(id)
+    }
+    return [...ids].sort()
+  }
+
+  /** Every id of the kind is answered by a row of the table. */
+  const assertEveryIdFound = (rows: ReadonlyArray<{ id: string }>, ids: readonly string[]): void => {
+    if (rows.length !== ids.length) throw new ReferenceUnavailableError()
+  }
+
+  const customerIds = idsOf('customer')
+  if (customerIds.length > 0) {
+    const rows = await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(and(eq(customers.tenantId, tenantId), inArray(customers.id, customerIds)))
+    assertEveryIdFound(rows, customerIds)
+  }
+
+  const vehicleIds = idsOf('vehicle')
+  if (vehicleIds.length > 0) {
+    const rows = await tx
+      .select({ id: vehicles.id })
+      .from(vehicles)
+      .where(and(eq(vehicles.tenantId, tenantId), inArray(vehicles.id, vehicleIds)))
+    assertEveryIdFound(rows, vehicleIds)
+  }
+
+  const userIds = idsOf('user')
+  if (userIds.length > 0) {
+    const rows = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), inArray(users.id, userIds)))
+    assertEveryIdFound(rows, userIds)
+  }
+
+  const costCenterIds = idsOf('costCenter')
+  if (costCenterIds.length > 0) {
+    const rows = await tx
+      .select({ id: costCenters.id })
+      .from(costCenters)
+      .where(and(eq(costCenters.tenantId, tenantId), inArray(costCenters.id, costCenterIds)))
+    assertEveryIdFound(rows, costCenterIds)
+  }
+
+  // A stock location and an invoice are branch dependent: the stamp of the row
+  // answers the scope, as it does in the validator.
+  const warehouseIds = idsOf('warehouse')
+  if (warehouseIds.length > 0) {
+    const rows = await tx
+      .select({ id: warehouses.id })
+      .from(warehouses)
+      .where(and(
+        eq(warehouses.tenantId, tenantId),
+        inArray(warehouses.id, warehouseIds),
+        branchFilter(scope, warehouses.branchId),
+      ))
+    assertEveryIdFound(rows, warehouseIds)
+  }
+
+  const saleIds = idsOf('sale')
+  if (saleIds.length > 0) {
+    const rows = await tx
+      .select({ id: sales.id })
+      .from(sales)
+      .where(and(
+        eq(sales.tenantId, tenantId),
+        inArray(sales.id, saleIds),
+        branchFilter(scope, sales.branchId),
+      ))
+    assertEveryIdFound(rows, saleIds)
+  }
 }
 
 // Issue #24: Expanded workflow with intermediate states
@@ -461,6 +572,9 @@ export async function PUT(
       // refuses an invoice whose customer is not the one that was locked.
       let preReadInvoiceFound = false
       let preReadSaleCustomerId: string | null = null
+      // LOCK-WO-CANCEL-NOLINK: the request is refused further down, after the
+      // checks that take no lock and after the unlocked availability check.
+      let unlinkedCancellation = false
       if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
         const preReadFilters: Array<SQL | undefined> = [
           eq(sales.tenantId, session.user.tenantId),
@@ -503,8 +617,24 @@ export async function PUT(
             supplied.push({ kind: 'customer', id: preReadInvoice.customerId, lock: 'update' })
           }
         }
+        // LOCK-WO-CANCEL-NOLINK: an invoiced work order whose stored link is
+        // empty and whose branch-filtered pre-read found NO invoice is refused
+        // WITHOUT a row lock, further down, after the checks that take none. On
+        // the old order this request locked the customer of its body and only
+        // then asked the resolver for an invoice it cannot reach, so it met the
+        // void of an invoice (sale, then customers) on the two locks in the
+        // opposite order. The pre-read is NOT widened: the refusal is the one
+        // resolveWorkOrderCancellationTarget gives for the same rows, decided
+        // without its lock.
+        unlinkedCancellation = !currentWorkOrder.saleId && preReadRows.length === 0
       }
-      await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
+
+      // Review round 1, P2-a: the availability of the supplied references is
+      // checked WITHOUT a lock here, so the refusal of an unavailable reference
+      // keeps the place it has in the order of the answers of this route and no
+      // row is locked for a request that is refused further down. The rows are
+      // locked by assertReferencesAvailable after that refusal.
+      await assertSuppliedReferencesAvailableUnlocked(tx as unknown as TenantDb, session, supplied)
 
       // Optimistic locking - check if record was modified since client fetched it
       if (expectedUpdatedAt) {
@@ -557,6 +687,21 @@ export async function PUT(
           )
         }
       }
+
+      // Review round 1, P2-a: the refusal of an unlinked cancellation comes
+      // after the checks that take no lock (the optimistic locking, the
+      // transitions, the stock location) and after the unlocked availability
+      // check, so those answers keep the order they had; it still takes no row
+      // lock on a customer, a user or a sale. The rows of the references are
+      // locked right after it, before anything is written.
+      if (unlinkedCancellation) {
+        await refuseUnlinkedCancellation(
+          tx as unknown as TenantDb,
+          { id, tenantId: session.user.tenantId, branchId: currentWorkOrder.branchId },
+          scopeOf(session),
+        )
+      }
+      await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
 
       // Update customer/vehicle snapshots when IDs change
       let customerNameSnapshot: string | null | undefined = undefined
@@ -802,46 +947,18 @@ export async function PUT(
                 .returning({ id: payments.id })
             : []
 
-        // The ledger writes of this transaction span every fiscal year of the
-        // vouchers it reverses: the sale, its gift card, its payments, the
-        // credit payment and the two WIP vouchers of the work order.
-        //
-        // The plan of the transaction collects them BEFORE the first write, so
-        // the locks are taken in ONE order (the years by identifier, then the
-        // accounts by identifier). A transaction that took an account and then
-        // the row of a year would wait for the closing of that year while the
-        // closing waits for the account (P1 of the review of PR 168).
-        const glVouchers: { voucherType: string; voucherId: string }[] = []
-        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
-          glVouchers.push(
-            { voucherType: 'sale', voucherId: sale.id },
-            { voucherType: 'gift_card_sale', voucherId: sale.id },
-            { voucherType: 'payment', voucherId: sale.id },
-            ...voidedPayments.map((payment) => ({
-              voucherType: 'payment',
-              voucherId: payment.id,
-            })),
-            { voucherType: 'credit_payment', voucherId: sale.id },
-          )
-        }
-        glVouchers.push({ voucherType: 'work_order_part', voucherId: id })
-        if (!saleAlreadyVoided) {
-          glVouchers.push({ voucherType: 'work_order_invoice', voucherId: id })
-        }
-        await planGLReversals(tx, session.user.tenantId, glVouchers)
-
         // If cancelling an invoiced work order, void the sale and reverse credit transactions
+        //
+        // LOCK-STOCK-GL-ORDER: the reversals of the ledger are written AFTER the
+        // stock of the parts is restored (see the block below). The accounts of
+        // the ledger are locked FOR NO KEY UPDATE (src/lib/accounting/gl.ts) and
+        // the rows of the stock FOR UPDATE: every other writer of both takes the
+        // stock first and the accounts after it (POST /api/sales, the void of an
+        // invoice, the completion of a layaway, the invoice of a work order), so a
+        // cancellation that took the accounts first met them on the two locks in
+        // the opposite order and PostgreSQL answered one of the two with 40P01.
         if (currentWorkOrder.status === 'invoiced') {
           if (sale && !saleAlreadyVoided) {
-            // Reverse GL entries for the sale (all voucher types)
-            await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
-            await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)
-            await postVoidToGL(tx, session.user.tenantId, 'payment', sale.id)
-            for (const voidedPayment of voidedPayments) {
-              await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
-            }
-            await postVoidToGL(tx, session.user.tenantId, 'credit_payment', sale.id)
-
             // Void the sale
             await tx.update(sales)
               .set({
@@ -966,6 +1083,48 @@ export async function PUT(
               }))
             }
           }
+        }
+
+        // The ledger writes of this transaction span every fiscal year of the
+        // vouchers it reverses: the sale, its gift card, its payments, the
+        // credit payment and the two WIP vouchers of the work order.
+        //
+        // The plan of the transaction collects them BEFORE the first write of
+        // the ledger, so the locks are taken in ONE order (the years by
+        // identifier, then the accounts by identifier). A transaction that took
+        // an account and then the row of a year would wait for the closing of
+        // that year while the closing waits for the account (P1 of the review
+        // of PR 168). The plan is declared here, after the stock: the stock of
+        // the parts is locked before the accounts, the order every other writer
+        // of both uses (LOCK-STOCK-GL-ORDER).
+        const glVouchers: { voucherType: string; voucherId: string }[] = []
+        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
+          glVouchers.push(
+            { voucherType: 'sale', voucherId: sale.id },
+            { voucherType: 'gift_card_sale', voucherId: sale.id },
+            { voucherType: 'payment', voucherId: sale.id },
+            ...voidedPayments.map((payment) => ({
+              voucherType: 'payment',
+              voucherId: payment.id,
+            })),
+            { voucherType: 'credit_payment', voucherId: sale.id },
+          )
+        }
+        glVouchers.push({ voucherType: 'work_order_part', voucherId: id })
+        if (!saleAlreadyVoided) {
+          glVouchers.push({ voucherType: 'work_order_invoice', voucherId: id })
+        }
+        await planGLReversals(tx, session.user.tenantId, glVouchers)
+
+        // Reverse GL entries for the sale (all voucher types)
+        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
+          await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
+          await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)
+          await postVoidToGL(tx, session.user.tenantId, 'payment', sale.id)
+          for (const voidedPayment of voidedPayments) {
+            await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+          }
+          await postVoidToGL(tx, session.user.tenantId, 'credit_payment', sale.id)
         }
 
         // Reverse WIP GL entries (work_order_part and work_order_invoice vouchers).

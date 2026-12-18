@@ -61,6 +61,15 @@ function openShiftRequired(): OpenShiftCheck {
   }
 }
 
+/**
+ * The same refusal, for a caller that already knows the cashier has no open
+ * shift because it looked for one under its own lock: the answer of the rule
+ * without a second query on `pos_opening_entries`.
+ */
+export function openShiftRequiredRefusal(): OpenShiftCheck {
+  return openShiftRequired()
+}
+
 /** The refusal of a cash write that names a shift that is not open. */
 function shiftNotOpen(): OpenShiftCheck {
   return {

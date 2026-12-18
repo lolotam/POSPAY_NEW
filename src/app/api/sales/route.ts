@@ -2502,6 +2502,58 @@ export async function POST(request: NextRequest) {
               // scope of the transaction is restored right after the read, also
               // when the read fails.
               const origin = await withScopeElevated(tx, async () => {
+                // LOCK-RETURN-WO-FK: the return row carries the work order of the
+                // invoice (the insert below writes `workOrderId`), so the foreign
+                // key `sales_work_order_id_work_orders_id_fk` takes a FOR KEY SHARE
+                // on that work order AT THE INSERT. The cancellation of a work order
+                // locks the work order first and its invoice after it, so a return
+                // that held the invoice and only then asked for the work order met
+                // it on the two rows in the opposite order (40P01). The work order
+                // is therefore locked here, BEFORE the invoice, in the order the
+                // document lists (work_orders, then sales).
+                //
+                // The work order of the invoice is read WITHOUT a lock first: the
+                // row that is locked is the row the invoice names, and the invoice
+                // is locked right after it, so the answer of the read cannot have
+                // moved under the write.
+                const [originRow] = await tx
+                  .select({ workOrderId: sales.workOrderId })
+                  .from(sales)
+                  .where(and(
+                    eq(sales.id, returnAgainst),
+                    eq(sales.tenantId, session.user.tenantId),
+                  ))
+                const originalWorkOrderId = originRow?.workOrderId ?? null
+                // The row the insert will point at is the work order of the BODY
+                // (`workOrderId`), so it is asked for as well when the body names
+                // one the invoice does not carry: no foreign key of this insert
+                // may ever wait for a row this transaction does not hold.
+                const requestedWorkOrderIds = [...new Set(
+                  [originalWorkOrderId, workOrderId ?? null].filter((value): value is string => !!value),
+                )].sort()
+                // FOR KEY SHARE is what the foreign key of the insert takes: it
+                // conflicts with the FOR UPDATE of the cancellation, so the return
+                // waits for the work order up front instead of holding the invoice
+                // while it waits. The rows are locked in ONE statement, ordered by
+                // identifier, so two returns never meet on them in another order.
+                //
+                // Review round 1, P1-b: the ids this statement RETURNS are the rows
+                // this transaction holds, so they are kept and the refusal of a
+                // work order the body names is decided on them. Carbon round 2 (P2):
+                // the branch of each row is returned as well, so the rows a person
+                // may not act in are told apart from the rows that are missing.
+                const lockedWorkOrderRows = requestedWorkOrderIds.length > 0
+                  ? await tx
+                    .select({ id: workOrders.id, branchId: workOrders.branchId })
+                    .from(workOrders)
+                    .where(and(
+                      eq(workOrders.tenantId, session.user.tenantId),
+                      inArray(workOrders.id, requestedWorkOrderIds),
+                    ))
+                    .orderBy(asc(workOrders.id))
+                    .for('key share')
+                  : []
+
                 // F7: the original sale is locked before the customer row, the same order
                 // the payment route (sale then customer) and the void route use.
                 const [lockedSale] = await tx
@@ -2513,10 +2565,14 @@ export async function POST(request: NextRequest) {
                   ))
                   .for('update')
 
-                return lockedSale
+                return {
+                  sale: lockedSale,
+                  originalWorkOrderId,
+                  lockedWorkOrderRows,
+                }
               })
 
-              const originalSale = origin
+              const originalSale = origin.sale
 
               // Station 1.9, K7: a return may be posted in another branch. The
               // scope of the person has to contain the branch of the original
@@ -2538,6 +2594,31 @@ export async function POST(request: NextRequest) {
               }
               requireBranchAccess(branchScope, operationBranchId)
 
+              // Carbon round 2 (P2): the rows the KEY SHARE statement returned are
+              // the rows this transaction holds, and only the ones inside the
+              // branch scope of the person are available to this request. The
+              // statement still locks every row it names, so the order of the
+              // locks does not change.
+              const availableWorkOrderIds = origin.lockedWorkOrderRows
+                .filter((row) => isRowInScope(branchScope, row))
+                .map((row) => row.id)
+
+              // The work order was locked for the row the unlocked read named. An
+              // invoice that names another work order now is a concurrent change:
+              // the return would insert a row that points at a work order this
+              // transaction never locked, so it is refused instead. The branch
+              // access is answered first (review round 1, P1-b): a person who may
+              // not work in the branch of the invoice is told so before anything
+              // about the state of that invoice.
+              if (originalSale && (originalSale.workOrderId ?? null) !== origin.originalWorkOrderId) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'The original invoice changed. Please refresh and try again.' },
+                    { status: 409 },
+                  ),
+                }
+              }
+
               if (!originalSale) {
                 return { errorResponse: NextResponse.json({ error: 'Original sale not found' }, { status: 400 }) }
               }
@@ -2546,6 +2627,34 @@ export async function POST(request: NextRequest) {
               }
               if (originalSale.status === 'void') {
                 return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
+              }
+
+              // Review round 1, P1-b: the rows the KEY SHARE statement returned
+              // are the rows this transaction holds. A work order the body names
+              // that is not among them (it belongs to another company, or it does
+              // not exist) would be asked for by the foreign key of the insert at
+              // the very end, while this transaction holds the invoice: the
+              // refusal comes here, before the RTN counter and before the insert.
+              // A work order that is not the one of the original invoice is
+              // refused as well — the return answers that invoice, and the row it
+              // would write would point at another work order. A body that names
+              // no work order keeps the row it writes today (no work order).
+              const bodyWorkOrderId = workOrderId ? workOrderId.toLowerCase() : null
+              if (bodyWorkOrderId && !availableWorkOrderIds.includes(bodyWorkOrderId)) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'The work order of this return is not available to this request.' },
+                    { status: 400 },
+                  ),
+                }
+              }
+              if (bodyWorkOrderId && (originalSale.workOrderId ?? null) !== bodyWorkOrderId) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'The work order of this return does not match the original invoice.' },
+                    { status: 400 },
+                  ),
+                }
               }
 
               originalSaleBranchId = originalSale.branchId

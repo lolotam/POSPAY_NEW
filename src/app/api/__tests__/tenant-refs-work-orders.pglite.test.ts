@@ -2113,6 +2113,131 @@ describe('spec 007 slice 1: work-order children (T032, T033, T040, T041)', () =>
       expect(await documentState()).toEqual(before)
     })
 
+    it('refuses a cancellation with no stored link and no invoice before it locks a row (LOCK-WO-CANCEL-NOLINK)', async () => {
+      // An invoiced work order whose stored link is empty and whose
+      // branch-filtered pre-read finds no invoice at all: the fixture seeds no
+      // invoice, so the resolver answers WORK_ORDER_ORIGINAL_NOT_FOUND.
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.workOrders)
+          .set({ status: 'invoiced', saleId: null })
+          .where(eq(schema.workOrders.id, IDS.workOrderA1))
+      })
+
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      // The body names a customer, so on the old order the validator locked
+      // that customer before the resolver refused the request.
+      const [request, context] = updateRequest(IDS.workOrderA1, {
+        status: 'cancelled',
+        customerId: IDS.customerA,
+        cancellationReason: 'Customer left',
+      })
+      const response = await updateWorkOrder(request, context)
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as { code?: string }
+      expect(body.code).toBe('WORK_ORDER_ORIGINAL_NOT_FOUND')
+
+      // The refusal is given BEFORE assertReferencesAvailable takes a row
+      // lock: no statement of the request locks a customer, a sale or a user.
+      expect(recordedStatements.some((text) => /from "customers"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "sales"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "users"[\s\S]*for update/.test(text))).toBe(false)
+    })
+
+    it('answers the conflict of a stale update before the refusal of an unlinked cancellation', async () => {
+      // The refusal of an unlinked cancellation comes after the checks that
+      // take no lock, so the optimistic locking keeps the answer it had before
+      // that refusal existed.
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.workOrders)
+          .set({ status: 'invoiced', saleId: null, updatedAt: new Date() })
+          .where(eq(schema.workOrders.id, IDS.workOrderA1))
+      })
+
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      // A fixed instant of the past, like the other optimistic locking cases of
+      // this suite: `work_orders.updated_at` is a timestamp without time zone,
+      // so an instant taken from the clock of the test is not a reliable
+      // comparison against the value the database returns.
+      const [request, context] = updateRequest(IDS.workOrderA1, {
+        status: 'cancelled',
+        customerId: IDS.customerA,
+        cancellationReason: 'Customer left',
+        expectedUpdatedAt: '2020-01-01T00:00:00.000Z',
+      })
+      const response = await updateWorkOrder(request, context)
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as { code?: string }
+      expect(body.code).toBe('CONFLICT')
+
+      expect(recordedStatements.some((text) => /from "customers"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "sales"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "users"[\s\S]*for update/.test(text))).toBe(false)
+    })
+
+    it('answers the rule of the stock location before the refusal of an unlinked cancellation', async () => {
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.workOrders)
+          .set({ status: 'invoiced', saleId: null, updatedAt: new Date() })
+          .where(eq(schema.workOrders.id, IDS.workOrderA1))
+      })
+
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      // The work order is not a draft, so the change of its stock location is
+      // refused by the rule of the route, before the refusal of the unlinked
+      // cancellation.
+      const [request, context] = updateRequest(IDS.workOrderA1, {
+        status: 'cancelled',
+        customerId: IDS.customerA,
+        warehouseId: IDS.warehouseA2,
+        cancellationReason: 'Customer left',
+      })
+      const response = await updateWorkOrder(request, context)
+      expect(response.status).toBe(400)
+      const body = (await response.json()) as { error?: string }
+      expect(body.error).toContain('Cannot change warehouse after work order is confirmed')
+
+      expect(recordedStatements.some((text) => /from "customers"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "sales"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "users"[\s\S]*for update/.test(text))).toBe(false)
+    })
+
+    it('answers an unavailable supplied reference before the refusal of an unlinked cancellation', async () => {
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.workOrders)
+          .set({ status: 'invoiced', saleId: null, updatedAt: new Date() })
+          .where(eq(schema.workOrders.id, IDS.workOrderA1))
+      })
+
+      actAs(companyActorA())
+      recordStatements()
+      recordedStatements = []
+      // The customer of the body belongs to another tenant: the availability
+      // check answers before the refusal of the unlinked cancellation, and it
+      // takes no row lock to do so.
+      const [request, context] = updateRequest(IDS.workOrderA1, {
+        status: 'cancelled',
+        customerId: IDS.customerB,
+        cancellationReason: 'Customer left',
+      })
+      const raw = await readRaw(await updateWorkOrder(request, context))
+
+      expect(raw.status).toBe(400)
+      expect(raw.body).toBe(EXPECTED_LEGACY_BODY)
+      expect(recordedStatements.some((text) => /from "customers"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "sales"[\s\S]*for update/.test(text))).toBe(false)
+      expect(recordedStatements.some((text) => /from "users"[\s\S]*for update/.test(text))).toBe(false)
+    })
+
     it('refuses a cancellation whose stored invoice belongs to another tenant', async () => {
       const foreignSale = await prepareForeignInvoice()
       await prepareInvoiceableWorkOrder()

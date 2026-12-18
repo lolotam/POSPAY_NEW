@@ -490,7 +490,11 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   //     -> the document-number counter advisory lock: nextCounterNumber
   //        (src/lib/db/document-number.ts:278) takes its lock in
   //        incrementCounter (src/lib/db/document-number.ts:226)
-  //     -> items / warehouse_stock, then the writes themselves
+  //     -> items / warehouse_stock
+  //     -> chart_of_accounts: the accounts of the ledger, FOR NO KEY UPDATE in
+  //        acquireGLLocks and in createGLEntries (src/lib/accounting/gl.ts),
+  //        after the fiscal_years rows those take FOR KEY SHARE, and then the
+  //        writes themselves
   //
   // Every series of documents has a counter key of its own ('INV' and 'RTN'
   // for the invoices and the returns, 'WO' for the work orders), so two
