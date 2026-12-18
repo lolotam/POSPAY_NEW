@@ -221,3 +221,8 @@ The printing suite (`12-browser-printing.spec.ts`) reads three more keys:
 `KITCHEN_PRINT_CANCELLED_NUMBER`. They point at a running order, a settled order and a
 cancelled order with their kitchen batches, which this script does not build; provision them by
 hand before running that suite.
+
+## Timing on the dev server
+
+- Spec 09 waits at most `KITCHEN_E2E_DELIVERY_MS` (default `2000`) for a confirmed send to show on the kitchen screen: SC-001 in `specs/002-order-to-kitchen-integrity/spec.md` requires 2 seconds. A run against `next dev` may set it to `5000`. Report such a pass as "pass with relaxed timing", not as a pass.
+- Before its tests, spec 09 warms the dev server once: it opens the register and the kitchen pages and calls the kitchen-orders, items and send routes, so the first compile of a route is never counted inside a timed step.

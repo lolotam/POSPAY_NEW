@@ -50,6 +50,35 @@ async function checkLayout(page: Page, width: number) {
   }
 }
 
+// SC-001 (specs/002-order-to-kitchen-integrity/spec.md): a confirmed send shows
+// on the kitchen screen within 2 seconds. A run against the dev server may set
+// KITCHEN_E2E_DELIVERY_MS (e.g. 5000); such a pass is "pass with relaxed timing".
+const DELIVERY_MS = Number(process.env.KITCHEN_E2E_DELIVERY_MS || 2000)
+
+// The dev server compiles each page and route on its first hit. Warm the
+// register, the kitchen and the order routes once so that compile time never
+// lands inside a timed step.
+test.beforeAll(async ({ browser }, testInfo) => {
+  testInfo.setTimeout(180_000)
+  const baseURL = testInfo.project.use.baseURL
+  const slug = configured('KITCHEN_TEST_SLUG')
+  const context = await browser.newContext({ baseURL })
+  try {
+    await loginViaAPI(context.request, configured('KITCHEN_CASHIER_EMAIL'), configured('KITCHEN_CASHIER_PASSWORD'), slug)
+    const unknown = '/api/restaurant-orders/00000000-0000-0000-0000-000000000000'
+    await Promise.all([
+      context.request.get('/c/' + slug + '/pos'),
+      context.request.get('/c/' + slug + '/restaurant/kitchen'),
+      context.request.get('/api/kitchen-orders?activeOnly=true'),
+      // Refused requests still compile the routes; their answers are ignored.
+      context.request.post(unknown + '/items', { data: {} }),
+      context.request.post(unknown + '/send', { data: {} }),
+    ])
+  } finally {
+    await context.close()
+  }
+})
+
 for (const locale of ['ar', 'en'] as const) {
   for (const width of [390, 820, 1024, 1440]) {
     test('confirmed send and kitchen access ' + locale + ' ' + width, async ({ browser, baseURL }) => {
@@ -132,7 +161,7 @@ for (const locale of ['ar', 'en'] as const) {
         const { batch,order } = await response.json()
         expect(batch.id).toBeTruthy()
         const card = kitchen.locator('[data-batch-id="' + batch.id + '"]')
-        const deadline=lostNotification?20000:2000
+        const deadline=lostNotification?20000:DELIVERY_MS
         await expect(card).toContainText('Hummus',{timeout:deadline})
         await expect(card).toContainText(note)
         expect(Date.now() - confirmed).toBeLessThanOrEqual(deadline)
