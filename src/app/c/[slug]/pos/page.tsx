@@ -1505,7 +1505,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     if (requestedBill?.selection) return
     // The register of a restaurant writes the order of the restaurant: a
     // product the role of the person may not order is never added.
-    if (config.enableKitchenSend && !canTakeRestaurantOrders) return
+    //
+    // A return is not an order of the restaurant: the lines of a return are
+    // the lines of the invoice that is returned, and the role that processes
+    // the returns may add them without taking the orders. Outside the return
+    // the gate of the taking of the orders stays the one it was.
+    const mayAddToCart = isReturnMode ? canProcessReturns : canTakeRestaurantOrders
+    if (config.enableKitchenSend && !mayAddToCart) return
     // Serial-tracked items need serial picker first
     if (item.trackSerialNumbers && !isReturnMode) {
       setSerialPickerItem(item)

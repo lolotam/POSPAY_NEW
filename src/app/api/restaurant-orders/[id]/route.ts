@@ -14,7 +14,7 @@ import { branchOutputs } from '@/lib/print/branch-outputs'
 import { recordedWithdrawals, kitchenProjection, settleKitchen, validateReason, withdraw } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { requireAnyPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantBillParts, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
@@ -255,8 +255,34 @@ export async function PUT(
     }
     requestTenantId = session.user.tenantId
 
-    const permError = requirePermission(session, 'takeRestaurantOrders')
+    // The door of the route is open to the people who take the orders of the
+    // restaurant and to the people who drive the station of it: the dispatch
+    // of a delivery is the work of the station, and it must not be refused
+    // before the branch that reads the command is reached. Every command
+    // that is NOT a dispatch asks for the permission of taking the orders
+    // below, before it writes anything.
+    const permError = requireAnyPermission(session, ['takeRestaurantOrders', 'manageRestaurantOrders'])
     if (permError) return permError
+
+    // The body of the request is read once, here: the command of a dispatch is
+    // known from it, and it is the only command the station of the restaurant
+    // may send without taking the orders.
+    const candidate = await request.clone().json().catch(() => null)
+    const candidateBody = candidate && typeof candidate === 'object'
+      ? candidate as Record<string, unknown>
+      : null
+    const dispatchCommand = !!candidateBody && (
+      candidateBody.deliveryStatus !== undefined ||
+      candidateBody.driverName !== undefined ||
+      candidateBody.driverPhone !== undefined ||
+      candidateBody.estimatedDeliveryTime !== undefined
+    )
+    // Every change that is not the dispatch of a delivery is the work of the
+    // people who take the orders of the restaurant.
+    if (!dispatchCommand) {
+      const denied = requirePermission(session, 'takeRestaurantOrders')
+      if (denied) return denied
+    }
 
     const userId = binding?.userId ?? await resolveUserIdRequired(session)
     const paramsParsed = validateParams(await params, idParamSchema)
@@ -284,11 +310,14 @@ export async function PUT(
     if (storedOrder) {
       assertRowFoundInScope(scopeOf(session), visibleRow(scopeOf(session), storedOrder))
     }
-    if (storedOrder?.orderType && !canTakeOrderType(session, storedOrder.orderType)) {
+    // The dispatch of a delivery is not a change of the order: the type of
+    // the stored order (a delivery, that the waiter never takes) does not
+    // refuse it. Every other command keeps the check of the type, because it
+    // is the people who take the orders that change an order.
+    if (!dispatchCommand && storedOrder?.orderType && !canTakeOrderType(session, storedOrder.orderType)) {
       return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
     }
     if(!binding && await isPrepared(request))return direct(request,'order.update',id)
-    const candidate=await request.clone().json().catch(()=>null)
     if(candidate && typeof candidate==='object' && 'restaurantBillPartId' in candidate){
       const denied=requirePermission(session,'createSales')
       if(denied)return denied
@@ -362,13 +391,22 @@ export async function PUT(
       }
     }
     const changes = parsed.data
+    // The command of a dispatch is the only one the station of the restaurant
+    // may send without taking the orders: it writes the delivery, not the
+    // order. Every other command asks again for the permission of taking the
+    // orders, here, where the body of the request is known.
+    const dispatch = !!(deliveryStatus || driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined)
+    if (!dispatch) {
+      const denied = requirePermission(session, 'takeRestaurantOrders')
+      if (denied) return denied
+    }
     // The order type the role of the person may not take: the waiter takes
     // the orders of the tables and of the cars, never a takeaway or a
     // delivery.
-    if (changes.orderType !== undefined && !canTakeOrderType(session, changes.orderType)) {
+    if (!dispatch && changes.orderType !== undefined && !canTakeOrderType(session, changes.orderType)) {
       return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
     }
-    if (deliveryStatus || driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined) {
+    if (dispatch) {
       // The dispatch of a delivery is the work of the station of the
       // restaurant. It keeps the permission it had before this route was
       // opened to the cashier: the cashier collects the money of the counter,
