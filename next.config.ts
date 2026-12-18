@@ -9,6 +9,9 @@ import { contentSecurityPolicy, r2PublicOrigin } from './src/lib/security/conten
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  // The dev indicator badge covers controls on a phone viewport in the
+  // Playwright suites; e2e runs turn it off (it never exists in production).
+  ...(process.env.PLAYWRIGHT_E2E === '1' ? { devIndicators: false as const } : {}),
   // Opt-in client stats for a production next build --webpack.
   ...(process.env.ATTENDANCE_BUNDLE_STATS === '1' && {
     webpack(config, { dev, isServer }) {
