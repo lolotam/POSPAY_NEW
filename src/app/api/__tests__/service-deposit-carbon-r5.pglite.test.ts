@@ -440,7 +440,7 @@ it('refuses the tip of an invoice that a deposit of an appointment paid (#7)', a
     cartItems: [{ itemId: company.item, name: 'Service', quantity: 1, unitPrice: 8,
       performers: [{ userId: company.staff, shareBps: 10000 }] }],
     subtotal: 8, discount: 0, tax: 0, total: 8,
-    tipAmount: 2,
+    tipAmount: '2.000',
     paymentMethod: 'cash', amountPaid: 4,
   }))
   const body = await response.json() as { code?: string; error?: string }
@@ -449,4 +449,43 @@ it('refuses the tip of an invoice that a deposit of an appointment paid (#7)', a
   // Nothing was written: the server refused before the first row.
   expect((await query('SELECT count(*)::int AS count FROM sales WHERE tenant_id=$1',
     [company.tenantId])).rows[0].count).toBe(0)
+  expect((await query('SELECT count(*)::int AS count FROM sale_items WHERE tenant_id=$1',
+    [company.tenantId])).rows[0].count).toBe(0)
+  expect((await query('SELECT count(*)::int AS count FROM payments WHERE tenant_id=$1',
+    [company.tenantId])).rows[0].count).toBe(0)
+  expect((await query('SELECT applied, sale_id, state FROM service_deposits WHERE appointment_id=$1',
+    [appointmentId])).rows).toEqual([{ applied: '0.000', sale_id: null, state: 'held' }])
+}, 120000)
+
+/**
+ * Station 4.11 (Carbon round 5, finding 7): an invoice of an appointment
+ * with no tip is paid as usual: the refusal only stops a tip the deposit
+ * would have funded.
+ */
+it('accepts an appointment invoice with a zero tip (#7)', async () => {
+  const company = await seedPostingCompany()
+  const appointmentId = await seedAppointment(company, 1)
+  const depositId = await seedDeposit(company, appointmentId, [{ amount: '4.000', posted: true }], '4.000')
+  await query("UPDATE items SET selling_price='8.000' WHERE id=$1", [company.item])
+  const warehouse = await warehouseOf(company)
+
+  const response = await createSale(saleRequest({
+    appointment: { id: appointmentId, version: 1, depositVersion: 1 },
+    customerId: company.customer,
+    warehouseId: warehouse,
+    posOpeningEntryId: company.register.openingId,
+    cartItems: [{ itemId: company.item, name: 'Service', quantity: 1, unitPrice: 8,
+      performers: [{ userId: company.staff, shareBps: 10000 }] }],
+    subtotal: 8, discount: 0, tax: 0, total: 8,
+    tipAmount: '0.000',
+    paymentMethod: 'credit',
+  }))
+  const body = await response.json() as { id?: string; code?: string; error?: string }
+  expect([response.status, body.error ?? body.code ?? '']).toEqual([200, ''])
+  const sale = (await query('SELECT tip_amount FROM sales WHERE id=$1', [body.id])).rows[0]
+  expect(Number(sale.tip_amount)).toBe(0)
+  const deposit = (await query('SELECT applied, sale_id FROM service_deposits WHERE id=$1',
+    [depositId])).rows[0]
+  expect(Number(deposit.applied)).toBe(4)
+  expect(deposit.sale_id).toBe(body.id)
 }, 120000)
