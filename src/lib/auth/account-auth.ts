@@ -6,6 +6,7 @@ import crypto from 'crypto'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { authCookieScope } from '@/lib/auth/auth-cookie-options'
 import { createSession, validateSession } from '@/lib/auth/session-manager'
 import { checkRateLimit, recordRateLimitAttempt, clearRateLimit, LOGIN_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
@@ -13,13 +14,10 @@ import { signInWithGoogle } from '@/lib/auth/google-sign-in'
 import { LOCALE_COOKIE } from '@/i18n/config'
 import { cookies } from 'next/headers'
 
-// Determine cookie domain based on environment
-const getCookieDomain = () => {
-  if (process.env.NODE_ENV === 'production') {
-    return '.pospay.systems'
-  }
-  return undefined
-}
+// Cookie scope for all NextAuth cookies: follows the configured base domain
+// instead of NODE_ENV alone, so a local production build on localhost (E2E)
+// gets cookies the browser keeps.
+const cookieScope = authCookieScope()
 
 /**
  * The language the visitor was using on the sign-in page, if any.
@@ -146,8 +144,8 @@ export const {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
       }
     },
     callbackUrl: {
@@ -156,8 +154,8 @@ export const {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
       }
     },
     csrfToken: {
@@ -166,8 +164,8 @@ export const {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
       }
     },
     pkceCodeVerifier: {
@@ -176,8 +174,8 @@ export const {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
         maxAge: 60 * 15,
       }
     },
