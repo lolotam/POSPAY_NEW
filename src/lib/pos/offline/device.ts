@@ -69,8 +69,27 @@ export async function authenticated(request: Request, access: typeof requireBran
 export function admin(c:Context) {
   if (!['owner','manager'].includes(c.session.user.role) || requirePermission(c.session,'managePOS')) fail()
 }
+/**
+ * The register may take orders.
+ *
+ * Preparing the register, writing the orders and sending them to the kitchen
+ * ask the permission to take restaurant orders only: the waiter takes the
+ * orders of his tables and of his cars, and his register works without a
+ * connection.
+ */
+export function orderingAccess(c:Context) {
+  if (requirePermission(c.session,'takeRestaurantOrders')) fail()
+}
+
+/**
+ * The register may take the money.
+ *
+ * The sale and the settlement of an order ask the permission to create a sale
+ * on top of the permission to take the orders: a waiter whose company took
+ * createSales from his role never takes the money of the register.
+ */
 export function sellingAccess(c:Context) {
-  if (requirePermission(c.session,'manageRestaurantOrders') || requirePermission(c.session,'createSales')) fail()
+  if (requirePermission(c.session,'takeRestaurantOrders') || requirePermission(c.session,'createSales')) fail()
 }
 export async function profile(c:Context, branchId:string, profileId:string, assigned=false) {
   c.access(scopeOf(c.session),branchId)
@@ -109,7 +128,7 @@ export async function issue(c:Context, input:z.infer<typeof ceremony>, options?:
   } else {
     const d=await locked(c,input.deviceId)
     if(input.purpose==='prepare' && ['manager','owner'].includes(c.session.user.role)) admin(c)
-    else sellingAccess(c)
+    else orderingAccess(c)
     branchId=d.branchId
     deviceId=d.id
     binding={keyThumbprint:d.keyThumbprint,version:d.grantVersion}

@@ -618,7 +618,7 @@ export async function posSearchItem(page: Page, searchText: string): Promise<voi
   await page.waitForLoadState('networkidle')
 }
 
-export async function posClickItem(page: Page, itemName: string): Promise<void> {
+export async function posClickItem(page: Page, itemName: string, itemId?: string): Promise<void> {
   // Dismiss any blocking modal first
   await posDismissAnyModal(page)
 
@@ -626,7 +626,11 @@ export async function posClickItem(page: Page, itemName: string): Promise<void> 
   await openProductsPane(page)
 
   // Product cards are <button> elements with aspect-square div inside
-  const itemCard = page.locator('button').filter({ hasText: itemName })
+  // The seeded item is picked by its id when the suite knows it: a local
+  // catalog may hold another card with the same name.
+  const itemCard = itemId
+    ? page.locator('button[data-item-id="' + itemId + '"]')
+    : page.locator('button').filter({ hasText: itemName })
   // Wait for item to appear in grid after search
   await itemCard.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {})
   try {

@@ -5,6 +5,8 @@ import { Button } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { useLocale, useTranslations } from 'next-intl'
 import type { OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
+import { useAllowedOrderTypes } from '@/hooks/usePermission'
+import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 
 export const openOrderControl = 'min-h-[44px] min-w-[44px] rounded-md border border-pp-border px-3'
 
@@ -15,6 +17,9 @@ export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
 }) {
   const t = useTranslations('posCheckout.openOrders')
   const locale = useLocale()
+  // The order types the person may take, as the server decided them: the
+  // order of a type the role never takes cannot be resumed on the register.
+  const allowedOrderTypes = useAllowedOrderTypes()
   const [open, setOpen] = useState(false)
   const [staleOnly, setStaleOnly] = useState(false)
   const [page, setPage] = useState(1)
@@ -79,7 +84,8 @@ export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
                 {order.stale && <p className="font-semibold">{t('stale')}</p>}
                 {order.blocked && <p>{t('unavailable')}</p>}
               </div>
-              <Button className={openOrderControl} disabled={resumeDisabled || order.blocked}
+              <Button className={openOrderControl}
+                disabled={resumeDisabled || order.blocked || !allowedOrderTypes.includes(order.orderType as RestaurantOrderType)}
                 aria-label={t('resumeOrder', { number: order.orderNo })}
                 onClick={() => { onResume(order); setOpen(false) }}>{t('resume')}</Button>
             </li>

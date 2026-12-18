@@ -183,4 +183,8 @@ it('includes settlement only on prepared order grants with cash',async()=>{
  expect(allowedOperations(true,true)).toEqual(expect.arrayContaining(['sale.create','order.complete']))
  expect(allowedOperations(true,false)).not.toContain('sale.create')
  expect(allowedOperations(false,true)).toEqual([])
+ // The money operations leave the register of a person who may not take the
+ // money: the waiter whose company took createSales from his role keeps the
+ // orders and the kitchen, and never the sale.
+ expect(allowedOperations(true,true,true,false)).toEqual(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff'])
 })

@@ -2,8 +2,9 @@ import { and,eq,gte,isNotNull } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import type { z } from 'zod'
 import { posProfilePaymentMethods as methods, posOfflineCredentials as credentials, posOfflineChallenges as challenges, posOfflineGrants as grants, settings } from '@/lib/db/schema'
+import { requirePermission } from '@/lib/auth/roles'
 import type { grantRequest } from '@/lib/validation/schemas/offline-pos'
-import { type Context, consume,digest,fail,locked,profile,sellingAccess } from './device'
+import { type Context, consume,digest,fail,locked,orderingAccess,profile } from './device'
 import { fresh,personalWhere } from './webauthn'
 import { signed,keyRing } from './signing'
 
@@ -15,7 +16,7 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   const d=await locked(c,input.deviceId)
   const auth=fresh(c,d)
   if(!grantWindow(auth,d.id,input.signInProof,Date.now()))return fail(403,'FRESH_SIGN_IN_REQUIRED')
-  sellingAccess(c)
+  orderingAccess(c)
   await profile(c,d.branchId,d.posProfileId,true)
   if(d.storageGap)return fail(409,'RECONCILIATION_REQUIRED')
   const [credential]=await c.db.select().from(credentials).where(and(personalWhere(c,d),eq(credentials.id,input.credentialId))).for('share')
@@ -39,8 +40,12 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   const iat=Math.floor(Date.now()/1000),exp=iat+86400
   const enabled=await c.db.select({method:methods.paymentMethod}).from(methods).where(and(
     eq(methods.tenantId,c.tenantId),eq(methods.posProfileId,d.posProfileId)))
+  // The money operations leave the grant of a person who may not take the
+  // money: the register of a waiter whose company took createSales from his
+  // role never offers the sale, and the server refuses it as well.
+  const maySell=!requirePermission(c.session,'createSales')
   const allowedActions=allowedOperations(!!input.orderEntry,enabled.some(p=>p.method==='cash'),
-    enabled.some(p=>p.method==='knet'||p.method==='card'))
+    enabled.some(p=>p.method==='knet'||p.method==='card'),maySell)
   const common={tenantId:c.tenantId,branchId:d.branchId,deviceId:d.id,userId:c.userId,membershipId:c.membershipId,
     grantVersion:d.grantVersion,credentialId:credential.id,credentialVersion:credential.version,idleMinutes}
   const material=signed(c.origin,'offline-pos',{...common,jti,iat,exp,installationId:d.installationId,activityId:d.activityId,
@@ -51,7 +56,14 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   return NextResponse.json({grant:material.token,grantId:jti,publicKeys:material.publicKeys,recoveryKeyId:material.recoveryKeyId,recoveryKey:keyRing().recoveryKey,serverTime:new Date()},{status:201})
 }
 
-export function allowedOperations(orderEntry:boolean,cash:boolean,terminal=false){
+/**
+ * The operations the register of a person may run offline.
+ *
+ * The money operations ask the permission to create a sale: the register of a
+ * person who may not take the money never offers the sale, the settlement
+ * and the terminal, and the server refuses them as well.
+ */
+export function allowedOperations(orderEntry:boolean,cash:boolean,terminal=false,maySell=true){
  return orderEntry?['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff',
-   ...(terminal?['payment.verify']:[]),...(cash?['sale.create']:[]),...(cash||terminal?['order.complete']:[])]:[]
+   ...(maySell&&terminal?['payment.verify']:[]),...(maySell&&cash?['sale.create']:[]),...(maySell&&(cash||terminal)?['order.complete']:[])]:[]
 }

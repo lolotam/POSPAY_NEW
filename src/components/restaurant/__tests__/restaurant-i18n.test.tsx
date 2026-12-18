@@ -42,10 +42,20 @@ jest.mock('next-auth/react', () => ({
   signOut: jest.fn(),
 }))
 
-let mockReload:()=>Promise<void>
+// The drawer reads the permissions and the order types of the person; this suite is about the texts, so the person may do everything.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
+
+// Every live listener of the drawer (the drawer and its split panel) gets
+// the reload, as a real realtime event reaches them all.
+const mockListeners=new Set<()=>Promise<void>|void>()
+const mockReload=async()=>{ for(const listener of [...mockListeners]) await listener() }
+beforeEach(()=>mockListeners.clear())
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: (callback:typeof mockReload) => {
-    mockReload=callback
+  useRealtimeData: (callback:()=>Promise<void>|void) => {
+    mockListeners.add(callback)
     return {refresh:jest.fn(),isRealtime:false,isConnected:false}
   },
 }))
@@ -77,6 +87,8 @@ const ORDER = {
   cancellationReason: null,
   createdAt: '2026-12-05T10:00:00.000Z',
   updatedAt: '2026-12-05T10:00:00.000Z',
+  // The route of the order answers canOpenPos: the person may open the register on this order, so the drawer offers its money.
+  canOpenPos: true,
   table: { id: 'table-5', name: 'Table 5', area: 'Main Hall' },
   customer: null,
   items: [

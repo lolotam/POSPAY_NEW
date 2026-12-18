@@ -185,7 +185,11 @@ export function ToastContainer() {
       align="end"
       expanded
       maxVisible={Number.MAX_SAFE_INTEGER}
-      className="fixed bottom-4 end-4 start-auto m-0 w-[calc(100vw-2rem)] max-w-sm z-[100] pointer-events-none"
+      // On a phone the toast sits at the top: at the bottom it covered the
+      // actions of the cart (Pay Bill), which is the one button the person
+      // of the register has to press (round 9). From the tablet upwards the
+      // region stays at the bottom, where it was.
+      className="fixed top-3 bottom-auto end-4 start-auto m-0 w-[calc(100vw-2rem)] max-w-sm z-[100] pointer-events-none md:top-auto md:bottom-4"
     >
       {(item) => {
         const toastType = (item.type in iconMap ? item.type : 'info') as ToastType

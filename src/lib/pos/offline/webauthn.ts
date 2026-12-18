@@ -8,7 +8,7 @@ import type { z } from 'zod'
 import { posOfflineCredentials as credentials,posOfflineChallenges as challenges,posOfflineGrants as grants } from '@/lib/db/schema'
 import type { personal } from '@/lib/validation/schemas/offline-pos'
 import { decode, p256SignatureToRaw } from './credential'
-import { type Context, type Device, consume, digest, fail, locked, profile, sellingAccess } from './device'
+import { type Context, type Device, consume, digest, fail, locked, orderingAccess, profile } from './device'
 import { signed } from './signing'
 
 export function fresh(c:Context,d:Device){
@@ -23,7 +23,7 @@ export const personalWhere=(c:Context,d:Device)=>and(eq(credentials.tenantId,c.t
 
 export async function options(c:Context,d:Device,register:boolean,replace?:string){
   fresh(c,d)
-  sellingAccess(c)
+  orderingAccess(c)
   await profile(c,d.branchId,d.posProfileId,true)
   const [old]=await c.db.select().from(credentials).where(personalWhere(c,d))
   const id=new URL(c.origin).hostname
@@ -88,7 +88,7 @@ async function verifyES256Assertion(
 export async function person(c:Context,input:z.infer<typeof personal>,id?:string){
   const d=await locked(c,input.deviceId)
   const auth=fresh(c,d)
-  sellingAccess(c)
+  orderingAccess(c)
   await profile(c,d.branchId,d.posProfileId,true)
   const binding=await consume(c,input,id?'credential_assert':'credential_register',d)
   const config={expectedChallenge:input.challenge,expectedOrigin:c.origin,expectedRPID:new URL(c.origin).hostname,requireUserVerification:true}

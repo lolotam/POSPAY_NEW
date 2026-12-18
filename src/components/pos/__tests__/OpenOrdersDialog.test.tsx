@@ -4,6 +4,12 @@ import { renderWithIntl } from '@/test-utils/intl'
 import { OpenOrdersDialog } from '@/components/pos/OpenOrdersDialog'
 import type { OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 
+// The dialog reads the order types of the person; this suite is about the open orders, so the person may take every type.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
+
 const branchId = 'b0000000-0000-4000-8000-000000000001'
 const overdue: OpenRegisterOrder = {
   id: 'overdue', orderNo: 'ORD-1', orderType: 'takeaway', stale: true, blocked: false,

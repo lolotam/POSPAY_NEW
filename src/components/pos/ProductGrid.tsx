@@ -26,6 +26,8 @@ interface ProductGridProps {
   onCategoryChange: (categoryId: string | null) => void
   onAddToCart: (item: Item) => void
   isReturnMode: boolean
+  /** The person may process returns; without it the Return entry is hidden. */
+  canProcessReturns?: boolean
   searchingItems: boolean
   hasMoreItems: boolean
   activeShift: ActiveShift | null
@@ -131,6 +133,7 @@ export function ProductGrid({
   onCategoryChange,
   onAddToCart,
   isReturnMode,
+  canProcessReturns = true,
   searchingItems,
   hasMoreItems,
   activeShift,
@@ -237,7 +240,7 @@ export function ProductGrid({
           </div>
 
           {/* Return Button */}
-          {!isReturnMode && (
+          {!isReturnMode && canProcessReturns && (
             <button
               data-testid="pos-returns" onClick={() => cartHasItems ? onReturnModeConfirm() : onOpenReturnLookup()}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 bg-pp-danger-soft text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft transition-colors flex-shrink-0"
@@ -275,6 +278,7 @@ export function ProductGrid({
             return (
               <RegisterChoice
                 key={item.id}
+                data-item-id={item.id}
                 onClick={() => onAddToCart(item)}
                 disabled={isOutOfStock && !isReturnMode}
                 className={`flex h-auto flex-col items-stretch justify-start gap-0 overflow-hidden whitespace-normal bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all ${

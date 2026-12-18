@@ -61,7 +61,7 @@ function preview(data: Record<string, unknown>, order = f.t7.order) {
   return POST(request, { params: Promise.resolve({ id: order.id }) })
 }
 
-it.each(['manageRestaurantOrders','createSales'])('requires %s before exposing an allocation',async permission=>{
+it.each(['takeRestaurantOrders','createSales'])('requires %s before exposing an allocation',async permission=>{
   const guard=jest.spyOn(roles,'requirePermission').mockImplementation((_,requested)=>
     requested===permission?NextResponse.json({error:'Denied'},{status:403}):null)
   try {

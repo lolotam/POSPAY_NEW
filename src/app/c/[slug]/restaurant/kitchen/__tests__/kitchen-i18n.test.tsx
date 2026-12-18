@@ -37,7 +37,12 @@ jest.mock('next/server', () => ({
 }))
 
 jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: null, status: 'unauthenticated' }),
+  // The chef drives the station of the kitchen: the actions of the station
+  // are shown to the roles that hold manageRestaurantOrders.
+  useSession: () => ({
+    data: { user: { id: 'user-1', role: 'chef', tenantId: 'tenant-1' } },
+    status: 'authenticated',
+  }),
   signOut: jest.fn(),
 }))
 

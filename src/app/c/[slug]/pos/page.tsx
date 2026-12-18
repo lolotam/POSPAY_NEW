@@ -15,6 +15,7 @@ import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
+import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
 import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -104,6 +105,7 @@ import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
+import { usePermission, useAllowedOrderTypes } from '@/hooks/usePermission'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
 import {
@@ -461,6 +463,29 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const config = usePOSBusinessConfig()
   const company = useCompany()
   const { data: session } = useSession()
+  // The permissions of the screen: a control the role of the person may not
+  // use is not shown, so no button of the screen answers 403.
+  const canTakeRestaurantOrders = usePermission('takeRestaurantOrders')
+  const canCreateSales = usePermission('createSales')
+  // The refund is the work of the people who may process returns: it does not
+  // follow the collection of the money, so a role that may process a return
+  // without taking the orders of the restaurant keeps it.
+  const canProcessReturns = usePermission('processReturns')
+  // The money is collected by the people who may create a sale: the
+  // permission to open the register is not the permission to take the money.
+  // In a restaurant every sale of the company asks the permission of the
+  // order taking, so the button of the payment follows it there.
+  // The rule is the one of the policy, so the screen and the routes answer
+  // the same way.
+  const canCollectPayment = canCollectPaymentFor(
+    company.businessType,
+    canCreateSales,
+    canTakeRestaurantOrders,
+  )
+  // The order types the person may take, as the server decided them: the
+  // waiter takes the orders of the tables and of the cars, and never a
+  // takeaway or a delivery.
+  const orderTypesOfRole = useAllowedOrderTypes()
   const router = useRouter()
   const params = useParams()
 
@@ -601,7 +626,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [serialPickerItem, setSerialPickerItem] = useState<Item | null>(null)
 
   // Restaurant state
-  const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in')
+  const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery' | 'drive_through'>('dine_in')
   const [tables, setTables] = useState<RestaurantTable[]>([])
   const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
   const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
@@ -1478,6 +1503,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   function addToCart(item: Item) {
     if (requestedBill?.selection) return
+    // The register of a restaurant writes the order of the restaurant: a
+    // product the role of the person may not order is never added.
+    //
+    // A return is not an order of the restaurant: the lines of a return are
+    // the lines of the invoice that is returned, and the role that processes
+    // the returns may add them without taking the orders. Outside the return
+    // the gate of the taking of the orders stays the one it was.
+    const mayAddToCart = isReturnMode ? canProcessReturns : canTakeRestaurantOrders
+    if (config.enableKitchenSend && !mayAddToCart) return
     // Serial-tracked items need serial picker first
     if (item.trackSerialNumbers && !isReturnMode) {
       setSerialPickerItem(item)
@@ -2148,6 +2182,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   async function saveRestaurantLine(draft: CartItem) {
     if (requestedBill?.selection) return
+    // The order of the restaurant is written by the people who may take
+    // orders: the route of the order refuses the others.
+    if (!canTakeRestaurantOrders) return
     setRestaurantPending(true)
     setRestaurantError('')
     try {
@@ -3892,7 +3929,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
           <BillButton
             onClick={() => setShowShiftOpenModal(true)}
-            className="max-lg:min-h-[44px] max-lg:min-w-[44px] w-full py-4 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg hover:from-pp-success hover:to-pp-success transition-all"
+            // The register of the money is opened by the people who may
+            // create a sale: the route of the shift refuses the others.
+            disabled={!canCreateSales}
+            className="max-lg:min-h-[44px] max-lg:min-w-[44px] w-full py-4 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg hover:from-pp-success hover:to-pp-success transition-all disabled:opacity-50"
           >
             {t('posPage.openShift')}
           </BillButton>
@@ -3929,10 +3969,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         </Suspense>
         {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}
           timeZone={formatting.context.timeZone} catalog={{menu:items,tables,customers,links:cart.flatMap(line=>line.modifiers??[])}}/>}
-        {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
+        {/* The register of the offline orders belongs to the people who take
+            the orders: the waiter prepares his register and writes the orders
+            of his tables and of his cars without a connection. The money of
+            the register stays with the people who may collect it, so the
+            controls of the cart ask the permission of the collection. */}
+        {company.businessType==="restaurant" && userId && canTakeRestaurantOrders && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
           tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
         {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
-        {config.enableKitchenSend && activeBranchId && <div className="flex shrink-0 flex-wrap gap-2 px-2 py-1">
+        {config.enableKitchenSend && activeBranchId && canTakeRestaurantOrders && <div className="flex shrink-0 flex-wrap gap-2 px-2 py-1">
           <OpenOrdersDialog key={activeBranchId} branchId={activeBranchId}
             resumeDisabled={registerBusy || !!cart.length || !!restaurantOrderId || isReturnMode}
             onResume={selectOpenOrder} />
@@ -3946,10 +3991,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         itemCount={itemCount}
         products={
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {company.businessType==='restaurant' && activeBranchId && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
+            {company.businessType==='restaurant' && activeBranchId && canTakeRestaurantOrders && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
               <CashierAutoPrint mobileAlert={mobilePrintAlert} tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
             </div>}
             <ProductGrid
+              canProcessReturns={canProcessReturns}
               items={items}
               categories={categories}
               search={search}
@@ -4035,13 +4081,17 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             loyaltyProgram={loyaltyProgram}
             orderType={orderType}
             onOrderTypeChange={config.showOrderTypeSelector ? type => void changeService(type, type === 'dine_in' ? selectedTableId : null) : undefined}
+            allowedOrderTypes={orderTypesOfRole}
+            canTakeOrders={canTakeRestaurantOrders}
+            canCollectPayment={canCollectPayment}
+            canProcessReturns={canProcessReturns}
             tables={tables}
             selectedTableId={selectedTableId}
-            onRunningBills={config.enableKitchenSend?tableId=>setPicker({tableId}):undefined}
-            onTableSelect={config.showTableSelector && isCompanyScope ? handleTableSelect : undefined}
+            onRunningBills={config.enableKitchenSend&&canTakeRestaurantOrders?tableId=>setPicker({tableId}):undefined}
+            onTableSelect={config.showTableSelector && isCompanyScope && canTakeRestaurantOrders ? handleTableSelect : undefined}
             tipAmount={tipAmount}
             onTipChange={config.enableTips ? tip=>void updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>setTipAmount(tip)) : undefined}
-            onSendToKitchen={config.enableKitchenSend ? handleSendToKitchen : undefined}
+            onSendToKitchen={config.enableKitchenSend && canTakeRestaurantOrders ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
             restaurantReview={restaurantQueue.reviewDraft()
@@ -4066,7 +4116,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       />
       </RegisterFrame>
 
-      {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId} onClose={()=>setPicker(null)}
+      {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId}
+        maySplit={(orderType)=>canTakeRestaurantOrders&&canCreateSales&&(orderTypesOfRole as readonly string[]).includes(orderType)} onClose={()=>setPicker(null)}
         onSelect={(id,paid)=>{
           if(restaurantPending || restaurantQueue.pending() || restaurantQueue.disputed() || restaurantQueue.reviewDraft())return
           if(paid){setPicker(null);setRecovery(id);return}

@@ -30,6 +30,10 @@ it runs. The wording of the failure is the one of the suite that reads the varia
 | `KITCHEN_COOK_PASSWORD` | Password of the cook/chef. | `ChangeMe-123` |
 | `KITCHEN_SALES_EMAIL` | Login of the sales user. This user must **not** have kitchen access; the suites assert `403` on `/api/kitchen-orders`. | `kitchen.sales@example.test` |
 | `KITCHEN_SALES_PASSWORD` | Password of the sales user. | `ChangeMe-123` |
+| `KITCHEN_MANAGER_EMAIL` | Login of the manager of the station of the restaurant. The handover suite cancels with it the bill that was already sent to the kitchen: the cashier may not cancel it. | `kitchen.manager@example.test` |
+| `KITCHEN_MANAGER_PASSWORD` | Password of the manager. | `ChangeMe-123` |
+| `KITCHEN_WAITER_EMAIL` | Login of the waiter. It takes the orders of the tables and of the cars and never touches a takeaway. | `kitchen.waiter@example.test` |
+| `KITCHEN_WAITER_PASSWORD` | Password of the waiter. | `ChangeMe-123` |
 | `KITCHEN_ITEM_ID` | Id of the menu item the suites sell. It must be the item named `Hummus` priced `1.250`. | `3f1c0d5e-7a2b-4c8d-9e10-5b6c7d8e9f01` |
 | `KITCHEN_AVAILABLE_TABLE` | Id of a table that is free: status `available` and no current order. | `9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d` |
 | `KITCHEN_RESERVED_TABLE` | Id of the reserved table. It must carry a confirmed reservation for today. | `1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9` |
@@ -109,7 +113,9 @@ says what the suites expect of them.
    - one cashier (POS access),
    - a second cashier (POS access),
    - a cook/chef with kitchen access,
-   - a sales user without kitchen access.
+   - a sales user without kitchen access,
+   - a manager of the station of the restaurant (`manageRestaurantOrders`),
+   - a waiter of the tables and of the cars (POS access).
 2. **Menu item** — `Hummus`, priced `1.250`, sellable through the restaurant POS and reachable by
    the item search of the product grid.
 3. **An available table** — free, with no current order, used for the handover and the claim race.
@@ -130,8 +136,10 @@ in the environment.
 
 `seed` (idempotent, one transaction):
 
-- the four people of the fixture (`cashier.<slug>@e2e-kitchen.test`,
-  `second_cashier.<slug>@e2e-kitchen.test`, `cook.<slug>@e2e-kitchen.test` and `sales.<slug>@e2e-kitchen.test`;
+- the six people of the fixture (`cashier.<slug>@e2e-kitchen.test`,
+  `second_cashier.<slug>@e2e-kitchen.test`, `cook.<slug>@e2e-kitchen.test`,
+  `sales.<slug>@e2e-kitchen.test`, `manager.<slug>@e2e-kitchen.test` and
+  `waiter.<slug>@e2e-kitchen.test`;
   the slug keeps two seeded companies from sharing accounts),
   with random passwords hashed with bcrypt; every run rotates the
   passwords and rewrites the env file, so the file always holds the passwords that work;
@@ -143,8 +151,9 @@ in the environment.
 - a confirmed reservation for today on `E2E-T2`, so the release of a table gives back
   `reserved` (`src/lib/pos/restaurant-bill.ts` looks for a reservation of the day of the
   company);
-- an open POS shift for each of the two cashiers on the register of the company, with a number
-  of the daily series of the shifts (`POS-YYYYMMDD-NNN`).
+- an open POS shift for each of the two cashiers and for the waiter on the register of the
+  company, with a number of the daily series of the shifts (`POS-YYYYMMDD-NNN`). The waiter
+  carries the POS profile of the register like the cashiers, so it can open the register.
 
 `reset` (between two runs of the suites):
 
@@ -197,16 +206,17 @@ Load the file into the shell before running the suites:
     # bash
     set -a; . ./.env.kitchen-e2e.local; set +a
 
+### The role of the people of the fixture
+
+The cashier holds `takeRestaurantOrders`, so it opens an order, closes it and tips it. The
+waiter holds the same permission, but it takes the orders of the tables and of the cars only.
+The manager holds `manageRestaurantOrders`, so it cancels an order that was already sent to the
+kitchen: the handover suite signs it in and cancels with it.
+
 ### The role of the cashiers
 
-`seed` gives the two cashiers the role `cashier`, which `KITCHEN_SEED_CASHIER_ROLE`
-overrides (for example `manager`). The reason is in `src/lib/auth/roles.ts`:
-`manageRestaurantOrders` is not granted to `cashier` yet, so a cashier cannot open a
-restaurant order, and the handover suite needs two people who can. Until the pending roles
-change lands, seed the fixture with:
-
-    $env:KITCHEN_SEED_CASHIER_ROLE = 'manager'
-    npx tsx e2e/fixtures/kitchen-seed.ts seed
+`seed` gives the two cashiers the real role `cashier`, which holds `takeRestaurantOrders`
+(`src/lib/auth/roles.ts`), so both can open a restaurant order and take payment.
 
 The script warns when the role it wrote cannot open a restaurant order. The warning reads
 the role the database really stores for the two cashiers (`users.role` and

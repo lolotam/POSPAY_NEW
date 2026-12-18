@@ -36,7 +36,12 @@ jest.mock('next/server', () => ({
 }))
 
 jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: null, status: 'unauthenticated' }),
+  // The chef drives the station of the kitchen: the actions of the station
+  // are shown to the roles that hold manageRestaurantOrders.
+  useSession: () => ({
+    data: { user: { id: 'user-1', role: 'chef', tenantId: 'tenant-1' } },
+    status: 'authenticated',
+  }),
   signOut: jest.fn(),
 }))
 
@@ -112,6 +117,18 @@ beforeEach(() => {
     }
     if (target.includes('retractions')) {
       return { ok: true, headers: headers({}), json: async () => [] }
+    }
+    if (target.includes('/api/role-permissions/effective')) {
+      // The grants of the real cook: the chef drives the station of the
+      // kitchen and takes the orders of the restaurant.
+      return {
+        ok: true,
+        headers: headers({}),
+        json: async () => ({
+          permissions: { manageRestaurantOrders: true, takeRestaurantOrders: true },
+          allowedOrderTypes: ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+        }),
+      }
     }
     return { ok: true, headers: headers({}), json: async () => ({}) }
   }) as unknown as typeof fetch

@@ -4,6 +4,8 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
+import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { removeRestaurantOrderItemSchema, updateRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { restaurantOrderItems, restaurantOrders } from '@/lib/db/schema'
@@ -24,7 +26,7 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({error:'Unauthorized'}, {status:401})
-    const denied = requirePermission(session, 'manageRestaurantOrders')
+    const denied = requirePermission(session, 'takeRestaurantOrders')
     if (denied) return denied
     const resource = validateParams(await params, z.object({id:z.string().uuid(),itemId:z.string().uuid()}))
     if (!resource.success) return resource.response
@@ -45,6 +47,9 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
       const shift = await lockTableBillWrites(db,tenantId,preview.branchId)
       if (!canChangeTableBillAmount(shift)) refuse('Shift closed',409)
       const order = await lockBill(db,tenantId,scope,id,data.expectedUpdatedAt)
+      // The order type of the order the person touches: the waiter never
+      // touches a takeaway or a delivery, not even one that is already there.
+      if (!canTakeOrderType(session, order.orderType)) refuse('Order type not allowed', 403, ORDER_TYPE_NOT_ALLOWED)
       if (order.status !== 'open' || order.branchId !== preview.branchId) refuse('Cannot edit order',409)
       await assertUnpaid(db,order)
       const target = and(eq(restaurantOrderItems.tenantId,tenantId),eq(restaurantOrderItems.orderId,id),

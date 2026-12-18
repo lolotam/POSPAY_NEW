@@ -9,19 +9,20 @@ import type { z } from 'zod'
 import { resolveBranch } from '@/lib/branches/operations'
 import { scopeOf } from '@/lib/branches/scope'
 import { requirePermission } from '@/lib/auth/roles'
+import { orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
 import { amount } from '@/lib/pos/restaurant-bill'
 import { items, tenants, warehouses, posOpeningEntries, posProfiles, posProfilePaymentMethods, posProfileItemGroups, customers,
   modifierGroups, modifiers, modifierGroupItems, taxTemplates, taxTemplateItems, restaurantOrders, restaurantTables,
   posOfflineGrants as grants, posOfflineCredentials as credentials, posOfflineDevices as devices } from '@/lib/db/schema'
 import { projectOrders } from '../restaurant-kitchen'
 import type { downloadRequest, readyRequest, gapRequest } from '@/lib/validation/schemas/offline-pos'
-import { audit, consume, type Context, deviceWhere, digest, fail, locked, profile, retry, sellingAccess } from './device'
+import { audit, consume, type Context, deviceWhere, digest, fail, locked, orderingAccess, profile, retry } from './device'
 import { signedPayload } from './credential'
 import { keyRing, signed } from './signing'
 
 async function facts(c:Context,input:z.infer<typeof downloadRequest>){
   const {db,tenantId,userId}=c
-  sellingAccess(c)
+  orderingAccess(c)
   const d=await locked(c,input.deviceId)
   const {branchId,posProfileId}=d
   if(d.storageGap)return fail(409,'RECONCILIATION_REQUIRED')
@@ -84,10 +85,16 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     .where(and(eq(modifierGroupItems.tenantId,tenantId),inArray(modifierGroupItems.itemId,menu.map(i=>i.id))))
   const orders=await db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),
     eq(restaurantOrders.branchId,branchId),isNull(restaurantOrders.saleId),inArray(restaurantOrders.status,['open','closed'])))
-  const bills=await projectOrders(db,tenantId,orders)
+  // The bills of the snapshot are the bills of the order types the person may
+  // take: the waiter never opens the takeaway of the counter, and the counter
+  // never opens the table of the waiter. The rule fails closed: a person who
+  // may take no order type at all gets no bill.
+  const allowedTypes=orderTypeAccess(c.session).types
+  const permittedOrders=allowedTypes.length?orders.filter(order=>allowedTypes.includes(order.orderType)):[]
+  const bills=await projectOrders(db,tenantId,permittedOrders)
   const tables=scopeOf(c.session).mode==='company' ? await db.select({id:restaurantTables.id,name:restaurantTables.name,status:restaurantTables.status})
     .from(restaurantTables).where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.isActive,true))) : []
-  const buyerIds=new Set(orders.flatMap(order=>order.customerId?[order.customerId]:[]))
+  const buyerIds=new Set(permittedOrders.flatMap(order=>order.customerId?[order.customerId]:[]))
   if(rules.defaultCustomerId)buyerIds.add(rules.defaultCustomerId)
   const permitted=buyerIds.size?await db.select({id:customers.id,name:customers.name,taxExempt:customers.taxExempt})
     .from(customers).where(and(eq(customers.tenantId,tenantId),inArray(customers.id,[...buyerIds]),isNull(customers.archivedAt))):[]
@@ -115,7 +122,11 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   }:undefined
   const content={credit,receiptPrefix:d.receiptPrefix,format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
     deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company,rules,payments,groups,
-    menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
+    menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,
+    // The order types the person may take, as the server decided them: the
+    // register works without a connection, so it cannot ask the server.
+    allowedOrderTypes:allowedTypes,
+    prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,
     revision:company.revision,currency:company.currency,contentDigest:digest(JSON.stringify(content))}).token
   return NextResponse.json({snapshotId,content,manifest,serverTime:new Date()})

@@ -393,11 +393,11 @@ export const PAGE_REGISTRY: PageEntry[] = [
   {
     path: '/restaurant/orders',
     name: 'Restaurant Orders',
-    description: 'Manage dine-in, takeaway, and delivery orders. View order queue, modify items, apply discounts, and process payments.',
+    description: 'Manage dine-in, takeaway, drive-through, and delivery orders. View order queue, modify items, apply discounts, and process payments.',
     module: 'restaurant',
     businessTypes: ['restaurant'],
-    permissions: ['manageRestaurantOrders'],
-    keywords: ['restaurant order', 'order', 'dine-in', 'takeaway', 'delivery', 'food order', 'table order'],
+    permissions: ['takeRestaurantOrders', 'manageRestaurantOrders'],
+    keywords: ['restaurant order', 'order', 'dine-in', 'takeaway', 'drive-through', 'delivery', 'food order', 'table order'],
   },
   {
     path: '/restaurant/kitchen',

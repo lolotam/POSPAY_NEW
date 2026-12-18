@@ -132,7 +132,7 @@ for (const locale of ['ar', 'en'] as const) {
         // The order type and the cart live behind the register's Cart tab on phones
         await openCartPane(pos)
         await pos.getByRole('button',{name:/Takeaway|سفري/i}).click()
-        await posClickItem(pos, 'Hummus')
+        await posClickItem(pos, 'Hummus', configured('KITCHEN_ITEM_ID'))
         const cart=(locale==='ar'?ar:en).cart
         const note='بدون ملح • Please pack separately • '.repeat(4).trim()
         // The cart pane holds the lines and the order controls on a phone, and
@@ -148,7 +148,7 @@ for (const locale of ['ar', 'en'] as const) {
         ])
         await Promise.all([
           pos.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/items') && r.ok()),
-          posClickItem(pos,'Hummus'),
+          posClickItem(pos,'Hummus',configured('KITCHEN_ITEM_ID')),
         ])
         await openCartPane(pos)
         await expectCartLine(pos, 'Hummus')

@@ -11,7 +11,7 @@ jest.mock('../offline/device', () => ({
   consume: jest.fn(),
   locked: jest.fn(),
   profile: jest.fn(),
-  sellingAccess: jest.fn(),
+  orderingAccess: jest.fn(),
 }))
 
 jest.mock('../offline/signing', () => ({

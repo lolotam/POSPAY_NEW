@@ -9,6 +9,7 @@ import {OfflineStatus} from './OfflineStatus'
 import {useLocale,useTranslations} from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import {displayMoney} from '@/lib/utils/money-values'
+import {OrderTypeIcon} from './OrderTypeIcon'
 
 type Row={id:string;orderNo:string;orderType:string;table?:{name:string};customer?:{name:string};serverName?:string;
   splitMode?:string|null;splitSummary?:{protected:boolean;partCount:number;unsettledPartCount:number}
@@ -27,7 +28,11 @@ export function runningQuery(type:string,page:number,tableId?:string){
  if(tableId) query.set('tableId',tableId)
  return query
 }
-export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
+export function RunningBillsModal({currency,tableId,onSelect,onClose,maySplit=()=>true}:{
+  // The page decides who may split a bill of a given order type (the split
+  // needs takeRestaurantOrders and createSales, and a type the role takes),
+  // so no split control that 403s is shown.
+  maySplit?:(orderType:string)=>boolean,
  currency:string;tableId?:string;onSelect:(id:string,paid:boolean)=>void;onClose:()=>void
 }){
  const moneyLocale=useMoneyLocale()
@@ -64,7 +69,7 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
     <a href="/pos/register" className={control+' inline-flex items-center'}>{t('openQueue')}</a>
     <Input aria-label={t('running.number')} className={control+' w-full border px-2'} value={search}
       onChange={e=>{setSearch(e.target.value);setPage(1)}}/>
-    {!tableId && <div className="flex flex-wrap gap-2">{(['all','dine_in','takeaway','delivery'] as const).map(key=>
+    {!tableId && <div className="flex flex-wrap gap-2">{(['all','dine_in','takeaway','delivery','drive_through'] as const).map(key=>
       <Button key={key} className={control+' px-2 aria-pressed:bg-pp-info-soft'} aria-pressed={(type||'all')===key}
         onClick={()=>{setType(key==='all'?'':key);setPage(1)}}>{t(('running.'+key) as 'running.all')}</Button>)}</div>}
     {failed && <p role="alert">{t('running.failed')}</p>}
@@ -74,10 +79,10 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
       <tbody>{rows.map(row=><tr key={row.id} className="border-t">
        <td><Button className={control+' px-2 text-pp-primary'} disabled={Boolean(row.pendingOfflineActionId||row.splitMode)} onClick={()=>onSelect(row.id,row.paid)}>
         {row.orderNo} {row.pendingOfflineActionId ? cash('protected') : row.paid && t('running.paid')}</Button></td>
-       <td className="px-2">{t(('running.'+row.orderType) as 'running.all')} {row.table?.name} {row.customer?.name}
+       <td className="px-2"><span className="inline-flex items-center gap-1"><OrderTypeIcon type={row.orderType} size={12}/>{t(('running.'+row.orderType) as 'running.all')}</span> {row.table?.name} {row.customer?.name}
         {row.splitSummary&&<div>{t('billSplit.remainingParts')} <bdi>{row.splitSummary.unsettledPartCount} / {row.splitSummary.partCount}</bdi>
           {row.splitSummary.protected&&<p role="status">{t('billSplit.review')}</p>}</div>}
-        {(row.orderType==='dine_in'||(row.orderType==='delivery'&&row.splitMode))&&!row.paid&&!row.pendingOfflineActionId&&<BillSplitPanel orderId={row.id} currency={currency}/>} </td>
+        {maySplit(row.orderType)&&(row.orderType==='dine_in'||(row.orderType==='delivery'&&row.splitMode))&&!row.paid&&!row.pendingOfflineActionId&&<BillSplitPanel orderId={row.id} currency={currency}/>} </td>
        <td className="px-2">{row.serverName}</td>
        <td className="px-2">{row.items.reduce((n,item)=>n+item.sentQuantity,0)} / {row.unsentQuantity}</td>
        <td className="px-2"><bdi>{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</bdi></td>

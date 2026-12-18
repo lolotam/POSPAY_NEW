@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { discountTypeSchema } from './common'
 import { validCap } from '@/lib/pos/offline/credit'
+import { orderTypeValues } from './common'
 
 export const idleSettings = z.object({
   expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
@@ -39,7 +40,7 @@ export const readyRequest=downloadRequest.extend({manifest:z.string().min(1).max
 export const gapRequest=z.object({gapId:uuid,decisionId:uuid,decision:z.enum(['retire','restore']),reason:z.string().trim().min(1).max(500),
   evidence:z.string().trim().min(1).max(2000),proof:proof.optional(),counters:counters.optional()}).strict()
 import {preparedLine} from './restaurant'
-const header=z.object({orderType:z.enum(['dine_in','takeaway','delivery']),customerId:uuid.nullish(),tableId:uuid.nullish(),
+const header=z.object({orderType:z.enum(orderTypeValues),customerId:uuid.nullish(),tableId:uuid.nullish(),
   deliveryAddress:z.string().max(500).nullish(),deliveryPhone:z.string().max(20).nullish(),deliveryNotes:z.string().max(1000).nullish()}).strict()
 const handoffState=z.enum(['unspecified','handed','not_handed','uncertain'])
 const handoffEntry=z.object({revision:z.number().int().positive(),reportedAt:z.string().datetime(),disposition:handoffState}).strict()

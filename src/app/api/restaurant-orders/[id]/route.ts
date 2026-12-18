@@ -2,6 +2,8 @@ import { deductOrderRecipes } from '@/lib/pos/split-issuance'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
+import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite, hashRequest } from '@/lib/idempotency'
 import { amount, acceptedSettlement, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
@@ -12,7 +14,7 @@ import { branchOutputs } from '@/lib/print/branch-outputs'
 import { recordedWithdrawals, kitchenProjection, settleKitchen, validateReason, withdraw } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { requireAnyPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantBillParts, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
@@ -186,7 +188,7 @@ export async function GET(
       const items = projection.items.map(line => ({
         ...line, item: visibleOrder.items.find(row => row.id === line.id)?.item,
       }))
-      const outputMode = !requirePermission(session,'manageRestaurantOrders') && visibleOrder.branchId
+      const outputMode = !requirePermission(session,'takeRestaurantOrders') && visibleOrder.branchId
         ? (await branchOutputs(db,session.user.tenantId,scopeOf(session),visibleOrder.branchId))[0]?.outputMode : undefined
       const withdrawals = outputMode && visibleOrder.branchId
         ? await recordedWithdrawals(db,session.user.tenantId,id,visibleOrder.branchId) : []
@@ -253,15 +255,69 @@ export async function PUT(
     }
     requestTenantId = session.user.tenantId
 
-    const permError = requirePermission(session, 'manageRestaurantOrders')
+    // The door of the route is open to the people who take the orders of the
+    // restaurant and to the people who drive the station of it: the dispatch
+    // of a delivery is the work of the station, and it must not be refused
+    // before the branch that reads the command is reached. Every command
+    // that is NOT a dispatch asks for the permission of taking the orders
+    // below, before it writes anything.
+    const permError = requireAnyPermission(session, ['takeRestaurantOrders', 'manageRestaurantOrders'])
     if (permError) return permError
+
+    // The body of the request is read once, here: the command of a dispatch is
+    // known from it, and it is the only command the station of the restaurant
+    // may send without taking the orders.
+    const candidate = await request.clone().json().catch(() => null)
+    const candidateBody = candidate && typeof candidate === 'object'
+      ? candidate as Record<string, unknown>
+      : null
+    const dispatchCommand = !!candidateBody && (
+      candidateBody.deliveryStatus !== undefined ||
+      candidateBody.driverName !== undefined ||
+      candidateBody.driverPhone !== undefined ||
+      candidateBody.estimatedDeliveryTime !== undefined
+    )
+    // Every change that is not the dispatch of a delivery is the work of the
+    // people who take the orders of the restaurant.
+    if (!dispatchCommand) {
+      const denied = requirePermission(session, 'takeRestaurantOrders')
+      if (denied) return denied
+    }
 
     const userId = binding?.userId ?? await resolveUserIdRequired(session)
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+    // The order type of the order the person touches: the waiter takes the
+    // orders of the tables and of the cars, and never touches a takeaway or
+    // a delivery, not even one that is already there.
+    //
+    // The order is read on the transaction the request already holds. The
+    // offline register runs inside the transaction of the company: a second
+    // transaction would end that one, drop its savepoint, and the write of
+    // the register would lose the rollback it is built on.
+    const readStoredOrder = async (db: TenantDb) => {
+      const [row] = await db.select({ orderType: restaurantOrders.orderType, branchId: restaurantOrders.branchId })
+        .from(restaurantOrders)
+        .where(and(eq(restaurantOrders.id, id), eq(restaurantOrders.tenantId, session.user.tenantId)))
+        .limit(1)
+      return row
+    }
+    const storedOrder = binding ? await readStoredOrder(binding.db) : await withTenant(session, readStoredOrder)
+    // The scope of the branch comes before the type of the order: an order of
+    // another branch is answered like an order that does not exist, and never
+    // as a refusal of its type.
+    if (storedOrder) {
+      assertRowFoundInScope(scopeOf(session), visibleRow(scopeOf(session), storedOrder))
+    }
+    // The dispatch of a delivery is not a change of the order: the type of
+    // the stored order (a delivery, that the waiter never takes) does not
+    // refuse it. Every other command keeps the check of the type, because it
+    // is the people who take the orders that change an order.
+    if (!dispatchCommand && storedOrder?.orderType && !canTakeOrderType(session, storedOrder.orderType)) {
+      return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+    }
     if(!binding && await isPrepared(request))return direct(request,'order.update',id)
-    const candidate=await request.clone().json().catch(()=>null)
     if(candidate && typeof candidate==='object' && 'restaurantBillPartId' in candidate){
       const denied=requirePermission(session,'createSales')
       if(denied)return denied
@@ -314,8 +370,49 @@ export async function PUT(
       const denied = requirePermission(session,'createSales')
       if (denied) return denied
     }
+    // The cancellation of an order is the work of the station of the
+    // restaurant: the cashier takes the orders of the restaurant, closes
+    // them, and cancels one while nothing was sent to the kitchen. Once the
+    // kitchen got the order, only the station of the restaurant may cancel
+    // it. The close and the tip stay with the people who take the orders.
+    //
+    // What was sent is read from the rows of the order, so the decision is
+    // made inside the transaction that writes the cancellation (round 9):
+    // the permission of the station is asked here, and the sent items are
+    // read there, under the same locks as the write.
+    let mayManageOrders = true
+    if (status === 'cancelled') {
+      const denied = requirePermission(session,'manageRestaurantOrders')
+      if (denied) {
+        // The permissions of the company are not known yet: that is not a
+        // refusal of the order, it is answered as it is.
+        if (denied.status === 503) return denied
+        mayManageOrders = false
+      }
+    }
     const changes = parsed.data
-    if (deliveryStatus || driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined) {
+    // The command of a dispatch is the only one the station of the restaurant
+    // may send without taking the orders: it writes the delivery, not the
+    // order. Every other command asks again for the permission of taking the
+    // orders, here, where the body of the request is known.
+    const dispatch = !!(deliveryStatus || driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined)
+    if (!dispatch) {
+      const denied = requirePermission(session, 'takeRestaurantOrders')
+      if (denied) return denied
+    }
+    // The order type the role of the person may not take: the waiter takes
+    // the orders of the tables and of the cars, never a takeaway or a
+    // delivery.
+    if (!dispatch && changes.orderType !== undefined && !canTakeOrderType(session, changes.orderType)) {
+      return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+    }
+    if (dispatch) {
+      // The dispatch of a delivery is the work of the station of the
+      // restaurant. It keeps the permission it had before this route was
+      // opened to the cashier: the cashier collects the money of the counter,
+      // and never dispatches the driver.
+      const denied = requirePermission(session, 'manageRestaurantOrders')
+      if (denied) return denied
       if (!deliveryStatus || !expectedUpdatedAt || Object.keys(changes).some(field =>
         !['deliveryStatus','driverName','driverPhone','estimatedDeliveryTime','expectedUpdatedAt'].includes(field))
         || (estimatedDeliveryTime != null && !Number.isFinite(Date.parse(estimatedDeliveryTime)))) {
@@ -985,14 +1082,23 @@ export async function PUT(
             if (!cancellationReason) {
               throw new Error('CANCELLATION_REASON_REQUIRED')
             }
+            const tenantDb = tx as unknown as TenantDb
+            // What the kitchen got decides who may cancel the order. The
+            // read is inside the transaction that writes the cancellation:
+            // the rows of the order and the rows of the kitchen are read
+            // under the same locks as the write, and nothing is written when
+            // the refusal is raised.
+            const current = await kitchenProjection(tenantDb,currentOrder,true)
+            if (!mayManageOrders && current.hasSent) {
+              refuse('Only the station of the restaurant may cancel an order that was sent to the kitchen',
+                403,'INSUFFICIENT_PERMISSIONS')
+            }
             updateData.cancellationReason = cancellationReason
             updateData.cancelledAt = new Date()
 
             // Set table back to available if it's a dine_in order (WSR-012)
             await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-            const tenantDb = tx as unknown as TenantDb
-            const current = await kitchenProjection(tenantDb,currentOrder,true)
             const reason = await validateReason(tenantDb,current.tenantId,cancellationReason)
             const correctionId = crypto.randomUUID()
             const at = new Date()
