@@ -129,10 +129,12 @@ Checked against main during #326: RESTAURANT-WIZARD-AREAS, NEW-ORDER-TARGETS, DE
 ### Open after 2026-12-18
 | Item | What is open | Owner |
 |---|---|---|
-| WAITER-SHIFT-REGISTER | The POS register needs the waiter's own open shift and a POS profile (`pos/page.tsx`, start-shift screen when no shift is open). The waitstaff page takes and sends orders with only the branch's open shift. Unchanged pending the owner's decision | Owner |
 | PAYMENT-METHOD-DUPLICATES | `pos_profile_payment_methods` has no unique constraint on the profile and method. #349 hides the effect in the UI; the data question is open | Spec decision |
-| CHEF-ORDER-TYPES | Chef keeps all four types (unchanged from main). Restricting chefs would be a follow-up if the owner asks | Owner |
 | e2e timing | On `next dev`, spec 09 en 390 once needed `KITCHEN_E2E_DELIVERY_MS=5000` (reported as "pass with relaxed timing") | QA, production build |
+
+**Decided:**
+- **WAITER-SHIFT-REGISTER:** owner decision 2026-12-18: keep as is. The waiter works from the waitstaff page on the branch's open shift and needs no shift of their own; the POS register still needs one.
+- **CHEF-ORDER-TYPES:** decided by the PM to stay as main (all four types); change only on owner request.
 
 GR2-001 and DELIVERY-SPLIT-FEE are closed: DELIVERY-SPLIT-FEE by #326 and GR2-001 by #333, both described above.
 
@@ -155,7 +157,7 @@ GR2-001 and DELIVERY-SPLIT-FEE are closed: DELIVERY-SPLIT-FEE by #326 and GR2-00
 **Still open:**
 - **QA walks:** QA's full local restaurant journey (all roles, all 4 order types, 390/820/1024/1440, ar and en) is next. It also covers the screens of #310, #326 and #333.
 - **e2e:** specs 09/10 run against the local seed (`e2e/fixtures/KITCHEN_E2E.md`) and pass with the real roles.
-- **Decisions:** WAITER-SHIFT-REGISTER and CHEF-ORDER-TYPES wait on the owner; PAYMENT-METHOD-DUPLICATES needs a spec decision.
+- **Decisions:** only PAYMENT-METHOD-DUPLICATES is open, as a spec decision. WAITER-SHIFT-REGISTER and CHEF-ORDER-TYPES are decided (see "Decided" above).
 
 ## Stage 5 PRs
 [#255](https://github.com/lolotam/POSPAY_NEW/pull/255) · [#261](https://github.com/lolotam/POSPAY_NEW/pull/261) · [#263](https://github.com/lolotam/POSPAY_NEW/pull/263) · [#278](https://github.com/lolotam/POSPAY_NEW/pull/278) · [#280](https://github.com/lolotam/POSPAY_NEW/pull/280) · [#282](https://github.com/lolotam/POSPAY_NEW/pull/282) · [#283](https://github.com/lolotam/POSPAY_NEW/pull/283) · [#286](https://github.com/lolotam/POSPAY_NEW/pull/286) · [#289](https://github.com/lolotam/POSPAY_NEW/pull/289) · [#292](https://github.com/lolotam/POSPAY_NEW/pull/292) · [#293](https://github.com/lolotam/POSPAY_NEW/pull/293) · [#297](https://github.com/lolotam/POSPAY_NEW/pull/297) · [#299](https://github.com/lolotam/POSPAY_NEW/pull/299) · [#303](https://github.com/lolotam/POSPAY_NEW/pull/303) · [#304](https://github.com/lolotam/POSPAY_NEW/pull/304) · [#306](https://github.com/lolotam/POSPAY_NEW/pull/306) · [#307](https://github.com/lolotam/POSPAY_NEW/pull/307) · [#309](https://github.com/lolotam/POSPAY_NEW/pull/309) · [#310](https://github.com/lolotam/POSPAY_NEW/pull/310) · [#311](https://github.com/lolotam/POSPAY_NEW/pull/311) · [#316](https://github.com/lolotam/POSPAY_NEW/pull/316) · [#317](https://github.com/lolotam/POSPAY_NEW/pull/317) · [#321](https://github.com/lolotam/POSPAY_NEW/pull/321) · [#322](https://github.com/lolotam/POSPAY_NEW/pull/322) · [#326](https://github.com/lolotam/POSPAY_NEW/pull/326) · [#328](https://github.com/lolotam/POSPAY_NEW/pull/328) · [#333](https://github.com/lolotam/POSPAY_NEW/pull/333) · [#344](https://github.com/lolotam/POSPAY_NEW/pull/344) · [#346](https://github.com/lolotam/POSPAY_NEW/pull/346) · [#347](https://github.com/lolotam/POSPAY_NEW/pull/347) · [#348](https://github.com/lolotam/POSPAY_NEW/pull/348) · [#349](https://github.com/lolotam/POSPAY_NEW/pull/349) · [#350](https://github.com/lolotam/POSPAY_NEW/pull/350) · [#351](https://github.com/lolotam/POSPAY_NEW/pull/351)
