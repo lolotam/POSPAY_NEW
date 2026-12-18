@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -655,6 +655,28 @@ describe('CartPanel layout (restaurant register)', () => {
     const pay = screen.getByRole('button', { name: 'Pay Bill' })
     expect(root.contains(pay)).toBe(true)
     expect(actions.contains(pay)).toBe(true)
+  })
+
+  it('commits the typed tip and opens the payment with a single click on Pay Bill', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn((_amount: number) => new Promise<boolean>((resolve) => {
+      resolveTip = resolve
+    }))
+    const onOpenPayment = jest.fn()
+    renderRestaurantCart({ tipAmount: 0, onTipChange, onOpenPayment })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+    expect(onOpenPayment).not.toHaveBeenCalled()
+
+    await act(async () => { resolveTip(true) })
+    await waitFor(() => expect(onOpenPayment).toHaveBeenCalledTimes(1))
   })
 
   it('removes the last line of the cart and opens the payment exactly once', async () => {

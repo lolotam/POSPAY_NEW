@@ -15,12 +15,15 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'test-shop' }),
 }))
 
+const mockSession = { role: 'manager' }
+const mockDeniedPermissions = new Set<string>()
+
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
     data: {
       user: {
         id: 'user-1',
-        role: 'manager',
+        role: mockSession.role,
         businessType: 'retail',
         tenantId: 'tenant-1',
         tenantSlug: 'test-shop',
@@ -35,9 +38,10 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 }))
 
 // The register reads the permissions of the person; this suite is about the
-// reads of the register, so the person may do everything.
+// reads of the register, so the person may do everything unless a test takes
+// one permission away.
 jest.mock('@/hooks/usePermission', () => ({
-  usePermission: () => true,
+  usePermission: (permission: string) => !mockDeniedPermissions.has(permission),
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
 }))
 jest.mock('@/hooks/useDebounce', () => ({ useDebouncedValue: (value: unknown) => value }))
@@ -240,6 +244,8 @@ describe('POSPage company-only reads', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockSession.role = 'manager'
+    mockDeniedPermissions.clear()
     urls = []
     posts = []
     bodies = []
@@ -273,6 +279,34 @@ describe('POSPage company-only reads', () => {
   })
 
   it('reads the tax templates, the accounting settings and the cost centers for a company person', async () => {
+    mockFetch({ mode: 'company' })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(urls).toContain('/api/accounting/tax-templates?all=true')
+      expect(urls).toContain('/api/accounting/settings')
+      expect(urls).toContain('/api/accounting/cost-centers?all=true')
+    })
+  })
+
+  it('reads no accounting endpoint for a cashier and prices with the sales tax context', async () => {
+    mockSession.role = 'cashier'
+    mockDeniedPermissions.add('viewAccounting')
+    mockFetch({ mode: 'company' })
+
+    renderPage()
+
+    expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+    await waitFor(() => expect(urls).toContain('/api/sales/tax-context'))
+    expect(urls).not.toContain('/api/accounting/tax-templates?all=true')
+    expect(urls).not.toContain('/api/accounting/settings')
+    expect(urls).not.toContain('/api/accounting/cost-centers?all=true')
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+  })
+
+  it('still reads the tax templates, the accounting settings and the cost centers for an owner', async () => {
+    mockSession.role = 'owner'
     mockFetch({ mode: 'company' })
 
     renderPage()

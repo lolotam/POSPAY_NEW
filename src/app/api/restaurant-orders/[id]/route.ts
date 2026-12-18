@@ -413,6 +413,12 @@ export async function PUT(
       // and never dispatches the driver.
       const denied = requirePermission(session, 'manageRestaurantOrders')
       if (denied) return denied
+      // The dispatch keeps the order type policy of the restaurant as well:
+      // the station of the restaurant drives a delivery, and the waiter takes
+      // the tables and the cars and never a delivery.
+      if (!canTakeOrderType(session, 'delivery')) {
+        return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+      }
       if (!deliveryStatus || !expectedUpdatedAt || Object.keys(changes).some(field =>
         !['deliveryStatus','driverName','driverPhone','estimatedDeliveryTime','expectedUpdatedAt'].includes(field))
         || (estimatedDeliveryTime != null && !Number.isFinite(Date.parse(estimatedDeliveryTime)))) {

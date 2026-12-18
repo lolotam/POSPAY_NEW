@@ -414,6 +414,57 @@ describe('the register recovers from a cash checkout the server refused for want
     }
   })
 
+  it('saves the tip and opens the payment on the first tap of Pay Bill', async () => {
+    const user = userEvent.setup({ delay: null })
+    const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
+    const tipBill = {
+      ...OPEN_BILL,
+      subtotal: '10.000',
+      discountAmount: '0.000',
+      taxAmount: '0.000',
+      tipAmount: '0.000',
+    }
+    const updatedAt = '2026-12-05T08:01:00.000Z'
+    const accepted = { ...tipBill, tipAmount: '1.500', total: '11.500', updatedAt }
+    const fallback = restaurantRegisterFetch()
+    const saves: Record<string, unknown>[] = []
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== billUrl) return fallback(url, init)
+      if (init?.method !== 'PUT') return jsonResponse(tipBill)
+      const fields = JSON.parse(String(init.body))
+      saves.push(fields)
+      return jsonResponse(accepted)
+    })
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `?restaurantOrderId=${OPEN_BILL.id}`)
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+      const pay = await screen.findByRole('button', { name: 'Pay Bill' })
+      await waitFor(() => expect(pay).toBeEnabled())
+
+      const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+      await user.clear(tip)
+      await user.type(tip, '1.5')
+      await user.click(pay)
+
+      expect(await screen.findByRole('button', { name: 'Complete Sale' })).toBeInTheDocument()
+      expect(saves).toHaveLength(1)
+      expect(saves[0]).toMatchObject({
+        tipAmount: '1.5',
+        expectedUpdatedAt: tipBill.updatedAt,
+      })
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  }, 20000)
+
   it('shows review only for a newer server version after confirming and undoing a split', async () => {
     const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
     const fallback = restaurantRegisterFetch()

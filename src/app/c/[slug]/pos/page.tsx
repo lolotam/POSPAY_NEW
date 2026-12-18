@@ -315,11 +315,11 @@ async function readPaymentData(url: string) {
   }
 }
 
-async function readPosTaxContext(isCompanyScope: boolean) {
+async function readPosTaxContext(isCompanyScope: boolean, mayViewAccounting: boolean) {
   let templates: PosTaxTemplate[] | null = null
   let defaultTemplateId: string | null = null
 
-  if (isCompanyScope) {
+  if (isCompanyScope && mayViewAccounting) {
     // Wait for both accounting reads, even if one is refused.
     const [result, settings] = await Promise.all([
       readPaymentData('/api/accounting/tax-templates?all=true'),
@@ -333,8 +333,9 @@ async function readPosTaxContext(isCompanyScope: boolean) {
     }
   }
 
-  // Cashiers can read the tax context with sales permissions when the
-  // company-only accounting reads are unavailable.
+  // The accounting endpoints answer only the people who may view the
+  // accounting (viewAccounting). A cashier prices with the sales tax context
+  // instead, so the register never sends a read the company refuses.
   if (!templates) {
     const context = await readPaymentData('/api/sales/tax-context')
     if (Array.isArray(context?.templates)) {
@@ -471,6 +472,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // follow the collection of the money, so a role that may process a return
   // without taking the orders of the restaurant keeps it.
   const canProcessReturns = usePermission('processReturns')
+  // The company-only accounting reads of the register (tax templates,
+  // accounting settings, cost centers) need the permission of the accounting
+  // module; every other role reads its tax context from the sales route.
+  const canViewAccounting = usePermission('viewAccounting')
   // The money is collected by the people who may create a sale: the
   // permission to open the register is not the permission to take the money.
   // In a restaurant every sale of the company asks the permission of the
@@ -631,6 +636,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
   const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
   const [tipAmount, setTipAmount] = useState(initialSale.tipAmount)
+  const tipAmountRef = useRef(tipAmount)
+  useEffect(() => { tipAmountRef.current = tipAmount }, [tipAmount])
   const [showModifierPicker, setShowModifierPicker] = useState(false)
   const [modifierPickerItem, setModifierPickerItem] = useState<Item | null>(null)
 
@@ -1039,8 +1046,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
     // The reads settle independently, including network and HTTP failures.
     void Promise.all([
-      readPosTaxContext(isCompanyScope),
-      isCompanyScope ? readPaymentData('/api/accounting/cost-centers?all=true') : null,
+      readPosTaxContext(isCompanyScope, canViewAccounting),
+      isCompanyScope && canViewAccounting ? readPaymentData('/api/accounting/cost-centers?all=true') : null,
     ]).then(([taxContext, costCenters]) => {
       if (cancelled) return
       const list = Array.isArray(costCenters) ? costCenters : costCenters?.data
@@ -1053,7 +1060,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     return () => {
       cancelled = true
     }
-  }, [isCompanyScope, paymentDataKey, taxRetry])
+  }, [isCompanyScope, canViewAccounting, paymentDataKey, taxRetry])
 
   useEffect(() => {
     Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchBranchZones()])
@@ -3262,10 +3269,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     return [...customerVehicles, ...otherVehicles]
   }, [vehicles, selectedCustomer?.id])
 
-  function computePayableTotalText(tip: number): string {
+  function computePayableTotalText(tip: number, bill: ConfirmedBill | null = confirmedBill): string {
+    const deliveryFee = bill?.orderType === 'delivery' ? bill.deliveryFee : undefined
+    const payable = bill?.total == null ? confirmedPayable : addMoney(bill.total, deliveryFee ?? '0', currencyCode)
     const redemption = toAmountText(loyaltyRedeemValue)
-    const raw = confirmedBill?.orderType === 'delivery' && confirmedPayable !== undefined
-      ? subMoney(confirmedPayable, redemption, currencyCode)
+    const raw = bill?.orderType === 'delivery' && payable !== undefined
+      ? subMoney(payable, redemption, currencyCode)
       : addMoney(subMoney(toAmountText(total), redemption, currencyCode), toAmountText(tip), currencyCode)
     return compareMoney(raw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : raw
   }
@@ -3542,8 +3551,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     }
     if (generation !== saleGeneration.current) return
     setCustomerCredit(credit)
-    const tip = config.enableTips ? tipAmount : 0
-    const payableText = computePayableTotalText(tip)
+    // The tip may have been committed by the tap that opened this dialog:
+    // the ref carries the value the save just accepted, before the render of
+    // the new tip reaches this closure.
+    const tip = config.enableTips ? tipAmountRef.current : 0
+    const payableText = computePayableTotalText(tip, restaurantQueue.current() ?? confirmedBill)
     setAmountPaid(payableText)
     setCreditAmount('')
     // Station 3.4: the sale starts with one tender: the method of the profile
@@ -4090,7 +4102,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             onRunningBills={config.enableKitchenSend&&canTakeRestaurantOrders?tableId=>setPicker({tableId}):undefined}
             onTableSelect={config.showTableSelector && isCompanyScope && canTakeRestaurantOrders ? handleTableSelect : undefined}
             tipAmount={tipAmount}
-            onTipChange={config.enableTips ? tip=>void updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>setTipAmount(tip)) : undefined}
+            onTipChange={config.enableTips ? tip=>{
+              if(!restaurantOrderId){tipAmountRef.current=tip;setTipAmount(tip);return true}
+              return updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>{tipAmountRef.current=tip;setTipAmount(tip)})
+            } : undefined}
             onSendToKitchen={config.enableKitchenSend && canTakeRestaurantOrders ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
