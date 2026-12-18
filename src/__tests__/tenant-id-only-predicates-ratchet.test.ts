@@ -96,7 +96,7 @@ describe('T105: id-only predicates on tenant tables only go down', () => {
     expect(stored[file]).toBeUndefined()
     const put = withoutComments(fs.readFileSync(path.join(ROOT, file), 'utf8')).split('export async function PUT')[1]
     const source = put.replace(/\s/g, '')
-    for (const table of ['saleItems', 'loyaltyTransactions', 'warehouseStock']) {
+    for (const table of ['saleItems', 'warehouseStock']) {
       const stock = table === 'warehouseStock'
       const marker = stock ? '.from(warehouseStock).where(' : `query.${table}.findMany({where:`
       const reads = source.split(marker).slice(1)
@@ -106,6 +106,15 @@ describe('T105: id-only predicates on tenant tables only go down', () => {
         expect(predicate).toContain(`eq(${table}.tenantId,session.user.tenantId)`)
       }
     }
+
+    // The loyalty reversal of the void moved into the shared helper (PR #339):
+    // its read carries the tenant of the invoice it reverses.
+    const loyaltyFile = 'lib/accounting/void-sale-loyalty.ts'
+    expect(stored[loyaltyFile]).toBeUndefined()
+    const loyalty = withoutComments(fs.readFileSync(path.join(ROOT, loyaltyFile), 'utf8')).replace(/\s/g, '')
+    const loyaltyReads = loyalty.split('.from(loyaltyTransactions).where(').slice(1)
+    expect(loyaltyReads).toHaveLength(1)
+    expect(loyaltyReads[0].split('.orderBy(')[0]).toContain('eq(loyaltyTransactions.tenantId,sale.tenantId)')
   })
 
   it('sees the tenant tables of the schema', () => {

@@ -26,7 +26,10 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
    (`src/lib/db/document-number.ts:278`), whose lock is taken in `incrementCounter`
    (`src/lib/db/document-number.ts:226`).
 11. `items` / `warehouse_stock`.
-12. `chart_of_accounts` — the accounts of the ledger, `FOR NO KEY UPDATE`
+12. `tenant_usage` — the row the `track_storage` trigger (AFTER INSERT OR DELETE) updates on
+    every insert into a tracked table. The inserts into those tables therefore go after the
+    stock locks and before the accounts of the ledger.
+13. `chart_of_accounts` — the accounts of the ledger, `FOR NO KEY UPDATE`
     (`src/lib/accounting/gl.ts:438` in `acquireGLLocks` and `src/lib/accounting/gl.ts:610`
     in `createGLEntries`), and the `fiscal_years` rows `FOR KEY SHARE`
     (`src/lib/accounting/gl.ts:403`) that precede them inside the same plan. Then the

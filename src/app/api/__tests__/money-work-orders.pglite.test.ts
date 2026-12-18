@@ -34,6 +34,12 @@ type PgQueryConfig = {
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
 let beforeWorkOrderLock: (() => Promise<void>) | undefined
+/**
+ * WO-CANCEL-409-TEST: runs right before the FIRST statement that locks a row of
+ * the invoice (`from "sales" ... for update`), which is the lock the validator
+ * takes after the unlocked pre-read of the route.
+ */
+let beforeSaleLock: (() => Promise<void>) | undefined
 
 function getTestDb() {
   if (!testDb) {
@@ -341,6 +347,7 @@ async function invoiceState() {
     payments: await testDb.select().from(schema.payments).orderBy(schema.payments.id),
     customers: await testDb.select().from(schema.customers).orderBy(schema.customers.id),
     credits: await testDb.select().from(schema.customerCreditTransactions).orderBy(schema.customerCreditTransactions.id),
+    loyalty: await testDb.select().from(schema.loyaltyTransactions).orderBy(schema.loyaltyTransactions.id),
     gl: await testDb.select().from(schema.glEntries).orderBy(schema.glEntries.id),
     accounts: await testDb.select().from(schema.chartOfAccounts).orderBy(schema.chartOfAccounts.id),
     stock: await testDb.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
@@ -448,6 +455,12 @@ describe('work order money at the currency decimals (PGlite)', () => {
           await changeWorkOrder()
         }
 
+        if (beforeSaleLock && /from "sales"[\s\S]*for update/i.test(text)) {
+          const changeSaleCustomer = beforeSaleLock
+          beforeSaleLock = undefined
+          await changeSaleCustomer()
+        }
+
         const res = await pglite.query(
           text,
           params,
@@ -507,6 +520,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
     await testDb.delete(schema.fiscalYears)
     await testDb.delete(schema.saleItems)
     await testDb.delete(schema.payments)
+    await testDb.delete(schema.loyaltyTransactions)
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.sales)
     await testDb.delete(schema.posOpeningEntries)
@@ -517,7 +531,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
     await testDb
       .update(schema.warehouseStock)
       .set({ currentStock: '100.000' })
-    await testDb.update(schema.customers).set({ balance: '0.000' })
+    await testDb.update(schema.customers).set({ balance: '0.000', loyaltyPoints: 0 })
 
     // Fix round 2, P1-2: the cash of an invoice is taken in the open shift of
     // the cashier in the branch of the work order, so every tenant of this
@@ -1133,5 +1147,164 @@ describe('work order money at the currency decimals (PGlite)', () => {
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: string }
     expect(body.error).toContain('does not fit')
+  })
+
+  // WO-CANCEL-LOYALTY: the cancellation of an invoiced work order voids the
+  // invoice and reverses the credit of its customer; it now reverses the loyalty
+  // points of that invoice as well, the way the void of the invoice does
+  // (PUT /api/sales/[id], src/lib/accounting/void-sale-loyalty.ts).
+  /** An invoiced work order of the tenant, paid in cash. */
+  async function invoiceCashWorkOrder(tenant: TenantFixture) {
+    activeTenant = tenant
+    await configureLedger(tenant)
+    const created = await createWorkOrder(workOrderRequest(tenant, {
+      parts: [{ itemId: tenant.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id } = await readWorkOrder(tenant)
+    const params = { params: Promise.resolve({ id }) }
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 10,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json()
+    return { id, saleId, params }
+  }
+
+  describe('the loyalty of the invoice a work-order cancellation voids', () => {
+    /** A loyalty row of the invoice of a work order, and the points of its customer. */
+    async function seedLoyalty(
+      tenant: TenantFixture,
+      saleId: string,
+      row: { type: string; points: number; balanceAfter: number },
+    ) {
+      await testDb.insert(schema.loyaltyTransactions).values({
+        tenantId: tenant.tenantId,
+        customerId: tenant.customerId,
+        type: row.type,
+        points: row.points,
+        balanceAfter: row.balanceAfter,
+        saleId,
+      })
+      await testDb.update(schema.customers)
+        .set({ loyaltyPoints: row.balanceAfter })
+        .where(eq(schema.customers.id, tenant.customerId))
+    }
+
+    it.each([
+      { label: 'earned', type: 'earn', points: 50, before: 50, net: -50, after: 0 },
+      { label: 'redeemed', type: 'redeem', points: -30, before: 20, net: 30, after: 50 },
+    ])('takes the points back when the invoice $label them', async ({ type, points, before, net, after }) => {
+      const order = await invoiceCashWorkOrder(KWD)
+      await seedLoyalty(KWD, order.saleId, { type, points, balanceAfter: before })
+
+      const cancelled = await updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${order.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Loyalty reversal' }),
+      }), order.params)
+      expect(cancelled.status).toBe(200)
+
+      const [customer] = await testDb.select().from(schema.customers).where(eq(schema.customers.id, KWD.customerId))
+      expect(customer.loyaltyPoints).toBe(after)
+
+      const adjustments = await testDb.select().from(schema.loyaltyTransactions).where(and(
+        eq(schema.loyaltyTransactions.tenantId, KWD.tenantId),
+        eq(schema.loyaltyTransactions.type, 'adjustment'),
+      ))
+      expect(adjustments).toHaveLength(1)
+      expect(adjustments[0]).toMatchObject({
+        customerId: KWD.customerId,
+        saleId: order.saleId,
+        type: 'adjustment',
+        points: net,
+        balanceAfter: after,
+      })
+      expect(adjustments[0].notes).toContain('Loyalty points reversed')
+
+      // The row of the sale itself is untouched: only the adjustment is added.
+      const originals = await testDb.select().from(schema.loyaltyTransactions).where(and(
+        eq(schema.loyaltyTransactions.tenantId, KWD.tenantId),
+        eq(schema.loyaltyTransactions.type, type),
+      ))
+      expect(originals).toHaveLength(1)
+      expect(originals[0]).toMatchObject({ points, balanceAfter: before, saleId: order.saleId })
+    })
+
+    it.each([
+      { label: 'earned', type: 'earn', points: 50, before: 50 },
+      { label: 'redeemed', type: 'redeem', points: -30, before: 20 },
+    ])('reverses the points an invoice $label exactly as the void of that invoice does', async ({ type, points, before }) => {
+      /** The loyalty a cancellation leaves behind, and the loyalty a void leaves behind. */
+      const outcome = async (tenant: TenantFixture, mode: 'cancel' | 'void') => {
+        const order = await invoiceCashWorkOrder(tenant)
+        await seedLoyalty(tenant, order.saleId, { type, points, balanceAfter: before })
+
+        const response = mode === 'cancel'
+          ? await updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${order.id}`, {
+              method: 'PUT',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Loyalty reversal' }),
+            }), order.params)
+          : await voidSale(new NextRequest(`http://localhost/api/sales/${order.saleId}`, {
+              method: 'PUT',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ voidReason: 'Loyalty reversal' }),
+            }), { params: Promise.resolve({ id: order.saleId }) })
+        expect(response.status).toBe(200)
+
+        const [customer] = await testDb.select().from(schema.customers).where(eq(schema.customers.id, tenant.customerId))
+        const rows = await testDb.select().from(schema.loyaltyTransactions)
+          .where(eq(schema.loyaltyTransactions.tenantId, tenant.tenantId))
+          .orderBy(schema.loyaltyTransactions.type)
+        return {
+          points: customer.loyaltyPoints,
+          rows: rows.map((row) => ({ type: row.type, points: row.points, balanceAfter: row.balanceAfter })),
+        }
+      }
+
+      expect(await outcome(KWD, 'cancel')).toEqual(await outcome(SAR, 'void'))
+    })
+  })
+
+  // WO-CANCEL-409-TEST: the customer of the invoice changes between the
+  // unlocked pre-read of the route and the lock it takes on the row of the
+  // invoice. The request is refused with the conflict answer (409) and nothing
+  // is written: the whole transaction rolls back, the change included.
+  it('refuses a cancellation whose invoice customer changed between the pre-read and the lock', async () => {
+    const order = await invoiceCashWorkOrder(KWD)
+    const otherCustomerId = '11111111-1111-4111-8111-1111111111ff'
+    await testDb.insert(schema.customers).values({
+      id: otherCustomerId,
+      tenantId: KWD.tenantId,
+      name: 'Second Customer',
+      balance: '0.000',
+    })
+
+    const before = await invoiceState()
+
+    beforeSaleLock = async () => {
+      await testDb.update(schema.sales)
+        .set({ customerId: otherCustomerId })
+        .where(eq(schema.sales.id, order.saleId))
+    }
+
+    try {
+      const cancelled = await updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${order.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Customer changed' }),
+      }), order.params)
+      expect(cancelled.status).toBe(409)
+      await expect(cancelled.json()).resolves.toMatchObject({ code: 'CONFLICT' })
+    } finally {
+      beforeSaleLock = undefined
+    }
+
+    // The work order, the invoice, its payments and every balance are what they
+    // were, and the invoice still belongs to the customer it was read with.
+    const after = await invoiceState()
+    expect(after.sales.find((row) => row.id === order.saleId)?.customerId).toBe(KWD.customerId)
+    expect(after).toEqual(before)
   })
 })

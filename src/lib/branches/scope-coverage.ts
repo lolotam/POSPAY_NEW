@@ -368,6 +368,7 @@ export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   '@/lib/ai/chat-tools',
   '@/lib/sales/outstanding',
   '@/lib/accounting/void-sale-credit',
+  '@/lib/accounting/void-sale-loyalty',
   '@/lib/dealership/vehicle-imports-server',
   '@/lib/held-sales/references',
   '@/lib/inventory/serial-numbers',

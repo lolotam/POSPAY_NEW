@@ -16,6 +16,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
@@ -770,7 +771,9 @@ export async function PUT(
         }
       }
       const saleAlreadyVoided = sale?.status === 'void'
-      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(scopeOf(session), tx, sale, currency) : { creditReversal: null }
+      const { customer, creditReversal } = sale && !saleAlreadyVoided
+        ? await prepareSaleVoid(scopeOf(session), tx, sale, currency)
+        : { customer: undefined, creditReversal: null }
 
       // Spec 007 (T043): the rows a cancellation consumes are validated against
       // the resolved invoice before the first write: the invoice itself, its
@@ -947,7 +950,9 @@ export async function PUT(
                 .returning({ id: payments.id })
             : []
 
-        // If cancelling an invoiced work order, void the sale and reverse credit transactions
+        // If cancelling an invoiced work order, void the sale. The credit of its
+        // customer and the loyalty of the invoice are reversed after the stock
+        // (LOCK-STOCK-USAGE-ORDER below), not here.
         //
         // LOCK-STOCK-GL-ORDER: the reversals of the ledger are written AFTER the
         // stock of the parts is restored (see the block below). The accounts of
@@ -967,31 +972,6 @@ export async function PUT(
                 voidedAt: eventTime,
               })
               .where(and(eq(sales.id, sale.id), eq(sales.tenantId, session.user.tenantId)))
-
-            // Reverse customer credit transactions if any
-            if (sale.customerId && creditReversal && compareMoney(creditReversal.balanceChange, '0', currency) !== 0) {
-              const { newBalance, balanceChange } = creditReversal
-              // Update customer balance
-              await tx.update(customers)
-                .set({
-                  balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                  updatedAt: new Date(),
-                })
-                .where(and(eq(customers.id, sale.customerId), eq(customers.tenantId, session.user.tenantId)))
-
-              // Create reversal credit transaction record
-              await tx.insert(customerCreditTransactions).values({
-                tenantId: session.user.tenantId,
-                customerId: sale.customerId,
-                type: 'adjustment',
-                amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
-                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                referenceType: 'work_order_cancelled',
-                referenceId: id,
-                notes: `Credit reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
-                createdBy: userId,
-              })
-            }
           }
         }
 
@@ -1083,6 +1063,61 @@ export async function PUT(
               }))
             }
           }
+        }
+
+        // LOCK-STOCK-USAGE-ORDER (PR #339): the credit of the customer and the
+        // loyalty of the invoice are reversed HERE, after the rows of the stock
+        // are restored and before the accounts of the ledger are locked. Both
+        // inserts (customer_credit_transactions, loyalty_transactions) fire the
+        // `track_storage` trigger, which updates the row of `tenant_usage` of
+        // the company: the void of an invoice takes the stock first, then
+        // `tenant_usage`, then the accounts of the ledger
+        // (docs/pospay/LOCK_ORDER.md), and a cancellation that wrote them before
+        // the stock met that order backwards.
+        if (currentWorkOrder.status === 'invoiced' && sale && !saleAlreadyVoided) {
+          // Reverse customer credit transactions if any
+          if (sale.customerId && creditReversal && compareMoney(creditReversal.balanceChange, '0', currency) !== 0) {
+            const { newBalance, balanceChange } = creditReversal
+            // Update customer balance
+            await tx.update(customers)
+              .set({
+                balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                updatedAt: new Date(),
+              })
+              .where(and(eq(customers.id, sale.customerId), eq(customers.tenantId, session.user.tenantId)))
+
+            // Create reversal credit transaction record
+            await tx.insert(customerCreditTransactions).values({
+              tenantId: session.user.tenantId,
+              customerId: sale.customerId,
+              type: 'adjustment',
+              amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
+              balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+              referenceType: 'work_order_cancelled',
+              referenceId: id,
+              notes: `Credit reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
+              createdBy: userId,
+            })
+          }
+
+          // WO-CANCEL-LOYALTY: the points the invoice earned are taken back and
+          // the points it redeemed are given back, exactly as the void of the
+          // invoice does (PUT /api/sales/[id], src/lib/accounting/void-sale-loyalty.ts).
+          //
+          // The row of the customer is already locked by this request (the
+          // customer of the invoice is one of the references the cancellation
+          // locks for update, and prepareSaleVoid re-reads the points under
+          // that same lock), so the reversal takes no new row lock on a
+          // customer: its insert takes `tenant_usage` through the
+          // `track_storage` trigger, which is why it sits after the stock and
+          // before the ledger.
+          await reverseSaleLoyalty(
+            scopeOf(session),
+            tx,
+            sale,
+            customer,
+            `Loyalty points reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
+          )
         }
 
         // The ledger writes of this transaction span every fiscal year of the

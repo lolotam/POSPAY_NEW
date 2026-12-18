@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { flushEffects } from '@/lib/effects/scope'
-import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
+import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -14,6 +14,7 @@ import { moneyText } from '@/lib/utils/money-values'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
+import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { planGLReversals } from '@/lib/accounting/gl'
@@ -1101,50 +1102,13 @@ export async function PUT(
         }
 
         // Reverse loyalty points earned/redeemed from this sale
-        if (sale.customerId && customer) {
-          const loyaltyTxns = await tx.query.loyaltyTransactions.findMany({
-            where: and(
-              eq(loyaltyTransactions.tenantId, session.user.tenantId),
-              eq(loyaltyTransactions.saleId, id),
-              eq(loyaltyTransactions.customerId, sale.customerId)
-            ),
-          })
-
-          if (loyaltyTxns.length > 0) {
-            let currentPoints = customer.loyaltyPoints || 0
-
-            for (const txn of loyaltyTxns) {
-              if (txn.type === 'earn') {
-                // Points were earned - deduct them
-                currentPoints = Math.max(0, currentPoints - txn.points)
-              } else if (txn.type === 'redeem') {
-                // Points were redeemed (negative value) - restore them
-                currentPoints += Math.abs(txn.points)
-              }
-            }
-
-            // Create reversal loyalty transaction
-            const netPointChange = currentPoints - (customer.loyaltyPoints || 0)
-            if (netPointChange !== 0) {
-              await tx.insert(loyaltyTransactions).values({
-                tenantId: session.user.tenantId,
-                customerId: sale.customerId,
-                type: 'adjustment',
-                points: netPointChange,
-                balanceAfter: currentPoints,
-                saleId: id,
-                notes: `Loyalty points reversed from voided sale ${sale.invoiceNo}`,
-              })
-            }
-
-            await tx.update(customers)
-              .set({
-                loyaltyPoints: currentPoints,
-                updatedAt: new Date(),
-              })
-              .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId)))
-          }
-        }
+        await reverseSaleLoyalty(
+          scopeOf(session),
+          tx,
+          sale,
+          customer,
+          `Loyalty points reversed from voided sale ${sale.invoiceNo}`
+        )
 
         // RC-12: Void all associated payments with full audit trail.
         //
