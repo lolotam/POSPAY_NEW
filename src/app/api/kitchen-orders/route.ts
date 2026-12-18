@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { requireAnyPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { kitchenTickets,kitchenReadScope } from '@/lib/pos/restaurant-kitchen'
 import { and,eq,asc,sql,isNotNull,or,gte } from 'drizzle-orm'
@@ -20,7 +20,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'takeRestaurantOrders')
+    // The board of the kitchen is read by the people who take the orders and
+    // by the people who drive the station: a role that holds one of the two
+    // keeps the read, and a role that holds neither never reads it.
+    const permError = requireAnyPermission(session, ['takeRestaurantOrders', 'manageRestaurantOrders'])
     if (permError) return permError
 
     if (request.nextUrl.searchParams.has('view')) {

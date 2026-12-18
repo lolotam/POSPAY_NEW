@@ -4,7 +4,7 @@ import {logError} from '@/lib/ai/error-logger'
 import {assertRowFoundInScope,visibleRow} from '@/lib/branches/scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { requireAnyPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { branches, kitchenOrders, restaurantOrders } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
@@ -23,9 +23,11 @@ type Context = {params:Promise<{id:string}>}
 export async function GET(_request:NextRequest,{params}:Context) {
   const session=await authWithCompany()
   if (!session) return NextResponse.json({error:'Unauthorized'},{status:401})
-  // The ticket of the kitchen is read by the people who take the orders:
-  // the cashier reads the ticket of his order without driving the station.
-  const denied=requirePermission(session,'takeRestaurantOrders')
+  // The ticket of the kitchen is read by the people who take the orders and
+  // by the people who drive the station: the cashier reads the ticket of his
+  // order without driving the station, and the manager of the station reads
+  // the board without taking the orders.
+  const denied=requireAnyPermission(session,['takeRestaurantOrders','manageRestaurantOrders'])
   if (denied) return denied
   const resource=validateParams(await params,idParamSchema)
   if (!resource.success) return resource.response

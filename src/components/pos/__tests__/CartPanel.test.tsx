@@ -589,6 +589,23 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(screen.queryByTestId('pos-payment')).not.toBeInTheDocument()
   })
 
+  it('keeps the refund for a role that may process returns without taking the orders', () => {
+    // The refund is the work of the people who may process returns: it does
+    // not follow the collection of the money. A supervisor of the sales takes
+    // no order of the restaurant and takes nothing at the counter, and he
+    // still refunds.
+    renderRestaurantCart({ isReturnMode: true, canCollectPayment: false, canProcessReturns: true })
+    expect(screen.getByTestId('pos-payment')).toBeInTheDocument()
+    expect(screen.getByText('Process Refund')).toBeInTheDocument()
+  })
+
+  it('hides the refund from a role that may not process returns', () => {
+    // The collection of the money says nothing about the refund: the waiter
+    // collects the money of the table and never refunds.
+    renderRestaurantCart({ isReturnMode: true, canCollectPayment: true, canProcessReturns: false })
+    expect(screen.queryByTestId('pos-payment')).not.toBeInTheDocument()
+  })
+
   it('scrolls the panel as one column and pins the total with the payment actions', async () => {
     renderRestaurantCart({
       onRunningBills: jest.fn(),

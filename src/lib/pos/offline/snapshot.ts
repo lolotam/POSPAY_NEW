@@ -85,10 +85,16 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     .where(and(eq(modifierGroupItems.tenantId,tenantId),inArray(modifierGroupItems.itemId,menu.map(i=>i.id))))
   const orders=await db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),
     eq(restaurantOrders.branchId,branchId),isNull(restaurantOrders.saleId),inArray(restaurantOrders.status,['open','closed'])))
-  const bills=await projectOrders(db,tenantId,orders)
+  // The bills of the snapshot are the bills of the order types the person may
+  // take: the waiter never opens the takeaway of the counter, and the counter
+  // never opens the table of the waiter. The rule fails closed: a person who
+  // may take no order type at all gets no bill.
+  const allowedTypes=orderTypeAccess(c.session).types
+  const permittedOrders=allowedTypes.length?orders.filter(order=>allowedTypes.includes(order.orderType)):[]
+  const bills=await projectOrders(db,tenantId,permittedOrders)
   const tables=scopeOf(c.session).mode==='company' ? await db.select({id:restaurantTables.id,name:restaurantTables.name,status:restaurantTables.status})
     .from(restaurantTables).where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.isActive,true))) : []
-  const buyerIds=new Set(orders.flatMap(order=>order.customerId?[order.customerId]:[]))
+  const buyerIds=new Set(permittedOrders.flatMap(order=>order.customerId?[order.customerId]:[]))
   if(rules.defaultCustomerId)buyerIds.add(rules.defaultCustomerId)
   const permitted=buyerIds.size?await db.select({id:customers.id,name:customers.name,taxExempt:customers.taxExempt})
     .from(customers).where(and(eq(customers.tenantId,tenantId),inArray(customers.id,[...buyerIds]),isNull(customers.archivedAt))):[]
@@ -119,7 +125,7 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,
     // The order types the person may take, as the server decided them: the
     // register works without a connection, so it cannot ask the server.
-    allowedOrderTypes:orderTypeAccess(c.session).types,
+    allowedOrderTypes:allowedTypes,
     prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,
     revision:company.revision,currency:company.currency,contentDigest:digest(JSON.stringify(content))}).token

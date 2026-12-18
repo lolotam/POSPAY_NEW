@@ -90,6 +90,15 @@ interface CartPanelProps {
   canTakeOrders?: boolean
   /** False when the role of the person may not collect the payment. */
   canCollectPayment?: boolean
+  /**
+   * False when the role of the person may not process a return.
+   *
+   * A refund is the work of the people who may process returns: it does not
+   * follow the collection of the money, so a role that may process a return
+   * without taking the orders of the restaurant keeps the refund. When the
+   * screen does not say, the refund follows the collection, as it always did.
+   */
+  canProcessReturns?: boolean
   tables?: RestaurantTable[]
   selectedTableId?: string | null
   onRunningBills?:(tableId?:string)=>void
@@ -160,6 +169,7 @@ export function CartPanel({
   allowedOrderTypes,
   canTakeOrders = true,
   canCollectPayment = true,
+  canProcessReturns,
   tables,
   selectedTableId,
   onRunningBills, onTableSelect,
@@ -753,7 +763,9 @@ export function CartPanel({
               {t('cart.hold')}
             </KitchenButton>
           )}
-          {canCollectPayment && (
+          {/* The refund follows the permission of the returns, and the sale
+              follows the collection of the money: the two are separate. */}
+          {(!isReturnMode ? canCollectPayment : (canProcessReturns ?? canCollectPayment)) && (
           <KitchenButton
             data-testid="pos-payment" onClick={onOpenPayment}
             disabled={restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}

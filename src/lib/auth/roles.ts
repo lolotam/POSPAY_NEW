@@ -638,6 +638,43 @@ export function requirePermission(session: Session | CompanySession | null, perm
 }
 
 /**
+ * API route helper - returns an error response unless the session holds one of
+ * the permissions.
+ *
+ * A read that two roles may do is asked with the list of them: the board of
+ * the kitchen is read by the people who take the orders and by the people who
+ * drive the station, so a role that holds one of the two keeps the read. The
+ * overrides of the company decide it as they decide a single permission: the
+ * owner holds every permission, and a company whose overrides cannot be read
+ * fails closed.
+ */
+export function requireAnyPermission(
+  session: Session | CompanySession | null,
+  permissions: Permission[],
+): NextResponse | null {
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  const tenantId = (session.user as Record<string, unknown>)?.tenantId as string | undefined
+  const customRoleId = (session.user as Record<string, unknown>)?.customRoleId as string | undefined
+
+  const isOwner = session.user.role === 'owner' && !customRoleId
+  if (!isOwner && arePermissionOverridesUnavailable(tenantId)) {
+    return NextResponse.json({ error: 'Permissions are temporarily unavailable' }, { status: 503 })
+  }
+
+  const held = permissions.some(permission =>
+    hasPermission(session.user.role, permission, tenantId, customRoleId),
+  )
+  if (!held) {
+    return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+  }
+
+  return null // User has one of the permissions
+}
+
+/**
  * Get all effective permissions for a user, accounting for overrides and custom roles.
  * Returns a complete map of permission → boolean.
  */

@@ -467,6 +467,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // use is not shown, so no button of the screen answers 403.
   const canTakeRestaurantOrders = usePermission('takeRestaurantOrders')
   const canCreateSales = usePermission('createSales')
+  // The refund is the work of the people who may process returns: it does not
+  // follow the collection of the money, so a role that may process a return
+  // without taking the orders of the restaurant keeps it.
+  const canProcessReturns = usePermission('processReturns')
   // The money is collected by the people who may create a sale: the
   // permission to open the register is not the permission to take the money.
   // In a restaurant every sale of the company asks the permission of the
@@ -4073,6 +4077,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             allowedOrderTypes={orderTypesOfRole}
             canTakeOrders={canTakeRestaurantOrders}
             canCollectPayment={canCollectPayment}
+            canProcessReturns={canProcessReturns}
             tables={tables}
             selectedTableId={selectedTableId}
             onRunningBills={config.enableKitchenSend&&canTakeRestaurantOrders?tableId=>setPicker({tableId}):undefined}

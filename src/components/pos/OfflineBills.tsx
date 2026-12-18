@@ -51,7 +51,12 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
  const [selected,choose]=useState<string[]>([])
  const [busy,work]=useState(false)
  const [failed,fail]=useState(false)
- const selectedBill=bills.find(b=>b.clientOrderId===current)
+ // The bills of a type the person may not take are not listed: the register
+ // works without a connection, so it cannot ask the server again. The server
+ // already left them out of the snapshot; this is the second line of defence.
+ const allowed=data.allowedOrderTypes
+ const visibleBills=allowed?bills.filter(b=>allowed.includes(b.orderType)):bills
+ const selectedBill=visibleBills.find(b=>b.clientOrderId===current)
  // A sale confirmation persists a newer tail with its linked completion.
  // Report subsequent kitchen handoffs against that version.
  const latest=liveBills?.find(b=>b.clientOrderId===current)
@@ -139,6 +144,6 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    }}/>}
    {failed&&<p role="alert">{t.failed}</p>}
    <RegisterChoice pending={busy} className={control} disabled={!bill} onClick={()=>{select(undefined);setCustomerId(undefined);setTable(undefined);setNote('');choose([])}}>{t.park}</RegisterChoice>
-   {!bill&&bills.map((b,i)=><RegisterChoice pending={busy} className={control} key={b.clientOrderId} onClick={()=>select(b.clientOrderId)}>{t.bill} {i+1}</RegisterChoice>)}
+   {!bill&&visibleBills.map((b,i)=><RegisterChoice pending={busy} className={control} key={b.clientOrderId} onClick={()=>select(b.clientOrderId)}>{t.bill} {i+1}</RegisterChoice>)}
  </section>
 }
