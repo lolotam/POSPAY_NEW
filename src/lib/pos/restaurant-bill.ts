@@ -420,7 +420,7 @@ export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId
   const lines=await db.select().from(restaurantBillPartLines).where(and(eq(restaurantBillPartLines.tenantId,tenantId),
     eq(restaurantBillPartLines.branchId,branchId),eq(restaurantBillPartLines.orderId,id))).orderBy(restaurantBillPartLines.id)
   const issued=await db.select({id:sales.id,part:sales.restaurantBillPartId,invoiceNo:sales.invoiceNo,total:sales.total,
-    addedTip:sales.restaurantAddedTip,loyaltyReduction:sales.restaurantLoyaltyReduction})
+    addedTip:sales.restaurantAddedTip,loyaltyReduction:sales.restaurantLoyaltyReduction,status:sales.status})
     .from(sales).where(and(eq(sales.tenantId,tenantId),eq(sales.branchId,branchId),
       eq(sales.restaurantOrderId,id),eq(sales.isReturn,false)))
   return {mode:order.splitMode,currency:order.splitCurrency,allocationDigest:order.splitAllocationDigest,
@@ -429,6 +429,9 @@ export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId
       return {id:p.id,partNo:p.partNo,mode:p.mode,subtotal:p.subtotal,taxAmount:p.taxAmount,taxBreakdown:p.taxBreakdown,
         discountAmount:p.discountAmount,tipAmount:p.tipAmount,deliveryFee:p.deliveryFee,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
         loyaltyReduction:invoice?.loyaltyReduction,
+        // A part whose invoice was voided is settled and void: it is history,
+        // it is not unsettled and its money is not live any more.
+        voided:invoice?.status==='void',
         lines:lines.filter(l=>l.partId===p.id)}
     })}
 }

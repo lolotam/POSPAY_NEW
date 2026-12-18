@@ -1,5 +1,6 @@
 import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
+import {replaceVoidedSplitPart} from '@/lib/pos/restaurant-bill-void-split'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -767,12 +768,7 @@ export async function PUT(
 
         // Match drawer settlement: branch, order and dining table before ledger locks.
         const [voidLinkedOrder] = await tx
-          .select({
-            id: restaurantOrders.id,
-            status: restaurantOrders.status,
-            tableId: restaurantOrders.tableId, orderType: restaurantOrders.orderType,
-            branchId: restaurantOrders.branchId,
-          })
+          .select()
           .from(restaurantOrders)
           .where(and(
             eq(restaurantOrders.tenantId, session.user.tenantId),
@@ -1275,10 +1271,19 @@ export async function PUT(
         if (deliveryPart && voidLinkedOrder) {
           // The voided invoice still owns its immutable allocation. Only the
           // other, unissued parts can be collected or redistributed.
-          await tx.update(restaurantOrders).set({ updatedAt: nextBillVersion }).where(and(
+          const [version] = await tx.update(restaurantOrders).set({ updatedAt: nextBillVersion }).where(and(
             eq(restaurantOrders.id, voidLinkedOrder.id), eq(restaurantOrders.tenantId, sale.tenantId),
             eq(restaurantOrders.branchId, voidLinkedOrder.branchId),
-          ))
+          )).returning({ updatedAt: restaurantOrders.updatedAt })
+          // The amount of the voided part is still owed by the customer, so the
+          // void writes the part that replaces it in the same transaction: the
+          // part carries the amount of the voided part, the fee of the delivery
+          // moves to it and the digest of the allocation is written again.
+          await replaceVoidedSplitPart(tx as unknown as TenantDb, {
+            tenantId: sale.tenantId, branchId: voidLinkedOrder.branchId, order: voidLinkedOrder,
+            saleId: id, partId: sale.restaurantBillPartId!, actor: userId,
+            version: version.updatedAt.toISOString(), scope: scopeOf(session),
+          })
           updatedOrder = voidLinkedOrder
         } else if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
           const {tableId,orderType} = voidLinkedOrder

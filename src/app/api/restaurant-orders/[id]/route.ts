@@ -63,7 +63,7 @@ type StoredSplitPart = StoredSplit['parts'][number]
 type VisibleSplitLine = Pick<StoredSplitPart['lines'][number],
   'id' | 'restaurantOrderItemId' | 'quantityNumerator' | 'quantityDenominator' |
   'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity'>
-type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'> &
+type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction' | 'voided'> &
   Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
     lines: VisibleSplitLine[]
     outstanding?: string
@@ -210,13 +210,13 @@ export async function GET(
       const split: RestaurantOrderSplitResponse | null = allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
         {...pending,canResolve:!requirePermission(session,'manageSales'),canFinish:pending.actor===session.user.id,
           attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
-        const {lines,...header}=part
+        const {lines,voided,...header}=part
         const visibleLines=lines.map(({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,grossAmount,
           discountAmount,taxAmount,total,postingQuantity})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
           grossAmount,discountAmount,taxAmount,total,postingQuantity}))
         const saleId=part.saleId
         if(!saleId)return {...header,lines:visibleLines}
-        if (invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
+        if (voided || invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
           return { ...header, lines: visibleLines, outstanding: '0', voided: true }
         }
         const currency=allocation.currency!
