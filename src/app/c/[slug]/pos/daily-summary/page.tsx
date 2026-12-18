@@ -373,7 +373,11 @@ export default function DailySummaryPage() {
             </p>)}
             {visibleData?.depositMovements?.map(row => <div key={row.id} className="flex flex-wrap gap-x-4 gap-y-1">
               <time dateTime={row.occurredAt}>{formatting.formatDateTime(row.occurredAt)}</time>
-              <span>{depositText(row.kind === 'refund' ? 'authority.refund' : row.kind === 'apply' ? 'authority.applied' : 'deposit.collected')}</span>
+              <span>{depositText(row.kind === 'refund' ? 'authority.refund'
+                : row.kind === 'apply' ? 'authority.applied'
+                : row.kind === 'unapply' ? 'authority.unapplied'
+                : row.kind === 'credit' ? 'authority.credited'
+                : 'deposit.collected')}</span>
               <span>{displayMoney(row.amount, row.currency, { symbol: 'code', locale: moneyLocale })}</span>
               {row.method && <span>{methodLabel(row.method)}</span>}
               {row.collectedBy && <span>{depositText('authority.collected', { branch: row.collectedBy })}</span>}

@@ -199,6 +199,7 @@
     "refundMoneyPart": "Paid back in money",
     "refundReceivablePart": "Reduces what the customer owes",
     "refundStoreCreditPart": "Goes to the store credit of the customer",
+    "depositRefundPart": "Returned to the deposit",
     "refundSplitMismatch": "The split does not add up to the amount that is paid back",
     "refundSplitOverCap": "A share of the split is more than what is left of its payment method",
     "refundCashExceedsDrawer": "The cash refund ({amount}) is more than the cash in the drawer ({available})"

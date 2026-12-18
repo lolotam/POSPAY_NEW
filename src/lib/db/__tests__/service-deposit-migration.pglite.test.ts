@@ -182,12 +182,17 @@ it('rehearses startup rollback and upgrade, preserving grants and enforcing tena
       quoted_total, agreed_amount, currency, state, created_by)
       VALUES ($1,$2,$3,$4,'[]',5,2,'KWD','awaiting',$5)`,
     [stale, a.tenantId, a.otherAppointment, a.customer, a.actor])
-    await db.query(`INSERT INTO service_deposit_events (tenant_id, deposit_id, sequence, operation_id, kind, amount,
+    // The event of the collection and the row of the deposit are ONE truth: an
+    // event that is written without the row of its deposit is refused at the
+    // COMMIT of the transaction (P4012).
+    await expect(db.query(`INSERT INTO service_deposit_events (tenant_id, deposit_id, sequence, operation_id, kind, amount,
       currency, branch_id, actor_id, actor_kind, method, pos_opening_entry_id, posting_state, occurred_at)
       VALUES ($1,$2,1,gen_random_uuid(),'collect',2,'KWD',$3,$4,'staff','cash',$5,'disabled',now())`,
-    [a.tenantId, stale, a.east, a.actor, a.register.openingId])
+    [a.tenantId, stale, a.east, a.actor, a.register.openingId]))
+      .rejects.toMatchObject({ code: 'P4012', message: 'SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH' })
+    // And the row of the deposit may not claim a collection that never arrived.
     await expect(db.query(`UPDATE service_deposits SET collected=2, collecting_branch_id=$2, state='held' WHERE id=$1`,
-      [stale, a.east])).rejects.toMatchObject({ code: 'P4013', message: 'SERVICE_DEPOSIT_COLLECTION_EVENT_REQUIRED_IN_TRANSACTION' })
+      [stale, a.east])).rejects.toMatchObject({ code: 'P4012', message: 'SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH' })
     // The role of the application may not create a deposit that claims money:
     // the money of a deposit only ever comes from the events of its own
     // transaction.
@@ -226,18 +231,24 @@ it('rehearses startup rollback and upgrade, preserving grants and enforcing tena
     await expect(cleanupBilling()).rejects.toThrow('SERVICE_DEPOSIT_WORK_UNRESOLVED')
     await expect(cleanupAccount()).rejects.toThrow('SERVICE_DEPOSIT_WORK_UNRESOLVED')
     const refund = randomUUID()
-    await db.query(`INSERT INTO service_deposit_refunds
-      (id, tenant_id, deposit_id, operation_id, purpose, amount, currency, branch_id, requested_by, state)
-      VALUES ($1,$2,$3,gen_random_uuid(),'cancel',2,'KWD',$4,$5,'due')`,
-    [refund, a.tenantId, deposit, a.east, a.actor])
-    const [receipt] = (await db.query<{ id: string }>(
-      `SELECT id FROM service_deposit_events WHERE deposit_id = $1 AND kind = 'collect'`, [deposit])).rows
-    await db.query(`INSERT INTO service_deposit_events
-      (id, tenant_id, deposit_id, sequence, operation_id, kind, amount, currency, branch_id, actor_id,
-       actor_kind, method, pos_opening_entry_id, refund_id, source_event_id, posting_state, occurred_at)
-      VALUES (gen_random_uuid(),$1,$2,2,gen_random_uuid(),'refund',2,'KWD',$3,$4,'staff','cash',$5,$6,$7,'disabled',now())`,
-    [a.tenantId, deposit, a.east, a.actor, a.register.openingId, refund, receipt.id])
-    await db.query("UPDATE service_deposits SET refunded = 2, state = 'settled' WHERE id = $1", [deposit])
+    // The request, the event that pays it and the row of the deposit are
+    // written in ONE transaction: the row of the deposit is the projection of
+    // its events, and the check of the commit refuses a transaction that
+    // writes only a part of them (P4012).
+    await db.transaction(async tx => {
+      await tx.query(`INSERT INTO service_deposit_refunds
+        (id, tenant_id, deposit_id, operation_id, purpose, amount, currency, branch_id, requested_by, state)
+        VALUES ($1,$2,$3,gen_random_uuid(),'cancel',2,'KWD',$4,$5,'due')`,
+      [refund, a.tenantId, deposit, a.east, a.actor])
+      const [receipt] = (await tx.query<{ id: string }>(
+        `SELECT id FROM service_deposit_events WHERE deposit_id = $1 AND kind = 'collect'`, [deposit])).rows
+      await tx.query(`INSERT INTO service_deposit_events
+        (id, tenant_id, deposit_id, sequence, operation_id, kind, amount, currency, branch_id, actor_id,
+         actor_kind, method, pos_opening_entry_id, refund_id, source_event_id, posting_state, occurred_at)
+        VALUES (gen_random_uuid(),$1,$2,2,gen_random_uuid(),'refund',2,'KWD',$3,$4,'staff','cash',$5,$6,$7,'disabled',now())`,
+      [a.tenantId, deposit, a.east, a.actor, a.register.openingId, refund, receipt.id])
+      await tx.query("UPDATE service_deposits SET refunded = 2, state = 'settled' WHERE id = $1", [deposit])
+    })
     // An instruction of a refund may not be written straight into the state
     // 'confirmed': the payment it names has to be an event of the transaction.
     await db.exec('SET ROLE app_user')

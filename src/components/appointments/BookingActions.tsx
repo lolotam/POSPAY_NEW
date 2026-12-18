@@ -12,6 +12,7 @@ import { useFormatting } from '@/hooks/useFormatting'
 import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError, type AppointmentBranch } from './booking-ui'
 import { BookingDialog, BookingEditor, type BookingLine } from './BookingEditor'
 import { DepositRefund } from './DepositRefund'
+import { DepositCollection } from './DepositCollection'
 import { DepositAuthority } from './DepositAuthority'
 import { invalidateServiceAppointmentNavigation } from './navigation'
 import { usePendingBookingWrite } from './pending-write'
@@ -21,7 +22,10 @@ type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete' | 'no_show'
 type History = { version: number; status: BookingStatus; startsAt: string; blockedUntil: string; reason: string | null }
 type Detail = { id: string; version: number; branchId: string; staffUserId: string; startsAt: string; blockedUntil: string;
   scheduledDate: string; needsResolution: boolean; actions: Action[]; lines: BookingLine[]; events: History[]; nextCursor: string | null;
-  destinations?: (AppointmentBranch & { nameAr: string | null })[]; canPreparePos?: boolean }
+  destinations?: (AppointmentBranch & { nameAr: string | null })[]; canPreparePos?: boolean;
+  /** The branch that collected the deposit of the appointment. */
+  collectingBranchId?: string | null; /** The person may collect a deposit at that branch. */
+  canCollect?: boolean }
 type StatusBody = { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string }
 
 export function BookingActions({ id, branches, refresh, close, changed }: {
@@ -116,7 +120,9 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     {pending && <Button className={primary} disabled={busy} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
     {detail && <>
       <DepositAuthority appointmentId={id} branches={branches} refresh={refresh} />
-      <DepositRefund key={detail.branchId} branchId={detail.branchId} appointmentId={id} refresh={refresh} />
+      {detail.canCollect && <DepositCollection appointmentId={id} />}
+      <DepositRefund key={detail.collectingBranchId ?? detail.branchId}
+        branchId={detail.collectingBranchId ?? detail.branchId} appointmentId={id} refresh={refresh} />
       {detail.needsResolution && <div className="grid gap-1" role="status">
         <p>{t(detail.actions.includes('move') ? 'resolutionBefore' : 'resolutionAfter')}</p>
         <p>{t('ordinarySale')}</p>

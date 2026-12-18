@@ -584,19 +584,26 @@ export async function postSaleToGL(
       }
     } else if (compareMoney(refundReceivable, '0', currency) === 0 && compareMoney(refundStoreCredit, '0', currency) === 0) {
       // The refund of a sale that was paid with one method: the whole
-      // return is paid back on the account of that method.
-      const refundAccountId = await resolveRefundAccount(tx, tenantId, refundPaymentMethod, config)
-      entries.push({
-        accountId: refundAccountId,
-        credit: subMoney(moneyText(data.total, currency), depositRefundTotal, currency),
-        partyType: data.customerId ? 'customer' : null,
-        partyId: data.customerId || null,
-        costCenterId,
-        // Station R36: the line of a KNET refund carries the tag of the
-        // money of the bank.
-        paymentTag: isKnet(refundPaymentMethod) ? 'knet' : undefined,
-        remarks: 'Refund to customer',
-      })
+      // return is paid back on the account of that method. The part of the
+      // return that the deposit of the appointment paid for goes back to the
+      // deposit and never to the drawer of the till: a sale that was paid in
+      // full by its deposit never credits a cash account, because no money
+      // ever left the drawer.
+      const cashRefund = subMoney(moneyText(data.total, currency), depositRefundTotal, currency)
+      if (compareMoney(cashRefund, '0', currency) > 0) {
+        const refundAccountId = await resolveRefundAccount(tx, tenantId, refundPaymentMethod, config)
+        entries.push({
+          accountId: refundAccountId,
+          credit: cashRefund,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          // Station R36: the line of a KNET refund carries the tag of the
+          // money of the bank.
+          paymentTag: isKnet(refundPaymentMethod) ? 'knet' : undefined,
+          remarks: 'Refund to customer',
+        })
+      }
     }
 
     // Station 4.11: the part of the return that the deposit of the

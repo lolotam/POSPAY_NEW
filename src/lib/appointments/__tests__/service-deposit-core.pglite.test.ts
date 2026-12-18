@@ -163,6 +163,11 @@ it('writes the audit row before the accounts of the ledger, and the accounts by 
       currentBookingBranchId: a.east, initiatorId: a.actor, purpose: 'booking', status: 'held',
       beforeLiability: '0.000', afterLiability: '2.000',
     }, { date: '2026-12-20', tenderAccountId: a.cash })
+    // The row of the deposit is the projection of its events: the event and the
+    // row are written in ONE transaction, or the check of the commit refuses
+    // the transaction (P4012).
+    await tx.execute(sql`UPDATE service_deposits SET collected=2, collecting_branch_id=${a.east},
+      state='held' WHERE id=${depositId}`)
   }, a.tenantId, statements)
   // The tracked tables take the lock of the counter of the company, and the
   // counter comes before the accounts of the ledger (docs/pospay/LOCK_ORDER.md).

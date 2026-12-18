@@ -23,6 +23,53 @@ const depositUnprocessable = new Set([
 ])
 
 /**
+ * The constraints of the row of a deposit that carry its money. A write that
+ * breaks one of them promises the money of the customer twice.
+ */
+const depositMoneyConstraints = new Set([
+  'service_deposits_liability_cap',
+  'service_deposits_totals',
+])
+
+/**
+ * The refusal of the database that says: the row of the deposit and the facts
+ * of the deposit do not agree, or the money of the deposit is promised twice.
+ *
+ * The guard of the deposit raises it at the COMMIT of the transaction (P4012,
+ * the deferred trigger of the parent projection) and the constraint of the row
+ * raises it when the row is written (23514). The caller has to reload the
+ * deposit and decide again: it is a conflict, never a fault of the server.
+ */
+function depositOverflow(error: unknown): boolean {
+  const seen = new Set<object>()
+  while (error && typeof error === 'object' && !seen.has(error)) {
+    seen.add(error)
+    const pgError = error as { code?: unknown; constraint?: unknown; cause?: unknown }
+    if (pgError.code === 'P4012') return true
+    if (pgError.code === '23514' && typeof pgError.constraint === 'string'
+      && depositMoneyConstraints.has(pgError.constraint)) return true
+    error = pgError.cause
+  }
+  return false
+}
+
+/**
+ * The refusal of the database that says: the money of the customer may not
+ * become the store credit of the customer, because the request is not a
+ * returned deposit. The application refuses the same rule with
+ * DEPOSIT_CREDIT_UNAVAILABLE and the database refuses it with P4017.
+ */
+function depositCreditRefused(error: unknown): boolean {
+  const seen = new Set<object>()
+  while (error && typeof error === 'object' && !seen.has(error)) {
+    seen.add(error)
+    if ((error as { code?: unknown }).code === 'P4017') return true
+    error = (error as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/**
  * The code of a refusal of a deposit write, read from the error itself and
  * from the errors it wraps.
  */
@@ -58,5 +105,12 @@ export function depositRouteError(error: unknown) {
       ? bookingFailure(code, 409)
       : bookingFailure(code, 422)
   }
+  // The store credit of the customer is only for a returned deposit: the
+  // database refuses the same rule that the application refuses with
+  // DEPOSIT_CREDIT_UNAVAILABLE (P4017).
+  if (depositCreditRefused(error)) return bookingFailure('DEPOSIT_CREDIT_UNAVAILABLE', 422)
+  // The money of the deposit was promised twice: the caller reloads the
+  // deposit and decides again. It never sees a fault of the server for it.
+  if (depositOverflow(error)) return bookingFailure('DEPOSIT_CHANGED', 409)
   return bookingWriteRouteError(error)
 }

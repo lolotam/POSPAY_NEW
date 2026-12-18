@@ -263,9 +263,18 @@ export async function readBookingDetail(tx: TenantDb, session: TenantSessionCont
       if (zone) destinations.push({ ...branch, timeZone: zone.branchZone, today: bookingLocalDate(now, zone.branchZone) })
     }
   }
+  // The branch that collected the deposit of the appointment, and whether
+  // the person may collect a deposit at all: the screen of the details
+  // offers the collection and the payment link of the deposit only where the
+  // money may really be taken (station 4.11).
+  const [deposit] = await tx.select({ collectingBranchId: serviceDeposits.collectingBranchId })
+    .from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, tenantId),
+      eq(serviceDeposits.appointmentId, id)))
+  const collectingBranchId = deposit?.collectingBranchId ?? target.branchId
+  const canCollect = !!(await authorizeDepositBranches(tx, session, 'collect', [collectingBranchId]))
   return bookingSuccess({ ...publicBooking(target), lines: snapshots, needsResolution: needsResolution(target, eligible),
     canPreparePos: posState(target.status) && eligible && await supportsBookingPosDraft(tx, tenantId) && await canSell(tx, access.actor),
-    actions, destinations, events: history.slice(0, 50),
+    actions, destinations, events: history.slice(0, 50), collectingBranchId, canCollect,
     nextCursor: history.length > 50 ? nextCursor(binding, history[49].version) : null })
 }
 

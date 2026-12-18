@@ -36,7 +36,7 @@ async function deleteServiceDeposits(tx: PoolClient | Pick<TenantDb, 'execute'>,
       ? `state IN ('due', 'selected', 'uncertain')
         AND NOT EXISTS (SELECT 1 FROM public.service_deposit_refund_instructions i
           WHERE i.tenant_id = service_deposit_refunds.tenant_id AND i.refund_id = service_deposit_refunds.id
-            AND i.state = 'rejected')
+            AND i.state IN ('rejected', 'confirmed'))
         AND NOT EXISTS (SELECT 1 FROM public.service_deposit_events e
           WHERE e.tenant_id = service_deposit_refunds.tenant_id AND e.refund_id = service_deposit_refunds.id AND e.kind = 'refund')`
       : "state IN ('due', 'selected', 'uncertain')"],

@@ -45,6 +45,10 @@ export type SaleState = {
   // server sends it with the sale, so the screen and the server run the same
   // function over the same numbers.
   refundBasis: ReturnRefundBasis | null
+  // Station 4.11: the money of the deposit of the appointment that the sale
+  // still holds. The server sends it with the sale, and the screen plans the
+  // return with it the way the server plans it.
+  depositApplied: string | null
   // Station 3.4 (decision D4): the original sale of the return and the
   // returns that were already posted against it. The screen computes the
   // amount of the return with them, the way the server computes it.
@@ -92,6 +96,7 @@ export function createInitialSaleState(profile?: Parameters<typeof defaultSalePa
     returnAgainstSale: null,
     refundableTenders: [],
     refundBasis: null,
+    depositApplied: null,
     returnSale: null,
     refundSplit: [],
     refundSplitEdited: false,

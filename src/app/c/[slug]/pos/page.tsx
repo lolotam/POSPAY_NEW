@@ -25,7 +25,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, allocate, compareMoney, fromMinor, mulMoney, percentOf, roundMoney, subMoney, sumMoney, toMinor, type MoneyInput } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
@@ -94,6 +94,7 @@ import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type Res
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
 import { isRefundMethod } from '@/lib/sales/refund-methods'
+import { depositReturnShareMinor } from '@/lib/appointments/deposits/return-share'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
@@ -592,6 +593,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // server sends it with the sale, so the screen and the server run the same
   // function over the same numbers.
   const [refundBasis, setRefundBasis] = useState(initialSale.refundBasis)
+  // Station 4.11: the money of the deposit of the appointment that the sale
+  // still holds. The share of the return that goes back to the deposit is
+  // computed with the SAME function the server runs.
+  const [depositApplied, setDepositApplied] = useState(initialSale.depositApplied)
   // Station 3.4 (decision D4): the original sale of the return and the
   // returns that were already posted against it. The screen computes the
   // amount of the return with them, the way the server computes it.
@@ -1503,7 +1508,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     saleDiscount, showDiscountModal, loyaltyPointsToRedeem, showLoyaltyRedeem, restaurantOrderId,
     selectedTableId, tipAmount, showPayment, paymentMethod, amountPaid, tenders, creditAmount,
     customerCredit, giftCardLookupLoading, giftCardNumber, giftCardInfo, checkoutIntent, isReturnMode,
-    refundMethod, returnAgainstSale, refundableTenders, refundBasis, returnSale, refundSplit,
+    refundMethod, returnAgainstSale, refundableTenders, refundBasis, depositApplied,
+    returnSale, refundSplit,
     refundSplitEdited, returnRemainingByLine, returnRemainingByItem,
   }
   const bookingImportBlocked = processing || !canImportBookingDraft(bookingSale, posProfile, pendingAttempt)
@@ -2073,6 +2079,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setReturnAgainstSale(initial.returnAgainstSale)
     setRefundableTenders(initial.refundableTenders)
     setRefundBasis(initial.refundBasis)
+    setDepositApplied(initial.depositApplied)
     setReturnSale(initial.returnSale)
     setRefundSplit(initial.refundSplit)
     setRefundSplitEdited(initial.refundSplitEdited)
@@ -2520,6 +2527,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     let detail: ReturnSaleData | null = null
     let tenders: RefundableTender[] = []
     let basis: ReturnType<typeof readRefundBasis> = null
+    // Station 4.11: the money of the deposit of the appointment that the sale
+    // still holds. The screen plans the return with it, the way the server
+    // plans it.
+    let depositAppliedText: string | null = null
     try {
       const res = await fetch(`/api/sales/${sale.id}`)
       if (res.ok) {
@@ -2528,6 +2539,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           ? data.refundableTenders
           : []
         basis = readRefundBasis(data.refundBasis)
+        depositAppliedText = typeof data.depositApplied === 'string' ? data.depositApplied : null
         // Station 3.4 (decision D4): the original sale and the returns that
         // were already posted against it, so the screen computes the amount
         // of the return the way the server computes it.
@@ -2769,6 +2781,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setRefundableTenders(tenders)
     setRefundMethod(tenders.find(tender => compareMoney(tender.refundable, '0', currencyCode) > 0)?.method ?? 'cash')
     setRefundBasis(basis)
+    setDepositApplied(depositAppliedText)
     setReturnSale(detail)
     setRefundSplit([])
     setRefundSplitEdited(false)
@@ -2792,6 +2805,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // Station 3.4 (decision D4): the basis of the plan of the last return is
     // dropped with it.
     setRefundBasis(null)
+    // Station 4.11: the money of the deposit of the last return is dropped
+    // with it.
+    setDepositApplied(null)
     setReturnSale(null)
     setRefundSplit([])
     setRefundSplitEdited(false)
@@ -3204,15 +3220,34 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     }).money
   }, [computedReturn, returnSale, currencyCode, total])
 
+  // Station 4.11: the share of the return that goes back to the deposit of
+  // the appointment. The screen runs the SAME function the server runs, over
+  // the money the deposit still holds, so the money that is paid back and the
+  // money that waits in the deposit are the same numbers on both sides.
+  const depositShareText = useMemo(() => {
+    if (!depositApplied || !refundBasis) return roundMoney('0', currencyCode)
+    const netApplied = toMinor(depositApplied, currencyCode)
+    if (netApplied <= BigInt(0)) return roundMoney('0', currencyCode)
+    const share = depositReturnShareMinor({
+      returnTotal: toMinor(returnTotalText, currencyCode),
+      saleTotal: toMinor(refundBasis.saleTotal, currencyCode),
+      netApplied,
+      allOriginalLinesReturned: computedReturn?.allOriginalLinesReturned === true,
+    })
+    return fromMinor(share, currencyCode)
+  }, [depositApplied, refundBasis, returnTotalText, computedReturn, currencyCode])
+
   const refundPlan = useMemo(() => {
     if (!refundBasis) return null
     const planned = computeReturnRefundPlan({
       ...refundBasis,
-      returnTotal: returnTotalText,
+      // The share of the return that the deposit funded is money of the
+      // customer that waits in the deposit: it never reaches the drawer.
+      returnTotal: subMoney(returnTotalText, depositShareText, currencyCode),
       currency: currencyCode,
     })
     return planned.ok ? planned.plan : null
-  }, [refundBasis, returnTotalText, currencyCode])
+  }, [refundBasis, returnTotalText, depositShareText, currencyCode])
 
   // The tenders the screen shows and splits the refund over: the plan of the
   // return, or what the server sent when the plan is not there yet.
@@ -3227,11 +3262,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     if (!refundPlan || !refundBasis) return null
     return computeStoreCreditRefundPlan({
       plan: refundPlan,
-      returnTotal: returnTotalText,
+      // Only the part of the return that the deposit did not fund follows the
+      // path of station 3.4: the money of the deposit is never counted twice.
+      returnTotal: subMoney(returnTotalText, depositShareText, currencyCode),
       saleTotal: refundBasis.saleTotal,
       currency: currencyCode,
     })
-  }, [refundPlan, refundBasis, returnTotalText, currencyCode])
+  }, [refundPlan, refundBasis, returnTotalText, depositShareText, currencyCode])
 
   // The three parts of the return the screen shows. A refund to the store
   // credit of the customer never pays out money, so its parts are the ones
@@ -4190,6 +4227,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         refundMoneyTotal={refundParts.money}
         refundReceivableTotal={refundParts.receivable}
         refundStoreCreditTotal={refundParts.storeCredit}
+        // Station 4.11: the part of the return that goes back to the deposit
+        // of the appointment. The money of a deposit never leaves the drawer.
+        depositRefundTotal={depositShareText}
         refundMethod={refundMethod}
         setRefundMethod={setRefundMethod}
         amountPaid={amountPaid}

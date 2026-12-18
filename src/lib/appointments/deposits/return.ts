@@ -3,8 +3,10 @@ import { and, eq } from 'drizzle-orm'
 import { serviceDepositRefunds, serviceDeposits } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { fromMinor, toMinor } from '@/lib/money/money'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import { readDepositFacts, type DepositFact } from './liability'
 import { appendDepositEvent, depositCollectionAccount } from './posting'
+import { allocateDepositReturnShare, depositReturnShareMinor } from './return-share'
 
 const ZERO = BigInt(0)
 
@@ -21,11 +23,39 @@ export type DepositReturnAllocation = {
 }
 
 /**
+ * The money of a deposit that a sale still holds, and the applications of
+ * the deposit that hold it.
+ *
+ * The money of an application is what the sale took from it, less what the
+ * returns that were already posted took back from it. Every unapply event
+ * names the apply event it undoes, so the money of every receipt is known
+ * without guessing.
+ *
+ * @param facts - The events of the deposit, in order
+ * @param saleId - The sale the money was applied on
+ * @param currency - The currency of the deposit
+ */
+export function depositAppliedOnSale(facts: DepositFact[], saleId: string, currency: string) {
+  const applies = facts.filter(event => event.kind === 'apply' && event.saleId === saleId)
+  const unappliedOf = (applyId: string) => facts
+    .filter(event => event.kind === 'unapply' && event.sourceEventId === applyId)
+    .reduce((total, event) => total + toMinor(event.amount, currency), ZERO)
+  const applications = applies.map(event => ({
+    id: event.id,
+    net: toMinor(event.amount, currency) - unappliedOf(event.id),
+  }))
+  const netApplied = applications.reduce((total, application) => total + application.net, ZERO)
+  return { applies, applications, netApplied: netApplied < ZERO ? ZERO : netApplied }
+}
+
+/**
  * The share of a return that the deposit of the original sale paid for.
  *
  * The deposit paid its part of the sale, so it pays its part of the return:
  * the share is the part of the returned goods the deposit funded. The share
- * never exceeds what the deposit applied on that sale.
+ * never exceeds what the deposit still holds on that sale, and the last
+ * return of the sale takes the exact money that is left of it, so the
+ * rounding of the shares never leaves a fil behind.
  *
  * @param tx - The transaction of the company
  * @param tenantId - The company of the sale
@@ -36,42 +66,57 @@ export async function readDepositReturnShare(tx: TenantDb, tenantId: string, sal
   returnTotal: string
   saleTotal: string
   currency: string
+  /** The return takes the last line of the sale that is left. */
+  allOriginalLinesReturned?: boolean
 }) {
-  const empty = { deposit: null, share: ZERO, allocations: [] as DepositReturnAllocation[] }
+  const empty = { deposit: null, share: ZERO, allocations: [] as DepositReturnAllocation[], netApplied: ZERO }
   const [deposit] = await tx.select().from(serviceDeposits).where(and(
     eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.saleId, saleId)))
   if (!deposit) return empty
   const facts = await readDepositFacts(tx, deposit)
-  const applications = facts.filter(event => event.kind === 'apply' && event.saleId === saleId)
-  const applied = applications.reduce((total, event) => total + toMinor(event.amount, input.currency), ZERO)
-  if (applied <= ZERO) return { deposit, share: ZERO, allocations: [] }
-  const returnTotal = toMinor(input.returnTotal, input.currency)
-  const saleTotal = toMinor(input.saleTotal, input.currency)
-  // The share of the return that the deposit funded, at the minor unit of the
-  // currency, rounded half up.
-  const proportional = saleTotal > ZERO
-    ? (returnTotal * applied + saleTotal / BigInt(2)) / saleTotal
-    : ZERO
-  const share = proportional > applied ? applied : proportional
-  if (share <= ZERO) return { deposit, share: ZERO, allocations: [] }
+  const { applies, applications, netApplied } = depositAppliedOnSale(facts, saleId, input.currency)
+  if (netApplied <= ZERO) return { deposit, share: ZERO, allocations: [], netApplied }
+  const share = depositReturnShareMinor({
+    returnTotal: toMinor(input.returnTotal, input.currency),
+    saleTotal: toMinor(input.saleTotal, input.currency),
+    netApplied,
+    allOriginalLinesReturned: input.allOriginalLinesReturned === true,
+  })
+  if (share <= ZERO) return { deposit, share: ZERO, allocations: [], netApplied }
   // The money comes back to the receipts that funded the sale, in the order
   // the sale took it from them: the first receipt of the deposit is the first
-  // one that is free again.
+  // one that is free again. Every receipt gives back at most the money that
+  // is left of it, so a receipt never gives back more than it ever took.
   const allocations: DepositReturnAllocation[] = []
-  let left = share
-  for (const application of applications) {
-    if (left <= ZERO) break
-    const amount = toMinor(application.amount, input.currency)
-    const take = left < amount ? left : amount
-    if (take <= ZERO) continue
+  for (const part of allocateDepositReturnShare(share, applications)) {
+    const application = applies.find(event => event.id === part.id)
+    if (!application) continue
     const receipt = facts.find(fact => fact.id === application.sourceEventId)
     if (!receipt) continue
-    allocations.push({ apply: application, receipt, amount: take })
-    left -= take
+    allocations.push({ apply: application, receipt, amount: part.amount })
   }
-  return { deposit, share: allocations.reduce((total, part) => total + part.amount, ZERO), allocations }
+  return { deposit, share: allocations.reduce((total, part) => total + part.amount, ZERO), allocations, netApplied }
 }
 
+/**
+ * The money of the deposit of a sale that the sale still holds.
+ *
+ * The screen of the return reads it to plan the return the way the server
+ * plans it: the share of the return that goes back to the deposit is never
+ * more than the money the deposit still holds.
+ *
+ * @param tx - The transaction of the company
+ * @param tenantId - The company of the sale
+ * @param saleId - The sale that was funded by the deposit
+ */
+export async function readSaleDepositApplied(tx: TenantDb, tenantId: string, saleId: string): Promise<string | null> {
+  const [deposit] = await tx.select().from(serviceDeposits).where(and(
+    eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.saleId, saleId)))
+  if (!deposit) return null
+  const facts = await readDepositFacts(tx, deposit)
+  const { netApplied } = depositAppliedOnSale(facts, saleId, deposit.currency)
+  return fromMinor(netApplied, deposit.currency)
+}
 /**
  * The accounts of the ledger that carry the money of a return of a deposit.
  *
@@ -93,6 +138,31 @@ export async function depositReturnAllocations(tx: TenantDb, tenantId: string, c
       : await depositCollectionAccount(tx, tenantId, currency, part.receipt.method, part.receipt.tenderAccountId)
     return { accountId, amount: fromMinor(part.amount, currency), posted }
   }))
+}
+
+/**
+ * The legs of the ledger that carry the money of a returned deposit.
+ *
+ * A company that books its sales needs an account for EVERY receipt of the
+ * deposit: a receipt whose account is missing is never dropped silently,
+ * because the money of the customer would be lost
+ * (DEPOSIT_GL_ACCOUNTS_MISSING). A company that does not book its sales keeps
+ * the legs it can build.
+ *
+ * @param tx - The transaction of the company
+ * @param tenantId - The company of the deposit
+ * @param currency - The currency of the deposit
+ * @param allocations - The receipts that funded the returned sale
+ */
+export async function depositReturnLegs(tx: TenantDb, tenantId: string, currency: string,
+  allocations: DepositReturnAllocation[]) {
+  const legs = await depositReturnAllocations(tx, tenantId, currency, allocations)
+  const settings = await readCustomerAdvancesAccount(tx, tenantId)
+  if (settings.autoPostSales && legs.some(part => !part.accountId)) {
+    throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+  }
+  return legs.filter(part => part.accountId)
+    .map(part => ({ accountId: part.accountId as string, amount: part.amount }))
 }
 
 /**
@@ -145,7 +215,12 @@ export async function restoreDepositOnReturn(tx: TenantDb, input: {
     requestedBy: input.actorId, purpose: 'return', reason: 'The sale the deposit paid for was returned',
     state: 'due', amount: fromMinor(total, input.currency), currency: input.currency,
   })
-  await tx.update(serviceDeposits).set({
+  // The row of the deposit is written with the version it had when it was
+  // read: a return that meets a concurrent change of the deposit never
+  // writes over it (docs/pospay/LOCK_ORDER.md).
+  const updated = await tx.update(serviceDeposits).set({
     state: 'refund_due', version: deposit.version + 1, updatedAt: input.now,
-  }).where(and(eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.id, deposit.id)))
+  }).where(and(eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.id, deposit.id),
+    eq(serviceDeposits.version, deposit.version))).returning({ id: serviceDeposits.id })
+  if (!updated.length) throw new Error('DEPOSIT_CHANGED')
 }

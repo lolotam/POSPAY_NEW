@@ -120,7 +120,8 @@ export async function prepareDepositCheckout(tx: TenantDb, session: TenantSessio
  */
 export async function planDepositCheckoutPosting(tx: TenantDb, tenantId: string, checkout: {
   allocations: { event: { advanceAccountId: string | null } }[]
-  sources: { event: { advanceAccountId: string | null } }[]
+  sources: { event: { advanceAccountId: string | null; postingState?: string; method?: string | null;
+    tenderAccountId?: string | null } }[]
 }, method: ExcessMethod | undefined, currency: string, appliedAccounts: readonly string[] = []) {
   const settings = await readCustomerAdvancesAccount(tx, tenantId)
   if (!settings?.autoPostSales) return
@@ -132,7 +133,16 @@ export async function planDepositCheckoutPosting(tx: TenantDb, tenantId: string,
   if (method === 'credit') {
     if (settings.advanceAccountId) accounts.push(settings.advanceAccountId)
     for (const source of checkout.sources) {
-      if (source.event.advanceAccountId) accounts.push(source.event.advanceAccountId)
+      if (source.event.postingState === 'posted') {
+        if (source.event.advanceAccountId) accounts.push(source.event.advanceAccountId)
+        continue
+      }
+      // The money of a receipt that was NEVER booked is booked now, on the
+      // account it came in through: the voucher of the credit writes that
+      // account, so it is taken with the accounts of the voucher of the sale.
+      const tender = await depositCollectionAccount(tx, tenantId, currency, source.event.method ?? null,
+        source.event.tenderAccountId ?? null)
+      if (tender) accounts.push(tender)
     }
   } else if (method) {
     const tender = method === 'cash'

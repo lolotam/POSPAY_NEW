@@ -22,7 +22,7 @@ import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -32,7 +32,8 @@ import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { fromMinor } from '@/lib/money/money'
-import { depositReturnAllocations, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
+import { depositReturnLegs, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
+import { lockAppointmentDeposit } from '@/lib/appointments/deposits/transaction'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
@@ -2752,6 +2753,34 @@ export async function POST(request: NextRequest) {
             let returnInstant: string | undefined
             let preparedReturn: Awaited<ReturnType<typeof prepareSalonReturnReversals>> | undefined
 
+            // LOCK-RETURN-DEPOSIT (station 4.11): the deposit of the invoice
+            // that is returned is taken in the order of
+            // docs/pospay/LOCK_ORDER.md: the appointment/deposit key (slot 3)
+            // BEFORE the invoice (slot 6) and the customer (slot 8). The payout
+            // of a deposit takes the same key and then the row of the deposit,
+            // so a return that held the customer and asked for the deposit at
+            // the end of the transaction met it on the two rows in the opposite
+            // order (40P01). The row of the deposit is locked here as well, so
+            // the money of the deposit is read and written under its own lock.
+            if (isReturn && returnAgainst) {
+              const [depositHint] = await tx.select({ appointmentId: serviceDeposits.appointmentId })
+                .from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, session.user.tenantId),
+                  eq(serviceDeposits.saleId, returnAgainst)))
+              if (depositHint) {
+                try {
+                  await lockAppointmentDeposit(tx as unknown as TenantDb, session.user.tenantId,
+                    depositHint.appointmentId)
+                } catch {
+                  return { errorResponse: NextResponse.json(
+                    { error: 'The deposit of the invoice changed. Please refresh and try again.',
+                      code: 'DEPOSIT_CHANGED' }, { status: 409 }) }
+                }
+                await tx.select().from(serviceDeposits).where(and(
+                  eq(serviceDeposits.tenantId, session.user.tenantId),
+                  eq(serviceDeposits.saleId, returnAgainst))).for('update')
+              }
+            }
+
             if (isReturn && returnAgainst) {
               // Station 1.9, K7: the origin of the return and the returns that are
               // already posted against it are read with the branch scope of the
@@ -3581,6 +3610,10 @@ export async function POST(request: NextRequest) {
                 returnTotal: returnTotalText,
                 saleTotal: moneyText(originalSale.total, currency),
                 currency,
+                // The last return of the sale takes the exact money that is left
+                // of the deposit: the rounding of the shares never leaves a fil
+                // of the deposit behind.
+                allOriginalLinesReturned,
               })
               depositShareText = fromMinor(depositReturn.share, currency)
               const planned = computeReturnRefundPlan({
@@ -5101,9 +5134,8 @@ export async function POST(request: NextRequest) {
               // it is paid out: the money of a deposit never leaves the drawer
               // of the till.
               const depositRefundLegs = isReturn && depositReturn?.allocations.length
-                ? (await depositReturnAllocations(tx, session.user.tenantId, currency, depositReturn.allocations))
-                  .filter(part => part.accountId)
-                  .map(part => ({ accountId: part.accountId as string, amount: part.amount }))
+                ? await depositReturnLegs(tx as unknown as TenantDb, session.user.tenantId, currency,
+                  depositReturn.allocations)
                 : []
               const returnBranch = newSale.branchId ?? depositReturn?.deposit?.collectingBranchId ?? null
               if (isReturn && depositReturn?.deposit && returnBranch && depositReturn.allocations.length) {

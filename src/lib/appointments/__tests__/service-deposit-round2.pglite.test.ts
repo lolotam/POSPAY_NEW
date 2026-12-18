@@ -9,7 +9,8 @@ import { readDepositLiability } from '@/lib/appointments/deposits/liability'
 import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
 import { depositReturnAllocations, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
 import { withTenant } from '@/lib/db'
-import { sales } from '@/lib/db/schema'
+import { sales, serviceDeposits } from '@/lib/db/schema'
+import { eq } from 'drizzle-orm'
 import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
 import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
 
@@ -52,11 +53,16 @@ it('keeps the reservation and the state of a deposit honest (P1-6)', async () =>
   const { depositId } = await seedHeldDeposit({ ...a, appointmentId: id })
 
   // An open request reserves the money of the deposit: the row carries the
-  // reservation, even though no writer may change the column.
-  await pg.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
-    branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'cancel','0.500','KWD',$4,$5,'Paid back','due')`,
-  [randomUUID(), a.tenantId, depositId, a.east, a.actor])
-  await pg.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
+  // reservation, even though no writer may change the column. The request and
+  // the row of the deposit are written in ONE transaction: the row is the
+  // projection of the facts, and the check of the commit refuses a
+  // transaction that writes only a part of them (P4012).
+  await pg.transaction(async tx => {
+    await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
+      branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'cancel','0.500','KWD',$4,$5,'Paid back','due')`,
+    [randomUUID(), a.tenantId, depositId, a.east, a.actor])
+    await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
+  })
   expect((await pg.query('SELECT refund_reserved FROM service_deposits WHERE id=$1', [depositId])).rows)
     .toEqual([{ refund_reserved: '0.500' }])
 
@@ -66,9 +72,10 @@ it('keeps the reservation and the state of a deposit honest (P1-6)', async () =>
     .rejects.toThrow(/SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH/)
 
   // The money that was refunded is the projection of the events of the
-  // deposit: a row that stands behind its events is refused.
+  // deposit: a transaction that writes the event of the refund without the
+  // row of the deposit is refused at the COMMIT (P4012).
   const refund = randomUUID()
-  await pg.transaction(async tx => {
+  await expect(pg.transaction(async tx => {
     await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
       branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'cancel','0.500','KWD',$4,$5,'Paid back','due')`,
     [refund, a.tenantId, depositId, a.east, a.actor])
@@ -78,9 +85,11 @@ it('keeps the reservation and the state of a deposit honest (P1-6)', async () =>
       SELECT $1,$2,2,gen_random_uuid(),'refund','0.500','KWD',$3,$4,'staff','bank_transfer',$5,'paid-back-1',
         'disabled',now(),$6,(SELECT id FROM service_deposit_events WHERE deposit_id=$2 AND kind='collect' LIMIT 1)`,
     [a.tenantId, depositId, a.east, a.actor, a.bank, refund])
-  })
-  await expect(pg.query('UPDATE service_deposits SET version = version + 1 WHERE id=$1', [depositId]))
-    .rejects.toThrow(/SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH/)
+  })).rejects.toThrow(/SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH/)
+  // Nothing of the refused transaction was saved: the row of the deposit still
+  // carries the truth of its events.
+  expect((await pg.query('SELECT refunded, refund_reserved, state FROM service_deposits WHERE id=$1', [depositId])).rows)
+    .toEqual([{ refunded: '0.000', refund_reserved: '0.500', state: 'refund_due' }])
 })
 
 it('gives the money of the deposit back to the deposit when the sale is returned (P0-1)', async () => {
@@ -211,10 +220,14 @@ it('books the payout of a deposit over the receipts that funded it (P0-2, P2-10)
   const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-03-05' })
   const { depositId, collect } = await seedHeldDeposit({ ...a, appointmentId: id }, { amount: '8.000', posted: true })
   const refund = randomUUID()
-  await pg.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
-    branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'cancel','8.000','KWD',$4,$5,'Paid back','due')`,
-  [refund, a.tenantId, depositId, a.east, a.actor])
-  await pg.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
+  // The request of the money and the row of the deposit are written in ONE
+  // transaction: the row is the projection of the facts (P4012).
+  await pg.transaction(async tx => {
+    await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
+      branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'cancel','8.000','KWD',$4,$5,'Paid back','due')`,
+    [refund, a.tenantId, depositId, a.east, a.actor])
+    await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
+  })
   const session = { user: { id: a.actor, tenantId: a.tenantId } }
   await withTenant(session, async tx => {
     await appendDepositEvent(tx, {
@@ -233,6 +246,11 @@ it('books the payout of a deposit over the receipts that funded it (P0-2, P2-10)
         { accountId: null, amount: '4.000', posted: false },
       ],
     })
+    // The row of the deposit is written with the event that pays the money:
+    // the row is the projection of the facts, and the check of the commit
+    // refuses a transaction that writes only a part of them (P4012).
+    await tx.update(serviceDeposits).set({ state: 'settled' })
+      .where(eq(serviceDeposits.id, depositId))
   })
   // Only the money of the receipts that were booked is booked back: the money
   // of a receipt that was never booked carries no voucher, so there is

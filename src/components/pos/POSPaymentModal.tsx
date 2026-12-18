@@ -110,6 +110,12 @@ interface POSPaymentModalProps {
    * (station 3.4, decision D4).
    */
   refundStoreCreditTotal?: string
+  /**
+   * The part of the return that goes back to the deposit of the appointment
+   * (station 4.11). The money of a deposit is money of the customer: it never
+   * leaves the drawer of the till.
+   */
+  depositRefundTotal?: string
   refundMethod: string
   setRefundMethod: (method: string) => void
   amountPaid: string
@@ -203,6 +209,7 @@ export function POSPaymentModal({
   refundMoneyTotal,
   refundReceivableTotal,
   refundStoreCreditTotal,
+  depositRefundTotal,
   refundMethod,
   setRefundMethod,
   amountPaid,
@@ -307,6 +314,8 @@ export function POSPaymentModal({
     : zeroText
   const refundReceivableText = refundReceivableTotal ?? zeroText
   const refundStoreCreditText = refundStoreCreditTotal ?? zeroText
+  // The part of the return that goes back to the deposit of the appointment.
+  const depositRefundText = depositRefundTotal ?? zeroText
   const refundSplitValid =
     !refundSplitOverCap &&
     compareMoney(refundSplitTotalText, refundMoneyText, currencyCode) === 0
@@ -766,6 +775,14 @@ export function POSPaymentModal({
                 </span>
               </div>
             )}
+            {compareMoney(depositRefundText, zeroText, currencyCode) > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-pp-fg-soft">{t('payment.depositRefundPart')}</span>
+                <span className="text-sm font-semibold text-pp-fg">
+                  {displayMoney(depositRefundText, currencyCode, { symbol: true, locale: moneyLocale })}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -955,7 +972,14 @@ export function POSPaymentModal({
                       const clearedText = compareMoney(clearedRaw, '0', currencyCode) < 0
                         ? roundMoney('0', currencyCode)
                         : clearedRaw
-                      setAmountPaid(clearedText)
+                      // The money of the deposit of the appointment and the store
+                      // credit of the customer are not paid at the till: what is
+                      // still due is what is left of the total once both are
+                      // taken off it, exactly like the button that applies the
+                      // points.
+                      const remainingRaw = subMoney(
+                        subMoney(clearedText, appliedDeposit, currencyCode), creditUsedText, currencyCode)
+                      setAmountPaid(compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw)
                     }}
                     className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >

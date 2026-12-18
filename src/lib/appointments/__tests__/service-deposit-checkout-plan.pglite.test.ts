@@ -32,6 +32,30 @@ it('locks the advance accounts of the receipts that fund the excess (P1-7)', asy
   expect(accounts).toContain(a.advance)
 })
 
+it('locks the collection accounts of the receipts that were never booked when the excess becomes a credit (P1-7)', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: true })
+  const session = { user: { id: a.actor, tenantId: a.tenantId } }
+  const plan = planGLPosting as unknown as jest.Mock
+  plan.mockClear()
+  await withTenant(session, tx => planDepositCheckoutPosting(tx, a.tenantId, {
+    allocations: [],
+    sources: [
+      // A receipt that WAS booked: the liability of the customer.
+      { event: { advanceAccountId: a.advance, postingState: 'posted', method: 'bank_transfer', tenderAccountId: a.bank } },
+      // A receipt that was NEVER booked: the money of the bank is booked now,
+      // on the account it came in through.
+      { event: { advanceAccountId: null, postingState: 'disabled', method: 'bank_transfer', tenderAccountId: a.bank } },
+    ],
+  }, 'credit', 'KWD', []))
+  const accounts = plan.mock.calls.at(-1)?.[1].accountIds ?? []
+  // The account of the receipt that was never booked is written by the voucher
+  // of the credit, so it is taken with the accounts of the voucher of the
+  // sale: every account of the ledger is locked once, in the order of its
+  // identifier (docs/pospay/LOCK_ORDER.md).
+  expect(accounts).toContain(a.bank)
+  expect(accounts).toContain(a.advance)
+})
+
 it('offers the methods of the payment link only when a receipt of the link funds the excess (P1-8)', async () => {
   const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: true })
   const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-03-08' })

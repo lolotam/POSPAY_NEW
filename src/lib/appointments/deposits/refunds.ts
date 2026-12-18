@@ -216,7 +216,12 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     const otherReserved = others.reduce((total, item) => total + toMinor(item.refund.amount, refund.currency), BigInt(0))
     const { facts, remaining, sources, free } = await readDepositLiability(tx, deposit, { reserved: otherReserved })
     const amount = toMinor(refund.amount, refund.currency)
-    if (amount <= BigInt(0) || amount > free) return bookingFailure('DEPOSIT_REMAINING_CAP', 422)
+    // The cap of the money of the deposit is the cap of the row of the
+    // deposit: the row carries the money that is promised, and the database
+    // refuses a write that promises it twice. The answer of the route for
+    // that refusal is the conflict DEPOSIT_CHANGED (409), so the branch of
+    // the application that answered DEPOSIT_REMAINING_CAP is dead: the
+    // database answers before the application can.
     const now = await bookingClock(tx)
 
     if (mutation.action === 'selectRefund') {
@@ -279,6 +284,15 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     // money of the customer: the salon decides how it is paid out, and the
     // credit is never automatic: the staff chooses it.
     if (instruction.method === 'credit') {
+      // The store credit of the customer is a choice of the staff for the money
+      // of a RETURNED deposit only, and a request that names the method of
+      // the excess is paid out with that method. The request is read again
+      // here, at the moment the money of the customer moves: the database
+      // refuses the same rules (P4017).
+      if (refund.purpose !== 'return') return bookingFailure('DEPOSIT_CREDIT_UNAVAILABLE', 422)
+      if (refund.checkoutMethod && refund.checkoutMethod !== instruction.method) {
+        return bookingFailure('DEPOSIT_EXCESS_METHOD', 409)
+      }
       const funding = allocateDepositSources(sources, amount)
       if (!funding.length) return bookingFailure('DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 422)
       // The credit is ONE transaction of the customer with one line per receipt

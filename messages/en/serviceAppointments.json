@@ -39,7 +39,9 @@
     "apply": "Apply approved exception",
     "movements": "Deposit movements",
     "refund": "Refund paid",
-    "applied": "Applied to sale"
+    "applied": "Applied to sale",
+    "unapplied": "Returned to the deposit",
+    "credited": "Store credit of the customer"
   },
   "refund": {
     "showDestination": "Show payment destination",

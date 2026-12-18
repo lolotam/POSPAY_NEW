@@ -120,7 +120,8 @@ export async function GET(request: NextRequest) {
         END`,
       }).from(serviceDepositEvents).innerJoin(serviceDeposits, and(eq(serviceDeposits.tenantId, tenantId),
         eq(serviceDeposits.id, serviceDepositEvents.depositId))).where(and(
-        eq(serviceDepositEvents.tenantId, tenantId), inArray(serviceDepositEvents.kind, ['collect', 'adjust_in', 'apply', 'refund']),
+        eq(serviceDepositEvents.tenantId, tenantId), inArray(serviceDepositEvents.kind,
+          ['collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit']),
         gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
         branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
       )).orderBy(desc(serviceDepositEvents.occurredAt), desc(serviceDepositEvents.id)).limit(100)
@@ -137,9 +138,12 @@ export async function GET(request: NextRequest) {
         sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_events payout
           WHERE payout.tenant_id = ${serviceDepositRefunds.tenantId} AND payout.refund_id = ${serviceDepositRefunds.id}
           AND payout.kind = 'refund' AND payout.occurred_at < ${nextDayStart.toISOString()}::timestamptz)`,
+        // A request that was CONFIRMED as the store credit of the customer is
+        // settled: the money never left the drawer, and the request is not a
+        // payout that waits for the till any more.
         sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_refund_instructions instruction
           WHERE instruction.tenant_id = ${serviceDepositRefunds.tenantId} AND instruction.refund_id = ${serviceDepositRefunds.id}
-          AND instruction.state = 'rejected' AND instruction.updated_at < ${nextDayStart.toISOString()}::timestamptz)`,
+          AND instruction.state IN ('rejected', 'confirmed') AND instruction.updated_at < ${nextDayStart.toISOString()}::timestamptz)`,
       )).groupBy(serviceDepositRefunds.branchId, serviceDepositRefunds.currency)
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({

@@ -618,11 +618,39 @@ BEGIN
           AND payout.kind = 'refund') THEN
       RAISE EXCEPTION USING ERRCODE = 'P4015', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID';
     END IF;
+    -- The POLICY of the method of a request is checked when the instruction
+    -- is CREATED: the role of the application may name the credit of the
+    -- customer on a request that is not a return, or pay a request with a
+    -- method the customer did not choose. The rule of the owner is that the
+    -- credit settles a return only, and that the method of a request follows
+    -- the method of its checkout (P4017).
+    IF NOT EXISTS (
+      SELECT 1 FROM public.service_deposit_refunds AS request
+      WHERE request.tenant_id = NEW.tenant_id AND request.deposit_id = NEW.deposit_id
+        AND request.id = NEW.refund_id AND request.state = 'due'
+        AND (NEW.method <> 'credit' OR request.purpose = 'return')
+        AND (request.checkout_method IS NULL OR NEW.method = request.checkout_method)
+    ) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P4017', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_POLICY_INVALID';
+    END IF;
     RETURN NEW;
   END IF;
   IF OLD.state NOT IN ('selected', 'uncertain') OR NEW.state NOT IN ('uncertain', 'confirmed', 'rejected')
     OR NEW.version <> OLD.version + 1 THEN
     RAISE EXCEPTION USING ERRCODE = 'P4015', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID';
+  END IF;
+  -- The POLICY of the method of a request is checked again when the
+  -- instruction is CONFIRMED: the row of the request may have been read
+  -- before the instruction was written, and a confirmation is the moment the
+  -- money of the customer moves (P4017).
+  IF NEW.state = 'confirmed' AND NOT EXISTS (
+    SELECT 1 FROM public.service_deposit_refunds AS request
+    WHERE request.tenant_id = NEW.tenant_id AND request.deposit_id = NEW.deposit_id
+      AND request.id = NEW.refund_id
+      AND (NEW.method <> 'credit' OR request.purpose = 'return')
+      AND (request.checkout_method IS NULL OR NEW.method = request.checkout_method)
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P4017', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_POLICY_INVALID';
   END IF;
   IF NEW.state = 'confirmed' AND NOT EXISTS (
     SELECT 1 FROM public.service_deposit_events AS payout
@@ -654,6 +682,93 @@ $body$;
 CREATE TRIGGER guard_service_deposit_refund_instruction BEFORE INSERT OR UPDATE ON public.service_deposit_refund_instructions
 FOR EACH ROW EXECUTE FUNCTION public.guard_service_deposit_refund_instruction();
 
+--> statement-breakpoint
+-- The row of a deposit is the PROJECTION of its events: what the deposit
+-- collected, what it applied, what it refunded, what it credited and what the
+-- open requests have claimed are read from the events, never from the row
+-- alone. A writer that adds an event or a request without writing the row of
+-- the deposit leaves the two apart: the money of the customer is then
+-- promised twice, and the row of the deposit can never be written again
+-- because the guard of the row refuses every update that does not match the
+-- facts.
+--
+-- The check therefore runs at the COMMIT of the transaction: the transaction
+-- that wrote the events has to write the row of the deposit as well. The
+-- trigger is DEFERRED, so the row may be written after the event, and it is
+-- INITIALLY DEFERRED, so every writer of the application keeps the order it
+-- has today (P4012).
+CREATE FUNCTION public.guard_service_deposit_parent_projection() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $body$
+DECLARE
+  facts record;
+  parent record;
+  reserved numeric;
+BEGIN
+  SELECT
+    COALESCE(sum(amount) FILTER (WHERE kind IN ('collect', 'adjust_in')), 0) AS collected,
+    COALESCE(sum(amount) FILTER (WHERE kind = 'apply'), 0)
+      - COALESCE(sum(amount) FILTER (WHERE kind = 'unapply'), 0) AS applied,
+    COALESCE(sum(amount) FILTER (WHERE kind = 'refund'), 0) AS refunded,
+    COALESCE(sum(amount) FILTER (WHERE kind = 'credit'), 0) AS credited
+  INTO facts
+  FROM public.service_deposit_events
+  WHERE tenant_id = NEW.tenant_id AND deposit_id = NEW.deposit_id;
+
+  SELECT deposit.collected, deposit.applied, deposit.refunded, deposit.credited,
+    deposit.refund_reserved, deposit.state
+  INTO parent
+  FROM public.service_deposits AS deposit
+  WHERE deposit.tenant_id = NEW.tenant_id AND deposit.id = NEW.deposit_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+
+  -- The money the open requests of the deposit have claimed: the same
+  -- reservation the row of the deposit carries.
+  SELECT COALESCE(sum(request.amount), 0) INTO reserved
+  FROM public.service_deposit_refunds AS request
+  LEFT JOIN public.service_deposit_refund_instructions AS instruction
+    ON instruction.tenant_id = request.tenant_id AND instruction.refund_id = request.id
+  WHERE request.tenant_id = NEW.tenant_id AND request.deposit_id = NEW.deposit_id
+    AND request.state = 'due'
+    AND (instruction.id IS NULL OR instruction.state IN ('selected', 'uncertain'))
+    AND NOT EXISTS (
+      SELECT 1 FROM public.service_deposit_events AS payout
+      WHERE payout.tenant_id = request.tenant_id AND payout.refund_id = request.id
+        AND payout.kind = 'refund');
+
+  IF (facts.collected, facts.applied, facts.refunded, facts.credited)
+       IS DISTINCT FROM (parent.collected, parent.applied, parent.refunded, parent.credited)
+    OR reserved IS DISTINCT FROM parent.refund_reserved
+    OR facts.applied + facts.refunded + facts.credited + reserved > facts.collected
+    OR ((parent.state = 'refund_due') <> (reserved > 0)) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P4012', MESSAGE = 'SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH';
+  END IF;
+  RETURN NULL;
+END;
+$body$;
+--> statement-breakpoint
+-- The three tables that carry the facts of a deposit are checked against the
+-- row of the deposit at the COMMIT of the transaction: a writer that adds a
+-- request, an event or an instruction without writing the row of the deposit
+-- leaves the two apart, and the row can never be written again because the
+-- guard of the row refuses every update that does not match the facts.
+--
+-- The triggers are DEFERRED and INITIALLY DEFERRED: the row of the deposit
+-- may be written before or after the facts, the way the application already
+-- writes them (P4012).
+CREATE CONSTRAINT TRIGGER service_deposit_event_parent_projection
+AFTER INSERT ON public.service_deposit_events
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+EXECUTE FUNCTION public.guard_service_deposit_parent_projection();
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER service_deposit_refund_parent_projection
+AFTER INSERT ON public.service_deposit_refunds
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+EXECUTE FUNCTION public.guard_service_deposit_parent_projection();
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER service_deposit_instruction_parent_projection
+AFTER INSERT OR UPDATE ON public.service_deposit_refund_instructions
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+EXECUTE FUNCTION public.guard_service_deposit_parent_projection();
 --> statement-breakpoint
 -- The phone number of a customer, in the digits of its international form.
 --

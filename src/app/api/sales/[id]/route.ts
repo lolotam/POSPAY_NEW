@@ -1,6 +1,7 @@
 import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
 import { lockDepositCheckoutSale } from '@/lib/appointments/deposits/checkout'
 import { readSaleOpenRefundTotal } from '@/lib/appointments/deposits/liability'
+import { readSaleDepositApplied } from '@/lib/appointments/deposits/return'
 import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
 import { serviceDeposits } from '@/lib/db/schema'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
@@ -231,6 +232,11 @@ export async function GET(
       // The money the salon still owes on the deposit of this sale: EVERY open
       // request of it. The receipt of the customer carries that money.
       const depositRefundAmount = await readSaleOpenRefundTotal(db, tenantId, sale.id)
+      // Station 4.11: the money of the deposit of the appointment that the sale
+      // still holds. The screen of the return plans the return with it, the
+      // way the server plans it: the share of the return that goes back to the
+      // deposit is never more than the money the deposit still holds.
+      const depositApplied = await readSaleDepositApplied(db, tenantId, sale.id)
 
       // Filter payment data to only include safe fields. The amount of a
       // receipt is written at the decimals of the currency, so the answer
@@ -576,6 +582,7 @@ export async function GET(
           ...sale,
           appointmentAdvance: allocations.appointmentAdvance,
           depositRefundAmount,
+          depositApplied,
           ...receiptDeliveryFees,
           splitRefundBasis,
           receipt,
@@ -675,6 +682,7 @@ export async function GET(
         ...saleWithoutHeader,
         appointmentAdvance: inScopeAllocations.appointmentAdvance,
         depositRefundAmount,
+        depositApplied,
         ...receiptDeliveryFees,
         splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,
