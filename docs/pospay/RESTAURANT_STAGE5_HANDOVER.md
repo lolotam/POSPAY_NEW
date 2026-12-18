@@ -92,3 +92,37 @@ Checked against main during #326: RESTAURANT-WIZARD-AREAS, NEW-ORDER-TARGETS, DE
 - **GR2-001 (P3, display only):** the running-bills summary counts a voided delivery part as unsettled.
 - **QA walk:** the local walk of the #326 screens at 390/820/1024/1440 has not been done yet. It covers Open orders, the delivery split, the delivery revenue account and clearing the cart.
 - **Applies to future migrations:** `service-appointments-rls.pglite.test.ts` (0178) is now scoped to its own migration, the same way `leave-overtime-rls` (0176) was. Any later migration's ACL test should be scoped the same way.
+
+## #333 restaurant P3 polish (merge `65f11100`, no migration)
+- **GR2-001:** the running-bills summary no longer counts a voided delivery split part as unsettled. A part counts as settled only when it has a non-return part sale.
+- **RESTO-SPLIT-MODAL-RELOAD-TEXT:**
+  - after a split is confirmed, undone or replaced, the register adopts the version the server returns, so the false "Reload the order and review changes" message no longer appears;
+  - the message still shows when the server version is strictly newer than the register's;
+  - the logic is the pure function `adoptSplitReview` in `src/lib/pos/restaurant-queue.ts`, with unit tests and a POS page test (confirm, then undo).
+- **ACCT-SETTINGS-CHECKBOX-44:** the two auto-post checkboxes in the accounting settings now use the ui-sdk Checkbox, with touch targets of at least 44px.
+- **RESTO-OVERDUE-FROM-ACTIVITY:**
+  - the 30-minute Overdue flag for open register orders now counts from `restaurant_orders.updatedAt`, not `createdAt`;
+  - adding or changing items, resuming the order and editing its header all update that field, so each one restarts the timer;
+  - this is intended (owner decision: from last activity).
+
+## Owner summary
+**What stage 5 delivers:**
+- kitchen display (KDS) and print polish;
+- an offline POS: cash, and credit within the shared credit limit, with terminal reconciliation;
+- bill split: item, equal and remaining modes, mixed tenders, returns. Delivery orders can be split, with the fee shared across the parts;
+- a POS delivery fee, posted to the delivery revenue account, which can be set in the accounting settings;
+- park and resume of open counter, takeaway and delivery orders, with an Overdue filter;
+- quick-cash and shift controls;
+- the follow-up fixes listed above.
+
+**What is verified:**
+- every PR passed CI (lint, typecheck, the jest shards), the Codex review and the review gate;
+- QA walked the PRs listed in the "QA walk" column of the "What shipped" table.
+
+**Still open:**
+- **QA walks:** QA's local walks of #326 and #333 at 390/820/1024/1440, ar and en, are pending. QA's full local journey for #310 is also still pending.
+- **e2e:** 09/10, the kitchen flow checks, need the disposable kitchen environment (K2).
+- **Code tickets:** none.
+
+## Stage 5 PRs
+[#255](https://github.com/lolotam/POSPAY_NEW/pull/255) · [#261](https://github.com/lolotam/POSPAY_NEW/pull/261) · [#263](https://github.com/lolotam/POSPAY_NEW/pull/263) · [#278](https://github.com/lolotam/POSPAY_NEW/pull/278) · [#280](https://github.com/lolotam/POSPAY_NEW/pull/280) · [#282](https://github.com/lolotam/POSPAY_NEW/pull/282) · [#283](https://github.com/lolotam/POSPAY_NEW/pull/283) · [#286](https://github.com/lolotam/POSPAY_NEW/pull/286) · [#289](https://github.com/lolotam/POSPAY_NEW/pull/289) · [#292](https://github.com/lolotam/POSPAY_NEW/pull/292) · [#293](https://github.com/lolotam/POSPAY_NEW/pull/293) · [#297](https://github.com/lolotam/POSPAY_NEW/pull/297) · [#299](https://github.com/lolotam/POSPAY_NEW/pull/299) · [#303](https://github.com/lolotam/POSPAY_NEW/pull/303) · [#304](https://github.com/lolotam/POSPAY_NEW/pull/304) · [#306](https://github.com/lolotam/POSPAY_NEW/pull/306) · [#307](https://github.com/lolotam/POSPAY_NEW/pull/307) · [#309](https://github.com/lolotam/POSPAY_NEW/pull/309) · [#310](https://github.com/lolotam/POSPAY_NEW/pull/310) · [#311](https://github.com/lolotam/POSPAY_NEW/pull/311) · [#316](https://github.com/lolotam/POSPAY_NEW/pull/316) · [#317](https://github.com/lolotam/POSPAY_NEW/pull/317) · [#321](https://github.com/lolotam/POSPAY_NEW/pull/321) · [#322](https://github.com/lolotam/POSPAY_NEW/pull/322) · [#326](https://github.com/lolotam/POSPAY_NEW/pull/326) · [#328](https://github.com/lolotam/POSPAY_NEW/pull/328) · [#333](https://github.com/lolotam/POSPAY_NEW/pull/333)
