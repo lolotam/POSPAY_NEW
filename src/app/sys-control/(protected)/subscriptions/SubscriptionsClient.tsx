@@ -411,7 +411,7 @@ export default function SubscriptionsPage() {
                       </div>
                     </td>
                     <td className={tableCellClass}>
-                      <p className="text-pp-fg">{sub.plan?.displayName || t('standard')}</p>
+                      <p className="text-pp-fg">{sub.plan?.name === 'standard' ? t('standard') : sub.plan?.displayName || t('standard')}</p>
                       <p className="text-pp-xs text-pp-fg-muted tabular-nums">
                         {sub.status === 'trial'
                           ? t('freeTrial')

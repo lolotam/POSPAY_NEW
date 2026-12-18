@@ -30,6 +30,7 @@ import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 interface Payment {
   id: string
   accountId: string
+  pendingCompanyId: string | null
   amount: string
   currency: string
   bankReference: string | null
@@ -58,7 +59,7 @@ interface Payment {
   expectedAmount: string | null
   /** Whether the deposit amount equals one of the amounts accepted at submission, exactly at 3 decimals. */
   amountMatches: boolean | null
-  /** The plan the deposit pays for: the pending company name, or "Standard". */
+  /** The pending company name, or the platform label for a standard plan or wallet top-up. */
   planLabel: string
   /** The yearly plan price today, in the platform currency. */
   currentPrice: string | null
@@ -136,6 +137,13 @@ const iconButtonClass = 'min-h-[44px] min-w-[44px]'
 export default function PaymentsPage() {
   const t = useTranslations('sysControl')
   const formatting = useFormatting()
+
+  function depositPlanLabel(payment: Payment): string {
+    if (payment.pendingCompanyId) return payment.planLabel
+    if (payment.planLabel === 'Standard') return t('standard')
+    if (payment.planLabel === 'Wallet top-up') return t('walletTopUp')
+    return payment.planLabel
+  }
 
   const PAYMENT_TABS: PageTabItem[] = [
     { value: 'bank_deposits', label: t('bankDeposits'), icon: Building2 },
@@ -500,7 +508,7 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <div>
                                 <p className="text-pp-fg">{payment.subscription?.tenant?.name || '-'}</p>
-                                <p className="text-pp-xs text-pp-fg-muted">{adminLabel(t, payment.planLabel)}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{depositPlanLabel(payment)}</p>
                               </div>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
@@ -647,7 +655,7 @@ export default function PaymentsPage() {
                       <div>
                         <p className="text-pp-sm text-pp-fg-muted">{t('company')}</p>
                         <p className="font-medium text-pp-fg">{viewingPayment.subscription?.tenant?.name || '-'}</p>
-                        <p className="text-pp-sm text-pp-fg-muted">{adminLabel(t, viewingPayment.planLabel)}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{depositPlanLabel(viewingPayment)}</p>
                       </div>
                     </div>
 

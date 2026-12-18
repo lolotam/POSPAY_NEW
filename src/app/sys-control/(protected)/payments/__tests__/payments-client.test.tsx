@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import PaymentsPage from '../PaymentsClient'
@@ -27,6 +27,9 @@ describe('the payments of the super admin', () => {
     // element when it is pressed.
     if (!Element.prototype.getAnimations) {
       Element.prototype.getAnimations = () => []
+    }
+    if (typeof CSS.supports !== 'function') {
+      Object.defineProperty(CSS, 'supports', { value: () => false, configurable: true })
     }
   })
 
@@ -62,7 +65,30 @@ describe('the payments of the super admin', () => {
     pendingCompanyName: null,
   }
 
-  function stubFetch(options?: { gateway?: unknown }) {
+  const DEPOSIT_ROW = {
+    id: 'deposit-1',
+    accountId: 'account-1',
+    pendingCompanyId: null,
+    isWalletDeposit: false,
+    amount: '50.000',
+    currency: 'KWD',
+    bankReference: 'BANK-001',
+    depositDate: '2026-12-09',
+    receiptUrl: null,
+    notes: null,
+    status: 'pending',
+    periodMonths: 12,
+    reviewNotes: null,
+    createdAt: '2026-12-09T10:00:00.000Z',
+    account: { id: 'account-1', fullName: 'Plan Owner', email: 'owner@example.com' },
+    subscription: { id: 'subscription-1', tenantId: 'tenant-1', status: 'active', tenant: { name: 'Existing Company', slug: 'existing-company' } },
+    expectedAmount: '50.000',
+    amountMatches: true,
+    planLabel: 'Standard',
+    currentPrice: '50.000',
+  }
+
+  function stubFetch(options?: { gateway?: unknown; deposits?: unknown[] }) {
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/api/sys-control/gateway-transactions')) {
@@ -77,11 +103,46 @@ describe('the payments of the super admin', () => {
         return { ok: true, status: 200, json: async () => [] } as Response
       }
       if (url.includes('/api/sys-control/payments')) {
-        return { ok: true, status: 200, json: async () => [] } as Response
+        return { ok: true, status: 200, json: async () => options?.deposits ?? [] } as Response
       }
       return { ok: true, status: 200, json: async () => ({}) } as Response
     }) as unknown as typeof fetch
   }
+
+  it.each([
+    ['ar', 'Al-Noor Trading'],
+    ['en', 'Al-Noor Trading'],
+    ['ar', 'Standard'],
+    ['ar', 'Wallet top-up'],
+    ['ar', 'Tap'],
+  ] as const)('preserves the pending company name in %s: %s', async (locale, planLabel) => {
+    stubFetch({ deposits: [{ ...DEPOSIT_ROW, pendingCompanyId: 'pending-1', subscription: null, planLabel }] })
+    renderWithIntl(<PaymentsPage />, { locale })
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText(planLabel, { exact: true })).toBeInTheDocument()
+    await userEvent.click(within(table).getByRole('button', { name: locale === 'ar' ? 'عرض التفاصيل' : 'View Details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(planLabel, { exact: true })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['Standard', 'قياسية', false],
+    ['Wallet top-up', 'شحن المحفظة', true],
+  ] as const)('translates the platform deposit label %s in Arabic', async (planLabel, expected, isWalletDeposit) => {
+    stubFetch({ deposits: [{ ...DEPOSIT_ROW, planLabel, isWalletDeposit,
+      ...(isWalletDeposit ? { subscription: null, expectedAmount: null, amountMatches: null, currentPrice: null } : {}),
+    }] })
+    renderWithIntl(<PaymentsPage />, { locale: 'ar' })
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText(expected, { exact: true })).toBeInTheDocument()
+    expect(within(table).queryByText(planLabel, { exact: true })).not.toBeInTheDocument()
+    await userEvent.click(within(table).getByRole('button', { name: 'عرض التفاصيل' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(expected, { exact: true })).toBeInTheDocument()
+    expect(within(dialog).queryByText(planLabel, { exact: true })).not.toBeInTheDocument()
+  })
 
   it('shows the queue of the deposits and the card payments as two views', async () => {
     stubFetch()
