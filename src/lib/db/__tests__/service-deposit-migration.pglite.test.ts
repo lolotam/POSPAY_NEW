@@ -64,6 +64,38 @@ async function checkCatalog(db: PGlite) {
     expect(indexes.rows.filter(row => row.table_name === table).map(row => row.name))
       .toEqual(expect.arrayContaining(Object.keys(expected.indexes)))
   }
+  // Station 4.11 (Carbon round 5, finding 5): the request that replaces a
+  // refused payout names it, and the database stamps the transaction of every
+  // request, so the refusal of a payout can demand a replacement written by
+  // the SAME transaction (it works inside a SAVEPOINT as well).
+  const columns = await db.query<{ name: string; type: string; not_null: boolean; default_expr: string | null }>(
+    `SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS not_null,
+       pg_get_expr(d.adbin, d.adrelid) AS default_expr
+     FROM pg_attribute AS a
+     LEFT JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = 'public.service_deposit_refunds'::regclass AND a.attname = ANY($1::text[])
+     ORDER BY a.attname`, [['inserted_xact', 'replaces_refund_id']])
+  expect(columns.rows).toEqual([
+    { name: 'inserted_xact', type: 'text', not_null: true, default_expr: expect.stringContaining('pg_current_xact_id') },
+    { name: 'replaces_refund_id', type: 'uuid', not_null: false, default_expr: null },
+  ])
+  const replacementIndex = await db.query<{ indexdef: string }>(`SELECT indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'service_deposit_refunds'
+      AND indexname = 'service_deposit_refund_replacement_key'`)
+  expect(replacementIndex.rows).toHaveLength(1)
+  expect(replacementIndex.rows[0].indexdef).toMatch(
+    /UNIQUE INDEX .* ON public\.service_deposit_refunds USING btree \(tenant_id, replaces_refund_id\) WHERE \(replaces_refund_id IS NOT NULL\)/)
+  const refundTriggers = await db.query<{ name: string; fn: string }>(
+    `SELECT t.tgname AS name, p.proname AS fn
+     FROM pg_trigger AS t JOIN pg_proc AS p ON p.oid = t.tgfoid
+     WHERE t.tgrelid IN ('public.service_deposit_refunds'::regclass,
+                         'public.service_deposit_refund_instructions'::regclass)
+       AND NOT t.tgisinternal ORDER BY t.tgname`)
+  expect(refundTriggers.rows).toEqual(expect.arrayContaining([
+    { name: 'guard_service_deposit_refund_immutable', fn: 'guard_service_deposit_refund_immutable' },
+    { name: 'stamp_service_deposit_refund_transaction', fn: 'stamp_service_deposit_refund_transaction' },
+    { name: 'guard_service_deposit_refund_instruction', fn: 'guard_service_deposit_refund_instruction' },
+  ]))
 }
 
 it('installs 0181 on a fresh database', async () => {

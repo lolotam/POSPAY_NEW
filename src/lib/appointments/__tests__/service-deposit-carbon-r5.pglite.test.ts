@@ -111,6 +111,45 @@ async function seedDepositWithRequests(company: {
 }
 
 /**
+ * A deposit of 2.000 that was collected, with ONE open request of 1.000 that
+ * one instruction names.
+ */
+async function seedOneRequestDeposit(company: {
+  tenantId: string
+  appointmentId: string
+  customer: string
+  actor: string
+  east: string
+  bank: string
+}) {
+  const depositId = randomUUID()
+  const collect = randomUUID()
+  const request = randomUUID()
+  const instruction = randomUUID()
+  await pg.transaction(async tx => {
+    await tx.query("INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,"
+      + "agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',8,2,'KWD','awaiting',$5)",
+    [depositId, company.tenantId, company.appointmentId, company.customer, company.actor])
+    await tx.query("INSERT INTO service_deposit_events (id,tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,"
+      + "branch_id,actor_id,actor_kind,method,tender_account_id,transfer_reference,posting_state,occurred_at)"
+      + "VALUES ($1,$2,$3,1,gen_random_uuid(),'collect','2.000','KWD',$4,$5,'staff','bank_transfer',$6,'receipt-1',"
+      + "'disabled',now())",
+    [collect, company.tenantId, depositId, company.east, company.actor, company.bank])
+    await tx.query("UPDATE service_deposits SET collected='2.000', state='held', collecting_branch_id=$2 WHERE id=$1",
+      [depositId, company.east])
+    await tx.query("INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,"
+      + "branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),"
+      + "'adjustment','1.000','KWD',$4,$5,$5,'Partial refund','due')",
+    [request, company.tenantId, depositId, company.east, company.actor])
+    await tx.query("INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,method)"
+      + "VALUES ($1,$2,$3,$4,$5,'cash')",
+    [instruction, company.tenantId, depositId, request, company.actor])
+    await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
+  })
+  return { depositId, collect, request, instruction }
+}
+
+/**
  * The write of the application, as the role of the application: the tenant of
  * the company and the row level security of the database.
  */
@@ -230,6 +269,91 @@ it('accepts the refusal of a payout and its replacement inside a SAVEPOINT (find
   // deposit is the money of the request that replaces the refused one.
   expect((await pg.query("SELECT state, refund_reserved FROM service_deposits WHERE id=$1", [depositId])).rows)
     .toEqual([{ state: 'refund_due', refund_reserved: '2.000' }])
+}, 60000)
+
+it('refuses a refusal whose replacement names another request (finding 5)', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-05' })
+  const { depositId, second, instruction } = await seedDepositWithRequests({ ...a, appointmentId: id })
+  const replacement = randomUUID()
+  // The replacement names the SECOND request, not the request of the refused
+  // instruction: the refusal is not covered.
+  await expectRefusal(asApplication(a.tenantId, async tx => {
+    await tx.query("INSERT INTO service_deposit_refunds (id, tenant_id, deposit_id, operation_id, purpose, amount, currency,"
+      + " branch_id, requested_by, approved_by, reason, state, replaces_refund_id)"
+      + " VALUES ($1,$2,$3,gen_random_uuid(),'adjustment','1.000','KWD',$4,$5,$5,'Paid back','due',$6)",
+    [replacement, a.tenantId, depositId, a.east, a.actor, second])
+    await tx.query("UPDATE service_deposit_refund_instructions SET state='rejected', evidence='no', version=3"
+      + " WHERE tenant_id=$1 AND id=$2", [a.tenantId, instruction])
+    await tx.query("UPDATE service_deposits SET version=version+1 WHERE tenant_id=$1 AND id=$2", [a.tenantId, depositId])
+  }), /SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID/)
+  expect((await pg.query("SELECT state FROM service_deposit_refund_instructions WHERE id=$1", [instruction])).rows)
+    .toEqual([{ state: 'selected' }])
+  expect((await pg.query("SELECT count(*)::int AS count FROM service_deposit_refunds WHERE deposit_id=$1", [depositId])).rows)
+    .toEqual([{ count: 2 }])
+}, 60000)
+
+it('refuses a refusal whose replacement was written by an earlier transaction (finding 5)', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-06' })
+  const { depositId, request, instruction } = await seedOneRequestDeposit({ ...a, appointmentId: id })
+  const replacement = randomUUID()
+  // The replacement is opened and committed in one transaction; the refusal of
+  // the instruction runs in ANOTHER transaction, so the replacement is stale.
+  await asApplication(a.tenantId, async tx => {
+    await tx.query("INSERT INTO service_deposit_refunds (id, tenant_id, deposit_id, operation_id, purpose, amount, currency,"
+      + " branch_id, requested_by, approved_by, reason, state, replaces_refund_id)"
+      + " VALUES ($1,$2,$3,gen_random_uuid(),'adjustment','1.000','KWD',$4,$5,$5,'Paid back','due',$6)",
+    [replacement, a.tenantId, depositId, a.east, a.actor, request])
+    await tx.query("UPDATE service_deposits SET version=version+1 WHERE tenant_id=$1 AND id=$2", [a.tenantId, depositId])
+  })
+  await expectRefusal(asApplication(a.tenantId, async tx => {
+    await tx.query("UPDATE service_deposit_refund_instructions SET state='rejected', evidence='no', version=3"
+      + " WHERE tenant_id=$1 AND id=$2", [a.tenantId, instruction])
+  }), /SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID/)
+  expect((await pg.query("SELECT state FROM service_deposit_refund_instructions WHERE id=$1", [instruction])).rows)
+    .toEqual([{ state: 'selected' }])
+}, 60000)
+
+it('keeps one replacement per refused request in a tenant (finding 5)', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-07' })
+  const { depositId, request } = await seedOneRequestDeposit({ ...a, appointmentId: id })
+  const insert = "INSERT INTO service_deposit_refunds (id, tenant_id, deposit_id, operation_id, purpose, amount, currency,"
+    + " branch_id, requested_by, approved_by, reason, state, replaces_refund_id)"
+    + " VALUES ($1,$2,$3,gen_random_uuid(),'adjustment','1.000','KWD',$4,$5,$5,'Paid back','due',$6)"
+  await expect(asApplication(a.tenantId, async tx => {
+    await tx.query(insert, [randomUUID(), a.tenantId, depositId, a.east, a.actor, request])
+    await tx.query(insert, [randomUUID(), a.tenantId, depositId, a.east, a.actor, request])
+  })).rejects.toMatchObject({ code: '23505', constraint: 'service_deposit_refund_replacement_key' })
+  expect((await pg.query("SELECT id FROM service_deposit_refunds WHERE deposit_id=$1 AND replaces_refund_id=$2",
+    [depositId, request])).rows).toEqual([])
+}, 60000)
+
+it('stamps the transaction of a request and never rewrites the replacement marker (finding 5)', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-08' })
+  const { depositId, request } = await seedOneRequestDeposit({ ...a, appointmentId: id })
+  // The stamp is written by the database, whatever the writer names.
+  const stamped: boolean[] = []
+  await expect(pg.transaction(async tx => {
+    const probe = randomUUID()
+    await tx.query("INSERT INTO service_deposit_refunds (id, tenant_id, deposit_id, operation_id, purpose, amount, currency,"
+      + " branch_id, requested_by, approved_by, reason, state, inserted_xact)"
+      + " VALUES ($1,$2,$3,gen_random_uuid(),'adjustment','1.000','KWD',$4,$5,$5,'Paid back','due','forged')",
+    [probe, a.tenantId, depositId, a.east, a.actor])
+    const row = (await tx.query<{ stamped: boolean }>("SELECT inserted_xact = pg_current_xact_id()::text AS stamped"
+      + " FROM service_deposit_refunds WHERE id=$1", [probe])).rows[0]
+    stamped.push(row?.stamped === true)
+    throw new Error('rollback stamp probe')
+  })).rejects.toThrow('rollback stamp probe')
+  expect(stamped).toEqual([true])
+  // The request that replaces another one, and the transaction that wrote it,
+  // never change.
+  await expect(pg.query("UPDATE service_deposit_refunds SET replaces_refund_id = $2 WHERE id = $1",
+    [request, randomUUID()])).rejects.toMatchObject({ code: 'P4018', message: 'SERVICE_DEPOSIT_REFUND_IMMUTABLE' })
+  await expect(pg.query("UPDATE service_deposit_refunds SET inserted_xact = 'forged' WHERE id = $1", [request]))
+    .rejects.toMatchObject({ code: 'P4018', message: 'SERVICE_DEPOSIT_REFUND_IMMUTABLE' })
 }, 60000)
 
 // ---------------------------------------------------------------------------

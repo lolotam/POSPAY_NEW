@@ -138,6 +138,15 @@ it('preserves uncertainty and replaces a claim only with nonpayment proof', asyn
   expect(queueBody.rows).toHaveLength(1)
   expect(queueBody.rows[0]).toMatchObject({ amount: '2.000', state: 'due' })
   expect(queueBody.rows[0].id).not.toBe(refundId)
+  // Station 4.11 (Carbon round 5, finding 5): the request that replaces the
+  // refused one NAMES it, so a writer that refuses two payouts with a single
+  // replacement is refused by the database.
+  const requestRow = (await pg.query('SELECT inserted_xact FROM service_deposit_refunds WHERE id=$1', [refundId]))
+    .rows[0] as { inserted_xact: string }
+  const replacementRow = (await pg.query('SELECT state, replaces_refund_id, inserted_xact FROM service_deposit_refunds WHERE id=$1',
+    [queueBody.rows[0].id])).rows[0] as { state: string; replaces_refund_id: string | null; inserted_xact: string }
+  expect(replacementRow).toMatchObject({ state: 'due', replaces_refund_id: refundId })
+  expect(replacementRow.inserted_xact).not.toBe(requestRow.inserted_xact)
 })
 
 it('keeps a cash claim due when the collecting branch drawer is closed or short', async () => {
