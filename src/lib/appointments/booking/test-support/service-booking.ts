@@ -13,6 +13,13 @@ export let pg: Awaited<ReturnType<typeof createMigratedPglite>>
 let pool: ReturnType<typeof pgliteAsPool>
 const lockOrderViolations: string[] = []
 export const observedAdvisoryLocks: string[] = []
+/**
+ * The statements that took the lock of the accounts of the ledger, in the
+ * order they were sent. The accounts of ONE voucher are taken by ONE
+ * statement that orders them by their identifier (docs/pospay/LOCK_ORDER.md,
+ * slot 13), so the order of the statements is the order of the locks.
+ */
+export const observedAccountLocks: { text: string; params: unknown[] }[] = []
 
 // Observe the SQL emitted by the actual booking, collection, refund, checkout and worker routes.
 function observingPool(base: ReturnType<typeof pgliteAsPool>): ReturnType<typeof pgliteAsPool> {
@@ -27,6 +34,11 @@ function observingPool(base: ReturnType<typeof pgliteAsPool>): ReturnType<typeof
         async query(query, values) {
           const text = typeof query === 'string' ? query : query.text
           const params = values ?? (typeof query === 'string' ? undefined : query.values) ?? []
+          // The lock of the accounts of the ledger: a test watches the order in
+          // which the accounts of a voucher are taken.
+          if (/chart_of_accounts/i.test(text) && /FOR (NO KEY )?UPDATE/i.test(text)) {
+            observedAccountLocks.push({ text, params })
+          }
           if (/^BEGIN\b/i.test(text)) {
             staffKeys.clear()
             queueLocked = false
@@ -59,6 +71,7 @@ function observingPool(base: ReturnType<typeof pgliteAsPool>): ReturnType<typeof
 
 afterEach(() => {
   observedAdvisoryLocks.splice(0)
+  observedAccountLocks.splice(0)
   const violations = lockOrderViolations.splice(0)
   expect(violations).toEqual([])
 })
