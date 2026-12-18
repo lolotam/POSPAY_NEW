@@ -199,14 +199,8 @@ Load the file into the shell before running the suites:
 
 ### The role of the cashiers
 
-`seed` gives the two cashiers the role `cashier`, which `KITCHEN_SEED_CASHIER_ROLE`
-overrides (for example `manager`). The reason is in `src/lib/auth/roles.ts`:
-`manageRestaurantOrders` is not granted to `cashier` yet, so a cashier cannot open a
-restaurant order, and the handover suite needs two people who can. Until the pending roles
-change lands, seed the fixture with:
-
-    $env:KITCHEN_SEED_CASHIER_ROLE = 'manager'
-    npx tsx e2e/fixtures/kitchen-seed.ts seed
+`seed` gives the two cashiers the real role `cashier`, which holds `takeRestaurantOrders`
+(`src/lib/auth/roles.ts`), so both can open a restaurant order and take payment.
 
 The script warns when the role it wrote cannot open a restaurant order. The warning reads
 the role the database really stores for the two cashiers (`users.role` and

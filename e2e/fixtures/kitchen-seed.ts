@@ -37,7 +37,6 @@
  *   KITCHEN_DISPOSABLE_ORIGIN origin of the throwaway app (default http://localhost:3000)
  *   KITCHEN_ENV_OUT           path of the env file (default .env.kitchen-e2e.local
  *                             in the repo root)
- *   KITCHEN_SEED_CASHIER_ROLE role of the two cashiers (default cashier)
  */
 
 import { randomBytes } from 'node:crypto'
@@ -82,7 +81,7 @@ const SLUG = process.env.KITCHEN_TEST_SLUG?.trim() || 'kitchen-e2e'
 const ORIGIN = process.env.KITCHEN_DISPOSABLE_ORIGIN?.trim() || 'http://localhost:3000'
 const ENV_OUT =
   process.env.KITCHEN_ENV_OUT?.trim() || path.join(REPO_ROOT, '.env.kitchen-e2e.local')
-const CASHIER_ROLE = process.env.KITCHEN_SEED_CASHIER_ROLE?.trim() || 'cashier'
+const CASHIER_ROLE = 'cashier'
 
 const ITEM_NAME = 'Hummus'
 const ITEM_SKU = 'E2E-HUMMUS'
@@ -103,12 +102,9 @@ function seededEmail(key: string): string {
 /**
  * The roles that may open a restaurant order today.
  *
- * The list is the manageRestaurantOrders permission of src/lib/auth/roles.ts.
- * A cashier is not on it yet, so the two cashiers of the fixture cannot start
- * a restaurant order until the pending roles change lands. Until then the
- * seed accepts KITCHEN_SEED_CASHIER_ROLE=manager.
+ * The list is the takeRestaurantOrders permission of src/lib/auth/roles.ts.
  */
-const ROLES_WITH_RESTAURANT_ORDERS = ['owner', 'manager', 'chef', 'waiter']
+const ROLES_WITH_RESTAURANT_ORDERS = ['owner', 'manager', 'chef', 'waiter', 'cashier']
 
 interface PersonPlan {
   key: 'CASHIER' | 'SECOND_CASHIER' | 'COOK' | 'SALES'
@@ -1183,8 +1179,8 @@ async function main(): Promise<void> {
         blocked.map((person) => person.email).join(', ') +
         ' is "' +
         stored +
-        '" (users.role / account_tenants.role) and it may not open a restaurant order yet. ' +
-        'Run the seed with KITCHEN_SEED_CASHIER_ROLE=manager until the pending roles change lands.'
+        '" (users.role / account_tenants.role) and it may not open a restaurant order. ' +
+        'Run the seed again to restore the role cashier.'
     )
   }
   console.log(
