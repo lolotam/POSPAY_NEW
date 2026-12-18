@@ -18,9 +18,11 @@ import {
   Clock,
 } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Input } from '@ui-sdk/react/input'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Card } from '@/components/pospay/Card'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { cn } from '@/lib/utils'
 
 interface Account {
@@ -355,13 +357,16 @@ export default function AdminNotificationsPage() {
 
           <div className="space-y-[12px]">
             <label htmlFor="send-to-all" className="flex min-h-[44px] cursor-pointer items-center gap-[12px]">
-              <input
-                type="checkbox"
+              <Checkbox
                 id="send-to-all"
                 checked={sendToAll}
-                onChange={(e) => setSendToAll(e.target.checked)}
-                className="size-[16px] accent-pp-accent"
-              />
+                onCheckedChange={(checked) => setSendToAll(checked === true)}
+                className={hierarchyStyles.checkbox}
+              >
+                <CheckboxIndicator>
+                  <Check aria-hidden="true" className="size-3.5" />
+                </CheckboxIndicator>
+              </Checkbox>
               <span className="text-pp-sm font-medium text-pp-fg-soft">
                 {t('sendAllCount', { count: accounts.length, number: formatting.formatCount(accounts.length) })}
               </span>
@@ -375,18 +380,19 @@ export default function AdminNotificationsPage() {
                       key={account.id}
                       className="flex min-h-[44px] cursor-pointer items-center gap-[12px] rounded-pp-md p-[8px] transition-colors hover:bg-pp-surface-2"
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={selectedAccounts.includes(account.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedAccounts([...selectedAccounts, account.id])
-                          } else {
-                            setSelectedAccounts(selectedAccounts.filter((id) => id !== account.id))
-                          }
+                        onCheckedChange={(checked) => {
+                          setSelectedAccounts((previous) => checked === true
+                            ? [...previous, account.id]
+                            : previous.filter((id) => id !== account.id))
                         }}
-                        className="size-[16px] accent-pp-accent"
-                      />
+                        className={hierarchyStyles.checkbox}
+                      >
+                        <CheckboxIndicator>
+                          <Check aria-hidden="true" className="size-3.5" />
+                        </CheckboxIndicator>
+                      </Checkbox>
                       <span>
                         <span className="block text-pp-sm font-medium text-pp-fg">{account.fullName}</span>
                         <span className="block text-pp-xs text-pp-fg-muted">
