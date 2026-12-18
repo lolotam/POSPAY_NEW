@@ -1103,6 +1103,7 @@ export async function PUT(
 
         // Reverse loyalty points earned/redeemed from this sale
         await reverseSaleLoyalty(
+          scopeOf(session),
           tx,
           sale,
           customer,
