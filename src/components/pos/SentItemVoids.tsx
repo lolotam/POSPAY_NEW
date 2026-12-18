@@ -16,7 +16,7 @@ export function SentItemVoids({data,currency,symbol=true}:{data:VoidTotals;curre
  return <section className="mb-4 break-inside-avoid">
   <h3 className="mb-2 font-medium">{t('title')}</h3>
   <div className="overflow-x-auto print:overflow-visible">
-   <table className="w-full whitespace-nowrap text-start text-xs md:text-sm">
+   <table className="w-full whitespace-nowrap text-start text-[12px] md:text-sm">
     <thead className="text-[11px] md:text-sm"><tr>
       <th className="px-2 text-start">{t('actor')}</th><th>{t('count')}</th><th>{t('value')}</th>
     </tr></thead>
