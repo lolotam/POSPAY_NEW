@@ -78,6 +78,7 @@ type Handlers = {
   cartHasItems?: boolean
   activeShift?: ActiveShift | null
   posWarehouseName?: string | null
+  canProcessReturns?: boolean
 }
 
 function renderGrid(
@@ -91,6 +92,7 @@ function renderGrid(
     cartHasItems = false,
     activeShift = null,
     posWarehouseName = null,
+    canProcessReturns,
   } = handlers
 
   const grid = (
@@ -103,6 +105,7 @@ function renderGrid(
       onCategoryChange={jest.fn()}
       onAddToCart={jest.fn()}
       isReturnMode={false}
+      canProcessReturns={canProcessReturns}
       searchingItems={false}
       hasMoreItems={false}
       activeShift={activeShift}
@@ -250,4 +253,9 @@ describe('ProductGrid POS toolbar at tablet widths', () => {
     expect(onReturnModeConfirm).toHaveBeenCalledTimes(1)
     expect(onOpenReturnLookup).not.toHaveBeenCalled()
   })
+})
+
+it('hides the Return entry from a person who may not process returns', () => {
+  renderGrid({ canProcessReturns: false })
+  expect(screen.queryByTestId('pos-returns')).toBeNull()
 })

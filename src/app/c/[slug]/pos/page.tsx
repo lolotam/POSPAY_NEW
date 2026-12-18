@@ -3989,6 +3989,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
               <CashierAutoPrint mobileAlert={mobilePrintAlert} tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
             </div>}
             <ProductGrid
+              canProcessReturns={canProcessReturns}
               items={items}
               categories={categories}
               search={search}
