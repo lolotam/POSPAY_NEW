@@ -12,6 +12,7 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { normalizeMethodKey } from '@/lib/accounting/knet-method'
 import { knetBankAccountRefusal } from '@/lib/accounting/modes-of-payment'
+import { refusalSetting } from '@/lib/accounting/knet-bank-account-setting'
 
 function attachAccount(rows: { accountId: string | null; accountName: string | null; accountNumber: string | null }[]) {
   return rows.map(({ accountId, accountName, accountNumber, ...rest }) => ({
@@ -111,7 +112,14 @@ export async function POST(request: NextRequest) {
     // the code of the refusal (GL_ACCOUNT_INVALID, 400).
     const knetRefusal = await knetBankAccountRefusal(db, session.user.tenantId, methodKey, defaultAccountId)
     if (knetRefusal) {
-      return NextResponse.json({ error: knetRefusal.message, code: knetRefusal.code }, { status: 400 })
+      // The refusal names the setting the owner has to fix beside the code
+      // (fix round 2, P2-1): every answer of a refusal of the ledger carries
+      // it, so a screen reads the same field whatever route refused.
+      const setting = refusalSetting(knetRefusal)
+      return NextResponse.json(
+        { error: knetRefusal.message, code: knetRefusal.code, ...(setting ? { setting } : {}) },
+        { status: 400 },
+      )
     }
 
     const [mode] = await db.insert(modesOfPayment).values({

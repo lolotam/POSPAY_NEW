@@ -112,6 +112,107 @@ it('answers a verified approval the ledger refused for the bank account of KNET 
   expect(screen.queryByText(enCheckout.terminalAttempt.requestFailed)).toBeNull()
 })
 
+/** The root font size of the app (src/app/globals.css). */
+const ROOT_FONT_SIZE = 14
+const TAILWIND_BREAKPOINTS: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 }
+
+/**
+ * The minimum a utility class of Tailwind sets for a property at a width.
+ *
+ * `min-h-11` is 2.75rem, and a rem is 14px in this app, so it is 38.5px and
+ * not the 44px of the default: the controls of the dialog were under a finger
+ * on a phone and on a tablet (fix round 2, P3-6).
+ */
+function minimumAt(className: string, property: 'min-h' | 'min-w', width: number): number {
+  let rank = -1
+  let value = 0
+  for (const token of className.split(/\s+/).filter(Boolean)) {
+    const parts = token.split(':')
+    const utility = parts.length > 1 ? parts.slice(1).join(':') : token
+    const variant = parts.length > 1 ? parts[0] : null
+    if (!utility.startsWith(property + '-')) continue
+    const raw = utility.slice(property.length + 1)
+    const pixels = raw.startsWith('[') && raw.endsWith('px]')
+      ? Number(raw.slice(1, -3))
+      : /^\d+(\.\d+)?$/.test(raw) ? Number(raw) * 0.25 * ROOT_FONT_SIZE : 0
+    if (!Number.isFinite(pixels)) continue
+
+    let applies = true
+    let order = 0
+    if (variant) {
+      const isMax = variant.startsWith('max-')
+      const name = isMax ? variant.slice(4) : variant
+      const breakpoint = TAILWIND_BREAKPOINTS[name]
+      if (breakpoint === undefined) continue
+      applies = isMax ? width < breakpoint : width >= breakpoint
+      const index = Object.keys(TAILWIND_BREAKPOINTS).indexOf(name)
+      order = isMax ? 10 - index : 20 + index
+    }
+    if (!applies) continue
+    if (order >= rank) {
+      rank = order
+      value = pixels
+    }
+  }
+  return value
+}
+
+it('gives every control of the dialog a 44 by 44 px target on a phone and on a tablet', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 })
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  await screen.findByLabelText('Terminal ID')
+
+  // The controls of this dialog are the ones that carry its own class.
+  const controls = Array.from(document.body.querySelectorAll<HTMLElement>('button, input'))
+    .filter((control) => control.className.includes('rounded-lg'))
+  expect(controls.length).toBeGreaterThan(0)
+
+  for (const control of controls) {
+    for (const width of [390, 820, 1024]) {
+      expect({
+        width,
+        minHeight: minimumAt(control.className, 'min-h', width),
+        minWidth: minimumAt(control.className, 'min-w', width),
+      }).toEqual({ width, minHeight: 44, minWidth: 44 })
+    }
+  }
+})
+
+it('answers a refresh that fails with the generic sentence, never with the sentence of a refusal that is over', async () => {
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({
+      ...row, state: 'review', canResolve: true,
+      results: { 0: { reference: 'report-42', actualAmount: '1.250', outcome: 'approved' } },
+    }) })
+    // The sale of the snapshot was refused for the bank account of KNET.
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({
+      error: 'POS_ATTEMPT_SALE_REFUSED', code: 'POS_ATTEMPT_SALE_REFUSED',
+      sale: { error: 'Accounting not configured', code: 'GL_ACCOUNTS_MISSING', setting: 'knet_bank_account' },
+    }) })
+    // Every read after it fails: the one the failed command asks for, and the
+    // one of the refresh button.
+    .mockRejectedValue(new Error('offline'))
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  fireEvent.change(await screen.findByLabelText(enPos.billSplit.report), { target: { value: 'terminal log' } })
+  fireEvent.change(screen.getByLabelText(enPos.billSplit.reason), { target: { value: 'verified' } })
+  fireEvent.click(screen.getByRole('button', { name: enCheckout.terminalAttempt.verifyApproval }))
+
+  expect(await screen.findByText(enCheckout.errors.knetBankAccountMissing)).toBeVisible()
+
+  // A refresh by hand starts again: the refusal of the command that failed
+  // before it is over, so a read that fails now is answered with the generic
+  // sentence (fix round 2, P3-6).
+  fireEvent.click(screen.getByRole('button', { name: enCheckout.terminalAttempt.refresh }))
+
+  expect(await screen.findByText(enCheckout.terminalAttempt.requestFailed)).toBeVisible()
+  expect(screen.queryByText(enCheckout.errors.knetBankAccountMissing)).toBeNull()
+})
+
 it('sends no typed reference on a terminal leg and keeps it on the other legs', () => {
   // The reference of a terminal payment is the reference of the terminal
   // evidence: a typed one would be a second reference, and the server refuses

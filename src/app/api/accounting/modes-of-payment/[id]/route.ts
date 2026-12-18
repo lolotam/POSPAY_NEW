@@ -11,6 +11,7 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { normalizeMethodKey } from '@/lib/accounting/knet-method'
 import { knetBankAccountRefusal } from '@/lib/accounting/modes-of-payment'
+import { refusalSetting } from '@/lib/accounting/knet-bank-account-setting'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -111,7 +112,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       defaultAccountId !== undefined ? defaultAccountId : existing.defaultAccountId,
     )
     if (knetRefusal) {
-      return NextResponse.json({ error: knetRefusal.message, code: knetRefusal.code }, { status: 400 })
+      // The refusal names the setting the owner has to fix beside the code
+      // (fix round 2, P2-1).
+      const setting = refusalSetting(knetRefusal)
+      return NextResponse.json(
+        { error: knetRefusal.message, code: knetRefusal.code, ...(setting ? { setting } : {}) },
+        { status: 400 },
+      )
     }
 
     const updateData: Record<string, unknown> = { updatedAt: new Date() }

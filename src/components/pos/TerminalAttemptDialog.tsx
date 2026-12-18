@@ -29,7 +29,16 @@ type SaleBody = {
 }
 type View = ReturnType<typeof paymentAttemptView> & { created?: boolean }
 const endpoint = '/api/pos/payment-attempts'
-const control = 'min-h-11 rounded-lg border px-3 disabled:opacity-50'
+/**
+ * The touch target of every control of the dialog (fix round 2, P3-6).
+ *
+ * `min-h-11` is 2.75rem, and a rem is 14px in this app (src/app/globals.css),
+ * so it is 38.5px and not 44px; and a utility of the `utilities` layer beats
+ * the 44px of the base layer that the theme puts on the fields below 1280px.
+ * The same class as the decision of the manager carries: 44 by 44 below xl,
+ * the compact box on a desktop.
+ */
+const control = 'min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 disabled:opacity-50'
 /**
  * True when the leg is paid with a terminal (a card or a KNET).
  *
@@ -252,7 +261,14 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
         {(released || (missing && !error)) && onRelease &&
           <Button className={control} onClick={onRelease}>{t('release')}</Button>}
         {(!row || row.state === 'review' || pending || approved) &&
-          <Button className={control} onClick={() => { setMayCharge(false); void refresh() }}>{t('refresh')}</Button>}
+          // A refresh by hand starts again: the refusal of the command that
+          // failed before it is over, so a read that fails now is answered
+          // with the generic sentence and never with the sentence of the bank
+          // account of KNET (fix round 2, P3-6). The refusal is cleared HERE
+          // and not in `refresh` itself: `refresh` is also what a failed
+          // command calls to read the row again, and that call has to keep the
+          // refusal of the command it answers.
+          <Button className={control} onClick={() => { setMayCharge(false); setRefusal(false); void refresh() }}>{t('refresh')}</Button>}
       </fieldset>
     </PendingAttemptDialog>
   )

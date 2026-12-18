@@ -1234,9 +1234,15 @@ export async function POST(
     const glRefusalAnswer = glRefusal(error)
     if (glRefusalAnswer) {
       logGLRefusal('api/sales/[id]/payments', error, requestTenantId)
+      // The whole answer of the refusal travels, the name of the setting
+      // included (fix round 2, P2-1): a screen that collects a KNET amount on
+      // a part that was issued before answers the sentence of the bank account
+      // of KNET only when the answer names that setting. A body that was
+      // rebuilt by hand dropped it and the screen fell back to the generic
+      // sentence of a missing account of the ledger.
       return errorResponse(
         request,
-        { error: glRefusalAnswer.body.error, code: glRefusalAnswer.body.code },
+        glRefusalAnswer.body,
         {
           status: glRefusalAnswer.status,
           issue: { code: glRefusalAnswer.body.code as ErrorCode },

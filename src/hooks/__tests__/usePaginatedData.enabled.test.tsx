@@ -44,8 +44,9 @@ describe('a query of usePaginatedData that is off', () => {
     // The subscription of the realtime events is off as well.
     expect(realtimeOptions.at(-1)?.enabled).toBe(false)
 
-    act(() => result.current.refresh())
-    await act(async () => {})
+    // `refresh` returns the promise of the read again, as it did before the
+    // option existed, so the call is awaited like any other read.
+    await act(async () => { await result.current.refresh() })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -68,5 +69,76 @@ describe('a query of usePaginatedData that is off', () => {
     rerender({ enabled: false })
     await act(async () => {})
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('is not loading when it is off from its very first render', async () => {
+    const { result } = renderHook(() =>
+      usePaginatedData({ endpoint: '/api/sales', entityType: 'sale', enabled: false }),
+    )
+
+    await act(async () => {})
+    expect(fetchMock).not.toHaveBeenCalled()
+    // A query that is off never loads anything, so a screen that reads
+    // `loading` of a query it switched off must not wait for a read that is
+    // never sent (fix round 2, P2-3).
+    expect(result.current.loading).toBe(false)
+  })
+})
+
+describe('a query of usePaginatedData that names no enabled at all', () => {
+  it('fetches on mount and on a refresh by hand, exactly as it did before the option existed', async () => {
+    const { result } = renderHook(() =>
+      usePaginatedData({ endpoint: '/api/sales', entityType: 'sale' }),
+    )
+
+    await act(async () => {})
+    // The option defaults to true: a caller that says nothing about it reads on
+    // mount and subscribes to the realtime events, the way it always did.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(realtimeOptions.at(-1)?.enabled).toBe(true)
+    expect(result.current.loading).toBe(false)
+
+    await act(async () => { await result.current.refresh() })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the promise of the read, so a caller that awaits it waits for the list', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    fetchMock.mockImplementation(async () => {
+      await gate
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [{ id: 'row' }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        }),
+      }
+    })
+
+    const { result } = renderHook(() =>
+      usePaginatedData<{ id: string }>({ endpoint: '/api/sales', entityType: 'sale' }),
+    )
+    await act(async () => {})
+    expect(result.current.data).toHaveLength(0)
+
+    let settled = false
+    let refreshing: Promise<void> = Promise.resolve()
+    await act(async () => {
+      refreshing = result.current.refresh().then(() => { settled = true })
+      await Promise.resolve()
+    })
+
+    // `refresh` was the read itself before the option existed, so a caller that
+    // awaited it waited for the list: a collection dialog closes when the list
+    // behind it is new, and a seeding button frees its lock once the names it
+    // already has are read. The wrapper used to return `undefined` at once
+    // (fix round 2, P2-3).
+    expect(settled).toBe(false)
+
+    await act(async () => { release(); await refreshing })
+    expect(settled).toBe(true)
+    expect(result.current.data).toHaveLength(1)
   })
 })

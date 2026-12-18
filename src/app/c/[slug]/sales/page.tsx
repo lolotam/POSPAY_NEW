@@ -304,6 +304,12 @@ export default function SalesPage() {
     setPendingSearch(search)
   }, [search, setPendingSearch])
 
+  // The collection is dismissed from several places (the X, Cancel, Escape
+  // and a press outside), so the state it leaves behind is written once.
+  function closePaymentModal() {
+    setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
+  }
+
   async function openPaymentModal(sale: Sale) {
     try {
       // Fetch payments for this sale
@@ -376,7 +382,7 @@ export default function SalesPage() {
         await fetchSales()
         // The invoice left the pending list: the count of the filter is read again.
         refreshPending()
-        setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })
+        closePaymentModal()
         setPaymentData({ amount: '', method: 'cash', reference: '', creditAmount: '', overpaymentAction: 'return' })
       } else {
         const body = await res.json().catch(() => null)
@@ -798,18 +804,40 @@ export default function SalesPage() {
         const overpayment = moneyNumber(overpaymentText, currencyCode)
         const remainingAfterPayment = moneyNumber(remainingAfterPaymentText, currencyCode)
 
+        // The collection is a dialog of ui-sdk, like every other dialog of
+        // this screen (fix round 2, browser QA): it has a role, it takes the
+        // focus when it opens and it answers Escape. A payment in flight is
+        // never dismissed: the close is cancelled INSIDE ui-sdk, so the dialog
+        // really stays on screen instead of leaving under the request.
         return (
-          <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
-            <div className="bg-pp-surface rounded shadow-pp-lg w-full max-w-md mx-4 max-h-[90dvh] overflow-y-auto">
+          <Dialog
+            open
+            modal
+            onOpenChange={(nextOpen, details) => {
+              if (nextOpen) return
+              // The back gesture of a phone never dismisses the collection.
+              if (details.reason === 'swipe' || details.reason === 'back') {
+                details.cancel()
+                return
+              }
+              if (processing) {
+                details.cancel()
+                return
+              }
+              closePaymentModal()
+            }}
+          >
+            <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)] transition-opacity" />
+            <DialogContent className="fixed inset-0 z-50 m-auto h-fit max-h-[90dvh] w-[calc(100%-2rem)] max-w-md gap-0 overflow-y-auto rounded border-0 bg-pp-surface p-0 text-pp-fg shadow-pp-lg">
               <div className="flex justify-between items-center p-4 border-b sticky top-0 bg-pp-surface">
-                <h2 className="text-lg font-semibold">{t('salesList.addPaymentTitle')}</h2>
-                <button
-                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })}
+                <DialogTitle className="m-0 text-lg font-semibold text-pp-fg">{t('salesList.addPaymentTitle')}</DialogTitle>
+                <DialogClose
+                  aria-label={ui('dialog.closeDialog')}
                   disabled={processing}
-                  className="p-1 hover:bg-pp-surface-2 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border-0 bg-transparent p-1 text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:cursor-not-allowed disabled:opacity-50 xl:min-h-8 xl:min-w-8"
                 >
                   <X size={20} />
-                </button>
+                </DialogClose>
               </div>
               <div className="p-4 space-y-4">
                 {/* Sale Info */}
@@ -873,14 +901,14 @@ export default function SalesPage() {
                       <div className="flex flex-col gap-1">
                         <button
                           onClick={useCredit}
-                          className="px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success"
+                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success xl:min-h-0 xl:min-w-0"
                         >
                           {t('salesList.useCredit')}
                         </button>
                         {creditUsed > 0 && (
                           <button
                             onClick={() => setPaymentData(prev => ({ ...prev, creditAmount: '', amount: paymentModal.balanceDue }))}
-                            className="px-3 py-1 text-xs bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-3"
+                            className="min-h-[44px] min-w-[44px] px-3 py-1 text-xs bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                           >
                             {t('salesList.clear')}
                           </button>
@@ -914,7 +942,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, method: 'cash' }))}
-                      className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors xl:min-h-0 xl:min-w-0 ${
                         paymentData.method === 'cash'
                           ? 'border-pp-success bg-pp-success-soft text-pp-success'
                           : 'border-pp-border hover:border-pp-border'
@@ -934,7 +962,7 @@ export default function SalesPage() {
                           amount: currentAmount > remainingAfterCredit ? String(remainingAfterCredit) : prev.amount,
                         }))
                       }}
-                      className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors xl:min-h-0 xl:min-w-0 ${
                         paymentData.method === 'card'
                           ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                           : 'border-pp-border hover:border-pp-border'
@@ -954,7 +982,7 @@ export default function SalesPage() {
                           amount: currentAmount > remainingAfterCredit ? String(remainingAfterCredit) : prev.amount,
                         }))
                       }}
-                      className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors xl:min-h-0 xl:min-w-0 ${
                         paymentData.method === 'bank_transfer'
                           ? 'border-pp-accent bg-pp-accent-soft text-pp-accent'
                           : 'border-pp-border hover:border-pp-border'
@@ -991,7 +1019,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: String(remainingAfterCredit) }))}
-                      className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                      className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                     >
                       {t('salesList.exact')}
                     </button>
@@ -1000,14 +1028,14 @@ export default function SalesPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 100) * 100) }))}
-                          className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                         >
                           {t('salesList.round100')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 500) * 500) }))}
-                          className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                         >
                           {t('salesList.round500')}
                         </button>
@@ -1016,7 +1044,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: '0' }))}
-                      className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+                      className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                     >
                       {t('salesList.zero')}
                     </button>
@@ -1070,7 +1098,7 @@ export default function SalesPage() {
                       <button
                         type="button"
                         onClick={() => setPaymentData(prev => ({ ...prev, overpaymentAction: 'return' }))}
-                        className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-colors ${
+                        className={`min-h-[44px] min-w-[44px] flex-1 py-2 px-3 rounded text-sm font-medium transition-colors xl:min-h-0 xl:min-w-0 ${
                           paymentData.overpaymentAction === 'return'
                             ? 'bg-pp-primary text-pp-primary-fg'
                             : 'bg-pp-surface border border-pp-primary text-pp-primary hover:bg-pp-info-soft'
@@ -1082,7 +1110,7 @@ export default function SalesPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, overpaymentAction: 'credit' }))}
-                          className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-colors ${
+                          className={`min-h-[44px] min-w-[44px] flex-1 py-2 px-3 rounded text-sm font-medium transition-colors xl:min-h-0 xl:min-w-0 ${
                             paymentData.overpaymentAction === 'credit'
                               ? 'bg-pp-success text-pp-primary-fg'
                               : 'bg-pp-surface border border-pp-success text-pp-success hover:bg-pp-success-soft'
@@ -1106,24 +1134,24 @@ export default function SalesPage() {
               </div>
               <div className="flex gap-2 p-4 border-t bg-pp-surface-2 sticky bottom-0">
                 <button
-                  onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0', scopePartial: false })}
+                  onClick={closePaymentModal}
                   disabled={processing}
-                  className="flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-[44px] min-w-[44px] flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed xl:min-h-0 xl:min-w-0"
                 >
                   {t('common.cancel')}
                 </button>
                 <button
                   onClick={addPayment}
                   disabled={processing || totalPayment <= 0}
-                  className={`flex-1 px-4 py-3 text-pp-primary-fg rounded font-medium disabled:opacity-50 ${
+                  className={`min-h-[44px] min-w-[44px] flex-1 px-4 py-3 text-pp-primary-fg rounded font-medium disabled:opacity-50 xl:min-h-0 xl:min-w-0 ${
                     remainingAfterPayment > 0 ? 'bg-pp-warning hover:bg-pp-warning' : 'bg-pp-success hover:bg-pp-success'
                   }`}
                 >
                   {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(totalPaymentText, currencyCode) })}
                 </button>
               </div>
-            </div>
-          </div>
+            </DialogContent>
+          </Dialog>
         )
       })()}
 
@@ -1155,7 +1183,14 @@ export default function SalesPage() {
           <Button
             type="button"
             onClick={() => setAlertModal({ ...alertModal, open: false })}
-            className={`h-auto min-h-[44px] min-w-[44px] rounded border-0 px-3 py-1.5 text-sm text-pp-primary-fg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 ${ALERT_BUTTON_CLASSES[alertModal.variant]}`}
+            // The colour of the text is WHITE, never the foreground of the
+            // primary token (fix round 2, P3-5): the background of every
+            // variant is a fixed colour (bg-red-600, bg-green-600, bg-yellow-600,
+            // bg-blue-600) that does not follow the theme, while
+            // `--pp-primary-fg` flips to the dark navy #111b2e in dark mode.
+            // The caption of the OK button then sat on red at about 3.4:1.
+            // eslint-disable-next-line custom-rules/no-raw-palette -- fixed colour: white on a background that does not follow the theme
+            className={`h-auto min-h-[44px] min-w-[44px] rounded border-0 px-3 py-1.5 text-sm text-white transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 ${ALERT_BUTTON_CLASSES[alertModal.variant]}`}
           >
             {ui('dialog.ok')}
           </Button>

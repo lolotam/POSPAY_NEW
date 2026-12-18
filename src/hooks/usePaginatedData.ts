@@ -56,8 +56,15 @@ interface UsePaginatedDataReturn<T> {
   setPageSize: (pageSize: number) => void
   /** Update additional params (e.g., filters) */
   setAdditionalParams: (params: Record<string, string>) => void
-  /** Manually trigger a refresh */
-  refresh: () => void
+  /**
+   * Manually trigger a refresh.
+   *
+   * The promise of the read is returned, so a caller that awaits the refresh
+   * (a screen that closes a dialog and frees its own `processing` flag once the
+   * list behind it is new) keeps waiting for the list, exactly as it did before
+   * the `enabled` option existed (fix round 2, P2-3).
+   */
+  refresh: () => Promise<void>
   /** Whether real-time updates are active */
   isRealtime: boolean
 }
@@ -116,7 +123,11 @@ export function usePaginatedData<T>({
     total: 0,
     totalPages: 0,
   })
-  const [loading, setLoading] = useState(true)
+  // A query that is off from its very first render never loads anything, so
+  // it is not loading either: a screen that reads `loading` of a query it
+  // switched off would otherwise wait for a read that is never sent (fix
+  // round 2, P2-3). A query that is on starts loading, exactly as before.
+  const [loading, setLoading] = useState(enabled)
   const [error, setError] = useState<string | null>(null)
   const [dynamicParams, setDynamicParams] = useState<Record<string, string>>({})
 
@@ -249,9 +260,12 @@ export function usePaginatedData<T>({
 
   // Initial fetch and fetch on dependencies change
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
-    fetchData()
+    void fetchData()
   }, [fetchData, enabled])
 
   // Real-time updates
@@ -282,9 +296,15 @@ export function usePaginatedData<T>({
 
   // A query that is off is never refreshed by hand either: it holds no answer
   // of its own that the screen does not already read from the query it runs.
-  const refresh = useCallback(() => {
+  //
+  // The promise of the read is returned (fix round 2, P2-3): `refresh` was the
+  // read itself before the `enabled` option existed, and the callers that
+  // `await` it — a collection dialog that closes when the list behind it is
+  // new, a seeding button that frees its lock once the names it already has
+  // are read — must keep waiting for the read.
+  const refresh = useCallback(async (): Promise<void> => {
     if (!enabled) return
-    void fetchData()
+    await fetchData()
   }, [enabled, fetchData])
 
   return {

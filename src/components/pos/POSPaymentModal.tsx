@@ -6,8 +6,8 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from 
 import { Input } from '@ui-sdk/react/input'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useCallback, useEffect, useRef } from 'react'
-import { addMoney, compareMoney, fromMinor, moneyInputStep, normalizeMoneyDigits, parseMoneyInput, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
+import { addMoney, compareMoney, fromMinor, moneyInputStep, normalizeMoneyDigits, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
@@ -45,8 +45,16 @@ const CHECKOUT_PAYMENT_METHODS = [
 
 // The look of the buttons and the fields of the checkout, written on the ui-sdk
 // parts: the components of the SDK ship no styles of their own.
+//
+// `border-0 bg-transparent` is the reset the wrapper of `@/components/ui/button`
+// used to put on these four buttons through its private `data-pospay-button`
+// marker (fix round 2, P3-5). A raw part of the SDK draws a 1px border in
+// `--ui-input` and fills itself with `--ui-background`, so the ghost button
+// that removes a tender and the notes of the quick amounts wore a frame and a
+// surface they never had. `cn` merges the classes, so a button that names its
+// own border or its own background keeps it.
 const BUTTON_BASE =
-  'inline-flex items-center justify-center whitespace-nowrap rounded text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60'
+  'inline-flex items-center justify-center whitespace-nowrap rounded border-0 bg-transparent text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60'
 const INPUT_BASE =
   'flex w-full rounded border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm transition-colors placeholder:text-pp-fg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-ring disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm max-md:text-[16px] max-xl:min-h-[44px] max-xl:min-w-[44px]'
 
@@ -148,12 +156,18 @@ const GROUPED_DECIMAL = /^[+-]?\d{1,3}(?:[,٬]\d{3})+(?:\.\d*)?$/
  * not, in ASCII digits or in Arabic-Indic digits: `1,250.500` and `١٬٢٥٠٫٥٠٠`
  * are both `1250.500` before the rounding, so a grouped amount is never read
  * differently from the same amount typed without its separators (fix round 1,
- * P1-3). The parser of the money module refuses a value with more decimals
- * than the currency has instead of rounding it, so a grouped text that reached
- * it used to read as zero without a word.
+ * P1-3).
  *
  * A text that is no amount at all reads as zero. No float stands between a
  * field and its amount.
+ *
+ * The two shapes above are the ONLY ones that are read (fix round 2, P2-2).
+ * The parser of the money module is NOT a fallback any more: it deletes EVERY
+ * comma wherever it stands, so it read `'12,50'` as `1250` and a cashier who
+ * typed twelve and a half with a comma paid a hundred times the amount, in
+ * silence. A comma that is not a grouping of threes is not a separator at all,
+ * so the text is not an amount and reads as zero, the way the documentation of
+ * the shape above always said.
  */
 export function parseInputMoneyText(raw: string, currency: string): string {
   const trimmed = raw.trim()
@@ -161,8 +175,7 @@ export function parseInputMoneyText(raw: string, currency: string): string {
   const normalized = normalizeMoneyDigits(trimmed)
   if (PLAIN_DECIMAL.test(normalized)) return roundMoney(normalized, currency)
   if (GROUPED_DECIMAL.test(normalized)) return roundMoney(normalized.replace(/[,٬]/g, ''), currency)
-  const parsed = parseMoneyInput(trimmed, currency)
-  return parsed.ok ? parsed.value : roundMoney('0', currency)
+  return roundMoney('0', currency)
 }
 
 export function POSPaymentModal({
@@ -441,11 +454,6 @@ export function POSPaymentModal({
     return amounts.slice(0, 5)
   })()
 
-  // A sale or refund in flight must not be dismissed: the old overlay disabled its close button while processing.
-  const closeUnlessProcessing = useCallback(() => {
-    if (!processing) onClose()
-  }, [processing, onClose])
-
   // Station 3.4: the list of tenders. A tender can be added and removed before
   // the sale is confirmed, and the list keeps its order.
   const addTender = () => {
@@ -477,16 +485,107 @@ export function POSPaymentModal({
   }
 
   const ui = useTranslations('ui')
-  const contentRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-  // A field React focused with its own autoFocus keeps the focus; otherwise the
-  // dialog opens on its close button.
+  const openerRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(false)
+  // The field React focused with its own autoFocus, kept for the effect below.
+  const keptFocusRef = useRef<HTMLElement | null>(null)
+  // While this is on, ui-sdk is told to leave the focus alone: it selects the
+  // text of the field it focuses, which would replace a number the cashier
+  // already has (fix round 2, P2-4).
+  const [preserveInitialFocus, setPreserveInitialFocus] = useState(false)
+
+  // The element the checkout was opened from is read BEFORE React runs the
+  // autoFocus of a child (fix round 2, P2-4). ui-sdk returns the focus to its
+  // own trigger when a popup closes, and this dialog is controlled and has no
+  // trigger of its own: without this the focus fell back to the body and the
+  // cashier lost the place in the cart.
+  useInsertionEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      // The content of a shut dialog is not in the document yet, so the
+      // document of the page is the one that is read.
+      const content = contentRef.current
+      const doc = content?.ownerDocument ?? document
+      const active = doc.activeElement
+      openerRef.current =
+        active instanceof HTMLElement && active !== doc.body && !content?.contains(active)
+          ? active
+          : null
+    }
+    wasOpenRef.current = isOpen
+  }, [isOpen])
+
+  // The ref of the content is a callback so that it can read the focus BEFORE
+  // ui-sdk runs its own step of the initial focus: React focuses a child with
+  // autoFocus during the commit, and the ref of the content is attached after
+  // its children. A field that already has the focus keeps it and its caret,
+  // because ui-sdk selects the text of the field it focuses and the next
+  // keystroke — the first digits a fast barcode scanner sends — would replace
+  // a number the cashier already has (fix round 2, P2-4).
+  const setContentRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      contentRef.current = el
+      if (!el || !isOpen) return
+      const active = el.ownerDocument.activeElement
+      if (
+        active instanceof HTMLElement &&
+        active !== el &&
+        active !== closeButtonRef.current &&
+        el.contains(active)
+      ) {
+        keptFocusRef.current = active
+        setPreserveInitialFocus(true)
+      }
+    },
+    [isOpen],
+  )
+
+  // Nothing is kept once the checkout is shut.
+  useEffect(() => {
+    if (isOpen) return
+    keptFocusRef.current = null
+    setPreserveInitialFocus(false)
+  }, [isOpen])
+
+  // ui-sdk was told to leave the focus alone; when the field lost it anyway
+  // (a browser that drops the focus while a popup is being shown) it is given
+  // back WITHOUT selecting its text.
+  useEffect(() => {
+    if (!isOpen || !preserveInitialFocus) return
+    const content = contentRef.current
+    if (!content) return
+    const active = content.ownerDocument.activeElement
+    if (active instanceof HTMLElement && active !== content && content.contains(active)) return
+    const kept = keptFocusRef.current
+    const target =
+      kept && kept.isConnected && content.contains(kept)
+        ? kept
+        : (closeButtonRef.current ?? content)
+    target.focus({ preventScroll: true })
+  }, [isOpen, preserveInitialFocus])
+
+  // A field React focused with its own autoFocus (the number of a gift card)
+  // keeps the focus and its caret; otherwise the dialog opens on its close
+  // button.
   const resolveInitialFocus = useCallback((): HTMLElement | undefined => {
     const content = contentRef.current
     if (!content) return undefined
     const active = content.ownerDocument.activeElement
-    if (active instanceof HTMLElement && active !== content && content.contains(active)) return active
+    if (
+      active instanceof HTMLElement &&
+      active !== content &&
+      active !== closeButtonRef.current &&
+      content.contains(active)
+    ) {
+      return active
+    }
     return closeButtonRef.current ?? content
+  }, [])
+
+  const resolveFinalFocus = useCallback((): HTMLElement | undefined => {
+    const opener = openerRef.current
+    return opener && opener.isConnected ? opener : undefined
   }, [])
 
   const removeTender = (id: string) => {
@@ -567,13 +666,21 @@ export function POSPaymentModal({
           details.cancel()
           return
         }
-        closeUnlessProcessing()
+        // A sale or a refund in flight is never dismissed (fix round 2, P2-4):
+        // the close is cancelled INSIDE ui-sdk, so the dialog really stays
+        // open instead of being reopened by a caller that refused to close it.
+        if (processing) {
+          details.cancel()
+          return
+        }
+        onClose()
       }}
     >
       <DialogBackdrop className="bg-[var(--pp-overlay)] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
       <DialogContent
-        ref={contentRef}
-        initialFocus={resolveInitialFocus}
+        ref={setContentRef}
+        initialFocus={preserveInitialFocus ? 'none' : resolveInitialFocus}
+        finalFocus={resolveFinalFocus}
         className="fixed inset-0 z-50 m-auto h-fit max-h-[90dvh] w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-lg flex flex-col gap-0 overflow-hidden rounded-pp-md border-0 bg-pp-surface p-0 text-pp-fg shadow-pp-md transition-all duration-200 data-starting-style:opacity-0 data-starting-style:translate-y-4 data-ending-style:opacity-0 data-ending-style:translate-y-4"
       >
         <div className="flex flex-shrink-0 items-center justify-between border-b border-pp-border px-4 py-3">

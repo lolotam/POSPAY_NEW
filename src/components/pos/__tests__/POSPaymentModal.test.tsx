@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { flushSync } from 'react-dom'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -1173,6 +1174,23 @@ describe('the money text of a field of the modal', () => {
     // A separator that is not a grouping of threes is not a number.
     expect(parseInputMoneyText('1.250,500', 'KWD')).toBe('0.000')
   })
+
+  it('never reads a comma that is not a grouping of threes as a separator', () => {
+    // The parser of the money module deletes EVERY comma wherever it stands,
+    // so it used to read '12,50' as 1250: a cashier who typed twelve and a half
+    // paid a hundred times the amount, in silence (fix round 2, P2-2).
+    expect(parseInputMoneyText('12,50', 'SAR')).toBe('0.00')
+    expect(parseInputMoneyText('12,50', 'KWD')).toBe('0.000')
+    expect(parseInputMoneyText('1,2,3', 'KWD')).toBe('0.000')
+    expect(parseInputMoneyText('1,2345', 'KWD')).toBe('0.000')
+    expect(parseInputMoneyText('12,', 'KWD')).toBe('0.000')
+    // The same text written with the Arabic thousands separator was never read
+    // at all, and it is still not read.
+    expect(parseInputMoneyText('١٢٬٥٠', 'KWD')).toBe('0.000')
+    // A grouping of threes is still a grouping.
+    expect(parseInputMoneyText('1,250', 'KWD')).toBe('1250.000')
+    expect(parseInputMoneyText('12,500.500', 'KWD')).toBe('12500.500')
+  })
 })
 
 describe('POSPaymentModal quick amounts', () => {
@@ -1209,5 +1227,178 @@ describe('POSPaymentModal quick amounts', () => {
     expect(screen.getByRole('button', { name: '50.00' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '100.00' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '7.25' })).toBeNull()
+  })
+})
+
+/**
+ * The checkout behind a button of its own, so the focus it returns to when it
+ * closes can be observed (fix round 2, P2-4).
+ */
+function CheckoutBehindButton({
+  openAtMount = false,
+  processing = false,
+  paymentMethod = 'cash',
+  giftCardNumber = '',
+}: {
+  openAtMount?: boolean
+  processing?: boolean
+  paymentMethod?: string
+  giftCardNumber?: string
+}) {
+  const [open, setOpen] = useState(openAtMount)
+  const [number, setNumber] = useState(giftCardNumber)
+  const [tenders, setTenders] = useState<PosTender[]>([
+    { id: 'tender-1', method: paymentMethod, amount: '7.209' },
+  ])
+
+  return (
+    <CompanyContextProvider value={KWD_COMPANY}>
+      <button type="button" onClick={() => setOpen(true)}>Open checkout</button>
+      <POSPaymentModal
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        onCompleteSale={jest.fn()}
+        isReturnMode={false}
+        total={7.209}
+        loyaltyRedeemValue={0}
+        selectedCustomer={null}
+        processing={processing}
+        paymentMethod={tenders[tenders.length - 1].method}
+        setPaymentMethod={(method) => setTenders(list => list.map((t, i) => (i === list.length - 1 ? { ...t, method } : t)))}
+        tenders={tenders}
+        onTendersChange={setTenders}
+        refundableTenders={[]}
+        refundSplit={[]}
+        onRefundSplitChange={jest.fn()}
+        refundMethod="cash"
+        setRefundMethod={jest.fn()}
+        amountPaid={tenders[tenders.length - 1].amount}
+        setAmountPaid={(value) => setTenders(list => list.map((t, i) => (i === list.length - 1 ? { ...t, amount: value } : t)))}
+        creditAmount=""
+        setCreditAmount={jest.fn()}
+        customerCredit={0}
+        enabledPaymentMethods={[
+          { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+          { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 2 },
+        ]}
+        enabledRefundMethods={['cash']}
+        loyaltyProgram={null}
+        loyaltyPointsToRedeem=""
+        setLoyaltyPointsToRedeem={jest.fn()}
+        showLoyaltyRedeem={false}
+        setShowLoyaltyRedeem={jest.fn()}
+        tierRedeemRate={1}
+        loyaltyRedeemPoints={0}
+        currency="KWD"
+        giftCardNumber={number}
+        setGiftCardNumber={setNumber}
+        giftCardInfo={null}
+        giftCardLookupLoading={false}
+        onLookupGiftCard={jest.fn()}
+      />
+    </CompanyContextProvider>
+  )
+}
+
+describe('the focus of POSPaymentModal', () => {
+  it('gives the focus back to the button the checkout was opened from', async () => {
+    const user = userEvent.setup({ delay: null })
+    // The field of the number of a gift card carries autoFocus: React focuses
+    // it during the commit, and ui-sdk takes the element that had the focus
+    // when the dialog opened for the element to return it to. The dialog is
+    // controlled and has no trigger of its own, so without the opener read
+    // before that commit the focus fell back to the body and the cashier lost
+    // the place in the cart (fix round 2, P2-4).
+    render(<CheckoutBehindButton paymentMethod="gift_card" />)
+
+    const opener = screen.getByRole('button', { name: 'Open checkout' })
+    await user.click(opener)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it('leaves the number of a gift card the cashier already has alone', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+
+    try {
+      render(<CheckoutBehindButton paymentMethod="gift_card" giftCardNumber="GC-001" />)
+
+      let input!: HTMLInputElement
+      await act(async () => {
+        // The checkout opens inside the commit, where React focuses the field
+        // of the gift card with its own autoFocus. It is opened WITHOUT a
+        // press: after a press ui-sdk skips its step of the initial focus
+        // when the focus already sits inside the dialog, and this test is
+        // about that step.
+        flushSync(() => { screen.getByRole('button', { name: 'Open checkout' }).click() })
+        input = screen.getByDisplayValue('GC-001') as HTMLInputElement
+      })
+
+      // The field carries a number the cashier already has (a reopened
+      // checkout, or the first digits a fast barcode scanner sends) and the
+      // caret sits at its end.
+      expect(input).toHaveFocus()
+      input.setSelectionRange(6, 6)
+
+      await act(async () => { jest.advanceTimersByTime(500) })
+
+      // ui-sdk selects the text of the field it focuses, so the next keystroke —
+      // the first digits a fast barcode scanner sends — replaced the whole
+      // number (fix round 2, P2-4).
+      expect(input).toHaveFocus()
+      expect(input.selectionStart).toBe(input.selectionEnd)
+
+      await user.keyboard('2')
+      expect(input).toHaveValue('GC-0012')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps the checkout on screen when Escape is pressed while the sale is in flight', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<CheckoutBehindButton processing />)
+
+    await user.click(screen.getByRole('button', { name: 'Open checkout' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    // The close is cancelled INSIDE ui-sdk, so the dialog really stays open
+    // instead of leaving the screen while the caller refuses to close it.
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})
+
+describe('the frame of the buttons of POSPaymentModal', () => {
+  it('draws no border and no surface on the ghost that removes a tender and on the notes', async () => {
+    renderPaymentModal({
+      initialTenders: [
+        { id: 'tender-1', method: 'card', amount: '4.000' },
+        { id: 'tender-2', method: 'cash', amount: '3.209' },
+      ],
+    })
+
+    // The wrapper of @/components/ui/button used to reset the border and the
+    // background of these two through its private marker; a raw part of ui-sdk
+    // draws a 1px frame in --ui-input and fills itself with --ui-background
+    // (fix round 2, P3-5).
+    const remove = await screen.findByRole('button', { name: 'Remove Cash' })
+    expect(remove).toHaveClass('border-0', 'bg-transparent')
+    expect(screen.getByRole('button', { name: 'Remove Card' })).toHaveClass('border-0', 'bg-transparent')
+
+    for (const label of ['Exact', '3.250', '3.500', '4.000', '5.000']) {
+      expect(screen.getByRole('button', { name: label })).toHaveClass('border-0')
+    }
+
+    // A button that names its own border or its own background keeps it.
+    expect(screen.getByRole('button', { name: 'Add another payment method' }))
+      .toHaveClass('border', 'border-pp-border-strong', 'bg-pp-surface')
+    expect(screen.getByRole('button', { name: 'Cancel' }))
+      .toHaveClass('border-2', 'border-pp-border')
   })
 })
