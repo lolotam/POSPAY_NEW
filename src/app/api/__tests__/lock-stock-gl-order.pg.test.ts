@@ -112,12 +112,16 @@ const STOCK_OR_ACCOUNT_ROW_LOCK = /from "(?:warehouse_stock|chart_of_accounts)"[
  * The statements the void may wait in, matched by the columns of the table they
  * lock: the lock of the stock reads every column of `warehouse_stock` and the
  * lock of the accounts reads seven columns of `chart_of_accounts` (the second
- * pass of `createGLEntries` reads the id alone). `pg_stat_activity` cuts the
- * query text at `track_activity_query_size` (1024 by default), so the FROM of a
- * wide select may be lost; a generic `select "id"` is never matched, because
- * every id-only lock of the application answers it.
+ * pass of `createGLEntries` reads the id alone). The void first takes its whole
+ * set of rows (`lockVoidStockRows`), so it may wait in the two id-only locks of
+ * that pass as well: `select "id" from "items" … for update` and
+ * `select "id" from "warehouse_stock" … for update`. `pg_stat_activity` cuts
+ * the query text at `track_activity_query_size` (1024 by default), so the FROM of
+ * a wide select may be lost; a generic `select "id"` is never matched, because
+ * every id-only lock of the application answers it — only the ones that name
+ * their table are.
  */
-const WAITING_ON_STOCK_OR_ACCOUNTS = /^select "id", "tenant_id", "warehouse_id", "item_id"|^select "id", "name", "is_active", "tenant_id"|^select "id" from "chart_of_accounts"/i
+const WAITING_ON_STOCK_OR_ACCOUNTS = /^select "id", "tenant_id", "warehouse_id", "item_id"|^select "id", "name", "is_active", "tenant_id"|^select "id" from "chart_of_accounts"|^select "id" from "items"|^select "id" from "warehouse_stock"/i
 
 /** The SQLSTATE codes of an error, wherever the driver or the ORM kept them. */
 function sqlStatesOf(error: unknown): string[] {
