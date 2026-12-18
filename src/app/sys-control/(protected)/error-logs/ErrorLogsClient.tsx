@@ -114,18 +114,21 @@ export default function SysControlErrorLogsPage() {
     if (tenantFilter) params.set('tenantId', tenantFilter)
     try {
       const res = await fetch(`/api/sys-control/error-logs?${params}`)
-      if (!res.ok) throw new Error(t('failedToFetch'))
+      if (!res.ok) {
+        setError(adminError(t, await res.json().catch(() => null), 'failedToFetch'))
+        return
+      }
       const data = await res.json()
       setLogs(data.data || [])
       setPagination(data.pagination || pagination)
       if (data.stats) setStats(data.stats)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('failedToLoadErrorLogs'))
+    } catch {
+      setError(t('failedToLoadErrorLogs'))
     } finally {
       setLoading(false)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagination.page, pagination.pageSize, levelFilter, sourceFilter, statusFilter, tenantFilter])
+  }, [pagination.page, pagination.pageSize, levelFilter, sourceFilter, statusFilter, tenantFilter, t])
 
   useEffect(() => {
     fetchLogs()

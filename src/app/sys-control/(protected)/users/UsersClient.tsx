@@ -184,7 +184,7 @@ export default function UsersPage() {
                   <td className="px-[16px] text-end">
                     <span className="inline-flex items-center gap-[6px] text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
                       <Building2 aria-hidden="true" className="size-[16px]" />
-                      {account._count?.companies || 0}
+                      {formatting.formatCount(account._count?.companies || 0)}
                     </span>
                   </td>
                   <td className="px-[16px]">
@@ -285,9 +285,12 @@ export default function UsersPage() {
         {deactivatingAccount && (
           <>
             <p className="mb-[16px] text-pp-sm text-pp-fg-soft">
-              {t('areYouSureYouWantToDeactivate')}{' '}
-              <strong className="text-pp-fg">{deactivatingAccount.fullName}</strong>
-              {t('sAccount')}<bdi dir="ltr">{deactivatingAccount.email}</bdi>)?
+              {t.rich('deactivateAccountConfirm', {
+                fullName: deactivatingAccount.fullName ?? '',
+                emailAddress: deactivatingAccount.email,
+                name: (chunks) => <strong className="text-pp-fg">{chunks}</strong>,
+                email: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+              })}
             </p>
             <p className="mb-[16px] text-pp-sm text-pp-fg-muted">
               {t('thisUserWillNoLongerBeAbleToLog')}

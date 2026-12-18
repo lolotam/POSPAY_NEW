@@ -1,6 +1,6 @@
 'use client'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
-import { adminError } from '@/app/sys-control/translations'
+import { adminError, adminLabel } from '@/app/sys-control/translations'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useTranslations } from 'next-intl'
@@ -84,14 +84,6 @@ interface PaymentConnectorState {
   modes?: GatewayModeState[]
   /** Whether the platform may take real money with this connector. */
   liveAllowed?: boolean
-}
-
-/** The name of a payment provider as the admin sees it. */
-function gatewayProviderName(provider: string): string {
-  if (provider === 'myfatoorah') return 'MyFatoorah'
-  if (provider === 'tap') return 'Tap'
-  if (provider === 'upayments') return 'UPayments'
-  return provider
 }
 
 interface VolumeTier {
@@ -397,6 +389,7 @@ export default function SettingsPage() {
 
   const saveSetting = async (key: string, value: unknown, description: string) => {
     setSaving(key)
+    let failureMessage = t('failedToSaveSettings')
     try {
       const res = await fetch('/api/sys-control/settings', {
         method: 'PUT',
@@ -405,13 +398,15 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error(t('failedToSave'))
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToSaveSettings')
+        throw new Error(failureMessage)
       }
 
       setToast({ type: 'success', message: t('settingsSavedSuccessfully') })
     } catch (error) {
       console.error('Failed to save setting:', error)
-      setToast({ type: 'error', message: t('failedToSaveSettings') })
+      setToast({ type: 'error', message: failureMessage })
     } finally {
       setSaving(null)
     }
@@ -443,6 +438,7 @@ export default function SettingsPage() {
       },
     }))
 
+    let failureMessage = t('failedToSaveThePaymentConnector')
     try {
       const res = await fetch('/api/sys-control/payment-connectors', {
         method: 'PUT',
@@ -451,14 +447,16 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error(t('failedToSave'))
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToSaveThePaymentConnector')
+        throw new Error(failureMessage)
       }
 
       setToast({
         type: 'success',
         message: visible
-          ? t('connectorShown', { provider: gatewayProviderName(provider) })
-          : t('connectorHidden', { provider: gatewayProviderName(provider) }),
+          ? t('connectorShown', { provider: adminLabel(t, provider) })
+          : t('connectorHidden', { provider: adminLabel(t, provider) }),
       })
     } catch (error) {
       console.error('Failed to update the payment connector:', error)
@@ -470,7 +468,7 @@ export default function SettingsPage() {
           visible: previous,
         },
       }))
-      setToast({ type: 'error', message: t('failedToSaveThePaymentConnector') })
+      setToast({ type: 'error', message: failureMessage })
     }
   }
 
@@ -492,6 +490,7 @@ export default function SettingsPage() {
       },
     }))
 
+    let failureMessage = t('failedToSaveThePaymentConnectorEnvironment')
     try {
       const res = await fetch('/api/sys-control/payment-connectors/mode', {
         method: 'PUT',
@@ -500,13 +499,15 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error(t('failedToSave'))
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToSaveThePaymentConnectorEnvironment')
+        throw new Error(failureMessage)
       }
 
       setToast({
         type: 'success',
         message:
-          t(mode === 'live' ? 'connectorLive' : 'connectorSandbox', { provider: gatewayProviderName(provider) }),
+          t(mode === 'live' ? 'connectorLive' : 'connectorSandbox', { provider: adminLabel(t, provider) }),
       })
 
       // The readiness of a connector depends on the environment it is in:
@@ -522,7 +523,7 @@ export default function SettingsPage() {
           mode: previous,
         },
       }))
-      setToast({ type: 'error', message: t('failedToSaveThePaymentConnectorEnvironment') })
+      setToast({ type: 'error', message: failureMessage })
     }
   }
 
@@ -537,6 +538,7 @@ export default function SettingsPage() {
     const previous = primary
     setPrimary(provider)
 
+    let failureMessage = t('failedToSaveThePrimaryPaymentConnector')
     try {
       const res = await fetch('/api/sys-control/payment-connectors/primary', {
         method: 'PUT',
@@ -545,10 +547,9 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: unknown } | null
-        throw new Error(
-          adminError(t, body, 'failedToSaveThePrimaryPaymentConnector'),
-        )
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToSaveThePrimaryPaymentConnector')
+        throw new Error(failureMessage)
       }
 
       setToast({
@@ -556,16 +557,13 @@ export default function SettingsPage() {
         message:
           provider === null
             ? t('noConnectorIsThePrimaryOneNowCardPayment')
-            : t('connectorPrimary', { provider: gatewayProviderName(provider) }),
+            : t('connectorPrimary', { provider: adminLabel(t, provider) }),
       })
     } catch (error) {
       console.error('Failed to update the primary payment connector:', error)
       setToast({
         type: 'error',
-        message:
-          error instanceof Error && error.message !== ''
-            ? error.message
-            : t('failedToSaveThePrimaryPaymentConnector'),
+        message: failureMessage,
       })
       // When the server cannot be read either, the refused choice is never
       // left on the screen: the value the page held before comes back.
@@ -586,6 +584,7 @@ export default function SettingsPage() {
     }
 
     setCouponSaving(true)
+    let failureMessage = t('failedToCreateCoupon')
     try {
       const res = await fetch('/api/sys-control/coupons', {
         method: 'POST',
@@ -603,8 +602,9 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        const err = await res.json()
-        throw new Error(adminError(t, err, 'failedToCreateCoupon'))
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToCreateCoupon')
+        throw new Error(failureMessage)
       }
 
       setToast({ type: 'success', message: t('couponCreatedSuccessfully') })
@@ -612,13 +612,15 @@ export default function SettingsPage() {
       setShowCouponForm(false)
       fetchCoupons()
     } catch (error) {
-      setToast({ type: 'error', message: error instanceof Error ? error.message : t('failedToCreateCoupon') })
+      console.error('Failed to create coupon:', error)
+      setToast({ type: 'error', message: failureMessage })
     } finally {
       setCouponSaving(false)
     }
   }
 
   const handleToggleCoupon = async (coupon: Coupon) => {
+    let failureMessage = t('failedToUpdateCoupon')
     try {
       const res = await fetch(`/api/sys-control/coupons/${coupon.id}`, {
         method: 'PUT',
@@ -626,13 +628,17 @@ export default function SettingsPage() {
         body: JSON.stringify({ isActive: !coupon.isActive }),
       })
 
-      if (!res.ok) throw new Error(t('failedToUpdateCoupon'))
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToUpdateCoupon')
+        throw new Error(failureMessage)
+      }
 
       setToast({ type: 'success', message: t(coupon.isActive ? 'couponDeactivated' : 'couponActivated') })
       fetchCoupons()
     } catch (error) {
       console.error('Failed to toggle coupon:', error)
-      setToast({ type: 'error', message: t('failedToUpdateCoupon') })
+      setToast({ type: 'error', message: failureMessage })
     }
   }
 
@@ -640,15 +646,20 @@ export default function SettingsPage() {
     if (!confirm(t('areYouSureYouWantToDeleteThisCoupon'))) return
 
     setDeletingCouponId(id)
+    let failureMessage = t('failedToDeleteCoupon')
     try {
       const res = await fetch(`/api/sys-control/coupons/${id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(t('failedToDeleteCoupon'))
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        failureMessage = adminError(t, body, 'failedToDeleteCoupon')
+        throw new Error(failureMessage)
+      }
 
       setToast({ type: 'success', message: t('couponDeleted') })
       fetchCoupons()
     } catch (error) {
       console.error('Failed to delete coupon:', error)
-      setToast({ type: 'error', message: t('failedToDeleteCoupon') })
+      setToast({ type: 'error', message: failureMessage })
     } finally {
       setDeletingCouponId(null)
     }
@@ -770,7 +781,7 @@ export default function SettingsPage() {
                 type="text"
                 value={bankDetails.accountNumber}
                 onChange={(e) => setBankDetails({ ...bankDetails, accountNumber: e.target.value })}
-                placeholder="e.g., 8012345678"
+                placeholder={t('accountNumberExample')}
                 className={FIELD_CLASS}
               />
             </div>
@@ -855,7 +866,7 @@ export default function SettingsPage() {
               )}
               {gatewayProviders.map((provider) => {
                 const state = connectorStates[provider.provider]
-                const providerLabel = gatewayProviderName(provider.provider)
+                const providerLabel = adminLabel(t, provider.provider)
                 const visible = state?.visible ?? true
                 const mode = state?.mode ?? 'sandbox'
                 const live = mode === 'live'
@@ -895,7 +906,7 @@ export default function SettingsPage() {
                       role="status"
                       className="rounded-pp-md border border-pp-warning bg-pp-warning-soft px-[12px] py-[10px] text-pp-sm text-pp-warning"
                     >
-                      {providerLabel} {t('isThePrimaryConnectorButItIsHiddenFrom')}
+                      {t('hiddenPrimaryConnector', { provider: providerLabel })}
                     </p>
                   )}
                   {/* The switch of the connector: a ui-sdk switch, so the touch
@@ -909,8 +920,8 @@ export default function SettingsPage() {
                       <p className="text-pp-xs text-pp-fg-muted">
                         {t('connectedTenants')}{' '}
                         {connectorsLoadError || state?.connectedTenants === null
-                          ? 'unknown'
-                          : (state?.connectedTenants ?? 0)}
+                          ? t('connectedTenantsUnknown')
+                          : formatting.formatCount(state?.connectedTenants ?? 0)}
                         .
                       </p>
                     </div>
@@ -1030,7 +1041,7 @@ export default function SettingsPage() {
                     // is disabled then. The server stays the authority.
                     const canBePrimary =
                       visible && Boolean(state?.configured ?? provider.configured)
-                    const providerLabel = gatewayProviderName(provider.provider)
+                    const providerLabel = adminLabel(t, provider.provider)
                     return (
                       <label
                         key={provider.provider}
@@ -1041,7 +1052,7 @@ export default function SettingsPage() {
                           <RadioIndicator />
                         </Radio>
                         <span className="text-pp-sm text-pp-fg">
-                          {t('use')} {providerLabel} {t('forCardPayments')}
+                          {t('connectorUseForCardPayments', { provider: providerLabel })}
                         </span>
                       </label>
                     )

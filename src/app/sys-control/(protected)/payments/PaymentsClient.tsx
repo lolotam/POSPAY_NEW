@@ -128,16 +128,6 @@ type Tab = 'bank_deposits' | 'gateway' | 'payhere'
 /** The rows of one page of the card payments. */
 const GATEWAY_PAGE_SIZE = 25
 
-/** The providers of the card payments, as the filter offers them. */
-
-/** The name of a provider, as the screen shows it. */
-function providerLabel(provider: string): string {
-  if (provider === 'myfatoorah') return 'MyFatoorah'
-  if (provider === 'tap') return 'Tap'
-  if (provider === 'upayments') return 'UPayments'
-  return provider
-}
-
 const tableHeadClass =
   'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
@@ -169,7 +159,7 @@ export default function PaymentsPage() {
     { value: 'all', label: t('allProviders') },
     { value: 'myfatoorah', label: t('myfatoorah') },
     { value: 'tap', label: t('tap') },
-    { value: 'upayments', label: 'UPayments' },
+    { value: 'upayments', label: t('upayments') },
   ]
 
   const PAYHERE_FILTER_TABS: PageTabItem[] = [
@@ -510,7 +500,7 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <div>
                                 <p className="text-pp-fg">{payment.subscription?.tenant?.name || '-'}</p>
-                                <p className="text-pp-xs text-pp-fg-muted">{payment.planLabel}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{adminLabel(t, payment.planLabel)}</p>
                               </div>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
@@ -527,7 +517,7 @@ export default function PaymentsPage() {
                                   {!amountMatches && <p className="text-pp-xs text-pp-danger">{t('mismatch')}</p>}
                                 </div>
                               ) : (
-                                <span className="text-pp-fg-muted">N/A</span>
+                                <span className="text-pp-fg-muted">{t('notApplicable')}</span>
                               )}
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
@@ -536,7 +526,7 @@ export default function PaymentsPage() {
                                   {formatting.formatMoney(payment.currentPrice, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
                                 </p>
                               ) : (
-                                <span className="text-pp-fg-muted">N/A</span>
+                                <span className="text-pp-fg-muted">{t('notApplicable')}</span>
                               )}
                             </td>
                             <td className={cn(tableCellClass, 'text-end tabular-nums')}>
@@ -657,7 +647,7 @@ export default function PaymentsPage() {
                       <div>
                         <p className="text-pp-sm text-pp-fg-muted">{t('company')}</p>
                         <p className="font-medium text-pp-fg">{viewingPayment.subscription?.tenant?.name || '-'}</p>
-                        <p className="text-pp-sm text-pp-fg-muted">{viewingPayment.planLabel}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{adminLabel(t, viewingPayment.planLabel)}</p>
                       </div>
                     </div>
 
@@ -675,7 +665,7 @@ export default function PaymentsPage() {
                         <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
                           {viewingPayment.expectedAmount
                             ? formatting.formatMoney(viewingPayment.expectedAmount, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })
-                            : 'N/A'}
+                            : t('notApplicable')}
                         </p>
                       </div>
                     </div>
@@ -686,7 +676,7 @@ export default function PaymentsPage() {
                         <p className="font-medium text-pp-fg tabular-nums">
                           {viewingPayment.currentPrice
                             ? formatting.formatMoney(viewingPayment.currentPrice, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })
-                            : 'N/A'}
+                            : t('notApplicable')}
                         </p>
                       </div>
                     </div>
@@ -901,7 +891,7 @@ export default function PaymentsPage() {
                             </p>
                           </td>
                           <td className={tableCellClass}>
-                            <p className="text-pp-fg-soft">{providerLabel(tx.provider)}</p>
+                            <p className="text-pp-fg-soft">{adminLabel(t, tx.provider)}</p>
                           </td>
                           <td className={tableCellClass}>
                             <p className="font-mono text-pp-fg">
@@ -965,8 +955,8 @@ export default function PaymentsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-pp-fg-soft tabular-nums">
                     <bdi dir="ltr">
-                      {(gatewayPage - 1) * gatewayPageSize + 1}-
-                      {Math.min(gatewayPage * gatewayPageSize, gatewayTotal)} /{' '}
+                      {formatting.formatCount((gatewayPage - 1) * gatewayPageSize + 1)}-
+                      {formatting.formatCount(Math.min(gatewayPage * gatewayPageSize, gatewayTotal))} /{' '}
                       {formatting.formatCount(gatewayTotal)}
                     </bdi>
                   </p>

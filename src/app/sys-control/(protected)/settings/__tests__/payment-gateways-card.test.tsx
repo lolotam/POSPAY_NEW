@@ -448,6 +448,36 @@ describe('sys-control Payment Gateways card', () => {
     })
   })
 
+  it('shows the translated reason for a refused live-mode change and rolls back', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    stubFetch({
+      connectors: {
+        providers: [{
+          provider: 'myfatoorah',
+          visible: true,
+          configured: true,
+          mode: 'sandbox',
+          modes: [{ mode: 'sandbox', configured: true }, { mode: 'live', configured: true }],
+          liveAllowed: true,
+          connectedTenants: 1250,
+        }],
+        primary: 'myfatoorah',
+      },
+      writeAnswer: {
+        status: 409,
+        body: { code: 'LIVE_NOT_CONFIGURED', error: 'Raw English refusal' },
+      },
+    })
+
+    render(<SettingsClient />, { locale: 'ar' })
+    const live = await screen.findByRole('switch', { name: 'استخدام البيئة الفعلية لبوابة ماي فاتورة' })
+    expect(live).not.toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(live)
+    expect(await screen.findByText('لم تُعدّ البيئة الفعلية لهذا المزوّد.')).toBeInTheDocument()
+    expect(live).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText('Raw English refusal')).not.toBeInTheDocument()
+  })
+
   it('keeps the live switch usable when the connector is already in the live environment', async () => {
     // The live environment of a connector whose keys are gone may always be
     // left: the admin has to be able to move the connector back to the

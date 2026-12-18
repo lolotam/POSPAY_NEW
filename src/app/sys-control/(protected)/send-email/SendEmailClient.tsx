@@ -357,7 +357,7 @@ export default function SendEmailPage() {
               <div className="overflow-hidden rounded-pp-md border border-pp-border">
                 <div className="border-b border-pp-border bg-pp-surface-2 px-[16px] py-[8px]">
                   <p className="text-pp-xs text-pp-fg-muted">
-                    {t('fromPospaySystem')}<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>{t('label')}
+                    {t.rich('emailFrom', { email: '<' + CONTACT_EMAILS.noreply + '>', address: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}
                   </p>
                   <p className="text-pp-xs text-pp-fg-muted">
                     {t('to')} <bdi dir="ltr">{to || t('notSet')}</bdi>
@@ -375,7 +375,7 @@ export default function SendEmailPage() {
               <div className="overflow-hidden rounded-pp-md border border-pp-border">
                 <div className="border-b border-pp-border bg-pp-surface-2 px-[16px] py-[8px]">
                   <p className="text-pp-xs text-pp-fg-muted">
-                    {t('fromPospaySystem')}<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>{t('label')}
+                    {t.rich('emailFrom', { email: '<' + CONTACT_EMAILS.noreply + '>', address: (chunks) => <bdi dir="ltr">{chunks}</bdi> })}
                   </p>
                   <p className="text-pp-xs text-pp-fg-muted">
                     {t('to')} <bdi dir="ltr">{to || t('notSet')}</bdi>

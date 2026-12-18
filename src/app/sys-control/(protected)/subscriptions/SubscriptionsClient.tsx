@@ -553,7 +553,7 @@ export default function SubscriptionsPage() {
           <div className="space-y-4">
             <div>
               <p className="text-pp-sm text-pp-fg-soft">
-                {t('overrideFileStorageLimitFor')} <strong>{overrideModal.tenant?.name}</strong>{t('leaveBlankToUseThePlanDefaultLabel')}
+                {t.rich('overrideStorageFor', { company: overrideModal.tenant?.name ?? '', name: (chunks) => <strong>{chunks}</strong> })}
               </p>
               {overrideModal.plan && (
                 <p className="mt-2 text-pp-xs text-pp-fg-muted">
@@ -620,7 +620,7 @@ export default function SubscriptionsPage() {
           <div className="space-y-4">
             <div>
               <p className="text-pp-sm text-pp-fg-soft">
-                {t('adjustSubscriptionPeriodFor')} <strong>{periodModal.tenant?.name}</strong>
+                {t.rich('adjustPeriodFor', { company: periodModal.tenant?.name ?? '', name: (chunks) => <strong>{chunks}</strong> })}
               </p>
               <p className="mt-1 text-pp-xs text-pp-fg-muted">
                 {t('currentEnd')} {periodModal.currentPeriodEnd
@@ -682,7 +682,7 @@ export default function SubscriptionsPage() {
                             className="min-h-[44px] flex-1"
                             onClick={() => setPeriodMonths(m)}
                           >
-                            +{m}{t('mo')}
+                            {t('addMonths', { count: m, number: formatting.formatCount(m) })}
                           </Button>
                         ))}
                       </div>

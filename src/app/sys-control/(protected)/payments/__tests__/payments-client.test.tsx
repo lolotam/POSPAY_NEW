@@ -116,6 +116,18 @@ describe('the payments of the super admin', () => {
     expect(screen.getByText('Success')).toBeInTheDocument()
   })
 
+  it('uses the same Arabic provider name in the filter and table', async () => {
+    stubFetch()
+    renderWithIntl(<PaymentsPage />, { locale: 'ar' })
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'مدفوعات البوابات' }))
+    expect(await screen.findByText('PP-PLATFORM-SUCCESS')).toBeInTheDocument()
+    expect(screen.getByText('ماي فاتورة')).toBeInTheDocument()
+    expect(screen.queryByText('MyFatoorah')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('المزوّد'))
+    expect(await screen.findByRole('option', { name: 'ماي فاتورة' })).toBeInTheDocument()
+  })
+
   it('names the switch of the review with the text that is on the screen', async () => {
     stubFetch()
 

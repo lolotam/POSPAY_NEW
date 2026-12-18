@@ -189,7 +189,7 @@ export default function PlanClient() {
           {t('yearlySubscriptionPlan')}
         </h1>
         <p className="mt-1 text-pp-md text-pp-fg-muted">
-          {t('manageTheSingleYearlyPlatformPrice')}{currency}{t('andDefaultPerCompanyFileStorageCap')}
+          {t('planDescription', { currency })}
         </p>
       </div>
 
@@ -240,7 +240,7 @@ export default function PlanClient() {
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="plan-price-yearly" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                {t('yearlyPriceLabel')}{currency})
+                {t('yearlyPriceCurrency', { currency })}
               </label>
               <Input
                 id="plan-price-yearly"

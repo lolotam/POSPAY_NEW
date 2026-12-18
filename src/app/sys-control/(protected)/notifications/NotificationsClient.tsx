@@ -189,7 +189,9 @@ export default function AdminNotificationsPage() {
 
       if (res.ok) {
         const data = await res.json()
-        alert(data.message || t('notificationSentSuccessfully'))
+        alert(typeof data.count === 'number'
+          ? t('notificationSentCount', { count: data.count, number: formatting.formatCount(data.count) })
+          : t('notificationSentSuccessfully'))
         setTitle('')
         setMessage('')
         setLink('')
@@ -352,7 +354,7 @@ export default function AdminNotificationsPage() {
           </div>
 
           <div className="space-y-[12px]">
-            <div className="flex items-center gap-[12px]">
+            <label htmlFor="send-to-all" className="flex min-h-[44px] cursor-pointer items-center gap-[12px]">
               <input
                 type="checkbox"
                 id="send-to-all"
@@ -360,10 +362,10 @@ export default function AdminNotificationsPage() {
                 onChange={(e) => setSendToAll(e.target.checked)}
                 className="size-[16px] accent-pp-accent"
               />
-              <label htmlFor="send-to-all" className="text-pp-sm font-medium text-pp-fg-soft">
+              <span className="text-pp-sm font-medium text-pp-fg-soft">
                 {t('sendAllCount', { count: accounts.length, number: formatting.formatCount(accounts.length) })}
-              </label>
-            </div>
+              </span>
+            </label>
 
             {!sendToAll && (
               <div className="max-h-[192px] overflow-y-auto rounded-pp-md border border-pp-border p-[16px]">
@@ -371,7 +373,7 @@ export default function AdminNotificationsPage() {
                   {accounts.map((account) => (
                     <label
                       key={account.id}
-                      className="flex cursor-pointer items-center gap-[12px] rounded-pp-md p-[8px] transition-colors hover:bg-pp-surface-2"
+                      className="flex min-h-[44px] cursor-pointer items-center gap-[12px] rounded-pp-md p-[8px] transition-colors hover:bg-pp-surface-2"
                     >
                       <input
                         type="checkbox"

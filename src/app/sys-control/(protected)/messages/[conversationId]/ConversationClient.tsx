@@ -1,5 +1,5 @@
 'use client'
-import { adminLabel } from '@/app/sys-control/translations'
+import { adminLabel, adminError } from '@/app/sys-control/translations'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useTranslations } from 'next-intl'
@@ -108,6 +108,8 @@ export default function AdminConversationPage() {
         const msg = await res.json()
         setMessages(prev => [...prev, msg])
         setNewMessage('')
+      } else {
+        alert(adminError(t, await res.json().catch(() => null), 'failedToSendReply'))
       }
     } catch {
       alert(t('failedToSendReply'))
@@ -118,11 +120,15 @@ export default function AdminConversationPage() {
 
   const updateConversation = async (action: string) => {
     try {
-      await fetch(`/api/sys-control/messages/${conversationId}`, {
+      const res = await fetch(`/api/sys-control/messages/${conversationId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       })
+      if (!res.ok) {
+        alert(adminError(t, await res.json().catch(() => null), 'failedToUpdateConversation'))
+        return
+      }
       fetchConversation()
     } catch {
       alert(t('failedToUpdateConversation'))
@@ -130,14 +136,20 @@ export default function AdminConversationPage() {
   }
 
   const updatePriority = async (newPriority: string) => {
+    const previous = priority
     setPriority(newPriority)
     try {
-      await fetch(`/api/sys-control/messages/${conversationId}`, {
+      const res = await fetch(`/api/sys-control/messages/${conversationId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ priority: newPriority }),
       })
+      if (!res.ok) {
+        setPriority(previous)
+        alert(adminError(t, await res.json().catch(() => null), 'failedToUpdatePriority'))
+      }
     } catch {
+      setPriority(previous)
       alert(t('failedToUpdatePriority'))
     }
   }

@@ -403,8 +403,9 @@ export default async function AdminDashboard() {
           footer={
             isSeasonalOfferActive && seasonalOffer?.discountPercent ? (
               <p className="text-pp-sm text-pp-success">
-                {t('discountPercentOff', { percent: formatting.formatPercent(seasonalOffer.discountPercent) })}
-                {seasonalOffer.validUntil && t('untilDate', { date: formatting.formatCivilDate(seasonalOffer.validUntil) })}
+                {seasonalOffer.validUntil
+                  ? t('discountPercentOffUntil', { percent: formatting.formatPercent(seasonalOffer.discountPercent), date: formatting.formatCivilDate(seasonalOffer.validUntil) })
+                  : t('discountPercentOff', { percent: formatting.formatPercent(seasonalOffer.discountPercent) })}
               </p>
             ) : (
               <Link href="/sys-control/settings" className={linkClass}>
