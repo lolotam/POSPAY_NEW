@@ -263,3 +263,112 @@ it('floors the balance at zero for spent earnings before crediting back redeemed
   ]))
   expect(await customerPoints()).toBe(7)
 })
+
+/**
+ * Station 3.4 (loyalty returns): a sale that was paid partly with points is
+ * refunded in the proportion of the GOODS that come back. The proportion used
+ * to run on the total the customer paid AFTER the redemption, so one item of
+ * three gave back the whole of the cash that was left and restored every point
+ * the sale redeemed, and no later return was possible.
+ */
+describe('a return of a sale that was paid partly with points', () => {
+  /** 1 point is worth 0.010 KWD. */
+  const CONVERSION = '0.0100'
+
+  async function sell(unitPrice: number, quantity: number, points: number, total: number) {
+    const body = saleBody({ unitPrice, total })
+    const cartItems = (body.cartItems as { itemId: string; name: string; unitPrice: number }[])
+      .map((item) => ({ ...item, quantity }))
+    const result = await post({
+      ...body, cartItems, subtotal: unitPrice * quantity, loyaltyPointsRedeemed: points,
+      ...(total === 0 ? { payments: undefined, paymentMethod: 'cash', amountPaid: 0 } : {}),
+    })
+    expect(result).toMatchObject({ status: 200 })
+    return { saleId: result.body.id as string, cartItems, unitPrice }
+  }
+
+  function returnOf(original: Awaited<ReturnType<typeof sell>>, quantity: number) {
+    return post({
+      ...baseSale,
+      payments: undefined,
+      paymentMethod: 'cash',
+      cartItems: original.cartItems.map((item) => ({ ...item, quantity: -quantity })),
+      subtotal: -quantity * original.unitPrice,
+      total: -quantity * original.unitPrice,
+      amountPaid: 0,
+      isReturn: true,
+      returnAgainst: original.saleId,
+      refundMethod: 'cash',
+    })
+  }
+
+  async function submitReturn(original: Awaited<ReturnType<typeof sell>>, quantity: number) {
+    const result = await returnOf(original, quantity)
+    expect(result).toMatchObject({ status: 200 })
+    return {
+      invoice: result.body,
+      restored: (await loyaltyRows()).filter((row) => row.saleId === result.body.id)
+        .find((row) => row.type === 'restore')?.points ?? 0,
+    }
+  }
+
+  it('gives back a third of the money and a third of the points when one item of three comes back', async () => {
+    // 3 x 10.000 of goods, 2000 points worth 20.000, 10.000 paid in cash.
+    await program('0', '1', CONVERSION)
+    await db.update(schema.customers).set({ loyaltyPoints: 5000 }).where(customerWhere)
+    const original = await sell(10, 3, 2000, 10)
+
+    const first = await submitReturn(original, 1)
+    expect(first.invoice.total).toBe('3.333')
+    expect(first.restored).toBe(666)
+    expect(await customerPoints()).toBe(5000 - 2000 + 666)
+
+    // The other two items can still be returned: the sale is not fully returned.
+    // The restore is CUMULATIVE: the target is the points the whole of what
+    // came back so far takes, and only the part the earlier returns did not
+    // take is restored now, so floor(2000 x 20.000 / 30.000) - 666 = 667.
+    const second = await submitReturn(original, 1)
+    expect(second.invoice.total).toBe('3.333')
+    expect(second.restored).toBe(667)
+
+    const third = await submitReturn(original, 1)
+    expect(third.invoice.total).toBe('3.333')
+    // The last return settles the points the sale redeemed, and no more.
+    expect(third.restored).toBe(2000 - 666 - 667)
+    expect(await customerPoints()).toBe(5000)
+  })
+
+  it('restores half the points and half the money when half of a 10.000 bill comes back', async () => {
+    // 2 x 5.000 of goods, 200 points worth 2.000, 8.000 paid in cash.
+    await program('0', '1', CONVERSION)
+    await db.update(schema.customers).set({ loyaltyPoints: 1000 }).where(customerWhere)
+    const original = await sell(5, 2, 200, 8)
+
+    const half = await submitReturn(original, 1)
+    expect(half.invoice.total).toBe('4.000')
+    expect(half.restored).toBe(100)
+    expect(await customerPoints()).toBe(1000 - 200 + 100)
+
+    const rest = await submitReturn(original, 1)
+    expect(rest.invoice.total).toBe('4.000')
+    expect(rest.restored).toBe(100)
+    expect(await customerPoints()).toBe(1000)
+  })
+
+  it('restores the points of a sale that was paid with points only, and gives no money back', async () => {
+    // 3 x 10.000 of goods, 3000 points worth 30.000: nothing was paid in cash.
+    await program('0', '1', CONVERSION)
+    await db.update(schema.customers).set({ loyaltyPoints: 3000 }).where(customerWhere)
+    const original = await sell(10, 3, 3000, 0)
+
+    const first = await submitReturn(original, 1)
+    expect(first.invoice.total).toBe('0.000')
+    expect(first.restored).toBe(1000)
+    expect(await customerPoints()).toBe(3000 - 3000 + 1000)
+
+    const rest = await submitReturn(original, 2)
+    expect(rest.invoice.total).toBe('0.000')
+    expect(rest.restored).toBe(2000)
+    expect(await customerPoints()).toBe(3000)
+  })
+})

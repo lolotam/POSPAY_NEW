@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import type { CheckoutAttempt } from '@/lib/pos/checkout-intent'
-import { TerminalAttemptDialog } from '../TerminalAttemptDialog'
+import { TerminalAttemptDialog, legReference } from '../TerminalAttemptDialog'
 
 const attemptKey = '3b0d855e-6173-430e-9ba0-8e2beb98a46c'
 const checkout: CheckoutAttempt = {
@@ -61,4 +61,146 @@ it('loads an existing attempt for evidence recovery without offering another cha
     currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
   expect(await screen.findByText(/do not charge again/i)).toBeVisible()
   expect(screen.queryByText(/charge this amount once/i)).not.toBeInTheDocument()
+})
+
+it.each(['declined', 'compensated'] as const)('offers the release of an ordinary attempt the terminal %s', async state => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ ...row, state }) })
+  const release = jest.fn()
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} onRelease={release} />, { locale: 'en' })
+
+  const button = await screen.findByRole('button', { name: 'Release checkout' })
+  fireEvent.click(button)
+  expect(release).toHaveBeenCalledTimes(1)
+})
+
+it('offers the release of an ordinary attempt that is not there at all', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 })
+  const release = jest.fn()
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} onRelease={release} />, { locale: 'en' })
+
+  const button = await screen.findByRole('button', { name: 'Release checkout' })
+  fireEvent.click(button)
+  expect(release).toHaveBeenCalledTimes(1)
+})
+
+it('sends no typed reference on a terminal leg and keeps it on the other legs', () => {
+  // The reference of a terminal payment is the reference of the terminal
+  // evidence: a typed one would be a second reference, and the server refuses
+  // the sale when the two differ.
+  expect(legReference('card', 'APPROVED-123')).toBeUndefined()
+  expect(legReference('KNET', 'APPROVED-123')).toBeUndefined()
+  expect(legReference('knet', 'APPROVED-123')).toBeUndefined()
+  // A leg that is not paid with a terminal keeps its reference.
+  expect(legReference('bank_transfer', 'TRANSFER-9')).toBe('TRANSFER-9')
+  expect(legReference('cash', undefined)).toBeUndefined()
+})
+
+it('names the customer and the tip of the sale in the protection', async () => {
+  const customerId = '6f1c1a52-6f5a-4a1e-9a5f-6a1b2c3d4e5f'
+  const withCustomer: CheckoutAttempt = {
+    ...checkout,
+    body: {
+      ...(checkout.body as object),
+      customerId,
+      tipAmount: '0.500',
+      payments: [{ method: 'card', amount: '1.250', reference: 'TYPED-1' }],
+    },
+  }
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...row, created: true }) })
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={withCustomer}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  const terminal = await screen.findByLabelText('Terminal ID')
+  fireEvent.change(terminal, { target: { value: 'P1' } })
+  fireEvent.change(screen.getByLabelText('Business date'), { target: { value: '2026-12-18' } })
+  fireEvent.click(screen.getByRole('button', { name: /prepare/i }))
+
+  await waitFor(() => expect(fetchMock.mock.calls[1]).toBeDefined())
+  const protection = JSON.parse(fetchMock.mock.calls[1][1].body)
+  // The server prices the redemption against the account of the customer and
+  // counts the pre-tip cap without the tip of the sale.
+  expect(protection).toMatchObject({ customerId, tipAmount: '0.500' })
+  // The reference the cashier typed is not sent on a terminal leg: the
+  // reference of the terminal evidence is the one that is recorded.
+  expect(protection.payments[0].reference).toBeUndefined()
+})
+
+it('names no customer and no tip when the sale has neither', async () => {
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...row, created: true }) })
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  const terminal = await screen.findByLabelText('Terminal ID')
+  fireEvent.change(terminal, { target: { value: 'P1' } })
+  fireEvent.change(screen.getByLabelText('Business date'), { target: { value: '2026-12-18' } })
+  fireEvent.click(screen.getByRole('button', { name: /prepare/i }))
+
+  await waitFor(() => expect(fetchMock.mock.calls[1]).toBeDefined())
+  const protection = JSON.parse(fetchMock.mock.calls[1][1].body)
+  // The schema is strict: a customer that is not there is not sent at all.
+  expect(protection.customerId).toBeUndefined()
+  expect(protection.tipAmount).toBe('0.000')
+})
+
+it('sends the request of the sale with the protection', async () => {
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...row, created: true }) })
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={checkout}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  const terminal = await screen.findByLabelText('Terminal ID')
+  fireEvent.change(terminal, { target: { value: 'P1' } })
+  fireEvent.change(screen.getByLabelText('Business date'), { target: { value: '2026-12-18' } })
+  fireEvent.click(screen.getByRole('button', { name: /prepare/i }))
+
+  await waitFor(() => expect(fetchMock.mock.calls[1]).toBeDefined())
+  const protection = JSON.parse(fetchMock.mock.calls[1][1].body)
+  // The server stores this request with the terms and creates the sale from it
+  // when a manager verifies the approval: without it the approval is refused.
+  expect(protection.sale).toEqual({ ...(checkout.body as object), attemptKey })
+})
+
+it('sends the terminal of every leg that is paid with one', async () => {
+  const twoLegs: CheckoutAttempt = {
+    ...checkout,
+    body: {
+      payments: [{ method: 'card', amount: '1.000' }, { method: 'card', amount: '2.000' }],
+      total: '3.000',
+      posOpeningEntryId: 'shift',
+    },
+  }
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...row, created: true }) })
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={twoLegs}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  const terminals = await screen.findAllByLabelText('Terminal ID')
+  const dates = screen.getAllByLabelText('Business date')
+  expect(terminals).toHaveLength(2)
+  fireEvent.change(terminals[0], { target: { value: 'P1' } })
+  fireEvent.change(dates[0], { target: { value: '2026-12-18' } })
+  fireEvent.change(terminals[1], { target: { value: 'P2' } })
+  fireEvent.change(dates[1], { target: { value: '2026-12-19' } })
+
+  fireEvent.click(screen.getByRole('button', { name: /prepare/i }))
+  await waitFor(() => expect(fetchMock.mock.calls[1]).toBeDefined())
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+    action: 'protect_payment', operation: 'pos_sale',
+    payments: [
+      { method: 'card', amount: '1.000', terminalId: 'P1', businessDate: '2026-12-18' },
+      { method: 'card', amount: '2.000', terminalId: 'P2', businessDate: '2026-12-19' },
+    ],
+  })
 })

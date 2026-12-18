@@ -1,7 +1,8 @@
 'use client'
 
-import { TerminalAttemptDialog, needsTerminalProtection } from '@/components/pos/TerminalAttemptDialog'
-import { protectedTerminalCheckout } from '@/lib/pos/checkout-intent'
+import { TerminalAttemptDialog, legReference, needsTerminalProtection } from '@/components/pos/TerminalAttemptDialog'
+import { protectedTerminalCheckout, releasableAttempt } from '@/lib/pos/checkout-intent'
+import { redemptionRefusal, type RedemptionRefusal } from '@/components/pos/split-payment'
 
 import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
@@ -1315,7 +1316,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   /** Drops the stored attempt: the cashier decides that it must not be sent again. */
   function discardPendingAttempt() {
-    if (!pendingAttempt || !userId || restaurantPayment(pendingAttempt)) return
+    if (!pendingAttempt || !userId) return
+    // A split part and a restaurant payment that was sent are never dropped: their
+    // evidence is the only one there is. An ordinary terminal attempt is released:
+    // the server holds its state, so the cashier may drop the client evidence when
+    // the terminal refused the charge or when the attempt is not there at all.
+    if (!releasableAttempt(pendingAttempt)) return
     clearIntent({ tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId })
     setPendingAttempt(null)
     setRecoveryOpen(false)
@@ -2777,6 +2783,32 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const loyaltyRedeemPoints = parseInt(loyaltyPointsToRedeem) || 0
   const customerTier = loyaltyProgram?.tiers?.find(t => t.tier === (selectedCustomer?.loyaltyTier || 'bronze') && t.isActive)
   const tierRedeemRate = customerTier ? parseFloat(customerTier.redeemRate) : 1
+  /**
+   * The refusal of the loyalty redemption of the cart, as the server prices it
+   * (`priceRedemption`): the points must reach the minimum of the program, and their
+   * value must not be more than the amount that is payable BEFORE the tip.
+   */
+  function loyaltyRedemptionRefusal(): RedemptionRefusal | null {
+    if (isReturnMode || !loyaltyProgram || !selectedCustomer) return null
+    return redemptionRefusal({
+      points: loyaltyRedeemPoints,
+      minPoints: loyaltyProgram.minRedemptionPoints,
+      rate: customerTier?.redeemRate ?? '1',
+      factor: loyaltyProgram.conversionFactor,
+      currency: currencyCode,
+      preTipPayable: toAmountText(total),
+    })
+  }
+
+  /** The sentence of a refused redemption, in the language of the cashier. */
+  function redemptionRefusalMessage(issue: RedemptionRefusal): string {
+    if (issue === 'LOYALTY_BELOW_MINIMUM') {
+      return t('payment.loyaltyBelowMinimum', { min: loyaltyProgram?.minRedemptionPoints ?? 0 })
+    }
+    if (issue === 'LOYALTY_OVER_PRE_TIP_CAP') return t('payment.loyaltyOverCap')
+    return t('payment.loyaltyError')
+  }
+
   const loyaltyRedeemValue = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
         redemptionValue(loyaltyRedeemPoints, customerTier?.redeemRate ?? '1', loyaltyProgram.conversionFactor, currencyCode),
@@ -3158,7 +3190,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         ? payingTenders.map((tender) => ({
             method: tender.method,
             amount: moneyText(tender.amount, currencyCode),
-            reference: tender.reference || undefined,
+            // A leg that is paid with a terminal carries the reference of the terminal
+            // evidence (the terminal dialog records it), so a reference typed in the
+            // payment modal is never sent with it: the server compares the two and
+            // refuses the sale with POS_ATTEMPT_TERMS.
+            reference: legReference(tender.method, tender.reference),
             giftCardId: tender.giftCardId || undefined,
           }))
         : undefined,
@@ -3512,6 +3548,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // Credit sales require a customer (need to know who owes the money)
     if (paymentMethod === 'credit' && !selectedCustomer) {
       toast.error(t('posPage.selectCustomerForCredit'))
+      return
+    }
+
+    // The redemption is priced before the request leaves the register: a redemption the
+    // server would refuse must never reach the terminal, or the card is charged for a
+    // sale that is refused afterwards.
+    const redemptionIssue = loyaltyRedemptionRefusal()
+    if (redemptionIssue) {
+      toast.error(redemptionRefusalMessage(redemptionIssue))
       return
     }
 

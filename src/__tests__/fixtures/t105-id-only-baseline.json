@@ -80,7 +80,6 @@
   "app/api/files/bulk/route.ts": 1,
   "app/api/financing-options/[id]/route.ts": 3,
   "app/api/gift-cards/[id]/activate/route.ts": 2,
-  "app/api/gift-cards/[id]/reload/route.ts": 2,
   "app/api/gift-cards/[id]/route.ts": 5,
   "app/api/gift-cards/lookup/route.ts": 1,
   "app/api/gift-cards/route.ts": 1,

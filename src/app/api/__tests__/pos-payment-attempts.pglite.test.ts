@@ -60,7 +60,11 @@ it('protects, approves and settles one sale and stores the server evidence on it
   expect(await rows('select reference,terminal_id from payments where sale_id=$1', [id]))
     .toEqual([{ reference, terminal_id: identity.terminalId }])
   expect(await (await sale(checkout, attemptKey)).json()).toMatchObject({ id })
-  expect((await sale(checkout)).status).toBe(409)
+  // A sale of a protected attempt carries the key of the attempt as its own
+  // key: another key would settle the attempt twice, so it is refused.
+  const second = await sale(checkout)
+  expect({ status: second.status, body: await second.json() })
+    .toMatchObject({ status: 400, body: { code: 'POS_ATTEMPT_TERMS' } })
 
   const duplicate = crypto.randomUUID()
   expect((await command({ ...protection, attemptKey: duplicate })).status).toBe(200)
@@ -75,7 +79,7 @@ it('keeps approval on sale refusal, lists it on shift close and allows a manager
   const { f, sale, checkout, protection, evidence, shift, signIn, attemptKey, reference } = scenario('knet')
   expect((await command(protection)).status).toBe(200)
   expect((await command(evidence)).status).toBe(200)
-  const refusal = await sale({ ...checkout, amountPaid: '1.000' })
+  const refusal = await sale({ ...checkout, amountPaid: '1.000' }, attemptKey)
   expect(refusal.status).toBe(409)
   expect(await (await GET(new NextRequest(endpoint + '?attemptKey=' + attemptKey))).json()).toMatchObject({
     state: 'approved', saleId: null, results: { 0: { reference, outcome: 'approved' } },
@@ -98,4 +102,95 @@ it('keeps approval on sale refusal, lists it on shift close and allows a manager
   signIn(f.colleague, 'manager')
   expect(await (await command(decision)).json()).toMatchObject({ state: 'compensated', attemptRevision: 3 })
   expect(await (await command(decision)).json()).toMatchObject({ state: 'compensated', attemptRevision: 3 })
+})
+
+it('prices the loyalty redemption before the terminal is charged', async () => {
+  const { f, rows, protection } = scenario()
+  const belowMinimum = { ...protection, attemptKey: crypto.randomUUID(),
+    customerId: f.member.id, loyaltyPointsRedeemed: 99, total: '0.260',
+    payments: [{ method: 'card', amount: '0.260', ...identity }] }
+  const refused = await command(belowMinimum)
+  expect(refused.status).toBe(400)
+  expect(await refused.json()).toMatchObject({ code: 'LOYALTY_BELOW_MINIMUM' })
+  // No attempt row: the terminal is never charged for a sale the server refuses.
+  expect(await rows('select attempt_key from pos_payment_attempts where attempt_key=$1', [belowMinimum.attemptKey]))
+    .toEqual([])
+
+  // The points are worth 1.000 and the cart is worth 1.250: the sale
+  // collects 0.250 and the sale route accepts it (its cap is the pre-tip
+  // payable of the cart, not the amount that is collected).
+  const accepted = { ...protection, attemptKey: crypto.randomUUID(),
+    customerId: f.member.id, loyaltyPointsRedeemed: 100, total: '0.250',
+    payments: [{ method: 'card', amount: '0.250', ...identity }] }
+  expect((await command(accepted)).status).toBe(200)
+  expect(await rows('select state from pos_payment_attempts where attempt_key=$1', [accepted.attemptKey]))
+    .toEqual([{ state: 'pending' }])
+
+  // More points than the customer owns: the sale route refuses it too.
+  const tooMany = { ...protection, attemptKey: crypto.randomUUID(),
+    customerId: f.member.id, loyaltyPointsRedeemed: 5000, total: '0.250',
+    payments: [{ method: 'card', amount: '0.250', ...identity }] }
+  const short = await command(tooMany)
+  expect(short.status).toBe(400)
+  expect(await short.json()).toMatchObject({ error: 'Insufficient loyalty points' })
+  expect(await rows('select attempt_key from pos_payment_attempts where attempt_key=$1', [tooMany.attemptKey]))
+    .toEqual([])
+})
+
+it('writes the reference of the terminal, not the one the cashier typed', async () => {
+  const { rows, sale, checkout, protection, evidence, reference } = scenario()
+  expect((await command(protection)).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+  const response = await sale({ ...checkout, amountPaid: undefined, paymentMethod: undefined,
+    payments: [{ method: 'card', amount: '1.250', reference: 'TYPED-1' }] }, protection.attemptKey)
+  expect(response.status).toBe(200)
+  const id = (await response.json()).id
+  expect(await rows('select reference,terminal_id from payments where sale_id=$1', [id]))
+    .toEqual([{ reference, terminal_id: identity.terminalId }])
+})
+
+it('accepts a sale paid on two terminals and keeps the terminal of every leg', async () => {
+  const { rows, sale, checkout, protection } = scenario()
+  const second = { terminalId: 'POS-2', businessDate: '2026-12-19' }
+  expect((await command({ ...protection, payments: [
+    { method: 'card', amount: '0.500', ...identity },
+    { method: 'knet', amount: '0.750', ...second },
+  ] })).status).toBe(200)
+  const evidence = (legIndex: number, terminal: typeof identity, amount: string, reference: string) => ({
+    action: 'record_terminal_evidence', attemptKey: protection.attemptKey,
+    expectedAttemptRevision: legIndex + 1, legIndex, ...terminal, currency: 'KWD',
+    actualAmount: amount, reference, outcome: 'approved', capturedAt: '2026-12-18T12:00:00+03:00',
+  })
+  expect((await command(evidence(0, identity, '0.500', 'REF-1'))).status).toBe(200)
+  expect((await command(evidence(1, second, '0.750', 'REF-2'))).status).toBe(200)
+  const response = await sale({ ...checkout, amountPaid: undefined, paymentMethod: undefined, payments: [
+    { method: 'card', amount: '0.500' }, { method: 'knet', amount: '0.750' },
+  ] }, protection.attemptKey)
+  expect(response.status).toBe(200)
+  const id = (await response.json()).id
+  expect(await rows('select method,reference,terminal_id from payments where sale_id=$1 order by sort_order', [id]))
+    .toEqual([{ method: 'card', reference: 'REF-1', terminal_id: 'POS-1' },
+      { method: 'knet', reference: 'REF-2', terminal_id: 'POS-2' }])
+})
+
+it('does not read, record or resolve the attempt of another company', async () => {
+  const { f, rows, protection, evidence, attemptKey } = scenario()
+  expect((await command(protection)).status).toBe(200)
+  jest.mocked(authWithCompany).mockResolvedValue({ user: {
+    id: f.foreign, tenantId: f.b.tenantId, tenantSlug: 'kitchen-b', role: 'owner',
+    mode: 'company', isOwner: true, businessType: 'retail',
+  } } as Awaited<ReturnType<typeof authWithCompany>>)
+  const read = await GET(new NextRequest(endpoint + '?attemptKey=' + attemptKey))
+  expect(read.status).toBe(404)
+  expect(await read.json()).toMatchObject({ code: 'POS_ATTEMPT_NOT_FOUND' })
+  const recorded = await command(evidence)
+  expect(recorded.status).toBe(404)
+  expect(await recorded.json()).toMatchObject({ code: 'POS_ATTEMPT_NOT_FOUND' })
+  const resolved = await command({ action: 'resolve_terminal_payment', attemptKey,
+    expectedAttemptRevision: 1, decisionId: crypto.randomUUID(), decision: 'verified_approved',
+    evidenceReference: 'Terminal report', reason: 'Checked the terminal', terminalResults: [] })
+  expect(resolved.status).toBe(404)
+  expect(await resolved.json()).toMatchObject({ code: 'POS_ATTEMPT_NOT_FOUND' })
+  expect(await rows('select state from pos_payment_attempts where attempt_key=$1', [attemptKey]))
+    .toEqual([{ state: 'pending' }])
 })

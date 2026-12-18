@@ -4,7 +4,7 @@ import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { POSPaymentModal } from '@/components/pos/POSPaymentModal'
-import type { PaymentMethodConfig, PosTender } from '@/components/pos/types'
+import type { Customer, LoyaltyProgram, PaymentMethodConfig, PosTender } from '@/components/pos/types'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
 beforeAll(() => {
@@ -51,6 +51,29 @@ const PAYMENT_METHODS: PaymentMethodConfig[] = [
   { paymentMethod: 'card', isDefault: false, allowInReturns: true, sortOrder: 2 },
   { paymentMethod: 'credit', isDefault: false, allowInReturns: false, sortOrder: 3 },
 ]
+
+// The program of the loyalty tests: 100 points are the minimum, a point is
+// worth 0.0100.
+const LOYALTY_PROGRAM: LoyaltyProgram = {
+  id: 'program-1',
+  name: 'Rewards',
+  collectionFactor: '1.0000',
+  conversionFactor: '0.0100',
+  minRedemptionPoints: 100,
+  status: 'active',
+  tiers: [{
+    id: 'tier-1', name: 'Bronze', tier: 'bronze', minPoints: 0,
+    earnRate: '1.00', redeemRate: '1.00', isActive: true,
+  }],
+}
+
+const LOYALTY_CUSTOMER: Customer = {
+  id: 'customer-1',
+  name: 'Nadia',
+  phone: null,
+  loyaltyPoints: 500,
+  loyaltyTier: 'bronze',
+}
 
 interface HarnessProps {
   initialAmountPaid?: string
@@ -654,16 +677,43 @@ describe('POSPaymentModal', () => {
     expect(await screen.findAllByRole('listitem')).toHaveLength(1)
   })
 
-  it('keeps the reference of the terminal on the tender that is edited', async () => {
-    const user = userEvent.setup({ delay: null })
-    const { onTendersChangeSpy } = renderPaymentModal({ initialPaymentMethod: 'card' })
+  it('offers no typed reference on a terminal leg: the terminal evidence is the reference', async () => {
+    renderPaymentModal({ initialPaymentMethod: 'card' })
 
-    const reference = await screen.findByLabelText('Terminal Reference')
-    await user.type(reference, 'KNET-REF-1')
+    // The reference of a card or a KNET payment is the reference of the terminal
+    // evidence (the terminal dialog records it). A typed one would be a second
+    // reference, and the server refuses the sale when the two differ.
+    expect(screen.queryByLabelText('Terminal Reference')).not.toBeInTheDocument()
+  })
 
-    expect(onTendersChangeSpy).toHaveBeenLastCalledWith([
-      expect.objectContaining({ method: 'card', reference: 'KNET-REF-1' }),
-    ])
+  it('refuses the sale when the points are below the minimum of the program', async () => {
+    renderPaymentModal({
+      overrides: {
+        loyaltyProgram: LOYALTY_PROGRAM,
+        selectedCustomer: LOYALTY_CUSTOMER,
+        loyaltyRedeemPoints: 50,
+      },
+    })
+
+    const complete = await screen.findByRole('button', { name: 'Complete Sale' })
+    expect(complete).toBeDisabled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Redeem at least 100 points')
+  })
+
+  it('refuses the sale when the points are worth more than the amount payable before the tip', async () => {
+    renderPaymentModal({
+      overrides: {
+        loyaltyProgram: LOYALTY_PROGRAM,
+        selectedCustomer: LOYALTY_CUSTOMER,
+        // 1000 points are worth 10.000, more than the 7.209 that are payable
+        // before the tip.
+        loyaltyRedeemPoints: 1000,
+      },
+    })
+
+    const complete = await screen.findByRole('button', { name: 'Complete Sale' })
+    expect(complete).toBeDisabled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('worth more than the amount payable before the tip')
   })
 
   it('reads a cleared share of the refund split as zero and blocks the refund that does not add up', async () => {

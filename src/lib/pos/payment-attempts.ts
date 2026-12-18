@@ -14,6 +14,13 @@ export type AttemptResults = {
   evidence?: Record<number, Evidence>
   commands?: Record<number, string>
   resolution?: Resolution
+  /**
+   * True when the snapshot of the terms could no longer be sold when the
+   * manager verified the approval. The attempt stays open in `review` and only
+   * `review_required` and `verified_compensated` remain: the snapshot is never
+   * sold a second time.
+   */
+  saleRefused?: boolean
 }
 
 type AttemptRow = typeof posPaymentAttempts.$inferSelect
@@ -25,8 +32,8 @@ export function attemptWhere(tenantId: string, attemptKey: string) {
   return and(eq(posPaymentAttempts.tenantId, tenantId), eq(posPaymentAttempts.attemptKey, attemptKey))
 }
 
-export function refuseAttempt(code: string, status = 400): never {
-  throw new AbortWrite(NextResponse.json({ error: code, code }, { status }))
+export function refuseAttempt(code: string, status = 400, message?: string): never {
+  throw new AbortWrite(NextResponse.json({ error: message ?? code, code }, { status }))
 }
 
 export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
@@ -41,6 +48,19 @@ export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
   }
 }
 
+/**
+ * Checks that the sale the client sends is the sale the attempt protected.
+ *
+ * The reference of the terminal is the evidence of the attempt: the
+ * reference the cashier typed in the payment modal is never compared with
+ * it, and the payment row of the sale carries the reference of the terminal
+ * (the receipt of the terminal is the proof of the payment, not the text of
+ * the cashier).
+ *
+ * The legs of the sale are the legs of the terms, in the same order, and each
+ * terminal leg keeps its own terminal and its own business date: a sale may
+ * be paid on two terminals.
+ */
 export function verifyPaymentAttempt(row: AttemptRow, sale: {
   total: string
   credit: string
@@ -55,15 +75,11 @@ export function verifyPaymentAttempt(row: AttemptRow, sale: {
     sale.legs.some((leg, index) => {
       const expected = terms.payments[index]
       return leg.method !== expected.method || compareMoneyExact(String(leg.amount), expected.amount) !== 0 ||
-        (leg.giftCardId ?? null) !== (expected.giftCardId ?? null) ||
-        (physical(leg) && leg.reference != null && leg.reference !== results[index]?.reference)
+        (leg.giftCardId ?? null) !== (expected.giftCardId ?? null)
     })) refuseAttempt('POS_ATTEMPT_TERMS', 409)
-  return terms.payments.flatMap((leg, index) => {
-    if (leg.method === 'credit') return []
-    return [physical(leg) ? {
-      reference: results[index].reference,
-      terminalId: leg.terminalId,
-      terminalBusinessDate: leg.businessDate,
-    } : null]
-  })
+  return terms.payments.map((leg, index) => physical(leg) ? {
+    reference: results[index]?.reference ?? null,
+    terminalId: leg.terminalId,
+    terminalBusinessDate: leg.businessDate,
+  } : null)
 }

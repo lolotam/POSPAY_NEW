@@ -729,7 +729,10 @@ describe('the register answers a refusal it does not know in the words of the sc
     await user.click(screen.getByRole('button', { name: 'Pay Now' }))
     const payment = await screen.findByRole('dialog')
     await user.click(within(payment).getByRole('button', { name: 'Card' }))
-    await user.type(within(payment).getByLabelText('Terminal Reference'), 'APPROVED-123')
+    // A leg that is paid with a terminal carries no typed reference: the
+    // reference of the terminal evidence is the one that is recorded, and two
+    // references would be refused by the server.
+    expect(within(payment).queryByLabelText('Terminal Reference')).not.toBeInTheDocument()
     await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
 
     const resend = await screen.findByRole('button', { name: 'Resend' })
@@ -740,8 +743,9 @@ describe('the register answers a refusal it does not know in the words of the sc
     expect(getPendingAttempt(scope)).toMatchObject({
       key: first.headers[IDEMPOTENCY_KEY_HEADER],
       state: 'unknown',
-      body: { payments: [{ method: 'card', amount: '10.000', reference: 'APPROVED-123' }] },
+      body: { payments: [{ method: 'card', amount: '10.000' }] },
     })
+    expect(JSON.parse(String(first.body)).payments[0].reference).toBeUndefined()
 
     await user.click(resend)
     await waitFor(() => expect(salePosts()).toHaveLength(2))

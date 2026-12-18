@@ -346,6 +346,49 @@ describe('ShiftCloseModal', () => {
     })
   })
 
+  it('shows the state of the terminal attempts that block the close and what the cashier may do', async () => {
+    const attemptKey = '3b0d855e-6173-430e-9ba0-8e2beb98a46c'
+    fetchMock.mockImplementation(async (url: string) => {
+      const target = String(url)
+      if (target.includes('/api/pos/payment-attempts')) {
+        return { ok: true, json: async () => ({ attemptKey, state: 'declined', terms: {}, results: {}, canResolve: false }) }
+      }
+      if (target.includes('/close')) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            code: 'POS_PAYMENT_ATTEMPTS_PENDING',
+            error: 'POS_PAYMENT_ATTEMPTS_PENDING',
+            paymentAttempts: [{ attemptKey, amount: '4.750', currency: 'KWD' }],
+          }),
+        }
+      }
+      return { ok: true, json: async () => EMPTY_SHIFT }
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const closeButton = await screen.findByRole('button', { name: /close shift/i })
+    await waitFor(() => expect(closeButton).toBeEnabled())
+    fireEvent.click(closeButton)
+
+    // The attempt that blocks the close is listed with its state and with what
+    // the cashier may do with it. The separator of the row is a real character.
+    expect(await screen.findByText(/Declined/)).toBeVisible()
+    expect(screen.getByText('Release checkout')).toBeVisible()
+    expect(screen.getByText('4.750 KWD · ' + attemptKey)).toBeVisible()
+  })
+
   it('never sends the money of a shift other than the one that is chosen', async () => {
     // The answer of the server carries another shift than the one that was
     // chosen: the close is not sent, whatever the money on screen says.

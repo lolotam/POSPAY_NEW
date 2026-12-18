@@ -185,6 +185,40 @@ it.each(['ar','en'] as const)('confirms a zero invoice with saved components and
   }
 })
 
+it.each(['ar','en'] as const)('refuses a split payment whose points are worth more than the amount payable before the tip in %s', async locale => {
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  const labels = locale === 'ar' ? arPos.billSplit : enPos.billSplit
+  const bill = {
+    ...giftCardBill,
+    customerId: 'customer-1',
+    split: buildSavedSplit([{
+      id: 'part', partNo: 1, subtotal: '3.000', discountAmount: '0.000', taxAmount: '0.000',
+      tipAmount: '0.500', total: '3.000', taxBreakdown: [], lines: [],
+    }], { rate: '1.00', factor: '0.0100' }),
+  }
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => bill })) as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD" />, { locale })
+    fireEvent.click(screen.getByTestId('bill-split'))
+    fireEvent.click(await screen.findByTestId('split-pay'))
+    // 300 points are worth 3.000, more than the 2.500 that are payable before
+    // the tip of the part.
+    fireEvent.change(screen.getByRole('textbox', { name: labels.points }), { target: { value: '300' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(labels.loyaltyOverCap)
+    expect(screen.getByTestId('split-submit')).toBeDisabled()
+    // The tip is never quietly reduced to pay for a redemption the server refuses.
+    expect(screen.getByTestId('split-due')).toHaveTextContent('3.000')
+  } finally {
+    window.sessionStorage.removeItem(checkoutStorageKey({
+      kind: 'sale', tenantId: bill.tenantId, userId: bill.splitActor, billId: 'split:' + bill.id,
+    }))
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
+})
+
 const splitRefusals = [
   { status: 422, code: 'SPLIT_GIFT_CARD' },
   { status: 409, code: 'SPLIT_SERIAL_WAREHOUSE' },

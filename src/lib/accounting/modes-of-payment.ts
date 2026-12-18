@@ -92,6 +92,11 @@ export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promi
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
       eq(normalizedModeKey, KNET_METHOD_KEY),
+      // A mode of payment the owner switched off is not a mapping any more:
+      // the money of a KNET amount never lands on the account of a row that
+      // is disabled, the way the mode of payment of any other method is
+      // ignored when it is disabled (resolvePaymentAccountFromMode).
+      eq(modesOfPayment.isEnabled, true),
     ))
     .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
     .limit(1)
@@ -116,6 +121,10 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
       eq(normalizedModeKey, methodKey),
+      // A mode of payment the owner switched off is not a candidate: the bank
+      // account of the company is looked for in its settings and in its chart
+      // of accounts instead.
+      eq(modesOfPayment.isEnabled, true),
     ))
     .orderBy(sql`(${modesOfPayment.methodKey} = ${methodKey}) desc`, asc(modesOfPayment.id))
     .limit(1)

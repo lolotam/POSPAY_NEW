@@ -97,6 +97,9 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   const t = useTranslations('posCheckout')
   const terminalLabel = useTranslations('posCheckout.terminalAttempt')
   const [paymentAttempts, setPaymentAttempts] = useState<Array<{ attemptKey: string; amount: string; currency: string }>>([])
+  // The state of every attempt that blocks the close, read from the server: the
+  // cashier sees what the terminal did and what may be done next.
+  const [attemptStates, setAttemptStates] = useState<Record<string, string>>({})
   const [selectedAttempt, setSelectedAttempt] = useState<string>()
   const splitLabel = useTranslations('pos.billSplit')
   // Station 2.7d: the instant the shift was opened at is read in the zone of
@@ -222,6 +225,47 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
       })
     return () => { cancelled = true }
   }, [isOpen, targetShiftId, t])
+
+  // The state of every attempt that blocks the close is read from the server, so
+  // the modal shows the state of the attempt and what the cashier may do with it.
+  useEffect(() => {
+    if (paymentAttempts.length === 0) {
+      setAttemptStates({})
+      return
+    }
+    let cancelled = false
+    const controller = new AbortController()
+    void (async () => {
+      const entries = await Promise.all(paymentAttempts.map(async attempt => {
+        try {
+          const response = await fetch('/api/pos/payment-attempts?attemptKey=' + encodeURIComponent(attempt.attemptKey),
+            { cache: 'no-store', signal: controller.signal })
+          if (!response.ok) return null
+          const row = await response.json() as { state?: unknown }
+          return typeof row.state === 'string' ? [attempt.attemptKey, row.state] as const : null
+        } catch {
+          return null
+        }
+      }))
+      if (cancelled) return
+      const states: Record<string, string> = {}
+      for (const entry of entries) if (entry) states[entry[0]] = entry[1]
+      setAttemptStates(states)
+    })()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [paymentAttempts])
+
+  /** What the cashier may do with an attempt, in the state it is in. */
+  function attemptActionLabel(state: string): string | undefined {
+    if (state === 'pending') return terminalLabel('recoverEvidence')
+    if (state === 'approved') return splitLabel('finish')
+    if (state === 'declined' || state === 'compensated') return terminalLabel('release')
+    if (state === 'review') return terminalLabel('verifyApproval')
+    return undefined
+  }
 
   const handleActualAmountChange = (paymentMethod: string, amount: number) => {
     setActualAmounts(prev => ({
@@ -441,12 +485,20 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           )}
 
           {/* B8: the table bills that are still open on this shift. */}
-          {paymentAttempts.map((attempt) => (
-            <AttemptButton key={attempt.attemptKey} className="min-h-11 rounded-lg border px-3"
-              onClick={() => setSelectedAttempt(attempt.attemptKey)}>
-              <bdi>{attempt.amount} {attempt.currency} ? {attempt.attemptKey}</bdi>
-            </AttemptButton>
-          ))}
+          {paymentAttempts.map((attempt) => {
+            const state = attemptStates[attempt.attemptKey]
+            const action = state ? attemptActionLabel(state) : undefined
+            return (
+              <AttemptButton key={attempt.attemptKey} className="min-h-11 rounded-lg border px-3"
+                onClick={() => setSelectedAttempt(attempt.attemptKey)}>
+                <bdi>{attempt.amount} {attempt.currency} · {attempt.attemptKey}</bdi>
+                {state && <span className="block text-xs">
+                  {terminalLabel('state', { state: terminalLabel(state as 'pending' | 'approved' | 'review' | 'declined' | 'compensated' | 'settled') })}
+                </span>}
+                {action && <span className="block text-xs">{action}</span>}
+              </AttemptButton>
+            )
+          })}
           {selectedAttempt && <TerminalAttemptDialog key={selectedAttempt} attemptKey={selectedAttempt}
             currency={currency} onClose={() => setSelectedAttempt(undefined)} />}
           {openBills.length > 0 && (

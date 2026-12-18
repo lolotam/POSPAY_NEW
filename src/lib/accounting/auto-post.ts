@@ -139,8 +139,16 @@ async function resolveTenderAccount(
   }
 
   const cashAccountId = config.defaultCashAccountId
-  if (!cashAccountId) {
-    throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
+  // The cash account of the company is only needed by a tender whose money is
+  // money of the drawer. A tender that resolves to an account of its own (the
+  // liability of the gift cards, the account of its mode of payment, the bank
+  // account of the company) never touches the drawer, so a company that keeps
+  // no cash account can still post it.
+  const requireCashAccount = () => {
+    if (!cashAccountId) {
+      throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
+    }
+    return cashAccountId
   }
 
   if (method === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
@@ -150,17 +158,18 @@ async function resolveTenderAccount(
   const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, method)
   if (modeAccount) return modeAccount
 
-  if (method === 'cash') return cashAccountId
+  if (method === 'cash') return requireCashAccount()
   if (
     method === 'bank_transfer' ||
     method === 'card' ||
     method === 'online'
   ) {
-    return config.defaultBankAccountId || cashAccountId
+    if (config.defaultBankAccountId) return config.defaultBankAccountId
+    return requireCashAccount()
   }
 
   console.warn(`[GL] No Mode of Payment found for method "${method}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-  return cashAccountId
+  return requireCashAccount()
 }
 
 /**
@@ -304,17 +313,37 @@ export async function postSaleToGL(
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
   }
 
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  // The cash account of the company is only needed by a posting that moves
+  // money of the drawer: a tender in cash, the change that leaves it, or a
+  // refund that is paid out of it. A card, KNET or bank transfer sale posts to
+  // the account of its own method and never touches the cash account, so a
+  // company that keeps none can still sell.
+  const hasTenderList = Boolean(data.tenders && data.tenders.length > 0)
+  const cashInvolved = data.isReturn
+    || (hasTenderList
+      ? data.tenders!.some((tender) => normalizeMethodKey(tender.method) === 'cash')
+      : normalizeMethodKey(data.paymentMethod) === 'cash')
+    || compareMoney(moneyText(data.changeAmount ?? '0', currency), '0', currency) > 0
+
+  /** The cash account of the company, or the typed refusal when it keeps none. */
+  const requireCashAccountId = (): string => {
+    if (!config.defaultCashAccountId) {
+      throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
+    }
+    return config.defaultCashAccountId
+  }
+
   // Require minimum accounts configured
-  if (!config.defaultIncomeAccountId || !config.defaultReceivableAccountId || !config.defaultCashAccountId) {
+  if (!config.defaultIncomeAccountId || !config.defaultReceivableAccountId || (cashInvolved && !config.defaultCashAccountId)) {
     const missing = [
       !config.defaultIncomeAccountId && 'Sales Revenue',
       !config.defaultReceivableAccountId && 'Accounts Receivable',
-      !config.defaultCashAccountId && 'Cash',
+      cashInvolved && !config.defaultCashAccountId && 'Cash',
     ].filter(Boolean).join(', ')
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post sale — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
-
-  const currency = await getTenantCurrency(tx, tenantId)
   const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
   let deliveryFeePosting: { accountId: string; amount: string } | undefined
   if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
@@ -657,16 +686,25 @@ export async function postSaleToGL(
         if (modeAccount) {
           resolvedPaymentAccountId = modeAccount
         } else if (data.paymentMethod === 'cash') {
-          resolvedPaymentAccountId = config.defaultCashAccountId
+          resolvedPaymentAccountId = requireCashAccountId()
         } else if (
           data.paymentMethod === 'bank_transfer' ||
           data.paymentMethod === 'card'
         ) {
-          resolvedPaymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+          resolvedPaymentAccountId = config.defaultBankAccountId ?? requireCashAccountId()
         } else {
           console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-          resolvedPaymentAccountId = config.defaultCashAccountId
+          resolvedPaymentAccountId = requireCashAccountId()
         }
+      }
+
+      // A tender whose money is money of the bank needs a bank account of the
+      // company. When the company has neither the account of the method nor a
+      // cash account to fall back on, the posting is refused with the code of
+      // the setting that has to be fixed, instead of writing a line without an
+      // account.
+      if (!resolvedPaymentAccountId) {
+        throw new Error('GL_ACCOUNTS_MISSING: Cannot post a payment — missing Cash account. Configure in Settings → Accounting.')
       }
 
       const receivableCredit = subMoney(data.amountPaid, cashOverpayment, currency)
@@ -1677,6 +1715,15 @@ async function resolveGiftCardTenderAccount(
 
   const key = normalizeMethodKey(method)
   const knet = isKnet(key)
+  // The money of a gift card the company sells (or reloads) is money it
+  // receives now. Only a tender that brings money in may fund it: cash, card,
+  // KNET and bank transfer. A sale on the account of a customer, the store
+  // credit of a customer and the balance of a gift card are refused here, so
+  // the ledger never debits the cash account of the company for money that was
+  // never handed over.
+  if (!knet && key !== 'cash' && key !== 'card' && key !== 'bank_transfer') {
+    throw new GiftCardTenderIsLiabilityError()
+  }
   const mappedAccountId = knet
     ? await readKnetModeAccountId(tx, tenantId)
     : await resolvePaymentAccountFromMode(tx, tenantId, method)

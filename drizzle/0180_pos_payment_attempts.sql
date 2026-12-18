@@ -58,6 +58,14 @@ CREATE POLICY tenant_isolation_policy ON pos_payment_attempts FOR ALL TO app_use
   USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
 --> statement-breakpoint
+-- The attempt belongs to the branch of the shift it protects: a person who is
+-- limited to some branches may not read, write or protect an attempt of
+-- another branch. The policy is RESTRICTIVE, so it narrows the permissive
+-- tenant policy above (station 1.9b part iii, B29).
+CREATE POLICY branch_scope_policy ON pos_payment_attempts AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
+--> statement-breakpoint
 REVOKE ALL ON TABLE pos_payment_attempts FROM PUBLIC, app_user;
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE (state, results, sale_id, resolved_by, resolved_at, updated_at, version)

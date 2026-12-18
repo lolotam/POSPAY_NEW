@@ -12,7 +12,7 @@ import { ManagerDecision } from './TerminalManagerDecision'
 import { PendingAttemptDialog } from './PendingAttemptDialog'
 import { OrderReceipt } from '../restaurant/OrderReceipt'
 import { beginIntent, classifyResponse, getPendingAttempt, isSplitAttempt, persistAttempt, recordOutcome, type CheckoutAttempt } from '@/lib/pos/checkout-intent'
-import { splitDue } from './split-payment'
+import { redemptionRefusal, splitDue } from './split-payment'
 import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
@@ -28,7 +28,10 @@ type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;
 const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
 const primary=control+' bg-pp-primary text-white'
 
-export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderId:string;currency:string;orders?:boolean;invoiceId?:string}){
+export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedemptionPoints}:{
+  orderId:string;currency:string;orders?:boolean;invoiceId?:string;
+  /** The minimum of the loyalty program, when the screen knows it. */
+  minRedemptionPoints?:number}){
   const t=useTranslations('pos.billSplit')
   const deliveryFeeLabel = useTranslations('pos.cart')('deliveryFee')
   const voidedLabel = useTranslations('sales.salesInvoice')('voidedBadge')
@@ -263,7 +266,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
               {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
                 {p.voided ? <p>{voidedLabel}</p> : <p>{t('balance')} <bdi>{p.outstanding}</bdi></p>}</>}
               {bill.split&&!edit&&!bill.split.protected&&!p.voided&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
-                (selected===p.id?<PartPayment orders={orders} key={p.id+bill.updatedAt} bill={bill} part={p} currency={currency} write={write}/>:
+                (selected===p.id?<PartPayment orders={orders} key={p.id+bill.updatedAt} bill={bill} part={p} currency={currency} write={write}
+                  minRedemptionPoints={minRedemptionPoints}/>:
                 <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
             </section>
           })}
@@ -277,7 +281,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
   </>
 }
 
-function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill;part:Part;currency:string;write:(url:string,data:object)=>Promise<void>}){
+function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
+  orders:boolean;bill:Bill;part:Part;currency:string;write:(url:string,data:object)=>Promise<void>;minRedemptionPoints?:number}){
   const t=useTranslations('pos.billSplit')
   const [method,setMethod]=useState<Leg['method']>('cash')
   const [legs,setLegs]=useState<Leg[]>([])
@@ -291,7 +296,18 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
   const [points,setPoints]=useState('')
   const split=bill.split!
   const extra=parseMoneyInput(tip||'0',currency)
-  const due=part.outstanding??splitDue(part.total,extra.ok?extra.value:'0',Number(points),split.rate,split.factor??'0',currency)
+  const redeemedPoints=Number(points)||0
+  // The redemption is priced before the request, exactly as the server prices it
+  // (priceRedemption): the points must reach the minimum of the program, and their
+  // value must not be more than the amount that is payable BEFORE the tip. A
+  // redemption the server would refuse is never sent, and the tip of the customer is
+  // never quietly reduced to pay for it.
+  const preTipPayable=subMoney(part.total,part.tipAmount,currency)
+  const redemptionIssue=!part.saleId&&redeemedPoints>0
+    ? redemptionRefusal({points:redeemedPoints,minPoints:minRedemptionPoints??0,rate:split.rate,factor:split.factor,
+      currency,preTipPayable})
+    : null
+  const due=part.outstanding??splitDue(part.total,extra.ok?extra.value:'0',redemptionIssue?0:redeemedPoints,split.rate,split.factor??'0',currency)
   const zeroInvoice=!part.saleId&&compareMoney(due,'0',currency)===0
   const advance=parseMoneyInput(zeroInvoice?'0':credit||'0',currency)
   const balance=subMoney(due,sumMoney([advance.ok?advance.value:'0',...(zeroInvoice?[]:legs.map(l=>l.amount))],currency),currency)
@@ -306,7 +322,7 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
     compareMoney(advance.ok?advance.value:'0','0',currency)<0||compareMoney(current.amount,'0',currency)<0||
     (!zeroInvoice&&((terminal&&(!terminalId.trim()||!businessDate))||(method==='gift_card'&&!giftCardId.trim())))
   const submit=()=>{
-    if(invalid||!paid.ok||!extra.ok||!advance.ok)return
+    if(invalid||!!redemptionIssue||!paid.ok||!extra.ok||!advance.ok)return
     const legs=!part.saleId&&unfinished&&bill.customerId?[...payments,{method:'credit',amount:remainder}]:payments
     if(needsTerminal)return write('/api/restaurant-orders/'+bill.id+'/split',{
       action:'protect_payment',attemptKey:crypto.randomUUID(),currency,allocationDigest:split.allocationDigest,
@@ -341,14 +357,17 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
     {!part.saleId&&<><label>{t('tip')} <Input data-testid="split-tip" className={control+' w-28'} inputMode="decimal" value={tip} onChange={e=>setTip(e.target.value)}/></label>
       {split.factor&&<label>{t('points')} <Input className={control+' w-28'} inputMode="numeric" value={points}
         onChange={e=>{if(/^\d{0,9}$/.test(e.target.value))setPoints(e.target.value)}}/></label>}</>}
-    <p className="w-full">{t('due')} <bdi>{due} {currency}</bdi></p>
+    <p className="w-full" data-testid="split-due">{t('due')} <bdi>{due} {currency}</bdi></p>
+    {redemptionIssue&&<p role="alert" className="w-full text-pp-danger">
+      {redemptionIssue==='LOYALTY_BELOW_MINIMUM'?t('loyaltyBelowMinimum',{min:minRedemptionPoints??0})
+        :redemptionIssue==='LOYALTY_OVER_PRE_TIP_CAP'?t('loyaltyOverCap'):t('loyaltyError')}</p>}
     {zeroInvoice&&<p className="w-full">{t('zeroConfirmation')}</p>}
     {!zeroInvoice&&method!=='credit'&&<label>{t('amount')} <Input className={control+' w-28'} data-testid="split-amount" inputMode="decimal" placeholder={balance}
       value={amount} onChange={e=>setAmount(e.target.value)}/></label>}
     {!part.saleId&&unfinished&&<Button className={control} disabled={invalid||legs.length>=19||compareMoney(current.amount,'0',currency)<=0}
       onClick={()=>{setLegs([...legs,current]);setAmount('');setMethod('cash');setGiftCard('');setTerminal('')}}>{t('add')}</Button>}
     {!part.saleId&&unfinished&&bill.customerId&&<p>{t('credit')} <bdi>{remainder}</bdi></p>}
-    <Button data-testid="split-submit" className={primary} disabled={invalid||(!part.saleId&&unfinished&&(!bill.customerId||payments.length>=20))}
+    <Button data-testid="split-submit" className={primary} disabled={invalid||!!redemptionIssue||(!part.saleId&&unfinished&&(!bill.customerId||payments.length>=20))}
       onClick={submit}>{t(zeroInvoice?'confirmZero':needsTerminal?'prepare':part.saleId?'collect':'pay')}</Button>
   </div>
 }

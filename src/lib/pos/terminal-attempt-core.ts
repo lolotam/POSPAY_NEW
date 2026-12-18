@@ -10,6 +10,16 @@ export const protectionFields = {
   action: z.literal('protect_payment'), attemptKey: key, currency: z.string().length(3),
   total: money, payments: z.array(terminalLeg).min(1).max(20),
   creditAmount: money.default('0'), loyaltyPointsRedeemed: z.number().int().nonnegative().default(0),
+  // The customer of a redemption and the tip of the sale are named by the
+  // terms: the server prices the redemption against the account of the
+  // customer before the terminal is charged, and the tip is what the sale
+  // collects before it (the cart of the sale is not known yet).
+  customerId: key.optional(), tipAmount: money.default('0'),
+  // The request of the sale the terminal is charged for. It is stored with the
+  // terms, once, when the attempt is protected: the sale of an attempt the
+  // manager verifies is created from this snapshot, so the sale that is
+  // recorded is the sale the terminal was charged for.
+  sale: z.record(z.string(), z.unknown()).optional(),
 }
 const revision={attemptKey:key,expectedAttemptRevision:z.number().int().positive()}
 const result={legIndex:z.number().int().min(0).max(19),...identity,currency:z.string().length(3),reference:z.string().trim().min(1).max(255)}
