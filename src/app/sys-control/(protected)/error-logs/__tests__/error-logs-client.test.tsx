@@ -94,8 +94,8 @@ describe('the error logs of the super admin', () => {
   }
 
   it.each([
-    ['en', ['Level', 'Message', 'Source', 'Tenant', 'Occurrences', 'Status', 'Reporter', 'Time', 'Details']],
-    ['ar', ['المستوى', 'الرسالة', 'المصدر', 'الشركة', 'مرات التكرار', 'الحالة', 'المبلّغ', 'الوقت', 'التفاصيل']],
+    ['en', ['Details', 'Level', 'Message', 'Source', 'Tenant', 'Occurrences', 'Status', 'Reporter', 'Time']],
+    ['ar', ['التفاصيل', 'المستوى', 'الرسالة', 'المصدر', 'الشركة', 'مرات التكرار', 'الحالة', 'المبلّغ', 'الوقت']],
   ] as const)('renders the log table headers in %s', async (locale, expectedHeaders) => {
     mockFetch([firstLog])
 
@@ -116,6 +116,8 @@ describe('the error logs of the super admin', () => {
     expect(rows).toHaveLength(3)
 
     const firstRow = rows[1]
+    const firstExpandButton = within(within(firstRow).getAllByRole('cell')[0]).getByRole('button')
+    expect(firstExpandButton).toHaveAttribute('aria-expanded', 'false')
     expect(within(firstRow).getByText(firstLog.message)).toBeInTheDocument()
     expect(within(firstRow).getByText('Acme Company')).toBeInTheDocument()
     expect(within(firstRow).getByText('System')).toBeInTheDocument()
@@ -124,6 +126,7 @@ describe('the error logs of the super admin', () => {
     expect(within(firstRow).getByText('—')).toBeInTheDocument()
 
     const secondRow = rows[2]
+    expect(within(within(secondRow).getAllByRole('cell')[0]).getByRole('button')).toBeInTheDocument()
     expect(within(secondRow).getByText(secondLog.message)).toBeInTheDocument()
     expect(within(secondRow).getByText('System')).toBeInTheDocument()
     expect(within(secondRow).getByText('Frontend')).toBeInTheDocument()
@@ -149,10 +152,13 @@ describe('the error logs of the super admin', () => {
     renderWithIntl(<ErrorLogsClient />)
 
     await screen.findByRole('table')
-    const firstExpandName = `Show details for \u2068${firstLog.message}\u2069`
-    const secondExpandName = `Show details for \u2068${secondLog.message}\u2069`
-    const firstCollapseName = `Hide details for \u2068${firstLog.message}\u2069`
-    const secondCollapseName = `Hide details for \u2068${secondLog.message}\u2069`
+    const rows = screen.getAllByRole('row')
+    const firstTime = within(rows[1]).getAllByRole('cell').at(-1)?.textContent?.trim() ?? ''
+    const secondTime = within(rows[2]).getAllByRole('cell').at(-1)?.textContent?.trim() ?? ''
+    const firstExpandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${firstTime}\u2069`
+    const secondExpandName = `Show details for \u2068${secondLog.message}\u2069, \u2068${secondTime}\u2069`
+    const firstCollapseName = `Hide details for \u2068${firstLog.message}\u2069, \u2068${firstTime}\u2069`
+    const secondCollapseName = `Hide details for \u2068${secondLog.message}\u2069, \u2068${secondTime}\u2069`
 
     const firstButton = screen.getByRole('button', { name: firstExpandName })
     const secondButton = screen.getByRole('button', { name: secondExpandName })

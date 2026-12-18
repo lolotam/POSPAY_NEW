@@ -67,7 +67,7 @@ interface Stats {
 }
 
 const COLUMN_COUNT = 9
-const TH_CLASS = 'px-[16px] py-[8px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs'
+const TH_CLASS = 'px-[8px] py-[8px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:px-[12px] md:text-pp-xs'
 
 export default function SysControlErrorLogsPage() {
   const t = useTranslations('sysControl')
@@ -299,6 +299,9 @@ export default function SysControlErrorLogsPage() {
             <table className="w-full">
               <thead>
                 <tr className="bg-pp-surface-2">
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>
+                    <span className="sr-only">{t('details')}</span>
+                  </th>
                   <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('levelLabel')}</th>
                   <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('message')}</th>
                   <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('sourceLabel')}</th>
@@ -307,7 +310,6 @@ export default function SysControlErrorLogsPage() {
                   <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('statusLabel')}</th>
                   <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('reporter')}</th>
                   <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('time')}</th>
-                  <th scope="col" className={cn(TH_CLASS, 'text-end')}>{t('details')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -315,7 +317,9 @@ export default function SysControlErrorLogsPage() {
                   const config = levelConfig[log.level]
                   const LevelIcon = config.icon
                   const isExpanded = expandedId === log.id
+                  const relativeTime = formatRelative(log.createdAt)
                   const messageLabel = `\u2068${log.message.slice(0, 60)}\u2069`
+                  const timeLabel = `\u2068${relativeTime}\u2069`
                   const src = sourceConfig[log.errorSource || 'system'] || sourceConfig.system
                   const SrcIcon = src.icon
                   const status = log.resolutionStatus || 'open'
@@ -329,7 +333,23 @@ export default function SysControlErrorLogsPage() {
                   return (
                     <Fragment key={log.id}>
                       <tr className={cn('border-b border-pp-border transition-colors', isDimmed && 'opacity-60')}>
-                        <td className="px-[16px] align-middle">
+                        <td className="px-[8px] align-middle md:px-[12px]">
+                          <Button
+                            data-variant="ghost"
+                            data-size="sm"
+                            onClick={() => setExpandedId(isExpanded ? null : log.id)}
+                            aria-expanded={isExpanded}
+                            aria-label={isExpanded ? t('collapseRowFor', { message: messageLabel, time: timeLabel }) : t('expandRowFor', { message: messageLabel, time: timeLabel })}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
+                          >
+                            {isExpanded ? (
+                              <ChevronUp aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
+                            ) : (
+                              <ChevronDown aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
+                            )}
+                          </Button>
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px]">
                           <span className="inline-flex items-center gap-[6px] whitespace-nowrap">
                             <LevelIcon aria-hidden="true" className={cn('size-[16px] shrink-0', config.color)} />
                             <span className={cn('text-pp-xs font-medium md:text-pp-sm', config.color)}>
@@ -337,11 +357,12 @@ export default function SysControlErrorLogsPage() {
                             </span>
                           </span>
                         </td>
-                        <td className="px-[16px] align-middle">
-                          <div className="flex flex-col gap-[2px]">
+                        <td className="px-[8px] align-middle md:px-[12px]">
+                          <div className="flex min-w-0 flex-col gap-[2px]">
                             <span
                               dir="ltr"
-                              className="block max-w-[180px] truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[320px] md:text-pp-sm xl:max-w-[420px]"
+                              title={log.message}
+                              className="block max-w-[180px] truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[220px] md:text-pp-sm xl:max-w-[24ch]"
                             >
                               {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
                             </span>
@@ -353,71 +374,64 @@ export default function SysControlErrorLogsPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-[16px] align-middle">
-                          <span className="flex flex-col items-start gap-[4px] whitespace-nowrap">
+                        <td className="px-[8px] align-middle md:px-[12px]">
+                          <span className="flex min-w-0 flex-col items-start gap-[4px] whitespace-nowrap">
                             <Badge tone={src.tone}>
                               <SrcIcon aria-hidden="true" className="size-[10px]" />
                               {src.label}
                             </Badge>
-                            <bdi dir="ltr" className="font-mono text-pp-2xs text-pp-fg-muted">{log.source}</bdi>
+                            <bdi
+                              dir="ltr"
+                              title={log.source}
+                              className="block max-w-[100px] truncate font-mono text-pp-2xs text-pp-fg-muted md:max-w-[110px]"
+                            >
+                              {log.source}
+                            </bdi>
                           </span>
                         </td>
-                        <td className="px-[16px] align-middle">
+                        <td className="px-[8px] align-middle md:px-[12px]">
                           <span
-                            className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft"
-                            title={t('tenantLabel')}
+                            className="inline-flex max-w-[100px] min-w-0 items-center gap-[4px] whitespace-nowrap rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft md:max-w-[100px] xl:max-w-[110px]"
+                            title={tenantLabel}
                           >
-                            <Building2 aria-hidden="true" className="size-[10px]" />
-                            <bdi>{tenantLabel}</bdi>
+                            <Building2 aria-hidden="true" className="size-[10px] shrink-0" />
+                            <bdi className="min-w-0 truncate">{tenantLabel}</bdi>
                           </span>
                         </td>
-                        <td className="px-[16px] align-middle">
+                        <td className="px-[8px] align-middle md:px-[12px]">
                           <span className="inline-flex items-center gap-[2px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                             <Hash aria-hidden="true" className="size-[11px] text-pp-fg-muted" />
                             {t('occurrences', { count, number: formatting.formatCount(count) })}
                           </span>
                         </td>
-                        <td className="px-[16px] align-middle">
+                        <td className="px-[8px] align-middle md:px-[12px]">
                           <Badge tone={statusOption?.tone || 'neutral'}>
                             {statusOption?.label || t('unknown')}
                           </Badge>
                         </td>
-                        <td className="px-[16px] align-middle">
+                        <td className="px-[8px] align-middle md:px-[12px]">
                           {log.reportedByName ? (
-                            <span className="inline-flex items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
-                              <User aria-hidden="true" className="size-[12px] text-pp-fg-muted" />
-                              <bdi>{log.reportedByName}</bdi>
+                            <span
+                              className="inline-flex max-w-[90px] min-w-0 items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:max-w-[100px] md:text-pp-sm xl:max-w-[100px]"
+                              title={log.reportedByName}
+                            >
+                              <User aria-hidden="true" className="size-[12px] shrink-0 text-pp-fg-muted" />
+                              <bdi className="min-w-0 truncate">{log.reportedByName}</bdi>
                             </span>
                           ) : (
                             <span aria-hidden="true" className="text-pp-fg-muted">—</span>
                           )}
                         </td>
-                        <td className="px-[16px] align-middle">
+                        <td className="px-[8px] align-middle md:px-[12px]">
                           <span className="inline-flex items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-muted md:text-pp-sm">
                             <Clock aria-hidden="true" className="size-[11px]" />
-                            {formatRelative(log.createdAt)}
+                            {relativeTime}
                           </span>
-                        </td>
-                        <td className="px-[16px] text-end align-middle">
-                          <Button
-                            data-variant="ghost"
-                            data-size="sm"
-                            onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                            aria-expanded={isExpanded}
-                            aria-label={isExpanded ? t('collapseRowFor', { message: messageLabel }) : t('expandRowFor', { message: messageLabel })}
-                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
-                          >
-                            {isExpanded ? (
-                              <ChevronUp aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
-                            ) : (
-                              <ChevronDown aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
-                            )}
-                          </Button>
                         </td>
                       </tr>
                       {isExpanded && (
                         <tr className={cn('border-b border-pp-border', isDimmed && 'opacity-60')}>
-                          <td colSpan={COLUMN_COUNT} className="whitespace-normal px-[16px] pb-[16px] pt-[12px]">
+                          <td colSpan={COLUMN_COUNT} className="whitespace-normal px-[8px] pb-[16px] pt-[12px] md:px-[12px]">
                             <div className="min-w-0 max-w-[calc(100vw-64px)] space-y-[12px] md:max-w-[600px] xl:max-w-[720px]">
                               {log.userDescription && (
                                 <div className="rounded-pp-md border border-pp-border bg-pp-info-soft p-[12px]">
