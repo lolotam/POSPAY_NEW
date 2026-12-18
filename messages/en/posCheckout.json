@@ -291,6 +291,7 @@
     "returnComplete": "Return Complete!",
     "invoiceNumber": "Invoice Number",
     "refundAmount": "Refund Amount",
+    "depositReturned": "{amount} returned to the deposit",
     "total": "Total",
     "printReceipt": "Print Receipt",
     "continue": "Continue",

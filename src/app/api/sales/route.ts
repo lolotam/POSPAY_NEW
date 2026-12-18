@@ -2417,6 +2417,7 @@ export async function POST(request: NextRequest) {
             | {
                 sale: typeof sales.$inferSelect & { generatedGiftCards: { cardNumber: string; balance: number }[] }
                 refundAmount: number
+                depositReturned: number
                 originalSaleTotal: number
                 affectedItemIds: string[]
               }
@@ -2740,6 +2741,10 @@ export async function POST(request: NextRequest) {
             // The share of the return that the deposit of the appointment paid
             // for (station 4.11).
             let depositReturn: Awaited<ReturnType<typeof readDepositReturnShare>> | null = null
+            // The share of the return that a deposit funded: it goes back to the
+            // deposit, where it waits for the choice of the staff, so it never
+            // follows the path of the return (station 4.11).
+            let depositShareText = roundMoney('0', currency)
             // The total of the original sale: it says whether the sale was
             // paid in money or put on the account of the customer.
             let returnSaleTotalText = roundMoney('0', currency)
@@ -3577,7 +3582,7 @@ export async function POST(request: NextRequest) {
                 saleTotal: moneyText(originalSale.total, currency),
                 currency,
               })
-              const depositShareText = fromMinor(depositReturn.share, currency)
+              depositShareText = fromMinor(depositReturn.share, currency)
               const planned = computeReturnRefundPlan({
                 ...basis,
                 returnTotal: subMoney(returnTotalText, depositShareText, currency),
@@ -4370,10 +4375,17 @@ export async function POST(request: NextRequest) {
             // sale: the debt of the customer is never turned into spendable
             // money. The screen of the return runs the same function over the
             // same plan, so the two never disagree.
+            // Station 4.11: the share of the return that a deposit funded is
+            // money of the customer that waits in the deposit: it never
+            // reaches the drawer and it never becomes store credit before the
+            // staff choose it. Only the rest of the return follows the path of
+            // station 3.4, so the money of the deposit is never counted twice.
+            const depositFreeText = subMoney(txRefundAmountText, depositShareText, currency)
+            const refundPathTotalText = compareMoney(depositFreeText, '0', currency) > 0 ? depositFreeText : zeroText
             const storeCreditPlan = effectiveRefundMethod === 'credit' && returnPlan
               ? computeStoreCreditRefundPlan({
                   plan: returnPlan,
-                  returnTotal: txRefundAmountText,
+                  returnTotal: refundPathTotalText,
                   saleTotal: returnSaleTotalText,
                   currency,
                 })
@@ -4413,7 +4425,7 @@ export async function POST(request: NextRequest) {
                 // that was really paid, and the unpaid part of the return
                 // reduces the receivable of the customer.
                 shares = storeCreditPlan?.classic
-                  ? [{ method: 'credit', amount: txRefundAmountText }]
+                  ? [{ method: 'credit', amount: refundPathTotalText }]
                   : []
               } else if (requestedShares) {
                 const checked = validateRefundSplit({
@@ -5285,7 +5297,14 @@ export async function POST(request: NextRequest) {
               // The row that was really written: a return writes its method
               // again once the money that was paid back is known.
               sale: { ...saleRow, generatedGiftCards },
-              refundAmount: moneyNumber(txRefundAmountText, currency),
+              // The money that is paid back now: the share of the return that
+              // a deposit funded goes back to the deposit and waits there for
+              // the choice of the staff, so it is never paid out of the drawer
+              // (station 4.11).
+              refundAmount: moneyNumber(refundPathTotalText, currency),
+              // The share of the return that went back to the deposit: the
+              // cashier sees it, so nobody pays it twice.
+              depositReturned: moneyNumber(depositShareText, currency),
               originalSaleTotal: txOriginalSaleTotal,
               affectedItemIds: [...new Set(txCartItems.map((i) => i.itemId).filter(Boolean))],
             }
@@ -5399,7 +5418,13 @@ export async function POST(request: NextRequest) {
             }
 
           }
-          return NextResponse.json(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
+          // Station 4.11: the money the return paid back now, and the share
+          // that went back to the deposit of the booking. The cashier sees
+          // both numbers, so nobody pays the same money twice.
+          const returnFields = isReturn
+            ? { refundAmount: txResult.refundAmount, depositReturned: txResult.depositReturned }
+            : {}
+          return NextResponse.json({ ...returnFields, ...(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
             partCount:part.count,allocatedTotal:part.total,remainingTotal:sumMoney(part.remaining,currency),
             ...splitSettlementResult(result.id, part.remaining),completionRequired:false,automaticBatchId} :
             restaurant ? {...result,restaurantOrderUpdatedAt} : checkout ? { ...result, appointmentAdvance: checkout.amount,
@@ -5407,7 +5432,7 @@ export async function POST(request: NextRequest) {
               // The money the salon still owes on the deposit of this sale: every
               // open request of it, the one that was already open and the one of
               // the excess of the sale.
-              depositRefundAmount: depositResult?.refundAmount } : result)
+              depositRefundAmount: depositResult?.refundAmount } : result) })
         }, {
           operationBranch: () => operationBranchId,
           scope: scopeOf(session),

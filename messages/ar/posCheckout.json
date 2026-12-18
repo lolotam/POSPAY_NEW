@@ -291,6 +291,7 @@
     "returnComplete": "تم الاسترجاع!",
     "invoiceNumber": "رقم الفاتورة",
     "refundAmount": "مبلغ الاسترداد",
+    "depositReturned": "{amount} عاد إلى الوديعة",
     "total": "الإجمالي",
     "printReceipt": "طباعة الإيصال",
     "continue": "متابعة",

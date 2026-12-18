@@ -145,6 +145,11 @@ type SaleResponse = {
   depositRefundDue?: boolean
   /** The money the salon still owes on the deposit of the sale. */
   depositRefundAmount?: string
+  /** The money that is paid back now: a return of a deposit-funded sale pays
+   * back only the part that no deposit funded. */
+  refundAmount?: number
+  /** The share of a return that went back to the deposit of the booking. */
+  depositReturned?: number
   restaurantOrderUpdatedAt?: string
   id?: string
   invoiceNo?: string
@@ -650,7 +655,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [printingReceipt] = useState(false)
 
   // Sale success modal state
-  const [lastSale, setLastSale] = useState<{ invoiceNo: string; total: number; isReturn: boolean } | null>(null)
+  const [lastSale, setLastSale] = useState<{ invoiceNo: string; total: number; isReturn: boolean; refundAmount?: number; depositReturned?: number } | null>(null)
   const [lastSaleId, setLastSaleId] = useState<string | null>(null)
 
   const [taxRetry, setTaxRetry] = useState(0)
@@ -1364,7 +1369,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       fetchCustomers()
     }
 
-    setLastSale({ invoiceNo: sale.invoiceNo || '', total: saleTotal, isReturn: attempt.kind === 'return' })
+    setLastSale({ invoiceNo: sale.invoiceNo || '', total: saleTotal, isReturn: attempt.kind === 'return',
+      refundAmount: sale.refundAmount, depositReturned: sale.depositReturned })
     setLastSaleId(saleId)
 
     if (options.resetCart) clearCart()

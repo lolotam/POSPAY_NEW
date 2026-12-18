@@ -11,7 +11,7 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@ui-sdk/react/button'
 
 interface SaleSuccessModalProps {
-  lastSale: { invoiceNo: string; total: number; isReturn: boolean } | null
+  lastSale: { invoiceNo: string; total: number; isReturn: boolean; refundAmount?: number; depositReturned?: number } | null
   lastSaleId: string | null
   onDismiss: () => void
   onPrintReceipt: (saleId: string, copy?: boolean) => unknown
@@ -91,8 +91,19 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
             {shownSale.isReturn ? t('success.refundAmount') : t('success.total')}
           </p>
           <p className={`text-4xl font-bold ${shownSale.isReturn ? 'text-pp-danger' : 'text-pp-fg'}`}>
-            {displayMoney(shownSale.total, currencyCode, { symbol: true, locale: moneyLocale })}
+            {displayMoney(shownSale.isReturn ? (shownSale.refundAmount ?? shownSale.total) : shownSale.total,
+              currencyCode, { symbol: true, locale: moneyLocale })}
           </p>
+          {/* The share that went back to the deposit of the booking waits there
+              for the choice of the staff: the cashier never pays it out of the
+              drawer, so the receipt says where it went. */}
+          {shownSale.isReturn && (shownSale.depositReturned ?? 0) > 0 && (
+            <p className="text-sm text-pp-fg-muted mt-3">
+              {t('success.depositReturned', {
+                amount: displayMoney(shownSale.depositReturned ?? 0, currencyCode, { symbol: true, locale: moneyLocale }),
+              })}
+            </p>
+          )}
         </div>
         <div className="space-y-3">
           {lastSaleId && (

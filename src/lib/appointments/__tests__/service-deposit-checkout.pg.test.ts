@@ -171,9 +171,11 @@ run('the sale key serializes deposit checkout against a void', () => {
             VALUES ($1,$2,'use',1,1.5)`, [a.tenantId, a.customer])
           await spend.query('COMMIT')
         }, async () => {
+          // The receipt of this share was never booked and carries no account: the
+          // conversion writes no voucher, it only moves the money of the customer.
           await convertDepositCredit(drizzle(convert, { schema }), { tenantId: a.tenantId, customerId: a.customer,
             sourceId: randomUUID(), actorId: a.actor, eventId: randomUUID(), amount: '0.500', currency: 'KWD',
-            allocations: [{ accountId: null, amount: '0.500' }], date: '2026-12-18' })
+            allocations: [{ accountId: null, amount: '0.500', posted: false }], date: '2026-12-18' })
           await convert.query('COMMIT')
         }, 'transactionid')
         expect((await observer.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
