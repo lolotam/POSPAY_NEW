@@ -1022,6 +1022,9 @@ export async function PUT(
         const preparedVoid = await prepareSalonVoidReversals(tx, sale, instant)
 
         // Get sale items to restore stock (RLS scopes the query)
+        // Lines are read in the order of the warehouse_stock row they lock (itemId,
+        // then id), so two voids that share items lock them in the same order
+        // (docs/pospay/LOCK_ORDER.md, rule 11).
         const saleItemsList = await tx.query.saleItems.findMany({
           where: and(
             eq(saleItems.tenantId, session.user.tenantId),
@@ -1030,6 +1033,7 @@ export async function PUT(
           with: {
             item: true,
           },
+          orderBy: [asc(saleItems.itemId), asc(saleItems.id)],
         })
 
         // The active-return guard ran under the invoice lock, so the void restores the entire quantity.
