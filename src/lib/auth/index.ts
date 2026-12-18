@@ -6,6 +6,7 @@ import crypto from 'crypto'
 import { db, withTenant } from '@/lib/db'
 import { users, tenants, accounts, accountTenants } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
+import { authCookieScope } from '@/lib/auth/auth-cookie-options'
 import { checkRateLimit, recordRateLimitAttempt, clearRateLimit, LOGIN_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
 import { isAccountActive } from '@/lib/auth/account-status'
@@ -44,13 +45,10 @@ async function clearLoginRateLimit(email: string): Promise<void> {
   await clearRateLimit(email, LOGIN_RATE_LIMIT.category)
 }
 
-// Determine cookie domain based on environment
-const getCookieDomain = () => {
-  if (process.env.NODE_ENV === 'production') {
-    return '.pospay.systems' // Share cookies across all subdomains
-  }
-  return undefined // Local development: no domain restriction
-}
+// Cookie scope for all NextAuth cookies: follows the configured base domain
+// instead of NODE_ENV alone, so a local production build on localhost (E2E)
+// gets cookies the browser keeps.
+const cookieScope = authCookieScope()
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
@@ -451,8 +449,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
       }
     },
     callbackUrl: {
@@ -461,8 +459,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
       }
     },
     csrfToken: {
@@ -471,8 +469,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
       }
     },
     pkceCodeVerifier: {
@@ -481,8 +479,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        secure: process.env.NODE_ENV === 'production',
-        domain: getCookieDomain(),
+        secure: cookieScope.secure,
+        domain: cookieScope.domain,
         maxAge: 60 * 15,
       }
     },
