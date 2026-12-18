@@ -140,6 +140,7 @@
     "invoiced": "صدرت فاتورة للطلب بالفعل",
     "registerChanged": "نقطة البيع غير مطابقة",
     "tableRequired": "اختر طاولة",
+    "orderTypeNotAllowed": "هذا النوع من الطلبات ليس من صلاحياتك",
     "protectedLine": "لا يمكن تعديل الأصناف المرسلة للمطبخ",
     "other": "طلب آخر",
     "unknown": "نشاط آخر",
@@ -231,6 +232,7 @@
     "dine_in": "محلي",
     "takeaway": "سفري",
     "delivery": "توصيل",
+    "drive_through": "سيارات (درايف ثرو)",
     "bill": "فاتورة",
     "park": "تعليق الفاتورة",
     "note": "ملاحظة للصنف التالي",
@@ -294,6 +296,7 @@
     "dine_in": "صالة",
     "takeaway": "سفري",
     "delivery": "توصيل",
+    "drive_through": "سيارات (درايف ثرو)",
     "failed": "حدّث الطلبات",
     "close": "إغلاق"
   },
@@ -429,7 +432,9 @@
   "orderType": {
     "dineIn": "محلي",
     "takeaway": "سفري",
-    "delivery": "توصيل"
+    "delivery": "توصيل",
+    "driveThrough": "سيارات (درايف ثرو)",
+    "notAllowed": "دورك لا يسمح بأخذ هذا النوع من الطلب"
   },
   "table": {
     "noTables": "لا توجد طاولات مُهيأة",

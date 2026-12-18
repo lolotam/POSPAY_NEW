@@ -22,6 +22,8 @@ import {
 } from 'lucide-react'
 import { isItemAvailable, formatAvailabilityWindow } from '@/lib/utils/menu-availability'
 import { namedPaymentRefusal } from '@/lib/pos/payment-refusal'
+import { useAllowedOrderTypes, usePermission } from '@/hooks/usePermission'
+import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 
 interface Table {
   id: string
@@ -59,7 +61,7 @@ interface Order extends OrderDocuments {
   orderNo: string
   tableId: string | null
   customerId: string | null
-  orderType: 'dine_in' | 'takeaway' | 'delivery'
+  orderType: 'dine_in' | 'takeaway' | 'delivery' | 'drive_through'
   status: string
   customerCount: number
   subtotal: string
@@ -133,10 +135,18 @@ export function OrderDetailDrawer({
   const offlinePayment = useTranslations('posCheckout.offlineCash')
   const checkoutErrors = useTranslations('posCheckout')
   const { currency } = useCurrency()
+  // The permissions and the order types of the person, as the server decided
+  // them. The order of the drawer is already stored: its type is the one that
+  // counts, so the waiter never opens the controls of the takeaway of the
+  // counter.
+  const canTakeOrders = usePermission('takeRestaurantOrders')
+  const canCreateSales = usePermission('createSales')
+  const allowedOrderTypes = useAllowedOrderTypes()
   const orderTypeLabels: Record<string, string> = {
     dine_in: tPos('orderType.dineIn'),
     takeaway: tPos('orderType.takeaway'),
     delivery: tPos('orderType.delivery'),
+    drive_through: tPos('orderType.driveThrough'),
   }
 
   const [withdrawLine,setWithdrawLine] = useState<{name:string;run:(reason:string)=>void} | null>(null)
@@ -541,6 +551,11 @@ export function OrderDetailDrawer({
   }
 
   const isOpen_ = !order?.splitMode && order?.status === 'open' && !order.paid
+  // May the person act on this order? The type of the stored order is the one
+  // that counts, and the money of the order is only collected by a person who
+  // may create a sale.
+  const mayActOnOrder = !!order && canTakeOrders && allowedOrderTypes.includes(order.orderType as RestaurantOrderType)
+  const mayCollectMoney = mayActOnOrder && canCreateSales
   const isClosed = !order?.splitMode && order?.status === 'closed'
   const isTerminal = order?.status === 'completed' || order?.status === 'cancelled'
 
@@ -563,11 +578,12 @@ export function OrderDetailDrawer({
         footer={
           order && (order.pendingOfflineActionId ? (
             <p role="status">{offlinePayment('protected')}</p>
-          ) : order.splitMode ? null : isCompletedWithBalance ? (
+          ) : order.splitMode ? null : isCompletedWithBalance && mayCollectMoney ? (
             // B9/R2 (HIGH-1): a table that was completed and still owes money
             // can be collected from the drawer: the balance of its invoice is
             // what the cashier settles.
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {order.canOpenPos && (
               <LineButton
                 type="button"
                 onClick={() => setShowSettleDialog(true)}
@@ -576,12 +592,13 @@ export function OrderDetailDrawer({
               >
                 {processingAction ? t('drawer.processing') : t('drawer.collectBalance')}
               </LineButton>
+              )}
             </div>
-          ) : !isTerminal && order.paid ? (
+          ) : !isTerminal && order.paid && mayCollectMoney ? (
             <LineButton className="min-h-11" disabled={processingAction} onClick={()=>handleCompleteOrder([])}>
               {t('finishPaid')}
             </LineButton>
-          ) : !isTerminal ? (
+          ) : !isTerminal && mayActOnOrder ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {posPath && order.canOpenPos && <LineButton className="min-h-[44px] min-w-[44px]"
                 onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(order.id))}>
@@ -606,7 +623,7 @@ export function OrderDetailDrawer({
                     {processingAction ? t('drawer.processing') : t('drawer.closeOrder')}
                   </LineButton>
                 )}
-                {isClosed && (
+                {isClosed && order.canOpenPos && mayCollectMoney && (
                   <LineButton
                     type="button"
                     onClick={() => setShowSettleDialog(true)}
@@ -650,7 +667,7 @@ export function OrderDetailDrawer({
               </div>
             </div>
 
-            {isOpen && order.id===orderId && order.canOpenPos && !order.pendingOfflineActionId && (order.orderType === 'dine_in' || order.orderType === 'delivery') && !order.paid &&
+            {isOpen && order.id===orderId && order.canOpenPos && mayActOnOrder && !order.pendingOfflineActionId && (order.orderType === 'dine_in' || order.orderType === 'delivery') && !order.paid &&
           (order.splitMode||order.status==='open'||order.status==='closed')&&<BillSplitPanel orders key={order.id} orderId={order.id} currency={currency}/>}
         {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
             {isOpen && order.id===orderId && <OrderPrintActions order={order}/>}
@@ -694,7 +711,7 @@ export function OrderDetailDrawer({
                       </div>
 
                       <div className="flex items-center gap-2 flex-shrink-0 ms-auto">
-                        {isOpen_ && item.status === 'pending' && (
+                        {isOpen_ && mayActOnOrder && item.status === 'pending' && (
                           <>
                             <LineButton type="button" aria-label={t('drawer.decrease', { item: item.itemName })}
                               onClick={() => handleUpdateQuantity(item.id, item.quantity - 1)}
@@ -754,7 +771,7 @@ export function OrderDetailDrawer({
             </div>
 
             {/* Add Items (only for open orders) */}
-            {isOpen_ && (
+            {isOpen_ && mayActOnOrder && (
               <div>
                 <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('drawer.addItems')}</h3>
                 <div className="relative mb-3">
@@ -841,7 +858,7 @@ export function OrderDetailDrawer({
               </div>
 
               {/* Tip Input */}
-              {!isTerminal && (
+              {!isTerminal && mayActOnOrder && (
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-pp-fg-muted">{t('drawer.tip')}</span>
                   <div className="flex items-center gap-2">

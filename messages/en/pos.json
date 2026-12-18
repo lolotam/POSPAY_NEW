@@ -140,6 +140,7 @@
     "invoiced": "Order already invoiced",
     "registerChanged": "Register does not match",
     "tableRequired": "Select a table",
+    "orderTypeNotAllowed": "This order type is not yours to take",
     "protectedLine": "Items already sent to the kitchen cannot be changed",
     "other": "Other order",
     "unknown": "Other activity",
@@ -231,6 +232,7 @@
     "dine_in": "Dine in",
     "takeaway": "Takeaway",
     "delivery": "Delivery",
+    "drive_through": "Drive-through",
     "bill": "Bill",
     "park": "Park bill",
     "note": "Note for next item",
@@ -294,6 +296,7 @@
     "dine_in": "Dine-in",
     "takeaway": "Takeaway",
     "delivery": "Delivery",
+    "drive_through": "Drive-through",
     "failed": "Refresh orders",
     "close": "Close"
   },
@@ -429,7 +432,9 @@
   "orderType": {
     "dineIn": "Dine In",
     "takeaway": "Takeaway",
-    "delivery": "Delivery"
+    "delivery": "Delivery",
+    "driveThrough": "Drive-through",
+    "notAllowed": "Your role cannot take this order type"
   },
   "table": {
     "noTables": "No tables configured",

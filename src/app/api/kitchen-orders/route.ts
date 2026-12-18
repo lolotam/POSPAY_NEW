@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageRestaurantOrders')
+    const permError = requirePermission(session, 'takeRestaurantOrders')
     if (permError) return permError
 
     if (request.nextUrl.searchParams.has('view')) {

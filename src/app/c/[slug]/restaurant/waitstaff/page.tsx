@@ -13,11 +13,13 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { type RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
+import { useAllowedOrderTypes } from '@/hooks/usePermission'
 import { useSession } from 'next-auth/react'
 import {
   Users, Clock, Plus, ChevronRight, ChevronDown, ChevronUp,
   UtensilsCrossed, AlertCircle, CheckCircle, Minus, Search,
-  Coffee, ShoppingBag, Truck, MessageSquare
+  Coffee, ShoppingBag, Truck, MessageSquare, Car
 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -105,7 +107,14 @@ export default function WaitstaffPage() {
   const company = useCompanyOptional()
   const userId = company?.userId ?? session?.user?.id
   const role = company?.role ?? session?.user?.role
+  // The order types the person may take, as the server decided them.
+  const orderTypesOfRole = useAllowedOrderTypes()
   const isManager = role === 'owner' || role === 'manager' || role === 'system_manager'
+  // May the person touch an order that is ALREADY stored with this type? The
+  // waiter never edits the takeaway of the counter, so the buttons of those
+  // orders are never shown to him.
+  const mayTouchOrder = useCallback((orderType: string) =>
+    orderTypesOfRole.includes(orderType as RestaurantOrderType), [orderTypesOfRole])
 
   const [loading, setLoading] = useState(true)
   const [tables, setTables] = useState<TableInfo[]>([])
@@ -528,6 +537,7 @@ export default function WaitstaffPage() {
                           {' · '}
                           <bdi>{t('waitstaff.total', { amount: displayMoney(Number(order.total), currency, { symbol: true, locale: moneyLocale }) })}</bdi>
                         </span>
+                        {mayTouchOrder(order.orderType) && (
                         <StationButton
                           onClick={(e) => {
                             e.stopPropagation()
@@ -538,6 +548,7 @@ export default function WaitstaffPage() {
                         >
                           + {t('waitstaff.addItem')}
                         </StationButton>
+                        )}
                       </div>
                       {order.items?.map(item => (
                         <div key={item.id} className="flex items-center justify-between py-1.5 border-b border-pp-border last:border-0">
@@ -556,7 +567,8 @@ export default function WaitstaffPage() {
                                 if (item.quantity > 1) handleUpdateItemQty(order.id, item.id, item.quantity - 1)
                                 else handleRemoveItem(order.id, item.id)
                               }}
-                              className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft"
+                              disabled={!mayTouchOrder(order.orderType)}
+                              className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Minus className="h-3 w-3" />
                             </StationButton>
@@ -566,7 +578,8 @@ export default function WaitstaffPage() {
                                 e.stopPropagation()
                                 handleUpdateItemQty(order.id, item.id, item.quantity + 1)
                               }}
-                              className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg"
+                              disabled={!mayTouchOrder(order.orderType)}
+                              className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Plus className="h-3 w-3" />
                             </StationButton>
@@ -606,6 +619,7 @@ export default function WaitstaffPage() {
                       {order.orderType === 'dine_in' && <UtensilsCrossed className="h-4 w-4 text-pp-info" />}
                       {order.orderType === 'takeaway' && <ShoppingBag className="h-4 w-4 text-pp-warning" />}
                       {order.orderType === 'delivery' && <Truck className="h-4 w-4 text-pp-accent" />}
+                      {order.orderType === 'drive_through' && <Car className="h-4 w-4 text-pp-success" />}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -641,6 +655,7 @@ export default function WaitstaffPage() {
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${orderStatusColors[order.status] || ''}`}>
                         {orderStatusLabel(order.status)}
                       </span>
+                      {mayTouchOrder(order.orderType) && (
                       <StationButton
                         onClick={() => {
                           setActiveOrderForTable(order)
@@ -650,6 +665,7 @@ export default function WaitstaffPage() {
                       >
                         + {t('waitstaff.addItem')}
                       </StationButton>
+                      )}
                     </div>
                     {order.items?.map(item => (
                       <div key={item.id} className="flex items-center justify-between py-1.5 border-b border-pp-border last:border-0">
@@ -670,14 +686,16 @@ export default function WaitstaffPage() {
                               if (item.quantity > 1) handleUpdateItemQty(order.id, item.id, item.quantity - 1)
                               else handleRemoveItem(order.id, item.id)
                             }}
-                            className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft"
+                            disabled={!mayTouchOrder(order.orderType)}
+                            className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Minus className="h-3 w-3" />
                           </StationButton>
                           <span className="text-sm font-medium w-5 text-center text-pp-fg tabular-nums">{item.quantity}</span>
                           <StationButton
                             onClick={() => handleUpdateItemQty(order.id, item.id, item.quantity + 1)}
-                            className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg"
+                            disabled={!mayTouchOrder(order.orderType)}
+                            className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Plus className="h-3 w-3" />
                           </StationButton>
@@ -721,8 +739,10 @@ export default function WaitstaffPage() {
       >
         <div>
           <FirstOrderItem value={firstItem} onChange={setFirstItem} />
-          {/* Table selection (if not pre-selected) */}
-          {!selectedTable && (
+          {/* Table selection (if not pre-selected). A table belongs to an
+              order of the restaurant: the order of the cars and the takeaway
+              have no table, so the picker is hidden for them. */}
+          {!selectedTable && newOrderType === 'dine_in' && (
             <div className="mb-4">
               <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('waitstaff.selectTable')}</label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
@@ -743,7 +763,7 @@ export default function WaitstaffPage() {
             </div>
           )}
 
-          {selectedTable && (
+          {selectedTable && newOrderType === 'dine_in' && (
             <div className="mb-4 p-2 bg-pp-accent-soft rounded text-sm text-pp-accent-soft-fg">
               {t('waitstaff.tableCaption', { name: selectedTable.name, capacity: formatting.formatCount(selectedTable.capacity) })}
             </div>
@@ -752,26 +772,34 @@ export default function WaitstaffPage() {
           {/* Order type */}
           <div className="mb-4">
             <label className="text-sm font-medium text-pp-fg-soft mb-1 block">{t('waitstaff.orderType')}</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { value: 'dine_in', label: t('printing.dine_in'), icon: UtensilsCrossed },
                 { value: 'takeaway', label: t('printing.takeaway'), icon: ShoppingBag },
                 { value: 'delivery', label: t('printing.delivery'), icon: Truck },
-              ].map(type => (
+                { value: 'drive_through', label: t('printing.drive_through'), icon: Car },
+              ].map(type => {
+                // A type the role of the person may not take is closed, and
+                // it says why.
+                const blocked = !orderTypesOfRole.includes(type.value as RestaurantOrderType)
+                return (
                 <StationButton
                   key={type.value}
                   type="button"
+                  disabled={blocked}
+                  title={blocked ? t('waitstaff.orderTypeNotAllowed') : undefined}
                   onClick={() => setNewOrderType(type.value)}
                   className={`max-lg:min-w-[44px] min-h-[44px] flex flex-col items-center gap-1 p-3 rounded border text-sm font-medium transition-colors ${
                     newOrderType === type.value
                       ? 'border-pp-accent bg-pp-accent-soft text-pp-accent-soft-fg'
                       : 'border-pp-border text-pp-fg-muted'
-                  }`}
+                  } ${blocked ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   <type.icon className="h-5 w-5" />
                   {type.label}
                 </StationButton>
-              ))}
+                )
+              })}
             </div>
           </div>
 

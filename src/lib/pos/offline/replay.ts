@@ -11,6 +11,8 @@ import {createSaleSchema} from '@/lib/validation/schemas/sales'
 import {saleFingerprint} from './sale-fingerprint'
 import {kitchenOrders} from '@/lib/db/schema'
 import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
+import {canActOnStoredOrderType} from '../restaurant-order-type-access'
+import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
 import {z} from 'zod'
 import {createPublicKey,verify} from 'node:crypto'
@@ -325,6 +327,9 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  await lockBranchTableBills(db,tenantId,branchId)
  const order=await lockBill(db,tenantId,scopeOf(c.session),id,version)
  if(order.branchId!==branchId||(order.clientOrderId??order.id)!==command.clientOrderId)refuse('Order conflict',409)
+ // The type of the STORED order is the one that counts: the kitchen of the
+ // waiter never carries an order of a type his role does not take.
+ if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
  if(parsed.operation==='kitchen.handoff'){
    const change=parsed.body
    const where=and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,id),eq(kitchenOrders.id,change.batchId))

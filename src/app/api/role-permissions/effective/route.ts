@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { arePermissionOverridesUnavailable, getEffectivePermissions } from '@/lib/auth/roles'
+import { orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/role-permissions/effective — Get effective permissions for the current user
@@ -24,7 +25,19 @@ export async function GET() {
       session.user.customRoleId,
     )
 
-    return NextResponse.json({ permissions })
+    // The order types the person may take are decided on the server: the
+    // role of the membership is not the role of a person with a custom role,
+    // and the grants of the company may open the permission to a role that
+    // is not a role of the restaurant. The screen reads the answer of the
+    // server, so a button is never enabled for a refusal the server will
+    // answer.
+    const access = orderTypeAccess(session)
+
+    return NextResponse.json({
+      permissions,
+      effectiveRole: access.role,
+      allowedOrderTypes: access.types,
+    })
   } catch (error) {
     logError('api/role-permissions/effective', error)
     return NextResponse.json({ error: 'Failed to get permissions' }, { status: 500 })

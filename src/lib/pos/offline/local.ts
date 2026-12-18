@@ -117,7 +117,8 @@ export async function unlockPrepared(row:Prepared){
         }
       }
       register={data:{timeZone:company.timezone,customers:data.content.customers,allowDiscountChange:rules?.allowDiscountChange,maxDiscountPercent:rules?.maxDiscountPercent,
-        taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables},db,q,
+        taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables,
+        allowedOrderTypes:data.content.allowedOrderTypes},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }
     return {title:String(data.title),entryNumber:data.content.shift?.entryNumber,register,check,release:()=>db.close()}

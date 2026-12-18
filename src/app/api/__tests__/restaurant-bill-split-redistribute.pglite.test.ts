@@ -9,7 +9,7 @@ it('restaurant bill split redistribute',async()=>{
   const invoice=await (await sale(body)).json()
   const expectedUpdatedAt=invoice.updatedAt
   const {previewDigest}=await (await split({action:'preview',operation:'merge_unpaid',expectedUpdatedAt})).json()
-  for(const permission of ['manageRestaurantOrders','createSales','manageSales']){
+  for(const permission of ['takeRestaurantOrders','createSales','manageSales']){
     const guard=jest.spyOn(roles,'requirePermission').mockImplementation((_,key)=>
       permission===key?NextResponse.json({error:'Denied'},{status:403}):null)
     try{

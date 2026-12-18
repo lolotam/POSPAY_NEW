@@ -9,6 +9,7 @@ import type { z } from 'zod'
 import { resolveBranch } from '@/lib/branches/operations'
 import { scopeOf } from '@/lib/branches/scope'
 import { requirePermission } from '@/lib/auth/roles'
+import { orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
 import { amount } from '@/lib/pos/restaurant-bill'
 import { items, tenants, warehouses, posOpeningEntries, posProfiles, posProfilePaymentMethods, posProfileItemGroups, customers,
   modifierGroups, modifiers, modifierGroupItems, taxTemplates, taxTemplateItems, restaurantOrders, restaurantTables,
@@ -115,7 +116,11 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   }:undefined
   const content={credit,receiptPrefix:d.receiptPrefix,format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
     deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company,rules,payments,groups,
-    menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
+    menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,
+    // The order types the person may take, as the server decided them: the
+    // register works without a connection, so it cannot ask the server.
+    allowedOrderTypes:orderTypeAccess(c.session).types,
+    prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,
     revision:company.revision,currency:company.currency,contentDigest:digest(JSON.stringify(content))}).token
   return NextResponse.json({snapshotId,content,manifest,serverTime:new Date()})

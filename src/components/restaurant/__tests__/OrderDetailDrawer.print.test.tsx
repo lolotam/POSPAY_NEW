@@ -20,6 +20,11 @@ import { fireEvent,waitFor } from '@testing-library/react'
 import { OrderDetailDrawer } from '../OrderDetailDrawer'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 jest.mock('@/hooks/useRealtimeData',()=>({useRealtimeData:()=>({})}))
+// The drawer reads the permissions of the person; this suite is about the printed documents, so the person may do everything.
+jest.mock('@/hooks/usePermission',()=>({
+  usePermission:()=>true,
+  useAllowedOrderTypes:()=>['dine_in','takeaway','delivery','drive_through'],
+}))
 jest.mock('@/components/ui/modal',()=>({Drawer:({children,footer}:{children:React.ReactNode,footer:React.ReactNode})=><>{children}{footer}</>}))
 jest.mock('@/components/modals',()=>({CancellationReasonModal:()=>null}))
 jest.mock('@/components/ui/toast',()=>({toast:{success:jest.fn(),error:jest.fn()}}))
@@ -27,7 +32,7 @@ jest.mock('../OrderSettleDialog',()=>({OrderSettleDialog:({open,onConfirm}:{open
 
 test.each(['accepted','failed','linked'])('Orders %s completion keeps printing manual',async outcome=>{
   const old=global.fetch
-  const order={id:'order',orderNo:'ORD',status:'closed',paid:outcome==='linked',saleId:outcome==='linked'?'sale':null,
+  const order={id:'order',orderNo:'ORD',status:'closed',canOpenPos:true,paid:outcome==='linked',saleId:outcome==='linked'?'sale':null,
     items:[],orderType:'takeaway',total:'1.000',subtotal:'1.000',taxAmount:'0.000',tipAmount:'0.000',
     createdAt:'2026-12-12T09:00:00Z',updatedAt:'2026-12-12T09:00:00Z'}
   global.fetch=jest.fn().mockImplementation(async(url:string,init?:RequestInit)=>{

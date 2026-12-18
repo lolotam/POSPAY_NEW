@@ -23,7 +23,9 @@ type Context = {params:Promise<{id:string}>}
 export async function GET(_request:NextRequest,{params}:Context) {
   const session=await authWithCompany()
   if (!session) return NextResponse.json({error:'Unauthorized'},{status:401})
-  const denied=requirePermission(session,'manageRestaurantOrders')
+  // The ticket of the kitchen is read by the people who take the orders:
+  // the cashier reads the ticket of his order without driving the station.
+  const denied=requirePermission(session,'takeRestaurantOrders')
   if (denied) return denied
   const resource=validateParams(await params,idParamSchema)
   if (!resource.success) return resource.response

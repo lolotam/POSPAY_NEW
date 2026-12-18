@@ -70,7 +70,7 @@ export function admin(c:Context) {
   if (!['owner','manager'].includes(c.session.user.role) || requirePermission(c.session,'managePOS')) fail()
 }
 export function sellingAccess(c:Context) {
-  if (requirePermission(c.session,'manageRestaurantOrders') || requirePermission(c.session,'createSales')) fail()
+  if (requirePermission(c.session,'takeRestaurantOrders') || requirePermission(c.session,'createSales')) fail()
 }
 export async function profile(c:Context, branchId:string, profileId:string, assigned=false) {
   c.access(scopeOf(c.session),branchId)

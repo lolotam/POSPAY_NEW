@@ -144,6 +144,7 @@ export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
   manageInsuranceCompanies: 'auto-service',
   // Restaurant: the orders and the tables.
   manageRestaurantOrders: 'restaurant',
+  takeRestaurantOrders: 'restaurant',
   manageTables: 'restaurant',
   // Dealership: the dealers of the company.
   manageDealers: 'dealership',

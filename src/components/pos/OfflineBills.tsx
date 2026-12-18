@@ -11,6 +11,7 @@ import type {DisplayBatch} from '@/lib/pos/offline/documents'
 import re from '../../../messages/en/restaurant.json'
 import ra from '../../../messages/ar/restaurant.json'
 import {submitPortions,disposition,type LocalBill,type LocalBatch} from '@/lib/pos/offline/queue'
+import {RESTAURANT_ORDER_TYPES,type RestaurantOrderType} from '@/lib/pos/restaurant-order-type-policy'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
@@ -19,7 +20,11 @@ export interface RegisterMenu {
  timeZone?:string
  customers?:{id:string,name:string,taxExempt?:boolean|null}[]
  allowDiscountChange?:boolean,maxDiscountPercent?:string
- taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
+ taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[],
+ // The order types the person may take, as the server decided them when the
+ // register was prepared. A type outside this list is closed: the register
+ // works without a connection, so it cannot ask the server again.
+ allowedOrderTypes?:readonly RestaurantOrderType[]
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
 // Enrich only the presentation copy. Keep saved batches intact for handoff and replay.
@@ -91,8 +96,9 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    {bill?.customerId&&<p>{data.customers?.find(row=>row.id===bill.customerId)?.name??
      <span>{offlineLabels(locale).t('customer')} <bdi title={bill.customerId}>{shortRef(bill.customerId)}</bdi></span>}</p>}
    <fieldset className="min-w-0 space-y-2" disabled={!!bill?.protectedAttempt}>
-   <div className="flex flex-wrap gap-2">{(['dine_in','takeaway','delivery'] as const).map(v=>
+   <div className="flex flex-wrap gap-2">{RESTAURANT_ORDER_TYPES.map(v=>
      <RegisterChoice pending={busy} className={control} key={v} aria-pressed={(bill?.orderType??type)===v}
+       disabled={!!data.allowedOrderTypes&&!data.allowedOrderTypes.includes(v)}
        onClick={()=>bill?void commit({...bill,orderType:v,tableId:undefined},'order.update',{orderType:v,tableId:null}):setType(v)}>{t[v]}</RegisterChoice>)}</div>
    {!bill && type==='dine_in' && data.tables.map(row=><RegisterChoice pending={busy} key={row.id} className={control} disabled={row.status!=='available'}
      aria-pressed={table===row.id} onClick={()=>setTable(row.id)}>{row.name}</RegisterChoice>)}

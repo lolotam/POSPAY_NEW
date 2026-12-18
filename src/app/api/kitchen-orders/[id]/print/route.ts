@@ -20,12 +20,18 @@ const printRequest = z.object({
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const result = await withAuthTenant(async (session, db) => {
-    const denied = requirePermission(session, 'manageRestaurantOrders')
-    if (denied) return denied
     const resource = validateParams(await params, idParamSchema)
     if (!resource.success) return resource.response
     const body = await validateBody(request, printRequest)
     if (!body.success) return body.response
+    // The ticket of the cashier belongs to the people who take the orders:
+    // the cashier prints the ticket of his order without driving the
+    // station of the kitchen. The ticket of the station belongs to the roles
+    // that drive the kitchen.
+    const denied = requirePermission(session, body.data.screen === 'cashier'
+      ? 'takeRestaurantOrders'
+      : 'manageRestaurantOrders')
+    if (denied) return denied
 
     const { id } = resource.data
     const { branchId, screen } = body.data

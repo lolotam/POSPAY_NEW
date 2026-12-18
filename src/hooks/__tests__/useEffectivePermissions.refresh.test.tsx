@@ -184,6 +184,48 @@ describe('the refresh of the effective permissions', () => {
     expect(screen.getByTestId('approve')).toHaveTextContent('false')
   })
 
+  it('follows the grant of the company for the collection of the money', async () => {
+    // The owner grants createSales to the role: the screen may take the money.
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ permissions: { createSales: true, takeRestaurantOrders: true } }),
+    }) as Response)
+
+    function CollectProbe() {
+      const canCollect = usePermission('createSales')
+      return <span data-testid="collect">{String(canCollect)}</span>
+    }
+
+    render(<CollectProbe />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('collect').textContent).toBe('true')
+    })
+  })
+
+  it('hides the collection of the money when the owner took createSales from the role', async () => {
+    // The map of the server carries the overrides of the company: the
+    // permission of the collection is the grant of the owner and not the
+    // default of the role of the person.
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ permissions: { createSales: false, takeRestaurantOrders: true } }),
+    }) as Response)
+
+    function CollectProbe() {
+      const canCollect = usePermission('createSales')
+      return <span data-testid="collect">{String(canCollect)}</span>
+    }
+
+    render(<CollectProbe />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('collect').textContent).toBe('false')
+    })
+  })
+
   it('marks the map stale when the refresh that follows a change fails, and asks it once more', async () => {
     const { result } = renderHook(() => useEffectivePermissions())
 

@@ -2,6 +2,8 @@ import { deductOrderRecipes } from '@/lib/pos/split-issuance'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
+import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite, hashRequest } from '@/lib/idempotency'
 import { amount, acceptedSettlement, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
@@ -186,7 +188,7 @@ export async function GET(
       const items = projection.items.map(line => ({
         ...line, item: visibleOrder.items.find(row => row.id === line.id)?.item,
       }))
-      const outputMode = !requirePermission(session,'manageRestaurantOrders') && visibleOrder.branchId
+      const outputMode = !requirePermission(session,'takeRestaurantOrders') && visibleOrder.branchId
         ? (await branchOutputs(db,session.user.tenantId,scopeOf(session),visibleOrder.branchId))[0]?.outputMode : undefined
       const withdrawals = outputMode && visibleOrder.branchId
         ? await recordedWithdrawals(db,session.user.tenantId,id,visibleOrder.branchId) : []
@@ -253,13 +255,26 @@ export async function PUT(
     }
     requestTenantId = session.user.tenantId
 
-    const permError = requirePermission(session, 'manageRestaurantOrders')
+    const permError = requirePermission(session, 'takeRestaurantOrders')
     if (permError) return permError
 
     const userId = binding?.userId ?? await resolveUserIdRequired(session)
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+    // The order type of the order the person touches: the waiter takes the
+    // orders of the tables and of the cars, and never touches a takeaway or
+    // a delivery, not even one that is already there.
+    const storedOrderType = await withTenant(session, async (db) => {
+      const [row] = await db.select({ orderType: restaurantOrders.orderType })
+        .from(restaurantOrders)
+        .where(and(eq(restaurantOrders.id, id), eq(restaurantOrders.tenantId, session.user.tenantId)))
+        .limit(1)
+      return row?.orderType
+    })
+    if (storedOrderType && !canTakeOrderType(session, storedOrderType)) {
+      return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+    }
     if(!binding && await isPrepared(request))return direct(request,'order.update',id)
     const candidate=await request.clone().json().catch(()=>null)
     if(candidate && typeof candidate==='object' && 'restaurantBillPartId' in candidate){
@@ -315,7 +330,19 @@ export async function PUT(
       if (denied) return denied
     }
     const changes = parsed.data
+    // The order type the role of the person may not take: the waiter takes
+    // the orders of the tables and of the cars, never a takeaway or a
+    // delivery.
+    if (changes.orderType !== undefined && !canTakeOrderType(session, changes.orderType)) {
+      return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+    }
     if (deliveryStatus || driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined) {
+      // The dispatch of a delivery is the work of the station of the
+      // restaurant. It keeps the permission it had before this route was
+      // opened to the cashier: the cashier collects the money of the counter,
+      // and never dispatches the driver.
+      const denied = requirePermission(session, 'manageRestaurantOrders')
+      if (denied) return denied
       if (!deliveryStatus || !expectedUpdatedAt || Object.keys(changes).some(field =>
         !['deliveryStatus','driverName','driverPhone','estimatedDeliveryTime','expectedUpdatedAt'].includes(field))
         || (estimatedDeliveryTime != null && !Number.isFinite(Date.parse(estimatedDeliveryTime)))) {

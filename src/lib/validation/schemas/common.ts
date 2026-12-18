@@ -4,6 +4,7 @@ import { SUPPORTED_CURRENCY_CODES } from '@/lib/money/currencies'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
 import { isLayawaySummaryReference } from '@/lib/layaways/summary-reference'
 import { isRepresentableQuantity } from '@/lib/utils/quantity-values'
+import { RESTAURANT_ORDER_TYPES } from '@/lib/pos/restaurant-order-type-policy'
 
 export const salePaymentReferenceSchema = z.string().refine(
   (reference) =>
@@ -363,7 +364,7 @@ export const reservationStatusSchema = z.enum(reservationStatusValues) // schema
 export const tableStatusValues = ['available', 'occupied', 'reserved', 'unavailable'] as const
 export const tableStatusSchema = z.enum(tableStatusValues) // schema.ts: tableStatusEnum
 
-export const orderTypeValues = ['dine_in', 'takeaway', 'delivery'] as const
+export const orderTypeValues = RESTAURANT_ORDER_TYPES
 export const orderTypeSchema = z.enum(orderTypeValues) // schema.ts: orderTypeEnum
 
 export const deliveryStatusValues = ['pending', 'dispatched', 'in_transit', 'delivered', 'failed'] as const

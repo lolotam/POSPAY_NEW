@@ -17,6 +17,7 @@ function labels(locale: 'ar' | 'en') {
       case 'dine_in': return bill('dine_in')
       case 'takeaway': return bill('takeaway')
       case 'delivery': return bill('delivery')
+      case 'drive_through': return bill('drive_through')
       default: return t('other')
     }
   }
@@ -53,6 +54,8 @@ function labels(locale: 'ar' | 'en') {
       case 'Submitted portion protected': return t('protectedLine')
       case 'Table unavailable':
       case 'TABLE_UNAVAILABLE': return t('table')
+      case 'Order type not allowed':
+      case 'ORDER_TYPE_NOT_ALLOWED': return t('orderTypeNotAllowed')
       case 'PARENT_REJECTED': return t('parent')
       case 'HANDOFF_SUPERSEDED': return t('handoffSuperseded')
       case 'INSUFFICIENT_STOCK': return t('stock')

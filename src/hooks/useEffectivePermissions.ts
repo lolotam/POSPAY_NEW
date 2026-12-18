@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react'
 import { useRealtimeData, type RealtimeRefreshContext } from './useRealtimeData'
 import { sharedRead } from '@/lib/client/shared-read'
 import type { Permission } from '@/lib/auth/roles'
+import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 
 /**
  * How long a failed refresh waits before it is asked once more.
@@ -92,13 +93,20 @@ export function useEffectivePermissions() {
   const [read, setRead] = useState<{
     identity: string
     permissions: Record<string, boolean> | null
+    /**
+     * The order types the server says the person may take. They are the
+     * answer of the server: the screen never decides them from the role of
+     * the membership, because the role of a person with a custom role is
+     * the base role of that custom role.
+     */
+    allowedOrderTypes: readonly RestaurantOrderType[] | null
     loading: boolean
     /**
      * True when the map on the screen may not be the one of the server: the
      * refresh that follows a change of the settings failed.
      */
     stale: boolean
-  }>({ identity, permissions: null, loading: true, stale: false })
+  }>({ identity, permissions: null, allowedOrderTypes: null, loading: true, stale: false })
 
   /** The identity of the newest render: a late answer of another one is dropped. */
   const identityRef = useRef(identity)
@@ -107,12 +115,13 @@ export function useEffectivePermissions() {
   // The grants of another identity are not the grants of this one.
   const isCurrent = read.identity === identity
   const permissions = isCurrent ? read.permissions : null
+  const allowedOrderTypes = isCurrent ? read.allowedOrderTypes : null
   const loading = isCurrent ? read.loading : true
   const stale = isCurrent ? read.stale : false
 
   const fetchPermissions = useCallback(async (context?: RealtimeRefreshContext) => {
     if (!tenantId) {
-      setRead({ identity, permissions: null, loading: false, stale: false })
+      setRead({ identity, permissions: null, allowedOrderTypes: null, loading: false, stale: false })
       return
     }
     // A read that carries a change knows about it: no answer of a read that
@@ -121,7 +130,10 @@ export function useEffectivePermissions() {
       const since = context.since ?? Date.now()
       changeSinceRef.current = Math.max(changeSinceRef.current, since)
     }
-    const result = await sharedRead<{ permissions?: Record<string, boolean> }>(
+    const result = await sharedRead<{
+      permissions?: Record<string, boolean>
+      allowedOrderTypes?: readonly RestaurantOrderType[]
+    }>(
       { userId, tenantId },
       '/api/role-permissions/effective',
       { fresh: context?.fresh, since: context?.since },
@@ -147,7 +159,13 @@ export function useEffectivePermissions() {
         retryTimerRef.current = null
       }
       retryUsedRef.current = false
-      setRead({ identity, permissions: result.data.permissions, loading: false, stale: false })
+      setRead({
+        identity,
+        permissions: result.data.permissions,
+        allowedOrderTypes: result.data.allowedOrderTypes ?? null,
+        loading: false,
+        stale: false,
+      })
       return
     }
     // The read failed: the last known good map stays, so a permission that
@@ -161,7 +179,7 @@ export function useEffectivePermissions() {
     setRead((previous) =>
       previous.identity === identity
         ? { ...previous, loading: false, stale: previous.stale || failedOnChange }
-        : { identity, permissions: null, loading: false, stale: failedOnChange },
+        : { identity, permissions: null, allowedOrderTypes: null, loading: false, stale: failedOnChange },
     )
     if (!failedOnChange && !unavailable) return
     // The retry of the failed read: one only, and not the retry itself. A 503
@@ -219,5 +237,5 @@ export function useEffectivePermissions() {
     return permissions[permission] ?? false
   }, [permissions])
 
-  return { permissions, loading, hasPermission, refresh: fetchPermissions, stale }
+  return { permissions, allowedOrderTypes, loading, hasPermission, refresh: fetchPermissions, stale }
 }

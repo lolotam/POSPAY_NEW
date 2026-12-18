@@ -15,6 +15,11 @@ import { toast } from '@/components/ui/toast'
 import enPosCheckout from '../../../../messages/en/posCheckout.json'
 
 jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: () => ({}) }))
+// The drawer reads the permissions of the person; this suite is about the refusal of the settlement, so the person may do everything.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => true,
+  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+}))
 jest.mock('@/components/ui/modal', () => ({
   Drawer: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => (
     <>
@@ -34,6 +39,8 @@ const ORDER = {
   id: 'order',
   orderNo: 'ORD',
   status: 'closed',
+  // The route of the order answers canOpenPos: the person may open the register on this order, so the drawer collects its money.
+  canOpenPos: true,
   paid: false,
   saleId: null,
   items: [],

@@ -12,6 +12,8 @@ import {acceptedLine,assertUnpaid,lockBill,lockDiningTables,releaseTable,nextBil
 import {kitchenProjection} from '../restaurant-kitchen'
 import {resolveSalePosProfileRules} from '../profile-rules'
 import {locked,profile,sellingAccess,type Context} from './device'
+import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
+import {canActOnStoredOrderType,canTakeOrderType} from '../restaurant-order-type-access'
 
 export interface OrderInput {
  tenantId:string,branchId:string,deviceId:string,openingId:string,posProfileId:string,warehouseId:string,
@@ -52,6 +54,9 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
  const parsed=preparedBody.safeParse({operation:input.operation,body:input.body})
  if(!parsed.success)refuse('Invalid order')
  const cmd=parsed.data
+ // The order type the role of the person may not take, offline as online.
+ if((cmd.operation==='order.create'||cmd.operation==='order.update')&&cmd.body.orderType!==undefined&&
+   !canTakeOrderType(c.session,cmd.body.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
  if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff')refuse('Kitchen operation requires verified evidence',409)
  await lockBranchTableBills(db,tenantId,branchId)
  let order:Bill
@@ -70,6 +75,10 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    if(!input.restaurantOrderId||!input.baseVersion)refuse('Missing version',409)
    order=await lockBill(db,tenantId,scope,input.restaurantOrderId,input.baseVersion)
    if(order.branchId!==branchId||(order.clientOrderId??order.id)!==clientOrderId||order.status!=='open')refuse('Order conflict',409)
+   // The type of the STORED order is the one that counts: the waiter never
+   // acts on an order of a type his role does not take, whatever the request
+   // carries.
+   if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
    await assertUnpaid(db,order)
    if(cmd.operation==='order.update'){
      const prior=order

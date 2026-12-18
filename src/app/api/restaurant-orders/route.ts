@@ -27,6 +27,8 @@ import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { OPEN_ORDER_STALE_MS, OPEN_REGISTER_ORDER_TYPES } from '@/lib/pos/restaurant-open-orders'
+import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
+import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -74,7 +76,7 @@ export async function GET(request: NextRequest) {
     }
     const {running}=parsed.data
     if(running){
-      const denied=requirePermission(session,'manageRestaurantOrders')
+      const denied=requirePermission(session,'takeRestaurantOrders')
       if(denied)return denied
     }
     const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, all } = parsed.data
@@ -220,7 +222,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageRestaurantOrders')
+    const permError = requirePermission(session, 'takeRestaurantOrders')
     if (permError) return permError
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
@@ -234,6 +236,13 @@ export async function POST(request: NextRequest) {
     const { tableId, customerId, orderType, customerCount,
       deliveryAddress, deliveryPhone, deliveryNotes, deliveryFee,
       posOpeningEntryId } = parsed.data
+
+    // The order type the role of the person may not take: the waiter takes
+    // the orders of the tables and of the cars, never a takeaway or a
+    // delivery.
+    if (!canTakeOrderType(session, orderType)) {
+      return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+    }
 
     return await billCommand(request, session, userId, 'restaurant.create', {}, parsed.data, async (db, scope) => {
       const tenantId = session.user.tenantId
@@ -341,7 +350,7 @@ export async function POST(request: NextRequest) {
           customerId: customerId || null,
           // Station 1.8: the branch of this order.
           branchId: orderBranchId,
-          orderType: orderType as 'dine_in' | 'takeaway' | 'delivery',
+          orderType: orderType as 'dine_in' | 'takeaway' | 'delivery' | 'drive_through',
           status: 'open',
           customerCount: customerCount || 1,
           subtotal: toDbAmount('0', currency, { integerDigits: 11 }),

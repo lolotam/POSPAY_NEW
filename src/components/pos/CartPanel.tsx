@@ -17,7 +17,7 @@ import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney 
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { Input } from '@/components/ui/input'
-import { OrderTypeSelector } from './OrderTypeSelector'
+import { OrderTypeSelector, type OrderType } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
 import { DeliveryOrderFields, parseDeliveryFee, type DeliveryOrderDraft } from './DeliveryOrderFields'
@@ -82,8 +82,14 @@ interface CartPanelProps {
   loyaltyProgram: LoyaltyProgram | null
 
   // Restaurant
-  orderType?: 'dine_in' | 'takeaway' | 'delivery'
-  onOrderTypeChange?: (type: 'dine_in' | 'takeaway' | 'delivery') => void
+  orderType?: OrderType
+  onOrderTypeChange?: (type: OrderType) => void
+  /** The order types the role of the person may take. */
+  allowedOrderTypes?: readonly OrderType[]
+  /** False when the role of the person may not take the orders of the restaurant. */
+  canTakeOrders?: boolean
+  /** False when the role of the person may not collect the payment. */
+  canCollectPayment?: boolean
   tables?: RestaurantTable[]
   selectedTableId?: string | null
   onRunningBills?:(tableId?:string)=>void
@@ -151,6 +157,9 @@ export function CartPanel({
   loyaltyProgram,
   orderType,
   onOrderTypeChange,
+  allowedOrderTypes,
+  canTakeOrders = true,
+  canCollectPayment = true,
   tables,
   selectedTableId,
   onRunningBills, onTableSelect,
@@ -333,6 +342,8 @@ export function CartPanel({
               value={orderType || 'dine_in'}
               disabled={serviceLocked || restaurantPending}
               onChange={onOrderTypeChange}
+              allowedTypes={allowedOrderTypes}
+              blockedReason={t('orderType.notAllowed')}
             />
           </div>
         )}
@@ -556,8 +567,8 @@ export function CartPanel({
       >
         <div data-cart-region="footer-secondary">
         {/* Held Sales Indicator */}
-        {!isReturnMode && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
-        {!isReturnMode && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
+        {!isReturnMode && canTakeOrders && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
+        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}
@@ -670,11 +681,17 @@ export function CartPanel({
 
         </div>
 
-        {!isReturnMode && !restaurantPending && restaurantOrderId && (orderType === 'delivery' || (orderType === 'dine_in' && selectedTableId)) &&
+        {/* The split of a bill is the money of the bill: it is the panel of
+            the people who may collect it. A waiter whose company took
+            createSales from the role of the waiter never opens it (owner
+            decision D1), because every action of the panel is refused by the
+            server for him. */}
+        {!isReturnMode && !restaurantPending && restaurantOrderId && canCollectPayment &&
+            (orderType === 'delivery' || (orderType === 'dine_in' && selectedTableId)) &&
             <BillSplitPanel key={restaurantOrderId} orderId={restaurantOrderId} currency={currencyCode}/>}
           {/* Send to Kitchen (Restaurant) */}
         {!isReturnMode && (!config.enableKitchenSend || !onSendToKitchen) && kitchenDocuments}
-        {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
+        {config.enableKitchenSend && !isReturnMode && canTakeOrders && onSendToKitchen && (
           <div data-cart-region="footer-kitchen" className="px-5 pb-2">
             {restaurantReview && (
               <KitchenButton type="button" className="min-h-[44px] min-w-[44px] w-full text-pp-primary" disabled={restaurantPending}
@@ -736,6 +753,7 @@ export function CartPanel({
               {t('cart.hold')}
             </KitchenButton>
           )}
+          {canCollectPayment && (
           <KitchenButton
             data-testid="pos-payment" onClick={onOpenPayment}
             disabled={restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
@@ -747,6 +765,7 @@ export function CartPanel({
           >
             {isReturnMode ? t('cart.processRefund') : payNowTerm}
           </KitchenButton>
+          )}
         </div>
       </div>
     </div>

@@ -62,7 +62,7 @@ Website: https://pospay.systems
 - Kitchen Display System (KDS)
 - Table management with floor plan editor
 - Reservations
-- Dine-in, takeaway, and delivery orders
+- Dine-in, takeaway, drive-through, and delivery orders
 - Recipe costing and management
 - Modifier groups for menu customization
 - Waste tracking

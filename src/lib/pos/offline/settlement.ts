@@ -11,6 +11,8 @@ import {posProfilePaymentMethods as methods,posOpeningEntries as openings,restau
 import {terminalBody,cashBody,completionBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {compareMoneyExact,toMinor} from '@/lib/money'
 import {refuse} from '../restaurant-bill'
+import {canActOnStoredOrderType} from '../restaurant-order-type-access'
+import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import type {Context} from './device'
 
 // Only in-process requests can inherit this tenant transaction. Never read a binding from headers.
@@ -34,6 +36,9 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  await lockBranchTableBills(db,tenantId,branchId)
  const [order]=await db.select().from(orders).where(and(eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id))).for('update')
  if(!order||(order.clientOrderId??order.id)!==cmd.clientOrderId)refuse('ORDER_CONFLICT',409)
+ // The type of the STORED order is the one that counts: the waiter never
+ // settles, offline or online, an order of a type his role does not take.
+ if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
  const terminal=cmd.operation==='payment.verify'?terminalBody.parse(cmd.body):null
  const pay=cmd.operation==='sale.create'||!!terminal
  const payment=cmd.operation==='sale.create'?cashBody.parse(cmd.body):null
