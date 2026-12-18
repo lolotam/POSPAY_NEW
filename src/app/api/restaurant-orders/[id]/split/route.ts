@@ -1,22 +1,21 @@
-import { aggregateTaxBreakdownForCurrency, type TaxBreakdownJson } from '@/lib/utils/tax-template'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { restaurantBillPartInsert, restaurantBillPartLineInsert } from '@/lib/branches/inserts'
 import { resolveBranch } from '@/lib/branches/operations'
 import { branchFilter, requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { withTenant } from '@/lib/db'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { users, activityLogs, items, restaurantBillPartLines, restaurantBillParts, restaurantOrders, restaurantTables, sales } from '@/lib/db/schema'
+import { users, activityLogs, restaurantBillPartLines, restaurantBillParts, restaurantOrders, restaurantTables, sales } from '@/lib/db/schema'
 import { deferIfCollecting } from '@/lib/effects/scope'
 import { errorResponse } from '@/lib/errors/response'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
-import { compareMoneyExact, mulMoney, MoneyRangeError, MoneyScaleError, sumDecimals, sumMoney, toDbAmount } from '@/lib/money'
+import { AbortWrite, resolveMembership } from '@/lib/idempotency'
+import { compareMoneyExact, MoneyRangeError, MoneyScaleError, sumDecimals, sumMoney, toDbAmount } from '@/lib/money'
 import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
 import { residualSources, allocateBill, allocateDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
+import { insertSplitParts, splitAllocationDigest, splitBillSources } from '@/lib/pos/restaurant-bill-split-apply'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { lockBranchTableBills, lockTableBillWrites, canChangeTableBillAmount } from '@/lib/pos/open-table-bills'
@@ -180,35 +179,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if(operation==='confirm')await assertUnpaid(db,order)
       const previous=await readSplit(db,order)
       const issued=previous?.parts.filter(p=>p.saleId)??[]
+      // A part whose invoice was voided stays in the history of the bill, but
+      // its money is not live any more: the part that replaced it carries the
+      // amount of the bill, so the voided part is left out of the money of the
+      // bill. Its number stays reserved, so a part never takes it twice.
+      const live=issued.filter(p=>!p.voided)
       const unpaid=previous?.parts.filter(p=>!p.saleId)??[]
       if(operation!=='confirm' && (!previous||previous.protected||!unpaid.length||
         (residual ? !issued.length || (merge?unpaid.length<2:unpaid.length!==1) : issued.length>0))){
         refuse('SPLIT_EDIT_UNAVAILABLE',409)
       }
       const mode='mode' in input?input.mode:'remaining'
-      const { lines, shares, tax, header, currency } = await priceBill(db, order,undefined,undefined,200)
+      const priced = await priceBill(db, order,undefined,undefined,200)
+      const { lines, header, currency } = priced
       if (!lines.length || lines.length > 200) refuse('SPLIT_LINE_LIMIT')
-      const products = await db.select({
-        id: items.id, costPrice: items.costPrice, trackStock: items.trackStock, trackSerialNumbers: items.trackSerialNumbers,
-        isGiftCard: items.isGiftCard,
-      }).from(items).where(and(eq(items.tenantId, tenantId),
-        inArray(items.id, lines.flatMap(line => line.itemId ? [line.itemId] : []))))
-      const byId = new Map(products.map(item => [item.id, item]))
-      const sources = lines.map((line, i) => {
-        const product = line.itemId ? byId.get(line.itemId) : undefined
-        if (line.itemId && !product) refuse('SPLIT_SOURCE_CHANGED', 409)
-        return {
-          id: line.id, itemId: line.itemId, quantity: line.quantity, unitPrice: line.unitPrice,
-          notes: line.notes, modifiers: line.modifiers, performers: line.performers,
-          trackStock: product?.trackStock ?? false, trackSerialNumbers: product?.trackSerialNumbers ?? false,
-          ...(product?.isGiftCard && { isGiftCard: true }),
-          discount: shares[i], cost: product?.trackStock ? mulMoney(product.costPrice ?? '0',String(line.quantity),currency) : null,
-          taxes: (tax.perItemTax[i].taxBreakdown ?? []).map((t, k) => ({
-            ...t, id: [tax.perItemTax[i].taxTemplateId, k].join('/'),
-            amount: String(t.amount), included: Boolean(t.includedInPrice),
-          })),
-        }
-      })
+      const sources = await splitBillSources(db, order, priced)
       const basis=residual ? residualSources(currency,sources,unpaid.flatMap(p=>p.lines)) : sources
       const tip=residual ? sumMoney(unpaid.map(p=>p.tipAmount),currency) : order.tipAmount
       const reserved=new Set(issued.map(p=>p.partNo))
@@ -219,10 +204,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           return {...p,mode,partNo:number++}
         })
       const fee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
-      const fees = allocateDeliveryFee(currency, fee, issued, allocated, mode === 'equal')
+      const fees = allocateDeliveryFee(currency, fee, live, allocated, mode === 'equal')
       const parts = allocated.map((part, i) => ({ ...part, ...fees[i], allocatedTotal: fees[i].total }))
       if(parts.length+issued.length>50 || [...parts,...issued].reduce((n,p)=>n+p.lines.length,0)>2000)refuse('SPLIT_LINE_LIMIT')
-      const exactTotal = sumDecimals([...issued, ...parts].map(part => part.total))
+      const exactTotal = sumDecimals([...live, ...parts].map(part => part.total))
       const withFee = (total: string) => sumDecimals([total, fee])
       const combinedTotal = toDbAmount(exactTotal, currency, 11)
       if (compareMoneyExact(exactTotal, combinedTotal) !== 0 ||
@@ -231,10 +216,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         refuse('SPLIT_TOTAL_CHANGED', 409)
       }
       const expectedUpdatedAt = order.updatedAt.toISOString()
-      const digest = (operation: string, version: string) => hashRequest(operation, { tenantId, branchId, id }, {
-        format: 'restaurant-split-v1', edit:merge?'merge':residual?'resplit':previous?'replace':'confirm',
-        previousDigest:order.splitAllocationDigest, tableId: order.tableId, customerId: order.customerId,
-        expectedUpdatedAt: version, currency, sources, header, tip: order.tipAmount, parts,
+      const digest = (operation: string, version: string) => splitAllocationDigest({
+        tenantId, branchId, orderId: id, operation, version,
+        edit: merge ? 'merge' : residual ? 'resplit' : previous ? 'replace' : 'confirm',
+        previousDigest: order.splitAllocationDigest, tableId: order.tableId, customerId: order.customerId,
+        currency, sources, header, tip: order.tipAmount, parts,
         discountType: order.discountType, discountValue: order.discountValue, discountReason: order.discountReason,
       })
       const previewDigest = digest('preview', expectedUpdatedAt)
@@ -254,20 +240,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if(unpaid.length)await db.delete(restaurantBillParts).where(and(eq(restaurantBillParts.tenantId,tenantId),
         eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id),inArray(restaurantBillParts.id,unpaid.map(p=>p.id))))
       const confirmed=parts.map(p=>({...p,id:(!residual&&unpaid.find(old=>old.partNo===p.partNo)?.id)||crypto.randomUUID()}))
-      await db.insert(restaurantBillParts).values(confirmed.map(p => restaurantBillPartInsert({
-        tenantId, branchId: stamp.branchId, orderId: id, id: p.id, partNo: p.partNo, mode: p.mode, createdBy: userId,
-        subtotal: p.subtotal, discountAmount: p.discountAmount, taxAmount: p.taxAmount,
-        taxBreakdown: aggregateTaxBreakdownForCurrency(
-          p.lines.map(line => line.taxBreakdown as unknown as TaxBreakdownJson[]), currency, 'exact'),
-        tipAmount: p.tipAmount, deliveryFee: p.deliveryFee, total: p.total,
-      })))
-      const storedLines = await db.insert(restaurantBillPartLines).values(confirmed.flatMap(p => p.lines.map(line => restaurantBillPartLineInsert({
-        tenantId, branchId: stamp.branchId, orderId: id, partId: p.id, restaurantOrderItemId: line.restaurantOrderItemId,
-        quantityNumerator: line.quantityNumerator, quantityDenominator: line.quantityDenominator,
-        allocatedCost: line.allocatedCost, postingQuantity: line.postingQuantity, grossAmount: line.grossAmount, discountAmount: line.discountAmount,
-        taxAmount: line.taxAmount, taxBreakdown: line.taxBreakdown, total: line.total,
-      })))).returning()
-      const lineIds=new Map(storedLines.map(row=>[row.partId+':'+row.restaurantOrderItemId,row.id]))
+      const lineIds=await insertSplitParts(db, { tenantId, branchId: stamp.branchId, orderId: id, actor: userId,
+        currency, parts: confirmed, scope })
       const result = { ...saved, split: { mode, currency, allocationDigest, parts:confirmed.map(p=>({...p,lines:p.lines.map(l=>({...l,
         id:lineIds.get(p.id+':'+l.restaurantOrderItemId),
         allocatedCost:undefined}))})) } }

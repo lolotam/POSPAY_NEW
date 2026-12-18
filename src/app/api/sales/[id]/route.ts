@@ -1,5 +1,7 @@
 import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
+import {replaceVoidedSplitPart} from '@/lib/pos/restaurant-bill-void-split'
+import {SplitError} from '@/lib/pos/restaurant-bill-split'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -44,6 +46,7 @@ import {
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { errorResponse } from '@/lib/errors/response'
+import { splitIssueCode } from '@/lib/errors/split-issue'
 import { AbortWrite } from '@/lib/idempotency'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
@@ -801,12 +804,7 @@ export async function PUT(
 
         // Match drawer settlement: branch, order and dining table before ledger locks.
         const [voidLinkedOrder] = await tx
-          .select({
-            id: restaurantOrders.id,
-            status: restaurantOrders.status,
-            tableId: restaurantOrders.tableId, orderType: restaurantOrders.orderType,
-            branchId: restaurantOrders.branchId,
-          })
+          .select()
           .from(restaurantOrders)
           .where(and(
             eq(restaurantOrders.tenantId, session.user.tenantId),
@@ -1104,6 +1102,32 @@ export async function PUT(
               changedBy: userId,
               notes: `Serials restored from voided sale ${sale.invoiceNo}`,
             })
+            // A part of a split bill hands its serial numbers back to the
+            // split: the part that replaces the voided one is collected later
+            // and needs them. The reservation of the split takes the serial
+            // numbers back, so the sibling part keeps the one of its own and
+            // the stock of the branch carries them as reserved again.
+            if (saleItem.restaurantBillPartId && saleItem.restaurantOrderItemId) {
+              await allocateSerials(scopeOf(session), tx, {
+                tenantId: session.user.tenantId,
+                serialNumberIds: serialIds,
+                newStatus: 'reserved',
+                referenceType: 'split_reservation',
+                referenceId: saleItem.restaurantOrderItemId,
+                changedBy: userId,
+                notes: `Serials re-reserved for the split after the void of sale ${sale.invoiceNo}`,
+              })
+              if (item?.trackStock && sale.warehouseId && saleItem.itemId) {
+                await tx.update(warehouseStock).set({
+                  reservedStock: sql`${warehouseStock.reservedStock} + ${serialIds.length}::numeric`,
+                  updatedAt: new Date(),
+                }).where(and(
+                  eq(warehouseStock.tenantId, session.user.tenantId),
+                  eq(warehouseStock.itemId, saleItem.itemId),
+                  eq(warehouseStock.warehouseId, sale.warehouseId)
+                ))
+              }
+            }
           }
         }
 
@@ -1309,10 +1333,28 @@ export async function PUT(
         if (deliveryPart && voidLinkedOrder) {
           // The voided invoice still owns its immutable allocation. Only the
           // other, unissued parts can be collected or redistributed.
-          await tx.update(restaurantOrders).set({ updatedAt: nextBillVersion }).where(and(
+          //
+          // An order that was completed owed its money no more: the void
+          // writes the part that replaces the voided one, so the order owes
+          // that money again. The order goes back to the state the drawer
+          // settles from ('closed'), so it shows up in the running bills and
+          // the part that replaces the voided one can be collected.
+          const [version] = await tx.update(restaurantOrders).set({
+            updatedAt: nextBillVersion,
+            ...(voidLinkedOrder.status === 'completed' ? { status: 'closed' } : {}),
+          }).where(and(
             eq(restaurantOrders.id, voidLinkedOrder.id), eq(restaurantOrders.tenantId, sale.tenantId),
             eq(restaurantOrders.branchId, voidLinkedOrder.branchId),
-          ))
+          )).returning({ updatedAt: restaurantOrders.updatedAt })
+          // The amount of the voided part is still owed by the customer, so the
+          // void writes the part that replaces it in the same transaction: the
+          // part carries the amount of the voided part, the fee of the delivery
+          // moves to it and the digest of the allocation is written again.
+          await replaceVoidedSplitPart(tx as unknown as TenantDb, {
+            tenantId: sale.tenantId, branchId: voidLinkedOrder.branchId, order: voidLinkedOrder,
+            saleId: id, partId: sale.restaurantBillPartId!, actor: userId,
+            version: version.updatedAt.toISOString(), scope: scopeOf(session),
+          })
           updatedOrder = voidLinkedOrder
         } else if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
           const {tableId,orderType} = voidLinkedOrder
@@ -1434,6 +1476,22 @@ export async function PUT(
         error: message.replace('GIFT_CARD_SPENT:', ''),
         code: 'GIFT_CARD_SPENT',
       }, { status: 409 })
+    }
+    // The allocation of the part that replaces a voided part failed: the
+    // money of the bill does not add up, so the void is refused with the
+    // reason of the refusal. Nothing was written: the transaction rolled back
+    // with it.
+    if (error instanceof SplitError) {
+      // The refusal of the split names itself with a code of the split. The
+      // contract only knows the codes of its catalogue, so the code of the
+      // refusal is mapped to one of them: a code the catalogue knows is kept,
+      // and any other refusal is a conflict of the bill.
+      const code = splitIssueCode(error.message)
+      return errorResponse(
+        request,
+        { error: error.message, code },
+        { status: 409, issue: { code } },
+      )
     }
     logError('api/sales/[id]', error)
 

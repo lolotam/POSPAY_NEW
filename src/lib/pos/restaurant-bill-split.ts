@@ -203,7 +203,7 @@ export function allocateDeliveryFee(
   }))
 }
 
-type ResidualLine={
+export type ResidualLine={
   restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string
   grossAmount:string;discountAmount:string;taxBreakdown:unknown;allocatedCost:string|null
 }
