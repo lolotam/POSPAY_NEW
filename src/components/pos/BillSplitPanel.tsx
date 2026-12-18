@@ -17,7 +17,7 @@ import { redemptionRefusal, splitDue } from './split-payment'
 import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
-type Share={id:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
+type Share={id?:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
 type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;total:string;
   lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;voided?:boolean;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
@@ -259,9 +259,14 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
               {p.deliveryFee && compareMoney(p.deliveryFee, '0', currency) > 0 &&
                 <p>{deliveryFeeLabel} <bdi>{p.deliveryFee} {currency}</bdi></p>}
-              {p.lines.map(l=>{
+              {p.lines.map((l)=>{
                 const source=billSources.find(s=>s.id===l.restaurantOrderItemId)
-                return <p data-testid="split-share" key={l.restaurantOrderItemId}>{source?.itemName}
+                // Station QA: a part of a split bill may carry two shares of the
+                // same order item, so the share carries its own key. A share of
+                // a preview has no id yet: the item, the fraction and the money
+                // of the share are what tell it from another share.
+                return <p data-testid="split-share"
+                  key={l.id??`share-${l.restaurantOrderItemId}-${l.quantityNumerator}-${l.quantityDenominator}-${l.grossAmount}`}>{source?.itemName}
                   {source&&<> · {t('shareQuantity')} <bdi>{source.quantity}</bdi></>}
                   {' · '}{t('shareFraction')} <bdi>{l.quantityNumerator}/{l.quantityDenominator}</bdi>
                   {' · '}{t('shareAmount')} <bdi>{l.grossAmount} {currency}</bdi>
