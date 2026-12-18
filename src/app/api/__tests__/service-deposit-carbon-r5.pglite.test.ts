@@ -389,14 +389,27 @@ it('books a payout that is funded by several receipts on the receipts that funde
   const saleBody = await saleResponse.json() as { id?: string; error?: string; code?: string }
   expect([saleResponse.status, saleBody.error ?? saleBody.code ?? '']).toEqual([200, ''])
 
-  // The excess is written as one event per receipt that funded it.
-  const events = (await query(
-    "SELECT source_event_id, amount FROM service_deposit_events WHERE deposit_id=$1 AND kind='refund' ORDER BY sequence",
+  // The three receipts of the deposit: the first two were never booked and
+  // the third one was.
+  const receipts = (await query(
+    "SELECT id, posting_state FROM service_deposit_events WHERE deposit_id=$1 AND kind IN ('collect','adjust_in') ORDER BY sequence",
     [depositId],
-  )).rows as { source_event_id: string; amount: string }[]
+  )).rows as { id: string; posting_state: string }[]
+  expect(receipts.map(receipt => receipt.posting_state)).toEqual(['disabled', 'disabled', 'posted'])
+  const [r0, r1, r2] = receipts.map(receipt => receipt.id)
+
+  // The excess is written as one event per receipt that funded it, and every
+  // event names the receipt its money came from: the 0.500 is left of R1 and
+  // the 1.000 of the receipt that was booked, R2.
+  const events = (await query(
+    "SELECT id, source_event_id, amount FROM service_deposit_events WHERE deposit_id=$1 AND kind='refund' ORDER BY sequence",
+    [depositId],
+  )).rows as { id: string; source_event_id: string; amount: string }[]
   expect(events).toHaveLength(2)
-  expect(events.map(event => Number(event.amount))).toEqual([0.5, 1])
-  expect(new Set(events.map(event => event.source_event_id)).size).toBe(2)
+  expect(events.map(event => [event.source_event_id, Number(event.amount)])).toEqual([
+    [r1, 0.5],
+    [r2, 1],
+  ])
 
   // The staff pays the request of 1.000 in cash.
   const selected = await withTenant(company.session, tx => mutateDepositRefund(tx, company.session, COMPANY_SCOPE,
@@ -408,6 +421,50 @@ it('books a payout that is funded by several receipts on the receipts that funde
     { action: 'confirmRefund', input: { version: 2, reference: 'cash-proof', confirmed: true,
       openingId: company.register.openingId, profileId: company.register.profileId } }))
   expect(confirmed.response.status).toBe(200)
+
+  // The payout of the request of the staff is funded by the receipt the open
+  // request reserved (R0, never booked), and NOT by the receipt that was
+  // booked: the ledger of the deposit names the receipt of every fil.
+  const refunds = (await query(
+    "SELECT id, source_event_id, amount FROM service_deposit_events WHERE deposit_id=$1 AND kind='refund' ORDER BY sequence",
+    [depositId],
+  )).rows as { id: string; source_event_id: string; amount: string }[]
+  expect(refunds.map(event => [event.source_event_id, Number(event.amount)])).toEqual([
+    [r1, 0.5],
+    [r2, 1],
+    [r0, 1],
+  ])
+
+  // The ledger of the deposit, per receipt: every voucher balances on its
+  // own, the receipt that was booked is booked once and reversed once on
+  // Customer Advances, and the receipts that were never booked never touch
+  // the liability.
+  const gl = (await query(
+    'SELECT voucher_id, account_id, debit, credit FROM gl_entries WHERE tenant_id=$1 AND voucher_type=$2',
+    [company.tenantId, 'service_deposit'],
+  )).rows as { voucher_id: string; account_id: string; debit: string; credit: string }[]
+  const vouchers = new Map<string, { debit: number; credit: number }>()
+  for (const entry of gl) {
+    const totals = vouchers.get(entry.voucher_id) ?? { debit: 0, credit: 0 }
+    totals.debit += Number(entry.debit)
+    totals.credit += Number(entry.credit)
+    vouchers.set(entry.voucher_id, totals)
+  }
+  for (const totals of vouchers.values()) expect(totals.debit).toBe(totals.credit)
+  const postedRefund = refunds.find(event => event.source_event_id === r2) as { id: string }
+  const advanceEntries = gl.filter(entry => entry.account_id === company.advance)
+    .map(entry => [entry.voucher_id, Number(entry.debit), Number(entry.credit)] as [string, number, number])
+    .sort((left, right) => left[0].localeCompare(right[0]))
+  const expectedAdvance: [string, number, number][] = [[r2, 0, 1], [postedRefund.id, 1, 0]]
+  expect(advanceEntries).toEqual(expectedAdvance.sort((left, right) => left[0].localeCompare(right[0])))
+  const postedRefundLegs = gl.filter(entry => entry.voucher_id === postedRefund.id)
+  expect(postedRefundLegs).toHaveLength(2)
+  expect(postedRefundLegs.find(entry => entry.account_id === company.cash)).toMatchObject({
+    debit: '0.000', credit: '1.000',
+  })
+  for (const event of refunds.filter(refund => refund.source_event_id !== r2)) {
+    expect(gl.filter(entry => entry.voucher_id === event.id)).toEqual([])
+  }
 
   // The money of the customer is settled: the Customer Advances account
   // carries the money of the receipts that were booked and of no other.
