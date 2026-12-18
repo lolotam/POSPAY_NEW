@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { isKnet } from '@/lib/accounting/knet-method'
+import { isKnetBankAccountRefusal } from '@/lib/pos/payment-refusal'
 import type { paymentAttemptView } from '@/lib/pos/payment-attempts'
 import type { CheckoutAttempt } from '@/lib/pos/checkout-intent'
 import { moneyText } from '@/lib/utils/money-values'
@@ -28,7 +29,16 @@ type SaleBody = {
 }
 type View = ReturnType<typeof paymentAttemptView> & { created?: boolean }
 const endpoint = '/api/pos/payment-attempts'
-const control = 'min-h-11 rounded-lg border px-3 disabled:opacity-50'
+/**
+ * The touch target of every control of the dialog (fix round 2, P3-6).
+ *
+ * `min-h-11` is 2.75rem, and a rem is 14px in this app (src/app/globals.css),
+ * so it is 38.5px and not 44px; and a utility of the `utilities` layer beats
+ * the 44px of the base layer that the theme puts on the fields below 1280px.
+ * The same class as the decision of the manager carries: 44 by 44 below xl,
+ * the compact box on a desktop.
+ */
+const control = 'min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 disabled:opacity-50'
 /**
  * True when the leg is paid with a terminal (a card or a KNET).
  *
@@ -73,11 +83,15 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
   onSettled?: () => void
 }) {
   const t = useTranslations('posCheckout.terminalAttempt')
+  const checkoutErrors = useTranslations('posCheckout')
   const split = useTranslations('pos.billSplit')
   const [row, setRow] = useState<View>()
   const [missing, setMissing] = useState(false)
   const [mayCharge, setMayCharge] = useState(false)
   const [error, setError] = useState(false)
+  // The refusal of the sale of a verified approval names the setting the
+  // cashier has to fix (fix round 1, P1-1).
+  const [refusal, setRefusal] = useState(false)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
   // The terminal of every leg that is paid with one: a sale may be paid with two
@@ -123,11 +137,21 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
     writing.current = true
     setBusy(true)
     setError(false)
+    setRefusal(false)
     try {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })
-      if (!response.ok) throw new Error()
+      if (!response.ok) {
+        // A manager verified the approval and the sale of the snapshot was
+        // refused: the answer carries the refusal of the sale route in `sale`,
+        // and a refusal that names the setting the cashier has to fix is
+        // answered with the sentence of that setting.
+        const answer = await response.json().catch(() => null)
+        const sale = answer && typeof answer === 'object' ? (answer as { sale?: unknown }).sale : null
+        if (isKnetBankAccountRefusal(sale)) setRefusal(true)
+        throw new Error()
+      }
       const updated: View = await response.json()
       setRow(updated)
       setMissing(false)
@@ -201,7 +225,7 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
     <PendingAttemptDialog isOpen aboveSplitPanel processing={working} onClose={onClose}
       message={row ? t('protected') : t('prepare')}
       onResend={canFinish ? onFinish : undefined} resendLabel={split('finish')}>
-      {error && <p role="alert">{t('requestFailed')}</p>}
+      {error && <p role="alert">{refusal ? checkoutErrors('errors.knetBankAccountMissing') : t('requestFailed')}</p>}
       <fieldset disabled={working} className="grid gap-2">
         {missing && sale && <>
           {terminalLegs.map(index => {
@@ -237,7 +261,14 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
         {(released || (missing && !error)) && onRelease &&
           <Button className={control} onClick={onRelease}>{t('release')}</Button>}
         {(!row || row.state === 'review' || pending || approved) &&
-          <Button className={control} onClick={() => { setMayCharge(false); void refresh() }}>{t('refresh')}</Button>}
+          // A refresh by hand starts again: the refusal of the command that
+          // failed before it is over, so a read that fails now is answered
+          // with the generic sentence and never with the sentence of the bank
+          // account of KNET (fix round 2, P3-6). The refusal is cleared HERE
+          // and not in `refresh` itself: `refresh` is also what a failed
+          // command calls to read the row again, and that call has to keep the
+          // refusal of the command it answers.
+          <Button className={control} onClick={() => { setMayCharge(false); setRefusal(false); void refresh() }}>{t('refresh')}</Button>}
       </fieldset>
     </PendingAttemptDialog>
   )

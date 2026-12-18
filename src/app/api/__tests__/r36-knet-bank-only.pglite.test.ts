@@ -257,6 +257,18 @@ function codeOf(body: unknown): string | undefined {
   return (body as { code?: string } | null)?.code
 }
 
+/**
+ * The setting the refusal names, as the route answers it (fix round 2, P2-1).
+ *
+ * A screen that carries KNET money answers the sentence of the bank account of
+ * KNET only when the answer names that setting, so a route that rebuilds the
+ * body of the refusal by hand and drops the field sends the owner to a setting
+ * that is already right.
+ */
+function settingOf(body: unknown): string | undefined {
+  return (body as { setting?: string } | null)?.setting
+}
+
 type GlRow = typeof schema.glEntries.$inferSelect
 
 async function glRows(): Promise<GlRow[]> {
@@ -832,6 +844,10 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       const answer = await pay()
       expect(answer.status).toBe(400)
       expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+      // The answer names the setting the owner has to fix (fix round 2, P2-1):
+      // a screen that collects a KNET amount on a part that was issued before
+      // reads it, and a body rebuilt by hand used to drop it.
+      expect(settingOf(answer.body)).toBe('knet_bank_account')
 
       const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
       expect(payments).toHaveLength(0)
@@ -860,6 +876,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       const answer = await pay()
       expect(answer.status).toBe(400)
       expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+      expect(settingOf(answer.body)).toBe('knet_bank_account')
 
       const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
       expect(payments).toHaveLength(0)
@@ -908,6 +925,9 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(answer.body).toMatchObject({ error: expect.stringMatching(/^Accounting not configured: missing Cash account\./) })
       expect(answer.status).toBe(400)
       expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+      // A refusal that is about another account of the company names no
+      // setting: the answer keeps the shape it always had.
+      expect(settingOf(answer.body)).toBeUndefined()
 
       const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
       expect(payments).toHaveLength(0)
@@ -1675,6 +1695,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
 
       expect(answer.status).toBe(400)
       expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+      expect(settingOf(answer.body)).toBe('knet_bank_account')
       const modes = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
       expect(modes.some((mode) => mode.methodKey === 'knet')).toBe(false)
     })
@@ -1722,6 +1743,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
 
       expect(answer.status).toBe(400)
       expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+      expect(settingOf(answer.body)).toBe('knet_bank_account')
       const [mode] = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
       expect(mode.defaultAccountId).toBe(ACC_BANK)
     })

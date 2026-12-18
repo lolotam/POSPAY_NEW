@@ -21,6 +21,7 @@ import {
   Clock, CheckCircle, XCircle, AlertCircle, Loader2
 } from 'lucide-react'
 import { isItemAvailable, formatAvailabilityWindow } from '@/lib/utils/menu-availability'
+import { namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 
 interface Table {
   id: string
@@ -130,6 +131,7 @@ export function OrderDetailDrawer({
   const tPos = useTranslations('pos')
   const tSales = useTranslations('sales')
   const offlinePayment = useTranslations('posCheckout.offlineCash')
+  const checkoutErrors = useTranslations('posCheckout')
   const { currency } = useCurrency()
   const orderTypeLabels: Record<string, string> = {
     dine_in: tPos('orderType.dineIn'),
@@ -449,8 +451,19 @@ export function OrderDetailDrawer({
       })
 
       if (!res.ok) {
-        const error = await res.json()
-        toast.error(settleErrorMessage(error))
+        const error = await res.json().catch(() => null)
+        // A refusal that names the setting the cashier has to fix (the bank
+        // account of KNET, the assignment of the cashier on the register of the
+        // shift) is answered with the sentence of that setting (fix round 1,
+        // P1-1).
+        const named = namedPaymentRefusal(res.status, error)
+        toast.error(
+          named === 'knetBankAccount'
+            ? checkoutErrors('errors.knetBankAccountMissing')
+            : named === 'staffProfileMissing'
+              ? checkoutErrors('posPage.staffProfileMissing')
+              : settleErrorMessage(error),
+        )
         return
       }
 

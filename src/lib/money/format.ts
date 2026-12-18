@@ -141,6 +141,15 @@ export type MoneyParseResult =
   | { ok: true; value: string }
   | { ok: false; reason: 'empty' | 'not_a_number' | 'too_many_decimals' | 'out_of_range' }
 
+/**
+ * Reads Arabic-Indic digits and the Arabic decimal separator as their ASCII
+ * equivalents, so a screen that reads a typed amount itself sees the same
+ * digits the parser of the money module sees.
+ */
+export function normalizeMoneyDigits(text: string): string {
+  return normalizeDigits(text)
+}
+
 /** Reads Arabic-Indic digits and the Arabic decimal separator as their ASCII equivalents. */
 function normalizeDigits(text: string): string {
   let normalized = ''

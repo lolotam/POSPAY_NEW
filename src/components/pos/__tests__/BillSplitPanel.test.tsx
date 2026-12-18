@@ -8,6 +8,7 @@ import arPos from '../../../../messages/ar/pos.json'
 import enErrors from '../../../../messages/en/errors.json'
 import enPos from '../../../../messages/en/pos.json'
 import {BillSplitPanel} from '../BillSplitPanel'
+import enCheckout from '../../../../messages/en/posCheckout.json'
 jest.mock('@/hooks/useRealtimeData',()=>({useRealtimeData:jest.fn()}))
 it('defers the order read until requested',()=>{
   renderWithIntl(<BillSplitPanel orderId="t7" currency="KWD"/>)
@@ -394,6 +395,35 @@ it.each(['ar','en'] as const)('selects the sparse unpaid part and protects the t
     expect(writes[0]).toMatchObject({action:'protect_payment',restaurantBillPartId:'part-4',allocatedTotal:'1.250',
       total:'1.500',payments:[{method:'knet',terminalId:'TERM',amount:'1.500'}]})
   }finally{global.fetch=original;global.CSS=css}
+})
+
+it.each([
+  { status: 400, body: { error: 'Accounting not configured', code: 'GL_ACCOUNTS_MISSING', setting: 'knet_bank_account' }, message: enCheckout.errors.knetBankAccountMissing },
+  { status: 403, body: { error: 'This cashier is not assigned to the register of this shift.', code: 'PROFILE_USER_MISSING' }, message: enCheckout.posPage.staffProfileMissing },
+])('answers a refused KNET split payment (HTTP $status) with the sentence of its setting', async ({ status, body, message }) => {
+  const original = global.fetch, css = global.CSS
+  global.CSS = { ...css, supports: () => false } as typeof CSS
+  const part = { id: 'part-4', partNo: 4, total: '1.250', subtotal: '1.250', discountAmount: '0.000', tipAmount: '0.000', taxAmount: '0.000', lines: [] }
+  const bill = { id: 't7', tenantId: 't', splitActor: 'a', orderType: 'dine_in', tableId: 'T7', total: '2.500', items: [], updatedAt: 'v1',
+    split: { currency: 'KWD', allocationDigest: 'digest', protected: false, canRedistribute: false, rate: '1', parts: [part] } }
+  global.fetch = jest.fn(async (_url: string, options?: RequestInit) => options?.method
+    ? { ok: false, status, json: async () => body }
+    : { ok: true, json: async () => bill }) as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId="t7" currency="KWD" />, { locale: 'en' })
+    fireEvent.click(screen.getByTestId('bill-split'))
+    fireEvent.click(await screen.findByTestId('split-pay'))
+    fireEvent.click(screen.getByTestId('split-method-knet'))
+    for (const [name, value] of [['terminal', 'TERM'], ['date', '2026-12-16']]) {
+      fireEvent.change(screen.getByTestId('split-' + name), { target: { value } })
+    }
+    fireEvent.click(screen.getByTestId('split-submit'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  } finally {
+    window.sessionStorage.removeItem(checkoutStorageKey({ kind: 'sale', tenantId: bill.tenantId, userId: bill.splitActor, billId: 'split:t7' }))
+    global.fetch = original
+    global.CSS = css
+  }
 })
 
 it.each([

@@ -2,6 +2,7 @@ import enErrors from '../../../messages/en/errors.json'
 import { logError } from '@/lib/ai/error-logger'
 import { GLAccountsMissingError, GL_ACCOUNTS_MISSING_CODE } from '@/lib/accounting/gl-refusal'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import { refusalSetting } from '@/lib/accounting/knet-bank-account-setting'
 
 // The code of a posting refused because an account is not configured. It
 // lives with the other refusals of the ledger (R36), and it is re-exported
@@ -72,7 +73,14 @@ export class LayawayPostingFailedError extends Error {
 /** The coded answer of a refused posting. */
 export interface LayawayPostingRefusal {
   status: 400 | 409
-  body: { error: string; code: string }
+  /** The `setting` names the setting the owner has to fix, when there is one (fix round 1, P2-1). */
+  body: { error: string; code: string; setting?: string }
+}
+
+/** The name of the setting the refusal carries, when it carries one. */
+function settingOf(error: unknown): { setting?: string } {
+  const setting = refusalSetting(error)
+  return setting ? { setting } : {}
 }
 
 /**
@@ -87,7 +95,7 @@ export function layawayPostingRefusal(error: unknown): LayawayPostingRefusal | n
   if (error instanceof GLAccountsMissingError) {
     return {
       status: 400,
-      body: { error: error.message, code: GL_ACCOUNTS_MISSING_CODE },
+      body: { error: error.message, code: GL_ACCOUNTS_MISSING_CODE, ...settingOf(error) },
     }
   }
 
@@ -103,6 +111,7 @@ export function layawayPostingRefusal(error: unknown): LayawayPostingRefusal | n
       body: {
         error: error.message,
         code: error.code,
+        ...settingOf(error),
       },
     }
   }

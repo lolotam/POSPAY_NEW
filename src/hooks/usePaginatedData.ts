@@ -25,6 +25,14 @@ interface UsePaginatedDataOptions {
   additionalParams?: Record<string, string>
   /** Whether to enable real-time updates (default: true) */
   realtimeEnabled?: boolean
+  /**
+   * Whether the query runs at all (default: true).
+   *
+   * A query that is off sends no request and keeps its last answer, so a
+   * screen that reads the same number from the query it already runs does not
+   * pay for a second request (fix round 1, P2-2).
+   */
+  enabled?: boolean
   /** Search debounce delay in ms (default: 300) */
   searchDebounce?: number
 }
@@ -48,8 +56,15 @@ interface UsePaginatedDataReturn<T> {
   setPageSize: (pageSize: number) => void
   /** Update additional params (e.g., filters) */
   setAdditionalParams: (params: Record<string, string>) => void
-  /** Manually trigger a refresh */
-  refresh: () => void
+  /**
+   * Manually trigger a refresh.
+   *
+   * The promise of the read is returned, so a caller that awaits the refresh
+   * (a screen that closes a dialog and frees its own `processing` flag once the
+   * list behind it is new) keeps waiting for the list, exactly as it did before
+   * the `enabled` option existed (fix round 2, P2-3).
+   */
+  refresh: () => Promise<void>
   /** Whether real-time updates are active */
   isRealtime: boolean
 }
@@ -83,6 +98,7 @@ export function usePaginatedData<T>({
   additionalParams = {},
   realtimeEnabled = true,
   searchDebounce = 300,
+  enabled = true,
 }: UsePaginatedDataOptions): UsePaginatedDataReturn<T> {
   // Initialize page size from localStorage or default
   const [pageSize, setPageSizeState] = useState(() => {
@@ -107,7 +123,11 @@ export function usePaginatedData<T>({
     total: 0,
     totalPages: 0,
   })
-  const [loading, setLoading] = useState(true)
+  // A query that is off from its very first render never loads anything, so
+  // it is not loading either: a screen that reads `loading` of a query it
+  // switched off would otherwise wait for a read that is never sent (fix
+  // round 2, P2-3). A query that is on starts loading, exactly as before.
+  const [loading, setLoading] = useState(enabled)
   const [error, setError] = useState<string | null>(null)
   const [dynamicParams, setDynamicParams] = useState<Record<string, string>>({})
 
@@ -240,14 +260,18 @@ export function usePaginatedData<T>({
 
   // Initial fetch and fetch on dependencies change
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
-    fetchData()
-  }, [fetchData])
+    void fetchData()
+  }, [fetchData, enabled])
 
   // Real-time updates
   const { isRealtime } = useRealtimeData(fetchData, {
     entityType,
-    enabled: realtimeEnabled,
+    enabled: realtimeEnabled && enabled,
     refreshOnMount: false, // We handle initial fetch above
   })
 
@@ -270,6 +294,19 @@ export function usePaginatedData<T>({
     setDynamicParams(params)
   }, [])
 
+  // A query that is off is never refreshed by hand either: it holds no answer
+  // of its own that the screen does not already read from the query it runs.
+  //
+  // The promise of the read is returned (fix round 2, P2-3): `refresh` was the
+  // read itself before the `enabled` option existed, and the callers that
+  // `await` it — a collection dialog that closes when the list behind it is
+  // new, a seeding button that frees its lock once the names it already has
+  // are read — must keep waiting for the read.
+  const refresh = useCallback(async (): Promise<void> => {
+    if (!enabled) return
+    await fetchData()
+  }, [enabled, fetchData])
+
   return {
     data,
     pagination,
@@ -280,7 +317,7 @@ export function usePaginatedData<T>({
     setPage,
     setPageSize,
     setAdditionalParams,
-    refresh: fetchData,
+    refresh,
     isRealtime,
   }
 }

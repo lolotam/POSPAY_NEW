@@ -11,6 +11,9 @@ import arabic from '../../../messages/ar/restaurant.json'
 import posEN from '../../../messages/en/pos.json'
 import posAR from '../../../messages/ar/pos.json'
 import {offlineReason} from './offline-reason'
+import {namedPaymentRefusal} from '@/lib/pos/payment-refusal'
+import checkoutEN from '../../../messages/en/posCheckout.json'
+import checkoutAR from '../../../messages/ar/posCheckout.json'
 import en from '../../../messages/en/sales.json'
 import ar from '../../../messages/ar/sales.json'
 
@@ -265,6 +268,10 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
  const [approvalCode,setCode]=useState('')
  const [target,setTarget]=useState('')
  const [retry,remember]=useState<{body:string,id:string}>()
+ // The refusal of the server that names the setting the manager has to fix:
+ // it is answered with the sentence of that setting, not with the generic one.
+ const [refusal,setRefusal]=useState('')
+ const checkout=(locale==='ar'?checkoutAR:checkoutEN)
  async function decide(row:Row,choice:Decision){
    const disposition=choice==='refund'||choice==='original_settlement'
    const preparation=['terminal_operated','cash_received','no_cash','still_uncertain'].includes(choice)
@@ -282,15 +289,25 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
      association:choice==='correct_association'?{tableId:target}:undefined}
    const body=JSON.stringify([row.id,data])
    const id=retry?.body===body?retry.id:crypto.randomUUID()
-   remember({body,id});working(true)
+   remember({body,id});working(true);setRefusal('')
    try{
      const res=await fetch('/api/pos/offline/reviews/'+row.id+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},
        body:JSON.stringify({...data,decisionId:id})})
-     if(!res.ok)throw Error()
+     if(!res.ok){
+       // The answer of a refusal is read: a KNET amount the ledger refused
+       // because the KNET mode of payment carries no bank account, and a
+       // cashier who is not assigned to the register of the shift, are
+       // answered with the sentence of the setting (fix round 1, P1-1).
+       const answer=await res.json().catch(()=>null)
+       const named=namedPaymentRefusal(res.status,answer)
+       if(named){setRefusal(named==='knetBankAccount'?checkout.errors.knetBankAccountMissing:checkout.posPage.staffProfileMissing);return}
+       throw Error()
+     }
      onDone()
    }catch{onError()}finally{working(false)}
  }
  return <>
+       {refusal&&<p role="alert">{refusal}</p>}
        <Input className={touch} value={reason} onValueChange={setReason} aria-label={t.reason} placeholder={t.reason}/>
        {row.decisions.some(x=>x==='transfer'||x==='correct_association')&&<Input className={touch} value={target} onValueChange={setTarget} aria-label={t.target} placeholder={t.target}/>}
        {isLate&&!row.terminalId&&!row.allocationId&&<>
