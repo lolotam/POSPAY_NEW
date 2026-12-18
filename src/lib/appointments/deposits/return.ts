@@ -45,7 +45,8 @@ export function depositAppliedOnSale(facts: DepositFact[], saleId: string, curre
     net: toMinor(event.amount, currency) - unappliedOf(event.id),
   }))
   const netApplied = applications.reduce((total, application) => total + application.net, ZERO)
-  return { applies, applications, netApplied: netApplied < ZERO ? ZERO : netApplied }
+  const grossApplied = applies.reduce((total, event) => total + toMinor(event.amount, currency), ZERO)
+  return { applies, applications, netApplied: netApplied < ZERO ? ZERO : netApplied, grossApplied }
 }
 
 /**
@@ -68,18 +69,30 @@ export async function readDepositReturnShare(tx: TenantDb, tenantId: string, sal
   currency: string
   /** The return takes the last line of the sale that is left. */
   allOriginalLinesReturned?: boolean
+  /**
+   * The total of the returns that were already posted against the sale.
+   *
+   * The caller reads them (the route reads them with the scope of the company
+   * lifted, because a return may have been posted in another branch) and
+   * passes the sum here: the share of this return is a share of the goods
+   * that came back SO FAR, never a share of the goods of this return alone.
+   */
+  priorReturnedTotal?: string
 }) {
   const empty = { deposit: null, share: ZERO, allocations: [] as DepositReturnAllocation[], netApplied: ZERO }
   const [deposit] = await tx.select().from(serviceDeposits).where(and(
     eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.saleId, saleId)))
   if (!deposit) return empty
   const facts = await readDepositFacts(tx, deposit)
-  const { applies, applications, netApplied } = depositAppliedOnSale(facts, saleId, input.currency)
+  const { applies, applications, netApplied, grossApplied } = depositAppliedOnSale(facts, saleId, input.currency)
   if (netApplied <= ZERO) return { deposit, share: ZERO, allocations: [], netApplied }
   const share = depositReturnShareMinor({
     returnTotal: toMinor(input.returnTotal, input.currency),
     saleTotal: toMinor(input.saleTotal, input.currency),
+    grossApplied,
     netApplied,
+    priorUnapplied: grossApplied - netApplied,
+    priorReturnedTotal: toMinor(input.priorReturnedTotal ?? '0', input.currency),
     allOriginalLinesReturned: input.allOriginalLinesReturned === true,
   })
   if (share <= ZERO) return { deposit, share: ZERO, allocations: [], netApplied }
@@ -116,6 +129,34 @@ export async function readSaleDepositApplied(tx: TenantDb, tenantId: string, sal
   const facts = await readDepositFacts(tx, deposit)
   const { netApplied } = depositAppliedOnSale(facts, saleId, deposit.currency)
   return fromMinor(netApplied, deposit.currency)
+}
+
+/**
+ * The money of the deposit that the sale holds, with the money the earlier
+ * returns already took back.
+ *
+ * The screen of the return plans the share of the return with it, the way
+ * the server plans it: the share of a return is a share of the goods that
+ * came back so far, so the screen needs the money the deposit applied BEFORE
+ * the returns took it back, and not only what is left of it.
+ *
+ * @param tx - The transaction of the company
+ * @param tenantId - The company of the sale
+ * @param saleId - The sale that was funded by the deposit
+ * @param currency - The currency of the money
+ */
+export async function readSaleDepositReturnBasis(tx: TenantDb, tenantId: string, saleId: string, currency: string) {
+  const [deposit] = await tx.select().from(serviceDeposits).where(and(
+    eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.saleId, saleId)))
+  if (!deposit) return null
+  const facts = await readDepositFacts(tx, deposit)
+  const { netApplied, grossApplied } = depositAppliedOnSale(facts, saleId, currency)
+  const priorUnapplied = grossApplied - netApplied
+  return {
+    grossApplied: fromMinor(grossApplied, currency),
+    netApplied: fromMinor(netApplied, currency),
+    priorUnapplied: fromMinor(priorUnapplied < ZERO ? ZERO : priorUnapplied, currency),
+  }
 }
 /**
  * The accounts of the ledger that carry the money of a return of a deposit.

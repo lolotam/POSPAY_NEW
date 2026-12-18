@@ -16,6 +16,7 @@ import { authorizeDepositBranches } from './access'
 import { depositMinor } from './balance'
 import { findDepositBooking, listDepositOpenings } from './collection'
 import { convertDepositCredit } from './credit'
+import { depositCustomerLockMode } from './customer-lock'
 import { allocateDepositSources, readDepositLiability } from './liability'
 import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { hasDepositProviderReview, lockDepositOpening, lockAppointmentDeposit, writeDepositReceipt } from './transaction'
@@ -206,8 +207,17 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     if (mutation.input.version !== (instruction?.version ?? 1)) return bookingFailure('DEPOSIT_REFUND_CHANGED', 409)
     if (!await lockBookingUsers(tx, tenantId, [access.actor.id])
       || !await authorizeDepositBranches(tx, session, 'payout', [branchId])) return bookingFailure('NOT_FOUND', 404)
+    // Station 4.11 (Carbon round 4, finding 5): the money of a returned
+    // deposit may become the store credit of the customer, and the write of
+    // the credit takes the row of the customer FOR UPDATE. A writer that took
+    // that row FOR SHARE and raised the lock afterwards met another writer of
+    // the same customer on the two rows in the opposite order (40P01). The
+    // lock is therefore taken FOR UPDATE from the start when the operation may
+    // convert the money of the deposit into the credit of the customer, and
+    // FOR SHARE otherwise (docs/pospay/LOCK_ORDER.md).
     const [customer] = await tx.select({ id: customers.id }).from(customers)
-      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, deposit.customerId))).for('share')
+      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, deposit.customerId)))
+      .for(depositCustomerLockMode({ paying, method: locked.instruction?.method }))
     if (!customer) return bookingFailure('NOT_FOUND', 404)
     const booking = await findDepositBooking(tx, tenantId, appointmentId)
     if (!booking) return bookingFailure('NOT_FOUND', 404)
@@ -238,7 +248,7 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       if (destination === undefined) return bookingFailure('DEPOSIT_REFUND_DESTINATION', 422)
       if (method === 'wamd' && !await wamdPayoutEligible(tx, tenantId, refund.currency)) return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
       const account = method === 'cash' || method === 'credit' ? null
-        : await readDepositBankMode(tx, tenantId, method, true)
+        : await readDepositBankMode(tx, tenantId, method, true, refund.currency)
       if (method !== 'cash' && method !== 'credit' && !account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
       await tx.insert(serviceDepositRefundInstructions).values({
         tenantId, depositId: deposit.id, refundId, selectedBy: access.actor.id, method, destination, bankAccountId: account,
@@ -258,14 +268,18 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       eq(serviceDepositRefundInstructions.id, instruction.id), eq(serviceDepositRefundInstructions.version, instruction.version))
     if (!paying && mutation.action === 'reconcileRefund') {
       const unknown = mutation.input.outcome === 'unknown'
-      await tx.update(serviceDepositRefundInstructions).set({
-        state: unknown ? 'uncertain' : 'rejected', evidence: proof, updatedAt: now, version: instruction.version + 1,
-      }).where(scope)
+      // Station 4.11 (Carbon round 4, finding 2): the request that replaces a
+      // refused one is written BEFORE the refusal. The database refuses a
+      // refusal that leaves the money of the customer without a request
+      // (P4015): the money of the customer is never promised twice.
       if (!unknown) await tx.insert(serviceDepositRefunds).values({
         tenantId, depositId: deposit.id, operationId: key, purpose: refund.purpose, amount: refund.amount,
         currency: refund.currency, branchId, requestedBy: access.actor.id, reason: 'Verified nonpayment', state: 'due',
         checkoutMethod: refund.checkoutMethod,
       })
+      await tx.update(serviceDepositRefundInstructions).set({
+        state: unknown ? 'uncertain' : 'rejected', evidence: proof, updatedAt: now, version: instruction.version + 1,
+      }).where(scope)
       await appendDepositEvent(tx, {
         id: randomUUID(), tenantId, depositId: deposit.id, sequence: (facts.at(-1)?.sequence ?? 0) + 1,
         operationId: key, kind: 'decision', amount: '0', currency: refund.currency, branchId,
@@ -356,7 +370,7 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     } else {
       const method = instruction.method === 'wamd' ? 'wamd' : 'bank_transfer'
       if (method === 'wamd' && !await wamdPayoutEligible(tx, tenantId, refund.currency)) return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
-      if (!account || account !== await readDepositBankMode(tx, tenantId, method, true)) {
+      if (!account || account !== await readDepositBankMode(tx, tenantId, method, true, refund.currency)) {
         return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
       }
     }

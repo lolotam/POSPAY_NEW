@@ -23,7 +23,7 @@ type Detail = {
   openings: { id: string; profileId: string; name: string }[]
 }
 
-export function DepositCollection({ appointmentId }: { appointmentId: string }) {
+export function DepositCollection({ appointmentId, refresh }: { appointmentId: string; refresh?: number }) {
   const t = useTranslations('serviceAppointments')
   const describe = useBookingError()
   const path = `${bookingApi}/${appointmentId}/deposit`
@@ -35,16 +35,20 @@ export function DepositCollection({ appointmentId }: { appointmentId: string }) 
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [revision, refresh] = useState(0)
+  const [revision, reload] = useState(0)
   const { pending, remember, clear } = usePendingBookingWrite<object, boolean>('deposit', appointmentId)
   const uncertain = !!pending
+  // Station 4.11 (Carbon round 4, finding 9): the card reads the deposit again
+  // when the appointment changes (a new version of the booking, a waiver of an
+  // exception), so the amount and the state it shows are never the ones of a
+  // deposit that was changed by somebody else.
   useEffect(() => {
     let active = true
     bookingRequest<Detail>(path).then(value => { if (active) setDetail(value) }, () => {
       if (active) setError(t('deposit.loadFailed'))
     })
     return () => { active = false }
-  }, [path, revision, t])
+  }, [path, revision, refresh, t])
 
   if (!detail) return error ? <p role="alert">{error}</p> : <p role="status">{t('deposit.loading')}</p>
   const { deposit } = detail
@@ -68,12 +72,12 @@ export function DepositCollection({ appointmentId }: { appointmentId: string }) 
       clear(current)
       if (current.display && deposit) setDetail(detail => detail && ({ ...detail, methods: [],
         deposit: { ...deposit, state: 'held', version: result.version ?? deposit.version } }))
-      else refresh(value => value + 1)
+      else reload(value => value + 1)
     } catch (cause) {
       setError(describe(cause))
       if (isDecisiveBookingError(cause) && cause.status < 500) {
         clear(current)
-        if (cause.status === 409) refresh(value => value + 1)
+        if (cause.status === 409) reload(value => value + 1)
       }
     } finally { setBusy(false) }
   }
@@ -87,7 +91,7 @@ export function DepositCollection({ appointmentId }: { appointmentId: string }) 
     {deposit?.state === 'link_pending' && <p role="status">{t('deposit.pending')}</p>}
     {deposit && <DepositLink appointmentId={appointmentId} branchId={detail.branchId}
       appointmentVersion={detail.appointmentVersion} depositVersion={deposit.version}
-      onChange={() => refresh(value => value + 1)} />}
+      onChange={() => reload(value => value + 1)} />}
     {detail.canAgree && <div className="grid gap-2">
       <Input className={control} aria-label={t('deposit.amount')} inputMode="decimal"
         value={amount} onValueChange={setAmount} disabled={busy || uncertain} />

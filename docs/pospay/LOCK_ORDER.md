@@ -86,6 +86,14 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   order (`40P01`). The row is now written with the version it was read with, so a return that
   meets a concurrent change of the deposit never writes over it (proof
   `src/lib/appointments/__tests__/service-deposit-lock-order.test.ts`).
+- **The row of the customer FOR UPDATE when the money of a deposit may become the credit of the
+  customer.** The payout of a deposit took the row of the customer FOR SHARE and raised it to
+  FOR UPDATE later, inside the write of the credit: two writers of the same customer took the
+  two rows in the opposite order and met with `40P01`. The row is now taken FOR UPDATE from the
+  start when the operation may convert the money of the deposit, and FOR SHARE otherwise
+  (`src/lib/appointments/deposits/customer-lock.ts`, used by
+  `src/lib/appointments/deposits/refunds.ts`). The order of the slots never changes: the key of
+  the deposit (slot 3) and the row of the deposit come before the customer (slot 8).
 - **The stock before the accounts of the ledger.** Every writer of both takes the rows
   of `warehouse_stock` first and the accounts of `chart_of_accounts` after them
   (`POST /api/sales`, the void of an invoice, the completion of a layaway, the invoice

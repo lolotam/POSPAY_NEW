@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
-import { depositRouteError } from '@/lib/appointments/deposits/route-error'
+import { depositRouteError, depositRouteRefusal } from '@/lib/appointments/deposits/route-error'
 
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({}))
@@ -70,6 +70,42 @@ it('answers the refusal of the database that promises the money twice with a con
   expect(other.status).toBe(503)
 })
 
+it('answers a refusal of the deposit of a sale with a conflict or an unprocessable answer (finding 7)', async () => {
+  // The world moved under the write: the caller reloads the deposit and
+  // decides again.
+  for (const code of ['DEPOSIT_CHANGED', 'DEPOSIT_CHECKOUT_CHANGED', 'DEPOSIT_CHECKOUT_BALANCE',
+    'DEPOSIT_EXCESS_METHOD']) {
+    const conflict = depositRouteError(new Error(code))
+    expect(conflict.status).toBe(409)
+    expect(await conflict.json()).toEqual({ code })
+  }
+  // The accounts of the company, the input of the caller or the policy of the
+  // owner: the caller has to fix it, the screen stays usable.
+  for (const code of ['DEPOSIT_GL_ACCOUNTS_MISSING', 'DEPOSIT_GL_ACCOUNTS_INVALID', 'DEPOSIT_INVALID_AMOUNT',
+    'DEPOSIT_CREDIT_UNAVAILABLE', 'DEPOSIT_EXCESS_REQUIRED']) {
+    const unprocessable = depositRouteError(new Error(code))
+    expect(unprocessable.status).toBe(422)
+    expect(await unprocessable.json()).toEqual({ code })
+  }
+  // The refusal of the database (P4012 and 23514) is a conflict, and the
+  // refusal of the policy of the credit (P4017) is unprocessable.
+  expect(depositRouteError(Object.assign(new Error('mismatch'), { code: 'P4012' })).status).toBe(409)
+  expect(depositRouteError(Object.assign(new Error('mismatch'), { code: '23514',
+    constraint: 'service_deposits_liability_cap' })).status).toBe(409)
+  expect(depositRouteError(Object.assign(new Error('policy'), { code: 'P4017' })).status).toBe(422)
+})
+
+it('leaves a failure that is not a refusal of the deposit to the route (finding 7)', () => {
+  // A fault of the server stays a fault of the server: the route answers it
+  // the way it always did.
+  expect(depositRouteRefusal(new Error('boom'))).toBeNull()
+  expect(depositRouteRefusal(Object.assign(new Error('other'), { code: '23514',
+    constraint: 'some_other_constraint' }))).toBeNull()
+  // The refusals of the deposit are mapped.
+  expect(depositRouteRefusal(new Error('DEPOSIT_GL_ACCOUNTS_MISSING'))?.status).toBe(422)
+  expect(depositRouteRefusal(Object.assign(new Error('mismatch'), { code: 'P4012' }))?.status).toBe(409)
+})
+
 it('answers the refusal of the database that forbids the store credit with an unprocessable answer', async () => {
   // The store credit of the customer is a choice of the staff for the money of
   // a RETURNED deposit only. The application refuses it with
@@ -85,4 +121,37 @@ it('answers the refusal of the database that forbids the store credit with an un
     new Error('SERVICE_DEPOSIT_REFUND_INSTRUCTION_POLICY_INVALID'), { code: 'P4017' }) }))
   expect(wrapped.status).toBe(422)
   expect(await wrapped.json()).toEqual({ code: 'DEPOSIT_CREDIT_UNAVAILABLE' })
+})
+
+it('answers the conflict of the open instructions of a deposit with a conflict (finding B)', async () => {
+  // The unique index of the open instructions of a deposit allows only ONE
+  // instruction per deposit: a write that meets an open instruction is a
+  // conflict of the world (the money of the customer is already claimed by
+  // it), never a fault of the server.
+  const conflict = depositRouteError(Object.assign(
+    new Error('duplicate key value violates unique constraint "service_deposit_refund_open_key"'),
+    { code: '23505', constraint: 'service_deposit_refund_open_key' }))
+  expect(conflict.status).toBe(409)
+  expect(await conflict.json()).toEqual({ code: 'DEPOSIT_REFUND_CHANGED' })
+
+  // The refusal that is wrapped keeps its answer.
+  const wrapped = depositRouteError(new Error('outer', { cause: Object.assign(
+    new Error('duplicate key value violates unique constraint "service_deposit_refund_open_key"'),
+    { code: '23505', constraint: 'service_deposit_refund_open_key' }) }))
+  expect(wrapped.status).toBe(409)
+  expect(await wrapped.json()).toEqual({ code: 'DEPOSIT_REFUND_CHANGED' })
+
+  // The route of a sale that writes more than the deposit maps it too: the
+  // sale of a deposit that meets an open instruction is a conflict as well.
+  expect(depositRouteRefusal(Object.assign(
+    new Error('duplicate key value violates unique constraint "service_deposit_refund_open_key"'),
+    { code: '23505', constraint: 'service_deposit_refund_open_key' }))?.status).toBe(409)
+
+  // The code of the application answers the same way.
+  expect(depositRouteError(new Error('DEPOSIT_REFUND_CHANGED')).status).toBe(409)
+
+  // Another unique index is not a conflict of the deposit: it stays a fault of
+  // the server.
+  expect(depositRouteError(Object.assign(new Error('duplicate key'),
+    { code: '23505', constraint: 'some_other_index' })).status).toBe(503)
 })

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { z } from 'zod'
 import { accountingSettings, gatewayTransactions, sales, serviceAppointmentLines, serviceDepositRefundInstructions,
   serviceDepositRefunds, serviceDeposits } from '@/lib/db/schema'
@@ -21,6 +21,7 @@ import { planDepositCheckout, type appointmentCheckoutSchema, type ExcessMethod 
 import { findDepositBooking, resolveDepositTender, tenantPaymentInfo } from './collection'
 import { convertDepositCredit } from './credit'
 import { allocateDepositSources, depositLeftovers, readDepositLiability, readOpenDepositRefunds } from './liability'
+import { depositExcessChoices } from './excess-choices'
 import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { hasDepositProviderReview, hasUncertainDepositCheckout, lockAppointmentDeposit } from './transaction'
 
@@ -88,14 +89,23 @@ export async function prepareDepositCheckout(tx: TenantDb, session: TenantSessio
   // bill: the methods of the payment link are offered only when one of
   // THOSE receipts is a receipt of the payment link.
   const leftovers = depositLeftovers(sources, bill < available ? bill : available)
+  // The ways the excess may leave the salon. The shared helper runs over the
+  // receipts that are left after the bill of the sale, so the screen of the
+  // point of sale and the server offer and accept the same ways (station 4.11).
   const allowed: ExcessMethod[] = []
   if (appointment.excess && deposit && await authorizeDepositBranches(tx, session, 'payout', [branchId])) {
-    allowed.push('cash', 'credit')
-    if (leftovers.some(part => part.source.event.method === 'online')) {
-      allowed.push('bank_transfer')
-      const tenant = await tenantPaymentInfo(tx, tenantId)
-      if (tenant?.country === 'KW' && currency === 'KWD') allowed.push('wamd')
-    }
+    const tenant = await tenantPaymentInfo(tx, tenantId)
+    const companyAllowed: ExcessMethod[] = ['cash', 'credit', 'bank_transfer']
+    if (tenant?.country === 'KW' && currency === 'KWD') companyAllowed.push('wamd')
+    allowed.push(...depositExcessChoices({
+      sources: sources.map(source => ({
+        method: source.event.method, spendable: fromMinor(source.spendable, currency),
+      })),
+      applied: fromMinor(bill < available ? bill : available, currency),
+      currency,
+      payoutAllowed: true,
+      allowed: companyAllowed,
+    }))
   }
   const plan = planDepositCheckout(bill, available, appointment.excess &&
     { method: appointment.excess.method, amount: depositMinor(appointment.excess.amount, currency) }, allowed)
@@ -246,7 +256,18 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
       operationId: input.saleId, branchId: collecting, requestedBy: input.actorId, purpose: 'excess',
       checkoutMethod: input.method, state: 'due', amount: excess, currency }).returning({ id: serviceDepositRefunds.id })
     refundDue = true
-    if (input.method === 'cash' && collecting === booking.branchId) {
+    // Station 4.11 (Carbon round 4, finding 7): the deposit may already carry
+    // an OPEN instruction (the adjustment of the staff, for instance). The
+    // unique index of the open instructions allows only one per deposit: the
+    // excess is then left as a DUE request, and the staff answers it with the
+    // instruction that is already open. The money of the customer is never
+    // paid out twice, and the sale never fails with 23505.
+    const [openInstruction] = await tx.select({ id: serviceDepositRefundInstructions.id })
+      .from(serviceDepositRefundInstructions).where(and(
+        eq(serviceDepositRefundInstructions.tenantId, tenantId),
+        eq(serviceDepositRefundInstructions.depositId, deposit.id),
+        inArray(serviceDepositRefundInstructions.state, ['selected', 'uncertain']))).limit(1)
+    if (input.method === 'cash' && collecting === booking.branchId && !openInstruction) {
       if (!input.openingId) throw new Error('DEPOSIT_SHIFT_REQUIRED')
       const drawer = await loadShiftDrawerEntry(tx, tenantId, input.openingId)
       if (!drawer) throw new Error('DEPOSIT_SHIFT_REQUIRED')

@@ -4,6 +4,7 @@ import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { POSPaymentModal } from '@/components/pos/POSPaymentModal'
+import { DepositExcess } from '@/components/pos/DepositExcess'
 import type { Customer, LoyaltyProgram, PaymentMethodConfig, PosTender } from '@/components/pos/types'
 
 // The panel of the split of a bill is opened from the footer of the modal: it
@@ -230,4 +231,37 @@ it('shows the part of the return that goes back to the deposit (P0-2)', async ()
 
   expect(await screen.findByText('Returned to the deposit')).toBeInTheDocument()
   expect(screen.getByText('KWD 1.000')).toBeInTheDocument()
+})
+
+/**
+ * Station 4.11: the server refuses the sale when the excess of the deposit has
+ * to be chosen (a 422 with DEPOSIT_EXCESS_REQUIRED). The screen keeps the
+ * prompt of the choice on screen, and the sale waits for the choice of the
+ * cashier.
+ */
+it('waits for the choice of the cashier before the sale of a deposit with an excess', async () => {
+  const user = userEvent.setup({ delay: null })
+  const choose = jest.fn()
+  renderPaymentModal({
+    initialAmountPaid: '0.000',
+    overrides: {
+      total: 5,
+      // The deposit of the appointment paid the whole bill of 5.000 and left
+      // 2.000 that has to leave the salon in a way the cashier chooses.
+      appliedDeposit: '5.000',
+      needsExcessChoice: true,
+      excessControl: <DepositExcess amount="2.000" currency="KWD" methods={['cash', 'credit']} choose={choose} />,
+    },
+  })
+
+  // The prompt of the choice is on screen: the cashier reads what to do with
+  // the excess of the deposit.
+  expect(screen.getByRole('group', { name: /2\.000 KWD excess deposit/ })).toBeVisible()
+
+  // The sale waits for the choice: the cashier may not confirm the sale
+  // before the excess has its way out of the salon.
+  expect(screen.getByTestId('pos-submit')).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'Cash refund' }))
+  expect(choose).toHaveBeenCalledWith({ amount: '2.000', method: 'cash' })
 })

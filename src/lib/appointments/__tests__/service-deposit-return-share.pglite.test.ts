@@ -117,7 +117,9 @@ async function returnAgainst(tx: {
   branchId: string
   actorId: string
   currency: string
-}, input: { returnTotal: string; saleTotal: string; allOriginalLinesReturned?: boolean }) {
+}, input: { returnTotal: string; saleTotal: string; allOriginalLinesReturned?: boolean
+  /** The total of the returns that were already posted against the sale. */
+  priorReturnedTotal?: string }) {
   const session = { user: { id: tx.actorId, tenantId: tx.tenantId } }
   return await withTenant(session, async db => {
     const share = await readDepositReturnShare(db, tx.tenantId, tx.saleId, {
@@ -125,12 +127,14 @@ async function returnAgainst(tx: {
       saleTotal: input.saleTotal,
       currency: tx.currency,
       allOriginalLinesReturned: input.allOriginalLinesReturned,
+      priorReturnedTotal: input.priorReturnedTotal,
     })
     const legs = await depositReturnAllocations(db, tx.tenantId, tx.currency, share.allocations)
     const returnSaleId = randomUUID()
     await db.insert(sales).values({ id: returnSaleId, tenantId: tx.tenantId, customerId: null, branchId: tx.branchId,
       invoiceNo: 'R-' + returnSaleId.slice(0, 6), subtotal: input.returnTotal, total: input.returnTotal,
-      paidAmount: '0.000', status: 'completed', isReturn: true })
+      paidAmount: '0.000', status: 'completed', isReturn: true, returnAgainst: tx.saleId,
+      originalBranchId: tx.branchId })
     await restoreDepositOnReturn(db, { tenantId: tx.tenantId, deposit: share.deposit!, allocations: share.allocations,
       saleId: returnSaleId, branchId: tx.branchId, actorId: tx.actorId, now: new Date(), currency: tx.currency })
     return { share: share.share, netApplied: share.netApplied, legs }
@@ -145,16 +149,22 @@ it('takes the exact money of the deposit back over three successive partial retu
     { saleTotal: '3.000', applied: '2.000' })
   const target = { tenantId: a.tenantId, depositId, saleId, branchId: a.east, actorId: a.actor, currency: 'KWD' }
 
-  // The first two returns take their share in the proportion of the goods that
-  // come back: 1.000 of 3.000 of a deposit of 2.000 is 0.667.
+  // Station 4.11 (Carbon round 4, finding 1): the share of a return is a
+  // share of the goods that came back SO FAR. The first return takes the
+  // share of the goods it returned (1.000 of 3.000 of a deposit of 2.000 is
+  // 0.667), the second one takes the share of the goods that came back so far
+  // (2.000 of 3.000 is 1.333) less the 0.667 that was already taken, and the
+  // last one takes the EXACT money that the deposit still holds.
   const first = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000' })
   expect(first.share).toBe(BigInt(667))
-  const second = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000' })
-  expect(second.share).toBe(BigInt(444))
+  const second = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000', priorReturnedTotal: '1.000' })
+  expect(second.share).toBe(BigInt(666))
   // The last return takes the EXACT money that is left of the deposit: the
-  // rounding of the shares never leaves a fil behind.
-  const third = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000', allOriginalLinesReturned: true })
-  expect(third.share).toBe(BigInt(889))
+  // rounding of the shares never leaves a fil behind, and the return never
+  // claims more than what it returned.
+  const third = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000', priorReturnedTotal: '2.000',
+    allOriginalLinesReturned: true })
+  expect(third.share).toBe(BigInt(667))
 
   // The deposit is empty: the money of the customer is owed again, and the
   // applied amount ends at exactly zero.
@@ -202,6 +212,38 @@ it('gives every receipt of the deposit back exactly what it took (P0-1)', async 
   ])
 }, 60000)
 
+it('gives every partial return of a sale a deposit funded in full its own share (P0-1)', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-04-04' })
+  await seedBookingEvidence(pg.query.bind(pg), a, id)
+  // A sale of 3.000 that the deposit funded IN FULL: the customer paid no
+  // cash at all, and every one of the three returns takes a third of the
+  // deposit.
+  const { saleId, depositId } = await seedOneReceiptDeposit({ ...a, appointmentId: id },
+    { saleTotal: '3.000', applied: '3.000' })
+  const target = { tenantId: a.tenantId, depositId, saleId, branchId: a.east, actorId: a.actor, currency: 'KWD' }
+
+  const first = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000' })
+  expect(first.share).toBe(BigInt(1000))
+  const second = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000', priorReturnedTotal: '1.000' })
+  expect(second.share).toBe(BigInt(1000))
+  const third = await returnAgainst(target, { returnTotal: '1.000', saleTotal: '3.000', priorReturnedTotal: '2.000',
+    allOriginalLinesReturned: true })
+  expect(third.share).toBe(BigInt(1000))
+
+  // The claim of the customer is 3.000 and not a fil more: the deposit gave
+  // back exactly what it took.
+  expect((await pg.query('SELECT collected, applied, refunded, credited, refund_reserved, state FROM service_deposits WHERE id=$1',
+    [depositId])).rows).toEqual([{ collected: '3.000', applied: '0.000', refunded: '0.000', credited: '0.000',
+      refund_reserved: '3.000', state: 'refund_due' }])
+  // NO store credit was created: the money of the customer waits in the
+  // deposit, and the staff decides how it is paid out.
+  expect((await pg.query("SELECT count(*)::int AS count FROM service_deposit_events WHERE deposit_id=$1 AND kind='credit'",
+    [depositId])).rows).toEqual([{ count: 0 }])
+  expect((await pg.query('SELECT count(*)::int AS count FROM customer_credit_transactions WHERE reference_id=$1',
+    [depositId])).rows).toEqual([{ count: 0 }])
+}, 60000)
+
 it('gives the screen and the server the same share of the return (P0-2)', async () => {
   const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
   const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-04-03' })
@@ -220,14 +262,17 @@ it('gives the screen and the server the same share of the return (P0-2)', async 
     returnTotal: '4.000', saleTotal: '8.000', currency: 'KWD',
   }))
   expect(share.netApplied).toBe(BigInt(2000))
-  expect(depositReturnShareMinor({ returnTotal: BigInt(4000), saleTotal: BigInt(8000), netApplied: BigInt(2000),
+  expect(depositReturnShareMinor({ returnTotal: BigInt(4000), saleTotal: BigInt(8000), grossApplied: BigInt(2000),
+    netApplied: BigInt(2000), priorUnapplied: BigInt(0), priorReturnedTotal: BigInt(0),
     allOriginalLinesReturned: false })).toBe(share.share)
   // A sale of 8.000 that a deposit of 2.000 funded: the share of a return of
   // 4.000 is 1.000, and it never exceeds the money the deposit still holds.
   expect(share.share).toBe(BigInt(1000))
-  expect(depositReturnShareMinor({ returnTotal: BigInt(4000), saleTotal: BigInt(8000), netApplied: BigInt(2000),
+  expect(depositReturnShareMinor({ returnTotal: BigInt(4000), saleTotal: BigInt(8000), grossApplied: BigInt(2000),
+    netApplied: BigInt(2000), priorUnapplied: BigInt(0), priorReturnedTotal: BigInt(0),
     allOriginalLinesReturned: false })).toBe(BigInt(1000))
   // The last return of the sale takes the exact money that is left.
-  expect(depositReturnShareMinor({ returnTotal: BigInt(8000), saleTotal: BigInt(8000), netApplied: BigInt(2000),
+  expect(depositReturnShareMinor({ returnTotal: BigInt(8000), saleTotal: BigInt(8000), grossApplied: BigInt(2000),
+    netApplied: BigInt(2000), priorUnapplied: BigInt(0), priorReturnedTotal: BigInt(0),
     allOriginalLinesReturned: true })).toBe(BigInt(2000))
 }, 60000)

@@ -25,7 +25,9 @@ type Detail = { id: string; version: number; branchId: string; staffUserId: stri
   destinations?: (AppointmentBranch & { nameAr: string | null })[]; canPreparePos?: boolean;
   /** The branch that collected the deposit of the appointment. */
   collectingBranchId?: string | null; /** The person may collect a deposit at that branch. */
-  canCollect?: boolean }
+  canCollect?: boolean
+  /** The person may see the card of the deposit (they may view or schedule the appointment). */
+  canSeeDeposit?: boolean }
 type StatusBody = { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string }
 
 export function BookingActions({ id, branches, refresh, close, changed }: {
@@ -120,7 +122,11 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     {pending && <Button className={primary} disabled={busy} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
     {detail && <>
       <DepositAuthority appointmentId={id} branches={branches} refresh={refresh} />
-      {detail.canCollect && <DepositCollection appointmentId={id} />}
+      {/* Station 4.11 (Carbon round 4, finding 9): the card of the deposit is
+          shown to the people who may view the appointment or schedule it. The
+          tools of the collection stay inside the card: they are the ones the
+          answer of GET /[id]/deposit offers (canAgree and methods). */}
+      {detail.canSeeDeposit !== false && <DepositCollection appointmentId={id} refresh={refresh} />}
       <DepositRefund key={detail.collectingBranchId ?? detail.branchId}
         branchId={detail.collectingBranchId ?? detail.branchId} appointmentId={id} refresh={refresh} />
       {detail.needsResolution && <div className="grid gap-1" role="status">

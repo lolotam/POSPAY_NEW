@@ -60,7 +60,7 @@ export async function resolveDepositTender(tx: TenantDb, tenantId: string, curre
       eq(chartOfAccounts.id, accountingSettings.defaultCashAccountId)))
     .where(and(eq(accountingSettings.tenantId, tenantId), eq(chartOfAccounts.accountType, 'cash'),
       eq(chartOfAccounts.isActive, true), eq(chartOfAccounts.isGroup, false))) : []
-  const account = method === 'cash' ? cash?.id : await readDepositBankMode(tx, tenantId, method, true)
+  const account = method === 'cash' ? cash?.id : await readDepositBankMode(tx, tenantId, method, true, currency)
   if (!account) return null
   const [row] = await tx.select({ currency: chartOfAccounts.currency }).from(chartOfAccounts)
     .where(and(eq(chartOfAccounts.tenantId, tenantId), eq(chartOfAccounts.id, account)))
@@ -129,7 +129,8 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
   const wamdEligible = info.country === 'KW' && info.currency === 'KWD'
   const bankMethods = ['knet', 'card', 'wamd', 'bank_transfer'] as const
   const available = await Promise.all(bankMethods.map(async method =>
-    (method !== 'wamd' || (wamdEligible && info.salonMobile)) && await readDepositBankMode(tx, tenantId, method) ? method : null))
+    (method !== 'wamd' || (wamdEligible && info.salonMobile))
+      && await readDepositBankMode(tx, tenantId, method, false, info.currency) ? method : null))
   const openings = collecting && active && deposit && ['awaiting', 'link_pending'].includes(deposit.state)
     ? await listDepositOpenings(tx, tenantId, booking.branchId, collecting.actor.id) : []
   const adjustmentOpenings = canApprove && collecting && deposit?.collectingBranchId

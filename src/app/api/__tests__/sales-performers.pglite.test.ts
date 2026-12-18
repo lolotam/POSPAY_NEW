@@ -1511,10 +1511,13 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
     // The excess of the sale is never deferred: the till has to choose how the
     // money leaves the salon. The attempt that carries no choice is refused,
     // and it leaves nothing behind.
+    // Station 4.11 (Carbon round 4, finding 7): the refusal of the deposit of
+    // the sale is mapped by the shared helper: the missing choice of the
+    // cashier is an unprocessable answer (422), never a conflict (409).
     const unchosen = await createSale(makeRequest('http://localhost/api/sales', 'POST', input,
       { 'Idempotency-Key': randomUUID() }))
     expect({ status: unchosen.status, body: await unchosen.json() }).toMatchObject({
-      status: 409, body: { code: 'DEPOSIT_EXCESS_REQUIRED' },
+      status: 422, body: { code: 'DEPOSIT_EXCESS_REQUIRED' },
     })
     expect((await pglite.query('SELECT count(*)::int AS count FROM service_deposit_refunds WHERE deposit_id=$1',
       [depositId])).rows).toEqual([{ count: 1 }])
@@ -1580,8 +1583,10 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
     const send = (body: object) => createSale(makeRequest('http://localhost/api/sales', 'POST', body,
       { 'Idempotency-Key': randomUUID() }))
     const missing = await send(input)
+    // Station 4.11 (Carbon round 4, finding 7): the missing choice of the
+    // cashier is an unprocessable answer (422), never a conflict (409).
     expect({ status: missing.status, body: await missing.json() }).toMatchObject({
-      status: 409, body: { code: 'DEPOSIT_EXCESS_REQUIRED' },
+      status: 422, body: { code: 'DEPOSIT_EXCESS_REQUIRED' },
     })
     const sold = await send({ ...input, appointment: { ...appointment, excess: { method: 'credit', amount: '0.600' } } })
     const sale = await sold.json()

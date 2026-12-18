@@ -344,7 +344,9 @@ function settleIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
  * - 2xx whose body could not be read, or that carries no sale id: `retry-same` (the write
  *   may have committed, so the attempt stays pending);
  * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`;
- * - 422: `conflict` (the key was used with a different request);
+ * - 422: `conflict` (the key was used with a different request), or `rejected`
+ *   when the refusal names its reason with a code of its own (the cashier has to fix
+ *   the request);
  * - any other 4xx: `rejected` (the server certainly did not execute the request).
  *
  * `options.body` is the parsed body of the response. When it is given, a 2xx is only a
@@ -362,7 +364,11 @@ export function classifyResponse(
     if (options && !hasSaleId(options.body)) return 'retry-same'
     return 'done'
   }
-  if (status === 422) return 'conflict'
+  // A 422 is the conflict of the key when the key was used with another request.
+  // A 422 that names a refusal of the request is not a conflict of the key: the server
+  // certainly wrote nothing, and the cashier has to fix the request (station 4.11: the
+  // excess of the deposit has to be chosen).
+  if (status === 422) return namesRequestRefusal(options?.body) ? 'rejected' : 'conflict'
   // The session expired (401) or the request was refused (403): the server answers
   // before it looks at the idempotency key, so the outcome of the write is unknown.
   // The attempt stays pending and is resumed with the same key after the cashier
@@ -371,6 +377,23 @@ export function classifyResponse(
   if (status === 503 || status >= 500) return 'retry-same'
   if (status >= 400) return 'rejected'
   return 'rejected'
+}
+
+/**
+ * True when the body of a refusal names its reason with a machine code.
+ *
+ * The conflict of the idempotency key is the only 422 that carries no code of
+ * its own (the write of the key answers with a sentence of the server), and
+ * the only code of a 422 that is not a reason of the request is the conflict
+ * of the key itself.
+ *
+ * @param body - The parsed body of the answer of the server
+ */
+function namesRequestRefusal(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false
+  const code = (body as { code?: unknown }).code
+  if (typeof code !== 'string' || !code) return false
+  return code !== 'IDEMPOTENCY_CONFLICT'
 }
 
 /** True when the body of a response is the answer of a sale: it carries the id of the sale. */

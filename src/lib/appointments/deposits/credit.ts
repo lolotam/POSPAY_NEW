@@ -36,6 +36,16 @@ export async function convertDepositCredit(tx: TenantDb, input: {
   }).returning({ id: customerCreditTransactions.id })
   if (settings?.autoPostSales) {
     const target = settings.advanceAccountId
+    // Station 4.11 (Carbon round 4, finding 4): a company that books its
+    // sales needs an account for EVERY receipt that funds the credit, and it
+    // needs the Customer Advances account of the company. A receipt whose
+    // account is missing is REFUSED here (DEPOSIT_GL_ACCOUNTS_MISSING), never
+    // dropped in silence: the money of the customer would leave the deposit
+    // without a voucher, and the ledger would carry a debit on Customer
+    // Advances with no credit against it.
+    if (!target || !input.allocations.length || input.allocations.some(part => !part.accountId)) {
+      throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+    }
     // The money of a receipt that WAS booked moves from the liability it was
     // booked on to the liability of the store credit of the customer: the
     // money of the customer stays outstanding (FR-005). The money of a
@@ -46,7 +56,6 @@ export async function convertDepositCredit(tx: TenantDb, input: {
     const collected = input.allocations.filter(part => part.accountId && !part.posted)
     const legs = [...booked, ...collected]
     if (legs.length) {
-      if (!target) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
       const liability = (account: { currency: string; root_type: string } | null) => {
         if (!account || account.currency !== input.currency || account.root_type !== 'liability') {
           throw new Error('DEPOSIT_GL_ACCOUNTS_INVALID')

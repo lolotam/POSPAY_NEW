@@ -1,7 +1,8 @@
 import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
 import { lockDepositCheckoutSale } from '@/lib/appointments/deposits/checkout'
 import { readSaleOpenRefundTotal } from '@/lib/appointments/deposits/liability'
-import { readSaleDepositApplied } from '@/lib/appointments/deposits/return'
+import { readSaleDepositApplied, readSaleDepositReturnBasis } from '@/lib/appointments/deposits/return'
+import { depositPriorReturnedTotal as sumPriorReturnedTotals } from '@/lib/appointments/deposits/return-share'
 import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
 import { serviceDeposits } from '@/lib/db/schema'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
@@ -16,7 +17,7 @@ import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-or
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, DEFAULT_CURRENCY_CODE, fromMinor, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
@@ -237,6 +238,12 @@ export async function GET(
       // way the server plans it: the share of the return that goes back to the
       // deposit is never more than the money the deposit still holds.
       const depositApplied = await readSaleDepositApplied(db, tenantId, sale.id)
+      // Station 4.11 (Carbon round 4, finding 1): the screen of the return
+      // plans the share of the return the way the server plans it, and the
+      // share is a share of the goods that came back SO FAR: the screen needs
+      // the money the deposit applied before the returns took it back, and the
+      // total of the returns that were already posted against the sale.
+      const depositReturnBasis = await readSaleDepositReturnBasis(db, tenantId, sale.id, currency)
 
       // Filter payment data to only include safe fields. The amount of a
       // receipt is written at the decimals of the currency, so the answer
@@ -495,6 +502,13 @@ export async function GET(
         }
       }
 
+      // Station 4.11 (Carbon round 4, finding 1): the total of the returns
+      // that were already posted against the sale. The share of a return is a
+      // share of the goods that came back SO FAR, so the screen of the return
+      // needs this total, the way the server needs it.
+      const depositPriorReturnedTotal = fromMinor(
+        sumPriorReturnedTotals(earlierReturns.map(row => row.total), currency), currency)
+
       // Station 4.3: the performers of a line are answered as the person
       // and their share. The rows of the table (the tenant, the line and the
       // moment) stay in the database.
@@ -583,6 +597,12 @@ export async function GET(
           appointmentAdvance: allocations.appointmentAdvance,
           depositRefundAmount,
           depositApplied,
+          // Station 4.11: the basis of the share of the return that goes back
+          // to the deposit: the money the deposit applied before the returns
+          // took it back, and the total of the returns that were already
+          // posted against the sale.
+          depositReturnBasis,
+          depositPriorReturnedTotal,
           ...receiptDeliveryFees,
           splitRefundBasis,
           receipt,
@@ -683,6 +703,8 @@ export async function GET(
         appointmentAdvance: inScopeAllocations.appointmentAdvance,
         depositRefundAmount,
         depositApplied,
+        depositReturnBasis,
+        depositPriorReturnedTotal,
         ...receiptDeliveryFees,
         splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,

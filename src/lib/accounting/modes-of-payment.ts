@@ -57,8 +57,22 @@ export async function provisionSalonWamdMode(tx: TenantDb, tenantId: string, ban
   }).onConflictDoNothing()
 }
 
+/**
+ * The bank account of the mode of payment of a deposit.
+ *
+ * The money of a deposit lands on an account of its OWN currency: an account
+ * of another currency never carries it (station 4.11, Carbon round 4,
+ * finding 8). The currency is therefore read with the mode, and a request
+ * that reserved an account of another currency may never be confirmed.
+ *
+ * @param tx - The transaction of the company
+ * @param tenantId - The company of the mode of payment
+ * @param method - The mode of payment of the deposit
+ * @param lock - The row is read FOR SHARE (it is a mapping of the company)
+ * @param currency - The currency of the money of the deposit
+ */
 export async function readDepositBankMode(
-  tx: TenantDb, tenantId: string, method: keyof typeof depositBankNames, lock = false,
+  tx: TenantDb, tenantId: string, method: keyof typeof depositBankNames, lock = false, currency?: string,
 ) {
   const query = tx.select().from(modesOfPayment).where(and(eq(modesOfPayment.tenantId, tenantId),
     or(eq(modesOfPayment.methodKey, method), and(isNull(modesOfPayment.methodKey),
@@ -66,7 +80,8 @@ export async function readDepositBankMode(
   const modes = lock ? await query.for('share') : await query
   const keyed = modes.find(mode => mode.methodKey === method)
   const mode = keyed ?? (modes.length === 1 ? modes[0] : null)
-  return mode?.isEnabled && mode.type === 'bank' ? readBankAccountId(tx, tenantId, mode.defaultAccountId) : null
+  return mode?.isEnabled && mode.type === 'bank'
+    ? readBankAccountId(tx, tenantId, mode.defaultAccountId, currency) : null
 }
 
 /**

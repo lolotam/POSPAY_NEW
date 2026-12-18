@@ -49,6 +49,14 @@ export type SaleState = {
   // still holds. The server sends it with the sale, and the screen plans the
   // return with it the way the server plans it.
   depositApplied: string | null
+  // Station 4.11 (Carbon round 4, finding 1): the money the deposit applied on
+  // the sale BEFORE the returns took it back, and the money the returns that
+  // were already posted took back. The share of a return is a share of the
+  // goods that came back SO FAR, so the screen needs both.
+  depositReturnBasis: { grossApplied: string; netApplied: string; priorUnapplied: string } | null
+  // Station 4.11 (Carbon round 4, finding 1): the total of the returns that
+  // were already posted against the sale.
+  depositPriorReturnedTotal: string | null
   // Station 3.4 (decision D4): the original sale of the return and the
   // returns that were already posted against it. The screen computes the
   // amount of the return with them, the way the server computes it.
@@ -97,6 +105,8 @@ export function createInitialSaleState(profile?: Parameters<typeof defaultSalePa
     refundableTenders: [],
     refundBasis: null,
     depositApplied: null,
+    depositReturnBasis: null,
+    depositPriorReturnedTotal: null,
     returnSale: null,
     refundSplit: [],
     refundSplitEdited: false,

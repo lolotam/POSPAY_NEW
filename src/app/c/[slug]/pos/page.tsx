@@ -11,7 +11,7 @@ import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraf
 import { DepositExcess } from '@/components/pos/DepositExcess'
 import type { ExcessMethod } from '@/lib/appointments/deposits/checkout-plan'
 import { bookingDepositAmounts, canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
-import { createInitialSaleState, defaultSalePaymentMethod } from '@/lib/pos/sale-state'
+import { createInitialSaleState, defaultSalePaymentMethod, type SaleState } from '@/lib/pos/sale-state'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
@@ -54,6 +54,7 @@ import {
   PendingAttemptDialog,
 } from '@/components/pos'
 import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
+import { saleRefusalAnswer } from '@/lib/pos/sale-refusal'
 import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal, namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
@@ -95,6 +96,7 @@ import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
 import { isRefundMethod } from '@/lib/sales/refund-methods'
 import { depositReturnShareMinor } from '@/lib/appointments/deposits/return-share'
+import { depositExcessChoices } from '@/lib/appointments/deposits/excess-choices'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
@@ -167,36 +169,6 @@ type SaleResponse = {
  * A tender without an amount is a tender nobody has put money on yet, so the
  * default method of the POS profile may still be applied to it.
  */
-/**
- * The codes of the deposit that the checkout of a sale can answer with. The
- * screen shows the sentence of the code instead of the generic refusal, so
- * the cashier knows whether the deposit changed, the excess is wrong or the
- * ledger is missing an account.
- */
-const DEPOSIT_ERROR_CODES = [
-  'DEPOSIT_CHECKOUT_CHANGED',
-  'DEPOSIT_CHECKOUT_BALANCE',
-  'DEPOSIT_CHECKOUT_LINES',
-  'DEPOSIT_EXCESS_REQUIRED',
-  'DEPOSIT_EXCESS_CHANGED',
-  'DEPOSIT_EXCESS_METHOD',
-  'DEPOSIT_REMAINING_CAP',
-  'DEPOSIT_DRAWER_SHORT',
-  'DEPOSIT_PROVIDER_REVIEW',
-  'DEPOSIT_TENDER_UNAVAILABLE',
-  'DEPOSIT_GL_ACCOUNTS_MISSING',
-  'DEPOSIT_GL_ACCOUNTS_INVALID',
-  'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
-  'DEPOSIT_SHIFT_REQUIRED',
-  'DEPOSIT_INVALID_AMOUNT',
-  'DEPOSIT_QUOTE_CAP',
-  'DEPOSIT_ILLEGAL_STATE',
-  'DEPOSIT_INVALID_BALANCE',
-  'DEPOSIT_CURRENCY_UNSUPPORTED',
-  'DEPOSIT_POSTING_EVIDENCE_REQUIRED',
-] as const
-type DepositErrorCode = typeof DEPOSIT_ERROR_CODES[number]
-
 function tenderCarriesAmount(amount: string | undefined): boolean {
   const text = (amount ?? '').trim()
   if (text === '') return false
@@ -244,6 +216,28 @@ function readRefundBasis(raw: unknown): ReturnRefundBasis | null {
     // exactly like the server does.
     legacyHeaderAmount:
       typeof basis.legacyHeaderAmount === 'string' ? basis.legacyHeaderAmount : undefined,
+  }
+}
+
+/**
+ * Reads the basis of the share of the return that goes back to the deposit
+ * (station 4.11, Carbon round 4, finding 1).
+ *
+ * The share of a return is a share of the goods that came back SO FAR: the
+ * screen needs the money the deposit applied before the returns took it back,
+ * and the money the earlier returns took back. A basis that does not hold up
+ * is refused: the screen then plans the return without a deposit share.
+ */
+function readDepositReturnBasis(raw: unknown): SaleState['depositReturnBasis'] {
+  if (!raw || typeof raw !== 'object') return null
+  const basis = raw as Partial<{ grossApplied: string; netApplied: string; priorUnapplied: string }>
+  if (typeof basis.grossApplied !== 'string') return null
+  if (typeof basis.netApplied !== 'string') return null
+  if (typeof basis.priorUnapplied !== 'string') return null
+  return {
+    grossApplied: basis.grossApplied,
+    netApplied: basis.netApplied,
+    priorUnapplied: basis.priorUnapplied,
   }
 }
 
@@ -597,6 +591,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // still holds. The share of the return that goes back to the deposit is
   // computed with the SAME function the server runs.
   const [depositApplied, setDepositApplied] = useState(initialSale.depositApplied)
+  // Station 4.11 (Carbon round 4, finding 1): the money the deposit applied on
+  // the sale BEFORE the returns took it back, and the total of the returns
+  // that were already posted against the sale. The share of a return is a
+  // share of the goods that came back SO FAR.
+  const [depositReturnBasis, setDepositReturnBasis] = useState(initialSale.depositReturnBasis)
+  const [depositPriorReturnedTotal, setDepositPriorReturnedTotal] = useState(initialSale.depositPriorReturnedTotal)
   // Station 3.4 (decision D4): the original sale of the return and the
   // returns that were already posted against it. The screen computes the
   // amount of the return with them, the way the server computes it.
@@ -1509,6 +1509,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     selectedTableId, tipAmount, showPayment, paymentMethod, amountPaid, tenders, creditAmount,
     customerCredit, giftCardLookupLoading, giftCardNumber, giftCardInfo, checkoutIntent, isReturnMode,
     refundMethod, returnAgainstSale, refundableTenders, refundBasis, depositApplied,
+    depositReturnBasis, depositPriorReturnedTotal,
     returnSale, refundSplit,
     refundSplitEdited, returnRemainingByLine, returnRemainingByItem,
   }
@@ -2080,6 +2081,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setRefundableTenders(initial.refundableTenders)
     setRefundBasis(initial.refundBasis)
     setDepositApplied(initial.depositApplied)
+    setDepositReturnBasis(initial.depositReturnBasis)
+    setDepositPriorReturnedTotal(initial.depositPriorReturnedTotal)
     setReturnSale(initial.returnSale)
     setRefundSplit(initial.refundSplit)
     setRefundSplitEdited(initial.refundSplitEdited)
@@ -2531,6 +2534,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // still holds. The screen plans the return with it, the way the server
     // plans it.
     let depositAppliedText: string | null = null
+    // Station 4.11 (Carbon round 4, finding 1): the basis of the share of the
+    // return that goes back to the deposit.
+    let depositReturnBasisText: SaleState['depositReturnBasis'] = null
+    let depositPriorReturnedTotalText: string | null = null
     try {
       const res = await fetch(`/api/sales/${sale.id}`)
       if (res.ok) {
@@ -2540,6 +2547,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           : []
         basis = readRefundBasis(data.refundBasis)
         depositAppliedText = typeof data.depositApplied === 'string' ? data.depositApplied : null
+        depositReturnBasisText = readDepositReturnBasis(data.depositReturnBasis)
+        depositPriorReturnedTotalText = typeof data.depositPriorReturnedTotal === 'string'
+          ? data.depositPriorReturnedTotal : null
         // Station 3.4 (decision D4): the original sale and the returns that
         // were already posted against it, so the screen computes the amount
         // of the return the way the server computes it.
@@ -2782,6 +2792,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setRefundMethod(tenders.find(tender => compareMoney(tender.refundable, '0', currencyCode) > 0)?.method ?? 'cash')
     setRefundBasis(basis)
     setDepositApplied(depositAppliedText)
+    setDepositReturnBasis(depositReturnBasisText)
+    setDepositPriorReturnedTotal(depositPriorReturnedTotalText)
     setReturnSale(detail)
     setRefundSplit([])
     setRefundSplitEdited(false)
@@ -3231,11 +3243,20 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     const share = depositReturnShareMinor({
       returnTotal: toMinor(returnTotalText, currencyCode),
       saleTotal: toMinor(refundBasis.saleTotal, currencyCode),
+      // Station 4.11 (Carbon round 4, finding 1): the share of a return is a
+      // share of the goods that came back SO FAR. The screen needs the money
+      // the deposit applied BEFORE the returns took it back, the money the
+      // earlier returns took back, and the total of the returns that were
+      // already posted against the sale.
+      grossApplied: toMinor(depositReturnBasis?.grossApplied ?? depositApplied, currencyCode),
       netApplied,
+      priorUnapplied: toMinor(depositReturnBasis?.priorUnapplied ?? '0', currencyCode),
+      priorReturnedTotal: toMinor(depositPriorReturnedTotal ?? '0', currencyCode),
       allOriginalLinesReturned: computedReturn?.allOriginalLinesReturned === true,
     })
     return fromMinor(share, currencyCode)
-  }, [depositApplied, refundBasis, returnTotalText, computedReturn, currencyCode])
+  }, [depositApplied, depositReturnBasis, depositPriorReturnedTotal, refundBasis, returnTotalText,
+    computedReturn, currencyCode])
 
   const refundPlan = useMemo(() => {
     if (!refundBasis) return null
@@ -3330,6 +3351,28 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     const available = bookingCheckout?.deposit?.available ?? '0'
     const amounts = bookingDepositAmounts(payable, available, currencyCode)
     return { ...amounts, needsChoice: compareMoney(amounts.excess, '0', currencyCode) > 0 && excessChoice?.amount !== amounts.excess }
+  }
+
+  /**
+   * The ways the excess of the deposit may leave the salon (station 4.11,
+   * Carbon round 4, finding 6).
+   *
+   * The screen runs the SAME helper the server runs, over the receipts the
+   * draft of the booking carries and over the money the bill REALLY took: a
+   * discount or a redemption of points leaves an excess that the price of the
+   * catalogue never showed, and the receipt of the payment link that is left
+   * may then be paid back to the link.
+   */
+  function depositExcessMethods(): ExcessMethod[] {
+    const draft = bookingCheckout?.deposit
+    if (!draft) return []
+    return depositExcessChoices({
+      sources: draft.sources ?? [],
+      applied: depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).applied,
+      currency: currencyCode,
+      payoutAllowed: (draft.payoutAllowed ?? false) || draft.choices.length > 0,
+      allowed: draft.choices,
+    })
   }
 
   function buildSaleRequestBody(): {
@@ -3881,38 +3924,19 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           // stay, the shift is read again and the register offers to open one.
           await handleShiftRefusal(refusalCode)
         } else {
-          // R2: the hold was changed by another cashier. The cart stays, the cashier has to
-          // recall the hold again before it is paid.
-          // Station 4.3: a refused line of performers has a message of its own, in
-          // the language of the cashier and in percent.
-          const performersError = performersErrorMessage(result.json)
-          const descriptor = resolveErrorDescriptor(result.json)
-          const mapped = descriptor ? errorDisplay.describe(descriptor) : null
-          // A refusal of the deposit has a sentence of its own: the cashier
-          // reads why the deposit refused the sale instead of a generic failure.
-          const depositCode = typeof error?.code === 'string'
-            && (DEPOSIT_ERROR_CODES as readonly string[]).includes(error.code) ? error.code as DepositErrorCode : undefined
-          const depositMessage = depositCode ? t(`errors.deposit.${depositCode}`) : null
-          const localizedStock = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
-          // Only a localized stock line wins over the catalogued message; raw server English never does.
-          const stockError = localizedStock && localizedStock !== error?.error ? localizedStock : null
-          // The ledger refused a KNET payment because the KNET mode of payment
-          // carries no bank account: the cashier fixes it in the settings.
-          const knetBankAccount = isKnetBankAccountRefusal(result.json)
-          toast.error(
-            knetBankAccount
-              ? t('errors.knetBankAccountMissing')
-              : performersError
-              ? performersError
-              : result.status === 409 && error?.error === 'Held sale was changed by another cashier'
-                ? t('posPage.holdChangedBeforePaying')
-                // A refusal the screen does not know is answered in the words of the
-                // screen, never with the English sentence of the server (fix round 2,
-                // P2-11).
-                : depositMessage || stockError || mapped || (refusalCode
-                  ? t('errors.refusalGeneric')
-                  : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale'))
-          )
+          // The answer of the screen to a refused sale (station 4.11): a refusal
+          // of the deposit has a sentence of its own, so the cashier reads why
+          // the deposit refused the sale (the excess of the deposit has to be
+          // chosen) instead of a generic failure of the sale.
+          const answer = saleRefusalAnswer(result.status, result.json, {
+            performersError: performersErrorMessage,
+            localizedCheckoutError,
+            catalogueMessage: body => {
+              const descriptor = resolveErrorDescriptor(body)
+              return descriptor ? errorDisplay.describe(descriptor) : null
+            },
+          })
+          toast.error(answer.kind === 'key' ? t(answer.key) : answer.text)
         }
       }
     } catch (error) {
@@ -4199,7 +4223,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         excessControl={!isReturnMode && bookingCheckout?.deposit &&
           compareMoney(depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).excess, '0', currencyCode) > 0 &&
           <DepositExcess amount={depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).excess}
-            currency={currencyCode} methods={bookingCheckout.deposit.choices} choose={setExcessChoice}
+            currency={currencyCode} methods={depositExcessMethods()} choose={setExcessChoice}
             selected={depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).needsChoice ? undefined : excessChoice?.method} />}
         splitOrderId={confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}

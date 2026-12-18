@@ -466,7 +466,11 @@ BEGIN
     WHEN 'link_pending' THEN NEW.state IN ('zero', 'awaiting', 'unpaid_closed', 'held')
     WHEN 'held' THEN NEW.state IN ('decision_due', 'refund_due', 'settled')
     WHEN 'decision_due' THEN NEW.state IN ('refund_due', 'settled')
-    WHEN 'refund_due' THEN NEW.state IN ('held', 'settled')
+    -- Station 4.11 (Carbon round 4, finding 2): a deposit that was applied on
+    -- a sale never goes back to 'held': the money of the customer is owed to
+    -- the customer, and the appointment was consumed by the sale. Only a
+    -- deposit that never touched a sale may wait for the staff again.
+    WHEN 'refund_due' THEN (NEW.state = 'settled' OR (NEW.state = 'held' AND OLD.sale_id IS NULL))
     WHEN 'settled' THEN NEW.state IN ('refund_due')
     ELSE false
   END) THEN
@@ -637,6 +641,38 @@ BEGIN
   END IF;
   IF OLD.state NOT IN ('selected', 'uncertain') OR NEW.state NOT IN ('uncertain', 'confirmed', 'rejected')
     OR NEW.version <> OLD.version + 1 THEN
+    RAISE EXCEPTION USING ERRCODE = 'P4015', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID';
+  END IF;
+  -- A request that is REFUSED is never dropped: the staff that refuses the
+  -- payout opens another request for the same money, in the SAME
+  -- transaction. Without that request the money of the customer would be
+  -- promised twice: the reservation of the deposit would go down with the
+  -- refused instruction, and the deposit could be settled (or the money of
+  -- the customer turned into the store credit of the customer) while the
+  -- customer is still owed the money. The rule of the owner that the credit
+  -- settles a return only (P4017) would be bypassed that way (P4015).
+  IF NEW.state = 'rejected' AND NOT EXISTS (
+    SELECT 1
+    FROM public.service_deposit_refunds AS refused
+    JOIN public.service_deposit_refunds AS replacement
+      ON replacement.tenant_id = refused.tenant_id
+      AND replacement.deposit_id = refused.deposit_id
+      AND replacement.id <> refused.id
+      AND replacement.state = 'due'
+      AND replacement.branch_id = refused.branch_id
+      AND replacement.purpose = refused.purpose
+      AND replacement.amount = refused.amount
+      AND replacement.currency = refused.currency
+      AND replacement.checkout_method IS NOT DISTINCT FROM refused.checkout_method
+      -- The replacement is written by THIS transaction.
+      AND replacement.xmin::text = mod(pg_current_xact_id()::text::numeric, 4294967296)::text
+    WHERE refused.tenant_id = NEW.tenant_id AND refused.id = NEW.refund_id
+      -- The replacement carries no instruction of its own: the money is
+      -- claimed by one request only.
+      AND NOT EXISTS (
+        SELECT 1 FROM public.service_deposit_refund_instructions AS other
+        WHERE other.tenant_id = replacement.tenant_id AND other.refund_id = replacement.id)
+  ) THEN
     RAISE EXCEPTION USING ERRCODE = 'P4015', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID';
   END IF;
   -- The POLICY of the method of a request is checked again when the

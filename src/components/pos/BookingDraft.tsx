@@ -11,7 +11,11 @@ import type { ExcessMethod } from '@/lib/appointments/deposits/checkout-plan'
 
 export type BookingPosDraft = { customerId: string; lines: { itemId: string; performers: PerformerShare[] }[];
   appointment?: { id: string; version: number; depositVersion: number | null };
-  deposit?: { available: string; choices: ExcessMethod[]; collectingBranchId: string | null; due: string; excess: string } }
+  deposit?: { available: string; choices: ExcessMethod[]; collectingBranchId: string | null; due: string; excess: string;
+    /** The receipts of the deposit, with the money that may still be spent. */
+    sources?: { method: string | null; spendable: string }[];
+    /** The person may pay the excess out of this branch. */
+    payoutAllowed?: boolean } }
 
 export function BookingDraft({ branchId, blocked, unavailable = false, loading = false, accept }: {
   branchId: string | null; blocked: boolean; unavailable?: boolean; loading?: boolean;

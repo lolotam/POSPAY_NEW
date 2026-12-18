@@ -109,7 +109,19 @@ export function depositLiability(facts: DepositFact[], currency: string, reserve
   for (const event of facts) {
     if (event.kind === 'apply' || event.kind === 'credit' || event.kind === 'refund') {
       let left = amount(event)
-      for (let index = 0; index < free.length && left > ZERO; index += 1) {
+      // Station 4.11 (Carbon round 4, finding 3): the event NAMES the receipt
+      // the money came from (the sale took it from that receipt, the payout
+      // reversed that receipt). The named receipt is consumed FIRST, and the
+      // rest of the money continues with the other receipts. A receipt that
+      // was never booked (a payment link) is then never charged with the
+      // money of another receipt: the ledger keeps the money of the customer
+      // on the liability it was booked on.
+      const named = event.sourceEventId ? receiptIndex.get(event.sourceEventId) : undefined
+      const order = named === undefined
+        ? free.map((_receipt, index) => index)
+        : [named, ...free.map((_receipt, index) => index).filter(index => index !== named)]
+      for (const index of order) {
+        if (left <= ZERO) break
         const take = left < free[index] ? left : free[index]
         free[index] -= take
         used[index] += take
@@ -225,6 +237,15 @@ export function depositSourceOf(sources: DepositSource[]) {
 }
 
 /**
+ * A receipt of a deposit, with the part of it that may still be spent.
+ *
+ * The screen of the point of sale knows the receipt by its method and by the
+ * money that is left of it: the helper works with that shape too, so the
+ * server and the screen read the same receipts.
+ */
+export type DepositSpendableSource = { spendable: bigint; event: { method?: string | null } }
+
+/**
  * The receipts that still hold money after an amount was taken out of them,
  * with the part of each of them that is left.
  *
@@ -236,8 +257,8 @@ export function depositSourceOf(sources: DepositSource[]) {
  * @param sources - The receipts of the deposit and their spendable part
  * @param amount - The money that was taken out of the receipts
  */
-export function depositLeftovers(sources: DepositSource[], amount: bigint) {
-  const leftovers: { source: DepositSource; amount: bigint }[] = []
+export function depositLeftovers<T extends DepositSpendableSource>(sources: readonly T[], amount: bigint) {
+  const leftovers: { source: T; amount: bigint }[] = []
   let left = amount
   for (const source of sources) {
     if (left <= ZERO) break

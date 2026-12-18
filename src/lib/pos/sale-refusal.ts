@@ -1,0 +1,157 @@
+import { readRefusalCode } from '@/lib/pos/refusal'
+import { isKnetBankAccountRefusal } from '@/lib/pos/payment-refusal'
+
+/**
+ * The codes of the deposit that the checkout of a sale can answer with. The
+ * screen shows the sentence of the code instead of the generic refusal, so
+ * the cashier knows whether the deposit changed, the excess is wrong or the
+ * ledger is missing an account.
+ */
+export const DEPOSIT_ERROR_CODES = [
+  'DEPOSIT_CHECKOUT_CHANGED',
+  'DEPOSIT_CHECKOUT_BALANCE',
+  'DEPOSIT_CHECKOUT_LINES',
+  'DEPOSIT_EXCESS_REQUIRED',
+  'DEPOSIT_EXCESS_CHANGED',
+  'DEPOSIT_EXCESS_METHOD',
+  'DEPOSIT_REMAINING_CAP',
+  'DEPOSIT_DRAWER_SHORT',
+  'DEPOSIT_PROVIDER_REVIEW',
+  'DEPOSIT_TENDER_UNAVAILABLE',
+  'DEPOSIT_GL_ACCOUNTS_MISSING',
+  'DEPOSIT_GL_ACCOUNTS_INVALID',
+  'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
+  'DEPOSIT_SHIFT_REQUIRED',
+  'DEPOSIT_INVALID_AMOUNT',
+  'DEPOSIT_QUOTE_CAP',
+  'DEPOSIT_ILLEGAL_STATE',
+  'DEPOSIT_INVALID_BALANCE',
+  'DEPOSIT_CURRENCY_UNSUPPORTED',
+  'DEPOSIT_POSTING_EVIDENCE_REQUIRED',
+] as const
+
+export type DepositErrorCode = typeof DEPOSIT_ERROR_CODES[number]
+
+/**
+ * The code of the deposit of a refusal, or undefined when the refusal names
+ * no deposit.
+ *
+ * @param body - The parsed body of the answer of the server
+ */
+export function readDepositErrorCode(body: unknown): DepositErrorCode | undefined {
+  if (!body || typeof body !== 'object') return undefined
+  const code = (body as { code?: unknown }).code
+  if (typeof code !== 'string') return undefined
+  return (DEPOSIT_ERROR_CODES as readonly string[]).includes(code)
+    ? code as DepositErrorCode
+    : undefined
+}
+
+/**
+ * The key of the sentence of a refusal of the deposit.
+ *
+ * @param code - The code of the refusal of the deposit
+ */
+export function depositRefusalMessageKey(code: DepositErrorCode): `errors.deposit.${DepositErrorCode}` {
+  return `errors.deposit.${code}`
+}
+
+/**
+ * The keys of the language of the cashier that the screen answers a refused
+ * sale with.
+ *
+ * A refusal of the deposit has a key of its own: the cashier reads why the
+ * deposit refused the sale (the excess of the deposit has to be chosen, for
+ * instance) instead of reading a failure of the sale.
+ */
+export type SaleRefusalKey =
+  | 'errors.knetBankAccountMissing'
+  | 'posPage.holdChangedBeforePaying'
+  | 'posPage.failedToCompleteSale'
+  | 'errors.refusalGeneric'
+  | `errors.deposit.${DepositErrorCode}`
+
+/**
+ * The answer of the screen of the point of sale to a refused sale: either a
+ * key of the language of the cashier, or a sentence the screen computed.
+ */
+export type SaleRefusalAnswer =
+  | { kind: 'key'; key: SaleRefusalKey }
+  | { kind: 'text'; text: string }
+
+/**
+ * The sentences the screen computes for itself, in the language of the
+ * cashier. They are given by the screen, because they need the money and the
+ * names of the company.
+ */
+export type SaleRefusalResolvers = {
+  /** The sentence of a refused line of the performers, in percent. */
+  performersError?: (body: unknown) => string | null | undefined
+  /** The sentence of a refused line of the stock, with the name of the item. */
+  localizedCheckoutError?: (error: string | undefined) => string | null | undefined
+  /** The sentence of the shared catalogue of the outcomes. */
+  catalogueMessage?: (body: unknown) => string | null | undefined
+}
+
+/**
+ * The answer of the screen of the point of sale to a refused sale.
+ *
+ * The screen never shows the sentence of the server: every refusal is
+ * answered in the words of the screen (fix round 2, P2-11). A refusal of the
+ * deposit is answered with the sentence of its code, so a cashier that has to
+ * choose how the excess of a deposit is returned reads the prompt of that
+ * choice and not a failure of the sale.
+ *
+ * @param status - The status of the answer of the server (undefined when there
+ *   was no answer at all)
+ * @param body - The parsed body of the answer of the server
+ * @param resolvers - The sentences the screen computes for itself
+ */
+export function saleRefusalAnswer(
+  status: number | undefined,
+  body: unknown,
+  resolvers: SaleRefusalResolvers = {},
+): SaleRefusalAnswer {
+  const error = (body ?? null) as { error?: string; code?: string; reason?: string } | null
+  const refusalCode = readRefusalCode(error)
+
+  // The ledger refused a KNET payment because the KNET mode of payment
+  // carries no bank account: the cashier fixes it in the settings.
+  if (isKnetBankAccountRefusal(body)) return { kind: 'key', key: 'errors.knetBankAccountMissing' }
+
+  // Station 4.3: a refused line of performers has a message of its own, in
+  // the language of the cashier and in percent.
+  const performersError = resolvers.performersError?.(body) ?? null
+  if (performersError) return { kind: 'text', text: performersError }
+
+  // R2: the hold was changed by another cashier. The cart stays, the cashier
+  // has to recall the hold again before it is paid.
+  if (status === 409 && error?.error === 'Held sale was changed by another cashier') {
+    return { kind: 'key', key: 'posPage.holdChangedBeforePaying' }
+  }
+
+  // Station 4.11: a refusal of the deposit has a sentence of its own: the
+  // cashier reads why the deposit refused the sale instead of a generic
+  // failure.
+  const depositCode = readDepositErrorCode(body)
+  if (depositCode) return { kind: 'key', key: depositRefusalMessageKey(depositCode) }
+
+  // Only a localized stock line wins over the catalogued message; raw server
+  // English never does.
+  const localizedStock = refusalCode === 'INSUFFICIENT_STOCK'
+    ? resolvers.localizedCheckoutError?.(error?.error) ?? null
+    : null
+  if (localizedStock && localizedStock !== error?.error) return { kind: 'text', text: localizedStock }
+
+  const mapped = resolvers.catalogueMessage?.(body) ?? null
+  if (mapped) return { kind: 'text', text: mapped }
+
+  // A refusal the screen does not know is answered in the words of the
+  // screen, never with the English sentence of the server (fix round 2,
+  // P2-11).
+  if (refusalCode) return { kind: 'key', key: 'errors.refusalGeneric' }
+
+  const checkoutError = resolvers.localizedCheckoutError?.(error?.error) ?? null
+  if (checkoutError) return { kind: 'text', text: checkoutError }
+  return { kind: 'key', key: 'posPage.failedToCompleteSale' }
+}

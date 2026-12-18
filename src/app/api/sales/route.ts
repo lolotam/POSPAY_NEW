@@ -33,6 +33,8 @@ import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { fromMinor } from '@/lib/money/money'
 import { depositReturnLegs, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
+import { depositRouteRefusal } from '@/lib/appointments/deposits/route-error'
+import { depositPriorReturnedTotal as sumPriorReturnedTotals } from '@/lib/appointments/deposits/return-share'
 import { lockAppointmentDeposit } from '@/lib/appointments/deposits/transaction'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -2698,6 +2700,11 @@ export async function POST(request: NextRequest) {
             let allOriginalLinesReturned = false
             let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null;
               deliveryFeeCharged?: string | null }[] = []
+            // Station 4.11 (Carbon round 4, finding 1): the total of the returns
+            // that were already posted against the sale. The share of a return
+            // that goes back to the deposit is a share of the goods that came
+            // back SO FAR, never a share of the goods of this return alone.
+            let priorReturnedTotalText = '0'
             // Station 3.4 (loyalty returns): a sale that was paid partly with
             // points is refunded in the proportion of the GOODS that come back,
             // and not in the proportion of the money that was left once the
@@ -2970,6 +2977,8 @@ export async function POST(request: NextRequest) {
                 )))
               originalLoyaltySaleTotal = originalSale.total
               priorLoyaltyReturns = existingReturns
+              priorReturnedTotalText = fromMinor(
+                sumPriorReturnedTotals(existingReturns.map(row => row.total), currency), currency)
 
               // The points the original sale redeemed. A sale that redeemed
               // none keeps every rule of the return it had before.
@@ -3614,6 +3623,10 @@ export async function POST(request: NextRequest) {
                 // of the deposit: the rounding of the shares never leaves a fil
                 // of the deposit behind.
                 allOriginalLinesReturned,
+                // The goods that came back so far: the returns that were
+                // already posted against the sale are part of the proportion
+                // of the deposit that this return takes.
+                priorReturnedTotal: priorReturnedTotalText,
               })
               depositShareText = fromMinor(depositReturn.share, currency)
               const planned = computeReturnRefundPlan({
@@ -5505,9 +5518,6 @@ export async function POST(request: NextRequest) {
 
     return response
   } catch (error) {
-    if (error instanceof Error && /^DEPOSIT_[A-Z_]+$/.test(error.message)) {
-      return NextResponse.json({ code: error.message, error: error.message }, { status: 409 })
-    }
     const conflict = terminalReferenceConflict(request, error)
     if (conflict) return conflict
     if(settlementContext(request)?.late)throw error
@@ -5530,6 +5540,15 @@ export async function POST(request: NextRequest) {
       logGLRefusal('api/sales', error, requestTenantId)
       return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
     }
+
+    // Station 4.11 (Carbon round 4, finding 7): the refusals of the writes of
+    // the deposit are mapped by the shared helper: a conflict of the deposit
+    // is a 409, and a refusal of the accounts, of the input or of the policy
+    // is a 422. The refusal of the database (P4012, P4017 and the constraint
+    // of the money of the deposit) is wrapped by the driver, and the helper
+    // reads it through the chain of the causes.
+    const depositRefusal = depositRouteRefusal(error)
+    if (depositRefusal) return depositRefusal
 
     logError('api/sales', error, { method: 'POST', path: '/api/sales' })
     const message = error instanceof Error ? error.message : ''
