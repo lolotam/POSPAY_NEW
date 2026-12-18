@@ -238,18 +238,31 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
     const accountId = posted
       ? event.advanceAccountId
       : await depositCollectionAccount(tx, tenantId, currency, event.method, event.tenderAccountId)
-    return { accountId, amount: fromMinor(part.leftover, currency), posted }
+    // Station 4.11 (Carbon round 5, finding 2): the event of the excess
+    // names the receipt its money came from, so the ledger of the deposit
+    // is replayed exactly.
+    return { eventId: event.id, accountId, amount: fromMinor(part.leftover, currency), posted }
   }))
   if (input.method === 'credit') {
-    const id = randomUUID()
     if (input.usedStoreCredit) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
     if (!source) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
+    // Station 4.11 (Carbon round 5, finding 2): the credit of the excess is
+    // written as ONE event per receipt that funds it, and every event names
+    // the receipt its money came from. The money of the customer is one
+    // credit of the customer, and the ledger of the deposit tells which
+    // receipt paid for it.
     const creditTransactionId = await convertDepositCredit(tx, { tenantId, customerId: deposit.customerId,
-      sourceId: deposit.id, actorId: input.actorId, eventId: id, amount: excess, currency, date,
-      allocations: excessAllocations })
-    publish.push(await appendDepositEvent(tx, { ...common, id, sequence: ++sequence, kind: 'credit', amount: excess,
-      sourceEventId: source.id, creditTransactionId, branchId: booking.branchId, postingState: 'not_applicable',
-    }, { ...audit, beforeLiability: excess, afterLiability: '0' }))
+      sourceId: deposit.id, actorId: input.actorId, eventId: randomUUID(), amount: excess, currency, date,
+      allocations: excessAllocations.map(part => ({ accountId: part.accountId, amount: part.amount, posted: part.posted })) })
+    let left = toMinor(excess, currency)
+    for (const part of excessAllocations) {
+      const before = left
+      left -= toMinor(part.amount, currency)
+      publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence, kind: 'credit',
+        amount: part.amount, sourceEventId: part.eventId, creditTransactionId, branchId: booking.branchId,
+        postingState: 'not_applicable',
+      }, { ...audit, beforeLiability: fromMinor(before, currency), afterLiability: fromMinor(left, currency) }))
+    }
   } else if (input.method) {
     if (!source) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
     const [refund] = await tx.insert(serviceDepositRefunds).values({ tenantId, depositId: deposit.id,
@@ -278,11 +291,21 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
       const [instruction] = await tx.insert(serviceDepositRefundInstructions).values({
         tenantId, depositId: deposit.id, refundId: refund.id, selectedBy: input.actorId, method: 'cash',
       }).returning({ id: serviceDepositRefundInstructions.id })
-      publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence, kind: 'refund',
-        amount: excess, branchId: collecting, postingState: 'disabled', method: 'cash', refundId: refund.id,
-        sourceEventId: source.id, reference: input.saleId, posOpeningEntryId: input.openingId,
-      }, { ...audit, beforeLiability: excess, afterLiability: '0' }, { date, tenderAccountId: account,
-        allocations: excessAllocations }))
+      // Station 4.11 (Carbon round 5, finding 2): the payout of the excess
+      // is written as ONE event per receipt that funds it, and every event
+      // names the receipt its money came from. The ledger of the deposit
+      // then replays exactly, and the receipt that was never booked is
+      // never charged with the money of another receipt.
+      let left = toMinor(excess, currency)
+      for (const part of excessAllocations) {
+        const before = left
+        left -= toMinor(part.amount, currency)
+        publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence, kind: 'refund',
+          amount: part.amount, branchId: collecting, postingState: 'disabled', method: 'cash', refundId: refund.id,
+          sourceEventId: part.eventId, reference: input.saleId, posOpeningEntryId: input.openingId,
+        }, { ...audit, beforeLiability: fromMinor(before, currency), afterLiability: fromMinor(left, currency) },
+        { date, tenderAccountId: account, allocations: [{ accountId: part.accountId, amount: part.amount, posted: part.posted }] }))
+      }
       await tx.update(serviceDepositRefundInstructions).set({ state: 'confirmed', version: 3, updatedAt: now,
         evidence: input.saleId }).where(and(eq(serviceDepositRefundInstructions.tenantId, tenantId),
         eq(serviceDepositRefundInstructions.id, instruction.id)))

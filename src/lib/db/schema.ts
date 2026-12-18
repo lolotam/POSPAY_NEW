@@ -10111,16 +10111,25 @@ export const serviceDepositEvents = pgTable('service_deposit_events', {
   uniqueIndex('service_deposit_event_sequence_key').on(table.tenantId, table.depositId, table.sequence),
   uniqueIndex('service_deposit_event_initial_key').on(table.tenantId, table.depositId).where(sql`kind = 'collect'`),
   uniqueIndex('service_deposit_event_gateway_key').on(table.tenantId, table.gatewayTransactionId).where(sql`gateway_transaction_id IS NOT NULL`),
-  uniqueIndex('service_deposit_event_refund_key').on(table.tenantId, table.refundId).where(sql`kind = 'refund'`),
-  uniqueIndex('service_deposit_event_cash_voucher_key').on(table.tenantId, table.branchId, table.reference)
+  // Station 4.11 (Carbon round 5, finding 2): a payout that is funded by
+  // more than one receipt is written as ONE event per receipt, and every
+  // event names the receipt it came from: the key carries the receipt, so
+  // the events of one payout never collide with each other.
+  uniqueIndex('service_deposit_event_refund_key').on(table.tenantId, table.refundId, table.sourceEventId).where(sql`kind = 'refund'`),
+  uniqueIndex('service_deposit_event_cash_voucher_key').on(table.tenantId, table.branchId, table.reference, table.sourceEventId)
     .where(sql`kind = 'refund' AND method = 'cash'`),
-  uniqueIndex('service_deposit_event_credit_key').on(table.tenantId, table.creditTransactionId).where(sql`credit_transaction_id IS NOT NULL`),
+  uniqueIndex('service_deposit_event_credit_key').on(table.tenantId, table.creditTransactionId, table.sourceEventId).where(sql`credit_transaction_id IS NOT NULL`),
   uniqueIndex('service_deposit_event_apply_key').on(table.tenantId, table.saleId, table.sourceEventId).where(sql`kind = 'apply'`),
   // The database prints the list of the kinds as an ANY over an array, so
   // the predicate is written the way the catalog reads it back.
   uniqueIndex('service_deposit_event_approval_key').on(table.tenantId, table.sourceEventId).where(sql`(kind = ANY (ARRAY['adjust_in', 'waive']) OR (kind = 'decision' AND approver_id IS NOT NULL))`),
   uniqueIndex('service_deposit_event_transfer_key').on(table.tenantId, table.tenderAccountId,
-    sql`(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END)`, sql`lower(btrim(transfer_reference))`)
+    sql`(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END)`, sql`lower(btrim(transfer_reference))`,
+    // The receipt the money came from: the events of ONE payout never collide
+    // with each other. A collection carries no receipt of its own, and the
+    // proof of a transfer stays unique: the empty receipt stands for every
+    // collection of the company.
+    sql`COALESCE(${table.sourceEventId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
     .where(sql`transfer_reference IS NOT NULL`),
   index('service_deposit_event_branch_idx').on(table.tenantId, table.branchId, table.occurredAt),
   index('service_deposit_event_shift_idx').on(table.tenantId, table.posOpeningEntryId, table.method).where(sql`pos_opening_entry_id IS NOT NULL`),
@@ -10162,12 +10171,21 @@ export const serviceDepositEvents = pgTable('service_deposit_events', {
 
 export const serviceDepositRefunds = pgTable('service_deposit_refunds', {
   id: uuid('id').primaryKey().defaultRandom(),
+  // The transaction that wrote the row: the guard of the refusal of a
+  // payout reads it to know that the request that replaces the refused one
+  // was written by the transaction that refused it (station 4.11, Carbon
+  // round 5, finding 5).
+  insertedXact: text('inserted_xact').notNull().default(sql`pg_current_xact_id()::text`),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   version: integer('version').notNull().default(1),
   depositId: uuid('deposit_id').notNull(),
   operationId: uuid('operation_id').notNull(),
+  // The request this one replaces: a refused payout is never dropped, the
+  // request that replaces it names it, and it is written by the same
+  // transaction (station 4.11, Carbon round 5, finding 5).
+  replacesRefundId: uuid('replaces_refund_id'),
   branchId: uuid('branch_id').notNull(),
   requestedBy: uuid('requested_by').notNull(),
   selectedBy: uuid('selected_by'),
@@ -10207,6 +10225,11 @@ export const serviceDepositRefunds = pgTable('service_deposit_refunds', {
   foreignKey({ name: 'deposit_refunds_confirmed_by_fk', columns: [table.tenantId, table.confirmedBy],
     foreignColumns: [users.tenantId, users.id] }),
   uniqueIndex('service_deposit_refund_operation_key').on(table.tenantId, table.depositId, table.operationId),
+  // Station 4.11 (Carbon round 5, finding 5): ONE request replaces ONE
+  // refused request: a writer that refuses two payouts with a single
+  // replacement is refused by the database.
+  uniqueIndex('service_deposit_refund_replacement_key').on(table.tenantId, table.replacesRefundId)
+    .where(sql`replaces_refund_id IS NOT NULL`),
   uniqueIndex('service_deposit_refund_cash_voucher_key').on(table.tenantId, table.branchId, table.payoutReference).where(sql`actual_method = 'cash'`),
   check('service_deposit_refund_state', sql`
     purpose IN ('cancel', 'no_show', 'excess', 'adjustment', 'return') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')

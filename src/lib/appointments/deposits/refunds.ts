@@ -179,7 +179,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
   const [hint] = await refundView(tx).where(where)
   if (!hint || !visibleRow(scope, hint.refund)) return { response: bookingFailure('NOT_FOUND', 404) }
   const branchId = hint.refund.branchId
-  let publish: (() => void) | undefined
+  // The publishers of the events of the deposit: they run AFTER the commit
+  // of the transaction, and there may be more than one of them (a payout that
+  // is funded by more than one receipt writes one event per receipt).
+  const publishers: (() => void)[] = []
   await setBookingLockTimeout(tx)
   const response = await writeDepositReceipt(tx, { session, appointmentId, refundId, key, branchId,
     action: mutation.action, purpose: 'payout', intent: mutation.input }, async () => {
@@ -276,6 +279,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
         tenantId, depositId: deposit.id, operationId: key, purpose: refund.purpose, amount: refund.amount,
         currency: refund.currency, branchId, requestedBy: access.actor.id, reason: 'Verified nonpayment', state: 'due',
         checkoutMethod: refund.checkoutMethod,
+        // Station 4.11 (Carbon round 5, finding 5): the request that replaces
+        // the refused one NAMES it, so the database can refuse a writer that
+        // refuses two payouts with a single replacement.
+        replacesRefundId: refundId,
       })
       await tx.update(serviceDepositRefundInstructions).set({
         state: unknown ? 'uncertain' : 'rejected', evidence: proof, updatedAt: now, version: instruction.version + 1,
@@ -313,34 +320,44 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       // that funds it: the money of a receipt that WAS booked is the money of
       // the liability of the customer, and the money of a receipt that was
       // NEVER booked is the money of the account it came in through.
-      const allocations: { accountId: string | null; amount: string; posted: boolean }[] = []
+      const allocations: { accountId: string | null; amount: string; posted: boolean; eventId: string }[] = []
       for (const part of funding) {
         const posted = part.event.postingState === 'posted'
         const accountId = posted
           ? part.event.advanceAccountId
           : await depositCollectionAccount(tx, tenantId, refund.currency, part.event.method, part.event.tenderAccountId)
-        allocations.push({ accountId, amount: fromMinor(part.amount, refund.currency), posted })
+        allocations.push({ accountId, amount: fromMinor(part.amount, refund.currency), posted, eventId: part.event.id })
       }
-      const eventId = randomUUID()
       const creditTransactionId = await convertDepositCredit(tx, {
-        tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId,
+        tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId: randomUUID(),
         amount: fromMinor(amount, refund.currency), currency: refund.currency,
         date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
-        allocations,
+        allocations: allocations.map(part => ({ accountId: part.accountId, amount: part.amount, posted: part.posted })),
       })
-      publish = await appendDepositEvent(tx, {
-        id: eventId, tenantId, depositId: deposit.id, operationId: key, kind: 'credit',
-        sequence: (facts.at(-1)?.sequence ?? 0) + 1, amount: fromMinor(amount, refund.currency),
-        currency: refund.currency, branchId, actorId: access.actor.id, actorKind: 'staff', approverId: access.actor.id,
-        reason: 'The money of the deposit became the store credit of the customer',
-        sourceEventId: funding[0].event.id, creditTransactionId, occurredAt: now, postingState: 'not_applicable',
-      }, {
-        appointmentId, customerId: deposit.customerId, collectingBranchId: branchId, currentBookingBranchId: booking.branchId,
-        initiatorId: refund.requestedBy, purpose: refund.purpose, status: 'credited',
-        beforeLiability: fromMinor(free, refund.currency),
-        afterLiability: fromMinor(free - amount, refund.currency),
-        payoutReference: creditTransactionId,
-      })
+      // Station 4.11 (Carbon round 5, finding 2): the credit is written as
+      // ONE event per receipt that funds it, and every event names the
+      // receipt its money came from. The money of the customer is one credit
+      // of the customer, and the ledger of the deposit tells which receipt
+      // paid for it.
+      let creditLeft = free
+      let creditSequence = facts.at(-1)?.sequence ?? 0
+      for (const part of allocations) {
+        const before = creditLeft
+        creditLeft -= toMinor(part.amount, refund.currency)
+        publishers.push(await appendDepositEvent(tx, {
+          id: randomUUID(), tenantId, depositId: deposit.id, operationId: key, kind: 'credit',
+          sequence: ++creditSequence, amount: part.amount,
+          currency: refund.currency, branchId, actorId: access.actor.id, actorKind: 'staff', approverId: access.actor.id,
+          reason: 'The money of the deposit became the store credit of the customer',
+          sourceEventId: part.eventId, creditTransactionId, occurredAt: now, postingState: 'not_applicable',
+        }, {
+          appointmentId, customerId: deposit.customerId, collectingBranchId: branchId, currentBookingBranchId: booking.branchId,
+          initiatorId: refund.requestedBy, purpose: refund.purpose, status: 'credited',
+          beforeLiability: fromMinor(before, refund.currency),
+          afterLiability: fromMinor(creditLeft, refund.currency),
+          payoutReference: creditTransactionId,
+        }))
+      }
       await tx.update(serviceDepositRefundInstructions).set({
         state: 'confirmed', evidence: creditTransactionId, updatedAt: now, version: instruction.version + 1,
       }).where(scope)
@@ -383,23 +400,39 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       providerRef: gatewayTransactions.providerRef, orderRef: gatewayTransactions.orderRef,
     }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
       eq(gatewayTransactions.depositId, deposit.id), eq(gatewayTransactions.id, gatewaySource.gatewayTransactionId))) : []
-    const eventId = randomUUID()
-    publish = await appendDepositEvent(tx, {
-      id: eventId, tenantId, depositId: deposit.id, sequence: (facts.at(-1)?.sequence ?? 0) + 1,
-      operationId: key, kind: 'refund', amount: fromMinor(amount, refund.currency), currency: refund.currency,
-      branchId, actorId: access.actor.id, actorKind: 'staff', postingState: 'disabled', occurredAt: now,
-      method: instruction.method, refundId, sourceEventId: source.id, reason: refund.reason,
-      reference: proof, transferReference: instruction.method === 'cash' ? null : proof,
-      posOpeningEntryId: openingId ?? null,
-    }, {
-      appointmentId, customerId: deposit.customerId, collectingBranchId: branchId, currentBookingBranchId: booking.branchId,
-      initiatorId: refund.requestedBy, purpose: refund.purpose, status: 'confirmed',
-      beforeLiability: fromMinor(remaining, refund.currency), afterLiability: fromMinor(remaining - amount, refund.currency),
-      cashRegisterId: openingFields?.profileId, destinationLastFour: instruction.destination?.slice(-4), payoutReference: proof,
-      gatewayReference: gateway?.providerRef ?? gateway?.orderRef,
-    }, { date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now), tenderAccountId: account,
-      allocations: funding.map(part => ({ accountId: part.event.advanceAccountId,
-        amount: fromMinor(part.amount, refund.currency), posted: part.event.postingState === 'posted' })) })
+    // Station 4.11 (Carbon round 5, finding 2): the payout is written as ONE
+    // event per receipt that funds it, and every event names the receipt its
+    // money came from. The ledger of the deposit then replays exactly: the
+    // receipt that was never booked is never charged with the money of
+    // another receipt, and the Customer Advances account carries the money
+    // of the receipts that were booked and of no other.
+    let left = remaining
+    let sequence = facts.at(-1)?.sequence ?? 0
+    let firstEventId: string | undefined
+    for (const part of funding) {
+      const before = left
+      left -= part.amount
+      const eventId = randomUUID()
+      firstEventId = firstEventId ?? eventId
+      publishers.push(await appendDepositEvent(tx, {
+        id: eventId, tenantId, depositId: deposit.id, sequence: ++sequence,
+        operationId: key, kind: 'refund', amount: fromMinor(part.amount, refund.currency), currency: refund.currency,
+        branchId, actorId: access.actor.id, actorKind: 'staff', postingState: 'disabled', occurredAt: now,
+        method: instruction.method, refundId, sourceEventId: part.event.id, reason: refund.reason,
+        reference: proof, transferReference: instruction.method === 'cash' ? null : proof,
+        posOpeningEntryId: openingId ?? null,
+      }, {
+        appointmentId, customerId: deposit.customerId, collectingBranchId: branchId, currentBookingBranchId: booking.branchId,
+        initiatorId: refund.requestedBy, purpose: refund.purpose, status: 'confirmed',
+        beforeLiability: fromMinor(before, refund.currency), afterLiability: fromMinor(left, refund.currency),
+        cashRegisterId: openingFields?.profileId, destinationLastFour: instruction.destination?.slice(-4), payoutReference: proof,
+        // The reference of the gateway belongs to the receipt of the provider
+        // that funded the payout, and to no other receipt of the deposit.
+        gatewayReference: part.event.id === gatewaySource?.id ? (gateway?.providerRef ?? gateway?.orderRef) : undefined,
+      }, { date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now), tenderAccountId: account,
+        allocations: [{ accountId: part.event.advanceAccountId,
+          amount: fromMinor(part.amount, refund.currency), posted: part.event.postingState === 'posted' }] }))
+    }
     await tx.update(serviceDepositRefundInstructions).set({
       state: 'confirmed', evidence: proof, updatedAt: now, version: instruction.version + 1,
     }).where(scope)
@@ -407,10 +440,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       state: remaining === amount ? 'settled' : otherReserved > BigInt(0) ? 'refund_due' : 'held',
       updatedAt: now, version: deposit.version + 1,
     }).where(and(eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.id, deposit.id)))
-    return bookingSuccess({ id: refundId, eventId, state: 'confirmed', version: instruction.version + 1,
+    return bookingSuccess({ id: refundId, eventId: firstEventId, state: 'confirmed', version: instruction.version + 1,
       maskedDestination: mask(instruction.destination) })
   })
-  return { response, publish }
+  return { response, publish: publishers.length ? () => publishers.forEach(send => send()) : undefined }
 }
 
 async function wamdPayoutEligible(tx: TenantDb, tenantId: string, currency: string) {

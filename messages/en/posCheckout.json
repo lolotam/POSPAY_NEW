@@ -579,7 +579,8 @@
       "DEPOSIT_ILLEGAL_STATE": "The state of the deposit does not allow this.",
       "DEPOSIT_INVALID_BALANCE": "The balance of the deposit is not valid.",
       "DEPOSIT_CURRENCY_UNSUPPORTED": "The currency of the deposit is not supported.",
-      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "The deposit event carries no accounting evidence."
+      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "The deposit event carries no accounting evidence.",
+      "DEPOSIT_TIP_NOT_ALLOWED": "An appointment invoice carries no tip. Remove the tip and pay again."
     },
     "knetBankAccountMissing": "The KNET mode of payment has no bank account linked to it, so a KNET payment cannot be posted. Go to Settings, link a bank account to the KNET mode of payment, then try again."
   },

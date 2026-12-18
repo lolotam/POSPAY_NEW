@@ -130,6 +130,10 @@ it('lets the staff refuse an instruction when the request that replaces it is wr
     await tx.insert(serviceDepositRefunds).values({
       tenantId: a.tenantId, depositId, operationId: randomUUID(), purpose: 'cancel', amount: '2.000',
       currency: 'KWD', branchId: a.east, requestedBy: a.actor, reason: 'Verified nonpayment', state: 'due',
+      // Station 4.11 (Carbon round 5, finding 5): the request that replaces
+      // the refused one NAMES it, so the database can refuse a writer that
+      // refuses two payouts with a single replacement.
+      replacesRefundId: refundId,
     })
     await tx.update(serviceDepositRefundInstructions).set({
       state: 'rejected', evidence: 'no payout', version: 3,

@@ -117,13 +117,16 @@ export async function disposeNoShow(tx: TenantDb, session: TenantSessionContext,
       })
       return bookingSuccess({ id: deposit.id, state: 'refund_due' })
     }
-    let sequence = facts.at(-1)?.sequence ?? 0
-    let balance = free
+    // Station 4.11 (Carbon round 5, finding 6): the credit of a no-show is
+    // ONE voucher of the ledger: every account of the ledger is locked once,
+    // in the order of its identifier (docs/pospay/LOCK_ORDER.md). A voucher
+    // per receipt took the accounts in the order of the receipts, and met a
+    // writer that took them in the order of their identifiers in the
+    // opposite order (40P01).
+    const creditParts: { eventId: string; accountId: string | null; amount: string; posted: boolean; share: bigint }[] = []
     for (const receipt of sources) {
       const share = receipt.spendable
       if (share <= BigInt(0)) continue
-      const eventId = randomUUID()
-      const credit = fromMinor(share, deposit.currency)
       // The money of a receipt that WAS booked is the money of the liability of
       // the customer; the money of a receipt that was NEVER booked is the
       // money of the account it came in through.
@@ -132,23 +135,34 @@ export async function disposeNoShow(tx: TenantDb, session: TenantSessionContext,
         ? receipt.event.advanceAccountId
         : await depositCollectionAccount(tx, tenantId, deposit.currency, receipt.event.method,
           receipt.event.tenderAccountId)
-      const creditTransactionId = await convertDepositCredit(tx, {
-        tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId,
-        amount: credit, currency: deposit.currency,
-        date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
-        allocations: [{ accountId, amount: credit, posted }],
-      })
-      await appendDepositEvent(tx, { id: eventId, tenantId, depositId: deposit.id, operationId: key,
-        kind: 'credit', sequence: ++sequence, amount: credit, currency: deposit.currency, branchId: booking.branchId,
+      creditParts.push({ eventId: receipt.event.id, accountId, amount: fromMinor(share, deposit.currency), posted, share })
+    }
+    const total = creditParts.reduce((sum, part) => sum + part.share, BigInt(0))
+    if (total !== free) throw new Error('DEPOSIT_INVALID_BALANCE')
+    const creditTransactionId = await convertDepositCredit(tx, {
+      tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId: randomUUID(),
+      amount: fromMinor(total, deposit.currency), currency: deposit.currency,
+      date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
+      allocations: creditParts.map(part => ({ accountId: part.accountId, amount: part.amount, posted: part.posted })),
+    })
+    // Station 4.11 (Carbon round 5, finding 2): the credit is written as ONE
+    // event per receipt that funds it, and every event names the receipt its
+    // money came from.
+    let sequence = facts.at(-1)?.sequence ?? 0
+    let balance = free
+    for (const part of creditParts) {
+      const before = balance
+      balance -= part.share
+      await appendDepositEvent(tx, { id: randomUUID(), tenantId, depositId: deposit.id, operationId: key,
+        kind: 'credit', sequence: ++sequence, amount: part.amount, currency: deposit.currency, branchId: booking.branchId,
         actorId: access.actor.id, actorKind: 'staff', approverId: access.actor.id, reason: 'No-show credit decision',
-        sourceEventId: receipt.event.id, creditTransactionId,
+        sourceEventId: part.eventId, creditTransactionId,
         occurredAt: now, postingState: 'not_applicable' }, {
         appointmentId: id, customerId: deposit.customerId, collectingBranchId: deposit.collectingBranchId,
         currentBookingBranchId: booking.branchId, initiatorId: access.actor.id, purpose: 'no_show',
-        status: 'settled', beforeLiability: fromMinor(balance, deposit.currency),
-        afterLiability: fromMinor(balance - share, deposit.currency),
+        status: 'settled', beforeLiability: fromMinor(before, deposit.currency),
+        afterLiability: fromMinor(balance, deposit.currency),
       })
-      balance -= share
     }
     if (balance !== BigInt(0)) throw new Error('DEPOSIT_INVALID_BALANCE')
     await tx.update(serviceDeposits).set({ state: 'settled', version: deposit.version + 1, updatedAt: now }).where(where)

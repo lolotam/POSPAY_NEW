@@ -2820,6 +2820,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // Station 4.11: the money of the deposit of the last return is dropped
     // with it.
     setDepositApplied(null)
+    // Station 4.11 (Carbon round 5, finding 7): the basis of the share of
+    // the deposit and the total of the returns that were already posted are
+    // dropped with it: they belong to the invoice of the last return, and
+    // they would plan the next return with the money of the last one.
+    setDepositReturnBasis(null)
+    setDepositPriorReturnedTotal(null)
     setReturnSale(null)
     setRefundSplit([])
     setRefundSplitEdited(false)

@@ -579,7 +579,8 @@
       "DEPOSIT_ILLEGAL_STATE": "حالة العربون لا تسمح بهذا الإجراء.",
       "DEPOSIT_INVALID_BALANCE": "رصيد العربون غير صالح.",
       "DEPOSIT_CURRENCY_UNSUPPORTED": "عملة العربون غير مدعومة.",
-      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "حدث العربون بلا مستند محاسبي."
+      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "حدث العربون بلا مستند محاسبي.",
+      "DEPOSIT_TIP_NOT_ALLOWED": "فاتورة الموعد لا تحمل إكرامية. أزل الإكرامية وادفع مرة أخرى."
     },
     "knetBankAccountMissing": "طريقة الدفع KNET غير مرتبطة بحساب بنكي، لذلك لا يمكن ترحيل دفعة KNET. اذهب إلى الإعدادات واربط حساباً بنكياً بطريقة الدفع KNET ثم أعد المحاولة."
   },

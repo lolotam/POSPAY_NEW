@@ -19,6 +19,18 @@ import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay
  *   - no store credit is issued on the way: the money of the customer waits in
  *     the deposit and the staff decides how it is paid out.
  *
+ * Station 4.11 (Carbon round 5): the generator covers the four ways the money
+ * of a deposit meets the money of a sale:
+ *   - the part of the sale the customer does not pay at the till goes on the
+ *     ACCOUNT of the customer (the returns take the receivable down),
+ *   - the deposit holds MORE than the bill of the sale: the excess leaves the
+ *     salon and the receipts the bill did not touch pay for it,
+ *   - an open request of the staff CLAIMS a part of the deposit while the
+ *     sale and the returns happen: the money it claims is not spendable, and
+ *     it is paid out at the end of the case,
+ *   - the lines of the sale do NOT cost the same, so the share of a return is
+ *     a real division and never a number that divides itself.
+ *
  * The test runs in TWO layers over the SAME random cases:
  *
  *   1. the PURE layer (520 cases): the helpers of the production code
@@ -107,6 +119,8 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { POST as createSale } from '@/app/api/sales/route'
+import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
+import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
 import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { reserveFixture, seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
 import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
@@ -121,8 +135,7 @@ const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 const CURRENCY = 'KWD'
 /** One dinar is a thousand fils: the money of the tests is whole tenths. */
 const STEP = BigInt(100)
-/** The price of one line of the sale: one dinar. */
-const LINE_PRICE = BigInt(1000)
+
 
 /** The number of cases of the pure layer. */
 const PURE_CASES = 520
@@ -170,18 +183,28 @@ type ReturnCase = {
   seed: number
   /** The number of the case. */
   index: number
-  /** The lines of the sale: one to eight, one dinar each. */
+  /** The lines of the sale: one to eight. */
   lines: number
+  /** The price of every line of the sale, at the minor unit. The prices are NOT the same. */
+  linePrices: bigint[]
   /** The total of the sale, at the minor unit. */
   saleTotal: bigint
+  /** The money the deposit holds, at the minor unit: the receipts. */
+  depositTotal: bigint
+  /** The money an open request of the staff has claimed, at the minor unit. */
+  reserved: bigint
   /** The money of the deposit that the sale took, at the minor unit. */
   applied: bigint
+  /** The money that is left of the deposit after the bill of the sale. */
+  excess: bigint
   /** The receipts of the deposit. */
   receipts: Receipt[]
   /** The partial returns, in order, at the minor unit. The last one is the rest of the sale. */
   returns: bigint[]
   /** The quantity of the FIRST line every return takes, in thousandths. */
   quantities: number[]
+  /** The part of the sale the customer does not pay at the till: it goes on the account of the customer. */
+  onAccount: boolean
 }
 
 /**
@@ -196,14 +219,43 @@ type ReturnCase = {
 function buildCase(seed: number, index: number): ReturnCase {
   const rng = makeRng(seed)
   const lines = rng.int(1, 8)
-  const saleTotal = BigInt(lines) * LINE_PRICE
-  // The deposit funds 0% to 100% of the sale, in whole tenths of a dinar.
-  const applied = BigInt(rng.int(0, Number(saleTotal / STEP))) * STEP
+  // The price of every line: the lines do NOT cost the same, and no two of
+  // them cost the same, so the share of a return is a real division and
+  // never a number that divides itself.
+  const pool: bigint[] = []
+  for (let price = 2; price <= 30; price += 1) pool.push(BigInt(price) * STEP)
+  const linePrices: bigint[] = []
+  while (linePrices.length < lines) {
+    const candidate = pool[rng.int(0, pool.length - 1)]
+    if (!linePrices.includes(candidate)) linePrices.push(candidate)
+  }
+  const saleTotal = linePrices.reduce((total, price) => total + price, BigInt(0))
+  // The part of the sale the customer does not pay at the till goes on the
+  // account of the customer: the returns of such a sale take the receivable
+  // down, and the money of the deposit is never paid out of the drawer.
+  const onAccount = rng.next() < 0.5
+  // The deposit holds more than the bill of the sale: the excess leaves the
+  // salon, and the receipts that fund it are the receipts the bill did not
+  // touch.
+  const wantsExcess = rng.next() < 0.4
+  // An open request of the staff claims a part of the deposit: the money it
+  // claims is not spendable, and it is paid out after the sale and the
+  // returns.
+  const wantsAdjustment = rng.next() < 0.4
+  const depositTotal = wantsExcess
+    ? BigInt(rng.int(1, 80)) * STEP
+    : BigInt(rng.int(0, Number(saleTotal / STEP))) * STEP
+  const reserved = wantsAdjustment && depositTotal > STEP
+    ? BigInt(rng.int(1, Math.max(1, Number(depositTotal / STEP)))) * STEP
+    : BigInt(0)
+  const free = depositTotal - reserved
+  const applied = free < saleTotal ? free : saleTotal
+  const excess = free - applied
   // The receipts of the deposit: the money is split over one to three of them,
   // and some of them were booked and some never were.
   const receipts: Receipt[] = []
-  const receiptCount = applied >= STEP * BigInt(3) ? rng.int(1, 3) : applied >= STEP ? rng.int(1, 2) : 1
-  let left = applied
+  const receiptCount = depositTotal >= STEP * BigInt(3) ? rng.int(1, 3) : depositTotal >= STEP ? rng.int(1, 2) : 1
+  let left = depositTotal
   for (let index = 0; index < receiptCount; index += 1) {
     const parts = receiptCount - index
     const steps = parts === 1 ? Number(left / STEP) : rng.int(1, Math.max(1, Number(left / STEP) - (parts - 1)))
@@ -212,8 +264,10 @@ function buildCase(seed: number, index: number): ReturnCase {
     left -= amount
   }
   // The returns: the first ones take a part of the first line of the sale, the
-  // last one takes everything that is left of the sale.
-  const returnCount = rng.int(1, 5)
+  // last one takes everything that is left of the sale. There are always AT
+  // LEAST TWO of them: the second return reads what the first one left, and
+  // the money of the deposit must never be counted twice.
+  const returnCount = rng.int(2, 5)
   const quantities: number[] = []
   const returns: bigint[] = []
   let taken = 0
@@ -225,13 +279,16 @@ function buildCase(seed: number, index: number): ReturnCase {
     const mills = rng.int(1, Math.floor(room / 100)) * 100
     quantities.push(mills)
     taken += mills
-    returns.push(BigInt(mills))
+    // The money of a part of the first line: the line does not cost one dinar,
+    // and the part of it that comes back is worth its own price.
+    returns.push(linePrices[0] * BigInt(mills) / BigInt(1000))
   }
   // The last return takes the rest of the sale: what is left of the first line
   // and the whole of the other lines.
   quantities.push(1000 - taken)
-  returns.push(saleTotal - BigInt(taken))
-  return { seed, index, lines, saleTotal, applied, receipts, returns, quantities }
+  returns.push(saleTotal - returns.reduce((total, amount) => total + amount, BigInt(0)))
+  return { seed, index, lines, linePrices, saleTotal, depositTotal, reserved, applied, excess,
+    receipts, returns, quantities, onAccount }
 }
 
 /** The failure of a case: it names the seed and the case, so it can be rebuilt. */
@@ -287,12 +344,21 @@ function runPureCase(c: ReturnCase) {
       advanceAccountId: receipt.posted ? 'advance' : null,
     }))
   })
+  // The money an open request of the staff has claimed: it takes the oldest
+  // receipts of the deposit first, and the money it claims is not spendable.
+  let claimed = c.reserved
+  const spendable = c.receipts.map(receipt => {
+    const take = claimed < receipt.amount ? claimed : receipt.amount
+    claimed -= take
+    return receipt.amount - take
+  })
   // The money the sale took from the receipts, in the order the receipts were
   // written (the way the checkout takes it).
   let left = c.applied
   c.receipts.forEach((receipt, index) => {
     if (left <= BigInt(0)) return
-    const take = receipt.amount < left ? receipt.amount : left
+    const take = spendable[index] < left ? spendable[index] : left
+    if (take <= BigInt(0)) return
     left -= take
     facts.push(fact({
       id: `apply-${index}`, kind: 'apply', amount: fromMinor(take, CURRENCY), sequence: ++sequence,
@@ -393,6 +459,18 @@ function saleRequest(body: unknown): NextRequest {
   })
 }
 
+/**
+ * A request of the routes of the deposit: the money of the customer is paid
+ * out with a key of its own, so the money is never paid out twice.
+ */
+function depositRequest(body: unknown, key = randomUUID()) {
+  return new NextRequest('http://localhost/api/service-appointments', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(body),
+  })
+}
+
 beforeAll(async () => {
   pglite = await createMigratedPglite()
   testPool = {
@@ -425,6 +503,8 @@ function query(text: string, values?: unknown[]): Promise<{ rows: Record<string,
 
 it('holds the property of the return of a deposit over 520 random cases (pure)', () => {
   const failures: string[] = []
+  console.log('[property-test] the pure layer: ' + PURE_CASES + ' cases, the seed of the case index is'
+    + ' 1000 + index * 7919, from 1000 to ' + (1000 + (PURE_CASES - 1) * 7919))
   for (let index = 0; index < PURE_CASES; index += 1) {
     const seed = 1000 + index * 7919
     const c = buildCase(seed, index)
@@ -439,6 +519,8 @@ it('holds the property of the return of a deposit over 520 random cases (pure)',
 
 it('holds the property of the return of a deposit over 44 random cases (the real route)', async () => {
   const failures: string[] = []
+  console.log('[property-test] the real layer: ' + REAL_CASES + ' cases, the seed of the case index is'
+    + ' 500000 + index * 104729, from 500000 to ' + (500000 + (REAL_CASES - 1) * 104729))
   for (let index = 0; index < REAL_CASES; index += 1) {
     const seed = 500000 + index * 104729
     const c = buildCase(seed, index)
@@ -579,21 +661,51 @@ async function runRealCase(c: ReturnCase) {
     }
   }
 
+  // An open request of the staff: the money it claims is not spendable, and
+  // it is paid out after the sale and the returns.
+  let depositVersion = 1
+  let adjustmentId: string | null = null
+  if (c.reserved > BigInt(0)) {
+    adjustmentId = randomUUID()
+    await withTenant(session, async tx => {
+      await tx.execute(sql`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,
+        currency,branch_id,requested_by,approved_by,reason,state)
+        VALUES (${adjustmentId},${company.tenantId},${depositId},gen_random_uuid(),'adjustment',
+        ${fromMinor(c.reserved, CURRENCY)},${CURRENCY},${company.east},${company.actor},${company.actor},
+        'Approved partial refund','due')`)
+      await tx.execute(sql`UPDATE service_deposits SET state='refund_due', version=version+1 WHERE id=${depositId}`)
+    })
+    const [current] = (await query('SELECT version FROM service_deposits WHERE id=$1', [depositId])).rows as
+      { version: number }[]
+    depositVersion = current.version
+  }
+
   // The sale: the deposit funds it through the real checkout of the route.
   const warehouse = (await query('SELECT id FROM warehouses WHERE tenant_id=$1 AND branch_id=$2',
     [company.tenantId, company.east])).rows[0].id as string
   const due = c.saleTotal - c.applied
+  const saleTotalText = Number(fromMinor(c.saleTotal, CURRENCY))
   const saleResponse = await createSale(saleRequest({
-    appointment: { id: appointmentId, version: 1, depositVersion: 1 },
+    appointment: {
+      id: appointmentId, version: 1, depositVersion,
+      // The excess of the deposit leaves the salon with the money of the till:
+      // the receipts the bill did not touch pay for it.
+      ...(c.excess > BigInt(0)
+        ? { excess: { method: 'cash', amount: fromMinor(c.excess, CURRENCY) } } : {}),
+    },
     customerId: company.customer,
     warehouseId: warehouse,
     posOpeningEntryId: company.register.openingId,
-    cartItems: Array.from({ length: c.lines }, () => ({
-      itemId: company.item, name: 'Service', quantity: 1, unitPrice: 1,
+    // The lines of the sale do NOT cost the same.
+    cartItems: c.linePrices.map(price => ({
+      itemId: company.item, name: 'Service', quantity: 1, unitPrice: Number(fromMinor(price, CURRENCY)),
       performers: [{ userId: company.staff, shareBps: 10000 }],
     })),
-    subtotal: c.lines, discount: 0, tax: 0, total: c.lines,
-    paymentMethod: 'cash', amountPaid: Number(fromMinor(due, CURRENCY)),
+    subtotal: saleTotalText, discount: 0, tax: 0, total: saleTotalText,
+    // The part of the bill the deposit does not cover: on the account of the
+    // customer, or paid at the till.
+    paymentMethod: c.onAccount ? 'credit' : 'cash',
+    ...(c.onAccount ? {} : { amountPaid: Number(fromMinor(due, CURRENCY)) }),
   }))
   const saleBody = await saleResponse.json() as { id?: string; error?: string }
   if (saleResponse.status !== 200 || !saleBody.id) {
@@ -602,8 +714,12 @@ async function runRealCase(c: ReturnCase) {
       + ' receipts=' + c.receipts.length + ' returns=' + c.returns.length, 200)
   }
   const saleId = saleBody.id
-  const lines = (await query('SELECT id FROM sale_items WHERE sale_id=$1 ORDER BY id',
-    [saleId])).rows as { id: string }[]
+  const lines = (await query('SELECT id, unit_price FROM sale_items WHERE sale_id=$1 ORDER BY id',
+    [saleId])).rows as { id: string; unit_price: string }[]
+  // The first line of the sale: the partial returns take a part of it, and it
+  // is the line the prices of the case name.
+  const firstPrice = c.linePrices[0]
+  const firstLine = lines.find(line => toMinor(line.unit_price, CURRENCY) === firstPrice)!
 
   // The returns: the real route, one after the other.
   // The money the deposit applied on the sale, before the returns took it back.
@@ -617,12 +733,13 @@ async function runRealCase(c: ReturnCase) {
     // whole of the other lines, so the sale is returned in full.
     const quantityText = (mills: number) => `-${(mills / 1000).toFixed(3)}`
     const cartItems = last
-      ? lines.map((line, lineIndex) => ({
-        itemId: company.item, name: 'Service', unitPrice: 1, originalSaleItemId: line.id,
-        quantity: quantityText(lineIndex === 0 ? c.quantities[index] : 1000),
+      ? lines.map((line) => ({
+        itemId: company.item, name: 'Service', unitPrice: Number(line.unit_price), originalSaleItemId: line.id,
+        quantity: quantityText(line.id === firstLine.id ? c.quantities[index] : 1000),
       })).filter(line => Number(line.quantity) < 0)
       : [{
-        itemId: company.item, name: 'Service', unitPrice: 1, originalSaleItemId: lines[0].id,
+        itemId: company.item, name: 'Service', unitPrice: Number(fromMinor(firstPrice, CURRENCY)),
+        originalSaleItemId: firstLine.id,
         quantity: quantityText(c.quantities[index]),
       }]
     const response = await createSale(saleRequest({
@@ -654,6 +771,27 @@ async function runRealCase(c: ReturnCase) {
     checkTrue(c, 'the returns never take more than the deposit applied',
       taken <= grossApplied, `taken=${taken} applied=${grossApplied}`)
 
+  }
+
+  // The open request of the staff is paid out: the money of the customer
+  // leaves the salon, and the receipts that pay for it are the ones the
+  // ledger of the deposit names.
+  if (adjustmentId) {
+    const payout = Promise.resolve({ id: appointmentId, refundId: adjustmentId })
+    const selected = await selectRefund(depositRequest(
+      { method: 'cash', amount: fromMinor(c.reserved, CURRENCY), version: 1 }),
+      { params: payout })
+    if (selected.status !== 200) {
+      throw caseFailure(c, 'the request of the money of the customer was refused',
+        JSON.stringify(await selected.json()), 200)
+    }
+    const confirmed = await confirmRefund(depositRequest({ version: 2, reference: 'property-payout', confirmed: true,
+      openingId: company.register.openingId, profileId: company.register.profileId }),
+      { params: payout })
+    if (confirmed.status !== 200) {
+      throw caseFailure(c, 'the payout of the money of the customer was refused',
+        JSON.stringify(await confirmed.json()), 200)
+    }
   }
 
   // The last return takes the EXACT money that was left of the deposit.
@@ -701,7 +839,14 @@ async function runRealCase(c: ReturnCase) {
   const returnedToBooked = events.filter(event => event.kind === 'unapply'
     && booked.has(byId.get(event.source_event_id ?? '')?.source_event_id ?? ''))
     .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
-  const expected = bookedCollected - appliedFromBooked + returnedToBooked
+  // The money that left the deposit: the payout of the excess of the sale and
+  // the payout of the request of the staff. Every one of them names the
+  // receipt its money came from, and only a receipt that WAS booked carries
+  // the liability of the customer.
+  const refundedFromBooked = events.filter(event => event.kind === 'refund'
+    && booked.has(event.source_event_id ?? ''))
+    .reduce((total, event) => total + toMinor(event.amount, CURRENCY), BigInt(0))
+  const expected = bookedCollected - appliedFromBooked + returnedToBooked - refundedFromBooked
   const advance = (await query('SELECT COALESCE(SUM(credit),0) AS credit, COALESCE(SUM(debit),0) AS debit FROM gl_entries WHERE account_id=$1',
     [company.advance])).rows[0] as { credit: string; debit: string }
   check(c, 'the balance of the Customer Advances account is the liability of the deposit',

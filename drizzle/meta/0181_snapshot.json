@@ -1,5 +1,5 @@
 {
-  "id": "9f04e429-c304-4578-9ebc-822f2c3fa24d",
+  "id": "ebf9fc56-fd54-4a75-aa63-10cececf5600",
   "prevId": "274a40ee-35e0-405d-9524-56f7c3048406",
   "version": "7",
   "dialect": "postgresql",
@@ -43389,6 +43389,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "source_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -43417,6 +43423,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "source_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -43436,6 +43448,12 @@
             },
             {
               "expression": "credit_transaction_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_event_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -43520,6 +43538,12 @@
             },
             {
               "expression": "lower(btrim(transfer_reference))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "COALESCE(\"source_event_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -44105,6 +44129,13 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "inserted_xact": {
+          "name": "inserted_xact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "pg_current_xact_id()::text"
+        },
         "tenant_id": {
           "name": "tenant_id",
           "type": "uuid",
@@ -44143,6 +44174,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "replaces_refund_id": {
+          "name": "replaces_refund_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "branch_id": {
           "name": "branch_id",
@@ -44289,6 +44326,28 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_refund_replacement_key": {
+          "name": "service_deposit_refund_replacement_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "replaces_refund_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "replaces_refund_id IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

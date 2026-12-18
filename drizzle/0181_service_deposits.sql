@@ -99,12 +99,14 @@ CREATE TABLE "service_deposit_refund_instructions" (
 --> statement-breakpoint
 CREATE TABLE "service_deposit_refunds" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"inserted_xact" text DEFAULT pg_current_xact_id()::text NOT NULL,
 	"tenant_id" uuid NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
 	"deposit_id" uuid NOT NULL,
 	"operation_id" uuid NOT NULL,
+	"replaces_refund_id" uuid,
 	"branch_id" uuid NOT NULL,
 	"requested_by" uuid NOT NULL,
 	"selected_by" uuid,
@@ -323,16 +325,17 @@ ALTER TABLE "service_waitlist_entries" ADD CONSTRAINT "deposit_waitlist_appointm
 CREATE UNIQUE INDEX "service_deposit_event_sequence_key" ON "service_deposit_events" USING btree ("tenant_id","deposit_id","sequence");--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_event_initial_key" ON "service_deposit_events" USING btree ("tenant_id","deposit_id") WHERE kind = 'collect';--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_event_gateway_key" ON "service_deposit_events" USING btree ("tenant_id","gateway_transaction_id") WHERE gateway_transaction_id IS NOT NULL;--> statement-breakpoint
-CREATE UNIQUE INDEX "service_deposit_event_refund_key" ON "service_deposit_events" USING btree ("tenant_id","refund_id") WHERE kind = 'refund';--> statement-breakpoint
-CREATE UNIQUE INDEX "service_deposit_event_cash_voucher_key" ON "service_deposit_events" USING btree ("tenant_id","branch_id","reference") WHERE kind = 'refund' AND method = 'cash';--> statement-breakpoint
-CREATE UNIQUE INDEX "service_deposit_event_credit_key" ON "service_deposit_events" USING btree ("tenant_id","credit_transaction_id") WHERE credit_transaction_id IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_event_refund_key" ON "service_deposit_events" USING btree ("tenant_id","refund_id","source_event_id") WHERE kind = 'refund';--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_event_cash_voucher_key" ON "service_deposit_events" USING btree ("tenant_id","branch_id","reference","source_event_id") WHERE kind = 'refund' AND method = 'cash';--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_event_credit_key" ON "service_deposit_events" USING btree ("tenant_id","credit_transaction_id","source_event_id") WHERE credit_transaction_id IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_event_apply_key" ON "service_deposit_events" USING btree ("tenant_id","sale_id","source_event_id") WHERE kind = 'apply';--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_event_approval_key" ON "service_deposit_events" USING btree ("tenant_id","source_event_id") WHERE (kind = ANY (ARRAY['adjust_in', 'waive']) OR (kind = 'decision' AND approver_id IS NOT NULL));--> statement-breakpoint
-CREATE UNIQUE INDEX "service_deposit_event_transfer_key" ON "service_deposit_events" USING btree ("tenant_id","tender_account_id",(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END),lower(btrim(transfer_reference))) WHERE transfer_reference IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_event_transfer_key" ON "service_deposit_events" USING btree ("tenant_id","tender_account_id",(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END),lower(btrim(transfer_reference)),COALESCE("source_event_id", '00000000-0000-0000-0000-000000000000'::uuid)) WHERE transfer_reference IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "service_deposit_event_branch_idx" ON "service_deposit_events" USING btree ("tenant_id","branch_id","occurred_at");--> statement-breakpoint
 CREATE INDEX "service_deposit_event_shift_idx" ON "service_deposit_events" USING btree ("tenant_id","pos_opening_entry_id","method") WHERE pos_opening_entry_id IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_open_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","deposit_id") WHERE state = ANY (ARRAY['selected', 'uncertain']);--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_operation_key" ON "service_deposit_refunds" USING btree ("tenant_id","deposit_id","operation_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_refund_replacement_key" ON "service_deposit_refunds" USING btree ("tenant_id","replaces_refund_id") WHERE replaces_refund_id IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_cash_voucher_key" ON "service_deposit_refunds" USING btree ("tenant_id","branch_id","payout_reference") WHERE actual_method = 'cash';--> statement-breakpoint
 CREATE INDEX "service_deposit_work_due_idx" ON "service_deposit_work" USING btree ("tenant_id","state","available_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposits_appointment_key" ON "service_deposits" USING btree ("tenant_id","appointment_id");--> statement-breakpoint
@@ -590,6 +593,40 @@ $body$;
 CREATE TRIGGER stamp_service_deposit_event_transaction BEFORE INSERT ON public.service_deposit_events
 FOR EACH ROW EXECUTE FUNCTION public.stamp_service_deposit_event_transaction();
 --> statement-breakpoint
+-- Station 4.11 (Carbon round 5, finding 5): a request of the money of the
+-- customer carries the transaction that wrote it. The guard of the refusal
+-- of a payout reads it: the request that replaces a refused one is written
+-- by the transaction that refuses it. The stamp is the transaction of the
+-- WHOLE transaction, so it is the same inside a SAVEPOINT.
+CREATE FUNCTION public.stamp_service_deposit_refund_transaction() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $body$
+BEGIN
+  NEW.inserted_xact := pg_current_xact_id()::text;
+  RETURN NEW;
+END;
+$body$;
+--> statement-breakpoint
+CREATE TRIGGER stamp_service_deposit_refund_transaction BEFORE INSERT ON public.service_deposit_refunds
+FOR EACH ROW EXECUTE FUNCTION public.stamp_service_deposit_refund_transaction();
+--> statement-breakpoint
+-- The request that replaces a refused one and the transaction that wrote it
+-- never change: a writer that moves the replacement of a request to another
+-- request (or rewrites the stamp of the row) breaks the 1-to-1 rule of the
+-- refusal of a payout.
+CREATE FUNCTION public.guard_service_deposit_refund_immutable() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $body$
+BEGIN
+  IF NEW.inserted_xact IS DISTINCT FROM OLD.inserted_xact
+    OR NEW.replaces_refund_id IS DISTINCT FROM OLD.replaces_refund_id THEN
+    RAISE EXCEPTION USING ERRCODE = 'P4018', MESSAGE = 'SERVICE_DEPOSIT_REFUND_IMMUTABLE';
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+--> statement-breakpoint
+CREATE TRIGGER guard_service_deposit_refund_immutable BEFORE UPDATE ON public.service_deposit_refunds
+FOR EACH ROW EXECUTE FUNCTION public.guard_service_deposit_refund_immutable();
+--> statement-breakpoint
 ALTER TABLE public.service_deposit_refund_instructions ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE public.service_deposit_refund_instructions FORCE ROW LEVEL SECURITY;
@@ -664,8 +701,12 @@ BEGIN
       AND replacement.amount = refused.amount
       AND replacement.currency = refused.currency
       AND replacement.checkout_method IS NOT DISTINCT FROM refused.checkout_method
-      -- The replacement is written by THIS transaction.
-      AND replacement.xmin::text = mod(pg_current_xact_id()::text::numeric, 4294967296)::text
+      -- Station 4.11 (Carbon round 5, finding 5): the replacement NAMES the
+      -- request it replaces, and it is written by THIS transaction. The
+      -- stamp is the transaction of the whole transaction, so it is the same
+      -- inside a SAVEPOINT: the rule of the owner holds there too.
+      AND replacement.replaces_refund_id = refused.id
+      AND replacement.inserted_xact = pg_current_xact_id()::text
     WHERE refused.tenant_id = NEW.tenant_id AND refused.id = NEW.refund_id
       -- The replacement carries no instruction of its own: the money is
       -- claimed by one request only.
@@ -689,25 +730,42 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P4017', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_POLICY_INVALID';
   END IF;
   IF NEW.state = 'confirmed' AND NOT EXISTS (
-    SELECT 1 FROM public.service_deposit_events AS payout
-    JOIN public.service_deposit_refunds AS request ON request.tenant_id = payout.tenant_id AND request.id = payout.refund_id
-    WHERE payout.tenant_id = NEW.tenant_id AND payout.deposit_id = NEW.deposit_id AND payout.refund_id = NEW.refund_id
-      AND payout.kind = 'refund' AND payout.inserted_xact = pg_current_xact_id()::text
-      AND payout.method = NEW.method AND payout.reference = NEW.evidence
-      AND payout.amount = request.amount AND payout.currency = request.currency AND payout.branch_id = request.branch_id
-  ) AND NOT EXISTS (
-    -- The store credit of the customer is not a payout: the instruction that
-    -- claims it is confirmed by the credit event of the deposit, and the
-    -- transaction of the credit is its evidence. The rules of the payout stay
-    -- exactly as they were.
-    SELECT 1 FROM public.service_deposit_events AS credit
-    JOIN public.service_deposit_refunds AS request ON request.tenant_id = credit.tenant_id AND request.id = NEW.refund_id
-    WHERE credit.tenant_id = NEW.tenant_id AND credit.deposit_id = NEW.deposit_id
-      AND NEW.method = 'credit' AND credit.kind = 'credit'
-      AND credit.inserted_xact = pg_current_xact_id()::text
-      AND credit.credit_transaction_id::text = NEW.evidence
-      AND credit.amount = request.amount AND credit.currency = request.currency AND credit.branch_id = request.branch_id
-      AND request.deposit_id = NEW.deposit_id AND request.state = 'due'
+    -- Station 4.11 (Carbon round 5, finding 2): the payout of a request that
+    -- is funded by MORE THAN ONE receipt is written as ONE event per
+    -- receipt, and every event names the receipt its money came from. The
+    -- money of the request is the SUM of the events: the request is paid
+    -- out in full, and never more than it asked for.
+    SELECT 1
+    FROM public.service_deposit_refunds AS request
+    WHERE request.tenant_id = NEW.tenant_id AND request.deposit_id = NEW.deposit_id
+      AND request.id = NEW.refund_id
+      AND (
+        (SELECT COALESCE(SUM(payout.amount), 0)
+           FROM public.service_deposit_events AS payout
+          WHERE payout.tenant_id = NEW.tenant_id AND payout.deposit_id = NEW.deposit_id
+            AND payout.refund_id = NEW.refund_id
+            AND payout.kind = 'refund' AND payout.inserted_xact = pg_current_xact_id()::text
+            AND payout.method = NEW.method AND payout.reference = NEW.evidence
+            AND payout.source_event_id IS NOT NULL
+            AND payout.currency = request.currency AND payout.branch_id = request.branch_id
+        ) = request.amount
+        OR (
+          -- The store credit of the customer is not a payout: the instruction
+          -- that claims it is confirmed by the credit event of the deposit,
+          -- and the transaction of the credit is its evidence. The rules of
+          -- the payout stay exactly as they were.
+          (SELECT COALESCE(SUM(credit.amount), 0)
+             FROM public.service_deposit_events AS credit
+            WHERE credit.tenant_id = NEW.tenant_id AND credit.deposit_id = NEW.deposit_id
+              AND NEW.method = 'credit' AND credit.kind = 'credit'
+              AND credit.inserted_xact = pg_current_xact_id()::text
+              AND credit.credit_transaction_id::text = NEW.evidence
+              AND credit.source_event_id IS NOT NULL
+              AND credit.currency = request.currency AND credit.branch_id = request.branch_id
+          ) = request.amount
+          AND request.deposit_id = NEW.deposit_id AND request.state = 'due'
+        )
+      )
   ) THEN
     RAISE EXCEPTION USING ERRCODE = 'P4016', MESSAGE = 'SERVICE_DEPOSIT_REFUND_EVENT_REQUIRED_IN_TRANSACTION';
   END IF;

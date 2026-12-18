@@ -261,8 +261,13 @@ export function depositLeftovers<T extends DepositSpendableSource>(sources: read
   const leftovers: { source: T; amount: bigint }[] = []
   let left = amount
   for (const source of sources) {
-    if (left <= ZERO) break
-    const take = left < source.spendable ? left : source.spendable
+    // Station 4.11 (Carbon round 5, finding 4): the loop never stops early.
+    // Every receipt that still holds money after the bill of the sale stays
+    // in the list: the receipt the bill did not touch at all (a bill of
+    // 0.000) and the receipts that come after the one the bill emptied are
+    // the money the excess is made of, and the payment link of one of them
+    // is what opens the bank transfer and the WAMD transfer.
+    const take = left <= ZERO ? ZERO : (left < source.spendable ? left : source.spendable)
     left -= take
     const rest = source.spendable - take
     if (rest > ZERO) leftovers.push({ source, amount: rest })

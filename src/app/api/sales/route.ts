@@ -1219,6 +1219,15 @@ export async function POST(request: NextRequest) {
             if (isReturn || workOrderId || restaurantOrderId || binding || !idempotencyKey) {
               return NextResponse.json({ code: 'DEPOSIT_CHECKOUT_CHANGED' }, { status: 409 })
             }
+            // Station 4.11 (Carbon round 5, finding 7): the money of the
+            // deposit of an appointment is the money of the SERVICE, never
+            // the money of a tip. A tip that the deposit funded would stay
+            // in the deposit for ever: the return of the goods gives the
+            // money of the service back, never the money of the tip. The
+            // invoice of an appointment carries no tip at all.
+            if (compareMoney(moneyText(tipAmount ?? 0, currency), '0', currency) > 0) {
+              return NextResponse.json({ code: 'DEPOSIT_TIP_NOT_ALLOWED' }, { status: 422 })
+            }
           }
           let effectiveShiftId: string | null = reviewed?.openingId ?? posOpeningEntryId ?? null
           if (!effectiveShiftId && !decision) {
