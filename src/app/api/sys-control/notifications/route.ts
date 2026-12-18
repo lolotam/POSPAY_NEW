@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/notifications')
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/notifications')
@@ -76,11 +76,11 @@ export async function POST(request: NextRequest) {
     } else if (accountIds && Array.isArray(accountIds) && accountIds.length > 0) {
       targetAccountIds = accountIds
     } else {
-      return NextResponse.json({ error: 'Either accountIds or sendToAll is required' }, { status: 400 })
+      return NextResponse.json({ error: 'Either accountIds or sendToAll is required', code: 'NOTIFICATION_RECIPIENTS_REQUIRED' }, { status: 400 })
     }
 
     if (targetAccountIds.length === 0) {
-      return NextResponse.json({ error: 'No target accounts found' }, { status: 400 })
+      return NextResponse.json({ error: 'No target accounts found', code: 'NOTIFICATION_RECIPIENTS_NOT_FOUND' }, { status: 400 })
     }
 
     // Create notifications for all target accounts
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     logError('api/sys-control/notifications', error)
-    return NextResponse.json({ error: 'Failed to send notifications' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to send notifications', code: 'NOTIFICATION_SEND_FAILED' }, { status: 500 })
   }
 }
 
@@ -120,7 +120,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/notifications')
@@ -147,6 +147,6 @@ export async function DELETE(request: NextRequest) {
     })
   } catch (error) {
     logError('api/sys-control/notifications', error)
-    return NextResponse.json({ error: 'Failed to delete notifications' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to delete notifications', code: 'NOTIFICATION_DELETE_FAILED' }, { status: 500 })
   }
 }

@@ -1,5 +1,8 @@
 'use client'
+import { adminError, adminLabel } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
+import { useTranslations } from 'next-intl'
 import { useState, useCallback, useEffect } from 'react'
 import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
@@ -63,26 +66,28 @@ interface Stats {
   systemNullTenantCount?: number
 }
 
-const levelConfig = {
-  error: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: 'Error' },
-  warning: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: 'Warning' },
-  info: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: 'Info' },
-}
-
-const sourceConfig: Record<string, { icon: typeof Monitor; tone: BadgeTone; label: string }> = {
-  system: { icon: Monitor, tone: 'danger', label: 'System' },
-  user_report: { icon: Bug, tone: 'info', label: 'User Report' },
-  frontend: { icon: Globe, tone: 'warning', label: 'Frontend' },
-}
-
-const resolutionOptions: { value: string; label: string; tone: BadgeTone }[] = [
-  { value: 'open', label: 'Open', tone: 'danger' },
-  { value: 'investigating', label: 'Investigating', tone: 'warning' },
-  { value: 'resolved', label: 'Resolved', tone: 'success' },
-  { value: 'wont_fix', label: "Won't Fix", tone: 'neutral' },
-]
-
 export default function SysControlErrorLogsPage() {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+
+  const levelConfig = {
+    error: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: t('error') },
+    warning: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: t('warning') },
+    info: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: t('info') },
+  }
+
+  const sourceConfig: Record<string, { icon: typeof Monitor; tone: BadgeTone; label: string }> = {
+    system: { icon: Monitor, tone: 'danger', label: t('system') },
+    user_report: { icon: Bug, tone: 'info', label: t('userReport') },
+    frontend: { icon: Globe, tone: 'warning', label: t('frontend') },
+  }
+
+  const resolutionOptions: { value: string; label: string; tone: BadgeTone }[] = [
+    { value: 'open', label: t('open'), tone: 'danger' },
+    { value: 'investigating', label: t('investigating'), tone: 'warning' },
+    { value: 'resolved', label: t('resolved'), tone: 'success' },
+    { value: 'wont_fix', label: t('wonTFix'), tone: 'neutral' },
+  ]
   const [logs, setLogs] = useState<ErrorLog[]>([])
   const [pagination, setPagination] = useState({ page: 1, pageSize: 50, total: 0, totalPages: 0 })
   const [loading, setLoading] = useState(true)
@@ -109,18 +114,21 @@ export default function SysControlErrorLogsPage() {
     if (tenantFilter) params.set('tenantId', tenantFilter)
     try {
       const res = await fetch(`/api/sys-control/error-logs?${params}`)
-      if (!res.ok) throw new Error('Failed to fetch')
+      if (!res.ok) {
+        setError(adminError(t, await res.json().catch(() => null), 'failedToFetch'))
+        return
+      }
       const data = await res.json()
       setLogs(data.data || [])
       setPagination(data.pagination || pagination)
       if (data.stats) setStats(data.stats)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load error logs')
+    } catch {
+      setError(t('failedToLoadErrorLogs'))
     } finally {
       setLoading(false)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagination.page, pagination.pageSize, levelFilter, sourceFilter, statusFilter, tenantFilter])
+  }, [pagination.page, pagination.pageSize, levelFilter, sourceFilter, statusFilter, tenantFilter, t])
 
   useEffect(() => {
     fetchLogs()
@@ -134,16 +142,16 @@ export default function SysControlErrorLogsPage() {
         body: JSON.stringify({ id, resolutionStatus: newStatus }),
       })
       if (res.ok) {
-        toast.success(`Status changed to ${newStatus}`)
+        toast.success(t('statusChanged', { status: adminLabel(t, newStatus) }))
         fetchLogs()
       } else {
         const d = await res.json()
-        toast.error(d.error || 'Failed to update status')
+        toast.error(adminError(t, d, 'failedToUpdateStatus'))
       }
     } catch {
-      toast.error('Failed to update status')
+      toast.error(t('failedToUpdateStatus'))
     }
-  }, [fetchLogs])
+  }, [fetchLogs, t])
 
   const handleSaveNotes = useCallback(async (id: string) => {
     try {
@@ -153,122 +161,114 @@ export default function SysControlErrorLogsPage() {
         body: JSON.stringify({ id, resolutionNotes: notesText }),
       })
       if (res.ok) {
-        toast.success('Notes saved')
+        toast.success(t('notesSaved'))
         setEditingNotes(null)
         fetchLogs()
       } else {
         const d = await res.json()
-        toast.error(d.error || 'Failed to save notes')
+        toast.error(adminError(t, d, 'failedToSaveNotes'))
       }
     } catch {
-      toast.error('Failed to save notes')
+      toast.error(t('failedToSaveNotes'))
     }
-  }, [notesText, fetchLogs])
+  }, [notesText, fetchLogs, t])
 
   function formatRelative(dateStr: string): string {
-    const d = new Date(dateStr)
-    const now = new Date()
-    const diff = now.getTime() - d.getTime()
-    const mins = Math.floor(diff / 60000)
-    if (mins < 1) return 'Just now'
-    if (mins < 60) return `${mins}m ago`
-    const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h ago`
-    const days = Math.floor(hours / 24)
-    return `${days}d ago`
+    const elapsed = formatting.context.referenceTime.getTime() - new Date(dateStr).getTime()
+    return elapsed < 60_000 ? t('justNow') : formatting.formatRelativeTime(dateStr)
   }
 
   function formatDate(dateStr: string): string {
-    return new Date(dateStr).toLocaleString()
+    return formatting.formatDateTime(dateStr)
   }
 
   return (
     <div className="flex flex-col gap-[16px]">
       <div className="flex items-center gap-[8px]">
         <AlertCircle aria-hidden="true" className="size-[22px] text-pp-danger" />
-        <h1 className="text-pp-xl font-semibold text-pp-fg">Error Logs (All Tenants &amp; System)</h1>
+        <h1 className="text-pp-xl font-semibold text-pp-fg">{t('errorLogsAllTenantsSystem')}</h1>
       </div>
 
       {stats && (
         <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Errors (24h)" value={String(stats.total24h)} />
-          <StatCard label="Unresolved" value={String(stats.unresolvedCount)} />
-          <StatCard label="User Reports (open)" value={String(stats.userReportsCount)} />
-          <StatCard label="System errors" value={String(stats.systemCount)} />
+          <StatCard label={t('errors24h')} value={formatting.formatCount(stats.total24h)} />
+          <StatCard label={t('unresolved')} value={formatting.formatCount(stats.unresolvedCount)} />
+          <StatCard label={t('userReportsOpen')} value={formatting.formatCount(stats.userReportsCount)} />
+          <StatCard label={t('systemErrors')} value={formatting.formatCount(stats.systemCount)} />
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-[12px]">
         <div className="flex items-center gap-[6px]">
           <Filter aria-hidden="true" className="size-[14px] text-pp-fg-muted" />
-          <span className="text-pp-sm text-pp-fg-muted">Level:</span>
+          <span className="text-pp-sm text-pp-fg-muted">{t('level')}</span>
           <select
-            aria-label="Level"
+            aria-label={t('levelLabel')}
             value={levelFilter}
             onChange={(e) => {
               setLevelFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg"
           >
-            <option value="">All</option>
-            <option value="error">Errors</option>
-            <option value="warning">Warnings</option>
-            <option value="info">Info</option>
+            <option value="">{t('all')}</option>
+            <option value="error">{t('errors')}</option>
+            <option value="warning">{t('warnings')}</option>
+            <option value="info">{t('info')}</option>
           </select>
         </div>
         <div className="flex items-center gap-[6px]">
-          <span className="text-pp-sm text-pp-fg-muted">Source:</span>
+          <span className="text-pp-sm text-pp-fg-muted">{t('source')}</span>
           <select
-            aria-label="Source"
+            aria-label={t('sourceLabel')}
             value={sourceFilter}
             onChange={(e) => {
               setSourceFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg"
           >
-            <option value="">All</option>
-            <option value="system">System</option>
-            <option value="user_report">User Report</option>
-            <option value="frontend">Frontend</option>
+            <option value="">{t('all')}</option>
+            <option value="system">{t('system')}</option>
+            <option value="user_report">{t('userReport')}</option>
+            <option value="frontend">{t('frontend')}</option>
           </select>
         </div>
         <div className="flex items-center gap-[6px]">
-          <span className="text-pp-sm text-pp-fg-muted">Status:</span>
+          <span className="text-pp-sm text-pp-fg-muted">{t('status')}</span>
           <select
-            aria-label="Status"
+            aria-label={t('statusLabel')}
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg"
           >
-            <option value="">All</option>
-            <option value="open">Open</option>
-            <option value="investigating">Investigating</option>
-            <option value="resolved">Resolved</option>
-            <option value="wont_fix">Won&apos;t Fix</option>
+            <option value="">{t('all')}</option>
+            <option value="open">{t('open')}</option>
+            <option value="investigating">{t('investigating')}</option>
+            <option value="resolved">{t('resolved')}</option>
+            <option value="wont_fix">{t('wonTFixLabel')}</option>
           </select>
         </div>
         <div className="flex items-center gap-[6px]">
-          <span className="text-pp-sm text-pp-fg-muted">Tenant:</span>
+          <span className="text-pp-sm text-pp-fg-muted">{t('tenant')}</span>
           <select
-            aria-label="Tenant"
+            aria-label={t('tenantLabel')}
             value={tenantFilter}
             onChange={(e) => {
               setTenantFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg"
           >
-            <option value="">All</option>
-            <option value="system">System (no tenant)</option>
+            <option value="">{t('all')}</option>
+            <option value="system">{t('systemNoTenant')}</option>
           </select>
         </div>
       </div>
@@ -280,11 +280,11 @@ export default function SysControlErrorLogsPage() {
             <p className="text-pp-sm text-pp-fg-muted">{error}</p>
           </div>
         ) : loading ? (
-          <p className="p-[32px] text-center text-pp-sm text-pp-fg-muted">Loading error logs...</p>
+          <p className="p-[32px] text-center text-pp-sm text-pp-fg-muted">{t('loadingErrorLogs')}</p>
         ) : logs.length === 0 ? (
           <div className="p-[32px] text-center">
             <CheckCircle aria-hidden="true" className="mx-auto mb-[8px] size-[40px] text-pp-success" />
-            <p className="text-pp-sm text-pp-fg-muted">No errors found</p>
+            <p className="text-pp-sm text-pp-fg-muted">{t('noErrorsFound')}</p>
           </div>
         ) : (
           <div className="divide-y divide-pp-border">
@@ -298,7 +298,7 @@ export default function SysControlErrorLogsPage() {
               const count = log.occurrenceCount || 1
               const tenantLabel = log.tenantId
                 ? (log.tenantName || log.tenantSlug || log.tenantId)
-                : 'System'
+                : t('system')
               const statusOption = resolutionOptions.find((o) => o.value === status)
 
               return (
@@ -309,7 +309,7 @@ export default function SysControlErrorLogsPage() {
                     className="h-auto w-full items-start justify-start gap-[12px] whitespace-normal p-[16px] text-start"
                   >
                     <LevelIcon aria-hidden="true" className={cn('mt-[2px] shrink-0', config.color)} />
-                    <span className="sr-only">{log.level}</span>
+                    <span className="sr-only">{adminLabel(t, log.level)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-[8px]">
                         <span className="truncate text-pp-sm font-medium text-pp-fg">
@@ -321,7 +321,7 @@ export default function SysControlErrorLogsPage() {
                         </Badge>
                         <span
                           className="inline-flex items-center gap-[4px] rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft"
-                          title="Tenant"
+                          title={t('tenantLabel')}
                         >
                           <Building2 aria-hidden="true" className="size-[10px]" />
                           {tenantLabel}
@@ -329,12 +329,12 @@ export default function SysControlErrorLogsPage() {
                         {count > 1 && (
                           <span className="inline-flex items-center gap-[2px] rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft">
                             <Hash aria-hidden="true" className="size-[9px]" />
-                            x{count}
+                            {t('occurrences', { count, number: formatting.formatCount(count) })}
                           </span>
                         )}
                         {status !== 'open' && (
                           <Badge tone={statusOption?.tone || 'neutral'}>
-                            {statusOption?.label || status}
+                            {statusOption?.label || t('unknown')}
                           </Badge>
                         )}
                       </span>
@@ -353,7 +353,7 @@ export default function SysControlErrorLogsPage() {
                         {log.aiAnalysis && (
                           <span className="flex items-center gap-[4px] text-pp-accent">
                             <Sparkles aria-hidden="true" className="size-[11px]" />
-                            AI analyzed
+                            {t('aiAnalyzed')}
                           </span>
                         )}
                       </span>
@@ -372,11 +372,11 @@ export default function SysControlErrorLogsPage() {
                           <div className="mb-[4px] flex items-center gap-[6px]">
                             <MessageSquare aria-hidden="true" className="size-[14px] text-pp-info" />
                             <h4 className="text-pp-xs font-semibold uppercase text-pp-info">
-                              User Description
+                              {t('userDescription')}
                             </h4>
                             {log.reportedByName && (
                               <span className="ms-[8px] text-pp-xs text-pp-info">
-                                by {log.reportedByName}
+                                {t('by')} {log.reportedByName}
                               </span>
                             )}
                           </div>
@@ -389,13 +389,13 @@ export default function SysControlErrorLogsPage() {
                         <div className="flex items-center gap-[6px] text-pp-xs text-pp-fg-muted">
                           <ExternalLink aria-hidden="true" className="size-[12px]" />
                           <span>
-                            Page: <bdi dir="ltr">{log.reportedUrl}</bdi>
+                            {t('page')} <bdi dir="ltr">{log.reportedUrl}</bdi>
                           </span>
                         </div>
                       )}
                       <div>
                         <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                          Error Message
+                          {t('errorMessage')}
                         </h4>
                         <p
                           dir="ltr"
@@ -407,7 +407,7 @@ export default function SysControlErrorLogsPage() {
                       {log.context && (
                         <div>
                           <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                            Context
+                            {t('context')}
                           </h4>
                           <pre
                             dir="ltr"
@@ -420,7 +420,7 @@ export default function SysControlErrorLogsPage() {
                       {log.stack && (
                         <div>
                           <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                            Stack Trace
+                            {t('stackTrace')}
                           </h4>
                           <pre
                             dir="ltr"
@@ -435,14 +435,14 @@ export default function SysControlErrorLogsPage() {
                           <div className="mb-[4px] flex items-center gap-[6px]">
                             <Sparkles aria-hidden="true" className="size-[14px] text-pp-accent-soft-fg" />
                             <h4 className="text-pp-xs font-semibold uppercase text-pp-accent-soft-fg">
-                              AI Analysis
+                              {t('aiAnalysis')}
                             </h4>
                           </div>
                           <p className="text-pp-sm text-pp-accent-soft-fg">{log.aiAnalysis}</p>
                           {log.aiSuggestion && (
                             <div className="mt-[8px] border-t border-pp-border pt-[8px]">
                               <h5 className="mb-[4px] text-pp-xs font-semibold text-pp-accent-soft-fg">
-                                Suggested Fix
+                                {t('suggestedFix')}
                               </h5>
                               <p className="text-pp-sm text-pp-accent-soft-fg">{log.aiSuggestion}</p>
                             </div>
@@ -452,7 +452,7 @@ export default function SysControlErrorLogsPage() {
                       <div className="space-y-[8px] rounded-pp-md bg-pp-surface-2 p-[12px]">
                         <div className="flex items-center gap-[12px]">
                           <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                            Status:
+                            {t('status')}
                           </span>
                           <div className="flex flex-wrap gap-[4px]">
                             {resolutionOptions.map((opt) => (
@@ -460,7 +460,7 @@ export default function SysControlErrorLogsPage() {
                                 key={opt.value}
                                 data-size="sm"
                                 data-variant={status === opt.value ? 'primary' : 'ghost'}
-                                className="min-h-[44px] xl:min-h-0"
+                                className="min-h-[44px]"
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   void handleStatusChange(log.id, opt.value)
@@ -474,49 +474,49 @@ export default function SysControlErrorLogsPage() {
                         <div>
                           <div className="flex items-center justify-between">
                             <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                              Notes:
+                              {t('notes')}
                             </span>
                             {editingNotes !== log.id && (
                               <Button
                                 data-variant="ghost"
                                 data-size="sm"
-                                className="min-h-[44px] xl:min-h-0"
+                                className="min-h-[44px]"
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   setEditingNotes(log.id)
                                   setNotesText(log.resolutionNotes || '')
                                 }}
                               >
-                                {log.resolutionNotes ? 'Edit' : 'Add notes'}
+                                {log.resolutionNotes ? t('edit') : t('addNotes')}
                               </Button>
                             )}
                           </div>
                           {editingNotes === log.id ? (
                             <div className="mt-[4px] space-y-[4px]" onClick={(e) => e.stopPropagation()}>
                               <Textarea
-                                aria-label="Resolution notes"
+                                aria-label={t('resolutionNotes')}
                                 value={notesText}
                                 onChange={(e) => setNotesText(e.target.value)}
                                 rows={2}
-                                placeholder="Add resolution notes..."
+                                placeholder={t('addResolutionNotes')}
                                 className="w-full"
                               />
                               <div className="flex gap-[4px]">
                                 <Button
                                   data-variant="secondary"
                                   data-size="sm"
-                                  className="min-h-[44px] xl:min-h-0"
+                                  className="min-h-[44px]"
                                   onClick={() => { void handleSaveNotes(log.id) }}
                                 >
-                                  Save
+                                  {t('save')}
                                 </Button>
                                 <Button
                                   data-variant="ghost"
                                   data-size="sm"
-                                  className="min-h-[44px] xl:min-h-0"
+                                  className="min-h-[44px]"
                                   onClick={() => setEditingNotes(null)}
                                 >
-                                  Cancel
+                                  {t('cancel')}
                                 </Button>
                               </div>
                             </div>
@@ -525,14 +525,14 @@ export default function SysControlErrorLogsPage() {
                               {log.resolutionNotes}
                             </p>
                           ) : (
-                            <p className="mt-[4px] text-pp-xs italic text-pp-fg-muted">No notes</p>
+                            <p className="mt-[4px] text-pp-xs italic text-pp-fg-muted">{t('noNotes')}</p>
                           )}
                         </div>
                       </div>
                       <div className="flex items-center gap-[16px] text-pp-xs text-pp-fg-muted">
-                        <span>Created: {formatDate(log.createdAt)}</span>
+                        <span>{t('created')} {formatDate(log.createdAt)}</span>
                         {log.lastOccurredAt && count > 1 && (
-                          <span>Last seen: {formatDate(log.lastOccurredAt)}</span>
+                          <span>{t('lastSeen')} {formatDate(log.lastOccurredAt)}</span>
                         )}
                       </div>
                     </div>

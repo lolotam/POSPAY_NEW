@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const { searchParams } = new URL(request.url)
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     logError('api/sys-control/messages', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, { status: 500 })
   }
 }
 
@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const parsed = await validateBody(request, sysCreateConversationSchema)
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
     })
 
     if (!account) {
-      return NextResponse.json({ error: 'Account not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Account not found', code: 'ACCOUNT_NOT_FOUND' }, { status: 404 })
     }
 
     const result = await db.transaction(async (tx) => {
@@ -124,6 +124,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result, { status: 201 })
   } catch (error) {
     logError('api/sys-control/messages', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, { status: 500 })
   }
 }

@@ -1,3 +1,4 @@
+import { getTranslations } from 'next-intl/server'
 import { requireAdminPage } from '@/lib/admin/page-guard'
 import MessagesClient from './MessagesClient'
 
@@ -7,4 +8,9 @@ export default async function AdminMessagesPage() {
   await requireAdminPage()
 
   return <MessagesClient />
+}
+
+export async function generateMetadata() {
+  const t = await getTranslations('sysControl')
+  return { title: t('messages') }
 }

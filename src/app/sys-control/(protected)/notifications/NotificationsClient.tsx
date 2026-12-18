@@ -1,5 +1,8 @@
 'use client'
+import { adminError } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Bell,
@@ -15,9 +18,11 @@ import {
   Clock,
 } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Input } from '@ui-sdk/react/input'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Card } from '@/components/pospay/Card'
+import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { cn } from '@/lib/utils'
 
 interface Account {
@@ -38,14 +43,6 @@ interface SentNotification {
   accountEmail: string | null
 }
 
-const notificationTypes = [
-  { value: 'info', label: 'Info', icon: Info, color: 'text-pp-info' },
-  { value: 'warning', label: 'Warning', icon: AlertTriangle, color: 'text-pp-warning' },
-  { value: 'billing', label: 'Billing', icon: CreditCard, color: 'text-pp-accent' },
-  { value: 'security', label: 'Security', icon: Shield, color: 'text-pp-danger' },
-  { value: 'success', label: 'Success', icon: Check, color: 'text-pp-success' },
-]
-
 interface Template {
   label: string
   icon: typeof Clock
@@ -55,48 +52,58 @@ interface Template {
   link?: string
 }
 
-const templates: Template[] = [
-  {
-    label: 'Subscription Expiring',
-    icon: Clock,
-    type: 'billing',
-    title: 'Your subscription is expiring soon',
-    message: 'Your subscription will end in a few days. Upgrade now to keep all your data and continue using all features.',
-    link: '/account/billing',
-  },
-  {
-    label: 'Payment Reminder',
-    icon: CreditCard,
-    type: 'billing',
-    title: 'Payment reminder',
-    message: 'Your subscription payment is due. Please complete the payment to avoid any service interruption.',
-    link: '/account/billing',
-  },
-  {
-    label: 'System Maintenance',
-    icon: AlertTriangle,
-    type: 'warning',
-    title: 'Scheduled maintenance',
-    message: 'We will be performing scheduled maintenance. Some features may be temporarily unavailable.',
-  },
-  {
-    label: 'New Feature',
-    icon: Sparkles,
-    type: 'info',
-    title: 'New feature available!',
-    message: 'We\'ve added exciting new features to improve your experience. Check them out!',
-  },
-  {
-    label: 'Welcome',
-    icon: Check,
-    type: 'success',
-    title: 'Welcome to Smart POS!',
-    message: 'Thank you for joining Smart POS. We\'re excited to have you on board. Get started by setting up your first company.',
-    link: '/account',
-  },
-]
-
 export default function AdminNotificationsPage() {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+
+  const notificationTypes = [
+    { value: 'info', label: t('info'), icon: Info, color: 'text-pp-info' },
+    { value: 'warning', label: t('warning'), icon: AlertTriangle, color: 'text-pp-warning' },
+    { value: 'billing', label: t('billing'), icon: CreditCard, color: 'text-pp-accent' },
+    { value: 'security', label: t('security'), icon: Shield, color: 'text-pp-danger' },
+    { value: 'success', label: t('success'), icon: Check, color: 'text-pp-success' },
+  ]
+
+  const templates: Template[] = [
+    {
+      label: t('subscriptionExpiring'),
+      icon: Clock,
+      type: 'billing',
+      title: t('yourSubscriptionIsExpiringSoon'),
+      message: t('yourSubscriptionWillEndInAFewDaysUpgrade'),
+      link: '/account/billing',
+    },
+    {
+      label: t('paymentReminder'),
+      icon: CreditCard,
+      type: 'billing',
+      title: t('paymentReminderLabel'),
+      message: t('yourSubscriptionPaymentIsDuePleaseCompleteThePayment'),
+      link: '/account/billing',
+    },
+    {
+      label: t('systemMaintenance'),
+      icon: AlertTriangle,
+      type: 'warning',
+      title: t('scheduledMaintenance'),
+      message: t('weWillBePerformingScheduledMaintenanceSomeFeaturesMay'),
+    },
+    {
+      label: t('newFeature'),
+      icon: Sparkles,
+      type: 'info',
+      title: t('newFeatureAvailable'),
+      message: t('weVeAddedExcitingNewFeaturesToImproveYour'),
+    },
+    {
+      label: t('welcome'),
+      icon: Check,
+      type: 'success',
+      title: t('welcomeToSmartPos'),
+      message: t('thankYouForJoiningSmartPosWeReExcited'),
+      link: '/account',
+    },
+  ]
   const [accounts, setAccounts] = useState<Account[]>([])
   const [sentNotifications, setSentNotifications] = useState<SentNotification[]>([])
   const [loading, setLoading] = useState(true)
@@ -158,12 +165,12 @@ export default function AdminNotificationsPage() {
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim() || !message.trim()) {
-      alert('Title and message are required')
+      alert(t('titleAndMessageAreRequired'))
       return
     }
 
     if (!sendToAll && selectedAccounts.length === 0) {
-      alert('Please select at least one user or choose "Send to All"')
+      alert(t('pleaseSelectAtLeastOneUserOrChooseSend'))
       return
     }
 
@@ -184,7 +191,9 @@ export default function AdminNotificationsPage() {
 
       if (res.ok) {
         const data = await res.json()
-        alert(data.message || 'Notification sent successfully!')
+        alert(typeof data.count === 'number'
+          ? t('notificationSentCount', { count: data.count, number: formatting.formatCount(data.count) })
+          : t('notificationSentSuccessfully'))
         setTitle('')
         setMessage('')
         setLink('')
@@ -193,18 +202,18 @@ export default function AdminNotificationsPage() {
         fetchData()
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to send notification')
+        alert(adminError(t, data, 'failedToSendNotification'))
       }
     } catch (error) {
       console.error('Failed to send notification:', error)
-      alert('Failed to send notification')
+      alert(t('failedToSendNotification'))
     } finally {
       setSending(false)
     }
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this notification?')) return
+    if (!confirm(t('areYouSureYouWantToDeleteThisNotification'))) return
 
     setDeleting(id)
     try {
@@ -218,18 +227,18 @@ export default function AdminNotificationsPage() {
         fetchData()
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to delete notification')
+        alert(adminError(t, data, 'failedToDeleteNotification'))
       }
     } catch (error) {
       console.error('Failed to delete notification:', error)
-      alert('Failed to delete notification')
+      alert(t('failedToDeleteNotification'))
     } finally {
       setDeleting(null)
     }
   }
 
   const formatDate = (date: string) => {
-    return new Date(date).toLocaleString()
+    return formatting.formatDateTime(date)
   }
 
   if (loading) {
@@ -245,14 +254,14 @@ export default function AdminNotificationsPage() {
       <div>
         <h1 className="flex items-center gap-[8px] text-pp-2xl font-semibold text-pp-fg">
           <Bell aria-hidden="true" className="size-[24px]" />
-          Send Notifications
+          {t('sendNotifications')}
         </h1>
-        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Send notifications to users</p>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">{t('sendNotificationsToUsers')}</p>
       </div>
 
       {/* Quick Templates */}
       <Card>
-        <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">Quick Templates</h3>
+        <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">{t('quickTemplates')}</h3>
         <div className="flex gap-[8px] overflow-x-auto pb-[4px]">
           {templates.map((tmpl, index) => {
             const Icon = tmpl.icon
@@ -264,7 +273,7 @@ export default function AdminNotificationsPage() {
                 data-variant={isActive ? 'primary' : 'secondary'}
                 onClick={() => applyTemplate(index)}
                 aria-pressed={isActive}
-                className="min-h-[44px] shrink-0 whitespace-nowrap xl:min-h-0"
+                className="min-h-[44px] shrink-0 whitespace-nowrap"
               >
                 <Icon aria-hidden="true" className="size-[16px] shrink-0" />
                 {tmpl.label}
@@ -279,20 +288,20 @@ export default function AdminNotificationsPage() {
         <div className="border-b border-pp-border px-[16px] py-[12px]">
           <h2 className="flex items-center gap-[8px] text-pp-lg font-semibold text-pp-fg">
             <Send aria-hidden="true" className="size-[20px]" />
-            New Notification
+            {t('newNotification')}
           </h2>
         </div>
         <form onSubmit={handleSend} className="space-y-[16px] p-[16px]">
           <div className="grid gap-[16px] md:grid-cols-2">
             <div>
               <label htmlFor="notification-type" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
-                Type
+                {t('type')}
               </label>
               <select
                 id="notification-type"
                 value={type}
                 onChange={(e) => handleFieldChange(setType, e.target.value)}
-                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg"
               >
                 {notificationTypes.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -303,30 +312,30 @@ export default function AdminNotificationsPage() {
             </div>
             <div>
               <label htmlFor="notification-title" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
-                Title
+                {t('title')}
               </label>
               <Input
                 id="notification-title"
                 type="text"
                 value={title}
                 onChange={(e) => handleFieldChange(setTitle, e.target.value)}
-                placeholder="Notification title"
+                placeholder={t('notificationTitle')}
                 required
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
               />
             </div>
           </div>
 
           <div>
             <label htmlFor="notification-message" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
-              Message
+              {t('message')}
             </label>
             <Textarea
               id="notification-message"
               value={message}
               onChange={(e) => handleFieldChange(setMessage, e.target.value)}
               rows={3}
-              placeholder="Notification message..."
+              placeholder={t('notificationMessage')}
               required
               className="w-full"
             />
@@ -334,31 +343,34 @@ export default function AdminNotificationsPage() {
 
           <div>
             <label htmlFor="notification-link" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
-              Link (Optional)
+              {t('linkOptional')}
             </label>
             <Input
               id="notification-link"
               type="text"
               value={link}
               onChange={(e) => handleFieldChange(setLink, e.target.value)}
-              placeholder="e.g., /account/billing"
-              className="min-h-[44px] xl:min-h-0"
+              placeholder={t('eGAccountBilling')}
+              className="min-h-[44px]"
             />
           </div>
 
           <div className="space-y-[12px]">
-            <div className="flex items-center gap-[12px]">
-              <input
-                type="checkbox"
+            <label htmlFor="send-to-all" className="flex min-h-[44px] cursor-pointer items-center gap-[12px]">
+              <Checkbox
                 id="send-to-all"
                 checked={sendToAll}
-                onChange={(e) => setSendToAll(e.target.checked)}
-                className="size-[16px] accent-pp-accent"
-              />
-              <label htmlFor="send-to-all" className="text-pp-sm font-medium text-pp-fg-soft">
-                Send to all users ({accounts.length} users)
-              </label>
-            </div>
+                onCheckedChange={(checked) => setSendToAll(checked === true)}
+                className={hierarchyStyles.checkbox}
+              >
+                <CheckboxIndicator>
+                  <Check aria-hidden="true" className="size-3.5" />
+                </CheckboxIndicator>
+              </Checkbox>
+              <span className="text-pp-sm font-medium text-pp-fg-soft">
+                {t('sendAllCount', { count: accounts.length, number: formatting.formatCount(accounts.length) })}
+              </span>
+            </label>
 
             {!sendToAll && (
               <div className="max-h-[192px] overflow-y-auto rounded-pp-md border border-pp-border p-[16px]">
@@ -366,20 +378,21 @@ export default function AdminNotificationsPage() {
                   {accounts.map((account) => (
                     <label
                       key={account.id}
-                      className="flex cursor-pointer items-center gap-[12px] rounded-pp-md p-[8px] transition-colors hover:bg-pp-surface-2"
+                      className="flex min-h-[44px] cursor-pointer items-center gap-[12px] rounded-pp-md p-[8px] transition-colors hover:bg-pp-surface-2"
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={selectedAccounts.includes(account.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedAccounts([...selectedAccounts, account.id])
-                          } else {
-                            setSelectedAccounts(selectedAccounts.filter((id) => id !== account.id))
-                          }
+                        onCheckedChange={(checked) => {
+                          setSelectedAccounts((previous) => checked === true
+                            ? [...previous, account.id]
+                            : previous.filter((id) => id !== account.id))
                         }}
-                        className="size-[16px] accent-pp-accent"
-                      />
+                        className={hierarchyStyles.checkbox}
+                      >
+                        <CheckboxIndicator>
+                          <Check aria-hidden="true" className="size-3.5" />
+                        </CheckboxIndicator>
+                      </Checkbox>
                       <span>
                         <span className="block text-pp-sm font-medium text-pp-fg">{account.fullName}</span>
                         <span className="block text-pp-xs text-pp-fg-muted">
@@ -397,7 +410,7 @@ export default function AdminNotificationsPage() {
             <Button
               type="submit"
               data-variant="primary"
-              className="min-h-[44px] xl:min-h-0"
+              className="min-h-[44px]"
               disabled={sending}
             >
               {sending ? (
@@ -405,7 +418,7 @@ export default function AdminNotificationsPage() {
               ) : (
                 <Send aria-hidden="true" className="size-[16px]" />
               )}
-              {sending ? 'Sending...' : 'Send Notification'}
+              {sending ? t('sending') : t('sendNotification')}
             </Button>
           </div>
         </form>
@@ -414,12 +427,12 @@ export default function AdminNotificationsPage() {
       {/* Sent Notifications History */}
       <Card className="p-0">
         <div className="border-b border-pp-border px-[16px] py-[12px]">
-          <h2 className="text-pp-lg font-semibold text-pp-fg">Recent Notifications</h2>
+          <h2 className="text-pp-lg font-semibold text-pp-fg">{t('recentNotifications')}</h2>
         </div>
         <div className="divide-y divide-pp-border">
           {sentNotifications.length === 0 ? (
             <p className="p-[24px] text-center text-pp-sm text-pp-fg-muted">
-              No notifications sent yet
+              {t('noNotificationsSentYet')}
             </p>
           ) : (
             sentNotifications.map((notification) => {
@@ -441,9 +454,9 @@ export default function AdminNotificationsPage() {
                           </span>
                           <Button
                             data-variant="ghost"
-                            aria-label="Delete notification"
-                            title="Delete notification"
-                            className="min-h-[44px] min-w-[44px] px-0 xl:min-h-0 xl:min-w-0"
+                            aria-label={t('deleteNotification')}
+                            title={t('deleteNotification')}
+                            className="min-h-[44px] min-w-[44px] px-0"
                             onClick={() => { void handleDelete(notification.id) }}
                             disabled={deleting === notification.id}
                           >
@@ -457,15 +470,15 @@ export default function AdminNotificationsPage() {
                       </div>
                       <p className="mt-[4px] text-pp-sm text-pp-fg-soft">{notification.message}</p>
                       <p className="mt-[4px] text-pp-xs text-pp-fg-muted">
-                        To:{' '}
+                        {t('to')}{' '}
                         {notification.accountName ||
                           (notification.accountEmail ? (
                             <bdi dir="ltr">{notification.accountEmail}</bdi>
                           ) : (
-                            'Unknown'
+                            t('unknown')
                           ))}
                         {notification.isRead && (
-                          <span className="ms-[8px] text-pp-success">Read</span>
+                          <span className="ms-[8px] text-pp-success">{t('read')}</span>
                         )}
                       </p>
                     </div>

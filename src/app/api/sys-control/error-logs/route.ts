@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const { searchParams } = new URL(request.url)
@@ -130,7 +130,7 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const parsed = await validateBody(request, sysUpdateErrorLogSchema)
@@ -151,7 +151,7 @@ export async function PUT(request: NextRequest) {
     }
 
     if (Object.keys(updates).length === 0) {
-      return NextResponse.json({ error: 'No updates provided' }, { status: 400 })
+      return NextResponse.json({ error: 'No updates provided', code: 'NO_UPDATES' }, { status: 400 })
     }
 
     await db
@@ -162,6 +162,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true })
   } catch (error) {
     logError('api/sys-control/error-logs PUT', error)
-    return NextResponse.json({ error: 'Failed to update error log' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update error log', code: 'ERROR_LOG_UPDATE_FAILED' }, { status: 500 })
   }
 }

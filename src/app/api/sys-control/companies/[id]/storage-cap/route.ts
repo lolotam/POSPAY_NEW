@@ -19,7 +19,7 @@ export async function PUT(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -43,7 +43,7 @@ export async function PUT(
     })
 
     if (!existing) {
-      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
     }
 
     const overrideBytes =
@@ -62,7 +62,7 @@ export async function PUT(
       })
 
     if (!updated) {
-      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Company not found', code: 'COMPANY_NOT_FOUND' }, { status: 404 })
     }
 
     invalidateStorageCache(id)
@@ -76,6 +76,6 @@ export async function PUT(
     return NextResponse.json(updated)
   } catch (error) {
     logError('api/sys-control/companies/[id]/storage-cap', error)
-    return NextResponse.json({ error: 'Failed to update company file storage cap' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update company file storage cap', code: 'STORAGE_CAP_UPDATE_FAILED' }, { status: 500 })
   }
 }

@@ -1,17 +1,17 @@
-import { getLocale } from 'next-intl/server'
-import { DEFAULT_LOCALE, intlLocaleOf, toAppLocale } from '@/i18n/config'
+import { adminLabel } from '@/app/sys-control/translations'
+import { getServerFormatting } from '@/i18n/formatting-server'
+import { getTranslations } from 'next-intl/server'
 import { db } from '@/lib/db'
 import { accounts, tenants, subscriptions, paymentDeposits, tenantUsage, payhereTransactions, systemSettings } from '@/lib/db/schema'
-import { count, eq, sql, and, gte, gt } from 'drizzle-orm'
+import { count, eq, sql, and, gte } from 'drizzle-orm'
 import Link from 'next/link'
 import {
   Users, Building2, CreditCard, Clock, CheckCircle,
-  Database, HardDrive, TrendingUp, AlertTriangle, Lock, Zap,
+  HardDrive, TrendingUp, AlertTriangle, Lock, Zap,
   Bell, Settings, Ticket, Sparkles, ArrowRight,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Badge } from '@/components/pospay/Badge'
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/pospay/Card'
 import { StatCard } from '@/components/pospay/StatCard'
@@ -78,8 +78,9 @@ function MetricTile({
 export default async function AdminDashboard() {
   // Before any query: a visitor with no valid session gets no dashboard data.
   await requireAdminPage()
+  const t = await getTranslations('sysControl')
+  const formatting = await getServerFormatting()
 
-  const moneyLocale = intlLocaleOf(toAppLocale(await getLocale()) ?? DEFAULT_LOCALE)
   const now = new Date()
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
@@ -234,25 +235,25 @@ export default async function AdminDashboard() {
 
   const quickActions: QuickAction[] = [
     {
-      label: 'Send Notification',
+      label: t('sendNotification'),
       href: '/sys-control/notifications',
       icon: Bell,
       tone: 'info',
     },
     {
-      label: 'View Subscriptions',
+      label: t('viewSubscriptions'),
       href: '/sys-control/subscriptions',
       icon: Clock,
       tone: 'warning',
     },
     {
-      label: 'Review Payments',
+      label: t('reviewPayments'),
       href: '/sys-control/payments',
       icon: CreditCard,
       tone: 'success',
     },
     {
-      label: 'Manage Settings',
+      label: t('manageSettings'),
       href: '/sys-control/settings',
       icon: Settings,
       tone: 'neutral',
@@ -264,8 +265,8 @@ export default async function AdminDashboard() {
   return (
     <div className="flex flex-col gap-[20px]">
       <div>
-        <h1 className="text-pp-2xl font-semibold text-pp-fg">Admin Dashboard</h1>
-        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Platform overview and key metrics</p>
+        <h1 className="text-pp-2xl font-semibold text-pp-fg">{t('adminDashboard')}</h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">{t('platformOverviewAndKeyMetrics')}</p>
       </div>
 
       {/* Quick Actions Bar */}
@@ -274,7 +275,7 @@ export default async function AdminDashboard() {
           <Link
             key={action.href}
             href={action.href}
-            className="flex min-h-[44px] items-center gap-[12px] rounded-pp-lg border border-pp-border bg-pp-surface px-[16px] py-[12px] shadow-pp-xs transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 xl:min-h-0"
+            className="flex min-h-[44px] items-center gap-[12px] rounded-pp-lg border border-pp-border bg-pp-surface px-[16px] py-[12px] shadow-pp-xs transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2"
           >
             <span className={cn('flex size-[36px] shrink-0 items-center justify-center rounded-pp-md', QUICK_ACTION_TONE[action.tone])}>
               <action.icon aria-hidden="true" className="size-[18px]" />
@@ -288,45 +289,45 @@ export default async function AdminDashboard() {
       {/* Revenue Stats */}
       <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
         <MetricTile
-          label="Monthly Recurring Revenue"
-          value={formatCurrencyWithSymbol(mrr, PLATFORM_BILLING_CURRENCY, moneyLocale)}
+          label={t('monthlyRecurringRevenue')}
+          value={formatting.formatMoney(mrr, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
           icon={<TrendingUp aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
-              ARR: {formatCurrencyWithSymbol(arr, PLATFORM_BILLING_CURRENCY, moneyLocale)}
+              {t('arr')} {formatting.formatMoney(arr, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
             </p>
           }
         />
 
         <MetricTile
-          label="Revenue This Month"
-          value={formatCurrencyWithSymbol(revenueThisMonth, PLATFORM_BILLING_CURRENCY, moneyLocale)}
+          label={t('revenueThisMonth')}
+          value={formatting.formatMoney(revenueThisMonth, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
           icon={<CreditCard aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
-              Legacy PayHere + bank deposits since {startOfMonth.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              {t('legacyPayhereBankDepositsSince')} {formatting.formatCivilDate(startOfMonth, { style: 'long' })}
             </p>
           }
         />
 
         <MetricTile
-          label="Pending Payments"
-          value={formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY, moneyLocale)}
+          label={t('pendingPayments')}
+          value={formatting.formatMoney(pendingTotal, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
           icon={<Clock aria-hidden="true" className="size-[20px]" />}
           footer={
             <Link href="/sys-control/payments" className={linkClass}>
-              {pendingPayments[0]?.count || 0} bank deposits to review →
+              {formatting.formatCount(pendingPayments[0]?.count || 0)} {t('bankDepositsToReview')}
             </Link>
           }
         />
 
         <MetricTile
-          label="PayHere (legacy) Transactions"
-          value={String(successfulPayhere[0]?.count || 0)}
+          label={t('payhereLegacyTransactions')}
+          value={formatting.formatCount(successfulPayhere[0]?.count || 0)}
           icon={<Zap aria-hidden="true" className="size-[20px]" />}
           footer={
             <Link href="/sys-control/payments" className={linkClass}>
-              Successful payments →
+              {t('successfulPayments')}
             </Link>
           }
         />
@@ -335,63 +336,63 @@ export default async function AdminDashboard() {
       {/* Platform Stats Grid */}
       <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
         <MetricTile
-          label="Total Users"
-          value={String(totalAccounts[0]?.count || 0)}
+          label={t('totalUsers')}
+          value={formatting.formatCount(totalAccounts[0]?.count || 0)}
           icon={<Users aria-hidden="true" className="size-[20px]" />}
           footer={
             <Link href="/sys-control/users" className={linkClass}>
-              View all →
+              {t('viewAll')}
             </Link>
           }
         />
 
         <StatCard
-          label="Companies"
-          value={String(totalTenants[0]?.count || 0)}
+          label={t('companies')}
+          value={formatting.formatCount(totalTenants[0]?.count || 0)}
           icon={<Building2 aria-hidden="true" className="size-[20px]" />}
         />
 
         <MetricTile
-          label="Active"
-          value={String(activeSubscriptions[0]?.count || 0)}
+          label={t('active')}
+          value={formatting.formatCount(activeSubscriptions[0]?.count || 0)}
           icon={<CheckCircle aria-hidden="true" className="size-[20px] text-pp-success" />}
           footer={
             <Link href="/sys-control/subscriptions" className={linkClass}>
-              Manage →
+              {t('manage')}
             </Link>
           }
         />
 
         <StatCard
-          label="Free Plans"
-          value={String(freeSubscriptions[0]?.count || 0)}
+          label={t('freePlans')}
+          value={formatting.formatCount(freeSubscriptions[0]?.count || 0)}
           icon={<Clock aria-hidden="true" className="size-[20px]" />}
         />
 
         <MetricTile
-          label="Locked"
-          value={String(lockedSubscriptions[0]?.count || 0)}
+          label={t('locked')}
+          value={formatting.formatCount(lockedSubscriptions[0]?.count || 0)}
           icon={<Lock aria-hidden="true" className="size-[20px] text-pp-danger" />}
           valueClassName="text-pp-danger"
         />
 
         <MetricTile
-          label="Past Due"
-          value={String(pastDueSubscriptions[0]?.count || 0)}
+          label={t('pastDue')}
+          value={formatting.formatCount(pastDueSubscriptions[0]?.count || 0)}
           icon={<AlertTriangle aria-hidden="true" className="size-[20px] text-pp-warning" />}
           valueClassName="text-pp-warning"
         />
 
         {/* Coupon management lives in Settings, so this tile carries no link. */}
         <StatCard
-          label="Active Coupons"
-          value={String(activeCouponsCount)}
+          label={t('activeCoupons')}
+          value={formatting.formatCount(activeCouponsCount)}
           icon={<Ticket aria-hidden="true" className="size-[20px]" />}
         />
 
         <MetricTile
-          label="Seasonal Offer"
-          value={isSeasonalOfferActive ? 'Active' : 'Off'}
+          label={t('seasonalOffer')}
+          value={isSeasonalOfferActive ? t('active') : t('off')}
           valueClassName={isSeasonalOfferActive ? 'text-pp-success' : 'text-pp-fg-muted'}
           icon={
             <Sparkles
@@ -402,12 +403,13 @@ export default async function AdminDashboard() {
           footer={
             isSeasonalOfferActive && seasonalOffer?.discountPercent ? (
               <p className="text-pp-sm text-pp-success">
-                {seasonalOffer.discountPercent}% off
-                {seasonalOffer.validUntil && ` until ${new Date(seasonalOffer.validUntil).toLocaleDateString()}`}
+                {seasonalOffer.validUntil
+                  ? t('discountPercentOffUntil', { percent: formatting.formatPercent(seasonalOffer.discountPercent), date: formatting.formatCivilDate(seasonalOffer.validUntil) })
+                  : t('discountPercentOff', { percent: formatting.formatPercent(seasonalOffer.discountPercent) })}
               </p>
             ) : (
               <Link href="/sys-control/settings" className={linkClass}>
-                Configure →
+                {t('configure')}
               </Link>
             )
           }
@@ -418,14 +420,14 @@ export default async function AdminDashboard() {
       {statusBreakdown.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Subscribers by Status</CardTitle>
+            <CardTitle>{t('subscribersByStatus')}</CardTitle>
           </CardHeader>
           <CardBody>
             <div className="flex flex-wrap gap-[8px]">
               {statusBreakdown.map((row) => (
                 <div key={row.status} className="flex items-center gap-[8px] rounded-pp-md bg-pp-surface-2 px-[12px] py-[8px]">
-                  <span className="text-pp-sm text-pp-fg-soft">{row.status}</span>
-                  <span className="text-pp-md font-semibold tabular-nums text-pp-fg">{row.count}</span>
+                  <span className="text-pp-sm text-pp-fg-soft">{adminLabel(t, row.status)}</span>
+                  <span className="text-pp-md font-semibold tabular-nums text-pp-fg">{formatting.formatCount(row.count)}</span>
                 </div>
               ))}
             </div>
@@ -439,7 +441,7 @@ export default async function AdminDashboard() {
           <CardHeader>
             <CardTitle className="flex items-center gap-[8px] text-pp-warning">
               <AlertTriangle aria-hidden="true" className="size-[20px]" />
-              Attention Required
+              {t('attentionRequired')}
             </CardTitle>
           </CardHeader>
           <CardBody>
@@ -453,13 +455,13 @@ export default async function AdminDashboard() {
                   <div key={company.tenantSlug} className="flex flex-wrap items-center justify-between gap-[8px] rounded-pp-md bg-pp-surface px-[12px] py-[8px]">
                     <div className="min-w-0">
                       <p className="text-pp-sm font-medium text-pp-fg">{company.tenantName}</p>
-                      <p className="text-pp-xs text-pp-fg-muted">Standard plan</p>
+                      <p className="text-pp-xs text-pp-fg-muted">{t('standardPlan')}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-[8px]">
                       {filePercent >= 80 && (
                         <Badge tone={filePercent >= 95 ? 'danger' : 'warning'}>
                           <HardDrive aria-hidden="true" className="size-[12px]" />
-                          Files {filePercent}%
+                          {t('files')} {formatting.formatPercent(filePercent)}
                         </Badge>
                       )}
                     </div>
@@ -475,14 +477,14 @@ export default async function AdminDashboard() {
         {/* Pending Payments */}
         <Card className="flex min-w-0 flex-col p-0">
           <div className="flex items-center justify-between gap-[8px] border-b border-pp-border px-[16px] py-[12px]">
-            <h2 className="text-pp-lg font-semibold text-pp-fg">Pending Payments</h2>
+            <h2 className="text-pp-lg font-semibold text-pp-fg">{t('pendingPayments')}</h2>
             <Link href="/sys-control/payments" className={linkClass}>
-              View all
+              {t('viewAllLabel')}
             </Link>
           </div>
           {recentPendingPayments.length === 0 ? (
             <p className="px-[16px] py-[24px] text-center text-pp-sm text-pp-fg-muted">
-              No pending payments
+              {t('noPendingPayments')}
             </p>
           ) : (
             <div className="divide-y divide-pp-border">
@@ -492,7 +494,7 @@ export default async function AdminDashboard() {
                   <div key={payment.id} className="flex flex-wrap items-center justify-between gap-[8px] px-[16px] py-[12px]">
                     <div className="min-w-0">
                       <p className="text-pp-sm font-medium text-pp-fg">
-                        {account?.fullName || 'Unknown'}
+                        {account?.fullName || t('unknown')}
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
                         <bdi dir="ltr">{account?.email}</bdi>
@@ -500,10 +502,10 @@ export default async function AdminDashboard() {
                     </div>
                     <div className="text-end">
                       <p className="text-pp-sm font-semibold tabular-nums text-pp-fg">
-                        {formatCurrencyWithSymbol(Number(payment.amount), PLATFORM_BILLING_CURRENCY, moneyLocale)}
+                        {formatting.formatMoney(Number(payment.amount), { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
-                        {new Date(payment.createdAt).toLocaleDateString()}
+                        {formatting.formatCivilDate(payment.createdAt)}
                       </p>
                     </div>
                   </div>
@@ -516,9 +518,9 @@ export default async function AdminDashboard() {
         {/* Recent Users */}
         <Card className="flex min-w-0 flex-col p-0">
           <div className="flex items-center justify-between gap-[8px] border-b border-pp-border px-[16px] py-[12px]">
-            <h2 className="text-pp-lg font-semibold text-pp-fg">Recent Users</h2>
+            <h2 className="text-pp-lg font-semibold text-pp-fg">{t('recentUsers')}</h2>
             <Link href="/sys-control/users" className={linkClass}>
-              View all
+              {t('viewAllLabel')}
             </Link>
           </div>
           <div className="divide-y divide-pp-border">
@@ -531,7 +533,7 @@ export default async function AdminDashboard() {
                   </p>
                 </div>
                 <p className="text-pp-xs text-pp-fg-muted">
-                  {new Date(account.createdAt).toLocaleDateString()}
+                  {formatting.formatCivilDate(account.createdAt)}
                 </p>
               </div>
             ))}
@@ -540,4 +542,9 @@ export default async function AdminDashboard() {
       </div>
     </div>
   )
+}
+
+export async function generateMetadata() {
+  const t = await getTranslations('sysControl')
+  return { title: t('adminDashboard') }
 }

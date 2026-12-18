@@ -16,7 +16,7 @@ export async function GET(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const paramsParsed = validateParams(await params, z.object({ conversationId: z.string().uuid() }))
@@ -28,7 +28,7 @@ export async function GET(
     })
 
     if (!conversation) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Conversation not found', code: 'CONVERSATION_NOT_FOUND' }, { status: 404 })
     }
 
     // Get account info
@@ -57,7 +57,7 @@ export async function GET(
     })
   } catch (error) {
     logError('api/sys-control/messages/[conversationId]', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, { status: 500 })
   }
 }
 
@@ -69,7 +69,7 @@ export async function POST(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const paramsParsed = validateParams(await params, z.object({ conversationId: z.string().uuid() }))
@@ -84,7 +84,7 @@ export async function POST(
     })
 
     if (!conversation) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Conversation not found', code: 'CONVERSATION_NOT_FOUND' }, { status: 404 })
     }
 
     const now = new Date()
@@ -112,7 +112,7 @@ export async function POST(
     return NextResponse.json(msg, { status: 201 })
   } catch (error) {
     logError('api/sys-control/messages/[conversationId]', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, { status: 500 })
   }
 }
 
@@ -124,7 +124,7 @@ export async function PUT(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const paramsParsed = validateParams(await params, z.object({ conversationId: z.string().uuid() }))
@@ -139,7 +139,7 @@ export async function PUT(
     })
 
     if (!conversation) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Conversation not found', code: 'CONVERSATION_NOT_FOUND' }, { status: 404 })
     }
 
     const now = new Date()
@@ -171,6 +171,6 @@ export async function PUT(
     return NextResponse.json({ success: true })
   } catch (error) {
     logError('api/sys-control/messages/[conversationId]', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Internal server error', code: 'INTERNAL_ERROR' }, { status: 500 })
   }
 }

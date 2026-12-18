@@ -1,4 +1,5 @@
 import type { AppLocale } from './config'
+import type enSysControl from '../../messages/en/sysControl.json'
 import type enAccount from '../../messages/en/account.json'
 import type enCommon from '../../messages/en/common.json'
 import type enNav from '../../messages/en/nav.json'
@@ -35,11 +36,12 @@ import type enAutoService from '../../messages/en/autoService.json'
  * `messages/<locale>/`. A station adds its namespace here and to
  * `AppMessages`, and nowhere else.
  */
-export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'dealership', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account', 'auth', 'onboarding', 'print', 'notificationSettings', 'communications', 'errors', 'auditChecks', 'autoService', 'serviceAppointments'] as const
+export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'dealership', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account', 'auth', 'onboarding', 'print', 'notificationSettings', 'communications', 'errors', 'auditChecks', 'autoService', 'serviceAppointments', 'sysControl'] as const
 export type Namespace = (typeof NAMESPACES)[number]
 
 /** The English files are the type source, so a missing key fails `tsc`. */
 export interface AppMessages {
+  sysControl: typeof enSysControl
   account: typeof enAccount
   common: typeof enCommon
   nav: typeof enNav

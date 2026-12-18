@@ -50,7 +50,7 @@ export async function PUT(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     // Rate limiting
@@ -83,7 +83,7 @@ export async function PUT(
         .from(paymentDeposits)
         .where(eq(paymentDeposits.id, id))
       if (!peek) {
-        return { error: NextResponse.json({ error: 'Payment not found' }, { status: 404 }) }
+        return { error: NextResponse.json({ error: 'Payment not found', code: 'PAYMENT_NOT_FOUND' }, { status: 404 }) }
       }
 
       await tx.select({ id: accounts.id }).from(accounts)
@@ -119,11 +119,11 @@ export async function PUT(
         .for('update')
 
       if (!payment) {
-        return { error: NextResponse.json({ error: 'Payment not found' }, { status: 404 }) }
+        return { error: NextResponse.json({ error: 'Payment not found', code: 'PAYMENT_NOT_FOUND' }, { status: 404 }) }
       }
 
       if (payment.status !== 'pending') {
-        return { error: NextResponse.json({ error: 'Payment already processed' }, { status: 400 }) }
+        return { error: NextResponse.json({ error: 'Payment already processed', code: 'PAYMENT_ALREADY_PROCESSED' }, { status: 400 }) }
       }
 
       let renewedSubscriptionId: string | null = null
@@ -168,7 +168,7 @@ export async function PUT(
           if (!pending || (pending.status !== 'pending_approval' && pending.status !== 'pending_payment')) {
             return {
               error: NextResponse.json({
-                error: 'Pending company is not in a valid state for activation',
+                error: 'Pending company is not in a valid state for activation', code: 'PENDING_COMPANY_INVALID',
               }, { status: 400 }),
             }
           }
@@ -246,19 +246,20 @@ export async function PUT(
           if (payment.currency !== PLATFORM_BILLING_CURRENCY) {
             return {
               error: NextResponse.json({
+                code: 'WALLET_CURRENCY_MISMATCH',
                 error: `Wallet deposits are credited in ${PLATFORM_BILLING_CURRENCY}; this deposit is in ${payment.currency}`,
               }, { status: 400 }),
             }
           }
           if (!(Number(payment.amount) > 0)) {
-            return { error: NextResponse.json({ error: 'Wallet deposit amount must be greater than zero' }, { status: 400 }) }
+            return { error: NextResponse.json({ error: 'Wallet deposit amount must be greater than zero', code: 'INVALID_WALLET_AMOUNT' }, { status: 400 }) }
           }
           const [credited] = await tx.update(accounts)
             .set({ walletBalance: sql`${accounts.walletBalance} + ${payment.amount}::numeric`, updatedAt: new Date() })
             .where(eq(accounts.id, payment.accountId))
             .returning({ walletBalance: accounts.walletBalance })
           if (!credited) {
-            return { error: NextResponse.json({ error: 'Account not found' }, { status: 404 }) }
+            return { error: NextResponse.json({ error: 'Account not found', code: 'ACCOUNT_NOT_FOUND' }, { status: 404 }) }
           }
           await tx.insert(creditTransactions).values({
             accountId: payment.accountId,
@@ -350,9 +351,9 @@ export async function PUT(
     return NextResponse.json({ success: true })
   } catch (error) {
     if (error instanceof PaymentAlreadyProcessedError) {
-      return NextResponse.json({ error: 'Payment already processed' }, { status: 409 })
+      return NextResponse.json({ error: 'Payment already processed', code: 'PAYMENT_ALREADY_PROCESSED' }, { status: 409 })
     }
     logError('api/sys-control/payments/[id]', error)
-    return NextResponse.json({ error: 'Failed to update payment' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update payment', code: 'PAYMENT_UPDATE_FAILED' }, { status: 500 })
   }
 }

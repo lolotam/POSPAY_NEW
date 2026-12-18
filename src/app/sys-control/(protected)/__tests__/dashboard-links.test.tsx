@@ -5,7 +5,15 @@
  */
 import { render, screen } from '@testing-library/react'
 
-jest.mock('next-intl/server', () => ({ getLocale: async () => 'en' }))
+jest.mock('next-intl/server', () => ({
+  getLocale: async () => 'en',
+  getTranslations: async () => {
+    const { createTranslator } = jest.requireActual('next-intl')
+    const sysControl = jest.requireActual('../../../../../messages/en/sysControl.json')
+    return createTranslator({ locale: 'en', messages: { sysControl }, namespace: 'sysControl' })
+  },
+}))
+jest.mock('@/i18n/formatting-clock', () => ({ getRequestClock: async () => new Date('2026-12-18T00:00:00Z') }))
 
 const mockRequireAdminPage = jest.fn(async () => undefined)
 
@@ -141,6 +149,6 @@ describe('sys-control dashboard links', () => {
     await renderDashboard()
 
     const card = screen.getByRole('link', { name: /Send Notification/ })
-    expect(card).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    expect(card).toHaveClass('min-h-[44px]')
   })
 })

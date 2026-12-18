@@ -1,3 +1,4 @@
+import { getTranslations } from 'next-intl/server'
 import { redirect } from 'next/navigation'
 import { validateAdminSession } from '@/lib/admin'
 import { listAdminCompanies } from '@/lib/admin/companies'
@@ -50,4 +51,9 @@ export default async function AdminCompaniesPage() {
       renderedAtMs={renderedAtMs}
     />
   )
+}
+
+export async function generateMetadata() {
+  const t = await getTranslations('sysControl')
+  return { title: t('companies') }
 }

@@ -411,10 +411,10 @@ describe('The invoice of a sale (RTL)', () => {
     })
     renderWithIntl(<SalesInvoiceDetailPage />, { locale: 'ar' })
 
-    await waitFor(() =>
-      expect(screen.getByText('استرجاع الفاتورة RTN-000001')).toBeInTheDocument(),
-    )
-    expect(screen.getByText('استرجاع الفاتورة RTN-000001')).toBeInTheDocument()
+    const refundReason = await screen.findByText('استرجاع الفاتورة RTN-000001')
+    const refundRow = refundReason.closest('tr')
+    expect(refundRow).toHaveTextContent('نقداً')
+    expect(refundRow).not.toHaveTextContent('cash')
   })
 
   it('offers the void of an invoice that has no return', async () => {

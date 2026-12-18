@@ -16,7 +16,7 @@ export async function PUT(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     // Rate limiting
@@ -37,7 +37,7 @@ export async function PUT(
     })
 
     if (!subscription) {
-      return NextResponse.json({ error: 'Subscription not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Subscription not found', code: 'SUBSCRIPTION_NOT_FOUND' }, { status: 404 })
     }
 
     const updateData: Record<string, unknown> = {
@@ -153,7 +153,7 @@ export async function PUT(
         const now = new Date()
 
         if (newEnd.getTime() < now.getTime()) {
-          return NextResponse.json({ error: 'End date cannot be in the past' }, { status: 400 })
+          return NextResponse.json({ error: 'End date cannot be in the past', code: 'END_DATE_IN_PAST' }, { status: 400 })
         }
 
         updateData.currentPeriodEnd = newEnd
@@ -185,7 +185,7 @@ export async function PUT(
 
         // Validate the new end date is not in the past
         if (newEnd.getTime() < now.getTime()) {
-          return NextResponse.json({ error: 'Resulting end date would be in the past' }, { status: 400 })
+          return NextResponse.json({ error: 'Resulting end date would be in the past', code: 'RESULTING_END_DATE_IN_PAST' }, { status: 400 })
         }
 
         updateData.currentPeriodEnd = newEnd
@@ -264,7 +264,7 @@ export async function PUT(
         return false
       })
       if (stale) {
-        return NextResponse.json({ error: 'Subscription changed meanwhile; reload and try again' }, { status: 409 })
+        return NextResponse.json({ error: 'Subscription changed meanwhile; reload and try again', code: 'SUBSCRIPTION_CHANGED' }, { status: 409 })
       }
     }
 
@@ -280,6 +280,6 @@ export async function PUT(
     return NextResponse.json({ success: true })
   } catch (error) {
     logError('api/sys-control/subscriptions/[id]', error)
-    return NextResponse.json({ error: 'Failed to update subscription' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update subscription', code: 'SUBSCRIPTION_UPDATE_FAILED' }, { status: 500 })
   }
 }

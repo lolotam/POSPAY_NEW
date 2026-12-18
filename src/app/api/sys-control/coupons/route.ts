@@ -12,7 +12,7 @@ export async function GET() {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/coupons', STRICT_LIMIT)
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       where: eq(couponCodes.code, code.trim().toUpperCase()),
     })
     if (existing) {
-      return NextResponse.json({ error: 'A coupon with this code already exists' }, { status: 400 })
+      return NextResponse.json({ error: 'A coupon with this code already exists', code: 'COUPON_DUPLICATE' }, { status: 400 })
     }
 
     const [coupon] = await db.insert(couponCodes)
@@ -89,6 +89,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(coupon, { status: 201 })
   } catch (error) {
     logError('api/sys-control/coupons', error)
-    return NextResponse.json({ error: 'Failed to create coupon' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to create coupon', code: 'COUPON_CREATE_FAILED' }, { status: 500 })
   }
 }

@@ -1,5 +1,8 @@
 'use client'
+import { adminError } from '@/app/sys-control/translations'
+import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Shield, Loader2, AlertCircle } from 'lucide-react'
@@ -8,6 +11,7 @@ import { Input } from '@ui-sdk/react/input'
 import { Card } from '@/components/pospay/Card'
 
 export default function AdminLoginPage() {
+  const t = useTranslations('sysControl')
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -29,7 +33,7 @@ export default function AdminLoginPage() {
       const data = await res.json()
 
       if (!res.ok) {
-        setError(data.error || 'Login failed')
+        setError(adminError(t, data, 'loginFailed'))
         return
       }
 
@@ -37,7 +41,7 @@ export default function AdminLoginPage() {
       router.push('/sys-control')
       router.refresh()
     } catch {
-      setError('An error occurred. Please try again.')
+      setError(t('anErrorOccurredPleaseTryAgain'))
     } finally {
       setLoading(false)
     }
@@ -46,12 +50,15 @@ export default function AdminLoginPage() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-pp-bg px-4 py-8">
       <Card className="w-full max-w-md">
+        <div className="mb-4 flex justify-end">
+          <LanguageSwitch />
+        </div>
         <div className="mb-6 text-center">
           <div className="mb-4 inline-flex size-16 items-center justify-center rounded-full bg-pp-accent text-pp-accent-fg">
             <Shield aria-hidden="true" className="size-8" />
           </div>
-          <h1 className="text-pp-2xl font-bold text-pp-fg">Admin Access</h1>
-          <p className="mt-2 text-pp-md text-pp-fg-muted">Super Administrator Login</p>
+          <h1 className="text-pp-2xl font-bold text-pp-fg">{t('adminAccess')}</h1>
+          <p className="mt-2 text-pp-md text-pp-fg-muted">{t('superAdministratorLogin')}</p>
         </div>
 
         <form onSubmit={handleSubmit}>
@@ -71,7 +78,7 @@ export default function AdminLoginPage() {
                 htmlFor="admin-email"
                 className="mb-1 block text-pp-sm font-medium text-pp-fg-soft"
               >
-                Email Address
+                {t('emailAddress')}
               </label>
               <Input
                 id="admin-email"
@@ -80,8 +87,8 @@ export default function AdminLoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 autoComplete="email"
-                placeholder="admin@example.com"
-                className="min-h-[44px] xl:min-h-0"
+                placeholder={t('adminExampleCom')}
+                className="min-h-[44px]"
               />
             </div>
 
@@ -90,7 +97,7 @@ export default function AdminLoginPage() {
                 htmlFor="admin-password"
                 className="mb-1 block text-pp-sm font-medium text-pp-fg-soft"
               >
-                Password
+                {t('password')}
               </label>
               <Input
                 id="admin-password"
@@ -100,7 +107,7 @@ export default function AdminLoginPage() {
                 required
                 autoComplete="current-password"
                 placeholder="••••••••"
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
               />
             </div>
           </div>
@@ -115,17 +122,17 @@ export default function AdminLoginPage() {
             {loading ? (
               <>
                 <Loader2 aria-hidden="true" className="size-5 animate-spin" />
-                Signing in...
+                {t('signingIn')}
               </>
             ) : (
-              'Sign In'
+              t('signIn')
             )}
           </Button>
         </form>
       </Card>
 
       <p className="mt-6 w-full max-w-md text-center text-pp-sm text-pp-fg-muted">
-        This is a restricted area. Unauthorized access is prohibited.
+        {t('thisIsARestrictedAreaUnauthorizedAccessIsProhibited')}
       </p>
     </div>
   )

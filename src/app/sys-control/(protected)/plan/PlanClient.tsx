@@ -1,11 +1,12 @@
 'use client'
+import { adminError } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
-import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2, Save, HardDrive, Tag, History } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Badge } from '@/components/pospay/Badge'
 import { Card, CardHeader, CardTitle } from '@/components/pospay/Card'
 import { cn } from '@/lib/utils'
@@ -37,34 +38,35 @@ function bytesToGbString(bytes: number): string {
   return Number.isInteger(gb) ? String(gb) : gb.toFixed(2).replace(/\.?0+$/, '')
 }
 
-function formatBytesAsGb(bytes: number): string {
-  return `${bytesToGbString(bytes)} GB`
-}
-
-function formatHistoryValue(field: string, value: string | null, currency: string, locale: string): string {
-  if (value === null) return '—'
-  if (field === 'price_yearly') {
-    return formatCurrencyWithSymbol(value, currency, locale)
-  }
-  if (field === 'file_storage_cap_bytes') {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? formatBytesAsGb(parsed) : value
-  }
-  return value
-}
-
-function formatFieldLabel(field: string): string {
-  if (field === 'price_yearly') return 'Yearly Price'
-  if (field === 'file_storage_cap_bytes') return 'Default File Cap'
-  return field
-}
-
 const tableHeadClass =
   'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
 
 export default function PlanClient() {
-  const moneyLocale = useMoneyLocale()
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+
+  function formatBytesAsGb(bytes: number): string {
+    return `${formatting.formatQuantity(bytes / BYTES_PER_GB, { maximumFractionDigits: 2 })} ${t('gb')}`
+  }
+
+  function formatHistoryValue(field: string, value: string | null, currency: string): string {
+    if (value === null) return '—'
+    if (field === 'price_yearly') {
+      return formatting.formatMoney(value, { currency, symbol: true })
+    }
+    if (field === 'file_storage_cap_bytes') {
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? formatBytesAsGb(parsed) : value
+    }
+    return value
+  }
+
+  function formatFieldLabel(field: string): string {
+    if (field === 'price_yearly') return t('yearlyPrice')
+    if (field === 'file_storage_cap_bytes') return t('defaultFileCap')
+    return field
+  }
   const [plan, setPlan] = useState<SubscriptionPlan | null>(null)
   const [history, setHistory] = useState<PlanHistoryRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -83,7 +85,7 @@ export default function PlanClient() {
       const res = await fetch('/api/sys-control/plan')
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        setError(data.error || 'Failed to load plan')
+        setError(adminError(t, data, 'failedToLoadPlan'))
         return
       }
       const data = await res.json() as { plan: SubscriptionPlan; history: PlanHistoryRow[] }
@@ -95,11 +97,11 @@ export default function PlanClient() {
       setLoadedPriceYearly(data.plan.priceYearly)
       setLoadedFileStorageCapGb(initialCapGb)
     } catch {
-      setError('Failed to load plan')
+      setError(t('failedToLoadPlan'))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     void fetchPlan()
@@ -116,7 +118,7 @@ export default function PlanClient() {
     const capChanged = trimmedCap !== loadedFileStorageCapGb
 
     if (!priceChanged && !capChanged) {
-      setSuccessMessage('No changes to save')
+      setSuccessMessage(t('noChangesToSave'))
       return
     }
 
@@ -124,7 +126,7 @@ export default function PlanClient() {
 
     if (priceChanged) {
       if (!trimmedPrice) {
-        setError('Yearly price is required')
+        setError(t('yearlyPriceIsRequired'))
         return
       }
       payload.priceYearly = trimmedPrice
@@ -133,7 +135,7 @@ export default function PlanClient() {
     if (capChanged) {
       const parsedCap = Number(trimmedCap)
       if (trimmedCap === '' || !Number.isFinite(parsedCap) || parsedCap < 0) {
-        setError('Default file storage cap must be a non-negative number in GB')
+        setError(t('defaultFileStorageCapMustBeANonNegative'))
         return
       }
       payload.fileStorageCapGb = parsedCap
@@ -154,17 +156,17 @@ export default function PlanClient() {
       const data = await res.json().catch(() => ({})) as { error?: string; code?: string }
       if (!res.ok) {
         if (res.status === 409 || data.code === 'PLAN_CHANGED') {
-          setError('The plan was changed by someone else; reload')
+          setError(t('thePlanWasChangedBySomeoneElseReload'))
         } else {
-          setError(data.error || 'Failed to update plan')
+          setError(adminError(t, data, 'failedToUpdatePlan'))
         }
         return
       }
 
-      setSuccessMessage('Plan updated successfully')
+      setSuccessMessage(t('planUpdatedSuccessfully'))
       await fetchPlan()
     } catch {
-      setError('Failed to update plan')
+      setError(t('failedToUpdatePlan'))
     } finally {
       setSaving(false)
     }
@@ -184,10 +186,10 @@ export default function PlanClient() {
     <div className="space-y-6">
       <div>
         <h1 className="text-pp-2xl font-semibold text-pp-fg">
-          Yearly Subscription Plan
+          {t('yearlySubscriptionPlan')}
         </h1>
         <p className="mt-1 text-pp-md text-pp-fg-muted">
-          Manage the single yearly platform price ({currency}) and default per-company file storage cap
+          {t('planDescription', { currency })}
         </p>
       </div>
 
@@ -196,9 +198,9 @@ export default function PlanClient() {
           <Card>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-pp-sm text-pp-fg-muted">Current Yearly Price</p>
+                <p className="text-pp-sm text-pp-fg-muted">{t('currentYearlyPrice')}</p>
                 <p className="mt-1 text-pp-2xl font-semibold tabular-nums text-pp-fg">
-                  {formatCurrencyWithSymbol(plan.priceYearly, currency, moneyLocale)}
+                  {formatting.formatMoney(plan.priceYearly, { currency: currency, symbol: true })}
                 </p>
               </div>
               <Tag className="size-[20px] text-pp-fg-muted" aria-hidden="true" />
@@ -208,7 +210,7 @@ export default function PlanClient() {
           <Card>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-pp-sm text-pp-fg-muted">Default File Storage Cap</p>
+                <p className="text-pp-sm text-pp-fg-muted">{t('defaultFileStorageCap')}</p>
                 <p className="mt-1 text-pp-2xl font-semibold tabular-nums text-pp-fg">
                   {formatBytesAsGb(plan.fileStorageCapBytes)}
                 </p>
@@ -221,7 +223,7 @@ export default function PlanClient() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Plan Settings</CardTitle>
+          <CardTitle>{t('planSettings')}</CardTitle>
         </CardHeader>
         <form onSubmit={(e) => { void handleSave(e) }} className="space-y-4">
           {error && (
@@ -238,7 +240,7 @@ export default function PlanClient() {
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="plan-price-yearly" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                Yearly Price ({currency})
+                {t('yearlyPriceCurrency', { currency })}
               </label>
               <Input
                 id="plan-price-yearly"
@@ -249,13 +251,13 @@ export default function PlanClient() {
                 value={priceYearly}
                 onChange={(e) => setPriceYearly(e.target.value)}
                 placeholder="0.000"
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
               />
             </div>
 
             <div>
               <label htmlFor="plan-file-cap-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                Default File Storage Cap (GB)
+                {t('defaultFileStorageCapGb')}
               </label>
               <Input
                 id="plan-file-cap-gb"
@@ -266,7 +268,7 @@ export default function PlanClient() {
                 value={fileStorageCapGb}
                 onChange={(e) => setFileStorageCapGb(e.target.value)}
                 placeholder="0"
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
               />
             </div>
           </div>
@@ -276,14 +278,14 @@ export default function PlanClient() {
               type="submit"
               data-variant="primary"
               disabled={saving}
-              className="min-h-[44px] xl:min-h-0"
+              className="min-h-[44px]"
             >
               {saving ? (
                 <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
               ) : (
                 <Save className="size-[16px]" aria-hidden="true" />
               )}
-              Save Plan
+              {t('savePlan')}
             </Button>
           </div>
         </form>
@@ -292,30 +294,30 @@ export default function PlanClient() {
       <Card className="overflow-hidden p-0">
         <div className="flex items-center gap-2 border-b border-pp-border px-4 py-3">
           <History className="size-[16px] text-pp-fg-muted" aria-hidden="true" />
-          <h2 className="text-pp-md font-semibold text-pp-fg">Change History</h2>
+          <h2 className="text-pp-md font-semibold text-pp-fg">{t('changeHistory')}</h2>
         </div>
 
         {history.length === 0 ? (
           <p className="px-4 py-6 text-center text-pp-sm text-pp-fg-muted">
-            No plan changes recorded yet.
+            {t('noPlanChangesRecordedYet')}
           </p>
         ) : (
-          <div role="region" aria-label="Plan change history" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label={t('planChangeHistory')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
               <thead>
                 <tr>
-                  <th className={tableHeadClass}>Changed At</th>
-                  <th className={tableHeadClass}>Field</th>
-                  <th className={cn(tableHeadClass, 'text-end')}>Previous Value</th>
-                  <th className={cn(tableHeadClass, 'text-end')}>New Value</th>
-                  <th className={tableHeadClass}>Changed By</th>
+                  <th className={tableHeadClass}>{t('changedAt')}</th>
+                  <th className={tableHeadClass}>{t('field')}</th>
+                  <th className={cn(tableHeadClass, 'text-end')}>{t('previousValue')}</th>
+                  <th className={cn(tableHeadClass, 'text-end')}>{t('newValue')}</th>
+                  <th className={tableHeadClass}>{t('changedBy')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pp-border">
                 {history.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-pp-surface-2">
                     <td className={cn(tableCellClass, 'whitespace-nowrap text-pp-xs md:text-pp-sm')}>
-                      {new Date(row.changedAt).toLocaleString('en-GB')}
+                      {formatting.formatDateTime(row.changedAt)}
                     </td>
                     <td className={tableCellClass}>
                       <Badge tone={row.field === 'price_yearly' ? 'info' : 'neutral'}>
@@ -323,13 +325,13 @@ export default function PlanClient() {
                       </Badge>
                     </td>
                     <td className={cn(tableCellClass, 'text-end tabular-nums')}>
-                      {formatHistoryValue(row.field, row.oldValue, currency, moneyLocale)}
+                      {formatHistoryValue(row.field, row.oldValue, currency)}
                     </td>
                     <td className={cn(tableCellClass, 'text-end font-medium text-pp-fg tabular-nums')}>
-                      {formatHistoryValue(row.field, row.newValue, currency, moneyLocale)}
+                      {formatHistoryValue(row.field, row.newValue, currency)}
                     </td>
                     <td className={cn(tableCellClass, 'text-pp-xs text-pp-fg-muted')}>
-                      {row.changedBy || 'System'}
+                      {row.changedBy || t('system')}
                     </td>
                   </tr>
                 ))}

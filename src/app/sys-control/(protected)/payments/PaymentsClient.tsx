@@ -1,6 +1,8 @@
 'use client'
+import { adminError, adminLabel, adminLabelOrText } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
-import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Check, X, Eye, Loader2, Clock, CheckCircle, XCircle, FileText, Zap, Building2, List,
@@ -18,7 +20,6 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Badge } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
 import { PageTabs, type PageTabItem } from '@/components/pospay/PageTabs'
@@ -29,6 +30,7 @@ import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 interface Payment {
   id: string
   accountId: string
+  pendingCompanyId: string | null
   amount: string
   currency: string
   bankReference: string | null
@@ -57,7 +59,7 @@ interface Payment {
   expectedAmount: string | null
   /** Whether the deposit amount equals one of the amounts accepted at submission, exactly at 3 decimals. */
   amountMatches: boolean | null
-  /** The plan the deposit pays for: the pending company name, or "Standard". */
+  /** The pending company name, or the platform label for a standard plan or wallet top-up. */
   planLabel: string
   /** The yearly plan price today, in the platform currency. */
   currentPrice: string | null
@@ -87,7 +89,6 @@ interface PayhereTransaction {
     tenant: { name: string; slug: string } | null
   } | null
 }
-
 
 /**
  * A card payment of the platform.
@@ -123,59 +124,59 @@ interface GatewayTransaction {
 
 type Tab = 'bank_deposits' | 'gateway' | 'payhere'
 
-const PAYMENT_TABS: PageTabItem[] = [
-  { value: 'bank_deposits', label: 'Bank Deposits', icon: Building2 },
-  { value: 'gateway', label: 'Gateway Payments', icon: CreditCard },
-  { value: 'payhere', label: 'PayHere (legacy)', icon: Zap },
-]
-
 /** The statuses of the card payments, as the filter offers them. */
-const GATEWAY_STATUS_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'success', label: 'Success' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'cancelled', label: 'Cancelled' },
-  { value: 'duplicate', label: 'Duplicate' },
-  { value: 'refunded', label: 'Refunded' },
-  { value: 'charged_back', label: 'Charged back' },
-  { value: 'needs_review', label: 'Needs review' },
-]
 
 /** The rows of one page of the card payments. */
 const GATEWAY_PAGE_SIZE = 25
 
-/** The providers of the card payments, as the filter offers them. */
-const GATEWAY_PROVIDER_OPTIONS = [
-  { value: 'all', label: 'All providers' },
-  { value: 'myfatoorah', label: 'MyFatoorah' },
-  { value: 'tap', label: 'Tap' },
-  { value: 'upayments', label: 'UPayments' },
-]
-
-const PAYHERE_FILTER_TABS: PageTabItem[] = [
-  { value: 'all', label: 'All', icon: List },
-  { value: 'pending', label: 'Pending', icon: Clock },
-  { value: 'success', label: 'Success', icon: CheckCircle },
-  { value: 'failed', label: 'Failed', icon: XCircle },
-  { value: 'cancelled', label: 'Cancelled', icon: X },
-]
-
-/** The name of a provider, as the screen shows it. */
-function providerLabel(provider: string): string {
-  if (provider === 'myfatoorah') return 'MyFatoorah'
-  if (provider === 'tap') return 'Tap'
-  if (provider === 'upayments') return 'UPayments'
-  return provider
-}
-
 const tableHeadClass =
   'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
-const iconButtonClass = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
+const iconButtonClass = 'min-h-[44px] min-w-[44px]'
 
 export default function PaymentsPage() {
-  const moneyLocale = useMoneyLocale()
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+
+  function depositPlanLabel(payment: Payment): string {
+    if (payment.pendingCompanyId) return payment.planLabel
+    if (payment.planLabel === 'Standard') return t('standard')
+    if (payment.planLabel === 'Wallet top-up') return t('walletTopUp')
+    return payment.planLabel
+  }
+
+  const PAYMENT_TABS: PageTabItem[] = [
+    { value: 'bank_deposits', label: t('bankDeposits'), icon: Building2 },
+    { value: 'gateway', label: t('gatewayPayments'), icon: CreditCard },
+    { value: 'payhere', label: t('payhereLegacy'), icon: Zap },
+  ]
+
+  const GATEWAY_STATUS_OPTIONS = [
+    { value: 'all', label: t('allStatuses') },
+    { value: 'pending', label: t('pending') },
+    { value: 'success', label: t('success') },
+    { value: 'failed', label: t('failed') },
+    { value: 'cancelled', label: t('cancelled') },
+    { value: 'duplicate', label: t('duplicate') },
+    { value: 'refunded', label: t('refunded') },
+    { value: 'charged_back', label: t('chargedBack') },
+    { value: 'needs_review', label: t('needsReview') },
+  ]
+
+  const GATEWAY_PROVIDER_OPTIONS = [
+    { value: 'all', label: t('allProviders') },
+    { value: 'myfatoorah', label: t('myfatoorah') },
+    { value: 'tap', label: t('tap') },
+    { value: 'upayments', label: t('upayments') },
+  ]
+
+  const PAYHERE_FILTER_TABS: PageTabItem[] = [
+    { value: 'all', label: t('all'), icon: List },
+    { value: 'pending', label: t('pending'), icon: Clock },
+    { value: 'success', label: t('success'), icon: CheckCircle },
+    { value: 'failed', label: t('failed'), icon: XCircle },
+    { value: 'cancelled', label: t('cancelled'), icon: X },
+  ]
   const [activeTab, setActiveTab] = useState<Tab>('bank_deposits')
   const [payments, setPayments] = useState<Payment[]>([])
   const [payhereTransactions, setPayhereTransactions] = useState<PayhereTransaction[]>([])
@@ -281,11 +282,11 @@ export default function PaymentsPage() {
         setViewingPayment(null)
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to update payment')
+        alert(adminError(t, data, 'failedToUpdatePayment'))
       }
     } catch (error) {
       console.error('Failed to update payment:', error)
-      alert('Failed to update payment')
+      alert(t('failedToUpdatePayment'))
     } finally {
       setProcessing(null)
     }
@@ -297,21 +298,21 @@ export default function PaymentsPage() {
         return (
           <Badge tone="warning">
             <Clock className="size-[12px]" aria-hidden="true" />
-            Pending
+            {t('pending')}
           </Badge>
         )
       case 'approved':
         return (
           <Badge tone="success">
             <CheckCircle className="size-[12px]" aria-hidden="true" />
-            Approved
+            {t('approved')}
           </Badge>
         )
       case 'rejected':
         return (
           <Badge tone="danger">
             <XCircle className="size-[12px]" aria-hidden="true" />
-            Rejected
+            {t('rejected')}
           </Badge>
         )
       default:
@@ -337,38 +338,38 @@ export default function PaymentsPage() {
         return (
           <Badge tone="warning">
             <Clock className="size-[12px]" aria-hidden="true" />
-            Pending
+            {t('pending')}
           </Badge>
         )
       case 'success':
         return (
           <Badge tone="success">
             <CheckCircle className="size-[12px]" aria-hidden="true" />
-            Success
+            {t('success')}
           </Badge>
         )
       case 'failed':
         return (
           <Badge tone="danger">
             <XCircle className="size-[12px]" aria-hidden="true" />
-            Failed
+            {t('failed')}
           </Badge>
         )
       case 'cancelled':
         return (
           <Badge tone="neutral">
             <X className="size-[12px]" aria-hidden="true" />
-            Cancelled
+            {t('cancelled')}
           </Badge>
         )
       case 'duplicate':
-        return <Badge tone="info">Duplicate</Badge>
+        return <Badge tone="info">{t('duplicate')}</Badge>
       case 'refunded':
-        return <Badge tone="info">Refunded</Badge>
+        return <Badge tone="info">{t('refunded')}</Badge>
       case 'charged_back':
-        return <Badge tone="danger">Charged back</Badge>
+        return <Badge tone="danger">{t('chargedBack')}</Badge>
       case 'needs_review':
-        return <Badge tone="warning">Needs review</Badge>
+        return <Badge tone="warning">{t('needsReview')}</Badge>
       default:
         return null
     }
@@ -380,34 +381,34 @@ export default function PaymentsPage() {
         return (
           <Badge tone="warning">
             <Clock className="size-[12px]" aria-hidden="true" />
-            Pending
+            {t('pending')}
           </Badge>
         )
       case 'success':
         return (
           <Badge tone="success">
             <CheckCircle className="size-[12px]" aria-hidden="true" />
-            Success
+            {t('success')}
           </Badge>
         )
       case 'failed':
         return (
           <Badge tone="danger">
             <XCircle className="size-[12px]" aria-hidden="true" />
-            Failed
+            {t('failed')}
           </Badge>
         )
       case 'cancelled':
         return (
           <Badge tone="neutral">
             <X className="size-[12px]" aria-hidden="true" />
-            Cancelled
+            {t('cancelled')}
           </Badge>
         )
       case 'refunded':
-        return <Badge tone="info">Refunded</Badge>
+        return <Badge tone="info">{t('refunded')}</Badge>
       case 'charged_back':
-        return <Badge tone="danger">Charged Back</Badge>
+        return <Badge tone="danger">{t('chargedBackLabel')}</Badge>
       default:
         return null
     }
@@ -417,15 +418,15 @@ export default function PaymentsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-pp-2xl font-semibold text-pp-fg">Payments</h1>
-          <p className="mt-1 text-pp-md text-pp-fg-muted">Review card transactions and bank deposit payments</p>
+          <h1 className="text-pp-2xl font-semibold text-pp-fg">{t('payments')}</h1>
+          <p className="mt-1 text-pp-md text-pp-fg-muted">{t('reviewCardTransactionsAndBankDepositPayments')}</p>
         </div>
       </div>
 
       {/* Tabs */}
       <PageTabs
         tabs={PAYMENT_TABS}
-        ariaLabel="Payment views"
+        ariaLabel={t('paymentViews')}
         className="flex-wrap"
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as Tab)}
@@ -438,8 +439,11 @@ export default function PaymentsPage() {
                   <div className="flex items-center gap-3">
                     <Clock className="size-[20px] text-pp-warning" aria-hidden="true" />
                     <span className="text-pp-sm font-medium text-pp-fg">
-                      {pendingCount} pending payment{pendingCount !== 1 ? 's' : ''} totaling{' '}
-                      <strong>{formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY, moneyLocale)}</strong>
+                      {t('pendingPaymentsTotal', {
+                        count: pendingCount,
+                        number: formatting.formatCount(pendingCount),
+                        amount: formatting.formatMoney(pendingTotal, { currency: PLATFORM_BILLING_CURRENCY, symbol: true }),
+                      })}
                     </span>
                   </div>
                 </Card>
@@ -448,15 +452,15 @@ export default function PaymentsPage() {
               {/* Filters */}
               <div className="max-w-full overflow-x-auto">
                 <SegmentedControl
-                  aria-label="Payment status filter"
+                  aria-label={t('paymentStatusFilter')}
                   value={filter}
                   onValueChange={(next) => { if (next !== null) setFilter(next) }}
                 >
                   <SegmentedControlIndicator />
-                  <SegmentedControlItem value="pending" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">Pending</SegmentedControlItem>
-                  <SegmentedControlItem value="approved" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">Approved</SegmentedControlItem>
-                  <SegmentedControlItem value="rejected" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">Rejected</SegmentedControlItem>
-                  <SegmentedControlItem value="all" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">All</SegmentedControlItem>
+                  <SegmentedControlItem value="pending" className="min-h-[44px] min-w-[44px]">{t('pending')}</SegmentedControlItem>
+                  <SegmentedControlItem value="approved" className="min-h-[44px] min-w-[44px]">{t('approved')}</SegmentedControlItem>
+                  <SegmentedControlItem value="rejected" className="min-h-[44px] min-w-[44px]">{t('rejected')}</SegmentedControlItem>
+                  <SegmentedControlItem value="all" className="min-h-[44px] min-w-[44px]">{t('all')}</SegmentedControlItem>
                 </SegmentedControl>
               </div>
 
@@ -468,22 +472,22 @@ export default function PaymentsPage() {
                   </div>
                 ) : payments.length === 0 ? (
                   <div className="py-12 text-center text-pp-md text-pp-fg-muted">
-                    No {filter !== 'all' ? filter : ''} payments found
+                    {t('depositEmpty')}
                   </div>
                 ) : (
-                  <div role="region" aria-label="Bank deposit payments" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+                  <div role="region" aria-label={t('bankDepositPayments')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full">
                     <thead>
                       <tr>
-                        <th className={tableHeadClass}>User</th>
-                        <th className={tableHeadClass}>Company</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Expected</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Current price</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Period</th>
-                        <th className={tableHeadClass}>Reference</th>
-                        <th className={tableHeadClass}>Status</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Actions</th>
+                        <th className={tableHeadClass}>{t('user')}</th>
+                        <th className={tableHeadClass}>{t('company')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('amount')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('expected')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('currentPrice')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('period')}</th>
+                        <th className={tableHeadClass}>{t('reference')}</th>
+                        <th className={tableHeadClass}>{t('statusLabel')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
@@ -504,37 +508,37 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <div>
                                 <p className="text-pp-fg">{payment.subscription?.tenant?.name || '-'}</p>
-                                <p className="text-pp-xs text-pp-fg-muted">{payment.planLabel}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{depositPlanLabel(payment)}</p>
                               </div>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               <p className="font-semibold text-pp-fg tabular-nums">
-                                {formatCurrencyWithSymbol(Number(payment.amount), payment.currency, moneyLocale)}
+                                {formatting.formatMoney(Number(payment.amount), { currency: payment.currency, symbol: true })}
                               </p>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               {expectedAmount !== null ? (
                                 <div>
                                   <p className={cn('font-medium tabular-nums', amountMatches ? 'text-pp-success' : 'text-pp-danger')}>
-                                    {formatCurrencyWithSymbol(expectedAmount, PLATFORM_BILLING_CURRENCY, moneyLocale)}
+                                    {formatting.formatMoney(expectedAmount, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
                                   </p>
-                                  {!amountMatches && <p className="text-pp-xs text-pp-danger">Mismatch</p>}
+                                  {!amountMatches && <p className="text-pp-xs text-pp-danger">{t('mismatch')}</p>}
                                 </div>
                               ) : (
-                                <span className="text-pp-fg-muted">N/A</span>
+                                <span className="text-pp-fg-muted">{t('notApplicable')}</span>
                               )}
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               {payment.currentPrice ? (
                                 <p className="font-medium tabular-nums text-pp-fg-soft">
-                                  {formatCurrencyWithSymbol(payment.currentPrice, PLATFORM_BILLING_CURRENCY, moneyLocale)}
+                                  {formatting.formatMoney(payment.currentPrice, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })}
                                 </p>
                               ) : (
-                                <span className="text-pp-fg-muted">N/A</span>
+                                <span className="text-pp-fg-muted">{t('notApplicable')}</span>
                               )}
                             </td>
                             <td className={cn(tableCellClass, 'text-end tabular-nums')}>
-                              <p className="text-pp-fg-soft">{payment.periodMonths} month(s)</p>
+                              <p className="text-pp-fg-soft">{t('monthsCount', { count: payment.periodMonths, number: formatting.formatCount(payment.periodMonths) })}</p>
                             </td>
                             <td className={tableCellClass}>
                               <p className="font-mono text-pp-fg-soft">
@@ -546,8 +550,8 @@ export default function PaymentsPage() {
                               <div className="flex items-center justify-end gap-[8px]">
                                 <Button
                                   data-variant="ghost"
-                                  aria-label="View Details"
-                                  title="View Details"
+                                  aria-label={t('viewDetails')}
+                                  title={t('viewDetails')}
                                   className={cn(iconButtonClass, 'text-pp-fg-muted hover:text-pp-fg')}
                                   onClick={() => setViewingPayment(payment)}
                                 >
@@ -556,8 +560,8 @@ export default function PaymentsPage() {
                                 {payment.receiptUrl && (
                                   <Button
                                     data-variant="ghost"
-                                    aria-label="View Receipt"
-                                    title="View Receipt"
+                                    aria-label={t('viewReceipt')}
+                                    title={t('viewReceipt')}
                                     className={cn(iconButtonClass, 'text-pp-fg-muted hover:text-pp-fg')}
                                     onClick={() => window.open(payment.receiptUrl!, '_blank')}
                                   >
@@ -568,8 +572,8 @@ export default function PaymentsPage() {
                                   <>
                                     <Button
                                       data-variant="ghost"
-                                      aria-label="Approve"
-                                      title="Approve"
+                                      aria-label={t('approve')}
+                                      title={t('approve')}
                                       disabled={processing === payment.id}
                                       className={cn(iconButtonClass, 'text-pp-success hover:bg-pp-success-soft')}
                                       onClick={() => { void handleAction(payment.id, 'approve') }}
@@ -582,8 +586,8 @@ export default function PaymentsPage() {
                                     </Button>
                                     <Button
                                       data-variant="ghost"
-                                      aria-label="Reject"
-                                      title="Reject"
+                                      aria-label={t('reject')}
+                                      title={t('reject')}
                                       disabled={processing === payment.id}
                                       className={cn(iconButtonClass, 'text-pp-danger hover:bg-pp-danger-soft')}
                                       onClick={() => { void handleAction(payment.id, 'reject') }}
@@ -608,7 +612,7 @@ export default function PaymentsPage() {
                 <Modal
                   isOpen
                   onClose={() => setViewingPayment(null)}
-                  title="Payment Details"
+                  title={t('paymentDetails')}
                   closeOnBackdrop
                   footer={
                     viewingPayment.status === 'pending' ? (
@@ -616,7 +620,7 @@ export default function PaymentsPage() {
                         <Button
                           data-variant="primary"
                           disabled={processing === viewingPayment.id}
-                          className="min-h-[44px] flex-1 xl:min-h-0"
+                          className="min-h-[44px] flex-1"
                           onClick={() => { void handleAction(viewingPayment.id, 'approve') }}
                         >
                           {processing === viewingPayment.id ? (
@@ -624,16 +628,16 @@ export default function PaymentsPage() {
                           ) : (
                             <Check className="size-[16px]" aria-hidden="true" />
                           )}
-                          Approve
+                          {t('approve')}
                         </Button>
                         <Button
                           data-variant="danger"
                           disabled={processing === viewingPayment.id}
-                          className="min-h-[44px] flex-1 xl:min-h-0"
+                          className="min-h-[44px] flex-1"
                           onClick={() => { void handleAction(viewingPayment.id, 'reject') }}
                         >
                           <X className="size-[16px]" aria-hidden="true" />
-                          Reject
+                          {t('reject')}
                         </Button>
                       </div>
                     ) : undefined
@@ -642,16 +646,16 @@ export default function PaymentsPage() {
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Customer</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('customer')}</p>
                         <p className="font-medium text-pp-fg">{viewingPayment.account?.fullName}</p>
                         <p className="text-pp-sm text-pp-fg-muted">
                           <bdi dir="ltr">{viewingPayment.account?.email}</bdi>
                         </p>
                       </div>
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Company</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('company')}</p>
                         <p className="font-medium text-pp-fg">{viewingPayment.subscription?.tenant?.name || '-'}</p>
-                        <p className="text-pp-sm text-pp-fg-muted">{viewingPayment.planLabel}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{depositPlanLabel(viewingPayment)}</p>
                       </div>
                     </div>
 
@@ -659,39 +663,39 @@ export default function PaymentsPage() {
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Amount Paid</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('amountPaid')}</p>
                         <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
-                          {formatCurrencyWithSymbol(Number(viewingPayment.amount), viewingPayment.currency, moneyLocale)}
+                          {formatting.formatMoney(Number(viewingPayment.amount), { currency: viewingPayment.currency, symbol: true })}
                         </p>
                       </div>
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Expected Amount</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('expectedAmount')}</p>
                         <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
                           {viewingPayment.expectedAmount
-                            ? formatCurrencyWithSymbol(viewingPayment.expectedAmount, PLATFORM_BILLING_CURRENCY, moneyLocale)
-                            : 'N/A'}
+                            ? formatting.formatMoney(viewingPayment.expectedAmount, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })
+                            : t('notApplicable')}
                         </p>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Current price</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('currentPrice')}</p>
                         <p className="font-medium text-pp-fg tabular-nums">
                           {viewingPayment.currentPrice
-                            ? formatCurrencyWithSymbol(viewingPayment.currentPrice, PLATFORM_BILLING_CURRENCY, moneyLocale)
-                            : 'N/A'}
+                            ? formatting.formatMoney(viewingPayment.currentPrice, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })
+                            : t('notApplicable')}
                         </p>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Period</p>
-                        <p className="font-medium text-pp-fg">{viewingPayment.periodMonths} month(s)</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('period')}</p>
+                        <p className="font-medium text-pp-fg">{t('monthsCount', { count: viewingPayment.periodMonths, number: formatting.formatCount(viewingPayment.periodMonths) })}</p>
                       </div>
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Bank Reference</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('bankReference')}</p>
                         <p className="font-mono font-medium text-pp-fg">
                           <bdi dir="ltr">{viewingPayment.bankReference || '-'}</bdi>
                         </p>
@@ -700,33 +704,33 @@ export default function PaymentsPage() {
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Deposit Date</p>
-                        <p className="font-medium text-pp-fg">{new Date(viewingPayment.depositDate).toLocaleDateString()}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('depositDate')}</p>
+                        <p className="font-medium text-pp-fg">{formatting.formatCivilDate(viewingPayment.depositDate)}</p>
                       </div>
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Submitted</p>
-                        <p className="font-medium text-pp-fg">{new Date(viewingPayment.createdAt).toLocaleDateString()}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('submitted')}</p>
+                        <p className="font-medium text-pp-fg">{formatting.formatCivilDate(viewingPayment.createdAt)}</p>
                       </div>
                     </div>
 
                     {viewingPayment.notes && (
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Customer Notes</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('customerNotes')}</p>
                         <p className="rounded-pp-md bg-pp-surface-2 p-3 text-pp-sm text-pp-fg">{viewingPayment.notes}</p>
                       </div>
                     )}
 
                     {viewingPayment.receiptUrl && (
                       <div>
-                        <p className="mb-2 text-pp-sm text-pp-fg-muted">Receipt</p>
+                        <p className="mb-2 text-pp-sm text-pp-fg-muted">{t('receipt')}</p>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={viewingPayment.receiptUrl} alt="Payment Receipt" className="max-w-full rounded-pp-md border border-pp-border" />
+                        <img src={viewingPayment.receiptUrl} alt={t('paymentReceipt')} className="max-w-full rounded-pp-md border border-pp-border" />
                       </div>
                     )}
 
                     {viewingPayment.reviewNotes && (
                       <div>
-                        <p className="text-pp-sm text-pp-fg-muted">Review Notes</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{t('reviewNotes')}</p>
                         <p className="rounded-pp-md bg-pp-surface-2 p-3 text-pp-sm text-pp-fg">{viewingPayment.reviewNotes}</p>
                       </div>
                     )}
@@ -734,14 +738,14 @@ export default function PaymentsPage() {
                     {viewingPayment.status === 'pending' && (
                       <div>
                         <label htmlFor="payment-review-notes" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                          Review Notes (optional)
+                          {t('reviewNotesOptional')}
                         </label>
                         <Textarea
                           id="payment-review-notes"
                           name="reviewNotes"
                           value={reviewNotes}
                           onChange={(e) => setReviewNotes(e.target.value)}
-                          placeholder="Add notes about this payment..."
+                          placeholder={t('addNotesAboutThisPayment')}
                           rows={3}
                         />
                       </div>
@@ -761,7 +765,7 @@ export default function PaymentsPage() {
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[180px] flex-1 sm:max-w-[240px]">
                   <label htmlFor="gateway-status" className="mb-1 block text-pp-xs text-pp-fg-muted">
-                    Status
+                    {t('statusLabel')}
                   </label>
                   <Select
                     items={GATEWAY_STATUS_OPTIONS}
@@ -774,7 +778,7 @@ export default function PaymentsPage() {
                       id="gateway-status"
                       className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-pp-md border border-pp-border bg-pp-surface px-3 py-2 text-sm text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                     >
-                      <SelectValue placeholder="All statuses" />
+                      <SelectValue placeholder={t('allStatuses')} />
                       <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
                     </SelectTrigger>
                     <SelectContent className="z-50 min-w-[12rem] overflow-hidden rounded-pp-md border border-pp-border bg-pp-surface p-1 shadow-lg">
@@ -797,7 +801,7 @@ export default function PaymentsPage() {
 
                 <div className="min-w-[180px] flex-1 sm:max-w-[240px]">
                   <label htmlFor="gateway-provider" className="mb-1 block text-pp-xs text-pp-fg-muted">
-                    Provider
+                    {t('provider')}
                   </label>
                   <Select
                     items={GATEWAY_PROVIDER_OPTIONS}
@@ -810,7 +814,7 @@ export default function PaymentsPage() {
                       id="gateway-provider"
                       className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-pp-md border border-pp-border bg-pp-surface px-3 py-2 text-sm text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                     >
-                      <SelectValue placeholder="All providers" />
+                      <SelectValue placeholder={t('allProviders')} />
                       <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
                     </SelectTrigger>
                     <SelectContent className="z-50 min-w-[12rem] overflow-hidden rounded-pp-md border border-pp-border bg-pp-surface p-1 shadow-lg">
@@ -839,7 +843,7 @@ export default function PaymentsPage() {
                   >
                     <SwitchThumb />
                   </Switch>
-                  <span className="text-pp-sm text-pp-fg-soft">Waiting for a person</span>
+                  <span className="text-pp-sm text-pp-fg-soft">{t('waitingForAPerson')}</span>
                 </label>
               </div>
 
@@ -851,22 +855,22 @@ export default function PaymentsPage() {
                   </div>
                 ) : gatewayTransactions.length === 0 ? (
                   <div className="py-12 text-center text-pp-md text-pp-fg-muted">
-                    No card payments found
+                    {t('noCardPaymentsFound')}
                   </div>
                 ) : (
-                  <div role="region" aria-label="Gateway payments" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+                  <div role="region" aria-label={t('gatewayPaymentsLabel')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full min-w-[920px] text-xs md:text-sm">
                     <thead>
                       <tr>
-                        <th className={tableHeadClass}>Created</th>
-                        <th className={tableHeadClass}>Account</th>
-                        <th className={tableHeadClass}>Company</th>
-                        <th className={tableHeadClass}>Provider</th>
-                        <th className={tableHeadClass}>Order</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
-                        <th className={tableHeadClass}>Status</th>
-                        <th className={tableHeadClass}>Review</th>
-                        <th className={tableHeadClass}>Activation</th>
+                        <th className={tableHeadClass}>{t('createdLabel')}</th>
+                        <th className={tableHeadClass}>{t('account')}</th>
+                        <th className={tableHeadClass}>{t('company')}</th>
+                        <th className={tableHeadClass}>{t('provider')}</th>
+                        <th className={tableHeadClass}>{t('order')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('amount')}</th>
+                        <th className={tableHeadClass}>{t('statusLabel')}</th>
+                        <th className={tableHeadClass}>{t('review')}</th>
+                        <th className={tableHeadClass}>{t('activation')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
@@ -874,10 +878,10 @@ export default function PaymentsPage() {
                         <tr key={tx.id} className="transition-colors hover:bg-pp-surface-2">
                           <td className={tableCellClass}>
                             <p className="text-pp-fg-soft">
-                              {new Date(tx.createdAt).toLocaleDateString()}
+                              {formatting.formatCivilDate(tx.createdAt)}
                             </p>
                             <p className="text-pp-xs text-pp-fg-muted">
-                              {new Date(tx.createdAt).toLocaleTimeString()}
+                              {formatting.formatWallTime(tx.createdAt)}
                             </p>
                           </td>
                           <td className={tableCellClass}>
@@ -891,11 +895,11 @@ export default function PaymentsPage() {
                               {tx.tenantName || tx.pendingCompanyName || '-'}
                             </p>
                             <p className="text-pp-xs text-pp-fg-muted">
-                              {tx.pendingCompanyName ? 'New company' : 'Standard plan'}
+                              {tx.pendingCompanyName ? t('newCompany') : t('standardPlan')}
                             </p>
                           </td>
                           <td className={tableCellClass}>
-                            <p className="text-pp-fg-soft">{providerLabel(tx.provider)}</p>
+                            <p className="text-pp-fg-soft">{adminLabel(t, tx.provider)}</p>
                           </td>
                           <td className={tableCellClass}>
                             <p className="font-mono text-pp-fg">
@@ -909,21 +913,21 @@ export default function PaymentsPage() {
                           </td>
                           <td className={cn(tableCellClass, 'text-end')}>
                             <p className="font-semibold text-pp-fg tabular-nums">
-                              {formatCurrencyWithSymbol(Number(tx.amount), tx.currency, moneyLocale)}
+                              {formatting.formatMoney(Number(tx.amount), { currency: tx.currency, symbol: true })}
                             </p>
                           </td>
                           <td className={tableCellClass}>{getGatewayStatusBadge(tx.status)}</td>
                           <td className={tableCellClass}>
                             {tx.reviewRequired ? (
                               <>
-                                <Badge tone="warning">Review</Badge>
+                                <Badge tone="warning">{t('review')}</Badge>
                                 {tx.reviewReason && (
                                   <p className="mt-1 text-pp-xs text-pp-fg-muted">{tx.reviewReason}</p>
                                 )}
                               </>
                             ) : tx.status === 'needs_review' ? (
                               <>
-                                <Badge tone="warning">Needs review</Badge>
+                                <Badge tone="warning">{t('needsReview')}</Badge>
                                 {tx.reviewReason && (
                                   <p className="mt-1 text-pp-xs text-pp-fg-muted">{tx.reviewReason}</p>
                                 )}
@@ -935,10 +939,10 @@ export default function PaymentsPage() {
                           <td className={tableCellClass}>
                             {tx.activationBlocked ? (
                               <>
-                                <Badge tone="danger">Blocked</Badge>
+                                <Badge tone="danger">{t('blocked')}</Badge>
                                 {tx.activationBlockedReason && (
                                   <p className="mt-1 text-pp-xs text-pp-fg-muted">
-                                    {tx.activationBlockedReason}
+                                    {adminLabelOrText(t, tx.activationBlockedReason)}
                                   </p>
                                 )}
                               </>
@@ -959,9 +963,9 @@ export default function PaymentsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-pp-fg-soft tabular-nums">
                     <bdi dir="ltr">
-                      {(gatewayPage - 1) * gatewayPageSize + 1}-
-                      {Math.min(gatewayPage * gatewayPageSize, gatewayTotal)} /{' '}
-                      {gatewayTotal.toLocaleString()}
+                      {formatting.formatCount((gatewayPage - 1) * gatewayPageSize + 1)}-
+                      {formatting.formatCount(Math.min(gatewayPage * gatewayPageSize, gatewayTotal))} /{' '}
+                      {formatting.formatCount(gatewayTotal)}
                     </bdi>
                   </p>
                   <div className="flex items-center gap-2">
@@ -973,7 +977,7 @@ export default function PaymentsPage() {
                       className="min-h-[44px]"
                     >
                       <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
-                      <span>Previous</span>
+                      <span>{t('previous')}</span>
                     </Button>
                     <Button
                       type="button"
@@ -982,7 +986,7 @@ export default function PaymentsPage() {
                       disabled={gatewayPage * gatewayPageSize >= gatewayTotal}
                       className="min-h-[44px]"
                     >
-                      <span>Next</span>
+                      <span>{t('next')}</span>
                       <ChevronRight className="size-4 rtl:rotate-180" aria-hidden="true" />
                     </Button>
                   </div>
@@ -995,7 +999,7 @@ export default function PaymentsPage() {
               {/* Filters */}
               <PageTabs
                 tabs={PAYHERE_FILTER_TABS}
-                ariaLabel="PayHere status filter"
+                ariaLabel={t('payhereStatusFilter')}
                 className="flex-wrap"
                 value={phFilter}
                 onValueChange={(value) => setPhFilter(value as 'all' | 'pending' | 'success' | 'failed' | 'cancelled')}
@@ -1009,20 +1013,20 @@ export default function PaymentsPage() {
                   </div>
                 ) : payhereTransactions.length === 0 ? (
                   <div className="py-12 text-center text-pp-md text-pp-fg-muted">
-                    No {phFilter !== 'all' ? phFilter : ''} PayHere transactions found
+                    {t('payhereEmpty')}
                   </div>
                 ) : (
-                  <div role="region" aria-label="PayHere transactions" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+                  <div role="region" aria-label={t('payhereTransactions')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full">
                     <thead>
                       <tr>
-                        <th className={tableHeadClass}>Order ID</th>
-                        <th className={tableHeadClass}>User</th>
-                        <th className={tableHeadClass}>Company</th>
-                        <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
-                        <th className={tableHeadClass}>Method</th>
-                        <th className={tableHeadClass}>Status</th>
-                        <th className={tableHeadClass}>Date</th>
+                        <th className={tableHeadClass}>{t('orderId')}</th>
+                        <th className={tableHeadClass}>{t('user')}</th>
+                        <th className={tableHeadClass}>{t('company')}</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>{t('amount')}</th>
+                        <th className={tableHeadClass}>{t('method')}</th>
+                        <th className={tableHeadClass}>{t('statusLabel')}</th>
+                        <th className={tableHeadClass}>{t('date')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
@@ -1037,7 +1041,7 @@ export default function PaymentsPage() {
                               <p className="font-mono text-pp-fg"><bdi dir="ltr">{tx.orderId}</bdi></p>
                               {tx.payherePaymentId && (
                                 <p className="text-pp-xs text-pp-fg-muted">
-                                  PH: <bdi dir="ltr">{tx.payherePaymentId}</bdi>
+                                  {t('ph')} <bdi dir="ltr">{tx.payherePaymentId}</bdi>
                                 </p>
                               )}
                             </td>
@@ -1052,19 +1056,19 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <div>
                                 <p className="text-pp-fg">{tenant?.name || '-'}</p>
-                                <p className="text-pp-xs text-pp-fg-muted">Standard plan</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{t('standardPlan')}</p>
                               </div>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               <p className="font-semibold text-pp-fg tabular-nums">
-                                {formatCurrencyWithSymbol(Number(tx.amount), tx.currency, moneyLocale)}
+                                {formatting.formatMoney(Number(tx.amount), { currency: tx.currency, symbol: true })}
                               </p>
                               {tx.billingCycle && (
-                                <p className="text-pp-xs text-pp-fg-muted">{tx.billingCycle}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{adminLabelOrText(t, tx.billingCycle)}</p>
                               )}
                             </td>
                             <td className={tableCellClass}>
-                              <p className="text-pp-fg-soft">{tx.paymentMethod || '-'}</p>
+                              <p className="text-pp-fg-soft">{tx.paymentMethod ? adminLabelOrText(t, tx.paymentMethod) : '—'}</p>
                             </td>
                             <td className={tableCellClass}>
                               {getPhStatusBadge(tx.status)}
@@ -1075,14 +1079,14 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <p className="text-pp-fg-soft">
                                 {tx.paidAt
-                                  ? new Date(tx.paidAt).toLocaleDateString()
-                                  : new Date(tx.createdAt).toLocaleDateString()
+                                  ? formatting.formatCivilDate(tx.paidAt)
+                                  : formatting.formatCivilDate(tx.createdAt)
                                 }
                               </p>
                               <p className="text-pp-xs text-pp-fg-muted">
                                 {tx.paidAt
-                                  ? new Date(tx.paidAt).toLocaleTimeString()
-                                  : new Date(tx.createdAt).toLocaleTimeString()
+                                  ? formatting.formatWallTime(tx.paidAt)
+                                  : formatting.formatWallTime(tx.createdAt)
                                 }
                               </p>
                             </td>

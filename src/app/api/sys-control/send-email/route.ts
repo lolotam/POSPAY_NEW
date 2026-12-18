@@ -8,7 +8,7 @@ import { sysSendEmailSchema } from '@/lib/validation/schemas/sys-control'
 export async function POST(request: NextRequest) {
   const session = await validateAdminSessionWithRefresh()
   if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
   }
 
   // After the session check and keyed on the admin, so neither unauthenticated callers nor
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     logError('api/sys-control/send-email', error)
     return NextResponse.json(
-      { error: 'Failed to send email' },
+      { error: 'Failed to send email', code: 'EMAIL_SEND_FAILED' },
       { status: 500 }
     )
   }
