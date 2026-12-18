@@ -8,10 +8,10 @@
  *   WO cancel   PUT /api/work-orders/[id], status 'cancelled': it used to post
  *               the reversals of the ledger FIRST and to restore the stock
  *               AFTER them. It now restores the stock FIRST
- *               (src/app/api/work-orders/[id]/route.ts:1096, warehouse_stock
+ *               (src/app/api/work-orders/[id]/route.ts:1043, warehouse_stock
  *               FOR UPDATE) and posts the reversals of the ledger AFTER it
- *               (src/app/api/work-orders/[id]/route.ts:1170 planGLReversals,
- *               :1174 postVoidToGL).
+ *               (src/app/api/work-orders/[id]/route.ts:1117 planGLReversals,
+ *               :1121 postVoidToGL).
  *
  *   Sale void   PUT /api/sales/[id]: it restores the stock FIRST
  *               (src/app/api/sales/[id]/route.ts:1022, warehouse_stock FOR

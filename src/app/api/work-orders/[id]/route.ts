@@ -20,9 +20,10 @@ import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter, withScopeElevated, type BranchScope } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
+  refuseUnlinkedCancellation,
   resolveWorkOrderCancellationTarget,
   WorkOrderCancellationError,
 } from '@/lib/commissions/cancellation'
@@ -61,60 +62,6 @@ function parentEstimateIds(
   for (const estimate of linkedEstimates) ids.add(estimate.id)
   for (const line of convertedLines) ids.add(line.estimateId)
   return [...ids]
-}
-
-/**
- * LOCK-WO-CANCEL-NOLINK: the refusal `resolveWorkOrderCancellationTarget`
- * (src/lib/commissions/cancellation.ts) gives for an invoiced work order whose
- * stored link is empty AND whose branch-filtered pre-read found no invoice at
- * all — decided WITHOUT the row lock that resolver takes on the invoice.
- *
- * The route reaches this helper only when the pre-read found nothing, so the
- * resolver can never resolve an invoice the pre-read did not see: it reads the
- * same candidates (tenant-wide, scope elevated), and the invoice it would lock
- * is then verified under the scope of the person, exactly as the resolver
- * verifies it after its lock. Every branch of the decision is the decision of
- * the resolver, so the answer of the request is the answer it gives today; the
- * only difference is that no row is locked on the way.
- *
- * The helper throws the refusal (or the scope refusal of `requireBranchAccess`)
- * and returns normally when the resolver would have resolved an invoice, so
- * nothing that succeeds today is refused here.
- */
-async function refuseUnlinkedCancellation(
-  tx: TenantDb,
-  order: { id: string; tenantId: string; branchId: string | null },
-  scope: BranchScope,
-): Promise<void> {
-  const candidates = await withScopeElevated(tx, () => tx
-    .select({ id: sales.id })
-    .from(sales)
-    .where(and(
-      eq(sales.tenantId, order.tenantId),
-      eq(sales.workOrderId, order.id),
-      eq(sales.isReturn, false),
-    ))
-    .limit(2))
-
-  if (candidates.length === 0) {
-    throw new WorkOrderCancellationError('WORK_ORDER_ORIGINAL_NOT_FOUND', 'This work order has no original invoice')
-  }
-  if (candidates.length > 1) {
-    throw new WorkOrderCancellationError('WORK_ORDER_ORIGINAL_AMBIGUOUS', 'This work order has multiple original invoices')
-  }
-
-  // The row the resolver would lock FOR UPDATE, read without the lock under
-  // the scope of the person: the branch policy hides the invoice of another
-  // branch from a scoped person exactly as it hides it from the locked read.
-  const [invoice] = await tx
-    .select()
-    .from(sales)
-    .where(and(eq(sales.tenantId, order.tenantId), eq(sales.id, candidates[0].id)))
-
-  if (!invoice || invoice.isReturn || invoice.workOrderId !== order.id || invoice.branchId !== order.branchId) {
-    throw new WorkOrderCancellationError('WORK_ORDER_LINK_INVALID', 'The linked original invoice could not be verified')
-  }
-  requireBranchAccess(scope, invoice.branchId)
 }
 
 /**

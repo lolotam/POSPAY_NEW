@@ -57,15 +57,17 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
 - **The shift row and the branch-bills lock first.** They decide the whole set of rows
   a POS request may write, so no row of that set is locked before them.
 - **The work order before the invoice, for a return too.** The row of a return
-  carries a `workOrderId` (`src/app/api/sales/route.ts:3487`), so its insert takes a
+  carries a `workOrderId` (`src/app/api/sales/route.ts:3498`), so its insert takes a
   `FOR KEY SHARE` on `work_orders` through `sales_work_order_id_work_orders_id_fk`.
-  The return therefore locks that work order (`src/app/api/sales/route.ts:2552`, key
-  share) BEFORE the invoice (`:2564`): the work order of the invoice it answers, and
+  The return therefore locks that work order (`src/app/api/sales/route.ts:2554`, key
+  share) BEFORE the invoice (`:2566`): the work order of the invoice it answers, and
   the one its body names when it is another row, in one statement ordered by
   identifier. A return that held the invoice and asked for the work order at the
   insert met the cancellation of a work order (work order, then invoice) in the
-  opposite order. The ids that statement returns are the rows the transaction
-  holds: a work order the body names that is not among them, or that is not the
+  opposite order. The rows that statement returns are the rows the transaction
+  holds, and only the ones inside the branch scope of the person are available: a
+  work order the body names that is not among them (it belongs to another company,
+  it does not exist, or it is outside the scope of the person), or that is not the
   work order of the original invoice, is refused with a 400 before the counter and
   before the insert.
 - **The stock before the accounts of the ledger.** Every writer of both takes the rows
@@ -78,11 +80,11 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
 
 | Path | Order it takes |
 |---|---|
-| `POST /api/sales` | shift `sales/route.ts:1103` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1136` (a return, FOR UPDATE) → branch bills `:1616`, `:1624` → work_order `:2226` (invoice of a work order) → work_order `:2552` (key share, the work order of the invoice a return answers) → sale `:2564` (return origin) → customers `:2373` → gift_cards `:3301` → counter `:3426` → insert `:3434` → stock `:3745` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:4580` `postSaleVoucherToGL`, `:4616` `postSaleToGL`) |
+| `POST /api/sales` | shift `sales/route.ts:1103` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1136` (a return, FOR UPDATE) → branch bills `:1616`, `:1624` → work_order `:2226` (invoice of a work order) → work_order `:2554` (key share, the work order of the invoice a return answers) → sale `:2566` (return origin) → customers `:2373` → gift_cards `:3312` → counter `:3437` → insert `:3445` → stock `:3756` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:4591` `postSaleVoucherToGL`, `:4627` `postSaleToGL`) |
 | `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:764` → restaurant_orders `:781` → sales_orders `:796` → sale `:807` → customers `:817` → customers again `:868` → gift_cards `:899` → stock `:1022` → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/[id]/route.ts:1262`, `:1277`) |
 | `POST /api/sales/[id]/payments` | shift `branches/operations.ts:750` → branch bills `payments/route.ts:628` → sale `:652` → customers `:891` |
 | `lockInvoiceExposure` | sale `customers/credit-limit.ts:170` → customers `:173` |
-| `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:543` → work_order `:552` → sale `tenant-references.ts:567` → users `:578` → customers `:589` → sale again `commissions/cancellation.ts:49` → payments `:73` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:1096` → accounts of the ledger `gl.ts:438`, `:610` (reached from `work-orders/[id]/route.ts:1170`, `:1174`) |
+| `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:490` → work_order `:499` → sale `tenant-references.ts:567` → users `:578` → customers `:589` → sale again `commissions/cancellation.ts:64` → payments `:134` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:1043` → accounts of the ledger `gl.ts:438`, `:610` (reached from `work-orders/[id]/route.ts:1117`, `:1121`) |
 | `POST /api/work-orders/[id]/invoice` | shift `invoice/route.ts:112` (`findOpenShiftOfCashier`, FOR UPDATE) → branch bills `:119` (`lockBranchTableBills`) → work_order `:136` → customers `:250` (`lockReferences`) → counter `:617` → items `:633` → stock `:767` (`warehouse_stock` FOR UPDATE) → accounts of the ledger `gl.ts:438`, `:610` (reached from `invoice/route.ts:922` `postSaleToGL`, `:941` `postWorkOrderInvoiceWipToGL`) |
 | `loadSimpleKinds` | estimates `tenant-references.ts:522` → work_order `:547` → sale `:567` → users `:578` → customers `:589` → vehicle `:600` → costCenter `:611` → serviceType `:622` → item `:633` → insuranceCompany `:644` → estimateTemplate `:682` → warehouse `:700` → branch `:711` → appointment `:729` |
 | Booking create | booking key `booking/transaction.ts:20` → users `:8` → customers `booking/create.ts:122` |
@@ -111,7 +113,8 @@ None known. The three that were listed here are closed:
   take none (the optimistic locking, the transitions, the stock location) and after
   an unlocked availability check of the references, and before
   `assertReferencesAvailable` takes any row lock
-  (LOCK-WO-CANCEL-NOLINK, `src/app/api/work-orders/[id]/route.ts`).
+  (LOCK-WO-CANCEL-NOLINK, `src/app/api/work-orders/[id]/route.ts`, whose refusal is
+  decided by `refuseUnlinkedCancellation` in `src/lib/commissions/cancellation.ts`).
 - `POST /api/sales` (return) held the invoice and asked for the work order at the
   insert. It now locks that work order first (LOCK-RETURN-WO-FK, proof
   `src/app/api/__tests__/lock-return-wo-fk.pg.test.ts`).

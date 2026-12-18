@@ -8,15 +8,15 @@
  *   Return   POST /api/sales with `returnAgainst` and the `workOrderId` of the
  *            invoice: it used to lock the ORIGINAL invoice FOR UPDATE and to
  *            insert the return row afterwards. That row carries the same
- *            `workOrderId` (src/app/api/sales/route.ts:3487) and therefore takes
+ *            `workOrderId` (src/app/api/sales/route.ts:3498) and therefore takes
  *            a FOR KEY SHARE on the work order through the foreign key
  *            `sales_work_order_id_work_orders_id_fk`
  *            (drizzle/0000_naive_warpath.sql:738, src/lib/db/schema.ts:2585).
  *            It now locks that work order itself, FOR KEY SHARE, BEFORE the
- *            invoice (src/app/api/sales/route.ts:2552, then :2564).
+ *            invoice (src/app/api/sales/route.ts:2554, then :2566).
  *
  *   Cancel   PUT /api/work-orders/[id] with status 'cancelled': it locks the
- *            work order FOR UPDATE (src/app/api/work-orders/[id]/route.ts:552)
+ *            work order FOR UPDATE (src/app/api/work-orders/[id]/route.ts:499)
  *            and only then the invoice, through the reference of the stored
  *            link (src/lib/validation/tenant-references.ts:567).
  *

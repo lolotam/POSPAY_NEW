@@ -2539,10 +2539,12 @@ export async function POST(request: NextRequest) {
                 //
                 // Review round 1, P1-b: the ids this statement RETURNS are the rows
                 // this transaction holds, so they are kept and the refusal of a
-                // work order the body names is decided on them.
+                // work order the body names is decided on them. Carbon round 2 (P2):
+                // the branch of each row is returned as well, so the rows a person
+                // may not act in are told apart from the rows that are missing.
                 const lockedWorkOrderRows = requestedWorkOrderIds.length > 0
                   ? await tx
-                    .select({ id: workOrders.id })
+                    .select({ id: workOrders.id, branchId: workOrders.branchId })
                     .from(workOrders)
                     .where(and(
                       eq(workOrders.tenantId, session.user.tenantId),
@@ -2566,7 +2568,7 @@ export async function POST(request: NextRequest) {
                 return {
                   sale: lockedSale,
                   originalWorkOrderId,
-                  lockedWorkOrderIds: lockedWorkOrderRows.map((row) => row.id),
+                  lockedWorkOrderRows,
                 }
               })
 
@@ -2591,6 +2593,15 @@ export async function POST(request: NextRequest) {
                 requireBranchAccess(branchScope, originalSale.branchId)
               }
               requireBranchAccess(branchScope, operationBranchId)
+
+              // Carbon round 2 (P2): the rows the KEY SHARE statement returned are
+              // the rows this transaction holds, and only the ones inside the
+              // branch scope of the person are available to this request. The
+              // statement still locks every row it names, so the order of the
+              // locks does not change.
+              const availableWorkOrderIds = origin.lockedWorkOrderRows
+                .filter((row) => isRowInScope(branchScope, row))
+                .map((row) => row.id)
 
               // The work order was locked for the row the unlocked read named. An
               // invoice that names another work order now is a concurrent change:
@@ -2629,7 +2640,7 @@ export async function POST(request: NextRequest) {
               // would write would point at another work order. A body that names
               // no work order keeps the row it writes today (no work order).
               const bodyWorkOrderId = workOrderId ? workOrderId.toLowerCase() : null
-              if (bodyWorkOrderId && !origin.lockedWorkOrderIds.includes(bodyWorkOrderId)) {
+              if (bodyWorkOrderId && !availableWorkOrderIds.includes(bodyWorkOrderId)) {
                 return {
                   errorResponse: NextResponse.json(
                     { error: 'The work order of this return is not available to this request.' },
