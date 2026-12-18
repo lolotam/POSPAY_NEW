@@ -6,7 +6,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from 
 import { Input } from '@ui-sdk/react/input'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react'
 import { addMoney, compareMoney, fromMinor, moneyInputStep, normalizeMoneyDigits, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -252,6 +252,45 @@ export function POSPaymentModal({
     : rawRemainingAfterCredit
   const cashCardPaidText = parseInputMoneyText(amountPaid, currencyCode)
 
+  // Station QA: the register may hold the same method twice, and the buttons
+  // of the methods are the methods, not the rows of the register: the first row
+  // of a method wins, and a method stays the default if any of its rows is the
+  // default.
+  const paymentMethodButtons = useMemo(() => {
+    const buttons = new Map<string, PaymentMethodConfig>()
+    for (const pm of enabledPaymentMethods) {
+      const known = buttons.get(pm.paymentMethod)
+      if (!known) {
+        buttons.set(pm.paymentMethod, pm)
+        continue
+      }
+      if (pm.isDefault && !known.isDefault) buttons.set(pm.paymentMethod, { ...known, isDefault: true })
+    }
+    return [...buttons.values()]
+  }, [enabledPaymentMethods])
+
+  // Station QA: a sale may be paid with the same method twice, and the refund
+  // of a method is one share: the server refuses two shares of the same method
+  // (REFUND_SPLIT_DUPLICATE_METHOD). The tenders of one method are merged
+  // into one channel here, and the order of their first appearance is kept.
+  const refundTenderChannels = useMemo(() => {
+    const channels = new Map<string, RefundableTender>()
+    for (const tender of refundableTenders) {
+      const channel = channels.get(tender.method)
+      if (!channel) {
+        channels.set(tender.method, { ...tender })
+        continue
+      }
+      channels.set(tender.method, {
+        method: tender.method,
+        amount: addMoney(channel.amount, tender.amount, currencyCode),
+        refunded: addMoney(channel.refunded, tender.refunded, currencyCode),
+        refundable: addMoney(channel.refundable, tender.refundable, currencyCode),
+      })
+    }
+    return [...channels.values()]
+  }, [refundableTenders, currencyCode])
+
   // Station 3.4: the tenders of the sale. The last one is the tender the
   // screen edits, so the amount that is still due for it is what is left
   // after the other tenders and the store credit.
@@ -282,7 +321,7 @@ export function POSPaymentModal({
   // whole refund on another one, and the server drops the share that carries
   // no money.
   const refundSplitOverCap = refundSplit.some((share) => {
-    const tender = refundableTenders.find((row) => row.method === share.method)
+    const tender = refundTenderChannels.find((row) => row.method === share.method)
     if (!tender) return false
     const amount = parseInputMoneyText(share.amount, currencyCode)
     return (
@@ -303,7 +342,7 @@ export function POSPaymentModal({
   const refundSplitValid =
     !refundSplitOverCap &&
     compareMoney(refundSplitTotalText, refundMoneyText, currencyCode) === 0
-  const paidRefundMethods = new Set(refundableTenders
+  const paidRefundMethods = new Set(refundTenderChannels
     .filter(tender => compareMoney(tender.refundable, zeroText, currencyCode) > 0)
     .map(tender => tender.method))
   const refundMethods = [...new Set([...enabledRefundMethods, ...paidRefundMethods])]
@@ -459,8 +498,8 @@ export function POSPaymentModal({
   const addTender = () => {
     if (tenders.length >= 10) return
     const method =
-      enabledPaymentMethods.find((pm) => pm.isDefault)?.paymentMethod ??
-      enabledPaymentMethods[0]?.paymentMethod ??
+      paymentMethodButtons.find((pm) => pm.isDefault)?.paymentMethod ??
+      paymentMethodButtons[0]?.paymentMethod ??
       'cash'
     // Station QA: the new tender takes what is still due on the WHOLE list,
     // the last line included. `activeRemainingText` leaves the last line out
@@ -630,7 +669,7 @@ export function POSPaymentModal({
           (!isReturnMode && !hasOnAccountTender && compareMoney(balanceDueText, zeroText, currencyCode) > 0) ||
           // Station 3.4 (decision D3): the split of the refund has to add
           // up to the amount of the refund.
-          (isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && !refundSplitValid)
+          (isReturnMode && refundMethod !== 'credit' && refundTenderChannels.length > 0 && !refundSplitValid)
         }
         className={`min-w-[44px] min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
           isReturnMode
@@ -764,7 +803,7 @@ export function POSPaymentModal({
             <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
               {t('payment.refundMethod')}
             </label>
-            {refundableTenders.length > 0 && (
+            {refundTenderChannels.length > 0 && (
               <p className="mb-3 text-sm text-pp-fg-muted">{t('payment.refundPaidTenderOnly')}</p>
             )}
             <div className={`grid gap-3 ${refundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
@@ -773,7 +812,7 @@ export function POSPaymentModal({
                 const isCredit = methodId === 'credit'
                 const disabled = isCredit
                   ? !selectedCustomer
-                  : refundableTenders.length > 0 && !paidRefundMethods.has(methodId)
+                  : refundTenderChannels.length > 0 && !paidRefundMethods.has(methodId)
                 const selected = !disabled && refundMethod === methodId
                 return (
                   <Button
@@ -803,21 +842,18 @@ export function POSPaymentModal({
         {/* Station 3.4 (decision D3): the split of the refund. Every tender
             of the original sale that can still be refunded has a share, and
             the cashier may edit it. */}
-        {isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && (
+        {isReturnMode && refundMethod !== 'credit' && refundTenderChannels.length > 0 && (
           <div>
             <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
               {t('payment.refundSplitTitle')}
             </label>
             <div className="space-y-3">
-              {refundableTenders.map((tender, tenderIndex) => {
+              {refundTenderChannels.map((tender) => {
                 const Icon = PAYMENT_METHOD_ICONS[tender.method] || Banknote
                 const share = refundSplit.find((row) => row.method === tender.method)
                 return (
                   <Field
-                    // Station QA: two tenders of the same method are legal (a
-                    // sale paid with cash twice), so the method alone is never
-                    // the key of a tender.
-                    key={`refund-${tender.method}-${tenderIndex}`}
+                    key={tender.method}
                     name={`refund-${tender.method}`}
                     className="flex flex-col gap-2 rounded-2xl border-2 border-pp-border p-3 sm:flex-row sm:items-center sm:justify-between"
                   >
@@ -837,10 +873,12 @@ export function POSPaymentModal({
                         step={moneyInputStep(currencyCode)}
                         value={share?.amount ?? ''}
                         onChange={(e) => {
-                          const next = refundableTenders.map((row) => {
-                            if (row.method !== tender.method) return { method: row.method, amount: refundSplit.find((s) => s.method === row.method)?.amount ?? '' }
-                            return { method: row.method, amount: e.target.value }
-                          })
+                          const next = refundTenderChannels.map((row) => ({
+                            method: row.method,
+                            amount: row.method === tender.method
+                              ? e.target.value
+                              : refundSplit.find((s) => s.method === row.method)?.amount ?? '',
+                          }))
                           onRefundSplitChange(next)
                         }}
                         aria-label={tenderLabel(tender.method)}
@@ -1013,17 +1051,12 @@ export function POSPaymentModal({
             <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
               {t('payment.paymentMethod')}
             </label>
-            <div className={`grid gap-3 ${enabledPaymentMethods.length <= 3 ? 'grid-cols-3' : enabledPaymentMethods.length <= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
-              {enabledPaymentMethods.map((pm, pmIndex) => {
+            <div className={`grid gap-3 ${paymentMethodButtons.length <= 3 ? 'grid-cols-3' : paymentMethodButtons.length <= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+              {paymentMethodButtons.map((pm) => {
                 const Icon = PAYMENT_METHOD_ICONS[pm.paymentMethod] || Banknote
                 return (
                   <Button
-                    // Station QA: the row of the register is the identity of the
-                    // button. A register may hold the same method twice, so the
-                    // caption is never the key: the row carries its own id, and
-                    // a row without one falls back to the method and its place
-                    // in the list.
-                    key={pm.id ?? `pm-${pm.paymentMethod}-${pmIndex}`}
+                    key={pm.paymentMethod}
                     type="button"
                     onClick={() => {
                       setPaymentMethod(pm.paymentMethod)
