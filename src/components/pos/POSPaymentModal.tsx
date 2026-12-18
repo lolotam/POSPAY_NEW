@@ -809,12 +809,15 @@ export function POSPaymentModal({
               {t('payment.refundSplitTitle')}
             </label>
             <div className="space-y-3">
-              {refundableTenders.map((tender) => {
+              {refundableTenders.map((tender, tenderIndex) => {
                 const Icon = PAYMENT_METHOD_ICONS[tender.method] || Banknote
                 const share = refundSplit.find((row) => row.method === tender.method)
                 return (
                   <Field
-                    key={tender.method}
+                    // Station QA: two tenders of the same method are legal (a
+                    // sale paid with cash twice), so the method alone is never
+                    // the key of a tender.
+                    key={`refund-${tender.method}-${tenderIndex}`}
                     name={`refund-${tender.method}`}
                     className="flex flex-col gap-2 rounded-2xl border-2 border-pp-border p-3 sm:flex-row sm:items-center sm:justify-between"
                   >
@@ -1011,11 +1014,16 @@ export function POSPaymentModal({
               {t('payment.paymentMethod')}
             </label>
             <div className={`grid gap-3 ${enabledPaymentMethods.length <= 3 ? 'grid-cols-3' : enabledPaymentMethods.length <= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
-              {enabledPaymentMethods.map(pm => {
+              {enabledPaymentMethods.map((pm, pmIndex) => {
                 const Icon = PAYMENT_METHOD_ICONS[pm.paymentMethod] || Banknote
                 return (
                   <Button
-                    key={pm.paymentMethod}
+                    // Station QA: the row of the register is the identity of the
+                    // button. A register may hold the same method twice, so the
+                    // caption is never the key: the row carries its own id, and
+                    // a row without one falls back to the method and its place
+                    // in the list.
+                    key={pm.id ?? `pm-${pm.paymentMethod}-${pmIndex}`}
                     type="button"
                     onClick={() => {
                       setPaymentMethod(pm.paymentMethod)
