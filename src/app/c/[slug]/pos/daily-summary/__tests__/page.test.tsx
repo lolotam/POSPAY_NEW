@@ -594,8 +594,12 @@ describe.each(CLOCKS)('DailySummaryPage reads the day it shows (clock $now)', ({
     // never turns into cards.
     expect(wrapper.querySelectorAll('thead th')).toHaveLength(5)
 
-    // The font of the table is smaller on the phone.
-    expect(wrapper.querySelector('table')).toHaveClass('text-xs')
+    // The phone table contract: body cells are 12px (text-xs is 10.5px with the 14px root), header cells 11px.
+    expect(wrapper.querySelector('table')).toHaveClass('text-[12px]')
+    // Every table of the page keeps the phone contract, the day reconciliation included.
+    for (const table of document.querySelectorAll('table')) expect(table).toHaveClass('text-[12px]')
+    expect(wrapper.querySelector('thead')).toHaveClass('text-[11px]')
+    expect(wrapper.querySelectorAll('.text-xs th, .text-xs td, th.text-xs, td.text-xs')).toHaveLength(0)
   })
 
   it('keeps the totals of the day when a newer read of the same day fails', async () => {

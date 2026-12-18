@@ -404,7 +404,7 @@ export default function DailySummaryPage() {
               <h3 className="font-semibold text-pp-fg">{t('dailySummary.reconciliation')}</h3>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full whitespace-nowrap text-xs sm:text-sm">
+              <table className="w-full whitespace-nowrap text-[12px] sm:text-sm">
                 <thead className="text-[11px] sm:text-sm">
                   <tr className="border-b bg-pp-surface-2">
                     <th className="text-start p-3 font-medium text-pp-fg-soft">{t('dailySummary.method')}</th>
@@ -540,9 +540,9 @@ export default function DailySummaryPage() {
                           className="overflow-x-auto"
                           data-testid="shift-reconciliation-scroll"
                         >
-                          <table className="w-full whitespace-nowrap text-xs sm:text-sm">
+                          <table className="w-full whitespace-nowrap text-[12px] sm:text-sm">
                             <thead className="text-[11px] sm:text-sm">
-                              <tr className="text-xs text-pp-fg-muted border-b">
+                              <tr className="text-pp-fg-muted border-b">
                                 <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
                                 <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>
                                 <th className="text-end py-2 font-medium">{t('dailySummary.expected')}</th>
