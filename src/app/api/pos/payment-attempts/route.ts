@@ -217,17 +217,21 @@ async function settleApprovedAttempt(request: Request, attemptKey: string) {
 
   const { POST: createSale } = await import('@/app/api/sales/route')
   const response = await createSale(financial).catch(() => null)
-  if (!response || response.status >= 500 || [401, 403, 408, 429].includes(response.status)) {
-    return NextResponse.json({ error: 'POS_ATTEMPT_SALE_PENDING', code: 'POS_ATTEMPT_SALE_PENDING' }, { status: 502 })
+
+  if (response?.ok) {
+    const settled = await attemptAnswer(attemptKey)
+    return settled ?? NextResponse.json({ error: 'POS_ATTEMPT_NOT_FOUND', code: 'POS_ATTEMPT_NOT_FOUND' }, { status: 404 })
   }
 
-  if (response.ok) {
-    const settled = await withAuthTenantTransaction(async (session, db) => {
-      const [row] = await db.select().from(posPaymentAttempts)
-        .where(attemptWhere(session.user.tenantId, attemptKey))
-      return row ? NextResponse.json(paymentAttemptView(row, !requirePermission(session, 'manageSales'))) : null
-    })
-    return settled ?? NextResponse.json({ error: 'POS_ATTEMPT_NOT_FOUND', code: 'POS_ATTEMPT_NOT_FOUND' }, { status: 404 })
+  // The sale route did not answer a success: it may have refused the snapshot,
+  // it may have crashed, and the answer may have been lost after the sale was
+  // committed. The attempt is read again before anything is decided: a settled
+  // attempt is the answer, whatever the caller of the sale route saw.
+  const settled = await attemptAnswer(attemptKey, true)
+  if (settled) return settled
+
+  if (!response || response.status >= 500 || [401, 403, 408, 429].includes(response.status)) {
+    return NextResponse.json({ error: 'POS_ATTEMPT_SALE_PENDING', code: 'POS_ATTEMPT_SALE_PENDING' }, { status: 502 })
   }
 
   const refusal = await response.clone().json().catch(() => null)
@@ -243,6 +247,21 @@ async function settleApprovedAttempt(request: Request, attemptKey: string) {
   return NextResponse.json({
     error: 'POS_ATTEMPT_SALE_REFUSED', code: 'POS_ATTEMPT_SALE_REFUSED', sale: refusal,
   }, { status: 409 })
+}
+
+/**
+ * The attempt as the answer of a decision, or `null` when there is nothing to
+ * answer with. A settled attempt is the answer of a sale call that failed: the
+ * sale exists and the attempt carries its id, so `onlySettled` reads the
+ * attempt again after a crash or a lost answer.
+ */
+async function attemptAnswer(attemptKey: string, onlySettled = false) {
+  return withAuthTenantTransaction(async (session, db) => {
+    const [row] = await db.select().from(posPaymentAttempts)
+      .where(attemptWhere(session.user.tenantId, attemptKey))
+    if (!row || (onlySettled && row.state !== 'settled')) return null
+    return NextResponse.json(paymentAttemptView(row, !requirePermission(session, 'manageSales')))
+  })
 }
 
 async function attemptActor(db: TenantDb, session: CompanySession) {

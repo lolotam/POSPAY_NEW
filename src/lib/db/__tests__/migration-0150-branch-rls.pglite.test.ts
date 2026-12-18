@@ -229,6 +229,42 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     }
   })
 
+  it('hides the attempt of another branch from a scoped person and shows the attempt of the own branch', async () => {
+    // The attempt table carries the same RESTRICTIVE policy as the money tables:
+    // the settings are the ones withTenant sets (app.tenant_id, then the csv of
+    // app.branch_ids, then SET LOCAL ROLE app_user).
+    const attemptA = '66666666-6666-4666-8666-666666666661'
+    const attemptB = '66666666-6666-4666-8666-666666666662'
+    await pglite.query(
+      `INSERT INTO pos_payment_attempts (tenant_id, branch_id, attempt_key, actor, terms, amount, currency, state)
+       VALUES ($1, $2, $3, $4, '{}', 1.250, 'KWD', 'pending'),
+              ($1, $5, $6, $4, '{}', 1.250, 'KWD', 'pending')`,
+      [TENANT_A, BRANCH_A, attemptA, ACT_A, BRANCH_B, attemptB],
+    )
+
+    const visible = async (branchIds: string) => {
+      await pglite.query('BEGIN')
+      try {
+        await pglite.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A])
+        await pglite.query(`SELECT set_config('app.branch_ids', $1, true)`, [branchIds])
+        await pglite.query('SET LOCAL ROLE app_user')
+        const res = await pglite.query<{ attempt_key: string }>(
+          'SELECT attempt_key FROM pos_payment_attempts WHERE tenant_id = $1 ORDER BY attempt_key', [TENANT_A])
+        await pglite.query('COMMIT')
+        return res.rows.map(row => row.attempt_key)
+      } catch (error) {
+        await pglite.query('ROLLBACK')
+        throw error
+      }
+    }
+
+    expect(await visible('*')).toEqual([attemptA, attemptB].sort())
+    expect(await visible(BRANCH_A)).toEqual([attemptA])
+    expect(await visible(BRANCH_B)).toEqual([attemptB])
+    // A scope without branches reads nothing, the way the money tables do.
+    expect(await visible('')).toEqual([])
+  })
+
   it('creates supporting (tenant_id, branch_id) and stock_transfers branch indexes', async () => {
     const res = await pglite.query<{ indexname: string }>(
       `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY indexname`

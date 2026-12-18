@@ -143,22 +143,45 @@ describeLocal('Ordinary POS terminal attempts on PostgreSQL', () => {
 
   it('hides the attempt of another branch from a scoped person', async () => {
     const { a, a1, a2 } = fixture
-    const client = await mockPool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query("SELECT set_config('app.tenant_id', $1, true)", [a.tenantId])
-      await client.query("SELECT set_config('app.branch_ids', $1, true)", [a1.branchId])
-      await client.query('SET LOCAL ROLE app_user')
-      const { rows } = await client.query<{ id: string }>(
-        'SELECT id FROM pos_payment_attempts WHERE attempt_key=$1', [protectedFixtureKey])
-      expect(rows).toEqual([])
-      const other = await client.query<{ id: string }>(
-        'SELECT id FROM pos_payment_attempts WHERE tenant_id=$1 AND branch_id=$2', [a.tenantId, a2.branchId])
-      expect(other.rows).toEqual([])
-    } finally {
-      await client.query('ROLLBACK')
-      client.release()
+    // The attempt of the fixture belongs to branch A1 (see beforeAll); a second
+    // attempt belongs to branch A2.
+    const otherBranchKey = randomUUID()
+    await mockPool.query(`INSERT INTO pos_payment_attempts (tenant_id, branch_id, attempt_key, actor, terms, amount, currency, state)
+      VALUES ($1,$2,$3,$4,'{}',1.25,'KWD','pending')`,
+    [a.tenantId, a2.branchId, otherBranchKey, fixture.cashier])
+
+    // The settings are the ones withTenant sets: app.tenant_id, then the csv of
+    // app.branch_ids (branchScopeSetting), then SET LOCAL ROLE app_user.
+    const visible = async (branchIds: string) => {
+      const client = await mockPool.connect()
+      try {
+        await client.query('BEGIN')
+        await client.query("SELECT set_config('app.tenant_id', $1, true)", [a.tenantId])
+        await client.query("SELECT set_config('app.branch_ids', $1, true)", [branchIds])
+        await client.query('SET LOCAL ROLE app_user')
+        const own = await client.query<{ id: string }>(
+          'SELECT id FROM pos_payment_attempts WHERE attempt_key=$1', [protectedFixtureKey])
+        const other = await client.query<{ id: string }>(
+          'SELECT id FROM pos_payment_attempts WHERE attempt_key=$1', [otherBranchKey])
+        return { own: own.rows, other: other.rows }
+      } finally {
+        await client.query('ROLLBACK')
+        client.release()
+      }
     }
+
+    // A person limited to A2 reads no attempt of A1, and the attempt of A2 is his.
+    const scopedToA2 = await visible(a2.branchId)
+    expect(scopedToA2.own).toEqual([])
+    expect(scopedToA2.other).toHaveLength(1)
+    // A person limited to A1 reads the attempt of A1 and no attempt of A2.
+    const scopedToA1 = await visible(a1.branchId)
+    expect(scopedToA1.own).toHaveLength(1)
+    expect(scopedToA1.other).toEqual([])
+    // A company user reads both.
+    const company = await visible('*')
+    expect(company.own).toHaveLength(1)
+    expect(company.other).toHaveLength(1)
   })
 
   it('creates both guards and uses SECURITY INVOKER for every function in the migration', async () => {
