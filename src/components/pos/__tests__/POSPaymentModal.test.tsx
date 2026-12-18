@@ -91,6 +91,8 @@ interface HarnessProps {
   onTendersChangeSpy?: jest.Mock
   onRefundSplitChangeSpy?: jest.Mock
   locale?: 'en' | 'ar'
+  /** The company of the screen: its currency decides the decimals of the money. */
+  company?: CompanyContext
 }
 
 function renderPaymentModal({
@@ -107,6 +109,7 @@ function renderPaymentModal({
   onRefundSplitChangeSpy = jest.fn(),
   initialRefundSplit = [],
   locale = 'en',
+  company = KWD_COMPANY,
 }: HarnessProps = {}) {
   const onClose = jest.fn()
   const onCompleteSale = jest.fn()
@@ -129,7 +132,7 @@ function renderPaymentModal({
     const [giftCardNumber, setGiftCardNumber] = useState('')
 
     return (
-      <CompanyContextProvider value={KWD_COMPANY}>
+      <CompanyContextProvider value={company}>
         <POSPaymentModal
           isOpen={true}
           onClose={onClose}
@@ -221,7 +224,7 @@ describe('POSPaymentModal', () => {
     expect(complete).toBeDisabled()
     expect(screen.getByText('Balance Due')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '10' }))
+    await user.click(screen.getByRole('button', { name: '10.000' }))
     expect(complete).toBeEnabled()
     expect(await screen.findByText('Change Due')).toBeInTheDocument()
     expect(screen.getByText('KWD 1.541')).toBeInTheDocument()
@@ -301,12 +304,12 @@ describe('POSPaymentModal', () => {
     expect(await screen.findByText('Total Amount')).toBeInTheDocument()
     expect(screen.getByText('KWD 7.209')).toBeInTheDocument()
 
-    // KWD note denominations [0.25, 0.5, 1, 5, 10, 20] generate Exact, 7.25, 7.5, 8, 10
-    for (const label of ['Exact', '7.25', '7.5', '8', '10']) {
+    // KWD note denominations [0.25, 0.5, 1, 5, 10, 20] generate Exact, 7.250, 7.500, 8.000, 10.000
+    for (const label of ['Exact', '7.250', '7.500', '8.000', '10.000']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     }
 
-    await user.click(screen.getByRole('button', { name: '10' }))
+    await user.click(screen.getByRole('button', { name: '10.000' }))
 
     await waitFor(() => {
       expect(onAmountPaidSpy).toHaveBeenCalledWith('10.000')
@@ -496,7 +499,7 @@ describe('POSPaymentModal', () => {
     // total 7.209 + tip 1.000 - credit 2.000 = 6.209 remaining
     await user.click(await screen.findByRole('button', { name: 'Exact' }))
     expect(english.onAmountPaidSpy).toHaveBeenLastCalledWith('6.209')
-    await user.click(screen.getByRole('button', { name: '10' }))
+    await user.click(screen.getByRole('button', { name: '10.000' }))
     expect(english.onAmountPaidSpy).toHaveBeenLastCalledWith('10.000')
     expect(screen.getByText('Change Due')).toBeInTheDocument()
     expect(screen.getByText('KWD 3.791')).toBeInTheDocument()
@@ -510,7 +513,7 @@ describe('POSPaymentModal', () => {
     })
     await user.click(await screen.findByRole('button', { name: 'المبلغ بالضبط' }))
     expect(arabic.onAmountPaidSpy).toHaveBeenLastCalledWith('6.209')
-    await user.click(screen.getByRole('button', { name: '10' }))
+    await user.click(screen.getByRole('button', { name: '10.000' }))
     expect(arabic.onAmountPaidSpy).toHaveBeenLastCalledWith('10.000')
     expect(screen.getByText('المبلغ المستحق للعميل')).toBeInTheDocument()
     expect(screen.getByText('د.ك 3.791')).toBeInTheDocument()
@@ -655,7 +658,7 @@ describe('POSPaymentModal', () => {
     expect(screen.queryByText('Change Due')).not.toBeInTheDocument()
 
     // Too much on the second tender: the change is shown.
-    await user.click(screen.getByRole('button', { name: '10' }))
+    await user.click(screen.getByRole('button', { name: '10.000' }))
     expect(await screen.findByText('Change Due')).toBeInTheDocument()
     expect(screen.getByText('KWD 7.791')).toBeInTheDocument()
     expect(onTendersChangeSpy).toHaveBeenLastCalledWith([
@@ -870,7 +873,7 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
 
     expect(await screen.findByText('Total Amount')).toBeInTheDocument()
 
-    for (const label of ['Exact', '7.25', '7.5', '8', '10']) {
+    for (const label of ['Exact', '7.250', '7.500', '8.000', '10.000']) {
       const button = screen.getByRole('button', { name: label })
       expect(button).toHaveAttribute('type', 'button')
       expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]', 'shrink-0')
@@ -894,18 +897,14 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
       renderPaymentModal({ locale: 'ar' })
 
       expect(await screen.findByRole('button', { name: 'المبلغ بالضبط' })).toBeInTheDocument()
-      // The digits of the quick amounts stay Latin, whatever the browser
-      // language of the machine is.
-      expect(screen.getByRole('button', { name: '7.25' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '7.5' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '8' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '10' })).toBeInTheDocument()
-      expect(spy.mock.contexts.some((value, index) =>
-        Number(value) === 7.25 && spy.mock.calls[index][0] === 'ar-KW-u-nu-latn',
-      )).toBe(true)
-      expect(spy.mock.contexts.some((value, index) =>
-        Number(value) === 10 && spy.mock.calls[index][0] === 'ar-KW-u-nu-latn',
-      )).toBe(true)
+      // The captions are written by the money module at the decimals of the
+      // currency, so they keep the Latin digits of the language of the screen
+      // and no float is ever formatted.
+      expect(spy).not.toHaveBeenCalled()
+      for (const label of ['7.250', '7.500', '8.000', '10.000']) {
+        expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+        expect(label).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/)
+      }
     } finally {
       spy.mockRestore()
       expect(Number.prototype.toLocaleString).toBe(original)
@@ -916,7 +915,7 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
     const user = userEvent.setup({ delay: null })
 
     const english = renderPaymentModal()
-    await user.click(await screen.findByRole('button', { name: '10' }))
+    await user.click(await screen.findByRole('button', { name: '10.000' }))
     await waitFor(() => {
       expect(english.onAmountPaidSpy).toHaveBeenCalledWith('10.000')
       expect(screen.getByText('KWD 2.791')).toBeInTheDocument()
@@ -924,10 +923,170 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
     english.unmount()
 
     const arabic = renderPaymentModal({ locale: 'ar' })
-    await user.click(await screen.findByRole('button', { name: '10' }))
+    await user.click(await screen.findByRole('button', { name: '10.000' }))
     await waitFor(() => {
       expect(arabic.onAmountPaidSpy).toHaveBeenCalledWith('10.000')
       expect(screen.getByText('د.ك 2.791')).toBeInTheDocument()
     })
+  })
+})
+
+describe('POSPaymentModal money precision', () => {
+  it('writes every quick amount at the three decimals of KWD', async () => {
+    renderPaymentModal()
+
+    expect(await screen.findByText('Total Amount')).toBeInTheDocument()
+    // The notes of KWD are 0.25, 0.5, 1, 5, 10 and 20: a total of 7.209 gives
+    // 7.250, 7.500, 8.000 and 10.000, every one of them at the decimals of the
+    // currency and never at the two decimals of a float.
+    for (const label of ['Exact', '7.250', '7.500', '8.000', '10.000']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    }
+  })
+
+  it('keeps the two decimals of a currency that has two', async () => {
+    renderPaymentModal({
+      company: { ...KWD_COMPANY, currency: 'SAR' },
+      overrides: { currency: 'SAR' },
+    })
+
+    expect(await screen.findByText('Total Amount')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Exact' })).toBeInTheDocument()
+    for (const label of ['8.00', '10.00']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    }
+  })
+
+  it('reads a grouped and an Arabic-Indic amount with the parser of the money module', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    // '1,000' is a thousand: a float parser reads the digits in front of the
+    // comma and calls it a one.
+    const grouped = renderPaymentModal({ overrides: { total: 5000 }, initialCreditAmount: '1,000' })
+    await user.click(await screen.findByRole('button', { name: 'Exact' }))
+    expect(grouped.onAmountPaidSpy).toHaveBeenLastCalledWith('4000.000')
+    grouped.unmount()
+
+    const arabicDigits = renderPaymentModal({ initialCreditAmount: '١٫٥٠٠' })
+    await user.click(await screen.findByRole('button', { name: 'Exact' }))
+    expect(arabicDigits.onAmountPaidSpy).toHaveBeenLastCalledWith('5.709')
+  })
+})
+
+/** The widths of a phone and of a tablet. */
+const TOUCH_WIDTHS = [390, 820, 1024]
+
+/** The breakpoints of Tailwind. */
+const TAILWIND_BREAKPOINTS: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 }
+
+/**
+ * The minimum a utility class of Tailwind sets for a property at a width: the
+ * value of the class that applies at that width and that comes last in the
+ * cascade. A class that does not apply at the width is ignored, so `xl:min-h-0`
+ * never hides the minimum of a tablet.
+ */
+function minimumAt(className: string, property: 'min-h' | 'min-w', width: number): number {
+  let rank = -1
+  let value = 0
+  for (const token of className.split(/\s+/).filter(Boolean)) {
+    const parts = token.split(':')
+    const utility = parts.length > 1 ? parts.slice(1).join(':') : token
+    const variant = parts.length > 1 ? parts[0] : null
+    if (!utility.startsWith(property + '-')) continue
+    const raw = utility.slice(property.length + 1)
+    const pixels = raw.startsWith('[') && raw.endsWith('px]')
+      ? Number(raw.slice(1, -3))
+      : /^\d+$/.test(raw) ? Number(raw) * 4 : null
+    if (pixels === null || !Number.isFinite(pixels)) continue
+
+    let applies = true
+    let order = 0
+    if (variant) {
+      const isMax = variant.startsWith('max-')
+      const name = isMax ? variant.slice(4) : variant
+      const breakpoint = TAILWIND_BREAKPOINTS[name]
+      if (breakpoint === undefined) continue
+      applies = isMax ? width < breakpoint : width >= breakpoint
+      const index = Object.keys(TAILWIND_BREAKPOINTS).indexOf(name)
+      order = isMax ? index + 1 : index + 6
+    }
+    if (!applies) continue
+    if (order >= rank) {
+      rank = order
+      value = pixels
+    }
+  }
+  return value
+}
+
+/** Every target a finger can hit in the modal. */
+function touchTargets(): HTMLElement[] {
+  return Array.from(document.body.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'))
+}
+
+/** The targets that are smaller than 44 by 44 CSS pixels at a width. */
+function targetsBelow44(width: number) {
+  return touchTargets()
+    .map((target) => ({
+      target: target.getAttribute('aria-label') ?? target.textContent?.trim() ?? target.tagName,
+      minHeight: minimumAt(target.getAttribute('class') ?? '', 'min-h', width),
+      minWidth: minimumAt(target.getAttribute('class') ?? '', 'min-w', width),
+    }))
+    .filter((row) => row.minHeight < 44 || row.minWidth < 44)
+}
+
+describe('POSPaymentModal touch targets', () => {
+  it('keeps every target of a sale at 44 by 44 px on a phone and on a tablet', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPaymentModal({
+      initialPaymentMethod: 'gift_card',
+      overrides: {
+        selectedCustomer: LOYALTY_CUSTOMER,
+        loyaltyProgram: LOYALTY_PROGRAM,
+        customerCredit: 5,
+        enabledPaymentMethods: [
+          ...PAYMENT_METHODS,
+          { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 4 },
+        ],
+      },
+    })
+
+    // The form of the redemption is opened, so its field and its buttons are targets too.
+    await user.click(await screen.findByRole('button', { name: 'Redeem Points' }))
+
+    // The modal really offers targets to a finger: a screen without any would
+    // pass a check of nothing.
+    expect(touchTargets().length).toBeGreaterThan(4)
+
+    for (const width of TOUCH_WIDTHS) {
+      expect({ width, small: targetsBelow44(width) }).toEqual({ width, small: [] })
+    }
+  })
+
+  it('keeps every target of a return at 44 by 44 px on a phone and on a tablet', async () => {
+    renderPaymentModal({
+      initialRefundSplit: [{ method: 'cash', amount: '10.005' }],
+      overrides: {
+        isReturnMode: true,
+        total: -10.005,
+        selectedCustomer: { id: 'cust-1', name: 'Noura', phone: null },
+        refundableTenders: [
+          { method: 'cash', amount: '10.005', refunded: '0.000', refundable: '10.005' },
+        ],
+        refundMoneyTotal: '10.005',
+        refundReceivableTotal: '0.000',
+        refundStoreCreditTotal: '0.000',
+      },
+    })
+
+    expect(await screen.findByText('Paid back in money')).toBeInTheDocument()
+
+    // The modal really offers targets to a finger: a screen without any would
+    // pass a check of nothing.
+    expect(touchTargets().length).toBeGreaterThan(4)
+
+    for (const width of TOUCH_WIDTHS) {
+      expect({ width, small: targetsBelow44(width) }).toEqual({ width, small: [] })
+    }
   })
 })

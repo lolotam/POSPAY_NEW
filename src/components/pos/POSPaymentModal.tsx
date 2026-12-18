@@ -5,7 +5,7 @@ import { Button as StationButton } from '@ui-sdk/react/button'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCallback, useEffect, useRef } from 'react'
-import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, fromMinor, moneyInputStep, parseMoneyInput, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
@@ -124,14 +124,23 @@ interface POSPaymentModalProps {
   onLookupGiftCard: () => void
 }
 
+/**
+ * The money text of a field of the screen, at the decimals of the currency.
+ *
+ * A plain decimal keeps every digit and is rounded by the money module; a text
+ * that carries grouping separators or Arabic-Indic digits is read by the parser
+ * of the money module, so `1,000` is a thousand and never a one. A text that is
+ * no amount at all reads as zero. No float stands between a field and its
+ * amount.
+ */
 function parseInputMoneyText(raw: string, currency: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return roundMoney('0', currency)
   if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
     return roundMoney(trimmed, currency)
   }
-  const num = parseFloat(trimmed)
-  return Number.isFinite(num) ? roundMoney(num, currency) : roundMoney('0', currency)
+  const parsed = parseMoneyInput(trimmed, currency)
+  return parsed.ok ? parsed.value : roundMoney('0', currency)
 }
 
 export function POSPaymentModal({
@@ -356,7 +365,10 @@ export function POSPaymentModal({
   // The React compiler keeps this one cheap: it is computed on every render.
   // Station 2.7d: the tender suggestions of the drawer are written with the
   // grouping of the language of the screen, and they keep the precision of
-  // their own value.
+  // their own value. Every amount is decimal text of the money module: the
+  // notes are read as text, the rounding up to a multiple of a note happens in
+  // the minor units of the currency, and the caption is written at the decimals
+  // of the currency (three for KWD), so no float rounds an amount.
   const quickAmounts = (() => {
     const zero = roundMoney('0', currencyCode)
     const rawPayable = addMoney(
@@ -365,36 +377,39 @@ export function POSPaymentModal({
       currencyCode,
     )
     const payableText = compareMoney(rawPayable, zero, currencyCode) < 0 ? zero : rawPayable
-    const exactValue = moneyNumber(activeRemainingText, currencyCode)
-    const payableValue = moneyNumber(payableText, currencyCode)
-    const amounts: { id: string; label: string; value: number }[] = [
-      { id: 'exact', label: exactLabel, value: exactValue }
+    const amounts: { id: string; label: string; value: string }[] = [
+      { id: 'exact', label: exactLabel, value: activeRemainingText }
     ]
-    if (paymentMethod === 'cash' && payableValue > 0) {
+    if (paymentMethod === 'cash' && compareMoney(payableText, zero, currencyCode) > 0) {
       const captionLocale = intlLocaleOf(resolveLocale(registerLocale, null))
       const notes = getCurrencyNotes(currency || DEFAULT_CURRENCY_CODE)
-      const seen = new Set<number>()
+      const noteTexts = notes.map((note) => roundMoney(toAmountText(note), currencyCode))
+      const payableMinor = toMinor(payableText, currencyCode)
+      const seen = new Set<string>()
+      const captionOf = (value: string) => displayMoney(value, currencyCode, { locale: captionLocale })
       // Find the smallest combination of notes >= payableTotal
-      for (let i = notes.length - 1; i >= 0; i--) {
-        const note = notes[i]
-        if (note <= payableValue) continue
+      for (let i = noteTexts.length - 1; i >= 0; i--) {
+        const note = noteTexts[i]
+        if (compareMoney(note, payableText, currencyCode) <= 0) continue
         // Single note that covers the total
         if (!seen.has(note)) {
           seen.add(note)
-          amounts.push({ id: `note-${note}`, label: note.toLocaleString(captionLocale), value: note })
+          amounts.push({ id: `note-${note}`, label: captionOf(note), value: note })
         }
       }
       // Round up to multiples of common notes
-      for (let i = notes.length - 1; i >= 0; i--) {
-        const note = notes[i]
-        const rounded = Math.ceil(payableValue / note) * note
-        if (rounded > payableValue && !seen.has(rounded)) {
+      for (let i = noteTexts.length - 1; i >= 0; i--) {
+        const noteMinor = toMinor(noteTexts[i], currencyCode)
+        if (noteMinor <= BigInt(0)) continue
+        const roundedMinor = ((payableMinor + noteMinor - BigInt(1)) / noteMinor) * noteMinor
+        const rounded = fromMinor(roundedMinor, currencyCode)
+        if (compareMoney(rounded, payableText, currencyCode) > 0 && !seen.has(rounded)) {
           seen.add(rounded)
-          amounts.push({ id: `rounded-${rounded}`, label: rounded.toLocaleString(captionLocale), value: rounded })
+          amounts.push({ id: `rounded-${rounded}`, label: captionOf(rounded), value: rounded })
         }
       }
       // Sort suggestions by value
-      amounts.sort((a, b) => a.value - b.value)
+      amounts.sort((a, b) => compareMoney(a.value, b.value, currencyCode))
       // Keep Exact first, then lowest suggestions
       const exact = amounts.splice(amounts.findIndex(a => a.id === 'exact'), 1)
       amounts.unshift(...exact)
@@ -466,7 +481,7 @@ export function POSPaymentModal({
             variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 flex-1 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             {t('payment.cancel')}
           </Button>
@@ -489,7 +504,7 @@ export function POSPaymentModal({
               // up to the amount of the refund.
               (isReturnMode && refundMethod !== 'credit' && refundableTenders.length > 0 && !refundSplitValid)
             }
-            className={`max-lg:min-w-[44px] min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
+            className={`min-w-[44px] min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
                 : compareMoney(balanceDueText, zeroText, currencyCode) > 0
@@ -513,7 +528,7 @@ export function POSPaymentModal({
     >
       <div className="space-y-5">
         <OfflineStatus locale={registerLocale}/>
-        <a href="/pos/register" className="inline-flex items-center min-h-[44px] text-xs">{t('queueAccess')}</a>
+        <a href="/pos/register" className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs">{t('queueAccess')}</a>
         {/* Customer name */}
         {selectedCustomer && (
           <p className={`text-sm ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary'}`}>
@@ -594,7 +609,7 @@ export function POSPaymentModal({
                     type="button"
                     onClick={() => setRefundMethod(methodId)}
                     disabled={disabled}
-                    className={`max-lg:min-w-[44px] min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
+                    className={`min-w-[44px] min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
                       selected
                         ? 'border-pp-primary bg-pp-info-soft'
                         : 'border-pp-border bg-transparent hover:border-pp-border'
@@ -655,7 +670,7 @@ export function POSPaymentModal({
                           onRefundSplitChange(next)
                         }}
                         aria-label={tenderLabel(tender.method)}
-                        className="w-32 min-h-[44px] xl:min-h-0"
+                        className="w-32 min-h-[44px] min-w-[44px] xl:min-h-0"
                       />
                     </div>
                   </Field>
@@ -695,7 +710,7 @@ export function POSPaymentModal({
                       setLoyaltyPointsToRedeem(val > 0 ? String(val) : '')
                     }}
                     placeholder={t('payment.pointsToRedeem')}
-                    className="flex-1 min-h-[44px] xl:min-h-0"
+                    className="flex-1 min-h-[44px] min-w-[44px] xl:min-h-0"
                   />
                   <StationButton
                     type="button"
@@ -720,7 +735,7 @@ export function POSPaymentModal({
                       const remainingRaw = subMoney(newTotalText, creditUsedText, currencyCode)
                       setAmountPaid(compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw)
                     }}
-                    className="max-lg:min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
+                    className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
                   >
                     {t('payment.apply')}
                   </StationButton>
@@ -736,7 +751,7 @@ export function POSPaymentModal({
                 <StationButton
                   type="button"
                   onClick={() => { setLoyaltyPointsToRedeem(''); setShowLoyaltyRedeem(false) }}
-                  className="max-lg:min-w-[44px] min-h-[44px] text-xs text-pp-fg-muted hover:text-pp-fg-soft"
+                  className="min-w-[44px] min-h-[44px] text-xs text-pp-fg-muted hover:text-pp-fg-soft"
                 >
                   {t('payment.cancel')}
                 </StationButton>
@@ -746,7 +761,7 @@ export function POSPaymentModal({
                 <StationButton
                   type="button"
                   onClick={() => setShowLoyaltyRedeem(true)}
-                  className="max-lg:min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
+                  className="min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
                 >
                   {t('payment.redeemPoints')}
                 </StationButton>
@@ -761,7 +776,7 @@ export function POSPaymentModal({
                         : clearedRaw
                       setAmountPaid(clearedText)
                     }}
-                    className="max-lg:min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
+                    className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >
                     {t('payment.clear')}
                   </StationButton>
@@ -799,7 +814,7 @@ export function POSPaymentModal({
                   setCreditAmount(useAmountText)
                   setAmountPaid(remainingText)
                 }}
-                className="max-lg:min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success active:bg-pp-success"
+                className="min-w-[44px] min-h-[44px] flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success active:bg-pp-success"
               >
                 {t('payment.useCredit')}
               </StationButton>
@@ -810,7 +825,7 @@ export function POSPaymentModal({
                     setCreditAmount('')
                     setAmountPaid(payableTotalText)
                   }}
-                  className="max-lg:min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
+                  className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
                   {t('payment.clear')}
                 </StationButton>
@@ -846,7 +861,7 @@ export function POSPaymentModal({
                         setAmountPaid(activeRemainingText)
                       }
                     }}
-                    className={`max-lg:min-w-[44px] min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
+                    className={`min-w-[44px] min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
                       paymentMethod === pm.paymentMethod
                         ? 'border-pp-primary bg-pp-info-soft'
                         : 'border-pp-border bg-transparent hover:border-pp-border'
@@ -918,7 +933,7 @@ export function POSPaymentModal({
               variant="outline"
               onClick={addTender}
               disabled={tenders.length >= 10}
-              className="mt-3 w-full min-h-[44px] xl:min-h-0 gap-2"
+              className="mt-3 w-full min-h-[44px] min-w-[44px] xl:min-h-0 gap-2"
             >
               <Plus size={16} aria-hidden="true" />
               {t('payment.addTender')}
@@ -941,7 +956,7 @@ export function POSPaymentModal({
                 onChange={(e) => setGiftCardNumber(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') onLookupGiftCard() }}
                 placeholder={t('payment.giftCardNumberPlaceholder')}
-                className="flex-1 min-h-[44px] xl:min-h-0"
+                className="flex-1 min-h-[44px] min-w-[44px] xl:min-h-0"
                 autoFocus
               />
               <StationButton
@@ -1016,7 +1031,7 @@ export function POSPaymentModal({
                   : nonNegativeText
                 setAmountPaid(moneyText(clampedText, currencyCode))
               }}
-              className="min-h-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
             />
             <div className="flex flex-wrap gap-2 mt-3">
               {quickAmounts.map((qa) => (

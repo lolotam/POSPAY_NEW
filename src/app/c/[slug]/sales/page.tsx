@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState, useMemo } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
 import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
@@ -28,6 +28,7 @@ import { SalesDashboard } from '@/components/pos'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
+import { isStaffProfileMissingRefusal } from '@/lib/pos/payment-refusal'
 import { Input } from '@/components/ui/input'
 import { PaymentMethodCell } from '@/components/sales/PaymentMethodCell'
 
@@ -255,6 +256,24 @@ export default function SalesPage() {
     additionalParams,
   })
 
+  // The count of the pending option is the total of the very query the list
+  // runs when that filter is on: the same endpoint, the same status, the same
+  // search and the same tenant and branch scope of the person. Counting the
+  // rows of the current page is wrong as soon as the list has a second page.
+  const pendingParams = useMemo(() => ({ status: 'pending' }), [])
+  const {
+    pagination: pendingPagination,
+    setSearch: setPendingSearch,
+  } = usePaginatedData<Sale>({
+    endpoint: '/api/sales',
+    entityType: 'sale',
+    defaultPageSize: 1,
+    additionalParams: pendingParams,
+  })
+  useEffect(() => {
+    setPendingSearch(search)
+  }, [search, setPendingSearch])
+
   async function openPaymentModal(sale: Sale) {
     try {
       // Fetch payments for this sale
@@ -333,7 +352,11 @@ export default function SalesPage() {
         setAlertModal({
           open: true,
           title: t('salesList.paymentError'),
-          message: descriptor ? describe(descriptor) : t('salesList.failedToAddPayment'),
+          // A 403 because the user has no staff profile in the company is not a
+          // session that expired: the owner links the profile.
+          message: isStaffProfileMissingRefusal(res.status, body)
+            ? t('salesList.staffProfileMissing')
+            : descriptor ? describe(descriptor) : t('salesList.failedToAddPayment'),
           variant: 'error',
         })
       }
@@ -401,7 +424,7 @@ export default function SalesPage() {
     return <PageLoading text={t('salesList.loading')} />
   }
 
-  const pendingCount = sales.filter(s => s.status === 'pending').length
+  const pendingCount = pendingPagination.total
   const hasFilters = statusFilter !== 'all'
 
   return (

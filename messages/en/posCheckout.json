@@ -382,6 +382,7 @@
     "sessionExpiredSale": "Your session expired. Sign in again and resend the payment; the sale may already be saved.",
     "serverBusySale": "The server is busy or the connection failed. The sale was not confirmed, resend it or discard it.",
     "sessionExpiredReturn": "Your session expired. Sign in again and resend the payment; the return may already be saved.",
+    "staffProfileMissing": "Your account has no staff profile in this company, so this payment cannot be recorded. Ask the owner to link your account to a staff profile, then try again.",
     "serverBusyReturn": "The server is busy or the connection failed. The return was not confirmed, resend it or discard it.",
     "conflictDifferentContent": "An earlier attempt with different content exists. Check the last sale before starting a new one.",
     "conflictDifferentContentShort": "An earlier attempt with different content exists. Check the last sale.",
@@ -549,7 +550,8 @@
     "openShiftRequired": "Open a shift on this register to accept cash.",
     "shiftNotOpen": "This shift has closed. Open a shift to continue.",
     "shiftRefusalGeneric": "The payment was refused because of the shift. Open a shift and try again.",
-    "refusalGeneric": "The server refused this payment. Check the last sale and try again."
+    "refusalGeneric": "The server refused this payment. Check the last sale and try again.",
+    "knetBankAccountMissing": "The KNET mode of payment has no bank account linked to it, so a KNET payment cannot be posted. Go to Settings, link a bank account to the KNET mode of payment, then try again."
   },
   "performers": {
     "sharesInvalid": "Shares must add up to 100%",

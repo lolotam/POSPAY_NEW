@@ -262,6 +262,7 @@
     "enterPaymentAmount": "Please enter a payment amount",
     "paymentError": "Payment Error",
     "failedToAddPayment": "Failed to add payment",
+    "staffProfileMissing": "Your account has no staff profile in this company, so this payment cannot be recorded. Ask the owner to link your account to a staff profile, then try again.",
     "failedToVoidSale": "Failed to void sale",
     "error": "Error",
     "itemTable": "Item",
