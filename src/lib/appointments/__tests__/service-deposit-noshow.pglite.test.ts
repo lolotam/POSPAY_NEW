@@ -182,8 +182,15 @@ it('turns a deposit that was never booked into store credit when the company sta
     .toEqual([{ balance: '2.000' }])
   expect((await pg.query("SELECT posting_state FROM service_deposit_events WHERE deposit_id=$1 AND kind='collect'",
     [deposit])).rows).toEqual([{ posting_state: 'disabled' }])
-  expect((await pg.query('SELECT count(*)::int AS count FROM gl_entries WHERE tenant_id=$1', [a.tenantId])).rows)
-    .toEqual([{ count: 0 }])
+  // The money of a collection that was never booked is booked now, on the
+  // account it came in through, against the liability of the store credit of
+  // the customer: the drawer carries the money of the drawer, and the
+  // liability of the customer covers the store credit.
+  expect((await pg.query('SELECT account_id, debit, credit FROM gl_entries WHERE tenant_id=$1 ORDER BY debit DESC',
+    [a.tenantId])).rows).toEqual([
+    { account_id: a.cash, debit: '2.000', credit: '0.000' },
+    { account_id: a.advance, debit: '0.000', credit: '2.000' },
+  ])
 })
 
 it.each(['credit', 'refund'] as const)('records a missed visit once and resolves it by %s', async method => {

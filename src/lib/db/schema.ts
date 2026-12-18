@@ -10125,7 +10125,7 @@ export const serviceDepositEvents = pgTable('service_deposit_events', {
   index('service_deposit_event_branch_idx').on(table.tenantId, table.branchId, table.occurredAt),
   index('service_deposit_event_shift_idx').on(table.tenantId, table.posOpeningEntryId, table.method).where(sql`pos_opening_entry_id IS NOT NULL`),
   check('service_deposit_event_amount', sql`sequence > 0 AND isfinite(occurred_at) AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
-    AND ((kind IN ('collect', 'adjust_in', 'apply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)
+    AND ((kind IN ('collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)
       OR (kind IN ('move', 'waive', 'decision', 'approve') AND amount = 0))`),
   check('service_deposit_event_actor', sql`(actor_kind = 'staff' AND actor_id IS NOT NULL) OR
     (actor_kind = 'gateway' AND method IS NOT DISTINCT FROM 'online')`),
@@ -10139,7 +10139,7 @@ export const serviceDepositEvents = pgTable('service_deposit_events', {
       OR (kind NOT IN ('approve', 'waive') AND approval_evidence IS NULL))`),
   check('service_deposit_event_posting', sql`posting_state IN ('posted', 'disabled', 'not_applicable')
     AND (posting_state <> 'posted' OR advance_account_id IS NOT NULL)
-    AND ((kind IN ('apply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))
+    AND ((kind IN ('apply', 'unapply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))
     AND ((kind = 'apply') = (sale_id IS NOT NULL))
     AND ((kind = 'refund') = (refund_id IS NOT NULL))
     AND ((kind = 'credit') = (credit_transaction_id IS NOT NULL))`),
@@ -10209,7 +10209,7 @@ export const serviceDepositRefunds = pgTable('service_deposit_refunds', {
   uniqueIndex('service_deposit_refund_operation_key').on(table.tenantId, table.depositId, table.operationId),
   uniqueIndex('service_deposit_refund_cash_voucher_key').on(table.tenantId, table.branchId, table.payoutReference).where(sql`actual_method = 'cash'`),
   check('service_deposit_refund_state', sql`
-    purpose IN ('cancel', 'no_show', 'excess', 'adjustment') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
+    purpose IN ('cancel', 'no_show', 'excess', 'adjustment', 'return') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
     AND (purpose <> 'adjustment' OR (approved_by IS NOT NULL AND COALESCE(btrim(reason), '') <> ''))
     AND ((state = 'due' AND selected_by IS NULL AND selected_at IS NULL AND requested_method IS NULL)
       OR (state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND selected_by IS NOT NULL
@@ -10221,8 +10221,8 @@ export const serviceDepositRefunds = pgTable('service_deposit_refunds', {
         AND payout_reference IS NULL))
     AND (state <> 'rejected' OR COALESCE(btrim(reason), '') <> '')`),
   check('service_deposit_refund_method', sql`
-    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer'))
-    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer'))
+    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer', 'credit'))
+    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer', 'credit'))
     AND ((purpose = 'excess' AND COALESCE(checkout_method, '') IN ('cash', 'wamd', 'bank_transfer')
         AND (requested_method IS NULL OR requested_method = checkout_method))
       OR (purpose <> 'excess' AND checkout_method IS NULL))
@@ -10233,11 +10233,11 @@ export const serviceDepositRefunds = pgTable('service_deposit_refunds', {
         AND destination_iban_ref IS NULL)
       OR (requested_method IS NOT DISTINCT FROM 'bank_transfer' AND COALESCE(btrim(destination_iban_ref), '') <> ''
         AND destination_mobile_ref IS NULL)
-      OR ((requested_method IS NULL OR requested_method = 'cash') AND destination_mobile_ref IS NULL
+      OR ((requested_method IS NULL OR requested_method IN ('cash', 'credit')) AND destination_mobile_ref IS NULL
         AND destination_iban_ref IS NULL))
     AND ((state = 'confirmed' AND actual_method IN ('wamd', 'bank_transfer')
         AND COALESCE(btrim(transfer_reference), '') <> '' AND transfer_reference = btrim(transfer_reference))
-      OR ((state <> 'confirmed' OR actual_method = 'cash') AND transfer_reference IS NULL))`),
+      OR ((state <> 'confirmed' OR actual_method IN ('cash', 'credit')) AND transfer_reference IS NULL))`),
 ])
 
 export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_instructions', {
@@ -10268,6 +10268,7 @@ export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_
     foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
   check('deposit_instruction_method', sql`
     (method = 'cash' AND destination IS NULL AND bank_account_id IS NULL)
+    OR (method = 'credit' AND destination IS NULL AND bank_account_id IS NULL)
     OR (method IN ('wamd', 'bank_transfer') AND COALESCE(btrim(destination), '') <> '' AND bank_account_id IS NOT NULL)`),
   check('deposit_instruction_state', sql`
     state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND version >= 2

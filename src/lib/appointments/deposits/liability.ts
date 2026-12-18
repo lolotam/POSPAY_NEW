@@ -96,23 +96,36 @@ export function depositLiability(facts: DepositFact[], currency: string, reserve
   const receipts = facts.filter(event => event.kind === 'collect' || event.kind === 'adjust_in')
   const collected = receipts.reduce((total, event) => total + amount(event), ZERO)
   const applied = facts.filter(event => event.kind === 'apply').reduce((total, event) => total + amount(event), ZERO)
+    - facts.filter(event => event.kind === 'unapply').reduce((total, event) => total + amount(event), ZERO)
   const refunded = facts.filter(event => event.kind === 'refund').reduce((total, event) => total + amount(event), ZERO)
   const credited = facts.filter(event => event.kind === 'credit').reduce((total, event) => total + amount(event), ZERO)
 
-  // The money that left the deposit, in the order it left it.
-  const consumed = facts
-    .filter(event => event.kind === 'apply' || event.kind === 'credit' || event.kind === 'refund')
-    .map(amount)
+  // The money that left the deposit, in the order it left it, and the money
+  // that came back to the receipt it was taken from.
   const free = receipts.map(event => amount(event))
   const used = receipts.map(() => ZERO)
-  for (const consumption of consumed) {
-    let left = consumption
-    for (let index = 0; index < free.length && left > ZERO; index += 1) {
-      const take = left < free[index] ? left : free[index]
-      free[index] -= take
-      used[index] += take
-      left -= take
+  const receiptIndex = new Map<string, number>()
+  receipts.forEach((event, index) => receiptIndex.set(event.id, index))
+  for (const event of facts) {
+    if (event.kind === 'apply' || event.kind === 'credit' || event.kind === 'refund') {
+      let left = amount(event)
+      for (let index = 0; index < free.length && left > ZERO; index += 1) {
+        const take = left < free[index] ? left : free[index]
+        free[index] -= take
+        used[index] += take
+        left -= take
+      }
+      continue
     }
+    if (event.kind !== 'unapply') continue
+    // The money of a sale that was returned goes back to the receipt it was
+    // applied from: the customer is owed it again, and the receipt that
+    // funded the sale carries it once more.
+    const applied = facts.find(fact => fact.id === event.sourceEventId)
+    const index = applied ? receiptIndex.get(applied.sourceEventId ?? '') : undefined
+    if (index === undefined) continue
+    free[index] += amount(event)
+    used[index] -= amount(event)
   }
 
   // The money the open refunds have claimed belongs to the oldest receipts
@@ -197,10 +210,41 @@ export function allocateDepositSources(sources: DepositSource[], amount: bigint)
 
 /**
  * The receipt that pays for an amount: the first one that still has money
- * free. A refund that is bigger than that receipt continues with the next one.
+ * that nobody else has claimed. A refund that is bigger than that receipt
+ * continues with the next one.
+ *
+ * The money that an open refund has already claimed is NOT spendable: a
+ * receipt that is fully reserved belongs to the request that reserved it, and
+ * a payout that is confirmed for another request may never be attributed to
+ * it.
  *
  * @param sources - The receipts of the deposit and their free part
  */
 export function depositSourceOf(sources: DepositSource[]) {
-  return sources.find(source => source.free > ZERO) ?? sources[0] ?? null
+  return sources.find(source => source.spendable > ZERO) ?? sources[0] ?? null
+}
+
+/**
+ * The receipts that still hold money after an amount was taken out of them,
+ * with the part of each of them that is left.
+ *
+ * The money is taken out of the receipts in the order they were written, the
+ * very way `allocateDepositSources` takes it: the receipts that fund an
+ * excess are the receipts that are left after the bill of the sale was paid
+ * with the deposit.
+ *
+ * @param sources - The receipts of the deposit and their spendable part
+ * @param amount - The money that was taken out of the receipts
+ */
+export function depositLeftovers(sources: DepositSource[], amount: bigint) {
+  const leftovers: { source: DepositSource; amount: bigint }[] = []
+  let left = amount
+  for (const source of sources) {
+    if (left <= ZERO) break
+    const take = left < source.spendable ? left : source.spendable
+    left -= take
+    const rest = source.spendable - take
+    if (rest > ZERO) leftovers.push({ source, amount: rest })
+  }
+  return leftovers
 }

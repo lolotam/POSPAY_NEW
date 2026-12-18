@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import messages from '../../../../messages/en/serviceAppointments.json'
 import { bookingRequest } from '../booking-ui'
@@ -30,4 +30,26 @@ it('blocks cash payout when the operator has no open drawer', async () => {
   </NextIntlClientProvider>)
   expect(await screen.findByText('Open your drawer in this branch before paying cash.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Confirm payout' })).toBeDisabled()
+})
+
+it('turns the money of a returned deposit into customer credit, without a payout reference', async () => {
+  jest.mocked(bookingRequest).mockResolvedValue({
+    openings: [], rows: [{ id: 'r-3', appointmentId: 'appointment', version: 2, state: 'selected',
+      amount: '8.000', currency: 'KWD', method: 'credit', maskedDestination: null, methods: ['credit'] }],
+  })
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: messages }}>
+    <DepositRefund branchId="branch" />
+  </NextIntlClientProvider>)
+  expect(await screen.findByText(messages.refund.creditNotice)).toBeVisible()
+  // A credit is not a payout: no drawer and no payout reference are asked for.
+  expect(screen.queryByLabelText(messages.refund.proof)).not.toBeInTheDocument()
+  const confirm = screen.getByRole('button', { name: messages.refund.creditConfirm })
+  expect(confirm).toBeEnabled()
+  fireEvent.click(confirm)
+  await waitFor(() => expect(jest.mocked(bookingRequest).mock.calls
+    .some(([url]) => String(url).includes('/deposit/refunds/r-3/confirm'))).toBe(true))
+  const call = jest.mocked(bookingRequest).mock.calls
+    .find(([url]) => String(url).includes('/deposit/refunds/r-3/confirm'))
+  const init = call?.[1] as RequestInit
+  expect(JSON.parse(String(init.body))).toEqual({ version: 2, confirmed: true })
 })

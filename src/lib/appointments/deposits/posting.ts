@@ -8,6 +8,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { publishBooking } from '../booking/create'
 import { depositMinor } from './balance'
+import { sumMoney } from '@/lib/money'
 
 type DepositEvent = typeof serviceDepositEvents.$inferInsert
 
@@ -59,6 +60,16 @@ type DepositPosting = {
   /** The account the money landed on. A company that books nothing needs none. */
   tenderAccountId?: string
   originalAdvanceAccountId?: string
+  /**
+   * The receipts that fund the money of the event, with the share of each of
+   * them.
+   *
+   * The money of a receipt that WAS booked is the money of the liability of
+   * the customer, and only that share is booked when the money leaves the
+   * deposit: the money of a receipt that was never booked carries no voucher,
+   * so there is nothing to reverse for it and no liability is invented for it.
+   */
+  allocations?: { accountId: string | null; amount: string; posted: boolean }[]
 }
 
 function designation(currency: string, root: string, type?: string) {
@@ -95,7 +106,21 @@ export async function appendDepositEvent(
   // company: a source that was never booked carries no voucher, so a payout of
   // it is not booked either (there is no posting to reverse) and no liability
   // is invented for it.
-  const booked = direction !== 'out' || (!!source && source.postingState === 'posted')
+  // The legs of the payout: the money of every receipt that WAS booked. A
+  // payout that is bigger than the money of the booked receipts books only
+  // the booked share: the money of a receipt that was never booked carries no
+  // voucher, so a payout of it is not booked either (there is no posting to
+  // reverse) and no liability is invented for it.
+  const allocations = posting?.allocations
+  const bookedLegs = direction === 'out'
+    ? (allocations?.length
+        ? allocations.filter(part => part.posted && part.accountId)
+          .map(part => ({ accountId: part.accountId as string, amount: part.amount }))
+        : (source && source.postingState === 'posted' && source.advanceAccountId
+            ? [{ accountId: source.advanceAccountId, amount: input.amount }]
+            : []))
+    : []
+  const booked = direction !== 'out' || bookedLegs.length > 0
   if (posting && !config?.autoPostSales && posting.tenderAccountId) {
     // KEY SHARE and not SHARE: the account of the ledger is taken FOR NO KEY
     // UPDATE by the writers of the vouchers, and SHARE would wait for them
@@ -122,7 +147,7 @@ export async function appendDepositEvent(
       operationId: input.operationId, occurredAt: input.occurredAt, confirmerId: input.actorId,
       bankAccountId: input.method === 'cash' ? null : tender, openingEntryId: input.posOpeningEntryId,
       maskedDestination: destinationLastFour && /^[A-Za-z0-9]{1,4}$/.test(destinationLastFour)
-        ? `â€¢â€¢â€¢â€¢${destinationLastFour}` : null,
+        ? `••••${destinationLastFour}` : null,
       payoutReference: audit.payoutReference ?? input.transferReference,
       reason: input.reason, approverId: input.approverId,
       postingState: receiptMovement ? (autoPostSales && booked ? 'posted' : 'disabled') : input.postingState,
@@ -133,10 +158,30 @@ export async function appendDepositEvent(
     // A source that was never booked carries no voucher: there is nothing to
     // reverse for it, and no liability is invented for it.
     if (!booked) return 'skipped'
-    if (!posting || !advance || !tender || advance === tender) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+    if (!posting || !tender) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+    if (direction === 'out') {
+      // The money that leaves the deposit is taken off the liability of every
+      // receipt that was booked, and the tender is credited with the sum of
+      // those shares: the liability of the customer goes down by exactly the
+      // money that was booked for it.
+      if (bookedLegs.some(leg => leg.accountId === tender)) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+      const legs: ExactGLEntryInput[] = bookedLegs.map(leg => ({
+        accountId: leg.accountId, debit: leg.amount, credit: '0',
+      }))
+      const total = sumMoney(legs.map(leg => leg.debit), input.currency)
+      const tenderLeg: ExactGLEntryInput = { accountId: tender, debit: '0', credit: total }
+      return createExactGLEntries(tx, {
+        tenantId: input.tenantId, postingDate: posting.date, fiscalYearId: posting.fiscalYearId,
+        voucherType: 'service_deposit', voucherId: input.id, entries: [...legs, tenderLeg],
+        accounts: [
+          ...legs.map(leg => ({ accountId: leg.accountId, check: designation(input.currency, 'liability') })),
+          { accountId: tender, check: designation(input.currency, 'asset', tenderType) },
+        ],
+      })
+    }
+    if (!advance || advance === tender) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
     const depositLeg: ExactGLEntryInput = {
-      accountId: advance, debit: direction === 'out' ? input.amount : '0',
-      credit: direction === 'in' ? input.amount : '0',
+      accountId: advance, debit: '0', credit: input.amount,
     }
     const tenderLeg: ExactGLEntryInput = { accountId: tender, debit: depositLeg.credit, credit: depositLeg.debit }
     return createExactGLEntries(tx, {

@@ -342,6 +342,17 @@ interface SalePostingData {
    */
   refundTenders?: { method: string; amount: MoneyInput }[]
   /**
+   * The part of a refund that was paid for with the deposit of an appointment
+   * (station 4.11).
+   *
+   * The money of a deposit is money of the customer: it goes back to the
+   * liability of the customer, never to the drawer of the till. The share of
+   * a receipt that WAS booked goes back to the liability it was booked on, and
+   * the share of a receipt that was never booked goes back to the account it
+   * came in through (the mirror of the rule of the application).
+   */
+  refundAllocations?: { accountId: string; amount: MoneyInput }[]
+  /**
    * The part of a refund that reduces the receivable of the customer
    * (station 3.4, decision D4): the return of a sale that was put on the
    * account of a customer. It is not money: the customer owes less.
@@ -545,6 +556,12 @@ export async function postSaleToGL(
     // owes, or goes to the store credit of the customer.
     const refundReceivable = moneyText(data.refundReceivableAmount ?? '0', currency)
     const refundStoreCredit = moneyText(data.refundStoreCreditAmount ?? '0', currency)
+    // The part of the refund that the deposit of the appointment paid for: it
+    // is credited on the liability of the customer, never on the drawer.
+    const depositRefunds = (data.refundAllocations ?? []).map(allocation => ({
+      accountId: allocation.accountId, amount: moneyText(allocation.amount, currency),
+    }))
+    const depositRefundTotal = sumMoney(depositRefunds.map(allocation => allocation.amount), currency)
 
     if (data.refundTenders && data.refundTenders.length > 0) {
       // Station 3.4 (decision D3): the refund of a sale that was paid with
@@ -571,7 +588,7 @@ export async function postSaleToGL(
       const refundAccountId = await resolveRefundAccount(tx, tenantId, refundPaymentMethod, config)
       entries.push({
         accountId: refundAccountId,
-        credit: data.total,
+        credit: subMoney(moneyText(data.total, currency), depositRefundTotal, currency),
         partyType: data.customerId ? 'customer' : null,
         partyId: data.customerId || null,
         costCenterId,
@@ -579,6 +596,21 @@ export async function postSaleToGL(
         // money of the bank.
         paymentTag: isKnet(refundPaymentMethod) ? 'knet' : undefined,
         remarks: 'Refund to customer',
+      })
+    }
+
+    // Station 4.11: the part of the return that the deposit of the
+    // appointment paid for. The money of a deposit is money of the customer:
+    // it goes back to the liability of the customer and never to the drawer
+    // of the till.
+    for (const allocation of depositRefunds) {
+      entries.push({
+        accountId: allocation.accountId,
+        credit: allocation.amount,
+        partyType: data.customerId ? 'customer' : null,
+        partyId: data.customerId || null,
+        costCenterId: data.costCenterId || null,
+        remarks: 'Deposit of the appointment returned to the customer',
       })
     }
 

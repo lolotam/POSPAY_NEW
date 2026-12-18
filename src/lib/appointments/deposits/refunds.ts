@@ -15,18 +15,23 @@ import { lockBookingUsers } from '../booking/transaction'
 import { authorizeDepositBranches } from './access'
 import { depositMinor } from './balance'
 import { findDepositBooking, listDepositOpenings } from './collection'
-import { depositSourceOf, readDepositLiability } from './liability'
-import { appendDepositEvent } from './posting'
+import { convertDepositCredit } from './credit'
+import { allocateDepositSources, readDepositLiability } from './liability'
+import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { hasDepositProviderReview, lockDepositOpening, lockAppointmentDeposit, writeDepositReceipt } from './transaction'
 
 const version = z.number().int().positive().max(2147483647)
 const reference = z.string().trim().min(1).max(160)
-const methods = z.enum(['cash', 'wamd', 'bank_transfer'])
+const methods = z.enum(['cash', 'wamd', 'bank_transfer', 'credit'])
 export const refundSelection = z.strictObject({
   version, method: methods, amount: z.string().max(32), destination: z.string().trim().max(64).optional(),
 })
 const payoutFields = { version, reference, confirmed: z.literal(true), openingId: z.uuid().optional(), profileId: z.uuid().optional() }
-export const refundConfirmation = z.strictObject(payoutFields)
+// A payout proves itself with a reference. The store credit of the customer is
+// not a payout: it has no reference of its own, so the reference is optional
+// for it. A payout without a reference is refused by the server.
+const creditFields = { version, reference: reference.optional(), confirmed: z.literal(true), openingId: z.uuid().optional(), profileId: z.uuid().optional() }
+export const refundConfirmation = z.strictObject(creditFields)
 export const refundReconciliation = z.discriminatedUnion('outcome', [
   z.strictObject({ ...payoutFields, outcome: z.literal('paid') }),
   z.strictObject({ version, reference, outcome: z.enum(['unknown', 'unpaid']) }),
@@ -86,7 +91,7 @@ export async function reserveCancellationRefund(tx: TenantDb, scope: BranchScope
 }
 
 function validDestination(method: z.infer<typeof methods>, destination?: string) {
-  if (method === 'cash') return destination === undefined ? null : undefined
+  if (method === 'cash' || method === 'credit') return destination === undefined ? null : undefined
   if (method === 'wamd') return destination && /^\+965[0-9]{8}$/.test(destination) ? destination : undefined
   const iban = destination?.replaceAll(' ', '').toUpperCase()
   if (!iban || !/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(iban)) return undefined
@@ -137,8 +142,11 @@ export async function listDepositRefunds(tx: TenantDb, session: TenantSessionCon
     maskedDestination: mask(instruction?.destination),
     // The whole money the salon still owes on this deposit.
     openTotal: fromMinor(openTotals.get(refund.depositId)?.amount ?? BigInt(0), refund.currency),
+    // The money of a returned deposit is owed to the customer: the staff
+    // chooses between a payout and the store credit of the customer.
     methods: refund.checkoutMethod ? [refund.checkoutMethod]
-      : wm ? ['cash', 'wamd', 'bank_transfer'] : ['cash', 'bank_transfer'],
+      : [...(wm ? ['cash', 'wamd', 'bank_transfer'] : ['cash', 'bank_transfer']),
+        ...(refund.purpose === 'return' ? ['credit'] : [])],
   })) })
 }
 
@@ -218,11 +226,15 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       } catch { return bookingFailure('DEPOSIT_INVALID_AMOUNT', 422) }
       const { method } = mutation.input
       if (refund.checkoutMethod && refund.checkoutMethod !== method) return bookingFailure('DEPOSIT_EXCESS_METHOD', 409)
+      // The store credit of the customer is a choice of the staff for the money
+      // of a returned deposit only: every other refund is paid out.
+      if (method === 'credit' && refund.purpose !== 'return') return bookingFailure('DEPOSIT_CREDIT_UNAVAILABLE', 422)
       const destination = validDestination(method, mutation.input.destination)
       if (destination === undefined) return bookingFailure('DEPOSIT_REFUND_DESTINATION', 422)
       if (method === 'wamd' && !await wamdPayoutEligible(tx, tenantId, refund.currency)) return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
-      const account = method === 'cash' ? null : await readDepositBankMode(tx, tenantId, method, true)
-      if (method !== 'cash' && !account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
+      const account = method === 'cash' || method === 'credit' ? null
+        : await readDepositBankMode(tx, tenantId, method, true)
+      if (method !== 'cash' && method !== 'credit' && !account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
       await tx.insert(serviceDepositRefundInstructions).values({
         tenantId, depositId: deposit.id, refundId, selectedBy: access.actor.id, method, destination, bankAccountId: account,
       })
@@ -232,6 +244,11 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     if (!instruction || !['selected', 'uncertain'].includes(instruction.state)) return bookingFailure('DEPOSIT_REFUND_CHANGED', 409)
     if (mutation.action === 'confirmRefund' && instruction.state === 'uncertain') return bookingFailure('DEPOSIT_REFUND_UNCERTAIN', 409)
     const proof = mutation.input.reference
+    // A payout proves itself with a reference; the store credit of the customer
+    // is not a payout and has no reference of its own.
+    if (instruction.method !== 'credit' && !proof) return bookingFailure('INVALID_INPUT', 422)
+    if (instruction.method === 'credit' && mutation.action === 'reconcileRefund')
+      return bookingFailure('DEPOSIT_REFUND_CHANGED', 409)
     const scope = and(eq(serviceDepositRefundInstructions.tenantId, tenantId),
       eq(serviceDepositRefundInstructions.id, instruction.id), eq(serviceDepositRefundInstructions.version, instruction.version))
     if (!paying && mutation.action === 'reconcileRefund') {
@@ -257,7 +274,60 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       return bookingSuccess({ id: refundId, state: unknown ? 'uncertain' : 'rejected', version: instruction.version + 1 })
     }
 
-    const source = depositSourceOf(sources)?.event
+    // The money of a returned deposit may become the store credit of the
+    // customer instead of a payout (station 4.11). The money of a deposit is
+    // money of the customer: the salon decides how it is paid out, and the
+    // credit is never automatic: the staff chooses it.
+    if (instruction.method === 'credit') {
+      const funding = allocateDepositSources(sources, amount)
+      if (!funding.length) return bookingFailure('DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 422)
+      // The credit is ONE transaction of the customer with one line per receipt
+      // that funds it: the money of a receipt that WAS booked is the money of
+      // the liability of the customer, and the money of a receipt that was
+      // NEVER booked is the money of the account it came in through.
+      const allocations: { accountId: string | null; amount: string; posted: boolean }[] = []
+      for (const part of funding) {
+        const posted = part.event.postingState === 'posted'
+        const accountId = posted
+          ? part.event.advanceAccountId
+          : await depositCollectionAccount(tx, tenantId, refund.currency, part.event.method, part.event.tenderAccountId)
+        allocations.push({ accountId, amount: fromMinor(part.amount, refund.currency), posted })
+      }
+      const eventId = randomUUID()
+      const creditTransactionId = await convertDepositCredit(tx, {
+        tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId,
+        amount: fromMinor(amount, refund.currency), currency: refund.currency,
+        date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
+        allocations,
+      })
+      publish = await appendDepositEvent(tx, {
+        id: eventId, tenantId, depositId: deposit.id, operationId: key, kind: 'credit',
+        sequence: (facts.at(-1)?.sequence ?? 0) + 1, amount: fromMinor(amount, refund.currency),
+        currency: refund.currency, branchId, actorId: access.actor.id, actorKind: 'staff', approverId: access.actor.id,
+        reason: 'The money of the deposit became the store credit of the customer',
+        sourceEventId: funding[0].event.id, creditTransactionId, occurredAt: now, postingState: 'not_applicable',
+      }, {
+        appointmentId, customerId: deposit.customerId, collectingBranchId: branchId, currentBookingBranchId: booking.branchId,
+        initiatorId: refund.requestedBy, purpose: refund.purpose, status: 'credited',
+        beforeLiability: fromMinor(free, refund.currency),
+        afterLiability: fromMinor(free - amount, refund.currency),
+        payoutReference: creditTransactionId,
+      })
+      await tx.update(serviceDepositRefundInstructions).set({
+        state: 'confirmed', evidence: creditTransactionId, updatedAt: now, version: instruction.version + 1,
+      }).where(scope)
+      await tx.update(serviceDeposits).set({
+        state: remaining === amount ? 'settled' : otherReserved > BigInt(0) ? 'refund_due' : 'held',
+        updatedAt: now, version: deposit.version + 1,
+      }).where(and(eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.id, deposit.id)))
+      return bookingSuccess({ id: refundId, state: 'confirmed', version: instruction.version + 1 })
+    }
+
+    // The receipts that fund the payout: the money is spread over the
+    // receipts in the order they were written, and only the share of the
+    // receipts that were booked is booked back.
+    const funding = allocateDepositSources(sources, amount)
+    const source = funding[0]?.event
     if (!source) return bookingFailure('DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 422)
     let account = instruction.bankAccountId
     if (instruction.method === 'cash') {
@@ -277,10 +347,14 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       }
     }
     if (!account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
-    const [gateway] = source.gatewayTransactionId ? await tx.select({
+    // A gateway refund is bound to its own gateway receipt: the reference of
+    // the provider belongs to the receipt of the provider that funded it, and
+    // never to another receipt of the same deposit.
+    const gatewaySource = funding.map(part => part.event).find(event => event.gatewayTransactionId)
+    const [gateway] = gatewaySource?.gatewayTransactionId ? await tx.select({
       providerRef: gatewayTransactions.providerRef, orderRef: gatewayTransactions.orderRef,
     }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
-      eq(gatewayTransactions.depositId, deposit.id), eq(gatewayTransactions.id, source.gatewayTransactionId))) : []
+      eq(gatewayTransactions.depositId, deposit.id), eq(gatewayTransactions.id, gatewaySource.gatewayTransactionId))) : []
     const eventId = randomUUID()
     publish = await appendDepositEvent(tx, {
       id: eventId, tenantId, depositId: deposit.id, sequence: (facts.at(-1)?.sequence ?? 0) + 1,
@@ -295,7 +369,9 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       beforeLiability: fromMinor(remaining, refund.currency), afterLiability: fromMinor(remaining - amount, refund.currency),
       cashRegisterId: openingFields?.profileId, destinationLastFour: instruction.destination?.slice(-4), payoutReference: proof,
       gatewayReference: gateway?.providerRef ?? gateway?.orderRef,
-    }, { date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now), tenderAccountId: account })
+    }, { date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now), tenderAccountId: account,
+      allocations: funding.map(part => ({ accountId: part.event.advanceAccountId,
+        amount: fromMinor(part.amount, refund.currency), posted: part.event.postingState === 'posted' })) })
     await tx.update(serviceDepositRefundInstructions).set({
       state: 'confirmed', evidence: proof, updatedAt: now, version: instruction.version + 1,
     }).where(scope)

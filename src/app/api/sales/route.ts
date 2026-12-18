@@ -31,6 +31,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { fromMinor } from '@/lib/money/money'
+import { depositReturnAllocations, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
@@ -2735,6 +2737,9 @@ export async function POST(request: NextRequest) {
             // Station 3.4 (decision D4): the plan of the return, once the
             // amount of the return is known.
             let returnPlan: ReturnRefundPlan | null = null
+            // The share of the return that the deposit of the appointment paid
+            // for (station 4.11).
+            let depositReturn: Awaited<ReturnType<typeof readDepositReturnShare>> | null = null
             // The total of the original sale: it says whether the sale was
             // paid in money or put on the account of the customer.
             let returnSaleTotalText = roundMoney('0', currency)
@@ -3311,6 +3316,9 @@ export async function POST(request: NextRequest) {
                     // The money of the sale that was paid before the
                     // tenders existed: it is a tender of the sale.
                     legacyHeaderPaid: allocations.legacyHeaderPaid,
+                    // The money of the deposit of an appointment that settled
+                    // the sale: it is never a tender of the sale.
+                    appointmentAdvance: allocations.appointmentAdvance ?? '0',
                     receivableOutstanding: saleOutstanding(
                       moneyText(originalSale.total, currency),
                       allocations,
@@ -3358,9 +3366,12 @@ export async function POST(request: NextRequest) {
                 headerPaymentMethod: tendersUnverified
                   ? undefined
                   : (originalSale.paymentMethod ?? undefined),
+                // The money of the deposit of an appointment is never a tender
+                // of the sale: it is paid back to the customer advance, never
+                // out of the drawer of the till.
                 headerPaidAmount: tendersUnverified
                   ? undefined
-                  : moneyText(originalSale.paidAmount, currency),
+                  : subMoney(originalSale.paidAmount, refundBasis.appointmentAdvance, currency),
                 // The money of the sale that was paid before the tenders
                 // existed.
                 legacyHeaderAmount: refundBasis.legacyHeaderPaid,
@@ -3556,9 +3567,20 @@ export async function POST(request: NextRequest) {
               // still refundable over the tenders of the sale; the rest
               // reduces what the customer still owes, and what is left of it
               // goes to the store credit of the customer.
+              // Station 4.11: the money of a deposit is money of the customer.
+              // The part of the return that the deposit of the appointment
+              // paid for is never paid out of the drawer: it goes back to the
+              // liability of the customer, and the salon decides afterwards
+              // how it is paid out.
+              depositReturn = await readDepositReturnShare(tx, session.user.tenantId, returnAgainst, {
+                returnTotal: returnTotalText,
+                saleTotal: moneyText(originalSale.total, currency),
+                currency,
+              })
+              const depositShareText = fromMinor(depositReturn.share, currency)
               const planned = computeReturnRefundPlan({
                 ...basis,
-                returnTotal: returnTotalText,
+                returnTotal: subMoney(returnTotalText, depositShareText, currency),
                 currency,
               })
 
@@ -5061,6 +5083,24 @@ export async function POST(request: NextRequest) {
                 await planDepositCheckoutPosting(tx, session.user.tenantId, checkout, appointment?.excess?.method,
                   currency, depositAccounts)
               }
+              // Station 4.11: the money of the deposit of the appointment goes
+              // back to the deposit when the sale it paid for is returned.
+              // The customer is owed it, and the salon decides afterwards how
+              // it is paid out: the money of a deposit never leaves the drawer
+              // of the till.
+              const depositRefundLegs = isReturn && depositReturn?.allocations.length
+                ? (await depositReturnAllocations(tx, session.user.tenantId, currency, depositReturn.allocations))
+                  .filter(part => part.accountId)
+                  .map(part => ({ accountId: part.accountId as string, amount: part.amount }))
+                : []
+              const returnBranch = newSale.branchId ?? depositReturn?.deposit?.collectingBranchId ?? null
+              if (isReturn && depositReturn?.deposit && returnBranch && depositReturn.allocations.length) {
+                await restoreDepositOnReturn(tx, {
+                  tenantId: session.user.tenantId, deposit: depositReturn.deposit,
+                  allocations: depositReturn.allocations, saleId: newSale.id, branchId: returnBranch,
+                  actorId: userId, now: new Date(), currency,
+                })
+              }
               if (tenderPlan) {
                 await postSaleVoucherToGL({
                   splitInvoice:Boolean(part||returnPart),
@@ -5079,6 +5119,7 @@ export async function POST(request: NextRequest) {
                   costOfGoodsSold: totalCOGS,
                   creditAmount: saleCreditAmount,
                   creditAllocations,
+                  refundAllocations: depositRefundLegs,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee,
                   customerId: customerId || null,
@@ -5129,6 +5170,7 @@ export async function POST(request: NextRequest) {
                         amount: moneyNumber(share.amount, currency),
                       }))
                     : undefined,
+                  refundAllocations: depositRefundLegs,
                   // Station 3.4 (decision D4): the part of the return that is
                   // not money: the part that reduces what the customer still
                   // owes and the part that goes to the store credit of the

@@ -14,7 +14,7 @@ import { depositMinor } from './balance'
 import { findDepositBooking } from './collection'
 import { convertDepositCredit } from './credit'
 import { readDepositLiability } from './liability'
-import { appendDepositEvent } from './posting'
+import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { reserveCancellationRefund } from './refunds'
 import { hasDepositProviderReview, hasUncertainDepositCheckout, lockAppointmentDeposit, writeDepositReceipt } from './transaction'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
@@ -124,11 +124,19 @@ export async function disposeNoShow(tx: TenantDb, session: TenantSessionContext,
       if (share <= BigInt(0)) continue
       const eventId = randomUUID()
       const credit = fromMinor(share, deposit.currency)
+      // The money of a receipt that WAS booked is the money of the liability of
+      // the customer; the money of a receipt that was NEVER booked is the
+      // money of the account it came in through.
+      const posted = receipt.event.postingState === 'posted'
+      const accountId = posted
+        ? receipt.event.advanceAccountId
+        : await depositCollectionAccount(tx, tenantId, deposit.currency, receipt.event.method,
+          receipt.event.tenderAccountId)
       const creditTransactionId = await convertDepositCredit(tx, {
         tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId,
         amount: credit, currency: deposit.currency,
         date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
-        allocations: [{ accountId: receipt.event.postingState === 'posted' ? receipt.event.advanceAccountId : null, amount: credit }],
+        allocations: [{ accountId, amount: credit, posted }],
       })
       await appendDepositEvent(tx, { id: eventId, tenantId, depositId: deposit.id, operationId: key,
         kind: 'credit', sequence: ++sequence, amount: credit, currency: deposit.currency, branchId: booking.branchId,

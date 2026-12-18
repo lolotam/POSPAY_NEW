@@ -2,7 +2,8 @@ import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
 import { bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
-import { bookingFailure, bookingWriteRouteError, parseBookingWrite } from '../booking/http'
+import { bookingFailure, parseBookingWrite } from '../booking/http'
+import { depositRouteError } from './route-error'
 import { mutateDepositRefund, refundConflict, refundConfirmation, refundReconciliation, refundSelection } from './refunds'
 
 type Context = { params: Promise<{ id: string; refundId: string }> }
@@ -35,7 +36,7 @@ export function refundMutationRoute(action: 'selectRefund' | 'confirmRefund' | '
       if ('publish' in result) result.publish?.()
       return result.response
     } catch (error) {
-      return refundConflict(error) ?? bookingWriteRouteError(error)
+      return refundConflict(error) ?? depositRouteError(error)
     }
   }
 }

@@ -20,8 +20,8 @@ import { depositMinor } from './balance'
 import { planDepositCheckout, type appointmentCheckoutSchema, type ExcessMethod } from './checkout-plan'
 import { findDepositBooking, resolveDepositTender, tenantPaymentInfo } from './collection'
 import { convertDepositCredit } from './credit'
-import { allocateDepositSources, depositSourceOf, readDepositLiability, readOpenDepositRefunds } from './liability'
-import { appendDepositEvent } from './posting'
+import { allocateDepositSources, depositLeftovers, readDepositLiability, readOpenDepositRefunds } from './liability'
+import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { hasDepositProviderReview, hasUncertainDepositCheckout, lockAppointmentDeposit } from './transaction'
 
 export async function lockDepositCheckoutSale(tx: TenantDb, tenantId: string, saleId: string) {
@@ -71,31 +71,39 @@ export async function prepareDepositCheckout(tx: TenantDb, session: TenantSessio
     .includes(deposit.state)) {
     throw new Error('DEPOSIT_CHECKOUT_CHANGED')
   }
+  // A deposit that was already applied to a sale is never applied to another
+  // one: the appointment that carries it was sold once, and the money of the
+  // deposit was spent on that sale. A second invoice for the same appointment
+  // would take the money of the customer twice.
+  if (deposit?.saleId) throw new Error('DEPOSIT_CHECKOUT_CHANGED')
   if (deposit && (await hasDepositProviderReview(tx, tenantId, deposit.id) ||
       await hasUncertainDepositCheckout(tx, tenantId, deposit.id))) throw new Error('DEPOSIT_PROVIDER_REVIEW')
   const liability = deposit ? await readDepositLiability(tx, deposit) : null
   const facts = liability?.facts ?? []
   const sources = liability?.sources ?? []
-  const source = sources[0]?.event
+  const bill = toMinor(input.bill, currency)
+  const available = liability?.free ?? BigInt(0)
+  // The deposit pays the bill of the sale with its oldest receipts first, so
+  // the excess of the sale is funded by the receipts that are left after the
+  // bill: the methods of the payment link are offered only when one of
+  // THOSE receipts is a receipt of the payment link.
+  const leftovers = depositLeftovers(sources, bill < available ? bill : available)
   const allowed: ExcessMethod[] = []
-  // A deposit that waits for a refund pays its excess out with that refund: the
-  // till never offers a second way of paying the same money out.
-  const deferred = deposit?.state === 'refund_due'
-  if (!deferred && appointment.excess && deposit && await authorizeDepositBranches(tx, session, 'payout', [branchId])) {
+  if (appointment.excess && deposit && await authorizeDepositBranches(tx, session, 'payout', [branchId])) {
     allowed.push('cash', 'credit')
-    if (source?.method === 'online') {
+    if (leftovers.some(part => part.source.event.method === 'online')) {
       allowed.push('bank_transfer')
       const tenant = await tenantPaymentInfo(tx, tenantId)
       if (tenant?.country === 'KW' && currency === 'KWD') allowed.push('wamd')
     }
   }
-  const plan = planDepositCheckout(toMinor(input.bill, currency), liability?.free ?? BigInt(0), appointment.excess &&
-    { method: appointment.excess.method, amount: depositMinor(appointment.excess.amount, currency) }, allowed, { deferred })
+  const plan = planDepositCheckout(bill, available, appointment.excess &&
+    { method: appointment.excess.method, amount: depositMinor(appointment.excess.amount, currency) }, allowed)
   const amount = fromMinor(plan.applied, currency)
   const allocations = allocateDepositSources(sources, plan.applied)
     .map(part => ({ event: part.event, amount: fromMinor(part.amount, currency) }))
   const openRefunds = deposit ? await readOpenDepositRefunds(tx, deposit) : []
-  return { amount, allocations, plan, booking, deposit, facts, sources, source,
+  return { amount, allocations, plan, booking, deposit, facts, sources, leftovers,
     remaining: liability?.remaining ?? BigInt(0), openRefund: openRefunds[0]?.refund ?? null, where }
 }
 
@@ -132,6 +140,15 @@ export async function planDepositCheckoutPosting(tx: TenantDb, tenantId: string,
         .where(eq(accountingSettings.tenantId, tenantId)))[0]?.cash ?? null
       : await resolveBankAccountId(tx, tenantId, currency)
     if (tender) accounts.push(tender)
+    // The advance accounts of the receipts that fund the excess are written by
+    // the voucher of the payout: they are taken with the accounts of the
+    // voucher of the sale, so every account of the ledger is locked once, in
+    // the order of its identifier (docs/pospay/LOCK_ORDER.md). Without them a
+    // payout and a collection of another branch lock the same accounts in
+    // opposite orders and deadlock.
+    for (const source of checkout.sources) {
+      if (source.event.advanceAccountId) accounts.push(source.event.advanceAccountId)
+    }
   }
   if (accounts.length) planGLPosting(tx, { accountIds: accounts })
 }
@@ -141,7 +158,6 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
     method?: ExcessMethod; usedStoreCredit: boolean }) {
   const { tenantId } = session.user
   const { deposit, plan, booking, facts, sources, allocations, where } = context
-  const source = depositSourceOf(sources)?.event
   // A deposit that was paid back in full keeps no money for the sale: the
   // invoice is paid by the customer, in full.
   if (!deposit || deposit.state === 'zero' || deposit.state === 'unpaid_closed'
@@ -158,7 +174,7 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
     return
   }
   const collecting = deposit.collectingBranchId
-  if (!source || !collecting) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
+  if (!collecting) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
   const currency = deposit.currency
   const excess = fromMinor(plan.excess, currency)
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now)
@@ -186,28 +202,36 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
     const leftover = receipt.spendable - (used.get(receipt.event.id) ?? BigInt(0))
     return leftover > BigInt(0) ? [{ receipt, leftover }] : []
   })
+  // The receipt that funds the excess: the first receipt that is left after
+  // the bill of the sale was paid with the deposit. The excess is never
+  // attributed to a receipt that the sale already spent.
+  const source = leftovers[0]?.receipt.event
   const excessTotal = leftovers.reduce((total, part) => total + part.leftover, BigInt(0))
-  // A deposit that already waits for a refund pays its excess out with that
-  // refund, so the till never offers a second way of paying the same money
-  // out: the excess is not paid here at all.
-  const excessAllocations = plan.deferred > BigInt(0) ? [] : leftovers.map(part => ({
-    accountId: part.receipt.event.advanceAccountId, amount: fromMinor(part.leftover, currency),
-    posted: part.receipt.event.postingState === 'posted',
+  if (excessTotal !== plan.excess) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
+  // The share of every receipt that funds the excess. The money of a receipt
+  // that WAS booked is the money of the liability of the customer; the money
+  // of a receipt that was never booked is the money of the account it came in
+  // through.
+  const excessAllocations = await Promise.all(leftovers.map(async part => {
+    const event = part.receipt.event
+    const posted = event.postingState === 'posted'
+    const accountId = posted
+      ? event.advanceAccountId
+      : await depositCollectionAccount(tx, tenantId, currency, event.method, event.tenderAccountId)
+    return { accountId, amount: fromMinor(part.leftover, currency), posted }
   }))
-  if (plan.deferred <= BigInt(0) && excessTotal !== plan.excess) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
   if (input.method === 'credit') {
     const id = randomUUID()
     if (input.usedStoreCredit) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
+    if (!source) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
     const creditTransactionId = await convertDepositCredit(tx, { tenantId, customerId: deposit.customerId,
       sourceId: deposit.id, actorId: input.actorId, eventId: id, amount: excess, currency, date,
-      allocations: excessAllocations.map(part => ({ ...part, accountId: part.posted ? part.accountId : null })) })
+      allocations: excessAllocations })
     publish.push(await appendDepositEvent(tx, { ...common, id, sequence: ++sequence, kind: 'credit', amount: excess,
       sourceEventId: source.id, creditTransactionId, branchId: booking.branchId, postingState: 'not_applicable',
     }, { ...audit, beforeLiability: excess, afterLiability: '0' }))
   } else if (input.method) {
-    if (excessAllocations.some(part => part.accountId !== source.advanceAccountId)) {
-      throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
-    }
+    if (!source) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
     const [refund] = await tx.insert(serviceDepositRefunds).values({ tenantId, depositId: deposit.id,
       operationId: input.saleId, branchId: collecting, requestedBy: input.actorId, purpose: 'excess',
       checkoutMethod: input.method, state: 'due', amount: excess, currency }).returning({ id: serviceDepositRefunds.id })
@@ -226,40 +250,19 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
       publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence, kind: 'refund',
         amount: excess, branchId: collecting, postingState: 'disabled', method: 'cash', refundId: refund.id,
         sourceEventId: source.id, reference: input.saleId, posOpeningEntryId: input.openingId,
-      }, { ...audit, beforeLiability: excess, afterLiability: '0' }, { date, tenderAccountId: account }))
+      }, { ...audit, beforeLiability: excess, afterLiability: '0' }, { date, tenderAccountId: account,
+        allocations: excessAllocations }))
       await tx.update(serviceDepositRefundInstructions).set({ state: 'confirmed', version: 3, updatedAt: now,
         evidence: input.saleId }).where(and(eq(serviceDepositRefundInstructions.tenantId, tenantId),
         eq(serviceDepositRefundInstructions.id, instruction.id)))
       refundDue = false
     }
   }
-  if (plan.deferred > BigInt(0)) {
-    // The deposit already waits for a refund: the excess of the sale joins that
-    // refund, so the customer is paid for the money once and never twice for
-    // the same money. The request that is already open keeps its amount, and
-    // the excess becomes a request of its own: the money is promised to the
-    // customer either way, and the till never asks how it should be paid.
-    const open = context.openRefund
-    if (!open) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
-    const receipt = leftovers[0]?.receipt.event
-    const method = receipt?.method && ['cash', 'wamd', 'bank_transfer'].includes(receipt.method)
-      ? receipt.method : 'bank_transfer'
-    // The request of the excess is written once: a retry of the same sale (the
-    // same key) never opens a third request for the same money. The request
-    // that is already there is the one of this sale.
-    await tx.insert(serviceDepositRefunds).values({
-      tenantId, depositId: deposit.id, operationId: input.saleId, branchId: collecting,
-      requestedBy: input.actorId, purpose: 'excess', checkoutMethod: method,
-      reason: 'Excess of the sale', state: 'due', amount: fromMinor(plan.deferred, currency), currency,
-    }).onConflictDoNothing({
-      target: [serviceDepositRefunds.tenantId, serviceDepositRefunds.depositId, serviceDepositRefunds.operationId],
-    })
-  }
   // The money the salon still owes on this deposit: EVERY open request of it,
   // the one that was already open and the one of the excess of the sale.
   const openRefunds = await readOpenDepositRefunds(tx, deposit)
   const openTotal = openRefunds.reduce((total, row) => total + toMinor(row.refund.amount, currency), BigInt(0))
-  const state = refundDue || plan.deferred > BigInt(0) || deposit.state === 'refund_due' ? 'refund_due' : 'settled'
+  const state = refundDue || deposit.state === 'refund_due' ? 'refund_due' : 'settled'
   await tx.update(serviceDeposits).set({
     state, updatedAt: now, version: deposit.version + 1 }).where(where)
   return { refundDue: state === 'refund_due', refundAmount: fromMinor(openTotal, currency),

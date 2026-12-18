@@ -8,7 +8,18 @@ import { createExactGLEntries } from '@/lib/accounting/gl'
 
 export async function convertDepositCredit(tx: TenantDb, input: {
   tenantId: string; customerId: string; sourceId: string; actorId: string; eventId: string
-  amount: string; currency: string; allocations: { accountId: string | null; amount: string }[]; date: string
+  amount: string; currency: string
+  /**
+   * The share of every receipt that funds the credit.
+   *
+   * A receipt that WAS booked carries the liability of the customer: the
+   * money moves from that liability to the liability of the store credit of
+   * the customer. A receipt that was NEVER booked carries no voucher: the
+   * money is booked now, on the account it came in through, against the
+   * liability of the store credit of the customer.
+   */
+  allocations: { accountId: string | null; amount: string; posted: boolean }[]
+  date: string
 }) {
   const key = and(eq(customers.tenantId, input.tenantId), eq(customers.id, input.customerId))
   const [customer] = await tx.select({ balance: customers.balance }).from(customers).where(key).for('update')
@@ -25,24 +36,38 @@ export async function convertDepositCredit(tx: TenantDb, input: {
   }).returning({ id: customerCreditTransactions.id })
   if (settings?.autoPostSales) {
     const target = settings.advanceAccountId
-    // The money that was never booked is not booked now either: there is no
-    // liability of the customer to release for it.
-    const transfers = input.allocations.filter(part => part.accountId && part.accountId !== target)
-    if (transfers.length) {
+    // The money of a receipt that WAS booked moves from the liability it was
+    // booked on to the liability of the store credit of the customer: the
+    // money of the customer stays outstanding (FR-005). The money of a
+    // receipt that was NEVER booked carries no voucher, so it is booked now,
+    // on the account it came in through, against the liability of the store
+    // credit of the customer.
+    const booked = input.allocations.filter(part => part.accountId && part.posted && part.accountId !== target)
+    const collected = input.allocations.filter(part => part.accountId && !part.posted)
+    const legs = [...booked, ...collected]
+    if (legs.length) {
       if (!target) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
       const liability = (account: { currency: string; root_type: string } | null) => {
         if (!account || account.currency !== input.currency || account.root_type !== 'liability') {
           throw new Error('DEPOSIT_GL_ACCOUNTS_INVALID')
         }
       }
+      const asset = (account: { currency: string; root_type: string } | null) => {
+        if (!account || account.currency !== input.currency || account.root_type !== 'asset') {
+          throw new Error('DEPOSIT_GL_ACCOUNTS_INVALID')
+        }
+      }
+      const bookedAccounts = [...new Set(booked.map(part => part.accountId!))]
+      const collectedAccounts = [...new Set(collected.map(part => part.accountId!))]
       await createExactGLEntries(tx, {
         tenantId: input.tenantId, postingDate: input.date, voucherType: 'service_deposit', voucherId: input.eventId,
         entries: [
-          ...transfers.map(part => ({ accountId: part.accountId!, debit: part.amount, credit: '0' })),
-          { accountId: target, debit: '0', credit: sumMoney(transfers.map(part => part.amount), input.currency) },
+          ...legs.map(part => ({ accountId: part.accountId!, debit: part.amount, credit: '0' })),
+          { accountId: target, debit: '0', credit: sumMoney(legs.map(part => part.amount), input.currency) },
         ],
         accounts: [
-          ...[...new Set(transfers.map(part => part.accountId!))].map(accountId => ({ accountId, check: liability })),
+          ...bookedAccounts.map(accountId => ({ accountId, check: liability })),
+          ...collectedAccounts.map(accountId => ({ accountId, check: asset })),
           { accountId: target, check: liability },
         ],
       })

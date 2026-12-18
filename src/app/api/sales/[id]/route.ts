@@ -456,9 +456,12 @@ export async function GET(
         headerPaymentMethod: layawaySubstitution.unverified
           ? undefined
           : (sale.paymentMethod ?? undefined),
+        // The money of the deposit of an appointment is never a tender of
+        // the sale: it is paid back to the customer advance, never out of the
+        // drawer of the till.
         headerPaidAmount: layawaySubstitution.unverified
           ? undefined
-          : moneyText(sale.paidAmount, currency),
+          : subMoney(sale.paidAmount, allocations.appointmentAdvance ?? '0', currency),
         // The money of the sale that was paid before the tenders existed.
         legacyHeaderAmount: allocations.legacyHeaderPaid,
       }

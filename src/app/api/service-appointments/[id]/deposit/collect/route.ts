@@ -1,7 +1,8 @@
 import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
-import { bookingFailure, bookingWriteRouteError, parseBookingWrite } from '@/lib/appointments/booking/http'
+import { bookingFailure, parseBookingWrite } from '@/lib/appointments/booking/http'
+import { depositRouteError } from '@/lib/appointments/deposits/route-error'
 import { collectDeposit, collectionConflict, depositCollectionSchema } from '@/lib/appointments/deposits/collection'
 import { bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
 
@@ -17,6 +18,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     result.publish?.()
     return result.response
   } catch (error) {
-    return collectionConflict(error) ?? bookingWriteRouteError(error)
+    return collectionConflict(error) ?? depositRouteError(error)
   }
 }

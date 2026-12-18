@@ -9,7 +9,7 @@ import { button, primary } from '@/components/attendance/presentation'
 import { BookingSelect, bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError } from './booking-ui'
 import { usePendingBookingWrite } from './pending-write'
 
-type Method = 'cash' | 'wamd' | 'bank_transfer'
+type Method = 'cash' | 'wamd' | 'bank_transfer' | 'credit'
 type Refund = {
   id: string; appointmentId: string; state: 'due' | 'selected' | 'uncertain'; version: number
   amount: string; currency: string; method: Method | null; maskedDestination: string | null; methods: Method[]
@@ -33,7 +33,7 @@ function RefundCard({ refund, openings, reload }: { refund: Refund; openings: Op
   const { pending, remember, clear } = usePendingBookingWrite<object, string>('manual-refund', refund.id)
   const opening = openings.find(row => row.id === openingId)
   const label = (value: Method) => value === 'bank_transfer' ? t('deposit.bankTransfer')
-    : value === 'wamd' ? t('deposit.wamd') : t('deposit.cash')
+    : value === 'wamd' ? t('deposit.wamd') : value === 'credit' ? t('deposit.credit') : t('deposit.cash')
   const disabled = busy || !!pending
 
   async function submit(endpoint: string, body: object) {
@@ -72,13 +72,20 @@ function RefundCard({ refund, openings, reload }: { refund: Refund; openings: Op
     {refund.state === 'due' ? <>
       <BookingSelect label={t('refund.method')} rows={refund.methods.map(value => ({ id: value, label: label(value) }))}
         value={method} disabled={disabled} setValue={value => { setMethod(value); setDestination('') }} />
-      {method && method !== 'cash' && <Input aria-label={t(method === 'wamd' ? 'refund.mobile' : 'refund.iban')}
+      {method && method !== 'cash' && method !== 'credit' && <Input
+        aria-label={t(method === 'wamd' ? 'refund.mobile' : 'refund.iban')}
         value={destination} disabled={disabled} onValueChange={setDestination} className={control} />}
-      <Button className={primary} disabled={disabled || !method || (method !== 'cash' && !destination.trim())}
+      <Button className={primary} disabled={disabled || !method
+        || (method !== 'cash' && method !== 'credit' && !destination.trim())}
         onClick={() => submit('select', { version: refund.version, amount: refund.amount.replace(/(\.\d{2})0$/, '$1'),
-          method, ...(method !== 'cash' && { destination }) })}>{t('refund.claim')}</Button>
+          method, ...(method !== 'cash' && method !== 'credit' && { destination }) })}>{t('refund.claim')}</Button>
     </> : <>
       <p role="status">{t(refund.state === 'uncertain' ? 'refund.uncertain' : 'refund.selected')}</p>
+      {refund.method === 'credit' ? <>
+        <p>{t('refund.creditNotice')}</p>
+        <Button className={primary} disabled={disabled}
+          onClick={() => submit('confirm', { version: refund.version, confirmed: true })}>{t('refund.creditConfirm')}</Button>
+      </> : <>
       {refund.method === 'cash' && (openings.length ? <BookingSelect label={t('deposit.shift')} disabled={disabled}
         rows={openings.map(row => ({ id: row.id, label: row.name }))} value={openingId} setValue={setOpeningId} />
         : <p>{t('refund.noDrawer')}</p>)}
@@ -95,6 +102,7 @@ function RefundCard({ refund, openings, reload }: { refund: Refund; openings: Op
           : <Button className={button} disabled={disabled || !reference.trim()}
             onClick={() => submit('reconcile', { version: refund.version, reference, outcome: 'unpaid' })}>{t('refund.provenUnpaid')}</Button>}
       </div>
+      </>}
     </>}
     {pending && !busy && <Button className={button} onClick={() => submit(pending.display ?? 'confirm', pending.body)}>
       {t('retryWrite')}

@@ -1,7 +1,8 @@
 import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
-import { bookingFailure, bookingWriteRouteError, parseBookingWrite } from '@/lib/appointments/booking/http'
+import { bookingFailure, parseBookingWrite } from '@/lib/appointments/booking/http'
+import { depositRouteError } from '@/lib/appointments/deposits/route-error'
 import { publishBooking } from '@/lib/appointments/booking/create'
 import { agreeDeposit, depositTermsSchema, readDeposit } from '@/lib/appointments/deposits/collection'
 import { bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
@@ -16,7 +17,7 @@ export async function GET(_request: Request, context: Context) {
   try {
     return await withTenant(session, tx => readDeposit(tx, session, scopeOf(session), id.data))
   } catch (error) {
-    return bookingWriteRouteError(error)
+    return depositRouteError(error)
   }
 }
 
@@ -35,6 +36,6 @@ export async function PUT(request: Request, context: Context) {
     }
     return response
   } catch (error) {
-    return bookingWriteRouteError(error)
+    return depositRouteError(error)
   }
 }

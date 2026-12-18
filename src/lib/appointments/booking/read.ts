@@ -16,9 +16,9 @@ import { bookableService } from './services'
 import { bookingDayBounds, bookingLocalDate, bookingTimes } from './time'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import type { Identity } from '@/lib/attendance/access'
-import { serviceDepositEvents, serviceDeposits } from '@/lib/db/schema'
+import { serviceDeposits } from '@/lib/db/schema'
 import { authorizeDepositBranches } from '../deposits/access'
-import { readDepositLiability } from '../deposits/liability'
+import { depositLeftovers, readDepositLiability } from '../deposits/liability'
 import { fromMinor, toMinor } from '@/lib/money/money'
 import type { ExcessMethod } from '../deposits/checkout-plan'
 
@@ -74,33 +74,37 @@ export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionCo
   if (active.length !== ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
   const [deposit] = await tx.select().from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, tenantId),
     eq(serviceDeposits.appointmentId, id)))
+  // A deposit that was already applied to a sale is never applied to another
+  // one: the appointment that carries it was sold once, and the money of the
+  // deposit was spent on that sale. The draft of a second invoice is refused.
+  if (deposit?.saleId) return bookingFailure('DEPOSIT_CHECKOUT_CHANGED', 409)
   const [tenant] = await tx.select({ country: tenants.country, currency: tenants.currency })
     .from(tenants).where(eq(tenants.id, tenantId))
-  const choices: ExcessMethod[] = []
-  if (deposit?.state === 'held' && await authorizeDepositBranches(tx, session, 'payout', [branchId])) {
-    choices.push('cash', 'credit')
-    const [source] = await tx.select({ method: serviceDepositEvents.method }).from(serviceDepositEvents).where(and(
-      eq(serviceDepositEvents.tenantId, tenantId), eq(serviceDepositEvents.depositId, deposit.id), eq(serviceDepositEvents.kind, 'collect'),
-    ))
-    if (source?.method === 'online') {
-      choices.push('bank_transfer')
-      if (deposit.currency === 'KWD' && tenant?.country === 'KW' && tenant.currency === 'KWD') choices.push('wamd')
-    }
-  }
   const currency = deposit?.currency ?? tenant?.currency ?? 'KWD'
   // The money the deposit still holds: the refunds that were already paid out
   // and the ones that are already promised come out of it first.
   const liability = deposit ? await readDepositLiability(tx, deposit) : null
   const available = liability?.free ?? BigInt(0)
-  // A deposit that waits for a refund gives the excess back with that refund,
-  // so the till never offers a second way of paying it out.
-  const deferred = deposit?.state === 'refund_due'
   const prices = new Map(active.map(item => [item.id, toMinor(item.price ?? '0', currency)]))
   const price = snapshots.reduce((sum, line) => sum + (prices.get(line.itemId) ?? BigInt(0)), BigInt(0))
+  // The deposit pays the bill of the sale with its oldest receipts first, so
+  // the excess is funded by the receipts that are left after the bill: the
+  // methods of the payment link are offered only when one of THOSE receipts
+  // is a receipt of the payment link.
+  const leftovers = depositLeftovers(liability?.sources ?? [], price < available ? price : available)
+  const choices: ExcessMethod[] = []
+  if (deposit && ['held', 'refund_due'].includes(deposit.state)
+    && await authorizeDepositBranches(tx, session, 'payout', [branchId])) {
+    choices.push('cash', 'credit')
+    if (leftovers.some(part => part.source.event.method === 'online')) {
+      choices.push('bank_transfer')
+      if (deposit.currency === 'KWD' && tenant?.country === 'KW' && tenant.currency === 'KWD') choices.push('wamd')
+    }
+  }
   return bookingSuccess({ appointment: { id, version, depositVersion: deposit?.version ?? null },
     deposit: { available: fromMinor(available, currency), choices, collectingBranchId: deposit?.collectingBranchId ?? null,
       due: fromMinor(price > available ? price - available : BigInt(0), currency),
-      excess: fromMinor(!deferred && available > price ? available - price : BigInt(0), currency) },
+      excess: fromMinor(available > price ? available - price : BigInt(0), currency) },
     customerId: customer.id, lines: snapshots.map(line => ({ ...line,
     performers: [{ userId: target.staffUserId, shareBps: 10000 }],
   })) })

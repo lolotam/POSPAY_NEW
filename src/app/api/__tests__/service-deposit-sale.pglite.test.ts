@@ -189,7 +189,7 @@ it('settles a deposit that was paid back in full like a deposit that was never t
     sale_id: null, state: 'settled' }])
 })
 
-it('pays the bill with the money the open refund has not claimed and joins the rest to that refund', async () => {
+it('pays the bill with the money the open refund has not claimed and asks for a choice for the rest', async () => {
   const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
   const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-01-02' })
   await seedBookingEvidence(pg.query.bind(pg), a, id)
@@ -217,36 +217,43 @@ it('pays the bill with the money the open refund has not claimed and joins the r
   const checkout = { appointment: { id, version: 1, depositVersion: 1 }, saleId,
     actorId: a.actor, branchId: a.east, customerId: a.customer, currency: 'KWD', bill: '1.000',
     lines: [{ itemId: a.item, quantity: 1, performers: [{ userId: a.staff, shareBps: 10000 }] }] }
-  const plan = await withTenant(session, tx => prepareDepositCheckout(tx, session, COMPANY_SCOPE, checkout))
+  // The excess of the sale is never paid out on its own: the cashier
+  // chooses how it leaves the salon, every time.
+  await expect(withTenant(session, tx => prepareDepositCheckout(tx, session, COMPANY_SCOPE, checkout)))
+    .rejects.toThrow('DEPOSIT_EXCESS_REQUIRED')
+  const chosen = { ...checkout, appointment: { ...checkout.appointment,
+    excess: { method: 'credit' as const, amount: '0.500' } } }
+  const plan = await withTenant(session, tx => prepareDepositCheckout(tx, session, COMPANY_SCOPE, chosen))
   // The 0.500 the refund has claimed is not spent on the invoice, and the
-  // 0.500 that is left joins that refund instead of opening a second one.
+  // 0.500 that is left is paid out with the choice of the cashier.
   expect(plan.plan.applied).toBe(BigInt(1000))
   expect(plan.plan.due).toBe(BigInt(0))
-  expect(plan.plan.excess).toBe(BigInt(0))
-  expect(plan.plan.deferred).toBe(BigInt(500))
+  expect(plan.plan.excess).toBe(BigInt(500))
   await withTenant(session, async tx => {
     await tx.insert(sales).values({ id: saleId, tenantId: a.tenantId, customerId: a.customer, branchId: a.east,
       invoiceNo: randomUUID(), subtotal: '1.000', total: '1.000', paidAmount: '1.000', status: 'partial' })
     await finishDepositCheckout(tx, plan, session, COMPANY_SCOPE, { actorId: a.actor, saleId, openingId: null,
-      method: undefined, usedStoreCredit: false })
+      method: 'credit', usedStoreCredit: false })
   })
   // The refund that was already open keeps its amount, and the excess of the
-  // sale becomes a request of its own: the customer is owed 1.000 in total.
+  // sale became the store credit of the customer: the customer is owed 0.500
+  // in total.
   expect((await pg.query('SELECT purpose, amount, state FROM service_deposit_refunds WHERE deposit_id=$1',
     [depositId])).rows).toEqual([
     { purpose: 'adjustment', amount: '0.500', state: 'due' },
-    { purpose: 'excess', amount: '0.500', state: 'due' },
   ])
+  expect((await pg.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
+    .toEqual([{ balance: '0.500' }])
   // The liability counts EVERY open request of the deposit: the money that is
-  // promised to the customer is the sum of the two requests, and none of it
-  // may be spent on the next invoice.
+  // promised to the customer is reserved, and none of it may be spent on the
+  // next invoice.
   const liability = await withTenant(session, tx => readDepositLiability(tx, plan.deposit!))
   expect({
     remaining: liability.remaining, reserved: liability.reserved, free: liability.free,
-  }).toEqual({ remaining: BigInt(1000), reserved: BigInt(1000), free: BigInt(0) })
-  expect((await pg.query('SELECT collected, applied, refunded, credited, state FROM service_deposits WHERE id=$1',
-    [depositId])).rows).toEqual([{ collected: '2.000', applied: '1.000', refunded: '0.000', credited: '0.000',
-    state: 'refund_due' }])
+  }).toEqual({ remaining: BigInt(500), reserved: BigInt(500), free: BigInt(0) })
+  expect((await pg.query('SELECT collected, applied, refunded, credited, refund_reserved, state FROM service_deposits WHERE id=$1',
+    [depositId])).rows).toEqual([{ collected: '2.000', applied: '1.000', refunded: '0.000', credited: '0.500',
+    refund_reserved: '0.500', state: 'refund_due' }])
 })
 
 it('moves converted credit from a historical advance account to the current account', async () => {
@@ -259,7 +266,7 @@ it('moves converted credit from a historical advance account to the current acco
     [a.tenantId, current])
   await withTenant({ user: { id: a.actor, tenantId: a.tenantId } }, tx => convertDepositCredit(tx, {
     tenantId: a.tenantId, customerId: a.customer, sourceId: randomUUID(), actorId: a.actor, eventId: event,
-    amount: '0.500', currency: 'KWD', allocations: [{ accountId: a.advance, amount: '0.500' }],
+    amount: '0.500', currency: 'KWD', allocations: [{ accountId: a.advance, amount: '0.500', posted: true }],
     date: new Date().toISOString().slice(0, 10),
   }))
   expect((await pg.query(`SELECT account_id, debit, credit FROM gl_entries WHERE voucher_id=$1 ORDER BY debit DESC`,
@@ -271,7 +278,7 @@ it('moves converted credit from a historical advance account to the current acco
 
 it('settles 2.000 of an 8.000 invoice and leaves the full invoice as the commission base', () => {
   expect(planDepositCheckout(BigInt(8000), BigInt(2000), undefined, [])).toEqual({
-    applied: BigInt(2000), due: BigInt(6000), excess: BigInt(0), deferred: BigInt(0),
+    applied: BigInt(2000), due: BigInt(6000), excess: BigInt(0),
   })
 })
 
@@ -282,7 +289,7 @@ it('requires a fresh, permitted choice for the exact excess', () => {
     .toThrow('DEPOSIT_EXCESS_CHANGED')
   for (const method of methods) {
     expect(planDepositCheckout(BigInt(1500), BigInt(2000), { method, amount: BigInt(500) }, methods))
-      .toEqual({ applied: BigInt(1500), due: BigInt(0), excess: BigInt(500), deferred: BigInt(0) })
+      .toEqual({ applied: BigInt(1500), due: BigInt(0), excess: BigInt(500) })
   }
   expect(() => planDepositCheckout(BigInt(1500), BigInt(2000), { method: 'cash', amount: BigInt(500) }, ['credit']))
     .toThrow('DEPOSIT_EXCESS_METHOD')

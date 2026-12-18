@@ -2,7 +2,8 @@ import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
 import { bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
-import { bookingFailure, bookingWriteRouteError, hasBookingConstraint, parseBookingWrite } from '../booking/http'
+import { bookingFailure, hasBookingConstraint, parseBookingWrite } from '../booking/http'
+import { depositRouteError } from './route-error'
 import { adjustmentRequest, approvalRequest, writeDepositException } from './exceptions'
 
 type Context = { params: Promise<{ id: string }> }
@@ -34,7 +35,7 @@ export function depositExceptionRoute(issue: boolean) {
       if (hasBookingConstraint(error, '23505', ['service_deposit_event_transfer_key'])) {
         return bookingFailure('DEPOSIT_TRANSFER_ALREADY_USED', 409)
       }
-      return bookingWriteRouteError(error)
+      return depositRouteError(error)
     }
   }
 }

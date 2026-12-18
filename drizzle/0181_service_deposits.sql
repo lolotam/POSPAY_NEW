@@ -36,7 +36,7 @@ CREATE TABLE "service_deposit_events" (
 	CONSTRAINT "service_deposit_events_operation_key" UNIQUE NULLS NOT DISTINCT("tenant_id","deposit_id","operation_id","kind","source_event_id"),
 	CONSTRAINT "service_deposit_events_timestamps" CHECK (isfinite(created_at)),
 	CONSTRAINT "service_deposit_event_amount" CHECK (sequence > 0 AND isfinite(occurred_at) AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
-    AND ((kind IN ('collect', 'adjust_in', 'apply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)
+    AND ((kind IN ('collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)
       OR (kind IN ('move', 'waive', 'decision', 'approve') AND amount = 0))),
 	CONSTRAINT "service_deposit_event_actor" CHECK ((actor_kind = 'staff' AND actor_id IS NOT NULL) OR
     (actor_kind = 'gateway' AND method IS NOT DISTINCT FROM 'online')),
@@ -50,7 +50,7 @@ CREATE TABLE "service_deposit_events" (
       OR (kind NOT IN ('approve', 'waive') AND approval_evidence IS NULL))),
 	CONSTRAINT "service_deposit_event_posting" CHECK (posting_state IN ('posted', 'disabled', 'not_applicable')
     AND (posting_state <> 'posted' OR advance_account_id IS NOT NULL)
-    AND ((kind IN ('apply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))
+    AND ((kind IN ('apply', 'unapply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))
     AND ((kind = 'apply') = (sale_id IS NOT NULL))
     AND ((kind = 'refund') = (refund_id IS NOT NULL))
     AND ((kind = 'credit') = (credit_transaction_id IS NOT NULL))),
@@ -89,6 +89,7 @@ CREATE TABLE "service_deposit_refund_instructions" (
 	CONSTRAINT "service_deposit_instruction_refund_key" UNIQUE("tenant_id","refund_id"),
 	CONSTRAINT "deposit_instruction_method" CHECK (
     (method = 'cash' AND destination IS NULL AND bank_account_id IS NULL)
+    OR (method = 'credit' AND destination IS NULL AND bank_account_id IS NULL)
     OR (method IN ('wamd', 'bank_transfer') AND COALESCE(btrim(destination), '') <> '' AND bank_account_id IS NOT NULL)),
 	CONSTRAINT "deposit_instruction_state" CHECK (
     state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND version >= 2
@@ -128,7 +129,7 @@ CREATE TABLE "service_deposit_refunds" (
 	CONSTRAINT "service_deposit_refunds_target_key" UNIQUE("tenant_id","deposit_id","id"),
 	CONSTRAINT "service_deposit_refunds_timestamps" CHECK (isfinite(created_at) AND isfinite(updated_at) AND version > 0),
 	CONSTRAINT "service_deposit_refund_state" CHECK (
-    purpose IN ('cancel', 'no_show', 'excess', 'adjustment') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
+    purpose IN ('cancel', 'no_show', 'excess', 'adjustment', 'return') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
     AND (purpose <> 'adjustment' OR (approved_by IS NOT NULL AND COALESCE(btrim(reason), '') <> ''))
     AND ((state = 'due' AND selected_by IS NULL AND selected_at IS NULL AND requested_method IS NULL)
       OR (state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND selected_by IS NOT NULL
@@ -140,8 +141,8 @@ CREATE TABLE "service_deposit_refunds" (
         AND payout_reference IS NULL))
     AND (state <> 'rejected' OR COALESCE(btrim(reason), '') <> '')),
 	CONSTRAINT "service_deposit_refund_method" CHECK (
-    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer'))
-    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer'))
+    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer', 'credit'))
+    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer', 'credit'))
     AND ((purpose = 'excess' AND COALESCE(checkout_method, '') IN ('cash', 'wamd', 'bank_transfer')
         AND (requested_method IS NULL OR requested_method = checkout_method))
       OR (purpose <> 'excess' AND checkout_method IS NULL))
@@ -152,11 +153,11 @@ CREATE TABLE "service_deposit_refunds" (
         AND destination_iban_ref IS NULL)
       OR (requested_method IS NOT DISTINCT FROM 'bank_transfer' AND COALESCE(btrim(destination_iban_ref), '') <> ''
         AND destination_mobile_ref IS NULL)
-      OR ((requested_method IS NULL OR requested_method = 'cash') AND destination_mobile_ref IS NULL
+      OR ((requested_method IS NULL OR requested_method IN ('cash', 'credit')) AND destination_mobile_ref IS NULL
         AND destination_iban_ref IS NULL))
     AND ((state = 'confirmed' AND actual_method IN ('wamd', 'bank_transfer')
         AND COALESCE(btrim(transfer_reference), '') <> '' AND transfer_reference = btrim(transfer_reference))
-      OR ((state <> 'confirmed' OR actual_method = 'cash') AND transfer_reference IS NULL)))
+      OR ((state <> 'confirmed' OR actual_method IN ('cash', 'credit')) AND transfer_reference IS NULL)))
 );
 --> statement-breakpoint
 CREATE TABLE "service_deposit_work" (
@@ -466,6 +467,7 @@ BEGIN
     WHEN 'held' THEN NEW.state IN ('decision_due', 'refund_due', 'settled')
     WHEN 'decision_due' THEN NEW.state IN ('refund_due', 'settled')
     WHEN 'refund_due' THEN NEW.state IN ('held', 'settled')
+    WHEN 'settled' THEN NEW.state IN ('refund_due')
     ELSE false
   END) THEN
     RAISE EXCEPTION USING ERRCODE = 'P4011', MESSAGE = 'SERVICE_DEPOSIT_STATE_TRANSITION_INVALID';
@@ -477,14 +479,33 @@ BEGIN
       AND inserted_xact = pg_current_xact_id()::text), 0) AS received_in_xact,
     count(*) FILTER (WHERE kind = 'collect' AND branch_id = NEW.collecting_branch_id
       AND inserted_xact = pg_current_xact_id()::text) AS branch_receipts,
-    COALESCE(sum(amount) FILTER (WHERE kind = 'apply'), 0) AS applied,
+    COALESCE(sum(amount) FILTER (WHERE kind = 'apply'), 0)
+      - COALESCE(sum(amount) FILTER (WHERE kind = 'unapply'), 0) AS applied,
     COALESCE(sum(amount) FILTER (WHERE kind = 'refund'), 0) AS refunded,
     COALESCE(sum(amount) FILTER (WHERE kind = 'credit'), 0) AS credited,
     count(*) FILTER (WHERE kind = 'waive') AS waivers,
-    count(*) FILTER (WHERE currency <> NEW.currency) AS mismatches
+    count(*) FILTER (WHERE currency <> NEW.currency) AS mismatches,
+    COALESCE((
+      SELECT sum(request.amount)
+      FROM public.service_deposit_refunds AS request
+      LEFT JOIN public.service_deposit_refund_instructions AS instruction
+        ON instruction.tenant_id = request.tenant_id AND instruction.refund_id = request.id
+      WHERE request.tenant_id = NEW.tenant_id AND request.deposit_id = NEW.id
+        AND request.state = 'due'
+        AND (instruction.id IS NULL OR instruction.state IN ('selected', 'uncertain'))
+        AND NOT EXISTS (
+          SELECT 1 FROM public.service_deposit_events AS payout
+          WHERE payout.tenant_id = request.tenant_id AND payout.refund_id = request.id
+            AND payout.kind = 'refund')
+    ), 0) AS open_reserved
   INTO facts
   FROM public.service_deposit_events
   WHERE tenant_id = NEW.tenant_id AND deposit_id = NEW.id;
+
+  -- The money the open requests of the deposit have claimed is the reservation
+  -- of the deposit. The row carries it, and it is the projection of the
+  -- requests: a writer that does not have the right to change it never does.
+  NEW.refund_reserved := facts.open_reserved;
 
   -- Project append-only settlement facts without granting application writers UPDATE on these columns.
   -- The refunded column is projected with them: a refund event that the transaction
@@ -494,7 +515,7 @@ BEGIN
     IF EXISTS (
       SELECT 1 FROM public.service_deposit_events
       WHERE tenant_id = NEW.tenant_id AND deposit_id = NEW.id
-        AND kind IN ('apply', 'credit', 'refund') AND inserted_xact = pg_current_xact_id()::text
+        AND kind IN ('apply', 'unapply', 'credit', 'refund') AND inserted_xact = pg_current_xact_id()::text
     ) THEN
       NEW.applied := facts.applied;
       NEW.credited := facts.credited;
@@ -519,10 +540,10 @@ BEGIN
       SELECT 1 FROM public.service_deposit_events
       WHERE tenant_id = NEW.tenant_id AND deposit_id = NEW.id
         AND kind = 'apply' AND sale_id IS DISTINCT FROM NEW.sale_id)
-    OR (facts.collected, facts.applied, facts.credited)
-       IS DISTINCT FROM (NEW.collected, NEW.applied, NEW.credited)
-    OR (NEW.refunded <> 0 AND NEW.refunded <> facts.refunded)
+    OR (facts.collected, facts.applied, facts.credited, facts.refunded)
+       IS DISTINCT FROM (NEW.collected, NEW.applied, NEW.credited, NEW.refunded)
     OR facts.applied + facts.refunded + facts.credited > facts.collected
+    OR ((NEW.state = 'refund_due') <> (facts.open_reserved > 0))
     OR (NEW.state = 'refund_due' AND NOT EXISTS (
       SELECT 1 FROM public.service_deposit_refunds AS request
       LEFT JOIN public.service_deposit_refund_instructions AS instruction
@@ -610,6 +631,19 @@ BEGIN
       AND payout.kind = 'refund' AND payout.inserted_xact = pg_current_xact_id()::text
       AND payout.method = NEW.method AND payout.reference = NEW.evidence
       AND payout.amount = request.amount AND payout.currency = request.currency AND payout.branch_id = request.branch_id
+  ) AND NOT EXISTS (
+    -- The store credit of the customer is not a payout: the instruction that
+    -- claims it is confirmed by the credit event of the deposit, and the
+    -- transaction of the credit is its evidence. The rules of the payout stay
+    -- exactly as they were.
+    SELECT 1 FROM public.service_deposit_events AS credit
+    JOIN public.service_deposit_refunds AS request ON request.tenant_id = credit.tenant_id AND request.id = NEW.refund_id
+    WHERE credit.tenant_id = NEW.tenant_id AND credit.deposit_id = NEW.deposit_id
+      AND NEW.method = 'credit' AND credit.kind = 'credit'
+      AND credit.inserted_xact = pg_current_xact_id()::text
+      AND credit.credit_transaction_id::text = NEW.evidence
+      AND credit.amount = request.amount AND credit.currency = request.currency AND credit.branch_id = request.branch_id
+      AND request.deposit_id = NEW.deposit_id AND request.state = 'due'
   ) THEN
     RAISE EXCEPTION USING ERRCODE = 'P4016', MESSAGE = 'SERVICE_DEPOSIT_REFUND_EVENT_REQUIRED_IN_TRANSACTION';
   END IF;

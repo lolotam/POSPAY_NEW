@@ -60,6 +60,8 @@
     "provenPaid": "Confirm proven payment",
     "markUncertain": "Mark outcome uncertain",
     "provenUnpaid": "Confirm proven nonpayment",
+    "creditNotice": "The deposit money becomes the store credit of the customer. No cash leaves the till.",
+    "creditConfirm": "Convert to customer credit",
     "retry": "Retry refund queue"
   },
   "deposit": {
@@ -83,6 +85,7 @@
     "knet": "KNET terminal",
     "wamd": "Wamd",
     "bankTransfer": "Bank transfer",
+    "credit": "Customer credit",
     "unavailable": "No eligible collection method. Check the register shift or bank setup.",
     "offline": "Connect to the internet to collect a deposit.",
     "done": "Done"
@@ -188,6 +191,10 @@
     "DEPOSIT_TRANSFER_ALREADY_USED": "This transfer reference has already been recorded.",
     "DEPOSIT_TENDER_UNAVAILABLE": "This payment method has no eligible account. Check accounting settings.",
     "DEPOSIT_BRANCH_CHANGED": "The appointment branch changed. Reload before collecting.",
+    "DEPOSIT_CHECKOUT_CHANGED": "The deposit changed. Reload the appointment before selling it again.",
+    "DEPOSIT_GL_ACCOUNTS_MISSING": "The customer advance account is not set. Fix the accounting settings first.",
+    "DEPOSIT_GL_ACCOUNTS_INVALID": "The customer advance account is inactive or of the wrong type. Fix the accounting settings first.",
+    "DEPOSIT_CREDIT_UNAVAILABLE": "This refund is paid out and cannot become customer credit.",
     "POS_DRAFT_UNAVAILABLE": "This register cannot import the appointment draft.",
     "offline": "You are offline. Reconnect before sending the request.",
     "uncertain": "The result is uncertain. Reload the agenda and retry the same request.",

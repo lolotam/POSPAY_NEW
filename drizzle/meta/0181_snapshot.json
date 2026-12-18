@@ -1,5 +1,5 @@
 {
-  "id": "fa8b6f7b-b0db-44e1-9dd0-81a9f7f4911d",
+  "id": "9f04e429-c304-4578-9ebc-822f2c3fa24d",
   "prevId": "274a40ee-35e0-405d-9524-56f7c3048406",
   "version": "7",
   "dialect": "postgresql",
@@ -43859,7 +43859,7 @@
         },
         "service_deposit_event_amount": {
           "name": "service_deposit_event_amount",
-          "value": "sequence > 0 AND isfinite(occurred_at) AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')\n    AND ((kind IN ('collect', 'adjust_in', 'apply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)\n      OR (kind IN ('move', 'waive', 'decision', 'approve') AND amount = 0))"
+          "value": "sequence > 0 AND isfinite(occurred_at) AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')\n    AND ((kind IN ('collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit') AND amount > 0 AND amount < 'Infinity'::numeric)\n      OR (kind IN ('move', 'waive', 'decision', 'approve') AND amount = 0))"
         },
         "service_deposit_event_actor": {
           "name": "service_deposit_event_actor",
@@ -43875,7 +43875,7 @@
         },
         "service_deposit_event_posting": {
           "name": "service_deposit_event_posting",
-          "value": "posting_state IN ('posted', 'disabled', 'not_applicable')\n    AND (posting_state <> 'posted' OR advance_account_id IS NOT NULL)\n    AND ((kind IN ('apply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))\n    AND ((kind = 'apply') = (sale_id IS NOT NULL))\n    AND ((kind = 'refund') = (refund_id IS NOT NULL))\n    AND ((kind = 'credit') = (credit_transaction_id IS NOT NULL))"
+          "value": "posting_state IN ('posted', 'disabled', 'not_applicable')\n    AND (posting_state <> 'posted' OR advance_account_id IS NOT NULL)\n    AND ((kind IN ('apply', 'unapply', 'refund', 'credit')) = (source_event_id IS NOT NULL) OR (kind IN ('adjust_in', 'waive') OR (kind = 'decision' AND approver_id IS NOT NULL)))\n    AND ((kind = 'apply') = (sale_id IS NOT NULL))\n    AND ((kind = 'refund') = (refund_id IS NOT NULL))\n    AND ((kind = 'credit') = (credit_transaction_id IS NOT NULL))"
         },
         "service_deposit_event_method": {
           "name": "service_deposit_event_method",
@@ -44085,7 +44085,7 @@
       "checkConstraints": {
         "deposit_instruction_method": {
           "name": "deposit_instruction_method",
-          "value": "\n    (method = 'cash' AND destination IS NULL AND bank_account_id IS NULL)\n    OR (method IN ('wamd', 'bank_transfer') AND COALESCE(btrim(destination), '') <> '' AND bank_account_id IS NOT NULL)"
+          "value": "\n    (method = 'cash' AND destination IS NULL AND bank_account_id IS NULL)\n    OR (method = 'credit' AND destination IS NULL AND bank_account_id IS NULL)\n    OR (method IN ('wamd', 'bank_transfer') AND COALESCE(btrim(destination), '') <> '' AND bank_account_id IS NOT NULL)"
         },
         "deposit_instruction_state": {
           "name": "deposit_instruction_state",
@@ -44470,15 +44470,15 @@
         },
         "service_deposit_refund_state": {
           "name": "service_deposit_refund_state",
-          "value": "\n    purpose IN ('cancel', 'no_show', 'excess', 'adjustment') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')\n    AND (purpose <> 'adjustment' OR (approved_by IS NOT NULL AND COALESCE(btrim(reason), '') <> ''))\n    AND ((state = 'due' AND selected_by IS NULL AND selected_at IS NULL AND requested_method IS NULL)\n      OR (state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND selected_by IS NOT NULL\n        AND selected_at IS NOT NULL AND isfinite(selected_at) AND requested_method IS NOT NULL))\n    AND ((state = 'confirmed' AND actual_method IS NOT NULL AND actual_method = requested_method\n        AND confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL AND isfinite(confirmed_at)\n        AND COALESCE(btrim(payout_reference), '') <> '' AND payout_reference = btrim(payout_reference))\n      OR (state <> 'confirmed' AND actual_method IS NULL AND confirmed_by IS NULL AND confirmed_at IS NULL\n        AND payout_reference IS NULL))\n    AND (state <> 'rejected' OR COALESCE(btrim(reason), '') <> '')"
+          "value": "\n    purpose IN ('cancel', 'no_show', 'excess', 'adjustment', 'return') AND amount > 0 AND amount < 'Infinity'::numeric AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')\n    AND (purpose <> 'adjustment' OR (approved_by IS NOT NULL AND COALESCE(btrim(reason), '') <> ''))\n    AND ((state = 'due' AND selected_by IS NULL AND selected_at IS NULL AND requested_method IS NULL)\n      OR (state IN ('selected', 'uncertain', 'confirmed', 'rejected') AND selected_by IS NOT NULL\n        AND selected_at IS NOT NULL AND isfinite(selected_at) AND requested_method IS NOT NULL))\n    AND ((state = 'confirmed' AND actual_method IS NOT NULL AND actual_method = requested_method\n        AND confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL AND isfinite(confirmed_at)\n        AND COALESCE(btrim(payout_reference), '') <> '' AND payout_reference = btrim(payout_reference))\n      OR (state <> 'confirmed' AND actual_method IS NULL AND confirmed_by IS NULL AND confirmed_at IS NULL\n        AND payout_reference IS NULL))\n    AND (state <> 'rejected' OR COALESCE(btrim(reason), '') <> '')"
         },
         "service_deposit_refund_method": {
           "name": "service_deposit_refund_method",
-          "value": "\n    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer'))\n    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer'))\n    AND ((purpose = 'excess' AND COALESCE(checkout_method, '') IN ('cash', 'wamd', 'bank_transfer')\n        AND (requested_method IS NULL OR requested_method = checkout_method))\n      OR (purpose <> 'excess' AND checkout_method IS NULL))\n    AND (currency = 'KWD' OR (requested_method IS DISTINCT FROM 'wamd' AND checkout_method IS DISTINCT FROM 'wamd'))\n    AND (COALESCE(requested_method IN ('wamd', 'bank_transfer'), false) = (bank_account_id IS NOT NULL))"
+          "value": "\n    (requested_method IS NULL OR requested_method IN ('cash', 'wamd', 'bank_transfer', 'credit'))\n    AND (actual_method IS NULL OR actual_method IN ('cash', 'wamd', 'bank_transfer', 'credit'))\n    AND ((purpose = 'excess' AND COALESCE(checkout_method, '') IN ('cash', 'wamd', 'bank_transfer')\n        AND (requested_method IS NULL OR requested_method = checkout_method))\n      OR (purpose <> 'excess' AND checkout_method IS NULL))\n    AND (currency = 'KWD' OR (requested_method IS DISTINCT FROM 'wamd' AND checkout_method IS DISTINCT FROM 'wamd'))\n    AND (COALESCE(requested_method IN ('wamd', 'bank_transfer'), false) = (bank_account_id IS NOT NULL))"
         },
         "service_deposit_refund_evidence": {
           "name": "service_deposit_refund_evidence",
-          "value": "\n    ((requested_method IS NOT DISTINCT FROM 'wamd' AND COALESCE(btrim(destination_mobile_ref), '') <> ''\n        AND destination_iban_ref IS NULL)\n      OR (requested_method IS NOT DISTINCT FROM 'bank_transfer' AND COALESCE(btrim(destination_iban_ref), '') <> ''\n        AND destination_mobile_ref IS NULL)\n      OR ((requested_method IS NULL OR requested_method = 'cash') AND destination_mobile_ref IS NULL\n        AND destination_iban_ref IS NULL))\n    AND ((state = 'confirmed' AND actual_method IN ('wamd', 'bank_transfer')\n        AND COALESCE(btrim(transfer_reference), '') <> '' AND transfer_reference = btrim(transfer_reference))\n      OR ((state <> 'confirmed' OR actual_method = 'cash') AND transfer_reference IS NULL))"
+          "value": "\n    ((requested_method IS NOT DISTINCT FROM 'wamd' AND COALESCE(btrim(destination_mobile_ref), '') <> ''\n        AND destination_iban_ref IS NULL)\n      OR (requested_method IS NOT DISTINCT FROM 'bank_transfer' AND COALESCE(btrim(destination_iban_ref), '') <> ''\n        AND destination_mobile_ref IS NULL)\n      OR ((requested_method IS NULL OR requested_method IN ('cash', 'credit')) AND destination_mobile_ref IS NULL\n        AND destination_iban_ref IS NULL))\n    AND ((state = 'confirmed' AND actual_method IN ('wamd', 'bank_transfer')\n        AND COALESCE(btrim(transfer_reference), '') <> '' AND transfer_reference = btrim(transfer_reference))\n      OR ((state <> 'confirmed' OR actual_method IN ('cash', 'credit')) AND transfer_reference IS NULL))"
         }
       },
       "isRLSEnabled": false

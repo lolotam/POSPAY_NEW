@@ -1,7 +1,8 @@
 import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
-import { bookingFailure, bookingWriteRouteError, parseBookingWrite } from '../booking/http'
+import { bookingFailure, parseBookingWrite } from '../booking/http'
+import { depositRouteError } from './route-error'
 import { bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
 import { cancelDepositLinkSchema, controlDepositLink, createDepositLinkSchema, readDepositLink,
   sendDepositLinkSchema } from './payment-link'
@@ -39,7 +40,7 @@ export function depositLinkRoute(action: 'read' | 'create' | 'cancel' | 'send') 
         action, attemptId: attemptId.data, input: write.input,
       }))
     } catch (error) {
-      return bookingWriteRouteError(error)
+      return depositRouteError(error)
     }
   }
 }

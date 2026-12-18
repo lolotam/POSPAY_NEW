@@ -8,18 +8,15 @@ export const appointmentCheckoutSchema = z.strictObject({
 })
 
 export function planDepositCheckout(bill: bigint, available: bigint,
-  choice: { method: ExcessMethod; amount: bigint } | undefined, allowed: readonly ExcessMethod[],
-  options?: { deferred?: boolean }) {
+  choice: { method: ExcessMethod; amount: bigint } | undefined, allowed: readonly ExcessMethod[]) {
   if (bill < BigInt(0) || available < BigInt(0)) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
   const applied = bill < available ? bill : available
   const excess = available - applied
-  if (excess > BigInt(0) && !choice) {
-    // The deposit already waits for a refund: the excess is paid out with that
-    // refund, so the till never asks how it should be paid.
-    if (options?.deferred) return { applied, due: bill - applied, excess: BigInt(0), deferred: excess }
-    throw new Error('DEPOSIT_EXCESS_REQUIRED')
-  }
+  // Every excess is paid out with an explicit choice of the cashier: the till
+  // never guesses how the money leaves the salon, and it never defers the
+  // choice to a request that was opened for another money.
+  if (excess > BigInt(0) && !choice) throw new Error('DEPOSIT_EXCESS_REQUIRED')
   if (choice && (excess === BigInt(0) || choice.amount !== excess)) throw new Error('DEPOSIT_EXCESS_CHANGED')
   if (choice && !allowed.includes(choice.method)) throw new Error('DEPOSIT_EXCESS_METHOD')
-  return { applied, due: bill - applied, excess, deferred: BigInt(0) }
+  return { applied, due: bill - applied, excess }
 }
