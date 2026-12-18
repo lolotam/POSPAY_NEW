@@ -2,7 +2,7 @@
 
 The model catalogue for POSPAY_NEW: which models we can use, through which CLI, what they cost, and
 what each one does in the pipeline today. Stage routing itself lives in [PIPELINE.md](PIPELINE.md);
-this file is the reference it draws on. Last updated 2026-12-19 (tiers and fallback).
+this file is the reference it draws on. Last updated 2026-12-19 (tiers, fallback, Neon reviewer).
 
 Prices are per 1M tokens in USD. We pay through subscriptions (coding plans), not per token, so API
 prices are a proxy for how fast a model drains a plan's quota, not a bill.
@@ -14,7 +14,7 @@ prices are a proxy for how fast a model drains a plan's quota, not a bill.
 | Implementer (all coding, fixes, debates that were M4) | DeepSeek-Flash, `--effort high` | mcode | 2026-12-18, trial; M4 and M3.1 Flash paused until DeepSeek is approved |
 | Spec, plan, plan critique | astra 6.3, high | Codex, read-only | 2026-12-11 |
 | Review (light/medium) | gpt-6.2-sol, medium | Codex, read-only | 2026-12-10 |
-| Review debate (heavy, money, security) | gemini carbon 4, high | agy | 2026-12-10 |
+| agy reviewer: light-tier review, review debate (heavy, money, security), rechecks | Gemini Neon, high (`gemini-4-neon-high`); replaced Carbon | agy | 2026-12-19 |
 | GitHub PR review (heavy tier, on `@codex review`) | Codex GitHub bot | GitHub | 2026-12-10 |
 | Implementer fallback (automatic, no owner card) when DeepSeek fails: quota (2056), error or stall | GLM-5.3-Flash (`zai-coding-plan/glm-5.3-flash`) | OpenCode | 2026-12-19 |
 | A Flash model fails the same issue twice | PM decides; gpt-6.2-sol may fix | Codex | 2026-12-19 |
@@ -28,8 +28,8 @@ Model tiers (owner, 2026-12-19). Compare models only within a tier:
 
 Rules that cut across models:
 
-- The reviewer is never from the implementer's family: when MiniMax (including DeepSeek on mcode)
-  implements, Codex or Carbon reviews.
+- The reviewer is never from the implementer's family: when MiniMax (including DeepSeek on mcode) or
+  GLM implements, Codex or Neon reviews.
 - No model outside the routing without an owner card. The only automatic switch is DeepSeek-Flash to
   GLM-5.3-Flash; report it.
 
@@ -104,10 +104,32 @@ Source: Z.AI pricing page (docs.z.ai), pasted by the owner 2026-12-19.
 
 ## Antigravity (agy: Ultra account and several Pro accounts)
 
-| Model | Used for |
-|---|---|
-| gemini carbon 4, high (`gemini-4-carbon-high`) | review debate on heavy, money and security PRs |
-| gemini hydrogen 4, high | earlier implementer and test-writer lane; not in the current routing |
+agy model labels come from `agy models`; the effort is part of the label.
+
+| | Gemini Helium | Gemini 4 Hydrogen | Gemini 4 Neon | Gemini 4 Carbon |
+|---|---|---|---|---|
+| agy labels | `gemini-helium-{low,medium,high,xhigh}` | `gemini-4-hydrogen-{low,medium,high,xhigh}` | `gemini-4-neon-{low,medium,high,xhigh}` | `gemini-4-carbon-{low,medium,high}` |
+| Input / output (API) | 1.50 / 7.50 | 1.50 / 7.50 | 3.00 / 15.00 | 4.00 / 20.00 |
+| Speed | very fast (~251 tok/s) | very fast | medium (~127 tok/s) | slow (~46 tok/s) |
+| Default effort | high | high | high | medium |
+| Tier | fast executor | fast executor (superseded by Helium) | strong, best value | strongest, long-horizon research |
+| Our use | none yet | earlier implementer/test lane; not in routing | **reviewer and debate (owner, 2026-12-19)** | replaced by Neon (owner, 2026-12-19) |
+
+Notes:
+
+- Output price includes thinking tokens. Batch/Flex is half price; cache reads are about 95% off
+  (0.075 for Helium/Hydrogen, 0.15 for Neon).
+- Helium (released 2026-12-18) costs the same as Hydrogen, uses over 40% fewer output tokens at the
+  default effort, and adds a `minimal` effort in the API (agy lists low to xhigh only).
+- Neon sometimes beats Carbon on practical coding and security benchmarks, at about twice the speed
+  and a lower price; that is why it replaced Carbon as our agy reviewer.
+- Raise Neon to `xhigh` only for very hard problems; xhigh burns many thinking tokens.
+- agy also offers `gemini-pro-orchestrator-neon` and `gemini-pro-orchestrator` (Carbon) orchestrator
+  modes, and Claude Opus/Sonnet 5.5 labels; none are in our routing.
+- The same agy review rules apply to Neon as they did to Carbon: disposable detached worktree,
+  before/after check, reviewer-skill preamble.
+
+Source: comparison pasted by the owner 2026-12-19; labels checked with `agy models` the same day.
 
 ## Claude (Claude Ultra)
 
