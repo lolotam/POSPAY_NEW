@@ -2,7 +2,7 @@
 
 The model catalogue for POSPAY_NEW: which models we can use, through which CLI, what they cost, and
 what each one does in the pipeline today. Stage routing itself lives in [PIPELINE.md](PIPELINE.md);
-this file is the reference it draws on. Last updated 2026-12-19 (tiers, fallback, Neon reviewer).
+this file is the reference it draws on. Last updated 2026-12-19 (tiers, fallback, Neon reviewer, Helium executor).
 
 Prices are per 1M tokens in USD. We pay through subscriptions (coding plans), not per token, so API
 prices are a proxy for how fast a model drains a plan's quota, not a bill.
@@ -18,6 +18,7 @@ prices are a proxy for how fast a model drains a plan's quota, not a bill.
 | GitHub PR review (heavy tier, on `@codex review`) | Codex GitHub bot | GitHub | 2026-12-10 |
 | Implementer fallback (automatic, no owner card) when DeepSeek fails: quota (2056), error or stall | GLM-5.3-Flash (`zai-coding-plan/glm-5.3-flash`) | OpenCode | 2026-12-19 |
 | A Flash model fails the same issue twice | PM decides; gpt-6.2-sol may fix | Codex | 2026-12-19 |
+| agy executor (tests written by agy, any agy implementer step); replaces Hydrogen | Gemini Helium, high (`gemini-helium-high`) | agy | 2026-12-19 |
 
 Model tiers (owner, 2026-12-19). Compare models only within a tier:
 
@@ -113,7 +114,7 @@ agy model labels come from `agy models`; the effort is part of the label.
 | Speed | very fast (~251 tok/s) | very fast | medium (~127 tok/s) | slow (~46 tok/s) |
 | Default effort | high | high | high | medium |
 | Tier | fast executor | fast executor (superseded by Helium) | strong, best value | strongest, long-horizon research |
-| Our use | none yet | earlier implementer/test lane; not in routing | **reviewer and debate (owner, 2026-12-19)** | replaced by Neon (owner, 2026-12-19) |
+| Our use | **agy executor: test-writing lane and agy implementer lane, `gemini-helium-high` (owner, 2026-12-19)** | replaced by Helium (owner, 2026-12-19) | **reviewer and debate (owner, 2026-12-19)** | replaced by Neon (owner, 2026-12-19) |
 
 Notes:
 
