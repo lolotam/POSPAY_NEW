@@ -1,8 +1,8 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { depositRouteError } from '../deposits/route-error'
-import { observeDepositAdvisoryWait, validateDepositPgTarget, withDepositPgDatabase } from '../test-support/service-deposit-postgres'
+import { observeDepositAdvisoryWait, preservingFailure, validateDepositPgTarget, withDepositPgDatabase } from '../test-support/service-deposit-postgres'
 import { seedPgRefund } from '../test-support/service-deposit-refund-postgres'
 import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
 import { POST as adjustDeposit } from '@/app/api/service-appointments/[id]/deposit/adjust/route'
@@ -32,6 +32,7 @@ import { POST as adjustDeposit } from '@/app/api/service-appointments/[id]/depos
 type DepositTotals = {
   collected: string; applied: string; refunded: string; credited: string; refund_reserved: string
 }
+type RefundFixture = Awaited<ReturnType<typeof seedPgRefund>>
 
 let mockSession: { user: { id: string; tenantId: string } } | null = null
 let mockClients: PoolClient[] = []
@@ -65,24 +66,63 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 /**
- * A client whose COMMIT waits for the test: the call that wins the race keeps
- * the advisory key of the deposit until the test opens the gate.
+ * A client of the test that a route may use.
+ *
+ * The COMMIT of the call that wins the race waits for the gate, so the call
+ * keeps the advisory key of the deposit until the test opens it. The release
+ * of the route is a no-op: the route gives the client back when its request
+ * is done, and the test owns the real release, so every client goes back to
+ * the pool exactly once.
  */
-function gatedClient(client: PoolClient, atCommit: () => void, gate: Promise<void>): PoolClient {
+function testClient(client: PoolClient, atCommit?: () => void, gate?: Promise<void>): PoolClient {
   return new Proxy(client, {
     get(target, property) {
       if (property === 'query') {
         return async (text: unknown, ...rest: unknown[]) => {
           const statement = typeof text === 'string' ? text : (text as { text?: string } | null)?.text ?? ''
-          if (/^\s*commit/i.test(statement)) { atCommit(); await gate }
+          if (atCommit && /^\s*(commit|rollback)/i.test(statement)) {
+            // A rollback means the call is done as well: the test never waits
+            // for a gate that will not open.
+            atCommit()
+            if (gate && /^\s*commit/i.test(statement)) await gate
+          }
           const query = target.query.bind(target) as unknown as (...args: unknown[]) => unknown
           return query(text, ...rest)
         }
       }
+      if (property === 'release') return () => {}
       const value = Reflect.get(target, property)
       return typeof value === 'function' ? value.bind(target) : value
     },
   })
+}
+
+/**
+ * The clients of the test go back to the pool exactly once. A release that
+ * fails never fails the test: the pool destroys the clients it still holds.
+ */
+async function releaseAll(clients: PoolClient[]) {
+  await Promise.all(clients.map(async client => {
+    await client.query('ROLLBACK').catch(() => {})
+    try { client.release() } catch {
+      // The client is already back in the pool.
+    }
+  }))
+}
+
+/**
+ * The call that wins reaches its COMMIT: the test never waits forever for a
+ * call that never opens a transaction.
+ */
+async function waitForCommit(atCommit: Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([atCommit, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The call that wins never reached its COMMIT')), 30_000)
+    })])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 function selectCall(appointmentId: string, refundId: string) {
@@ -101,9 +141,57 @@ function adjustCall(appointmentId: string) {
       method: 'POST',
       headers: { 'Idempotency-Key': randomUUID(), 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'decrease', expectedVersion: 1, amount: '0.500',
-        reason: 'The customer asks for 0.500 of the deposit back' }),
+        reason: 'The customer asks for 0.500 of the deposit back', approvalId: randomUUID() }),
     }),
     { params: Promise.resolve({ id: appointmentId }) })
+}
+
+/**
+ * The race of the deposit: the call that wins holds the advisory key of the
+ * deposit until the test opens the gate, and the call that loses is seen
+ * waiting for that key through pg_blocking_pids.
+ */
+async function raceDeposit(pool: Pool, f: RefundFixture, compete: () => Promise<Response>,
+  clients: PoolClient[]) {
+  const winner = await pool.connect()
+  const loser = await pool.connect()
+  const observer = await pool.connect()
+  clients.push(winner, loser, observer)
+  let open!: () => void
+  let committed!: () => void
+  const gate = new Promise<void>(resolve => { open = resolve })
+  const atCommit = new Promise<void>(resolve => { committed = resolve })
+  const { rows: [pid] } = await winner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+  mockClients.push(testClient(winner, committed, gate), testClient(loser))
+  mockSession = { user: { id: f.a.actor, tenantId: f.a.tenantId } }
+  try {
+    // The salon takes the money of its request of 1.501 through the route of
+    // the selection. The call keeps the advisory key of the deposit until the
+    // test opens the gate.
+    const salon = selectCall(f.appointmentId, f.refundId)
+    await waitForCommit(atCommit)
+    // The call that loses starts while the winner still holds the key.
+    let competitor: Promise<Response> | undefined
+    try {
+      await observeDepositAdvisoryWait(pid.pid, loser, observer, () => {
+        competitor = compete()
+        return competitor
+      }, async () => { open() })
+    } finally {
+      // The winner never waits for a gate that will not open.
+      open()
+    }
+    const answer = await salon
+    const lost = await competitor!
+    // The row of the deposit, read on the session of the observer: the money
+    // it collected and the money it promised.
+    const { rows: [row] } = await observer.query<DepositTotals>(
+      'SELECT collected, applied, refunded, credited, refund_reserved FROM service_deposits WHERE id=$1', [f.depositId])
+    return { answer, lost, row }
+  } finally {
+    mockClients = []
+    mockSession = null
+  }
 }
 
 const url = validateDepositPgTarget(process.env.TEST_PG_URL)
@@ -113,8 +201,10 @@ run('the cap of the money of a deposit', () => {
   it('refuses the write that promises the money of the customer twice', async () => {
     await withDepositPgDatabase(url!, async pool => {
       const f = await seedPgRefund(pool, '1.501')
-      const writer = await pool.connect()
-      try {
+      const clients: PoolClient[] = []
+      await preservingFailure(async () => {
+        const writer = await pool.connect()
+        clients.push(writer)
         let refusal: unknown = null
         try {
           await writer.query('BEGIN')
@@ -145,109 +235,47 @@ run('the cap of the money of a deposit', () => {
         expect(Number(row.applied) + Number(row.refunded) + Number(row.credited) + Number(row.refund_reserved))
           .toBeLessThanOrEqual(Number(row.collected))
         expect(Number(row.refund_reserved)).toBe(1.501)
-      } finally {
-        await writer.query('ROLLBACK').catch(() => {})
-        writer.release()
-      }
+      }, async () => { await releaseAll(clients) })
     })
   }, 120_000)
 
   it('answers the API call that asks for 0.500 more with the mapped conflict', async () => {
     await withDepositPgDatabase(url!, async pool => {
       const f = await seedPgRefund(pool, '1.501', { status: 'arrived' })
-      const winner = await pool.connect()
-      const loser = await pool.connect()
-      const observer = await pool.connect()
-      let open!: () => void
-      let committed!: () => void
-      const gate = new Promise<void>(resolve => { open = resolve })
-      const atCommit = new Promise<void>(resolve => { committed = resolve })
-      const { rows: [pid] } = await winner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
-      mockClients.push(gatedClient(winner, committed, gate), loser)
-      mockSession = { user: { id: f.a.actor, tenantId: f.a.tenantId } }
-      try {
-        // The salon takes the money of its request of 1.501 through the route of
-        // the selection. The call keeps the advisory key of the deposit until
-        // the test opens the gate.
-        const salon = selectCall(f.appointmentId, f.refundId)
-        await atCommit
-        // The competing write of 0.500: another terminal asks for 0.500 more
-        // while the first call still holds the key of the deposit.
-        let competitor: Promise<Response> | undefined
-        await observeDepositAdvisoryWait(pid.pid, loser, observer, () => {
-          competitor = adjustCall(f.appointmentId)
-          return competitor
-        }, async () => { open() })
+      const clients: PoolClient[] = []
+      await preservingFailure(async () => {
+        const race = await raceDeposit(pool, f, () => adjustCall(f.appointmentId), clients)
         // The salon won the money of the deposit: its request of 1.501 fits.
-        const answer = await salon
-        expect(answer.status).toBe(200)
+        expect(race.answer.status).toBe(200)
         // The write that lost is refused with the mapped conflict: never a 500,
         // and never a 200 for the write that lost.
-        const lost = await competitor!
-        expect(lost.status).toBe(409)
-        expect(await lost.json()).toEqual({ code: 'DEPOSIT_CHANGED' })
+        expect({ status: race.lost.status, body: await race.lost.json() })
+          .toEqual({ status: 409, body: { code: 'DEPOSIT_CHANGED' } })
         // The row of the deposit never carries more than the money it collected.
-        const { rows: [row] } = await observer.query<DepositTotals>(
-          'SELECT collected, applied, refunded, credited, refund_reserved FROM service_deposits WHERE id=$1', [f.depositId])
-        expect(Number(row.collected)).toBe(2)
-        expect(Number(row.applied) + Number(row.refunded) + Number(row.credited) + Number(row.refund_reserved))
-          .toBeLessThanOrEqual(Number(row.collected))
-        expect(Number(row.refund_reserved)).toBe(1.501)
-      } finally {
-        mockClients = []
-        mockSession = null
-        await Promise.all([winner, loser, observer].map(async client => {
-          await client.query('ROLLBACK').catch(() => {})
-          client.release()
-        }))
-      }
+        expect(Number(race.row.collected)).toBe(2)
+        expect(Number(race.row.applied) + Number(race.row.refunded) + Number(race.row.credited)
+          + Number(race.row.refund_reserved)).toBeLessThanOrEqual(Number(race.row.collected))
+        expect(Number(race.row.refund_reserved)).toBe(1.501)
+      }, async () => { await releaseAll(clients) })
     })
   }, 120_000)
 
   it('answers the second selection of the same request with the mapped conflict', async () => {
     await withDepositPgDatabase(url!, async pool => {
       const f = await seedPgRefund(pool, '1.501')
-      const winner = await pool.connect()
-      const loser = await pool.connect()
-      const observer = await pool.connect()
-      let open!: () => void
-      let committed!: () => void
-      const gate = new Promise<void>(resolve => { open = resolve })
-      const atCommit = new Promise<void>(resolve => { committed = resolve })
-      const { rows: [pid] } = await winner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
-      mockClients.push(gatedClient(winner, committed, gate), loser)
-      mockSession = { user: { id: f.a.actor, tenantId: f.a.tenantId } }
-      try {
-        const salon = selectCall(f.appointmentId, f.refundId)
-        await atCommit
-        // The other terminal of the salon asks for the same money of the
-        // deposit while the first call still holds the key of the deposit.
-        let competitor: Promise<Response> | undefined
-        await observeDepositAdvisoryWait(pid.pid, loser, observer, () => {
-          competitor = selectCall(f.appointmentId, f.refundId)
-          return competitor
-        }, async () => { open() })
-        const answer = await salon
-        expect(answer.status).toBe(200)
+      const clients: PoolClient[] = []
+      await preservingFailure(async () => {
+        const race = await raceDeposit(pool, f, () => selectCall(f.appointmentId, f.refundId), clients)
+        expect(race.answer.status).toBe(200)
         // The write that lost is refused with the mapped conflict of the
         // selection: the money of the deposit is promised once.
-        const lost = await competitor!
-        expect(lost.status).toBe(409)
-        expect(await lost.json()).toEqual({ code: 'DEPOSIT_REFUND_CHANGED' })
+        expect({ status: race.lost.status, body: await race.lost.json() })
+          .toEqual({ status: 409, body: { code: 'DEPOSIT_REFUND_CHANGED' } })
         // The row of the deposit never carries more than the money it collected.
-        const { rows: [row] } = await observer.query<DepositTotals>(
-          'SELECT collected, applied, refunded, credited, refund_reserved FROM service_deposits WHERE id=$1', [f.depositId])
-        expect(Number(row.applied) + Number(row.refunded) + Number(row.credited) + Number(row.refund_reserved))
-          .toBeLessThanOrEqual(Number(row.collected))
-        expect(Number(row.refund_reserved)).toBe(1.501)
-      } finally {
-        mockClients = []
-        mockSession = null
-        await Promise.all([winner, loser, observer].map(async client => {
-          await client.query('ROLLBACK').catch(() => {})
-          client.release()
-        }))
-      }
+        expect(Number(race.row.applied) + Number(race.row.refunded) + Number(race.row.credited)
+          + Number(race.row.refund_reserved)).toBeLessThanOrEqual(Number(race.row.collected))
+        expect(Number(race.row.refund_reserved)).toBe(1.501)
+      }, async () => { await releaseAll(clients) })
     })
   }, 120_000)
 })
