@@ -4,7 +4,7 @@
 
 **Created** 2026-12-17
 
-**Status** Owner answers recorded on 2026-12-17 for all nine [policy questions](clarify-questions.md).
+**Status** Owner answers recorded on 2026-12-17 for all nine [policy questions](clarify-questions.md). The owner confirmed the sale-return rule of a deposit on 2026-12-18 — see [Session 2026-12-18](#session-2026-12-18).
 
 **Tier** HEAVY (money) · **Migration slot** `0181`
 
@@ -23,6 +23,11 @@
 - **Q7 (B) — Authority.** Reception collects and handles routine deposit payouts and cashier excess credit choices without extra manager approval, including different-method payouts. No-show refund or credit disposition requires a manager-authorised decision after absence is recorded. Checkout still requires cashier rights. A manager must approve exceptions and waivers, including changing a collected amount or waiving an agreed required deposit. Setting zero initially under Q1 is no waiver.
 - **Q8 (B) — Branches.** An authorised booking transfer can carry the deposit. Track the collected-by and earned-by branches separately. Only the collecting branch issues refunds.
 - **Q9 (A, refined) — Waitlist.** Suggest matches on screen. Reception can call or manually initiate SMS, email or WhatsApp click-to-chat. No automatic offer or booking. Normal booking checks apply.
+
+### Session 2026-12-18
+
+- **Q10 (owner decision) — Return of a sale that a deposit funded.** A returned sale never pays the drawer for the deposit share. The share goes back to the deposit, never to the customer as cash, and the customer is owed it again. The share returns to the liability through `unapply` events: the share of a receipt that was posted reverses its Customer Advances account, and the share of a receipt that was never posted returns to the account it was collected in. The deposit moves to `refund_due` with one refund request of purpose `return`. Staff choose a refund by an allowed method or customer credit. Never automatic. The part of the return that no deposit funded refunds by the normal station 3.4 path.
+- **Q10a (owner decision) — Excess method eligibility.** The eligible methods of an excess follow the receipts that fund the excess, not the deposit as a whole. The deposit pays a bill with its oldest receipts first, so only a receipt of a payment link among the leftovers offers bank transfer and eligible Wamd.
 
 ## Out of Scope
 
@@ -163,17 +168,26 @@ Reception sends a customer a link for the agreed deposit. The booking and branch
 
 - Preserve a moved booking's customer, ordered services, cleanup and payment history. Show the new start and collecting branch before accepting the move. A failed move changes nothing.
 - Recheck the actual clock, status, price, authority and funds after waiting on another action. A race with shift close must either reach that close exactly once or leave it unchanged.
-- If the bill equals the deposit, collect 0.000 KWD without an excess prompt. After settlement, a return or void must trace the original methods without reviving a second deposit refund.
+- If the bill equals the deposit, collect 0.000 KWD without an excess prompt. After settlement, a return or void must trace the original methods. The share of a returned sale that a deposit funded goes back to the deposit and is never paid from the drawer; the rest follows the original methods.
 - Preserve the collecting branch for every payout. If immediate payout is unavailable, show why and keep the amount owed. Never silently convert it to credit. A verified provider refund or dispute signal requires review before further disposition, with no automatic deposit adjustment.
 - A closed shift, short cash drawer, unavailable required account or uncertain card outcome must show the unresolved action and safe recovery. Never silently change method, lose the customer's claim or retry an uncertain external charge.
 - A contact-only request needs a verified customer before booking. Recheck duplicates when linking. A missing eligible employee, retired service, expired slot or incomplete agenda is never proof of availability.
 - Show loading, empty, stale, offline, refused and uncertain states in both languages. Preserve input on conflict and discard stale results after scope changes. No offline money submission.
 
-### Deposit refunds and station 3.4 sale returns
+### Deposit refunds and sale returns
 
-Station 3.4 D3/D4 remains binding on sale returns. [`computeRefundableTenders`](../../src/lib/sales/tenders.ts#L444) and [`computeReturnRefundPlan`](../../src/lib/sales/tenders.ts#L754) determine the remaining money per original method. [`validateRefundSplit`](../../src/lib/sales/tenders.ts#L954) checks both [cashier-selected shares](../../src/app/api/sales/route.ts#L3924) and the [server's proportional split](../../src/app/api/sales/route.ts#L3954) against each remaining method cap and the exact refundable total.
+Station 3.4 D3/D4 still governs the money of a sale that no deposit funded. [`computeRefundableTenders`](../../src/lib/sales/tenders.ts#L444) and [`computeReturnRefundPlan`](../../src/lib/sales/tenders.ts#L754) determine the remaining money per original method. [`validateRefundSplit`](../../src/lib/sales/tenders.ts#L954) checks both [cashier-selected shares](../../src/app/api/sales/route.ts#L3924) and the [server's proportional split](../../src/app/api/sales/route.ts#L3954) against each remaining method cap and the exact refundable total.
 
-**Owner correction, 2026-12-17** — Cancellation and no-show payouts discharge an unapplied Customer Advances liability. They do not reverse a sale. Reception can therefore choose an eligible payout method even when that method collected 0.000 KWD. This supersedes the original-method wording of journey check 14 for deposits. Keep checks 14–17 for full entitlement, amount, authority and traceability. Apply the remaining-liability cap, reservation, proof and audit controls below. After application to a sale, the sale return rules still apply.
+**Owner correction, 2026-12-17** — Cancellation and no-show payouts discharge an unapplied Customer Advances liability. They do not reverse a sale. Reception can therefore choose an eligible payout method even when that method collected 0.000 KWD. This supersedes the original-method wording of journey check 14 for deposits. Keep checks 14–17 for full entitlement, amount, authority and traceability. Apply the remaining-liability cap, reservation, proof and audit controls below.
+
+**Owner decision, 2026-12-18 — a returned sale never pays the drawer for the deposit share.** When a sale that a deposit funded is returned, the deposit share of the return leaves the sale and goes back to the liability of the customer. It is never paid out of the drawer, never refunded on the original tender and never credited without a choice.
+
+- The share is the part of the return that the deposit funded, taken in the order the sale took the money from the receipts of the deposit, and never more than what the deposit applied on that sale.
+- The share goes back through one `unapply` event per funding receipt, each naming the `apply` event it reverses. The share of a receipt that was posted reverses its Customer Advances account. The share of a receipt that was never posted returns to the account it was collected in. The mirror rule of the application applies.
+- The deposit moves to `refund_due` with one refund request of purpose `return`, and the reservation equals the amount of that open request.
+- Staff choose the disposition: a refund by an allowed method under FR-025, or customer credit. There is no automatic credit and no automatic payout. The money stays owed until staff decide.
+- The part of the return that no deposit funded refunds by the normal 3.4 path, with the same caps, split validation and tender provenance.
+- The appointment that the sale consumed stays consumed. A returned deposit never becomes spendable again: it is owed to the customer.
 
 ## Requirements *(mandatory)*
 
@@ -196,7 +210,7 @@ Numbers in parentheses refer to the 18 acceptance conditions in the original jou
 - **FR-013** (7, 17) Apply 1.10 idempotency and 1.11 outbox rules to deposit operations and provider-managed messages. Save the audit and required delivery requests with the successful operation. Rollback or replay creates no extra delivery. Send only after commit, track each recipient and channel, and surface unknown delivery for review. Delivery retries cannot repeat money movements.
 - **FR-014** (16) Recheck tenant, membership, company, activity, branch, customer visibility and current rights on reads, writes and replay. Filter history by each recorded branch and counts by visible visits. Never reveal hidden customers, conflicts, HR details or receipts. Prove isolation with two tenants and revocation between attempts.
 - **FR-015** (18) All journeys MUST work in Arabic RTL and English LTR at 390, 820, 1024 and 1440 px. Use translated feedback and accessible names, keyboard access, Gregorian dates, Latin digits and tenant clock settings. Keep all columns within locally scrolling tables, no horizontal page overflow and minimum 44 × 44 px targets.
-- **FR-016** (8, 9, 15–17) For every excess, checkout MUST show the exact amount and require a fresh, explicit choice before settlement. For a link payment offer cash, Wamd where eligible, bank transfer or customer credit. For counter and Wamd deposits retain immediate cash or credit. A refund reserves only the excess at the collecting branch until confirmed under FR-025. No default, remembered choice or automatic fallback.
+- **FR-016** (8, 9, 15–17) For every excess, checkout MUST show the exact amount and require a fresh, explicit choice before settlement. For a link payment offer cash, Wamd where eligible, bank transfer or customer credit. For counter and Wamd deposits retain immediate cash or credit. A refund reserves only the excess at the collecting branch until confirmed under FR-025. The eligible methods follow the receipts that fund the excess: the deposit pays the bill with its oldest receipts first, so bank transfer and eligible Wamd are offered only when a receipt of a payment link is among the leftovers. No default, remembered choice or automatic fallback.
 - **FR-017** (10–13, 16, 17) Once the booked start has passed without arrival, the existing dashboard MUST notify scoped staff of a scheduled or confirmed visit with a held deposit. Prompt for a manager-authorised full refund reservation or full conversion to credit for a later visit. Reception chooses an eligible payout method for a reserved refund. Apply FR-009, FR-010 and FR-025 to the payout. Recheck absence before acting. The notification alone cannot mark absence, move money or prevent late arrival. Keep the liability and pending action visible until resolved, including after staff record `no_show`. Dismiss stale prompts when the visit ceases to qualify.
 - **FR-018** (5, 8, 14–17) An authorised pre-start branch transfer MUST allow the outstanding deposit to follow the booking atomically. Require both branch scopes and the normal move checks. Preserve the collected-by branch on the receipt, record the earned-by branch on sale and reconcile both without re-collection or duplicated income. Refunds remain with the collecting branch.
 - **FR-019** (1, 2, 16) Reception MUST be able to phone the suggested contact or manually initiate a message via existing tenant SMS or email providers or a WhatsApp `wa.me` click-to-chat link opened on the device. Never send an automatic offer, call a WhatsApp API or infer delivery from opening a link. Contact alone cannot reserve a slot, promote a request or collect a deposit.
@@ -211,6 +225,7 @@ Numbers in parentheses refer to the 18 acceptance conditions in the original jou
 - **FR-026** (4–7, 16, 17) Wamd settings, collection and payout MUST be visible and accepted only when tenant country is `KW` and currency is `KWD`. Store the salon's registered Wamd mobile separately from its general phone. Show that number for collection. Reception must confirm actual receipt and record amount, mobile snapshot and transfer reference before recognising funds. No Wamd API. Bank transfer is a refund option here.
 - **FR-027** (10, 14–17) Before a manual transfer reserve the unpaid amount once. Record the amount, customer's verified mobile reference for Wamd or IBAN reference for bank transfer, and a nonblank transfer reference on confirmation. Reject missing or reused evidence. Post against the selected method's tenant bank account. Show pending or uncertain payouts as outstanding. No automatic bank transfer.
 - **FR-028** (7, 10, 14–17) Audit tenant, collecting and current booking branches, appointment, customer, deposit, source receipt and original method, purpose, actual payout method, amount, currency, before/after liability, initiator and confirmer, timestamps, operation ID, status, bank account or cash register and shift, masked destination, payout reference (cash receipt or transfer reference), original gateway reference where applicable, reason and any applicable exception approval. Restrict full destination evidence to authorised staff. Replays must not duplicate movements.
+- **FR-029** (8, 14–17) A returned sale that a deposit funded MUST give the deposit share back to the deposit and never to the drawer. The share is the part of the return the deposit funded, taken in the order the receipts of the deposit funded the sale, and never more than the applied amount. The writer MUST append one `unapply` event per funding receipt, reverse the applied total of the deposit, and give the share back to the receipt that funded the sale. The share of a posted receipt reverses its Customer Advances account; the share of an unposted receipt returns to its collection account. The deposit MUST move to `refund_due` with one refund request of purpose `return` for the whole share, and the reservation MUST equal the amount of the open request. Staff MUST choose a refund by an allowed method under FR-025 or customer credit. Never credit automatically and never pay out without a choice. The share that no deposit funded MUST refund by the station 3.4 path with its caps and split validation. The consumed appointment MUST NOT become spendable again.
 
 **Connector baseline (2026-12-17)** — No current connector initiates refunds. MyFatoorah reads refund status via `fetchRefundStatus` and handles refund events. Tap and UPayments implement `resolveRefundReference` for refund signals but their `fetchRefundStatus` methods throw. Current webhook handling flags refunds for review. Preserve those reads and review flags without posting a deposit payout. See [provider evidence](research.md).
 
@@ -218,9 +233,9 @@ Numbers in parentheses refer to the 18 acceptance conditions in the original jou
 
 - **Waitlist request** — Customer or contact, branch, service, requested day, joining order and promotion outcome.
 - **Service appointment** — Existing versioned visit and history, including the new absence action. The profile count comes from visible missed visits.
-- **Deposit receipt and disposition** — Booking, customer, service quote, agreed terms, amount, method, collection evidence, branch history and linked applications, refunds or credits. Every unit of currency has one current destination.
+- **Deposit receipt and disposition** — Booking, customer, service quote, agreed terms, amount, method, collection evidence, branch history and linked applications, unapplications, refunds or credits. Every unit of currency has one current destination.
 - **Gateway attempt** — A tenant connection and deposit target, provider identifiers, collecting branch, link validity and verified disposition. A payment request alone carries no balance.
-- **Sale and shift records** — Final invoice, original receipt and subsequent movements linked for reconciliation. An application transfers value already collected.
+- **Sale and shift records** — Final invoice, original receipt and subsequent movements linked for reconciliation. An application transfers value already collected; a return gives the deposit share back to the deposit and keeps the drawer free of it.
 
 ## Success Criteria *(mandatory)*
 
@@ -235,6 +250,7 @@ Numbers in parentheses refer to the 18 acceptance conditions in the original jou
 
 - **SC-007** (4–7, 14–17) Across all three connectors, each valid payment credits exactly once. Invalid, mismatched, foreign, expired or cancelled attempts credit 0.000 KWD. Gateway-only movements change expected cash by 0.000 KWD and reconcile to the collecting branch's daily provider totals to 0.001 KWD.
 - **SC-008** (4–7, 10, 14–17) Every funded source supports each eligible manual cancellation and no-show payout method without a method-change approval. Link excess offers the same three manual methods plus credit. Missing proof, duplicate transfers, foreign scope and excessive or competing payouts produce zero additional movements. Manual transfers change expected cash by 0.000 KWD.
+- **SC-009** (8, 14–17) For every return of a deposit-funded sale, the drawer pays only the share that no deposit funded. The deposit share returns to the deposit as `unapply` events, the deposit waits in `refund_due` with one open request of purpose `return`, and no customer credit exists until staff choose it. Each funding receipt keeps its own account: a posted receipt reverses its advance account and an unposted receipt returns to its collection account.
 
 ## Assumptions
 

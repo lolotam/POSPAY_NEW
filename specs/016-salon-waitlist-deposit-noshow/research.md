@@ -39,7 +39,9 @@ Read-only inspection of this branch covered TypeScript and TSX in `src/lib`, `sr
 
 **Existing rule** — In `src/lib/sales/tenders.ts`, `computeTenderChannels` and `computeRefundableTenders` account for voids, change, credited overpayment and prior refunds. `computeReturnRefundPlan` separates the monetary part. `splitRefundByTender` constructs proportional shares. `validateRefundSplit` (lines 938–1033) rejects unknown or repeated methods, amounts over the remaining method cap (`REFUND_SPLIT_OVER_CAP`) and totals differing from the money due. `src/app/api/sales/route.ts:3924–3968` applies the same validation to explicit and computed splits.
 
-**Decision** — Leave D3/D4 unchanged. Cancellation and no-show payouts release an unapplied advance. The collecting tender identifies the source of funds but does not constrain reception's payout method. Apply the [deposit controls](spec.md#deposit-refunds-and-station-34-sale-returns) and separate deposit writer. Do not call or relax the sale split validator for these payouts.
+**Decision (2026-12-17)** — Leave D3/D4 unchanged. Cancellation and no-show payouts release an unapplied advance. The collecting tender identifies the source of funds but does not constrain reception's payout method. Apply the [deposit controls](spec.md#deposit-refunds-and-sale-returns) and separate deposit writer. Do not call or relax the sale split validator for these payouts.
+
+**Owner decision (2026-12-18)** — D3/D4 stay unchanged for the money that no deposit funded, and the 3.4 split validator still governs that share. The deposit share of a returned sale leaves the sale through the station 3.4 plan but never reaches the drawer: it goes back to the deposit through `unapply` events, one per funding receipt, and the deposit waits in `refund_due` with a request of purpose `return` for an explicit staff choice of a payout method or customer credit. A posted receipt reverses its Customer Advances account and an unposted receipt returns to the account it was collected in. The application of the deposit is reversed, not preserved, and no credit is ever automatic.
 
 ## Settlement and booking
 

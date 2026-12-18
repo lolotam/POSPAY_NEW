@@ -6,6 +6,8 @@ The [2026-12-17 clarification session](spec.md#session-2026-12-17) governs 4.11.
 
 The [18 journey checks](../../docs/pospay/user-journeys/salon/stations/4.11-waitlist-deposit-noshow.md) require an open register shift for cash and terminal collection. Wamd and gateway receipts settle off-shift. The 2026-12-17 correction supersedes the original-method wording of check 14. Retain full entitlement and audit the actual payout.
 
+**Addendum, 2026-12-18** — The owner confirmed the sale-return rule of a deposit: a returned sale never pays the drawer for the deposit share. The share goes back to the deposit and waits there for an explicit staff choice of a refund or customer credit. See [Session 2026-12-18](spec.md#session-2026-12-18).
+
 **How to read the effort estimates** — They compare options within each question. Even the simplest deposit needs new work. Today both payments and refunds require a sale in `src/lib/db/schema.ts`. The refund list in `src/app/api/refunds/route.ts` only reads records. The salon needs genuine receipts and payouts before a sale exists, without issuing an invoice for work nobody has done.
 
 ## Q1. Which bookings need a deposit, and how much?

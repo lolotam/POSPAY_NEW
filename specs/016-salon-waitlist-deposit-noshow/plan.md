@@ -6,7 +6,9 @@
 
 Deliver 4.11 as one station with waitlist, missed visits, counter deposits, tenant payment links and manual Wamd collection in Kuwait (KW/KWD). Add the salon's registered Wamd mobile to tenant settings in 0181. Every confirmed deposit is a Customer Advances liability until applied, refunded or converted to customer credit. No cancellation or absence earns income.
 
-**PM-approved scope, 2026-12-17** — All deposit refunds are manual, referenced and limited to the remaining liability at the collecting branch. Reception chooses cash, Wamd or bank transfer for cancellation and no-show. Link excess offers the same methods or credit. Ordinary payouts require no additional manager approval. Managers approve the no-show refund-or-credit decision, waivers and exceptions such as changing a collected amount. Provider refund status stays read-only. **DEPOSIT-GATEWAY-REFUND (later, owner card)** is excluded. Station 3.4 sale returns remain unchanged.
+**PM-approved scope, 2026-12-17** — All deposit refunds are manual, referenced and limited to the remaining liability at the collecting branch. Reception chooses cash, Wamd or bank transfer for cancellation and no-show. Link excess offers the same methods or credit. Ordinary payouts require no additional manager approval. Managers approve the no-show refund-or-credit decision, waivers and exceptions such as changing a collected amount. Provider refund status stays read-only. **DEPOSIT-GATEWAY-REFUND (later, owner card)** is excluded.
+
+**Owner decision, 2026-12-18 — the return of a deposit-funded sale.** A returned sale never pays the drawer for the deposit share. The share goes back to the deposit through `unapply` events — Customer Advances for a posted receipt, the collection account for an unposted receipt — and the deposit waits in `refund_due` with a refund request of purpose `return`. Staff choose a refund by an allowed method or customer credit; never automatic. The share that no deposit funded refunds by the normal 3.4 path, with its caps and split validation.
 
 ## Technical context
 
@@ -26,14 +28,14 @@ Design review against [constitution 1.1.1](../../.specify/memory/constitution.md
 | Principle | Before research | After design and required proof |
 | --- | --- | --- |
 | I. Isolation | Tenant and branch scope required | Pass by design. Composite keys, tenant wrappers, explicit predicates, forced RLS on new tables, scoped replay, two-tenant PGlite tests |
-| II. Money | Real advance, capped refunds | Pass by design. Preserve the 3.4 cap per original sale tender. For Q4/Q5 the refundable obligation is the unspent deposit. Enforce the aggregate cap, unique payout evidence, balanced GL, atomic reservations and independent shift reconciliation |
+| II. Money | Real advance, capped refunds | Pass by design. Keep the 3.4 cap per original sale tender for the money no deposit funded. A returned deposit share reverses its own advance account and never touches the drawer. For Q4/Q5 the refundable obligation is the unspent deposit. Enforce the aggregate cap, unique payout evidence, balanced GL, atomic reservations and independent shift reconciliation |
 | III. Tests | Persistence and races require different evidence | Pass by design. [Validation matrix](quickstart.md), real interleaves and four gates before review |
 | IV. Migrations | Assigned 0181 after 0179 | Pass by design. Check contiguous journal, transaction-safe checks, existing-row compatibility, grants only for new tables |
 | V. UI | Arabic first with English parity | Pass by design. ui-sdk on touched surfaces, eight viewport/language combinations and accessible controls |
 | VI. Production | No production or credential work | Pass by design. Synthetic fixtures and local tests, no live charge, message or deployment |
 | VII. Workflow | One owner-defined money station | Pass by design. Spec, plan, then tasks, analysis and implementation. Independent first review, heavy debate and GitHub Codex review per [pipeline](../../docs/pospay/PIPELINE.md) |
 
-The owner correction governs unapplied deposit liabilities. [Station 3.4](spec.md#deposit-refunds-and-station-34-sale-returns) still governs sales. Cash and terminal collection require an open POS shift. Wamd collection and gateway settlement are off-shift.
+The owner correction governs unapplied deposit liabilities. [Deposit refunds and sale returns](spec.md#deposit-refunds-and-sale-returns) governs the money of a deposit on a returned sale. Cash and terminal collection require an open POS shift. Wamd collection and gateway settlement are off-shift.
 
 ## Project structure and work sequence
 
@@ -68,8 +70,9 @@ Planning outputs are [research](research.md), [data model](data-model.md), [oper
 | `decision_due` | Explicit credit choice | `settled` with customer credit liability |
 | `held` | Matching sale commits | Apply lesser of available deposit and bill. Require explicit excess disposition. End `settled` or `refund_due` for an outstanding manual refund. The checkout choice never grants drawer access at a different branch |
 | `refund_due` | Verified payment back to customer | Reduce reservation exactly once. Settle if empty, otherwise return to held for an approved partial adjustment |
+| `settled` | The sale the deposit funded is returned | Append one `unapply` event per funding receipt, open one request of purpose `return` for the share and move to `refund_due`. The share is owed to the customer and never paid from the drawer. Staff choose a payout method or customer credit |
 
-Do not let an approval, pending work item, failed submission or draft consume funds. A source under review stays frozen until reconciled. Preserve the original collection and application after a sale return or void. Trace the reversal through sale tender allocations with the same cumulative limits, never revive the booking balance. No-show without funds still records one absence. Derive dashboard entries using authoritative time strictly after the current start, excluding arrived, completed and cancelled visits. Keep unresolved no-shows visible separately from the attendance action.
+Do not let an approval, pending work item, failed submission or draft consume funds. A source under review stays frozen until reconciled. A sale return or void reverses the original collection only for the money that no deposit funded, and it traces that reversal through sale tender allocations with the same cumulative limits. The share a deposit funded goes back to the deposit through `unapply` events, never to the drawer, and it never revives the booking balance. No-show without funds still records one absence. Derive dashboard entries using authoritative time strictly after the current start, excluding arrived, completed and cancelled visits. Keep unresolved no-shows visible separately from the attendance action.
 
 ## Ledger and reconciliation
 
@@ -85,16 +88,18 @@ Use `readCustomerAdvancesAccount` from `accounting/customer-advance.ts`, `postIf
 | Branch transfer | None | None | Carry liability reference. Keep original collector and attribute earning only at sale |
 | Service invoice | Receivable | Full service revenue and applicable tax | Existing discounts, cost and commission rules remain |
 | Deposit applied | Original Customer Advances | Receivable | Apply once within the same sale posting |
+| Deposit share of a returned sale | Revenue of the returned sale, through the debit of the return voucher | Original Customer Advances of a posted receipt, or the collection account of an unposted receipt | Credit the account the money was booked on and never a drawer. Reverse the application only. The money goes back to the customer |
 | Remaining tender | Actual tender asset | Receivable | Only newly collected money enters the current shift or settlement |
 | Cash refund including excess or approved reduction | Original Customer Advances | Cash | Require payout reference and available funds in the collecting branch's open drawer |
 | Wamd or bank refund including link excess | Original Customer Advances | Bank mapped by actual `wamd` or `bank_transfer` key | Customer destination and transfer reference, no drawer. Keep the liability until confirmed |
 | Provider refund or dispute signal | None | None | Read-only status mapping and review only. No payout confirmation |
 | Excess or no-show credit | No net GL change | Same liability retained | Add once to customer balance and credit history, remove from free deposit balance. If accounts differ, debit original advance and credit the active customer advance account for the same amount |
+| Store credit of a returned deposit | No net GL change | Same liability retained | Only an explicit staff choice converts a returned share into customer credit. Never automatic, and no payout reference |
 | Later credit redemption | Customer Advances | Receivable | Existing sale credit use consumes spendable balance once |
 
 For an 8.000 KWD service and 2.000 KWD held, invoice 8.000 KWD, apply 2.000 KWD and take 6.000 KWD. At 10% with no tax or discounts commission is 0.800 KWD. Pass the applied amount with any existing store-credit allocation through the GL credit side exactly once. Pass only new tender value as `amountPaid` to the GL writer. Only real store credit enters the existing balance-decrement path. Do not subtract the advance from invoice price, use it as change, or write a second payment row for it. With 1.500 KWD due and 2.000 KWD held, apply 1.500 KWD and explicitly allocate 0.500 KWD to refund or credit. Reject a missing choice and re-prompt if totals change.
 
-Extend shift summaries and close validation to aggregate cash and terminal receipts and actual cash payouts by their actual opening entry. Exclude the advance from any paid-total tender fallback when a sale has no new payments. Include it in paid/due and return allocation projections. Report gross gateway receipts separately from actual manual payouts, net deposit activity and pending/review as defined in [operations](contracts/operations.md). No branch transfer rewrites an earlier shift. Reconcile Wamd receipts and outgoing Wamd and bank transfers separately by bank account, branch, day and reference. A cash refund of a link receipt reduces drawer cash only. A Wamd refund of a cash receipt leaves the original drawer unchanged.
+Extend shift summaries and close validation to aggregate cash and terminal receipts and actual cash payouts by their actual opening entry. Exclude the advance from any paid-total tender fallback when a sale has no new payments. Include it in paid/due and return allocation projections. Report gross gateway receipts separately from actual manual payouts, net deposit activity and pending/review as defined in [operations](contracts/operations.md). No branch transfer rewrites an earlier shift. Reconcile Wamd receipts and outgoing Wamd and bank transfers separately by bank account, branch, day and reference. A cash refund of a link receipt reduces drawer cash only. A Wamd refund of a cash receipt leaves the original drawer unchanged. A returned sale moves only the share that no deposit funded through the drawer; the deposit share stays with the deposit until staff choose a payout method or customer credit, and its reservation is the amount of the open `return` request.
 
 ## Concurrency and locking
 
@@ -114,7 +119,7 @@ The [gateway contract](contracts/gateway.md) covers link creation, notification 
 - `src/app/c/[slug]/service-appointments/` and `src/components/appointments/` — Quote and deposit controls, receipt and link state, manual send, branch attribution, refund queue, exception approval, waitlist and first compatible suggestion.
 - Tenant settings and accounting modes — Salon Wamd mobile, bank mapping and validation. Reception sees the salon number for incoming transfers and the customer destination for refunds. Display eligible methods independent of original tender, with reference fields and a clear confirmation step.
 - Existing dashboard and customer pages — Actionable no-show notification and scoped count. Show liability, unresolved payout and credit separately.
-- POS, invoice and sale detail — Keep the 4.10 preview read-only. Show applied, due and excess. Link excess requires manual cash, eligible Wamd, bank transfer or credit. Other excess retains cash or credit. Show payout branch, evidence and pending state. No preselection.
+- POS, invoice and sale detail — Keep the 4.10 preview read-only. Show applied, due and excess. Link excess requires manual cash, eligible Wamd, bank transfer or credit. Other excess retains cash or credit. Show payout branch, evidence and pending state. No preselection. A returned sale shows the deposit share as money owed to the customer in a pending `return` request, never as a drawer refund.
 - Shift close and daily reporting — Distinguish drawer, terminal, Wamd, bank transfer and gateway amounts. Public payment return shows minimal processing or completion status only.
 - Follow local ui-sdk rules for touched controls, preserving props and exports. Use labelled dialogs, buttons, radio choices, keyboard navigation and focus restoration. Translate errors and pending states, preserve Latin digits, Gregorian dates and tenant time conventions. Test RTL/LTR at 390, 820, 1024 and 1440 px, local table scrolling and 44 px targets.
 
@@ -125,6 +130,7 @@ The [test matrix](quickstart.md#real-postgresql-interleaves) requires controlled
 | Risk | Control |
 | --- | --- |
 | External refund signal overlaps a manual payout | Preserve review evidence, block further disposition until reconciled and never apply a second liability debit |
+| A return of a deposit-funded sale pays the drawer for the deposit share | Reverse the application per funding receipt, keep the share in the deposit as an open `return` request, and let staff choose the payout method or customer credit. The drawer moves only for the share that no deposit funded |
 | Two desks attempt different refund methods or reuse proof | One locked liability reservation. Require method-specific evidence and unique transfer references. Hold uncertain outcomes for reconciliation |
 | Late capture after local closure or callback loss | Keep review evidence and block duplicate financial actions. Reconcile with provider without crediting a closed link |
 | New target affects existing gateway queries | Audit tenant readers, sale-only joins, public page, pending link scans, review and deletion guards. Preserve null-target exclusions and sale constraints |
