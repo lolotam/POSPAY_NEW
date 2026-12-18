@@ -28,6 +28,8 @@ Spec: `specs/017-payments-stage3-money/`.
 
 ## Open and follow-ups
 
+- NON-SPLIT-TERMINAL-PROTECTION: closed, shipped in #335. SALE-VOID-STOCK-LOOP-ORDER: done in #350 (the void locks `items` FOR KEY SHARE, then `warehouse_stock`, in id order before any insert).
+- Open P3s: SALE-TOTAL-MISMATCH-CODE; PG-HARNESS-HEAD-SNAPSHOT (`setupDatabase` in `src/lib/appointments/booking/test-support/postgres.ts` needs `drizzle/meta/<head>_snapshot.json`, and 0180 has none).
 - **PURCHASE-PAY-AT-CREATE**: skipped in #335 (backlog feature, PM decision).
 - **Pending Payments card** on the sales dashboard counts today's pending sales only (`/api/sales/dashboard-stats`); left as is, different concept from the list count. Ticket if the owner wants all pending.
 - **Journal tag**: migration 0180 sits at journal idx 180 with tag `0180_pos_payment_attempts`; numbering 0000–0180 has the known gap warning only.
