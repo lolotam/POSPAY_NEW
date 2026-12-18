@@ -34,7 +34,7 @@ export function OrderTypeSelector({ value, onChange, disabled, allowedTypes, blo
     dine_in: { label: t('orderType.dineIn'), icon: UtensilsCrossed },
     takeaway: { label: t('orderType.takeaway'), icon: ShoppingBag },
     delivery: { label: t('orderType.delivery'), icon: Truck },
-    drive_through: { label: t('orderType.driveThrough'), icon: Car },
+    drive_through: { label: t('orderType.driveThroughShort'), icon: Car },
   }
   const ORDER_TYPES: { value: OrderType; label: string; icon: typeof UtensilsCrossed }[] =
     RESTAURANT_ORDER_TYPES.map(value => ({ value, ...ORDER_TYPE_META[value] }))

@@ -434,6 +434,7 @@
     "takeaway": "Takeaway",
     "delivery": "Delivery",
     "driveThrough": "Drive-through",
+    "driveThroughShort": "Drive-through",
     "notAllowed": "Your role cannot take this order type"
   },
   "table": {
