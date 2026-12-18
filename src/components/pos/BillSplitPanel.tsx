@@ -12,6 +12,7 @@ import { PendingAttemptDialog } from './PendingAttemptDialog'
 import { OrderReceipt } from '../restaurant/OrderReceipt'
 import { beginIntent, classifyResponse, getPendingAttempt, isSplitAttempt, persistAttempt, recordOutcome, type CheckoutAttempt } from '@/lib/pos/checkout-intent'
 import { splitDue } from './split-payment'
+import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
 type Share={id:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
@@ -138,6 +139,13 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           result.state==='declined'||result.state==='compensated'||result.state==='approved'?result.state:undefined)
       }
       if(previewOnly){if(current===epoch.current)setPreview(result);return}
+      const submitted = (existing?.body ?? payload) as Record<string,unknown>
+      if (endpoint === url + '/split' && result.id === orderId && typeof result.updatedAt === 'string' &&
+          (typeof result.splitMode === 'string' || result.splitMode === null) && typeof submitted.expectedUpdatedAt === 'string') {
+        window.dispatchEvent(new CustomEvent<SplitVersionChange>('pos:split-version', { detail: {
+          orderId, expectedUpdatedAt: submitted.expectedUpdatedAt, updatedAt: result.updatedAt, splitMode: result.splitMode,
+        } }))
+      }
       if((path==='/api/sales'||endpoint===url||result.unsettledPartCount!==undefined)&&result.id){
         setFresh(result.id)
         if(result.unsettledPartCount===0)window.dispatchEvent(new CustomEvent('pos:split-completed',{detail:{orderId,saleId:result.id}}))
@@ -152,7 +160,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
   const n=/^[1-9]\d?$/.test(count)?Number(count):0
   const groups=Array.from({length:Number.isInteger(n)&&n>=2&&n<=50?n:0},(_,i)=>i)
   const billSources=bill?.items.filter(l=>l.quantity>0)??[]
-  const unpaid=bill?.split?.parts.filter(p=>!p.saleId)??[]
+  const unpaid=bill?.split?.parts.filter(p=>!p.saleId&&!p.voided)??[]
   // Resplit starts from one unpaid part. Its saved shares are unique by source.
   const residualLines=new Map(edit==='resplit_unpaid'
     ? unpaid.flatMap(p=>p.lines.map(line=>[line.restaurantOrderItemId,line] as const))

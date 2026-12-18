@@ -2,6 +2,7 @@ import {renderWithIntl} from '@/test-utils/intl'
 import { buildSavedSplit } from '@/test-utils/restaurant-order-split'
 import {fireEvent,screen,waitFor} from '@testing-library/react'
 import {checkoutStorageKey} from '@/lib/pos/checkout-intent'
+import {createRestaurantQueue, type SplitVersionChange} from '@/lib/pos/restaurant-queue'
 import arErrors from '../../../../messages/ar/errors.json'
 import arPos from '../../../../messages/ar/pos.json'
 import enErrors from '../../../../messages/en/errors.json'
@@ -40,6 +41,81 @@ const giftCardBill = {
     { id: 'burger-line', itemId: 'burger', itemName: 'Burger', quantity: 1, unitPrice: '2.500' },
   ],
 }
+
+it('excludes a voided delivery part from the amount still unissued', async () => {
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  const part = { subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.000', tipAmount: '0.000', taxBreakdown: [], lines: [] }
+  const bill = { ...giftCardBill, orderType: 'delivery', tableId: null, split: buildSavedSplit([
+    { ...part, id: 'void', partNo: 1, total: '2.500', saleId: 'invoice', invoiceTotal: '2.500', voided: true },
+    { ...part, id: 'unissued', partNo: 2, total: '3.000' },
+  ]) }
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => bill })) as unknown as typeof fetch
+
+  try {
+    renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD" />)
+    fireEvent.click(screen.getByTestId('bill-split'))
+    const amounts = await screen.findByText(text => text.startsWith(enPos.billSplit.issued) && text.includes(enPos.billSplit.unissued))
+    expect(amounts).toHaveTextContent(`${enPos.billSplit.issued} 0.000`)
+    expect(amounts).toHaveTextContent(`${enPos.billSplit.unissued} 3.000`)
+  } finally {
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
+})
+
+it.each([200, 409])('only adopts a delivery split version after a successful confirm (HTTP %s)', async status => {
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  const bill = {
+    ...giftCardBill, id: 'delivery-split', orderType: 'delivery' as const, tableId: null,
+    updatedAt: '2026-12-18T12:00:00.000Z',
+    items: [{ id: 'dish', itemId: 'menu-item', itemName: 'Dish', unitPrice: '12.500',
+      quantity: 1, sentQuantity: 0, unsentQuantity: 1, voidedQuantity: 0 }],
+  }
+  const saved = { ...bill, updatedAt: '2026-12-18T12:00:01.000Z', splitMode: 'equal' }
+  const queue = createRestaurantQueue(originalFetch)
+  queue.hydrate(bill)
+  const onVersion = jest.fn((event: Event) => queue.acceptSplitVersion((event as CustomEvent<SplitVersionChange>).detail))
+  window.addEventListener('pos:split-version', onVersion)
+  let confirmed = false
+  global.fetch = jest.fn(async (_url: string, options?: RequestInit) => {
+    if (!options?.method) return { ok: true, json: async () => confirmed ? saved : bill }
+    const { action } = JSON.parse(String(options.body))
+    if (action === 'preview') return { ok: true, json: async () => ({ previewDigest: 'digest', parts: [] }) }
+    confirmed = status === 200
+    return { ok: confirmed, status, json: async () => confirmed ? saved : {} }
+  }) as unknown as typeof fetch
+
+  try {
+    renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD" />)
+    fireEvent.click(screen.getByTestId('bill-split'))
+    fireEvent.click(await screen.findByTestId('preview'))
+    fireEvent.click(await screen.findByTestId('confirm'))
+    if (status === 200) {
+      await waitFor(() => expect(queue.current()).toMatchObject({ updatedAt: saved.updatedAt, splitMode: 'equal' }))
+      expect(queue.current()?.items).toBe(bill.items)
+      const [event] = onVersion.mock.calls[0]
+      const changedElsewhere = { ...bill, updatedAt: '2026-12-18T12:00:02.000Z' }
+      queue.hydrate(changedElsewhere)
+      expect(onVersion(event)).toBe(false)
+      expect(queue.current()).toBe(changedElsewhere)
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent(enPos.billSplit.stale)
+      expect(queue.current()?.updatedAt).toBe(bill.updatedAt)
+      expect(onVersion).not.toHaveBeenCalled()
+    }
+  } finally {
+    window.removeEventListener('pos:split-version', onVersion)
+    window.sessionStorage.removeItem(checkoutStorageKey({
+      kind: 'sale', tenantId: bill.tenantId, userId: bill.splitActor, billId: `split:${bill.id}`,
+    }))
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
+})
 
 it.each(['ar', 'en'] as const)('shows exclusive-only tax on a saved split part in %s', async locale => {
   const labels = locale === 'ar' ? arPos.billSplit : enPos.billSplit

@@ -32,6 +32,26 @@ export interface ConfirmedBill {
   deliveryFee?: string
 }
 
+export type SplitVersionChange = {
+  orderId: string
+  expectedUpdatedAt: string
+  updatedAt: string
+  splitMode: string | null
+}
+
+export type RestaurantVersion = { bill: ConfirmedBill; latest: string }
+
+export function adoptSplitReview(
+  review: RestaurantVersion | undefined,
+  previous: ConfirmedBill | null,
+  bill: ConfirmedBill,
+): RestaurantVersion {
+  const latest = review && review.bill === previous && Date.parse(review.latest) > Date.parse(bill.updatedAt)
+    ? review.latest
+    : bill.updatedAt
+  return { bill, latest }
+}
+
 function confirm(order: ConfirmedBill, previous: ConfirmedBill | null) {
   if (!order?.id || (previous && order.id !== previous.id) || !Number.isFinite(Date.parse(order.updatedAt)) ||
       !Array.isArray(order.items) || order.items.some(item => !item?.id ||
@@ -154,6 +174,11 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
         conflict=null
       }
       bill=next
+    },
+    acceptSplitVersion: ({ orderId, expectedUpdatedAt, updatedAt, splitMode }: SplitVersionChange) => {
+      if (!bill || bill.id !== orderId || bill.updatedAt !== expectedUpdatedAt || count || hasUnresolvedCommand()) return false
+      bill = { ...bill, updatedAt, splitMode }
+      return true
     },
     current: () => bill,
     pending: () => count > 0,
