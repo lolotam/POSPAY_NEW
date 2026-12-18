@@ -30,19 +30,41 @@ run('appointment deposit advisory lock before deposit creation', () => {
       [depositId, a.tenantId, a.appointment, a.customer, a.actor])
       const client = await pool.connect()
       await preservingFailure(async () => {
-        await client.query("SELECT set_config('app.tenant_id', $1, false)", [a.tenantId])
+        await client.query("SELECT set_config('app.tenant_id', $1, false), set_config('app.branch_ids', '*', false)",
+          [a.tenantId])
         await client.query('SET ROLE app_user')
         expect((await client.query('SELECT id FROM service_deposits WHERE id = $1', [depositId])).rowCount).toBe(1)
-        const transition = () => client.query("UPDATE service_deposits SET state = 'decision_due' WHERE id = $1 RETURNING state",
-          [depositId])
-        await expect(transition()).rejects.toMatchObject({ code: 'P4012' })
-        await client.query(`INSERT INTO service_deposit_events (tenant_id, deposit_id, sequence, operation_id, kind,
-          amount, currency, branch_id, actor_id, actor_kind, method, pos_opening_entry_id, posting_state, occurred_at)
-          VALUES ($1,$2,1,gen_random_uuid(),'collect',2,'KWD',$3,$4,'staff','cash',$5,'disabled',now())`,
-        [a.tenantId, depositId, a.east, a.actor, a.register.openingId])
-        await client.query("UPDATE service_deposits SET collected=2, collecting_branch_id=$2, state='held' WHERE id=$1",
-          [depositId, a.east])
-        expect((await transition()).rows).toEqual([{ state: 'decision_due' }])
+        // 'awaiting' does not reach 'decision_due': the transition itself is illegal,
+        // whatever the writer claims. The deposit has to be held first.
+        await expect(client.query("UPDATE service_deposits SET state='decision_due' WHERE id=$1", [depositId]))
+          .rejects.toMatchObject({ code: 'P4011', message: 'SERVICE_DEPOSIT_STATE_TRANSITION_INVALID' })
+        // The legal path to 'held': the receipt of the collection and the row move in
+        // one transaction, the way the writer of the application does it.
+        await client.query('BEGIN')
+        try {
+          await client.query(`INSERT INTO service_deposit_events (tenant_id, deposit_id, sequence, operation_id, kind,
+            amount, currency, branch_id, actor_id, actor_kind, method, pos_opening_entry_id, posting_state, occurred_at)
+            VALUES ($1,$2,1,gen_random_uuid(),'collect',2,'KWD',$3,$4,'staff','cash',$5,'disabled',now())`,
+          [a.tenantId, depositId, a.east, a.actor, a.register.openingId])
+          await client.query("UPDATE service_deposits SET collected=2, collecting_branch_id=$2, state='held' WHERE id=$1",
+            [depositId, a.east])
+          await client.query('COMMIT')
+        } catch (error) {
+          await client.query('ROLLBACK')
+          throw error
+        }
+        expect((await client.query('SELECT state, collected FROM service_deposits WHERE id=$1', [depositId])).rows)
+          .toEqual([{ state: 'held', collected: '2.000' }])
+        // A direct update that advances the deposit to the legal next state and claims
+        // a collection that no receipt of the deposit supports is refused (P4012): the
+        // guard reads the append-only events, not the row that carries the claim.
+        await expect(client.query("UPDATE service_deposits SET state='decision_due', collected=4 WHERE id=$1", [depositId]))
+          .rejects.toMatchObject({ code: 'P4012', message: 'SERVICE_DEPOSIT_EVENT_BALANCE_MISMATCH' })
+        // The same transition, written with the money its receipt supports, is accepted.
+        expect((await client.query("UPDATE service_deposits SET state='decision_due', collected=2 WHERE id=$1 RETURNING state",
+          [depositId])).rows).toEqual([{ state: 'decision_due' }])
+        expect((await client.query('SELECT state, collected FROM service_deposits WHERE id=$1', [depositId])).rows)
+          .toEqual([{ state: 'decision_due', collected: '2.000' }])
       }, () => client.query('RESET ROLE').then(() => {}).finally(() => client.release()))
     })
   }, 120_000)
