@@ -3056,6 +3056,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       originalTaxBreakdown: returnSale.taxBreakdown,
       originalTotal: returnSale.total,
       originalTip: returnSale.tipAmount,
+      // The delivery fee is read on BOTH sides of the proportion, the way the
+      // server reads it: it is part of the base and it comes back only with the
+      // return that takes the last line.
+      originalDeliveryFee: returnSale.deliveryFeeCharged,
       currency: currencyCode,
     })
     const computed = computeReturnAmount({

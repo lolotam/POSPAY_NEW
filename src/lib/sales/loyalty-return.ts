@@ -9,8 +9,12 @@
  * redeemed, and no later return would be possible.
  *
  * The two sides of the proportion are read in the SAME space: the line totals
- * of the sale and of the returns, the tax that is not in the price included.
- * The tip is never part of it: a return of goods never gives a tip back.
+ * of the sale and of the returns, the tax that is not in the price included,
+ * AND the delivery fee the sale charged. A delivery fee is a service charge
+ * and not goods: it comes back only with the return that takes the last line,
+ * the way the ordinary return gives it back, so it is part of the base of the
+ * proportion and it is part of what comes back on the very same terms. The tip
+ * is never part of it: a return of goods never gives a tip back.
  *
  * The money is what the customer really paid for those lines: the total of the
  * invoice after the redemption, without the tip. It is therefore the money
@@ -90,13 +94,27 @@ export function lineTotalOf(row: LineTotalRow, currency: string): string {
 export interface LoyaltyReturnBasis {
   /** Whether the sale redeemed points and the proportion of the lines applies. */
   applies: boolean
-  /** The total of the lines of the original sale, before the redemption. */
+  /**
+   * The base both sides of the proportion are read in: the total of the lines
+   * of the original sale before the redemption, the tax that is not in the
+   * price and the delivery fee the sale charged included.
+   */
   originalLineTotal: string
   /**
-   * What the customer paid for those lines: the total of the invoice after
-   * the redemption, without the tip.
+   * What the customer paid for the sale: the total of the invoice after
+   * the redemption, without the tip. It is the money that can come back.
    */
   paidForLines: string
+  /**
+   * The delivery fee the original sale charged, and only when it charged one.
+   *
+   * The fee is a service charge and not goods: it comes back only with the
+   * return that takes the last line, the way the ordinary return gives it
+   * back. The points the sale redeemed are therefore spent on the fee first,
+   * and the money of a return that does not take the last line is what the
+   * customer paid for the goods that come back.
+   */
+  deliveryFee?: string
 }
 
 /**
@@ -119,12 +137,18 @@ export function loyaltyReturnBasis(input: {
   originalTotal: string | null | undefined
   /** The tip the original sale charged. */
   originalTip?: string | null | undefined
+  /**
+   * The delivery fee the original sale charged (`sales.delivery_fee_charged`).
+   * A sale that charged none, or whose fee was never recorded, has no fee in
+   * its base: the answer carries no `deliveryFee` at all.
+   */
+  originalDeliveryFee?: string | null | undefined
   currency: string
 }): LoyaltyReturnBasis {
   const { currency } = input
   const zero = roundMoney('0', currency)
 
-  const originalLineTotal = lineTotalOf(
+  const goodsLineTotal = lineTotalOf(
     {
       subtotal: input.originalSubtotal,
       discountAmount: input.originalDiscount,
@@ -132,6 +156,11 @@ export function loyaltyReturnBasis(input: {
     },
     currency,
   )
+  // The fee is read on both sides of the proportion: it is part of the base of
+  // the sale, and it comes back with the return that takes the last line.
+  const feeRaw = absMoney(moneyText(input.originalDeliveryFee ?? '0', currency), currency)
+  const fee = compareMoney(feeRaw, zero, currency) > 0 ? feeRaw : zero
+  const originalLineTotal = addMoney(goodsLineTotal, fee, currency)
   const total = absMoney(moneyText(input.originalTotal ?? '0', currency), currency)
   const tip = absMoney(moneyText(input.originalTip ?? '0', currency), currency)
   const paidRaw = subMoney(total, tip, currency)
@@ -141,6 +170,7 @@ export function loyaltyReturnBasis(input: {
     applies: input.redeemedPoints > 0 && compareMoney(originalLineTotal, zero, currency) > 0,
     originalLineTotal,
     paidForLines,
+    ...(compareMoney(fee, zero, currency) > 0 ? { deliveryFee: fee } : {}),
   }
 }
 
@@ -177,6 +207,7 @@ export function loyaltyReturnMoney(input: {
 }): LoyaltyReturnShare {
   const { currency, basis } = input
   const zero = roundMoney('0', currency)
+  const smaller = (a: string, b: string) => (compareMoney(a, b, currency) <= 0 ? a : b)
 
   const cumulativeLineTotal = sumMoney(
     [
@@ -190,12 +221,31 @@ export function loyaltyReturnMoney(input: {
     currency,
   )
 
+  // The value the customer gave for the sale, in the space of the base: the
+  // money he paid plus the points he redeemed that were spent on the delivery
+  // fee. The fee is the part of the sale that never comes back while goods are
+  // still out, so the points that paid for it are read against it first, and a
+  // return that does not take the last line gives back what the customer paid
+  // for the goods that come back.
+  const redeemedValue = compareMoney(basis.originalLineTotal, basis.paidForLines, currency) > 0
+    ? subMoney(basis.originalLineTotal, basis.paidForLines, currency)
+    : zero
+  const paidValue = basis.deliveryFee
+    ? addMoney(basis.paidForLines, smaller(basis.deliveryFee, redeemedValue), currency)
+    : basis.paidForLines
+
   // A return that takes the last of the lines settles the balance of the
   // money: the lines that came back are then the whole of the lines of the
   // sale, and the money is the whole of what the customer paid for them.
+  //
+  // A return that does not take the last line never pays more than the money
+  // the customer really paid: the points he redeemed come back as points.
   const target = input.allOriginalLinesReturned || compareMoney(basis.originalLineTotal, zero, currency) <= 0
     ? basis.paidForLines
-    : mulDivMoney(basis.paidForLines, cumulativeLineTotal, basis.originalLineTotal, currency)
+    : smaller(
+        mulDivMoney(paidValue, cumulativeLineTotal, basis.originalLineTotal, currency),
+        basis.paidForLines,
+      )
 
   const share = subMoney(target, alreadyPaid, currency)
   return {

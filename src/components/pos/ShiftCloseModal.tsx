@@ -5,7 +5,7 @@ import {type LateSale} from '@/components/pos/LateSales'
 
 import {SentItemVoids,type VoidTotals} from '@/components/pos/SentItemVoids'
 import {useRealtimeData} from '@/hooks/useRealtimeData'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { displayMoney } from '@/lib/utils/money-values'
 import { activeShiftMethods, resolveReconciledMethods } from '@/lib/utils/pos-calculations'
@@ -101,6 +101,9 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   // cashier sees what the terminal did and what may be done next.
   const [attemptStates, setAttemptStates] = useState<Record<string, string>>({})
   const [selectedAttempt, setSelectedAttempt] = useState<string>()
+  // True while the sale of an attempt is being created from this window: the
+  // dialog of the attempt is busy and cannot be dismissed under the cashier.
+  const [finishingAttempt, setFinishingAttempt] = useState(false)
   // Bumped when an attempt was finished, so the states are read again.
   const [attemptRefresh, setAttemptRefresh] = useState(0)
   const splitLabel = useTranslations('pos.billSplit')
@@ -261,6 +264,52 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   }, [paymentAttempts, attemptRefresh])
 
   /**
+   * Reads the details of the shift again, after a pending attempt was finished
+   * (or a manager verified its approval) from this window.
+   *
+   * The sale of the attempt is on the shift now, so the amounts the server
+   * expects are higher than the ones this window read when it opened. Closing
+   * the shift with the amounts of the first read would post a shortage the
+   * cashier never saw, and a method the shift did not use before (the card of
+   * the attempt) would make the close fail with `missingMethods`.
+   *
+   * The amounts the cashier already counted are kept: what he counted is what
+   * he counted. A method the shift uses now and that was not on the form is
+   * added at 0, so it is asked for instead of being missing.
+   */
+  const refreshShiftDetails = useCallback(async () => {
+    if (!targetShiftId) return
+    try {
+      const response = await fetch(`/api/pos-opening-entries/${targetShiftId}`, { cache: 'no-store' })
+      if (!response.ok) return
+      const data = await response.json()
+      // The money of another shift is never shown, and never sent.
+      if (data.id !== targetShiftId) return
+      setShiftDetails(data)
+      setOpenBills(Array.isArray(data.openTableBills) ? data.openTableBills : [])
+      setActualAmounts((previous) => {
+        const methods = new Set<string>(Object.keys(previous))
+        const breakdown = data.paymentMethodBreakdown
+        if (breakdown) {
+          resolveReconciledMethods(
+            Object.keys(breakdown.openingBalances || {}),
+            activeShiftMethods(breakdown.salesByMethod || {}),
+          ).forEach((method) => methods.add(method))
+        } else {
+          const paymentMethods = (data.posProfile?.paymentMethods?.map((pm: { paymentMethod: string }) => pm.paymentMethod) || ['cash']) as string[]
+          paymentMethods.forEach((method: string) => methods.add(method))
+        }
+        const next: Record<string, number> = {}
+        methods.forEach((method) => { next[method] = previous[method] ?? 0 })
+        return next
+      })
+    } catch {
+      // A failed refresh keeps the details that are on screen: the close is
+      // then refused by the server instead of being sent with a blank form.
+    }
+  }, [targetShiftId])
+
+  /**
    * Finishes an approved attempt from the close of the shift.
    *
    * The card of the attempt says the action is "Finish", so the dialog has to
@@ -270,8 +319,13 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
    * resends a protected checkout, and the one a manager sends when he settles
    * the attempt. The server answers the sale of an attempt that is already
    * settled, so the cashier may press it again.
+   *
+   * The sale is on the shift once it is created, so the window reads the shift
+   * again and closes the dialog: the cashier sees the amounts the server now
+   * expects before he closes the shift.
    */
   async function finishAttempt(attemptKey: string) {
+    setFinishingAttempt(true)
     try {
       const attempt = await fetch('/api/pos/payment-attempts?attemptKey=' + encodeURIComponent(attemptKey),
         { cache: 'no-store' })
@@ -285,10 +339,14 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         body: JSON.stringify({ ...sale, attemptKey }),
       })
       if (!response.ok) throw new Error('sale')
+      setSelectedAttempt(undefined)
+      await refreshShiftDetails()
     } catch {
       toast.error(terminalLabel('saleRefused'))
+    } finally {
+      setFinishingAttempt(false)
+      setAttemptRefresh(current => current + 1)
     }
-    setAttemptRefresh(current => current + 1)
   }
 
   /** What the cashier may do with an attempt, in the state it is in. */
@@ -533,7 +591,11 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             )
           })}
           {selectedAttempt && <TerminalAttemptDialog key={selectedAttempt} attemptKey={selectedAttempt}
-            currency={currency} onClose={() => setSelectedAttempt(undefined)}
+            currency={currency} processing={finishingAttempt} onClose={() => setSelectedAttempt(undefined)}
+            // A manager may verify the approval of the attempt from this window:
+            // the sale is created by the server, so the shift is read again and
+            // the dialog is closed, the way it is when the cashier finishes it.
+            onSettled={() => { setSelectedAttempt(undefined); void refreshShiftDetails(); setAttemptRefresh(current => current + 1) }}
             onFinish={() => finishAttempt(selectedAttempt)} />}
           {openBills.length > 0 && (
             <div className="rounded border border-pp-warning bg-pp-warning-soft p-3">

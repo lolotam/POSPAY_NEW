@@ -13,6 +13,7 @@
 import { NextRequest } from 'next/server'
 import { splitScenario } from '@/lib/db/test-support/split-scenario'
 import { authWithCompany } from '@/lib/auth'
+import { registerPermissionOverrides, resetPermissionOverrides } from '@/lib/auth/roles'
 import { POST } from '@/app/api/pos/payment-attempts/route'
 import { POST as createSale } from '@/app/api/sales/route'
 import { POST as closeShift } from '@/app/api/pos-opening-entries/[id]/close/route'
@@ -186,6 +187,175 @@ it('answers the cashier with the settled sale when he sends the attempt again', 
   }))
   expect(response.status).toBe(200)
   expect((await response.json()).id).toBe(created[0])
+  expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
+  expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
+})
+
+// ─────────────────────────────────────────────────────────────────────
+// Fix round 3 (P3): a manager who may resolve an attempt (manageSales) but
+// may NOT create a sale (createSales).
+// ─────────────────────────────────────────────────────────────────────
+
+it('refuses a verified approval with a 403 when the manager may not create a sale', async () => {
+  const { f, signIn, protection, evidence, checkout, approval, state, sales } = scenario()
+  const before = new Set(await sales())
+  expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+
+  // The company took `createSales` away from the manager role: he may still
+  // resolve an attempt, and the sale of the snapshot would be refused by
+  // POST /api/sales with a 403.
+  registerPermissionOverrides({
+    getPermissionOverride: (_tenantId, role, permission) =>
+      role === 'manager' && permission === 'createSales' ? false : undefined,
+    getCustomRolePermission: () => undefined,
+    getCustomRoleBaseRole: () => undefined,
+  })
+  try {
+    signIn(f.colleague, 'manager')
+    const response = await command(approval())
+    expect({ status: response.status, body: await response.json() }).toMatchObject({
+      status: 403, body: { error: 'Insufficient permissions' },
+    })
+  } finally {
+    resetPermissionOverrides()
+  }
+
+  // The decision never reached the attempt, so it never waits for a sale
+  // that can never be created: the answer is the 403 itself, not a 502 that
+  // hides it, and no sale was written.
+  expect((await state()).sale_id).toBeNull()
+  expect((await sales()).filter(id => !before.has(id))).toEqual([])
+})
+
+// ─────────────────────────────────────────────────────────────────────
+// Fix round 3 (P1-2): the answer of an attempt that is already settled.
+// ─────────────────────────────────────────────────────────────────────
+
+/** The body the cashier sends again with the key of the attempt. */
+const retryRequest = (attemptKey: string, body: object) => new NextRequest('http://localhost/api/sales', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptKey },
+  body: JSON.stringify({ ...body, attemptKey }),
+})
+
+it('refuses a retry of a settled attempt that carries another request', async () => {
+  const { f, attemptKey, signIn, protection, evidence, checkout, approval, state, sales } = scenario()
+  const before = new Set(await sales())
+  expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+  signIn(f.colleague, 'manager')
+  expect((await command(approval())).status).toBe(200)
+  const created = (await sales()).filter(id => !before.has(id))
+  expect(created).toHaveLength(1)
+
+  // The cashier sends the key of the settled attempt with another cart: the
+  // key belongs to the request that settled the attempt, so this is another
+  // request and it is refused (422) instead of being answered with the sale.
+  signIn(f.cashier, 'owner')
+  const response = await createSale(retryRequest(attemptKey, {
+    ...checkout, subtotal: '500.000', total: '500.000', amountPaid: '500.000',
+  }))
+  expect(response.status).toBe(422)
+  expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
+  expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
+})
+
+it('refuses a retry of a settled attempt when the membership of the cashier was revoked', async () => {
+  const { f, rows, attemptKey, signIn, protection, evidence, checkout, approval, state, sales } = scenario()
+  const before = new Set(await sales())
+
+  // The cashier signs in with an account of this company.
+  const [account] = await rows(
+    `insert into accounts(email,password_hash,full_name) values ($1,'fixture','Cashier account') returning id`,
+    [`cashier-${crypto.randomUUID()}@example.test`],
+  )
+  await rows('update users set account_id=$1 where id=$2', [account.id, f.cashier])
+  await rows(
+    `insert into account_tenants(account_id,tenant_id,role,is_active) values ($1,$2,'owner',true)`,
+    [account.id, f.a.tenantId],
+  )
+
+  expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+  signIn(f.colleague, 'manager')
+  expect((await command(approval())).status).toBe(200)
+  const created = (await sales()).filter(id => !before.has(id))
+  expect(created).toHaveLength(1)
+
+  // The owner switches the membership of the cashier off after the sale was
+  // settled: the retry of that key is refused (403), it is never answered
+  // with the sale of a person who is no longer a member of the company.
+  await rows('update account_tenants set is_active=false where account_id=$1 and tenant_id=$2',
+    [account.id, f.a.tenantId])
+
+  signIn(f.cashier, 'owner')
+  const response = await createSale(retryRequest(attemptKey, checkout))
+  expect(response.status).toBe(403)
+  expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
+  expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
+
+  // The account of this test is not the account of the next one.
+  await rows('update users set account_id=null where id=$1', [f.cashier])
+  await rows('delete from account_tenants where account_id=$1', [account.id])
+  await rows('delete from accounts where id=$1', [account.id])
+})
+
+it('refuses the settled attempt of another branch to a person of another branch', async () => {
+  const { f, attemptKey, signIn, protection, evidence, checkout, approval, state, sales } = scenario()
+  const before = new Set(await sales())
+  expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+  signIn(f.colleague, 'manager')
+  expect((await command(approval())).status).toBe(200)
+  const created = (await sales()).filter(id => !before.has(id))
+  expect(created).toHaveLength(1)
+
+  // The check of the application is proved without the RLS policies of the
+  // branch (the connection is not switched to the app role): the row of the
+  // attempt is visible to the connection, and the route itself has to refuse
+  // it. A person scoped to another branch never reads the sale of this one.
+  const role = process.env.DATABASE_APP_ROLE
+  delete process.env.DATABASE_APP_ROLE
+  try {
+    signIn(f.otherBranch, 'manager')
+    const response = await createSale(retryRequest(attemptKey, checkout))
+    expect(response.status).toBe(403)
+  } finally {
+    if (role === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = role
+  }
+  expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
+  expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
+})
+
+it('answers a retry of a settled attempt with the gift cards its sale issued', async () => {
+  const { f, rows, attemptKey, signIn, protection, evidence, checkout, approval, state, sales } = scenario()
+  const before = new Set(await sales())
+  expect((await command({ ...protection, sale: checkout })).status).toBe(200)
+  expect((await command(evidence)).status).toBe(200)
+  signIn(f.colleague, 'manager')
+  expect((await command(approval())).status).toBe(200)
+  const created = (await sales()).filter(id => !before.has(id))
+  expect(created).toHaveLength(1)
+
+  // The sale issued a gift card, and the row of the key of the first answer
+  // is gone (the answer of the first request was lost with its key).
+  await rows(
+    `insert into gift_cards(tenant_id,card_number,initial_balance,current_balance,status,purchase_sale_id)
+     values ($1,'GC-0001','5.000','5.000','active',$2)`,
+    [f.a.tenantId, created[0]],
+  )
+  await rows('delete from idempotency_keys where key=$1', [attemptKey])
+
+  // The retry is answered from the attempt itself, and the answer carries the
+  // numbers of the gift cards the sale issued: the cashier never loses them.
+  signIn(f.cashier, 'owner')
+  const response = await createSale(retryRequest(attemptKey, checkout))
+  expect(response.status).toBe(200)
+  const body = await response.json()
+  expect(body.id).toBe(created[0])
+  expect(body.generatedGiftCards).toEqual([{ cardNumber: 'GC-0001', balance: 5 }])
   expect((await sales()).filter(id => !before.has(id))).toHaveLength(1)
   expect(await state()).toEqual({ state: 'settled', sale_id: created[0] })
 })

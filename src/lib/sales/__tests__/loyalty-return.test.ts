@@ -100,6 +100,62 @@ describe('the basis of the proportion of a return', () => {
   })
 })
 
+describe('the delivery fee of a sale that redeemed points', () => {
+  const feeSale = {
+    redeemedPoints: 50,
+    originalSubtotal: '2.500',
+    originalDiscount: '0',
+    originalTotal: '2.750',
+    originalDeliveryFee: '0.750',
+    currency: KWD,
+  }
+
+  it('is part of the base of the proportion, on both sides', () => {
+    // 2.500 of goods and 0.750 of delivery fee: the base is 3.250, the money
+    // the customer paid is 2.750 (50 points were redeemed against the sale).
+    expect(loyaltyReturnBasis(feeSale)).toEqual({
+      applies: true,
+      originalLineTotal: '3.250',
+      paidForLines: '2.750',
+      deliveryFee: '0.750',
+    })
+  })
+
+  it('leaves the base of a sale that charged no fee exactly as it was', () => {
+    expect(loyaltyReturnBasis({ ...feeSale, originalDeliveryFee: null })).toEqual({
+      applies: true,
+      originalLineTotal: '2.500',
+      paidForLines: '2.750',
+    })
+  })
+
+  it('gives back what the customer paid for the goods that come back, and the fee on the last return', () => {
+    const basis = loyaltyReturnBasis(feeSale)
+    const partial = loyaltyReturnMoney({
+      basis, priorReturnedLineTotals: [], priorReturnedMoney: [],
+      returnedLineTotal: '1.250', allOriginalLinesReturned: false, currency: KWD,
+    })
+    const last = loyaltyReturnMoney({
+      basis, priorReturnedLineTotals: ['1.250'], priorReturnedMoney: ['1.250'],
+      returnedLineTotal: '1.250', allOriginalLinesReturned: true, currency: KWD,
+    })
+
+    // One of the two units comes back: the customer gets what he paid for it,
+    // and the fee (which never comes back while goods are still out) stays.
+    expect(partial.money).toBe('1.250')
+    // The last unit comes back with the fee: the whole of the money he paid.
+    expect(last.money).toBe('1.500')
+  })
+
+  it('never pays back money a sale that was paid with points only never paid', () => {
+    const basis = loyaltyReturnBasis({ ...feeSale, redeemedPoints: 325, originalTotal: '0.000' })
+    expect(loyaltyReturnMoney({
+      basis, priorReturnedLineTotals: [], priorReturnedMoney: [],
+      returnedLineTotal: '1.250', allOriginalLinesReturned: false, currency: KWD,
+    }).money).toBe('0.000')
+  })
+})
+
 describe('the money a return gives back', () => {
   const basis = { applies: true, originalLineTotal: '30.000', paidForLines: '10.000' }
 

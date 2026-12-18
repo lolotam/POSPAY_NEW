@@ -1028,16 +1028,11 @@ export async function POST(request: NextRequest) {
           if (attemptPreview.actor !== userId && requirePermission(session, 'manageSales')) {
             refuseAttempt('POS_ATTEMPT_APPROVAL_REQUIRED', 409)
           }
-          // The sale is settled once, whatever key the retry carries.
-          if (attemptPreview.state === 'settled' && attemptPreview.saleId) {
-            const [settledSale] = await db.select().from(sales).where(and(
-              eq(sales.id, attemptPreview.saleId),
-              eq(sales.tenantId, session.user.tenantId),
-            ))
-            if (settledSale) {
-              return NextResponse.json({ ...settledSale, generatedGiftCards: [] }, { status: 200 })
-            }
-          }
+          // The sale of an attempt that is already settled is answered inside
+          // the idempotent write below: the branch of the attempt, the
+          // membership of the actor and the fingerprint of the request are
+          // checked before the sale of another person, of another branch or of
+          // another request may be read at all.
         }
 
         // The membership of the actor (K2): a replay must come from the same
@@ -1078,6 +1073,48 @@ export async function POST(request: NextRequest) {
         let operationBranchId!: string
 
         return runIdempotentWrite(db, reservation, async () => {
+          // Station 3.4 (attempt-backed sales): an attempt that is already
+          // settled answers with the sale it settled, whatever key the retry
+          // carries.
+          //
+          // It runs INSIDE the idempotent write, so it never runs before the
+          // membership of the actor and the fingerprint of the request were
+          // checked (a deactivated membership is a 403 and the same key with
+          // another body is a 422), and it checks the branch of the attempt
+          // against the scope of the person itself: the answer of an attempt of
+          // another branch is a 403 and never a sale.
+          if (attemptKey && attemptPreview?.state === 'settled' && attemptPreview.saleId) {
+            if (membership && !membership.isActive) {
+              return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+            }
+            requireBranchAccess(scopeOf(session), attemptPreview.branchId)
+            const [settledSale] = await db.select().from(sales).where(and(
+              eq(sales.id, attemptPreview.saleId),
+              eq(sales.tenantId, session.user.tenantId),
+            ))
+            if (settledSale) {
+              // The gift cards the sale issued are part of the answer of the
+              // sale: a retry that lost the first answer must not lose their
+              // numbers.
+              const settledCurrency = await getTenantCurrency(db, session.user.tenantId)
+                .catch(() => DEFAULT_CURRENCY_CODE)
+              const issuedCards = await db
+                .select({ cardNumber: giftCards.cardNumber, currentBalance: giftCards.currentBalance })
+                .from(giftCards)
+                .where(and(
+                  eq(giftCards.tenantId, session.user.tenantId),
+                  eq(giftCards.purchaseSaleId, settledSale.id),
+                ))
+              return NextResponse.json({
+                ...settledSale,
+                generatedGiftCards: issuedCards.map((card) => ({
+                  cardNumber: card.cardNumber,
+                  balance: moneyNumber(card.currentBalance, settledCurrency),
+                })),
+              }, { status: 200 })
+            }
+          }
+
           // A revision-bound hold must still report the original shift conflict.
           const restaurantCheckout = !isReturn && (restaurantOrderId || session.user.businessType === 'restaurant')
           const validateHoldFirst = restaurantCheckout && heldSaleId && heldSaleRevision && !restaurantOrderId
@@ -2626,7 +2663,8 @@ export async function POST(request: NextRequest) {
             let partSources: (typeof saleItems.$inferSelect)[]=[]
             let originalLoyaltySaleTotal = '0'
             let allOriginalLinesReturned = false
-            let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null }[] = []
+            let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null;
+              deliveryFeeCharged?: string | null }[] = []
             // Station 3.4 (loyalty returns): a sale that was paid partly with
             // points is refunded in the proportion of the GOODS that come back,
             // and not in the proportion of the money that was left once the
@@ -3353,6 +3391,11 @@ export async function POST(request: NextRequest) {
                 originalTaxBreakdown: originalSale.taxBreakdown,
                 originalTotal: originalSale.total,
                 originalTip: originalSale.tipAmount,
+                // The delivery fee is read on BOTH sides of the proportion: it
+                // is part of the base of the sale and it comes back only with
+                // the return that takes the last line, the way the ordinary
+                // return gives it back.
+                originalDeliveryFee: includedDeliveryFee(originalSale),
                 currency,
               })
               // The points of the sale are restored (and the points it earned
@@ -3407,6 +3450,16 @@ export async function POST(request: NextRequest) {
               }
 
               allOriginalLinesReturned = computedReturn.allOriginalLinesReturned
+              // The delivery fee of the original sale comes back only with the
+              // return that takes the last line, the way the ordinary return
+              // gives it back. It is read here, before the base of the points is
+              // built, because the points read the sale in the same space.
+              const originalDeliveryFee = includedDeliveryFee(originalSale)
+              if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
+                  originalDeliveryFee !== '0' && !existingReturns.some(row => includedDeliveryFee(row) !== '0')) {
+                deliveryFeeReturnAgainst = originalSale.id
+                refundedDeliveryFee = originalDeliveryFee
+              }
               let returnTotalText = computedReturn.amount.total
               // The lines of this return: its lines without the discount of
               // the invoice, the tax that is not in the price included, so
@@ -3430,11 +3483,19 @@ export async function POST(request: NextRequest) {
               // return, which computes them in the space of its own
               // allocations.
               const splitGoods = splitReturnGoods(computedReturn)
-              loyaltyLineBaseText = splitGoods?.goodsBase ?? originalLineTotalText
+              // The points read the sale in the same space as the money: the
+              // goods of the sale and the delivery fee it charged, against the
+              // goods that came back and the fee that came back with them. The
+              // fee is refunded only by the return that takes the last line.
+              loyaltyLineBaseText = splitGoods?.goodsBase ?? addMoney(originalLineTotalText, originalDeliveryFee, currency)
               loyaltyLineReturnedText = splitGoods?.goodsReturned ?? sumMoney(
                 [
-                  ...priorLoyaltyReturns.map((row) => lineTotalOf(row, currency)),
-                  returnedLineTotalText,
+                  ...priorLoyaltyReturns.map((row) => addMoney(
+                    lineTotalOf(row, currency),
+                    includedDeliveryFee({ deliveryFeeCharged: row.deliveryFeeCharged ?? null }),
+                    currency,
+                  )),
+                  addMoney(returnedLineTotalText, refundedDeliveryFee ?? roundMoney('0', currency), currency),
                 ],
                 currency,
               )
@@ -3453,12 +3514,6 @@ export async function POST(request: NextRequest) {
                   allOriginalLinesReturned,
                   currency,
                 }).money
-              }
-              const originalDeliveryFee = includedDeliveryFee(originalSale)
-              if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
-                  originalDeliveryFee !== '0' && !existingReturns.some(row => includedDeliveryFee(row) !== '0')) {
-                deliveryFeeReturnAgainst = originalSale.id
-                refundedDeliveryFee = originalDeliveryFee
               }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){

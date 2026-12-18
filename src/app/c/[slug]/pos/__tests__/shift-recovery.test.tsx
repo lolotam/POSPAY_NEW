@@ -529,9 +529,12 @@ describe('the register recovers from a cash checkout the server refused for want
       await user.click(await screen.findByRole('button', { name: 'add-item' }))
       await user.click(screen.getByRole('button', { name: 'Pay Now' }))
 
-      // A split: 4.000 on the card, the rest on a second tender.
+      // A split of two tenders of the drawer: 4.000 and the rest on a second
+      // tender. A tender that is paid with a terminal is protected on the
+      // server before the sale is posted (NON-SPLIT-TERMINAL-PROTECTION), so
+      // the checkout of this suite carries no terminal leg: it stays the cash
+      // checkout the describe is about.
       const payment = await screen.findByRole('dialog')
-      await user.click(within(payment).getByRole('button', { name: 'Card' }))
       const amount = within(payment).getByRole('spinbutton')
       await user.clear(amount)
       await user.type(amount, '4')
@@ -714,50 +717,91 @@ describe('the register answers a refusal it does not know in the words of the sc
     }
   }, 20000)
 
-  it('keeps the card checkout after a reserved-stock refusal and offers resend and discard', async () => {
+  it('keeps the protected card checkout after a reserved-stock refusal and lets the cashier finish it again', async () => {
     refusal = { code: 'INSUFFICIENT_STOCK', reason: 'INSUFFICIENT_STOCK', error: 'Insufficient stock: the selected serial is reserved' }
     const scope = { tenantId: KWD_COMPANY.tenantId, userId: 'user-1', kind: 'sale' } as const
     const user = userEvent.setup({ delay: null })
     const salePosts = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/sales' && init?.method === 'POST')
-
-    renderWithIntl(
-      <CompanyContextProvider value={KWD_COMPANY}>
-        <POSPage />
-      </CompanyContextProvider>, { locale: 'en' },
-    )
-    await user.click(await screen.findByRole('button', { name: 'add-item' }))
-    await user.click(screen.getByRole('button', { name: 'Pay Now' }))
-    const payment = await screen.findByRole('dialog')
-    await user.click(within(payment).getByRole('button', { name: 'Card' }))
-    // A leg that is paid with a terminal carries no typed reference: the
-    // reference of the terminal evidence is the one that is recorded, and two
-    // references would be refused by the server.
-    expect(within(payment).queryByLabelText('Terminal Reference')).not.toBeInTheDocument()
-    await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
-
-    const resend = await screen.findByRole('button', { name: 'Resend' })
-    const discard = screen.getByRole('button', { name: /^Discard$/ })
-    expect(discard).toBeEnabled()
-    expect(salePosts()).toHaveLength(1)
-    const first = salePosts()[0][1]
-    expect(getPendingAttempt(scope)).toMatchObject({
-      key: first.headers[IDEMPOTENCY_KEY_HEADER],
-      state: 'unknown',
-      body: { payments: [{ method: 'card', amount: '10.000' }] },
+    const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
+    const fallback = fetchMock.getMockImplementation()!
+    // The attempt the server protected: the terminal approved it, so the sale
+    // of its snapshot may be created (NON-SPLIT-TERMINAL-PROTECTION).
+    let attemptState = 'approved'
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      if (url.startsWith('/api/pos/payment-attempts')) {
+        const attemptKey = new URL(url, 'http://localhost').searchParams.get('attemptKey') ?? ''
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            attemptKey, attemptRevision: 2, state: attemptState, saleId: null, canResolve: false,
+            terms: { currency: 'KWD', payments: [], sale: {} }, results: {},
+          }),
+        }
+      }
+      return fallback(input, init)
     })
-    expect(JSON.parse(String(first.body)).payments[0].reference).toBeUndefined()
 
-    await user.click(resend)
-    await waitFor(() => expect(salePosts()).toHaveLength(2))
-    expect(salePosts()[1][1]).toEqual(first)
-    await waitFor(() => expect(discard).toBeEnabled())
-    expect(getPendingAttempt(scope)?.key).toBe(first.headers[IDEMPOTENCY_KEY_HEADER])
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>, { locale: 'en' },
+      )
+      await user.click(await screen.findByRole('button', { name: 'add-item' }))
+      await user.click(screen.getByRole('button', { name: 'Pay Now' }))
+      const payment = await screen.findByRole('dialog')
+      await user.click(within(payment).getByRole('button', { name: 'Card' }))
+      // A leg that is paid with a terminal carries no typed reference: the
+      // reference of the terminal evidence is the one that is recorded, and two
+      // references would be refused by the server.
+      expect(within(payment).queryByLabelText('Terminal Reference')).not.toBeInTheDocument()
+      await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
 
-    await user.click(discard)
-    const confirmation = await screen.findByRole('dialog', { name: 'Discard the pending attempt?' })
-    expect(confirmation).toHaveTextContent('If the card charge was approved, void it on the payment terminal')
-    await user.click(within(confirmation).getByRole('button', { name: 'Discard attempt' }))
-    expect(getPendingAttempt(scope)).toBeNull()
+      // The card payment is protected on the server first: no sale is posted
+      // before the terminal approved the attempt.
+      await waitFor(() => expect(getPendingAttempt(scope)).not.toBeNull())
+      expect(salePosts()).toHaveLength(0)
+      const stored = getPendingAttempt(scope)!
+      expect(stored.body).toMatchObject({ payments: [{ method: 'card', amount: '10.000' }] })
+      expect((stored.body as { terminalProtection?: boolean }).terminalProtection).toBe(true)
+
+      // The terminal approved the attempt: the cashier records the approved
+      // payment and the sale of the snapshot is created with the key of the
+      // attempt.
+      const finish = await screen.findByTestId('pending-resend')
+      await user.click(finish)
+      await waitFor(() => expect(salePosts()).toHaveLength(1))
+      const first = salePosts()[0][1] as RequestInit
+      expect((first.headers as Record<string, string>)[IDEMPOTENCY_KEY_HEADER]).toBe(stored.key)
+      const firstBody = JSON.parse(String(first.body))
+      expect(firstBody.attemptKey).toBe(stored.key)
+      expect(firstBody.payments[0].reference).toBeUndefined()
+
+      // The sale was refused for want of stock: the evidence of the terminal
+      // is still saved, the attempt stays pending and the cashier is told so.
+      await waitFor(() => expect(getPendingAttempt(scope)?.state).toBe('unknown'))
+      expect(salePosts()).toHaveLength(1)
+      expect(errorSpy).toHaveBeenCalledWith('The sale could not be confirmed. The terminal evidence is still saved.')
+
+      // The cashier may record the approved payment again: the very same
+      // request goes out, never a second sale with another key.
+      await waitFor(() => expect(screen.getByTestId('pending-resend')).toBeEnabled())
+      await user.click(screen.getByTestId('pending-resend'))
+      await waitFor(() => expect(salePosts()).toHaveLength(2))
+      expect(salePosts()[1][1]).toEqual(first)
+      expect(getPendingAttempt(scope)?.key).toBe(stored.key)
+
+      // The terminal refused the charge: the cashier releases the checkout and
+      // the client evidence of the attempt is dropped.
+      attemptState = 'declined'
+      await user.click(screen.getByRole('button', { name: 'Refresh attempt' }))
+      await user.click(await screen.findByRole('button', { name: 'Release checkout' }))
+      expect(getPendingAttempt(scope)).toBeNull()
+    } finally {
+      errorSpy.mockRestore()
+    }
   }, 20000)
 })
 
@@ -854,7 +898,7 @@ describe('the tenders of the cashier survive a refused cash checkout', () => {
     })
   })
 
-  it('keeps a split of cash and card when the shift is read again and a new shift opens', async () => {
+  it('keeps a split of two tenders when the shift is read again and a new shift opens', async () => {
     const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
     const successSpy = jest.spyOn(toast, 'success').mockImplementation(() => '')
 
@@ -871,19 +915,21 @@ describe('the tenders of the cashier survive a refused cash checkout', () => {
       await user.click(screen.getByRole('button', { name: 'Pay Now' }))
 
       // A split the cashier built: 4.000 on the cash of the profile, the rest
-      // on a second tender the cashier pays with the card.
+      // on a second tender. A tender that is paid with a terminal is protected
+      // on the server before the sale is posted
+      // (NON-SPLIT-TERMINAL-PROTECTION), so the split of this suite carries no
+      // terminal leg.
       const payment = await screen.findByRole('dialog')
       const amount = within(payment).getByRole('spinbutton')
       await user.clear(amount)
       await user.type(amount, '4')
       await user.click(within(payment).getByRole('button', { name: 'Add another payment method' }))
-      await user.click(within(payment).getByRole('button', { name: 'Card' }))
 
       const rows = await within(payment).findAllByRole('listitem')
       expect(rows).toHaveLength(2)
       expect(rows[0]).toHaveTextContent('Cash')
       expect(rows[0]).toHaveTextContent('4.000')
-      expect(rows[1]).toHaveTextContent('Card')
+      expect(rows[1]).toHaveTextContent('Cash')
       expect(rows[1]).toHaveTextContent('6.000')
 
       await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
@@ -893,13 +939,13 @@ describe('the tenders of the cashier survive a refused cash checkout', () => {
       })
       expect(await screen.findByRole('dialog', { name: 'Open shift' })).toBeInTheDocument()
 
-      // The shift was read again: the split the cashier saved is still cash
-      // 4.000 + card 6.000, the default of the profile never rewrites it.
+      // The shift was read again: the split the cashier saved is still
+      // 4.000 + 6.000, the default of the profile never rewrites it.
       const keptRows = within(payment).getAllByRole('listitem')
       expect(keptRows).toHaveLength(2)
       expect(keptRows[0]).toHaveTextContent('Cash')
       expect(keptRows[0]).toHaveTextContent('4.000')
-      expect(keptRows[1]).toHaveTextContent('Card')
+      expect(keptRows[1]).toHaveTextContent('Cash')
       expect(keptRows[1]).toHaveTextContent('6.000')
 
       // The cashier opens the shift and confirms the payment again.
@@ -911,7 +957,9 @@ describe('the tenders of the cashier survive a refused cash checkout', () => {
       const afterRows = within(payment).getAllByRole('listitem')
       expect(afterRows).toHaveLength(2)
       expect(afterRows[0]).toHaveTextContent('Cash')
-      expect(afterRows[1]).toHaveTextContent('Card')
+      expect(afterRows[0]).toHaveTextContent('4.000')
+      expect(afterRows[1]).toHaveTextContent('Cash')
+      expect(afterRows[1]).toHaveTextContent('6.000')
 
       await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
 
@@ -927,7 +975,7 @@ describe('the tenders of the cashier survive a refused cash checkout', () => {
       const confirmed = JSON.parse(String((salePosts()[1][1] as RequestInit).body))
       expect(confirmed.payments).toEqual([
         { method: 'cash', amount: '4.000' },
-        { method: 'card', amount: '6.000' },
+        { method: 'cash', amount: '6.000' },
       ])
     } finally {
       errorSpy.mockRestore()

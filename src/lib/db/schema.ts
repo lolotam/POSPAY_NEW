@@ -3238,8 +3238,12 @@ export const posPaymentAttempts = pgTable('pos_payment_attempts', {
     foreignColumns: [sales.tenantId, sales.id] }),
   check('pos_payment_attempts_state_check', sql`${table.state} IN ('pending', 'review', 'approved', 'declined', 'compensated', 'settled')
     AND (${table.state} = 'settled') = (${table.saleId} IS NOT NULL)`),
+  // The predicate is written the way the catalog stores it: PostgreSQL turns
+  // `state IN (...)` into `state = ANY (ARRAY[...])` and `pg_get_expr` reads it
+  // back in that form, so the declaration has to be the same text or the index
+  // parity check (schema-indexes.pglite.test.ts) reports a mismatch.
   index('pos_payment_attempts_open_branch_idx').on(table.tenantId, table.branchId)
-    .where(sql`${table.state} IN ('pending', 'review', 'approved')`),
+    .where(sql`${table.state} = ANY (ARRAY['pending', 'review', 'approved'])`),
 ])
 
 export const restaurantBillParts = pgTable('restaurant_bill_parts', {

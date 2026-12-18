@@ -18,6 +18,14 @@ export async function createMigratedPglite(
   const tags = journalTags()
   const end = options.until === undefined ? tags.length : cutoff(tags, options.until)
   const pglite = createReplayPglite({ parsers: options.parsers })
+  // The instance waits for the queries of its pool before it closes (see
+  // `drain`), so a write the application started and did not await never
+  // meets a closed database.
+  const close = pglite.close.bind(pglite)
+  pglite.close = async () => {
+    await drain(pglite)
+    await close()
+  }
   try {
     for (const tag of tags.slice(0, end)) await applyJournaledMigration(pglite, tag)
     return pglite
@@ -86,6 +94,52 @@ export async function applyJournaledMigration(
 
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
 
+/**
+ * The queries a pool look-alike started and has not answered yet.
+ *
+ * A write the application starts and does not await (the anomaly checks of a
+ * sale, the duplicate check) is still in flight when a suite tears its
+ * database down. Closing the database under it makes it fail, and its handler
+ * logs after the tests are done, which fails the run although every test
+ * passed. The instance therefore waits for the queries of its pool before it
+ * closes.
+ */
+const inFlight = new WeakMap<PGliteType, Set<Promise<unknown>>>()
+
+function track<T>(pglite: PGliteType, query: Promise<T>): Promise<T> {
+  let set = inFlight.get(pglite)
+  if (!set) inFlight.set(pglite, (set = new Set()))
+  const settled = query.finally(() => {
+    set.delete(settled)
+  })
+  set.add(settled)
+  return settled
+}
+
+/**
+ * Waits until no query of the pool is in flight any more.
+ *
+ * A chain of queries answers one after the other, so the wait repeats until
+ * the pool stays idle for a few ticks: a chain that is between two queries
+ * gets the chance to start the next one.
+ */
+async function drain(pglite: PGliteType): Promise<void> {
+  const set = inFlight.get(pglite)
+  if (!set) return
+  for (let round = 0; round < 100; round += 1) {
+    if (set.size > 0) {
+      await Promise.allSettled([...set])
+      continue
+    }
+    let restarted = false
+    for (let tick = 0; tick < 10 && !restarted; tick += 1) {
+      await Promise.resolve()
+      restarted = set.size > 0
+    }
+    if (!restarted) return
+  }
+}
+
 /** A pg-Pool look-alike over one PGlite session; `onConnect` runs before each checkout. */
 export function pgliteAsPool(pglite: PGliteType, onConnect?: () => Promise<void>) {
   const client = {
@@ -93,7 +147,7 @@ export function pgliteAsPool(pglite: PGliteType, onConnect?: () => Promise<void>
       const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
       const params = values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
       const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
-      const res = await pglite.query(text, params, rowMode === 'array' ? { rowMode: 'array' } : undefined)
+      const res = await track(pglite, pglite.query(text, params, rowMode === 'array' ? { rowMode: 'array' } : undefined))
       return {
         rows: res.rows,
         rowCount: res.affectedRows ?? res.rows.length,

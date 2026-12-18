@@ -246,6 +246,34 @@ describe('R36: the mode of payment of KNET that is disabled (PGlite)', () => {
       expect(modes[0].isEnabled).toBe(false)
       expect(modes[0].defaultAccountId).toBe(ACC_BANK_SECOND)
     })
+
+    // Fix round 3 (P2): the row of KNET the owner switched off is found
+    // whatever its key was written with. The unique index of the method is
+    // built on the RAW `method_key`, so an insert that does not find the
+    // disabled row writes a SECOND, enabled KNET row next to it.
+    it.each([
+      ['spaces around the key', ' KNET '],
+      ['an upper case key', 'KNET'],
+      ['a non-breaking space before the key', '\u00A0knet'],
+      ['a byte order mark before the key', '\uFEFFknet'],
+    ])('leaves the disabled row alone when its key carries %s', async (_label, methodKey) => {
+      await seedKnetMode({ methodKey, defaultAccountId: ACC_BANK_SECOND, isEnabled: false })
+      const seeded = await knetModes()
+      expect(seeded).toHaveLength(1)
+
+      const accountId = await db.transaction(async (tx) =>
+        resolveKnetBankAccount(tx, TENANT_ID, { defaultBankAccountId: ACC_BANK }),
+      )
+      expect(accountId).toBe(ACC_BANK)
+
+      // The owner switched KNET off: no second, enabled row is written next to
+      // the row he switched off, and his row keeps the account he chose.
+      const modes = await knetModes()
+      expect(modes).toHaveLength(1)
+      expect(modes[0].id).toBe(seeded[0].id)
+      expect(modes[0].isEnabled).toBe(false)
+      expect(modes[0].defaultAccountId).toBe(ACC_BANK_SECOND)
+    })
   })
 
   // ─────────────────────────────────────────────────────────────────────

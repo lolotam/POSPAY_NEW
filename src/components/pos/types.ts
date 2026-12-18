@@ -246,6 +246,13 @@ export interface ReturnSaleData {
    * loyalty returns).
    */
   redeemedPoints?: number | null
+  /**
+   * The delivery fee the original sale charged (`sales.delivery_fee_charged`).
+   * The fee is part of the base of the proportion of a return of a sale that
+   * redeemed points, on both sides: it comes back only with the return that
+   * takes the last line, the way the ordinary return gives it back.
+   */
+  deliveryFeeCharged?: string | null
   /** The lines of the original sale. */
   items: ReturnLineData[]
   /** The returns that were already posted against the original sale. */

@@ -594,6 +594,27 @@ describe('ShiftCloseModal finishes an approved attempt', () => {
   const fetchMock = jest.fn()
   const attemptKey = '9f1c1f2a-4a1e-4a0a-9a2a-2b1c0d3e4f50'
 
+  // The shift took 10.000 on a card before the attempt was protected, and the
+  // sale of the attempt (4.750 on a card) is on the shift once it is finished.
+  const SHIFT_BEFORE = {
+    ...EMPTY_SHIFT,
+    paymentMethodBreakdown: {
+      openingBalances: {},
+      salesByMethod: { card: { sales: 10, returns: 0, netSales: 10, transactionCount: 1 } },
+      expectedAmounts: { cash: 0, card: 10 },
+      varianceByMethod: { cash: 0, card: 0 },
+      totalVariance: 0,
+    },
+  }
+  const SHIFT_AFTER = {
+    ...SHIFT_BEFORE,
+    paymentMethodBreakdown: {
+      ...SHIFT_BEFORE.paymentMethodBreakdown,
+      salesByMethod: { card: { sales: 14.75, returns: 0, netSales: 14.75, transactionCount: 2 } },
+      expectedAmounts: { cash: 0, card: 14.75 },
+    },
+  }
+
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
     global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
@@ -687,5 +708,83 @@ describe('ShiftCloseModal finishes an approved attempt', () => {
       expect(init.headers['Idempotency-Key']).toBe(attemptKey)
       expect(JSON.parse(String(init.body))).toEqual({ ...snapshot, attemptKey })
     })
+  })
+
+  // Fix round 3 (P1-3): the sale of the attempt is on the shift once it is
+  // finished, so the amounts the server expects are higher than the ones this
+  // window read when it opened. Closing the shift on the amounts of the first
+  // read would post a shortage the cashier never saw.
+  it('reads the shift again after the attempt was finished, so the close carries no phantom shortage', async () => {
+    const snapshot = {
+      posOpeningEntryId: 'shift-1', total: '4.750', subtotal: '4.750',
+      amountPaid: '4.750', paymentMethod: 'card', cartItems: [],
+    }
+    let shiftReads = 0
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      const target = String(url)
+      if (target.includes('/api/pos/payment-attempts')) {
+        return {
+          ok: true,
+          json: async () => ({
+            attemptKey, attemptRevision: 2, state: 'approved', saleId: null, canResolve: false,
+            terms: { currency: 'KWD', payments: [], sale: snapshot }, results: {},
+          }),
+        }
+      }
+      if (target.endsWith('/api/sales') && init?.method === 'POST') {
+        return { ok: true, json: async () => ({ id: 'sale-1' }) }
+      }
+      if (target.includes('/close')) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            code: 'POS_PAYMENT_ATTEMPTS_PENDING',
+            error: 'POS_PAYMENT_ATTEMPTS_PENDING',
+            paymentAttempts: [{ attemptKey, amount: '4.750', currency: 'KWD' }],
+          }),
+        }
+      }
+      if (target.includes('/api/pos-opening-entries/shift-1')) {
+        shiftReads += 1
+        return { ok: true, json: async () => (shiftReads === 1 ? SHIFT_BEFORE : SHIFT_AFTER) }
+      }
+      return { ok: true, json: async () => SHIFT_BEFORE }
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+    )
+
+    // The cashier counts the card money he has: 10.000, the whole expected
+    // amount of the first read.
+    const closeButton = await screen.findByRole('button', { name: /close shift/i })
+    await waitFor(() => expect(closeButton).toBeEnabled())
+    const inputs = screen.getAllByRole('spinbutton')
+    fireEvent.change(inputs[1], { target: { value: '10' } })
+    fireEvent.click(closeButton)
+
+    // The close is refused while the attempt is open.
+    const card = await screen.findByRole('button', { name: new RegExp(attemptKey) })
+    fireEvent.click(card)
+    const finish = await screen.findByTestId('pending-resend')
+    fireEvent.click(finish)
+
+    // The dialog of the attempt is closed once the sale exists...
+    await waitFor(() => expect(screen.queryByTestId('pending-resend')).toBeNull())
+    // ...and the shift is read again: the amount the server now expects is the
+    // one on the screen, so the cashier sees the 4.750 he has to account for
+    // instead of closing the shift on a shortage he never saw.
+    await waitFor(() => expect(screen.getAllByText('14.750').length).toBeGreaterThan(0))
+    expect(shiftReads).toBeGreaterThan(1)
+    // What the cashier counted is kept: a refresh never erases his count.
+    expect(screen.getAllByRole('spinbutton')[1]).toHaveValue(10)
   })
 })

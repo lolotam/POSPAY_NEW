@@ -147,6 +147,17 @@ export async function POST(request: Request) {
       // approved, and an attempt whose snapshot was already refused is never
       // sold again: only review_required and verified_compensated remain.
       const approve = input.action === 'resolve_terminal_payment' && input.decision === 'verified_approved'
+      // The sale of a verified approval is created by POST /api/sales with the
+      // session of the person who verifies it. A person who may resolve an
+      // attempt (manageSales) but may not create a sale (createSales) would
+      // leave the attempt approved and never sold: the sale route answers 403
+      // and this route turned that into a 502 POS_ATTEMPT_SALE_PENDING. The
+      // permission is therefore checked here, BEFORE the attempt is approved,
+      // so the answer is a clear 403 and the attempt stays open.
+      if (approve) {
+        const saleDenied = requirePermission(session, 'createSales')
+        if (saleDenied) return saleDenied
+      }
       if (approve && openPaymentAttempt(row.state)) {
         if (stored.saleRefused) refuseAttempt('POS_ATTEMPT_SALE_REFUSED', 409)
         if (!attempt.terms.sale) refuseAttempt('POS_ATTEMPT_SALE_SNAPSHOT_MISSING', 409)

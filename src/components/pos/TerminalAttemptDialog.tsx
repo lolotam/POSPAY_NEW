@@ -57,7 +57,7 @@ export function needsTerminalProtection(body: object) {
       (isTerminal(sale.paymentMethod) && Number(sale.amountPaid) > 0))
 }
 
-export function TerminalAttemptDialog({ attemptKey, checkout, currency, processing, onClose, onFinish, onRelease }: {
+export function TerminalAttemptDialog({ attemptKey, checkout, currency, processing, onClose, onFinish, onRelease, onSettled }: {
   attemptKey: string
   checkout?: CheckoutAttempt
   currency: string
@@ -65,6 +65,12 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
   onClose: () => void
   onFinish?: () => Promise<void>
   onRelease?: () => void
+  /**
+   * Called when a command of this dialog settled the attempt (the sale of a
+   * verified approval exists). The caller reads its own numbers again: the sale
+   * is on the shift the attempt was protected on.
+   */
+  onSettled?: () => void
 }) {
   const t = useTranslations('posCheckout.terminalAttempt')
   const split = useTranslations('pos.billSplit')
@@ -128,6 +134,9 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
       if (updated.created) setMayCharge(true)
       setReference('')
       setAmount('')
+      // The attempt is settled: the sale exists. The caller has to read its own
+      // numbers again (the money of the shift the attempt was settled on).
+      if (updated.state === 'settled') onSettled?.()
     } catch {
       setMayCharge(false)
       await refresh()

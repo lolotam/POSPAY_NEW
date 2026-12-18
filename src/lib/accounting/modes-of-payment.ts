@@ -386,7 +386,29 @@ export async function ensureKnetModeOfPayment(
 
   const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
 
-  await db.insert(modesOfPayment).values({
+  // A row whose key is KNET once normalised (` KNET `, `KNET`, `\u00A0knet`) IS
+  // the row of KNET of the company. The read above only keeps the ENABLED rows,
+  // and the unique index of the method is built on the RAW `method_key`, so an
+  // insert would not conflict with a legacy row that was written with another
+  // case or with spaces: it would create a SECOND, enabled KNET row next to the
+  // row the owner switched off.
+  //
+  // The row that is switched off is read here, on the normalised key, so it is
+  // found whatever it was written with. A row that is switched off is not a
+  // mapping and is never written here: the money of the KNET amounts lands on
+  // the bank account of the company, and the row of the owner is left alone.
+  const [disabled] = await db
+    .select({ id: modesOfPayment.id })
+    .from(modesOfPayment)
+    .where(and(
+      eq(modesOfPayment.tenantId, tenantId),
+      eq(normalizedModeKey, KNET_METHOD_KEY),
+      eq(modesOfPayment.isEnabled, false),
+    ))
+    .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
+    .limit(1)
+
+  if (!disabled) await db.insert(modesOfPayment).values({
     tenantId,
     name: KNET_MODE_NAME,
     type: 'bank',
