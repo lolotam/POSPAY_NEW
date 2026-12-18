@@ -1,22 +1,10 @@
 /** @jest-environment node */
 
 /**
- * F2 Deadlock Reproduction (station 1.10):
- *
- * Canonical lock order (POST /api/sales, src/app/api/sales/route.ts):
- *   - line 1384-1391: SELECT id FROM customers ... FOR UPDATE (when customerRowChanges)
- *   - line 1835:      nextCounterNumber(tx, tenantId, 'INV')
- *   - line 1838:      INSERT INTO sales -> AFTER INSERT trigger track_sales_usage -> locks tenant_usage(tenantId)
- *
- * Broken lock order in payment overpayment-to-credit (src/app/api/sales/[id]/payments/route.ts):
- *   - line 281-288: SELECT ... FROM sales ... FOR UPDATE
- *   - line 338:     only locks customers if creditUsed > 0 (SKIPPED when creditAmount = 0)
- *   - line 363:     INSERT INTO payments -> AFTER INSERT trigger track_storage (0096) -> locks tenant_usage(tenantId)
- *   - line 391-398: SELECT ... FROM customers ... FOR UPDATE
- *
- * When POS sale runs concurrently with payment overpayment-to-credit (creditAmount = 0) for the
- * same tenant and customer, POS holds customers(FOR UPDATE) and waits on tenant_usage while
- * payment holds tenant_usage and waits on customers(FOR UPDATE) -> PostgreSQL 40P01 deadlock_detected.
+ * F2: concurrent POS sale and overpayment-to-credit collection.
+ * Since station 1.10 the collection locks the cashier's shift first.
+ * The old harness waited for the customer lock while POS held that shift,
+ * causing a harness-induced statement timeout (57014).
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -108,6 +96,32 @@ function getAdminPool(): Pool {
 
 function queryText(queryOrText: string | { text: string }): string {
   return typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+}
+
+function lockingStatement(sql: string): string | undefined {
+  if (/pg_advisory_xact_lock/i.test(sql) && /pos_open_table_bills/i.test(sql)) return 'branch-bills'
+  if (!/\bfor\s+(?:no\s+key\s+)?update\b/i.test(sql)) return undefined
+  if (/from\s+"pos_opening_entries"/i.test(sql)) return 'shift'
+  if (/from\s+"sales"/i.test(sql)) return 'sale'
+  if (/from\s+"customers"/i.test(sql)) return 'customer'
+  return sql
+}
+
+async function waitForBlocking(pool: Pool, expectedLock: string): Promise<boolean> {
+  const deadline = Date.now() + 3_000
+  while (Date.now() < deadline) {
+    const { pos, payment } = harness.pids
+    if (pos !== undefined && payment !== undefined) {
+      const { rows } = await pool.query<{ waiting: boolean; query: string }>(
+        `SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS waiting, query
+         FROM pg_stat_activity WHERE pid = $2::int`,
+        [pos, payment],
+      )
+      if (rows[0]?.waiting && lockingStatement(rows[0].query) === expectedLock) return true
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  return false
 }
 
 function makeTestPool() {
@@ -419,46 +433,38 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
     const posHoldsCustomer = createDeferred()
     const paymentReadyForPosUsage = createDeferred()
     let posPausedOnce = false
-    let paymentInsertedPayment = false
-    let paymentReleasedPos = false
-    let observedOrder: 'fixed' | 'broken' | null = null
+    const paymentIssuingShift = createDeferred()
+    let paymentWaitedOnShift = false
+    const lockOrder: Record<WorkerRole, string[]> = { pos: [], payment: [] }
 
     const releaseBoth = () => {
       posHoldsCustomer.resolve()
+      paymentIssuingShift.resolve()
       paymentReadyForPosUsage.resolve()
     }
 
     harness.pgErrors = []
     harness.pids = {}
     harness.beforeQuery = async (role, sql) => {
+      const lock = lockingStatement(sql)
+      if (lock) lockOrder[role].push(lock)
+
       if (role === 'pos' && !posPausedOnce && /insert\s+into\s+"sales"/i.test(sql)) {
         posPausedOnce = true
-        // POS already holds customers FOR UPDATE (line 1384-1391) and is about to insert into sales (triggering tenant_usage lock).
+        // POS holds its shift and customer locks before the sale insert.
         posHoldsCustomer.resolve()
-        await paymentReadyForPosUsage.promise
-        return
-      }
-
-      if (role === 'payment') {
-        if (/from\s+"sales"[\s\S]*\bfor\s+update\b/i.test(sql)) {
-          await posHoldsCustomer.promise
-          return
-        }
-        if (/insert\s+into\s+"payments"/i.test(sql)) {
-          paymentInsertedPayment = true
-          return
-        }
-        if (!paymentReleasedPos && /from\s+"customers"[\s\S]*\bfor\s+/i.test(sql)) {
-          if (paymentInsertedPayment) {
-            // Broken order: payment already inserted payments (holds tenant_usage) before locking customers.
-            observedOrder = 'broken'
-          } else {
-            // Fixed order: payment locks customers before insert(payments).
-            observedOrder = 'fixed'
-          }
-          paymentReleasedPos = true
+        try {
+          await paymentIssuingShift.promise
+          paymentWaitedOnShift = await waitForBlocking(pool, 'shift')
+        } finally {
           paymentReadyForPosUsage.resolve()
         }
+        await paymentReadyForPosUsage.promise
+      }
+
+      if (role === 'payment' && lock === 'shift') {
+        await posHoldsCustomer.promise
+        paymentIssuingShift.resolve()
       }
     }
 
@@ -515,9 +521,10 @@ describePg('F2: payment overpayment-to-credit vs POS sale lock order (real Postg
     expect(harness.pgErrors).toEqual([])
     expect([posRes.status, paymentRes.status]).toEqual([200, 200])
     expect(posPausedOnce).toBe(true)
-    expect(paymentReleasedPos).toBe(true)
-    expect(paymentInsertedPayment).toBe(true)
-    expect(observedOrder).toBe('fixed')
+    expect(paymentWaitedOnShift).toBe(true)
+    expect(lockOrder.payment[0]).toBe('shift')
+    expect(lockOrder.payment.filter((lock) => ['shift', 'branch-bills', 'sale', 'customer'].includes(lock)))
+      .toEqual(['shift', 'branch-bills', 'sale', 'customer'])
 
     // Seeded customer balance is '100.000'. POS deducts 5.000 credit, and payment overpays 15.000 on a 10.000 sale (+5.000 credit).
     const customerRes = await pool.query<{ balance: string }>(
