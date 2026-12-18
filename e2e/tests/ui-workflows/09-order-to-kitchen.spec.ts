@@ -1,7 +1,15 @@
 import ar from '../../../messages/ar/pos.json'
 import en from '../../../messages/en/pos.json'
 import { expect, test, type Page } from '@playwright/test'
-import { loginViaAPI, navigateTo, posClickItem, setLocaleCookie } from './ui-helpers'
+import {
+  expectCartLine,
+  loginViaAPI,
+  navigateTo,
+  openCartPane,
+  posClickItem,
+  setLocaleCookie,
+  waitForRestaurantOrder,
+} from './ui-helpers'
 
 function configured(key: string) {
   const value = process.env[key]
@@ -13,20 +21,27 @@ async function checkLayout(page: Page, width: number) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   if (width < 1024) {
     for (const button of await page.locator('button:visible:enabled').all()) {
+      // The Next dev overlay renders its buttons inside a shadow root hosted by
+      // NEXTJS-PORTAL; it is not part of the product UI.
+      const inDevOverlay = await button.evaluate(el => {
+        const root = el.getRootNode()
+        return root instanceof ShadowRoot && root.host.tagName === 'NEXTJS-PORTAL'
+      })
+      if (inDevOverlay) continue
       const box = await button.boundingBox()
       expect(Math.min(box?.height ?? 0, box?.width ?? 0)).toBeGreaterThanOrEqual(44)
     }
   }
   if (width !== 390) return
-  for (const table of await page.locator('table:visible').all()) {
+  for (const grid of await page.locator('table:visible').all()) {
     for (const [selector, size] of [['th', '11px'], ['td', '12px']] as const) {
-      for (const cell of await table.locator(selector).all()) {
+      for (const cell of await grid.locator(selector).all()) {
         await expect(cell).toBeVisible()
         await expect(cell).toHaveCSS('font-size', size)
         await expect(cell).toHaveCSS('white-space', 'nowrap')
       }
     }
-    expect(await table.evaluate(el => {
+    expect(await grid.evaluate(el => {
       for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
         if (['auto', 'scroll'].includes(getComputedStyle(parent).overflowX)) return true
       }
@@ -34,6 +49,35 @@ async function checkLayout(page: Page, width: number) {
     })).toBe(true)
   }
 }
+
+// SC-001 (specs/002-order-to-kitchen-integrity/spec.md): a confirmed send shows
+// on the kitchen screen within 2 seconds. A run against the dev server may set
+// KITCHEN_E2E_DELIVERY_MS (e.g. 5000); such a pass is "pass with relaxed timing".
+const DELIVERY_MS = Number(process.env.KITCHEN_E2E_DELIVERY_MS || 2000)
+
+// The dev server compiles each page and route on its first hit. Warm the
+// register, the kitchen and the order routes once so that compile time never
+// lands inside a timed step.
+test.beforeAll(async ({ browser }, testInfo) => {
+  testInfo.setTimeout(180_000)
+  const baseURL = testInfo.project.use.baseURL
+  const slug = configured('KITCHEN_TEST_SLUG')
+  const context = await browser.newContext({ baseURL })
+  try {
+    await loginViaAPI(context.request, configured('KITCHEN_CASHIER_EMAIL'), configured('KITCHEN_CASHIER_PASSWORD'), slug)
+    const unknown = '/api/restaurant-orders/00000000-0000-0000-0000-000000000000'
+    await Promise.all([
+      context.request.get('/c/' + slug + '/pos'),
+      context.request.get('/c/' + slug + '/restaurant/kitchen'),
+      context.request.get('/api/kitchen-orders?activeOnly=true'),
+      // Refused requests still compile the routes; their answers are ignored.
+      context.request.post(unknown + '/items', { data: {} }),
+      context.request.post(unknown + '/send', { data: {} }),
+    ])
+  } finally {
+    await context.close()
+  }
+})
 
 for (const locale of ['ar', 'en'] as const) {
   for (const width of [390, 820, 1024, 1440]) {
@@ -85,10 +129,17 @@ for (const locale of ['ar', 'en'] as const) {
           await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
           await checkLayout(page, width)
         }
+        // The order type and the cart live behind the register's Cart tab on phones
+        await openCartPane(pos)
         await pos.getByRole('button',{name:/Takeaway|سفري/i}).click()
         await posClickItem(pos, 'Hummus')
         const cart=(locale==='ar'?ar:en).cart
         const note='بدون ملح • Please pack separately • '.repeat(4).trim()
+        // The cart pane holds the lines and the order controls on a phone, and
+        // the name of the line is read from the cart itself: the product grid
+        // shows the same name.
+        await openCartPane(pos)
+        await expectCartLine(pos, 'Hummus')
         await pos.getByRole('button',{name:cart.editInstructions}).first().click()
         await pos.getByLabel(cart.instructions).fill(note)
         await Promise.all([
@@ -99,6 +150,8 @@ for (const locale of ['ar', 'en'] as const) {
           pos.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/items') && r.ok()),
           posClickItem(pos,'Hummus'),
         ])
+        await openCartPane(pos)
+        await expectCartLine(pos, 'Hummus')
         const [response] = await Promise.all([
           pos.waitForResponse(r => r.request().method() === 'POST' && /\/restaurant-orders\/[^/]+\/send$/.test(r.url())),
           pos.getByRole('button', { name: /send to kitchen|إرسال.*مطبخ/i }).click(),
@@ -108,7 +161,7 @@ for (const locale of ['ar', 'en'] as const) {
         const { batch,order } = await response.json()
         expect(batch.id).toBeTruthy()
         const card = kitchen.locator('[data-batch-id="' + batch.id + '"]')
-        const deadline=lostNotification?20000:2000
+        const deadline=lostNotification?20000:DELIVERY_MS
         await expect(card).toContainText('Hummus',{timeout:deadline})
         await expect(card).toContainText(note)
         expect(Date.now() - confirmed).toBeLessThanOrEqual(deadline)
@@ -131,9 +184,14 @@ for (const locale of ['ar', 'en'] as const) {
         await expect(row.getByRole('cell').nth(4)).toContainText(order.total)
         await checkLayout(pos,width)
         await number.click()
+        // The order is read from the server after the register opens it, so the
+        // wait is tied to that answer and to the lines it puts in the cart.
+        const orderLoaded = waitForRestaurantOrder(pos, order.id)
         await pos.getByRole('button',{name:/Open in POS|فتح في نقطة البيع/i}).click()
         await expect(pos).toHaveURL(new RegExp('restaurantOrderId='+order.id))
-        await expect(pos.getByText('Hummus').first()).toBeVisible()
+        await orderLoaded
+        await openCartPane(pos)
+        await expectCartLine(pos, 'Hummus')
         for (const [action,label] of [['all_ready',/All Ready|الكل جاهز/i],['mark_served',/Mark Served|تقديم الأصناف/i]] as const){
           const [result]=await Promise.all([
             kitchen.waitForResponse(r=>r.request().method()==='PUT' && r.url().endsWith('/kitchen-orders/'+batch.id)),
@@ -143,6 +201,9 @@ for (const locale of ['ar', 'en'] as const) {
           expect((await result.json()).outcome).toBe('complete')
         }
         await expect(card).toHaveCount(0)
+        // The pay button lives in the footer of the cart, which the products
+        // pane hides on a phone.
+        await openCartPane(pos)
         await pos.getByRole('button',{name:/Pay Bill|ادفع الفاتورة/i}).click()
         const payment=pos.getByRole('dialog').last()
         await payment.getByRole('button',{name:/Exact|المبلغ بالضبط/i}).first().click()
