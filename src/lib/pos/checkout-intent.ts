@@ -339,42 +339,18 @@ function settleIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
 }
 
 /**
- * The codes of a 422 that mean the world moved under the cart.
+ * The codes of a 422 that the screen treats as the conflict of the key.
  *
- * A refusal of that kind is not a mistake of the cashier: the prices, the
- * lines of the booking or the money of the deposit changed while the cart was
- * on the screen, so the cart has to be read again before the sale is written.
- * The screen answers it with the conflict of the sale (the earlier attempt is
- * discarded and the cart is read again), and never with the generic refusal
- * of a sale that cannot be written.
- *
- * The list is explicit on purpose: a code that is not in it is a refusal of
- * the request (the server wrote nothing, and the cashier has to fix the
- * request), and a code that lands in it later has to be read again before it
- * is added.
+ * In this client a conflict keeps the earlier attempt and blocks the next
+ * payment until the cashier reviews it: it is the answer to a key that was
+ * used with a different request, and nothing else. Every other coded 422 is a
+ * refusal of the request: the server wrote nothing, the attempt is cleared and
+ * the code's own sentence is shown, as a 409 already is (Carbon round 5, #3).
+ * IDEMPOTENCY_CONFLICT and a 422 without a code are handled before this list.
  */
 export const CONFLICT_422_CODES: ReadonlySet<string> = new Set([
-  // The money of the deposit moved under the cart.
-  'DEPOSIT_CHANGED',
-  'DEPOSIT_CHECKOUT_CHANGED',
-  'DEPOSIT_CHECKOUT_BALANCE',
-  'DEPOSIT_CHECKOUT_LINES',
-  'DEPOSIT_EXCESS_METHOD',
-  'DEPOSIT_EXCESS_CHANGED',
-  'DEPOSIT_REFUND_CHANGED',
-  'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
-  // The booking side of the deposit (the collection, the exceptions and the
-  // refunds of the booking) answers the same kind of change with these codes.
-  'DEPOSIT_ALREADY_COLLECTED',
-  'DEPOSIT_AMOUNT_CHANGED',
-  'DEPOSIT_APPROVAL_CHANGED',
-  'DEPOSIT_BRANCH_CHANGED',
-  'DEPOSIT_LINK_CHANGED',
-  'DEPOSIT_REFUND_UNCERTAIN',
-  'DEPOSIT_TRANSFER_ALREADY_USED',
-  'DEPOSIT_WAMD_CHANGED',
-  // The price of the sale moved under the cart.
-  'SPLIT_TOTAL_CHANGED',
+  // The split terminal answers a key reused with other terms with this code.
+  'SPLIT_TERMS',
 ])
 
 /**
@@ -383,10 +359,9 @@ export const CONFLICT_422_CODES: ReadonlySet<string> = new Set([
  * - 2xx whose body could not be read, or that carries no sale id: `retry-same` (the write
  *   may have committed, so the attempt stays pending);
  * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`;
- * - 422: `conflict` when the key was used with a different request (the answer
- *   carries no code), or when the code names a change of the world (a code of
- *   CONFLICT_422_CODES, so the cart has to be read again); `rejected` for every
- *   other code (the cashier has to fix the request);
+ * - 422: `conflict` when the key was used with a different request (no code,
+ *   IDEMPOTENCY_CONFLICT or a code of CONFLICT_422_CODES); `rejected` for every
+ *   other code (the server wrote nothing; the code's own sentence is shown);
  * - any other 4xx: `rejected` (the server certainly did not execute the request).
  *
  * `options.body` is the parsed body of the response. When it is given, a 2xx is only a

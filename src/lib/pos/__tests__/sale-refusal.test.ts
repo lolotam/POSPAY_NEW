@@ -76,23 +76,23 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
    * the other fails here.
    */
   it.each([
-    ['DEPOSIT_CHANGED', 'conflict'],
-    ['DEPOSIT_CHECKOUT_CHANGED', 'conflict'],
-    ['DEPOSIT_CHECKOUT_BALANCE', 'conflict'],
-    ['DEPOSIT_CHECKOUT_LINES', 'conflict'],
-    ['DEPOSIT_EXCESS_CHANGED', 'conflict'],
-    ['DEPOSIT_EXCESS_METHOD', 'conflict'],
-    ['DEPOSIT_REFUND_CHANGED', 'conflict'],
-    ['DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 'conflict'],
-    ['DEPOSIT_ALREADY_COLLECTED', 'conflict'],
-    ['DEPOSIT_AMOUNT_CHANGED', 'conflict'],
-    ['DEPOSIT_APPROVAL_CHANGED', 'conflict'],
-    ['DEPOSIT_BRANCH_CHANGED', 'conflict'],
-    ['DEPOSIT_LINK_CHANGED', 'conflict'],
-    ['DEPOSIT_REFUND_UNCERTAIN', 'conflict'],
-    ['DEPOSIT_TRANSFER_ALREADY_USED', 'conflict'],
-    ['DEPOSIT_WAMD_CHANGED', 'conflict'],
-    ['SPLIT_TOTAL_CHANGED', 'conflict'],
+    ['DEPOSIT_CHANGED', 'rejected'],
+    ['DEPOSIT_CHECKOUT_CHANGED', 'rejected'],
+    ['DEPOSIT_CHECKOUT_BALANCE', 'rejected'],
+    ['DEPOSIT_CHECKOUT_LINES', 'rejected'],
+    ['DEPOSIT_EXCESS_CHANGED', 'rejected'],
+    ['DEPOSIT_EXCESS_METHOD', 'rejected'],
+    ['DEPOSIT_REFUND_CHANGED', 'rejected'],
+    ['DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 'rejected'],
+    ['DEPOSIT_ALREADY_COLLECTED', 'rejected'],
+    ['DEPOSIT_AMOUNT_CHANGED', 'rejected'],
+    ['DEPOSIT_APPROVAL_CHANGED', 'rejected'],
+    ['DEPOSIT_BRANCH_CHANGED', 'rejected'],
+    ['DEPOSIT_LINK_CHANGED', 'rejected'],
+    ['DEPOSIT_REFUND_UNCERTAIN', 'rejected'],
+    ['DEPOSIT_TRANSFER_ALREADY_USED', 'rejected'],
+    ['DEPOSIT_WAMD_CHANGED', 'rejected'],
+    ['SPLIT_TOTAL_CHANGED', 'rejected'],
     ['DEPOSIT_EXCESS_REQUIRED', 'rejected'],
     ['DEPOSIT_PROVIDER_REVIEW', 'rejected'],
     ['DEPOSIT_SHIFT_REQUIRED', 'rejected'],
@@ -108,6 +108,7 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
     ['DEPOSIT_CURRENCY_UNSUPPORTED', 'rejected'],
     ['DEPOSIT_INVALID_UUID', 'rejected'],
     ['DEPOSIT_CREDIT_UNAVAILABLE', 'rejected'],
+    ['SPLIT_TERMS', 'conflict'],
   ] as const)('answers the 422 of %s as %s', (code, expected) => {
     expect(classifyResponse(422, { body: { code } })).toBe(expected)
   })
@@ -115,25 +116,7 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
   it('keeps the allow-list and the table of the codes in one piece', () => {
     // Every code of the allow-list is pinned by the table above: a code that
     // is added to the list without a row in the table fails here.
-    const pinned = new Set([
-      'DEPOSIT_CHANGED',
-      'DEPOSIT_CHECKOUT_CHANGED',
-      'DEPOSIT_CHECKOUT_BALANCE',
-      'DEPOSIT_CHECKOUT_LINES',
-      'DEPOSIT_EXCESS_CHANGED',
-      'DEPOSIT_EXCESS_METHOD',
-      'DEPOSIT_REFUND_CHANGED',
-      'DEPOSIT_REFUND_SOURCE_UNAVAILABLE',
-      'DEPOSIT_ALREADY_COLLECTED',
-      'DEPOSIT_AMOUNT_CHANGED',
-      'DEPOSIT_APPROVAL_CHANGED',
-      'DEPOSIT_BRANCH_CHANGED',
-      'DEPOSIT_LINK_CHANGED',
-      'DEPOSIT_REFUND_UNCERTAIN',
-      'DEPOSIT_TRANSFER_ALREADY_USED',
-      'DEPOSIT_WAMD_CHANGED',
-      'SPLIT_TOTAL_CHANGED',
-    ])
+    const pinned = new Set(['SPLIT_TERMS'])
     expect([...CONFLICT_422_CODES].sort()).toEqual([...pinned].sort())
   })
 

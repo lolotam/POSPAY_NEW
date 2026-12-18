@@ -139,7 +139,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
         else if(/limit|coverage|too_small|capacity/i.test(reason))setError('limit')
         else if(/approval|pending|review/i.test(reason))setError('review')
         else if(res.status===409)setError('stale')
-        if(!previewOnly)recordOutcome(scope,classifyResponse(res.status))
+        if(!previewOnly)recordOutcome(scope,classifyResponse(res.status,{body:refusal}))
         throw Error()
       }
       const result=await res.json()
