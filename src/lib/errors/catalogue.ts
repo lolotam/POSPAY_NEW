@@ -233,6 +233,9 @@ export const ERROR_CATALOGUE = {
   CREDIT_LIMIT_EXCEEDED: { params: {} },
   SALE_PAYMENT_FAILED: { params: {} },
   SALE_VOID_FAILED: { params: {} },
+  // The shift a cash operation needs: none is open, or the shift it names is not open.
+  OPEN_SHIFT_REQUIRED: { params: {} },
+  SHIFT_NOT_OPEN: { params: {} },
 
   // The stock transfers of station 2.6g-rest: the two ends, the items and
   // the stock of the source.
