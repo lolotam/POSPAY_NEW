@@ -102,6 +102,7 @@ interface BillJson {
   serviceAmount: string
   serviceRateBps: number
   servicePolicyRevision: number
+  items: { id: string; itemId: string; itemName: string; quantity: number; unitPrice: string }[]
 }
 
 describeIf('Service charge removal races (PostgreSQL)', () => {
@@ -178,10 +179,34 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
     )
   }
 
-  function settle(orderId: string, expectedUpdatedAt: string, total = '11.000') {
-    return updateOrder(api('restaurant-orders/' + orderId, 'PUT', {
-      status: 'completed', expectedUpdatedAt, payments: [{ method: 'cash', amount: total }],
-    }), { params: Promise.resolve({ id: orderId }) })
+  // POS can issue the open bill in one transaction while removal is still eligible.
+  function settleAtPos(bill: BillJson) {
+    const [line] = bill.items
+    return createSale(api('sales', 'POST', {
+      restaurantOrderId: bill.id, orderType: 'dine_in', expectedUpdatedAt: bill.updatedAt,
+      posOpeningEntryId: fixture.openings[0].id, warehouseId: fixture.a1.warehouseId,
+      cartItems: [{
+        restaurantOrderItemId: line.id, itemId: line.itemId, name: line.itemName,
+        quantity: line.quantity, unitPrice: line.unitPrice, total: bill.subtotal, modifiers: [],
+      }],
+      subtotal: bill.subtotal, total: bill.total,
+      serviceAmount: bill.serviceAmount, serviceBase: bill.serviceBase,
+      serviceRateBps: bill.serviceRateBps, servicePolicyRevision: String(bill.servicePolicyRevision),
+      payments: [{ method: 'cash', amount: bill.total }],
+    }))
+  }
+
+  async function settleThroughOrders(bill: BillJson) {
+    const url = 'restaurant-orders/' + bill.id
+    const params = Promise.resolve({ id: bill.id })
+    const close = await updateOrder(api(url, 'PUT', {
+      status: 'closed', expectedUpdatedAt: bill.updatedAt,
+    }), { params })
+    expect(close.status).toBe(200)
+    const { updatedAt } = await close.json()
+    return updateOrder(api(url, 'PUT', {
+      status: 'completed', expectedUpdatedAt: updatedAt, payments: [{ method: 'cash', amount: bill.total }],
+    }), { params })
   }
 
   function editTip(orderId: string, expectedUpdatedAt: string) {
@@ -238,9 +263,19 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
       const deadline = Date.now() + 10_000
       let waiting = 0
       while (waiting < 2 && Date.now() < deadline) {
-        waiting = (await gate.query(
-          "select count(*)::int n from pg_stat_activity where datname=current_database() and wait_event_type='Lock'",
-        )).rows[0].n
+        // The gate's pg_stat_activity snapshot can miss newly connected contenders.
+        // Follow live waits, including a second backend queued behind the first.
+        const { rows } = await gate.query<{ n: number }>(`
+          with recursive waits as (
+            select pid, pg_blocking_pids(pid) as blockers from pg_locks where not granted
+          ), blocked(pid) as (
+            select pg_backend_pid()
+            union
+            select w.pid from waits w join blocked b on b.pid = any(w.blockers)
+          )
+          select count(*)::int as n from blocked where pid <> pg_backend_pid()
+        `)
+        waiting = rows[0].n
       }
       await gate.query('commit')
       const responses = await both
@@ -293,7 +328,7 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
     const bill = await chargedBill()
     const [removal, settlement] = await simultaneous(
       () => remove(bill.id, bill.updatedAt),
-      () => settle(bill.id, bill.updatedAt),
+      () => settleAtPos(bill),
       { orderId: bill.id },
     )
     expect([removal.status, settlement.status].sort()).toEqual([200, 409])
@@ -303,12 +338,14 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
     const state = await serviceRow(bill.id)
     if (settlement.status === 200) {
       // The invoice won: the removal arrives after collection started.
+      expect(await removal.json()).toMatchObject({ code: 'SERVICE_CHARGE_PAYMENT_STARTED' })
       expect(sales.rowCount).toBe(1)
       expect(state.service_removal_id).toBeNull()
       expect(state.service_amount).toBe('1.000')
       expect(await removalActivities(bill.id)).toHaveLength(0)
     } else {
       // The removal won: settlement arrives with a stale version.
+      expect(await settlement.json()).toMatchObject({ code: 'CONFLICT' })
       expect(sales.rowCount).toBe(0)
       expect(state).toMatchObject({ service_amount: '0.000', service_removed_amount: '1.000' })
       expect(await removalActivities(bill.id)).toHaveLength(1)
@@ -364,6 +401,7 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
       expect(await removalActivities(bill.id)).toHaveLength(0)
     } else {
       // The removal committed: the later protection sees a changed version.
+      expect(await protection.json()).toMatchObject({ code: 'POS_ATTEMPT_TERMS' })
       expect(attempts.rowCount).toBe(0)
       expect(state).toMatchObject({ service_amount: '0.000', service_removed_amount: '1.000' })
       expect(await removalActivities(bill.id)).toHaveLength(1)
@@ -384,10 +422,9 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
       // The replay won: the still-stale edit is refused, and a fresh edit on
       // the new version keeps the accepted zero service (D3).
       expect(tip.status).toBe(409)
-      const current = (await mockPool.query<{ updated_at: Date }>(
-        'select updated_at from restaurant_orders where id=$1', [bill.id],
-      )).rows[0].updated_at
-      const followUp = await editTip(bill.id, current.toISOString())
+      expect(await tip.json()).toMatchObject({ code: 'CONFLICT' })
+      const { updatedAt } = await removal.json()
+      const followUp = await editTip(bill.id, updatedAt)
       expect(followUp.status).toBe(200)
       expect(await serviceRow(bill.id)).toMatchObject({
         service_amount: '0.000', service_removed_amount: '1.000', total: '11.000',
@@ -403,10 +440,13 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
     }
   }, 60_000)
 
-  it('concurrent returns cannot exceed the merchandise or the service entitlement', async () => {
+  it.each([
+    { sold: 8, service: '1.000', refusal: 'SALE_FULLY_RETURNED' },
+    { sold: 12, service: '1.500', refusal: 'RETURN_ITEM_OVER_QUANTITY' },
+  ])('concurrent returns cannot exceed the merchandise or the service entitlement (8 of $sold)', async ({ sold, service, refusal }) => {
     const { a, a1 } = fixture
-    const bill = await chargedBill()
-    const settlement = await settle(bill.id, bill.updatedAt)
+    const bill = await chargedBill(sold)
+    const settlement = await settleThroughOrders(bill)
     expect(settlement.status).toBe(200)
     const invoiceRow = (await mockPool.query<{ id: string }>(
       'select id from sales where tenant_id=$1 and restaurant_order_id=$2 and not is_return',
@@ -421,7 +461,7 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
     expect(lines.map((line) => line.line_kind).sort()).toEqual(['goods', 'service_charge'])
     const goodsLine = lines.find((line) => line.line_kind === 'goods')!
     const serviceLine = lines.find((line) => line.line_kind === 'service_charge')!
-    expect(serviceLine.total).toBe('1.000')
+    expect(serviceLine.total).toBe(service)
 
     const refund = () => createSale(api('sales', 'POST', {
       isReturn: true, returnAgainst: invoiceRow.id,
@@ -435,7 +475,7 @@ describeIf('Service charge removal races (PostgreSQL)', () => {
     const [firstReturn, secondReturn] = await simultaneous(refund, refund, { saleId: invoiceRow.id })
     expect([firstReturn.status, secondReturn.status].sort()).toEqual([200, 400])
     const loser = [firstReturn, secondReturn].find((response) => response.status !== 200)!
-    expect(await loser.json()).toMatchObject({ code: 'RETURN_ITEM_OVER_QUANTITY' })
+    expect(await loser.json()).toMatchObject({ code: refusal })
 
     const returns = (await mockPool.query<{ id: string; total: string; service_amount: string | null }>(
       'select id, total, service_amount from sales where tenant_id=$1 and return_against=$2',
