@@ -327,6 +327,9 @@ export async function resolveConsumptionRelationship(
   input: ConsumptionRelationshipInput,
   options: ResolveItemUnitOptions = {},
 ): Promise<ResolvedConsumption> {
+  if (!isValidUuid(input.itemId)) {
+    throw uomError('UOM_REFERENCE_INVALID', 'The item is not a valid identifier')
+  }
   if (input.itemUnitId != null) {
     const [resolved] = await resolveItemUnits(client, [{
       tenantId: input.tenantId,
@@ -432,29 +435,47 @@ export function parseCommercialUomRequest(
   if (!Array.isArray(rawLines)) {
     return { version, lines: [] }
   }
-  const lines = rawLines.map((rawLine) => {
-    const line = (typeof rawLine === 'object' && rawLine !== null ? rawLine : {}) as Record<string, unknown>
-    rejectMisplacedVersionFields(line)
-    const identifier = inspectIdentifier(line.itemUnitId)
-    if (version === 'legacy') {
+  const asLine = (rawLine: unknown): Record<string, unknown> =>
+    (typeof rawLine === 'object' && rawLine !== null ? rawLine : {}) as Record<string, unknown>
+  if (version === 'legacy') {
+    const entries = rawLines.map((rawLine) => {
+      const line = asLine(rawLine)
+      return { line, identifier: inspectIdentifier(line.itemUnitId) }
+    })
+    // Validate every line's explicit reference before any metadata refusal, so an
+    // earlier metadata line cannot conceal a later invalid mapping.
+    for (const { identifier } of entries) {
       if (identifier === 'null' || identifier === 'blank' || identifier === 'malformed') {
         throw uomError('UOM_REFERENCE_INVALID')
       }
-      if (identifier === 'valid' && options.explicitMappingCheck) {
-        options.explicitMappingCheck(line)
+    }
+    for (const { line, identifier } of entries) {
+      if (identifier !== 'valid') continue
+      if (!options.explicitMappingCheck) {
+        throw uomError('UOM_REFERENCE_INVALID', 'The selected unit mapping could not be verified')
       }
-      if (hasUomMetadata(line) || identifier === 'valid') {
-        throw uomError('UOM_SNAPSHOT_INVALID', 'Unit metadata requires the v1 contract marker')
-      }
-      return {
+      options.explicitMappingCheck(line)
+    }
+    for (const { line } of entries) rejectMisplacedVersionFields(line)
+    if (entries.some(({ line, identifier }) => hasUomMetadata(line) || identifier === 'valid')) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'Unit metadata requires the v1 contract marker')
+    }
+    return {
+      version,
+      lines: entries.map(({ line }) => ({
         itemId: typeof line.itemId === 'string' && line.itemId.trim() !== '' ? line.itemId : null,
         itemUnitId: null,
         unitVersion: null,
         conversionFactor: null,
         baseQuantity: null,
         legacy: true,
-      }
+      })),
     }
+  }
+  const lines = rawLines.map((rawLine) => {
+    const line = asLine(rawLine)
+    rejectMisplacedVersionFields(line)
+    const identifier = inspectIdentifier(line.itemUnitId)
     if (identifier === 'omitted') throw uomError('UOM_UNIT_REQUIRED')
     if (identifier !== 'valid') throw uomError('UOM_REFERENCE_INVALID')
     const unitVersion = line.unitVersion
@@ -477,4 +498,54 @@ export function parseCommercialUomRequest(
     }
   })
   return { version, lines }
+}
+
+export interface CommercialUomParseWithClientOptions {
+  canRead?: boolean
+}
+
+/**
+ * Two-step, DB-aware commercial request parser. Explicit legacy mapping references
+ * are resolved against the tenant before the missing-root-marker refusal, so a
+ * nonexistent, foreign or inaccessible UUID always yields UOM_REFERENCE_INVALID.
+ */
+export async function parseCommercialUomRequestWithClient(
+  client: UomQueryable,
+  tenantId: string,
+  raw: unknown,
+  options: CommercialUomParseWithClientOptions = {},
+): Promise<{ version: 'legacy' | 'v1'; lines: CommercialUomLineSelection[] }> {
+  const version = readRootContractVersion(raw)
+  const body = raw as Record<string, unknown>
+  const rawLines = body.items
+  if (version !== 'legacy' || !Array.isArray(rawLines)) {
+    return parseCommercialUomRequest(raw)
+  }
+  const entries = rawLines.map((rawLine) => {
+    const line = (typeof rawLine === 'object' && rawLine !== null ? rawLine : {}) as Record<string, unknown>
+    return { line, identifier: inspectIdentifier(line.itemUnitId) }
+  })
+  const ids = new Set<string>()
+  for (const { line, identifier } of entries) {
+    if (identifier === 'null' || identifier === 'blank' || identifier === 'malformed') {
+      throw uomError('UOM_REFERENCE_INVALID')
+    }
+    if (identifier === 'valid') ids.add((line.itemUnitId as string).toLowerCase())
+  }
+  const known = new Set<string>()
+  if (ids.size > 0) {
+    if (options.canRead === false) throw uomError('UOM_PERMISSION_DENIED')
+    if (!isValidUuid(tenantId)) throw uomError('UOM_REFERENCE_INVALID')
+    const { rows } = await client.query<{ id: string }>(
+      'SELECT id FROM item_units WHERE tenant_id = $1 AND id = ANY($2::uuid[])',
+      [tenantId, Array.from(ids)],
+    )
+    for (const row of rows) known.add(row.id.toLowerCase())
+  }
+  return parseCommercialUomRequest(raw, {
+    explicitMappingCheck: (line) => {
+      const id = typeof line.itemUnitId === 'string' ? line.itemUnitId.toLowerCase() : ''
+      if (!known.has(id)) throw uomError('UOM_REFERENCE_INVALID')
+    },
+  })
 }

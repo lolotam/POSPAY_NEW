@@ -14,6 +14,7 @@ import {
 } from '@/lib/uom/test-support/fixtures'
 import {
   parseCommercialUomRequest,
+  parseCommercialUomRequestWithClient,
   resolveConsumptionRelationship,
   resolveItemUnits,
   type UomQueryable,
@@ -578,15 +579,25 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
   it('refuses unversioned structured and mixed lines and checks explicit mappings before the metadata refusal', async () => asAppUser(pg, tenant.tenantId, async () => {
     expect(validateLegacyRequestLines([{ itemId: itemW, quantity: '2' }])).toBe('legacy')
 
-    expectUomCode(() => parseCommercialUomRequest({
+    await expectUomError(() => parseCommercialUomRequestWithClient(client(), tenant.tenantId, {
       items: [{ itemId: itemW, quantity: '2', itemUnitId: cartonW.id, unitVersion: 1 }],
     }), 'UOM_SNAPSHOT_INVALID')
-    expectUomCode(() => parseCommercialUomRequest({
+    await expectUomError(() => parseCommercialUomRequestWithClient(client(), tenant.tenantId, {
       items: [
         { itemId: itemW, quantity: '2' },
         { itemId: itemW, quantity: '1', itemUnitId: cartonW.id, unitVersion: 1 },
       ],
     }), 'UOM_SNAPSHOT_INVALID')
+    // A later nonexistent explicit reference wins over an earlier metadata line.
+    await expectUomError(() => parseCommercialUomRequestWithClient(client(), tenant.tenantId, {
+      items: [
+        { itemId: itemW, quantity: '2', unitVersion: 1 },
+        { itemId: itemW, quantity: '1', itemUnitId: crypto.randomUUID() },
+      ],
+    }), 'UOM_REFERENCE_INVALID')
+    await expectUomError(() => parseCommercialUomRequestWithClient(client(), tenant.tenantId, {
+      items: [{ itemId: itemW, quantity: '1', itemUnitId: crypto.randomUUID() }],
+    }), 'UOM_REFERENCE_INVALID')
     expectUomCode(() => validateLegacyRequestLines([
       { itemId: itemW, quantity: '2', unitVersion: 1 },
     ]), 'UOM_SNAPSHOT_INVALID')

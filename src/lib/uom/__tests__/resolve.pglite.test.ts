@@ -4,6 +4,7 @@ import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import {
   asAppUser,
   createLegacyItem,
+  seedReferenceFixture,
   seedTenantIsolationFixture,
   type ReferenceFixture,
   type UomTenantFixture,
@@ -487,6 +488,23 @@ describe('scoped UOM resolver (T015)', () => {
       await expectUomError(() => resolveConsumptionRelationship(client(), {
         tenantId: a.tenantId, itemId: wA.itemId, unitLabel: 'pcs',
       }, { canRead: false }), 'UOM_PERMISSION_DENIED')
+      await expectUomError(() => resolveConsumptionRelationship(client(), {
+        tenantId: a.tenantId, itemId: 'not-a-uuid', unitLabel: 'pcs',
+      }), 'UOM_REFERENCE_INVALID')
     })
+  })
+
+  it('reuses one tenant carton vocabulary across independent reference fixtures', async () => {
+    const w12 = await seedReferenceFixture(pg, b, 'W12')
+    const s = await seedReferenceFixture(pg, b, 'S')
+    expect(w12.cartonUnitId).toBe(wB.cartonUnitId)
+    expect(s.cartonUnitId).toBe(wB.cartonUnitId)
+    expect(w12.cartonMappingId).not.toBe(wB.cartonMappingId)
+    expect(s.cartonMappingId).not.toBe(wB.cartonMappingId)
+    const cartons = await pg.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM units_of_measure WHERE tenant_id = $1 AND lower(btrim(code)) = 'carton'",
+      [b.tenantId],
+    )
+    expect(cartons.rows[0].count).toBe('1')
   })
 })

@@ -1,7 +1,7 @@
 import { fromMinor } from '@/lib/money/money'
 import { currencyDecimals, isSupportedCurrency } from '@/lib/money/currencies'
 import { uomError } from './errors'
-import { parseExactDecimal, parseConversionFactor, pow10 } from './decimal'
+import { parseExactDecimal, parseConversionFactor, pow10, normalizeExactDecimal } from './decimal'
 import { gcd, parseQuantity } from './quantity'
 import type { ConversionFactor, ExactDecimal, ExactRatio } from './types'
 
@@ -10,6 +10,8 @@ const ONE = BigInt(1)
 const TWO = BigInt(2)
 const SCALE_9 = BigInt(1000000000)
 const MAX_PRICE_INTEGER_DIGITS = 11
+/** Monetary columns are numeric(14,3); trailing fractional zeros are insignificant. */
+const MAX_PRICE_TEXT_SCALE = 3
 
 export function roundHalfUpRatio(numerator: bigint, denominator: bigint): bigint {
   if (denominator === ZERO) throw new RangeError('A ratio denominator must not be zero')
@@ -50,12 +52,14 @@ function priceMinor(value: unknown, currency: string): bigint {
       allowNegative: false,
       allowZero: true,
       maxIntegerDigits: MAX_PRICE_INTEGER_DIGITS,
-      maxScale: decimals,
+      maxScale: MAX_PRICE_TEXT_SCALE,
     })
   } catch {
     throw uomError('UOM_PRICE_INVALID')
   }
-  return parsed.coefficient * pow10(decimals - parsed.scale)
+  const normalized = normalizeExactDecimal(parsed)
+  if (normalized.scale > decimals) throw uomError('UOM_PRICE_INVALID')
+  return normalized.coefficient * pow10(decimals - normalized.scale)
 }
 
 export function minorFromAmount(value: unknown, currency: string): bigint {
@@ -198,7 +202,6 @@ export function allocateReturnEntitlement(input: ReturnEntitlementInput): bigint
 /** Helper for assertions on exact parse text used by callers and tests. */
 export function parsePriceOrThrow(value: unknown, currency: string): bigint {
   if (typeof value !== 'string') throw uomError('UOM_PRICE_INVALID')
-  parseExactDecimal(value, { allowNegative: true, allowZero: true, maxIntegerDigits: 14, maxScale: 6 })
   return priceMinor(value, currency)
 }
 

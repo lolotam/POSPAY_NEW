@@ -191,15 +191,25 @@ export function validateLegacyRequestLines(
   lines: readonly unknown[],
   options: { explicitMappingCheck?: (line: Record<string, unknown>) => void } = {},
 ): 'legacy' {
-  for (const line of lines) rejectMisplacedVersionFields(line)
-  const withMetadata = lines.filter(hasUomMetadata)
-  if (withMetadata.length === 0) return 'legacy'
-  for (const line of withMetadata) {
-    if (!isPlainObject(line)) continue
-    if (hasOwnKey(line, 'itemUnitId') && options.explicitMappingCheck) {
-      options.explicitMappingCheck(line)
+  // Explicit mapping references are checked across the whole request before any
+  // metadata refusal: an earlier metadata error must not hide a later bad reference.
+  const explicitLines: Array<Record<string, unknown>> = []
+  for (const line of lines) {
+    if (!isPlainObject(line) || !hasOwnKey(line, 'itemUnitId')) continue
+    const identifier = line.itemUnitId
+    if (typeof identifier !== 'string' || identifier.trim() === '' || !isValidUuid(identifier)) {
+      throw uomError('UOM_REFERENCE_INVALID', 'The selected unit mapping is not a valid identifier')
     }
+    explicitLines.push(line)
   }
+  for (const line of explicitLines) {
+    if (!options.explicitMappingCheck) {
+      throw uomError('UOM_REFERENCE_INVALID', 'The selected unit mapping could not be verified')
+    }
+    options.explicitMappingCheck(line)
+  }
+  for (const line of lines) rejectMisplacedVersionFields(line)
+  if (!lines.some(hasUomMetadata)) return 'legacy'
   throw uomError('UOM_SNAPSHOT_INVALID', 'UOM metadata requires uomContractVersion: 1 at the request root')
 }
 
@@ -323,8 +333,9 @@ export function validateAcceptedSnapshot(
   } catch {
     throw uomError('UOM_SNAPSHOT_INVALID', 'conversionFactor is invalid')
   }
+  let increment: ReturnType<typeof parseQuantityIncrement>
   try {
-    parseQuantityIncrement(raw.quantityIncrement)
+    increment = parseQuantityIncrement(raw.quantityIncrement)
   } catch {
     throw uomError('UOM_SNAPSHOT_INVALID', 'quantityIncrement is invalid')
   }
@@ -361,6 +372,9 @@ export function validateAcceptedSnapshot(
     } catch {
       throw uomError('UOM_SNAPSHOT_INVALID', 'quantity is invalid')
     }
+    // The accepted snapshot carries its own saved increment; restoration must not
+    // admit a quantity that the original selection would have refused.
+    assertQuantityIncrement(quantity, increment)
     let expectedMills: bigint
     try {
       expectedMills = requireInventoryQuantity(convertToBaseExact(quantity, factor), {

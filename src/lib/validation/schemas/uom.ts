@@ -4,9 +4,9 @@ import {
   parseExactDecimal,
   parseQuantityIncrement,
 } from '@/lib/uom/decimal'
-import { parseCommercialUomRequest } from '@/lib/uom/resolve'
+import { parseCommercialUomRequest, parseCommercialUomRequestWithClient } from '@/lib/uom/resolve'
 
-export { parseCommercialUomRequest }
+export { parseCommercialUomRequest, parseCommercialUomRequestWithClient }
 
 export function normalizeUnitCode(value: string): string {
   return value.trim().toLowerCase()
@@ -86,11 +86,16 @@ export const itemUnitsConfigurationSchema = z.object({
   mappings: z.array(itemUnitMappingInputSchema).min(1),
 })
 
-/** The root v1 contract as a Zod schema; parsing runs before null/blank preprocessing. */
+/**
+ * Envelope check for the commercial UOM contract. This schema is deliberately
+ * synchronous and DB-free: callers must pass the parsed object to
+ * parseCommercialUomRequestWithClient so explicit mapping references are validated
+ * against the tenant before the missing-root-marker refusal.
+ */
 export const commercialUomContractSchema = z.custom<Record<string, unknown>>(
   (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
   'The request body must be an object',
-).transform((value) => parseCommercialUomRequest(value))
+)
 
 export const uomIdentifierFieldSchema = z.union([
   z.string().uuid(),

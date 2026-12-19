@@ -127,17 +127,22 @@ export async function setStock(
   )
 }
 
-/** Runs a callback under the application role with the tenant context set. */
+/** Runs a callback under the application role with the tenant context set. Re-entrant. */
 export async function asAppUser<T>(pg: PGlite, tenantId: string, fn: () => Promise<T>): Promise<T> {
-  await pg.exec('SET ROLE app_user')
+  const state = await pg.query<{ current_user: string; tenant_id: string; branch_ids: string }>(
+    "SELECT current_user, COALESCE(current_setting('app.tenant_id', true), '') AS tenant_id, COALESCE(current_setting('app.branch_ids', true), '') AS branch_ids",
+  )
+  const previous = state.rows[0]
+  const alreadyAppUser = previous?.current_user === 'app_user'
+  if (!alreadyAppUser) await pg.exec('SET ROLE app_user')
   await pg.query("SELECT set_config('app.tenant_id', $1, false)", [tenantId])
   await pg.query("SELECT set_config('app.branch_ids', '*', false)")
   try {
     return await fn()
   } finally {
-    await pg.exec('RESET ROLE')
-    await pg.query("SELECT set_config('app.tenant_id', '', false)")
-    await pg.query("SELECT set_config('app.branch_ids', '', false)")
+    await pg.query("SELECT set_config('app.tenant_id', $1, false)", [previous?.tenant_id ?? ''])
+    await pg.query("SELECT set_config('app.branch_ids', $1, false)", [previous?.branch_ids ?? ''])
+    if (!alreadyAppUser) await pg.exec('RESET ROLE')
   }
 }
 
@@ -253,7 +258,9 @@ export async function seedReferenceFixture(
   if (kind === 'W' || kind === 'WD' || kind === 'W12' || kind === 'S') {
     const carton = one(await pg.query<SqlRow>(
       `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
-       VALUES ($1, 'carton', 'Carton', 'كرتون') RETURNING id`,
+       VALUES ($1, 'carton', 'Carton', 'كرتون')
+       ON CONFLICT (tenant_id, lower(btrim(code))) DO UPDATE SET name_en = EXCLUDED.name_en
+       RETURNING id`,
       [tenant.tenantId],
     ), 'carton unit')
     cartonUnitId = carton.id

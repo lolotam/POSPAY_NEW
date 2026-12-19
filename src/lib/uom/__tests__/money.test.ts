@@ -10,6 +10,7 @@ import {
   allocateReturnEntitlement,
   minorFromAmount,
   amountFromMinor,
+  parsePriceOrThrow,
 } from '../money'
 import { isUomError } from '../errors'
 
@@ -94,6 +95,29 @@ describe('US1 FR-061 Q1 pricing and money', () => {
     expect(minorFromAmount('1.23', 'SAR')).toBe(BigInt(123))
     expect(minorFromAmount('0.000', 'KWD')).toBe(BigInt(0))
     expect(minorFromAmount('99999999999.999', 'KWD')).toBe(BigInt('99999999999999'))
+  })
+
+  it('accepts numeric(14,3) database prices with insignificant trailing fractional zeros', () => {
+    expect(minorFromAmount('10.500', 'SAR')).toBe(BigInt(1050))
+    expect(minorFromAmount('0.000', 'SAR')).toBe(BigInt(0))
+    expect(minorFromAmount('1.230', 'SAR')).toBe(BigInt(123))
+    expect(minorFromAmount('1.230', 'AED')).toBe(BigInt(123))
+    expect(minorFromAmount('1.230', 'QAR')).toBe(BigInt(123))
+    expect(minorFromAmount('0.000', 'AED')).toBe(BigInt(0))
+    expect(resolveUnitPrice({
+      baseUnitPrice: '10.500', currency: 'SAR', factor: parseConversionFactor('1'),
+    }).unitPrice).toBe('10.50')
+    expectCode(() => minorFromAmount('1.234', 'SAR'), 'UOM_PRICE_INVALID')
+    expectCode(() => minorFromAmount('1.2340', 'SAR'), 'UOM_PRICE_INVALID')
+    expectCode(() => minorFromAmount('-0.001', 'SAR'), 'UOM_PRICE_INVALID')
+  })
+
+  it('maps malformed price text to UOM_PRICE_INVALID through the throw helper', () => {
+    expect(parsePriceOrThrow('10.500', 'SAR')).toBe(BigInt(1050))
+    expectCode(() => parsePriceOrThrow('abc', 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => parsePriceOrThrow('-1.000', 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => parsePriceOrThrow(10.5, 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => parsePriceOrThrow('1.234', 'SAR'), 'UOM_PRICE_INVALID')
   })
 
   it('rejects over-precision, negative sub-minor and out-of-range net prices', () => {

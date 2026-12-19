@@ -37,10 +37,21 @@ describe('US8 FR-092 FR-089 root contract and legacy interpretation', () => {
     expect(validateLegacyRequestLines([{ itemId: ITEM_UNIT, quantity: '2' }])).toBe('legacy')
     expectCode(
       () => validateLegacyRequestLines([{ itemId: ITEM_UNIT, quantity: '2', itemUnitId: ITEM_UNIT }]),
+      'UOM_REFERENCE_INVALID',
+    )
+    expectCode(
+      () => validateLegacyRequestLines(
+        [{ itemId: ITEM_UNIT, quantity: '2', itemUnitId: ITEM_UNIT }],
+        { explicitMappingCheck: () => undefined },
+      ),
       'UOM_SNAPSHOT_INVALID',
     )
     expectCode(
       () => validateLegacyRequestLines([{ itemId: ITEM_UNIT, quantity: '2', unitVersion: 1, itemUnitId: null }]),
+      'UOM_REFERENCE_INVALID',
+    )
+    expectCode(
+      () => validateLegacyRequestLines([{ itemId: ITEM_UNIT, quantity: '2', unitVersion: 1 }]),
       'UOM_SNAPSHOT_INVALID',
     )
   })
@@ -49,6 +60,17 @@ describe('US8 FR-092 FR-089 root contract and legacy interpretation', () => {
     expectCode(
       () => validateLegacyRequestLines(
         [{ itemId: ITEM_UNIT, quantity: '2', itemUnitId: 'does-not-exist' }],
+        { explicitMappingCheck: () => { throw uomError('UOM_REFERENCE_INVALID') } },
+      ),
+      'UOM_REFERENCE_INVALID',
+    )
+    // An earlier metadata line must not conceal a later invalid reference.
+    expectCode(
+      () => validateLegacyRequestLines(
+        [
+          { itemId: ITEM_UNIT, quantity: '2', unitVersion: 1 },
+          { itemId: ITEM_UNIT, quantity: '2', itemUnitId: ITEM_UNIT },
+        ],
         { explicitMappingCheck: () => { throw uomError('UOM_REFERENCE_INVALID') } },
       ),
       'UOM_REFERENCE_INVALID',
@@ -167,6 +189,10 @@ describe('US8 FR-015 FR-089 structured snapshots and historical authority', () =
       'UOM_SNAPSHOT_INVALID',
     )
     expectCode(() => validateAcceptedSnapshot({ ...snapshot, conversionFactor: '0' }), 'UOM_SNAPSHOT_INVALID')
+    // A representable conversion that violates the saved increment is still refused.
+    const incrementViolation = { ...snapshot, baseQuantity: '12.000' }
+    expectCode(() => validateAcceptedSnapshot(incrementViolation, { quantity: '0.5' }), 'UOM_QTY_INCREMENT')
+    expectCode(() => resolveAcceptedBaseQuantity(incrementViolation, '0.5'), 'UOM_QTY_INCREMENT')
   })
 
   it('builds and validates signed base quantities for returns only when allowed', () => {
@@ -266,6 +292,11 @@ describe('US5 FR-046 held-sale JSON snapshots', () => {
       conversionFactor: '24', quantityIncrement: '1', quantity: '1', baseQuantity: '20.000',
     }), 'UOM_SNAPSHOT_INVALID')
     // Pricing or measurement metadata alone must not silently fall back to legacy semantics.
+    // A held line whose saved increment refuses its stored quantity is not restored.
+    expectCode(() => parseHeldSaleLine({
+      itemId: ITEM_UNIT, itemUnitId: ITEM_UNIT, unitCode: 'carton', baseUnitCode: 'pcs', unitVersion: 1,
+      conversionFactor: '24', quantityIncrement: '1.0000', quantity: '0.500', baseQuantity: '12.000',
+    }), 'UOM_QTY_INCREMENT')
     expectCode(() => parseHeldSaleLine({ itemId: ITEM_UNIT, pricingBaseAmount: '8.400' }), 'UOM_SNAPSHOT_INVALID')
     expectCode(() => parseHeldSaleLine({ itemId: ITEM_UNIT, measuredQuantity: '0.350' }), 'UOM_SNAPSHOT_INVALID')
     expectCode(() => parseHeldSaleLine({ itemId: ITEM_UNIT, measurementUnitCode: 'kg' }), 'UOM_SNAPSHOT_INVALID')

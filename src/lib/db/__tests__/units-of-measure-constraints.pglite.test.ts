@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import type { PGlite } from '@electric-sql/pglite'
 import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
-import { createLegacyItem, createUomTenant, type UomTenantFixture } from '@/lib/uom/test-support/fixtures'
+import { asAppUser, createLegacyItem, createUomTenant, type UomTenantFixture } from '@/lib/uom/test-support/fixtures'
 import { allocateFixture, issueFixture } from '@/lib/db/test-support/split-ancestry'
 
 jest.setTimeout(300000)
@@ -93,6 +93,20 @@ describe('units of measure database constraints (T008)', () => {
   let restaurantOrderItemB: string
   let splitSaleA: string
   let splitPartLines: { id: string; restaurant_order_item_id: string }[]
+
+  // Every assertion runs under the application role with the tenant context set,
+  // matching production persistence paths where RLS and invoker-rights triggers apply.
+  beforeEach(async () => {
+    await pg.exec('SET ROLE app_user')
+    await pg.query("SELECT set_config('app.tenant_id', $1, false)", [a.tenantId])
+    await pg.query("SELECT set_config('app.branch_ids', '*', false)")
+  })
+
+  afterEach(async () => {
+    await pg.exec('RESET ROLE')
+    await pg.query("SELECT set_config('app.tenant_id', '', false)")
+    await pg.query("SELECT set_config('app.branch_ids', '', false)")
+  })
 
   const insertMapping = (values: ItemUnitValues) => pg.query<{ id: string }>(
     `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
@@ -255,7 +269,8 @@ describe('units of measure database constraints (T008)', () => {
        VALUES ($1, $2, $3, 1, 0.0010, true, true, true)`,
       [tenantId, itemId, unitIdValue],
     )
-    await expectFailure(() => badMapping(b.tenantId, itemKgA, unitPcsB), '23503', /item_units_item_fk/)
+    await expectFailure(() => asAppUser(pg, b.tenantId, () => badMapping(b.tenantId, itemKgA, unitPcsB)),
+      '23503', /item_units_item_fk/)
     await expectFailure(() => badMapping(a.tenantId, itemKgA, unitPcsB), '23503', /item_units_unit_fk/)
 
     const recipeId = (await pg.query<{ id: string }>(

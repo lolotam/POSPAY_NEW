@@ -162,17 +162,15 @@ describe('uom validation schemas', () => {
       expect(commercialUomContractSchema.safeParse('body').success).toBe(false)
     })
 
-    it('marks an unmarked request legacy and requires the root marker for unit metadata', () => {
+    it('marks an unmarked request legacy and keeps the schema as a DB-free envelope check', () => {
       const legacy = parseCommercialUomRequest({ items: [{ itemId: ITEM_ID, quantity: '1' }] })
       expect(legacy.version).toBe('legacy')
       expect(legacy.lines[0].legacy).toBe(true)
 
-      const result = commercialUomContractSchema.safeParse({ items: [{ itemId: ITEM_ID, quantity: '1' }] })
+      const raw = { items: [{ itemId: ITEM_ID, quantity: '1' }] }
+      const result = commercialUomContractSchema.safeParse(raw)
       expect(result.success).toBe(true)
-      if (result.success) {
-        expect(result.data.version).toBe('legacy')
-        expect(result.data.lines).toHaveLength(1)
-      }
+      if (result.success) expect(result.data).toEqual(raw)
     })
 
     it('rejects legacy null, blank or malformed itemUnitId references', () => {
@@ -202,6 +200,30 @@ describe('uom validation schemas', () => {
         ),
         'UOM_REFERENCE_INVALID',
       )
+      // Without a verifier the parser fails closed rather than claiming the
+      // reference is merely missing the root marker.
+      expectCode(
+        () => parseCommercialUomRequest({ items: [{ itemId: ITEM_ID, itemUnitId: MAPPING_ID }] }),
+        'UOM_REFERENCE_INVALID',
+      )
+    })
+
+    it('checks explicit references on every line before an earlier metadata refusal', () => {
+      const calls: Array<Record<string, unknown>> = []
+      expectCode(
+        () => parseCommercialUomRequest(
+          {
+            items: [
+              { itemId: ITEM_ID, unitVersion: 1 },
+              { itemId: ITEM_ID, itemUnitId: MAPPING_ID },
+            ],
+          },
+          { explicitMappingCheck: (line) => { calls.push(line); throw uomError('UOM_REFERENCE_INVALID') } },
+        ),
+        'UOM_REFERENCE_INVALID',
+      )
+      expect(calls).toHaveLength(1)
+      expect(calls[0].itemUnitId).toBe(MAPPING_ID)
     })
 
     it('accepts a marked v1 request with mandatory selection fields', () => {
