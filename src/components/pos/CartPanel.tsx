@@ -22,6 +22,7 @@ import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
 import { DeliveryOrderFields, parseDeliveryFee, type DeliveryOrderDraft } from './DeliveryOrderFields'
 import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import { BUILTIN_REASONS, BUILTIN_REASON_SETS, RESTAURANT_REASONS, restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { Button as KitchenButton } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { useLocale, useTranslations } from 'next-intl'
@@ -121,7 +122,8 @@ interface CartPanelProps {
   /** Keeps the bound server order open and clears the cart. Returns false when the order may not be parked now. */
   onParkOrder?: () => boolean | void
   /** Cancels the bound server order through the existing API. */
-  onCancelOrder?: () => Promise<{ ok: boolean; error?: string }>
+  onCancelOrder?: (reason: string) => Promise<{ ok: boolean; error?: string }>
+  pendingCancelReason?: string
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the performers of the lines of the cart.
@@ -130,6 +132,24 @@ interface CartPanelProps {
   onUpdatePerformers?: (cartLineId: string, performers: PerformerShare[]) => void
   defaultStaffId?: string | null
   onDefaultStaffChange?: (userId: string | null) => void
+}
+
+async function loadCancelReasons(): Promise<string[]> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch('/api/cancellation-reasons?documentType=sales_order')
+      const rows = res.ok ? await res.json() : null
+      if (!Array.isArray(rows)) continue
+      const reasons = rows.flatMap(row =>
+        typeof row?.reason === 'string' && row.reason.trim() ? [String(row.reason)] : [])
+      if (reasons.length) return [...new Set(reasons)]
+      if (!rows.length) break
+    } catch {
+      // Retry once before offering the built-in choices.
+    }
+  }
+  return [...Object.values(RESTAURANT_REASONS).map(r => r.value),
+    ...BUILTIN_REASON_SETS.service.map(key => BUILTIN_REASONS[key].value)]
 }
 
 export function CartPanel({
@@ -194,6 +214,7 @@ export function CartPanel({
   canCancelOrder = false,
   onParkOrder,
   onCancelOrder,
+  pendingCancelReason,
   staff = [],
   onEditInstructions,
   onUpdatePerformers,
@@ -204,22 +225,34 @@ export function CartPanel({
   const ui = useTranslations('ui')
   const locale = useLocale()
   const { currency: currencyCode } = useCurrency()
-  const [deliveryDraft, setDeliveryDraft] = useState<{id:string; value:DeliveryOrderDraft}>()
+  const [deliveryDraft, setDeliveryDraft] = useState<{id:string; updatedAt:string; value:DeliveryOrderDraft}>()
   const [clearOrderDialog, setClearOrderDialog] = useState(false)
   const [clearOrderBusy, setClearOrderBusy] = useState(false)
   const [clearOrderError, setClearOrderError] = useState('')
+  const sales = useTranslations('sales')
+  const [reasons, setReasons] = useState<string[]>([])
+  const [chosenReason, setChosenReason] = useState('')
+  const cancelReason = pendingCancelReason ?? (reasons.includes(chosenReason) ? chosenReason : '')
+  useEffect(() => {
+    if (!clearOrderDialog || !restaurantOrderId || !canCancelOrder || pendingCancelReason) return
+    let active = true
+    void loadCancelReasons().then(values => { if (active) setReasons(values) })
+    return () => { active = false }
+  }, [clearOrderDialog, restaurantOrderId, canCancelOrder, pendingCancelReason])
   // A synchronous lock for the cancel action: two taps in the same frame must
   // not start two PUT commands with two different idempotency keys.
   const clearOrderCancelRef = useRef(false)
   // A cart that loses its server order closes the dialog that belonged to it.
   useEffect(() => {
+    setDeliveryDraft(undefined)
     if (!restaurantOrderId) {
       setClearOrderDialog(false)
       setClearOrderError('')
     }
   }, [restaurantOrderId])
   const activeDeliveryDraft = orderType === 'delivery' && deliveryBill &&
-    deliveryDraft?.id === deliveryBill.id ? deliveryDraft.value : undefined
+    deliveryDraft?.id === deliveryBill.id && deliveryDraft.updatedAt === deliveryBill.updatedAt
+      ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
   const moneyLocale = useMoneyLocale()
   // Station 2.7d: the weights and the money of the cart are written through
@@ -256,6 +289,7 @@ export function CartPanel({
   // The save of the tip that is still on its way: the Pay action waits for it
   // so a save started by a blur is never left behind by the payment.
   const inFlightTipSaveRef = useRef<Promise<unknown> | null>(null)
+  const [tipSaving, setTipSaving] = useState(false)
   /** Removes the listeners of the current press of the Pay action, if any. */
   const payPressCleanupRef = useRef<(() => void) | null>(null)
   // The newest callback of the page, read after an await: the closure of the
@@ -264,7 +298,12 @@ export function CartPanel({
   onOpenPaymentRef.current = onOpenPayment
   useEffect(() => {
     committedTipRef.current = tipAmount ?? 0
-  }, [tipAmount])
+  }, [tipAmount, restaurantOrderId])
+  useEffect(() => {
+    if (!inFlightTipSaveRef.current) return
+    inFlightTipSaveRef.current = null
+    setTipSaving(false)
+  }, [restaurantOrderId])
 
   // The flag ignores the blur caused by the press of the Pay action. It is
   // cleared when the press ends, and when the action runs, so a later edit of
@@ -322,30 +361,31 @@ export function CartPanel({
 
   function commitTip(input: HTMLInputElement | null): void | boolean | Promise<unknown> {
     if (!input || !onTipChange) return undefined
+    if (inFlightTipSaveRef.current) return inFlightTipSaveRef.current
     const normalized = normalizeTipInput(input.value)
     input.value = String(normalized)
-    if (normalized === committedTipRef.current) {
-      // The value may already be saving from a blur: the caller waits for that
-      // save instead of opening the payment as if it had finished.
-      return inFlightTipSaveRef.current ?? undefined
-    }
+    if (normalized === committedTipRef.current) return undefined
     const previous = committedTipRef.current
     committedTipRef.current = normalized
     const result = onTipChange(normalized)
     if (result && typeof (result as Promise<unknown>).then === 'function') {
-      const pending = Promise.resolve(result).then(
+      const pending: Promise<unknown> = Promise.resolve(result).then(
         (ok) => {
-          if (ok === false) committedTipRef.current = previous
+          if (inFlightTipSaveRef.current !== pending) return false
+          if (ok === false && tipInputRef.current === input) committedTipRef.current = previous
           return ok
         },
         () => {
-          committedTipRef.current = previous
+          if (tipInputRef.current === input) committedTipRef.current = previous
           return false
         },
       )
       inFlightTipSaveRef.current = pending
+      setTipSaving(true)
       void pending.then(() => {
-        if (inFlightTipSaveRef.current === pending) inFlightTipSaveRef.current = null
+        if (inFlightTipSaveRef.current !== pending) return
+        inFlightTipSaveRef.current = null
+        setTipSaving(false)
       })
       return pending
     }
@@ -383,6 +423,8 @@ export function CartPanel({
       onClearCart()
       return
     }
+    setChosenReason('')
+    setReasons([])
     setClearOrderError('')
     setClearOrderDialog(true)
   }
@@ -402,12 +444,12 @@ export function CartPanel({
   }
 
   async function cancelBoundOrder() {
-    if (!onCancelOrder || clearOrderCancelRef.current) return
+    if (!canCancelOrder || !cancelReason || !onCancelOrder || clearOrderCancelRef.current) return
     clearOrderCancelRef.current = true
     setClearOrderBusy(true)
     setClearOrderError('')
     try {
-      const result = await onCancelOrder()
+      const result = await onCancelOrder(cancelReason)
       if (result.ok) {
         setClearOrderDialog(false)
         onClearCart()
@@ -568,7 +610,7 @@ export function CartPanel({
               deliveryNotes: deliveryBill.deliveryNotes ?? '',
               deliveryFee: deliveryBill.deliveryFee ? roundMoney(deliveryBill.deliveryFee, currencyCode) : '',
             }} invalidFee={!!activeDeliveryDraft && deliveryFee === null} disabled={restaurantPending}
-              onChange={value => setDeliveryDraft({id:deliveryBill.id, value})} />
+              onChange={value => setDeliveryDraft({id:deliveryBill.id, updatedAt:deliveryBill.updatedAt, value})} />
             {activeDeliveryDraft && <>
               <KitchenButton className="min-h-[44px] min-w-[44px] px-3" disabled={restaurantPending || deliveryFee === null}
                 onClick={async () => {
@@ -590,7 +632,7 @@ export function CartPanel({
             <TableSelector
               tables={tables}
               selectedTableId={selectedTableId || null}
-              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending}
+              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending || !!pendingCancelReason}
               onOccupied={onRunningBills} onSelect={onTableSelect}
             />
           </div>
@@ -785,8 +827,8 @@ export function CartPanel({
       >
         <div data-cart-region="footer-secondary">
         {/* Held Sales Indicator */}
-        {!isReturnMode && canTakeOrders && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
-        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
+        {!isReturnMode && canTakeOrders && onRunningBills && !pendingCancelReason && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
+        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending || !!pendingCancelReason} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}
@@ -852,7 +894,8 @@ export function CartPanel({
                 size="sm"
                 step={moneyInputStep(currencyCode)}
                 min={0}
-                key={`tip-${tipAmount}`}
+                key={`tip-${restaurantOrderId ?? 'local'}-${tipAmount}`}
+                disabled={tipSaving}
                 ref={tipInputRef}
                 defaultValue={tipAmount || 0}
                 aria-label={t('cart.tip')}
@@ -1018,12 +1061,29 @@ export function CartPanel({
           </div>
           <div className="space-y-3 px-4 py-3">
             <DialogDescription className="m-0 text-sm text-pp-fg-soft">{t('cart.clearOrderDescription')}</DialogDescription>
+            {canCancelOrder && onCancelOrder && (
+              <fieldset disabled={clearOrderBusy || !!pendingCancelReason}>
+                <legend>{sales('cancellation.reasonLabel')}</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(pendingCancelReason ? [pendingCancelReason] : reasons).map(reason => {
+                    const key = restaurantReasonKey(reason)
+                    return (
+                      <KitchenButton key={reason} type="button" aria-pressed={cancelReason === reason}
+                        onClick={() => setChosenReason(reason)}
+                        className="min-h-[44px] rounded border border-pp-border px-2 aria-pressed:bg-pp-primary aria-pressed:text-pp-primary-fg">
+                        {key ? sales(key) : reason}
+                      </KitchenButton>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
             {clearOrderError && <p role="alert" className="m-0 text-sm text-pp-danger">{clearOrderError}</p>}
           </div>
           <div className="flex flex-wrap justify-end gap-2 rounded-b border-t border-pp-border bg-pp-surface-2 px-4 py-3">
             <KitchenButton
               type="button"
-              disabled={clearOrderBusy || restaurantPending}
+              disabled={clearOrderBusy || restaurantPending || !!pendingCancelReason}
               onClick={parkBoundOrder}
               className="min-h-[44px] min-w-[44px] rounded border border-pp-border bg-pp-surface px-3 py-1.5 text-sm text-pp-fg hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
             >
@@ -1032,7 +1092,7 @@ export function CartPanel({
             {canCancelOrder && onCancelOrder && (
               <KitchenButton
                 type="button"
-                disabled={clearOrderBusy || restaurantPending}
+                disabled={clearOrderBusy || restaurantPending || !cancelReason}
                 onClick={() => { void cancelBoundOrder() }}
                 className="min-h-[44px] min-w-[44px] rounded border border-pp-danger bg-pp-danger-soft px-3 py-1.5 text-sm text-pp-danger hover:bg-pp-danger-soft transition-colors disabled:opacity-50"
               >

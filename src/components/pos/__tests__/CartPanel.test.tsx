@@ -465,6 +465,51 @@ describe('CartPanel layout (restaurant register)', () => {
     }
   }
 
+  it('T01 keeps a rejected tip off another zero-tip bill', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onTipChange = jest.fn().mockResolvedValue(false)
+    const { props, rerender } = renderRestaurantCart({ tipAmount: 0, onTipChange })
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.500{Enter}')
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+    rerender(<CompanyContextProvider value={RESTAURANT_COMPANY}>
+      <CartPanel {...props} restaurantOrderId="order-2" />
+    </CompanyContextProvider>)
+    await user.click(screen.getByTestId('pos-payment'))
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+    expect(props.onOpenPayment).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('spinbutton', { name: 'Tip' })).toHaveValue(0)
+  })
+
+  it('T03 locks the tip while Pay waits for its save', async () => {
+    let finish!: (ok: boolean) => void
+    const save = new Promise<boolean>(resolve => { finish = resolve })
+    const { props } = renderRestaurantCart({ tipAmount: 0, onTipChange: () => save })
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    fireEvent.change(tip, { target: { value: '1.500' } })
+    fireEvent.click(screen.getByTestId('pos-payment'))
+    expect(tip).toBeDisabled()
+    expect(props.onOpenPayment).not.toHaveBeenCalled()
+    await act(async () => { finish(true) })
+    expect(tip).toBeEnabled()
+    expect(props.onOpenPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it('C02 drops a delivery draft when the same bill returns with a new version', () => {
+    const bill = { id: 'order-1', updatedAt: '2026-12-17T10:00:00Z', items: [], deliveryFee: '1.000' }
+    const { props, rerender } = renderRestaurantCart({
+      orderType: 'delivery', deliveryBill: bill, onDeliveryChange: jest.fn(),
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Delivery phone' }), { target: { value: '12345678' } })
+    expect(screen.getByRole('button', { name: 'Save delivery details' })).toBeEnabled()
+    rerender(<CompanyContextProvider value={RESTAURANT_COMPANY}>
+      <CartPanel {...props} deliveryBill={{ ...bill, updatedAt: '2026-12-17T10:01:00Z', deliveryFee: '2.500' }} />
+    </CompanyContextProvider>)
+    expect(screen.getByRole('textbox', { name: 'Delivery fee' })).toHaveValue('2.500')
+    expect(screen.queryByRole('button', { name: 'Save delivery details' })).toBeNull()
+  })
+
   it('shares delivery field validation and saves the fee before enabling payment',()=>{
     const onDeliveryChange=jest.fn()
     renderRestaurantCart({orderType:'delivery',onDeliveryChange,
@@ -556,6 +601,12 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(screen.queryByRole('button', { name: /send to kitchen/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Running bills' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('prepared-kitchen-register')).not.toBeInTheDocument()
+  })
+
+  it('GR-002 blocks bill navigation while cancellation is unresolved', () => {
+    renderRestaurantCart({ pendingCancelReason: 'Sold out', onRunningBills: jest.fn() })
+    expect(screen.getByRole('button', { name: 'Running bills' })).toBeDisabled()
+    expect(screen.queryByTestId('prepared-kitchen-register')).toBeNull()
   })
 
   it('hides the payment without the permission of the collection', () => {
