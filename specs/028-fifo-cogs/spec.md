@@ -67,6 +67,8 @@ Station 6.5 supersedes the following valuation rules **prospectively**, beginnin
 | Earlier rule | Station 6.5 replacement |
 | --- | --- |
 | 018 weighted-average cost as the issue basis | FIFO acquisition-layer allocations |
+| 018 plan lines 474, 516, 518, preallocated split cost and digest | FR-017 fixes ownership at split and cost at issue. Retain historical digests and issued cost. |
+| 018 restriction on pending purchase deletion | Later 025 Q3 and FR-061 control eligibility and evidence under FR-027. This is separate from 028 Q3. |
 | 025 current weighted basis and item-wide issue cursor | Exact basis and cumulative issue interval for each FIFO layer |
 | 026 existing weighted valuation | Warehouse-level FIFO valuation independent of physical FEFO |
 | 027 FR-032 standalone waste at weighted cost | Standalone waste at FIFO issue cost |
@@ -99,6 +101,7 @@ The following inventory was established from the repository baseline. The earlie
 | Restaurant order completion | `src/app/api/restaurant-orders/[id]/route.ts`, lines 1276–1289 and 1474 | Replace `costOfLine` using current cost with actual posted product and ingredient cost ownership |
 | Restaurant bill split | `src/lib/pos/restaurant-bill-split-apply.ts`, `restaurant-bill-split.ts` | Remove current-cost estimates as final recognised COGS |
 | Split settlement | `src/lib/pos/split-issuance.ts`, `split-terminal.ts` | Preserve exact physical shares and recognise each ingredient issue once |
+| Kitchen withdrawal | `restaurant-orders/[id]/items/[itemId]/route.ts` PUT/DELETE and `restaurant-kitchen.ts` call `withdraw` | Apply the same ownership checks as whole cancellation, bill replacement and offline replay |
 | Layaway completion | `src/app/api/layaways/[id]/complete/route.ts`, lines 581–590 and 680–700 | Replace accumulated current-price COGS |
 | Sales-order invoice | `src/app/api/sales-orders/[id]/create-invoice/route.ts` | Attach FIFO cost to fulfilled stock and ensure applicable financial recognition |
 | Work-order invoice | `src/app/api/work-orders/[id]/invoice/route.ts`, lines 910–944 | Replace current-price part costing and prevent duplicate direct COGS and WIP recognition |
@@ -116,11 +119,13 @@ The following inventory was established from the repository baseline. The earlie
 | Margin analysis | `src/app/api/reports/margin-analysis/route.ts`, lines 51 and 72 | Remove historical quantity multiplied by current item cost |
 | Food-cost analysis | `src/app/api/reports/food-cost-analysis/route.ts`, line 52 | Use actual food and product cost allocations |
 | Waste and shrinkage analysis | `reports/waste-analysis`, `reports/shrinkage-report` | Use posted disposal and adjustment values |
+| Service reports | `reports/job-card-profitability` and `reports/parts-usage` sum `workOrderParts.total` from the selling price | Separate billed parts from issued cost under FR-062 |
+| Report downloads | `src/lib/reports/export.ts` converts strings via `parseFloat` and fixes currency at two places and quantities at zero | FR-067 governs both client formats and server exports |
 | Inventory summaries | `src/lib/workspace/metrics.ts`, `src/lib/ai/chat-tools.ts`, `src/app/c/[slug]/stock/departments/page.tsx` | Use authoritative inventory valuation wherever actual stock value is reported |
 | Accounting opening balances | `src/app/api/accounting/opening-balances/route.ts`, lines 93–96 and 272–283 | Value available stock consistently and prevent duplicate opening recognition |
 | Accounting audit | Existing inventory and accounting reconciliation surfaces | Reconcile FIFO allocations, ordinary postings and independent 5910 pairs |
 
-The baseline sales-order invoice route contains direct stock deduction without a corresponding direct `postSaleToGL` call. Integration must establish the effective recognition path and close any remaining omission.
+The sales-order invoice currently deducts stock against a pending sale without posting cost. FR-014 assigns that invoice the cost voucher. Work-order invoicing currently passes the full parts cost to both ordinary and WIP helpers. FR-018 separates those inputs.
 
 Recipe costing, purchase suggestions, price warnings, labels, supplier price history, service quotations and prospective margins may retain explicitly identified estimates. An estimate must never become historical posted COGS through a secondary path.
 
@@ -134,7 +139,7 @@ Commission expense using a COGS account, dealership vehicle accounting and labou
 
 Independent fixtures start from the stated quantities and values.
 
-Amounts are in KWD unless explicitly stated otherwise. Ordinary posting is enabled unless the scenario specifies otherwise.
+Amounts are in KWD unless explicitly stated otherwise. Unless a scenario tests the GRN lifecycle, receipt examples include the matching full invoice before GL balances are stated. Ordinary posting is enabled unless the scenario specifies otherwise.
 
 | Fixture | Initial evidence |
 | --- | --- |
@@ -296,16 +301,16 @@ The final issue from a layer exhausts its exact remaining `A` and `V`. A layer c
 
 | Event | Ordinary posting where applicable | Independent station 6.2 posting |
 | --- | --- | --- |
-| Receipt | Dr Inventory / Cr supplier or applicable counterpart for `A` | Apply `D` |
+| Purchase acquisition | Invoice owns Dr Inventory for eligible billed cost and Cr payable for the invoice, with separate commercial components under §3.4.1 | Apply D at physical receipt only |
 | Sale | Dr COGS / Cr Inventory for `A` | Apply `D` |
-| Customer restock return | Dr Inventory / Cr original COGS for allocated `A` | Reverse corresponding `D` |
+| Customer restock return | Dr Inventory / Cr original COGS for bounded original cost plus released Q1 adjustment | Reverse historical D and reconcile basis differences under §3.8 |
 | Standalone waste | Dr approved waste expense / Cr Inventory for `A` | Apply `D` |
 | Waste return | Reverse original COGS and recognise disposal as governed by 027 | Apply the receipt and disposal differences separately |
 | Transfer | Carry ordinary `A` between locations under existing transfer accounting | Apply each physical leg separately |
 | Transfer loss | Dr applicable loss expense / Cr Inventory for allocated `A` | Apply loss `D` |
 | Negative adjustment | Dr applicable adjustment expense / Cr Inventory for `A` | Apply `D` |
 | Positive adjustment | Dr Inventory / Cr applicable adjustment counterpart for `A` | Apply `D` |
-| Supplier return | Reverse eligible purchase cost and exact supplier credit. Apply §3.9 only to consumed supply | Reverse historical D once under FR-082 |
+| Supplier return | Reverse commercial allocation once and apply §3.9 | Reverse historical D once under FR-082 and post separate precision residual if required |
 | Compensation | Reverse eligible original ordinary amounts | Reverse original allocated difference |
 
 For every physical movement:
@@ -320,7 +325,7 @@ D < 0   Dr 5910                     |D|
 D = 0   No rounding GL rows
 ```
 
-For a physical movement the ordinary inventory leg at its saved basis plus its pair equals `s × V` when ordinary posting applies. Separately reconcile any basis change in §§3.8–3.9. Only the 025 boundary may post a monetary residual under the required extension.
+For an ordinary issue or acquisition with coincident posting, Inventory changes by `s × V`. Reconcile timing under §3.4.1 and linked basis changes under §§3.8–3.9 separately. Only 025 may post monetary rounding residuals under the proposed extension.
 
 Station 6.2 remains the sole owner of these rounding entries.
 
@@ -334,13 +339,29 @@ No substitution with `5900`, `5500`, ordinary COGS, waste expense, a generic exp
 
 Ordinary document auto-posting settings do not suppress a required station 6.2 pair.
 
+#### 3.4.1 Receipt and invoice timing
+
+Retain invoice ownership in `postPurchaseToGL`. Keep a signed, source-linked reconciliation amount Uo = physically received acquisition less eligible billed acquisition, net of their respective reversals. This is evidence, never a GL account. Record billed-but-unreceived and unbilled receipts separately before summing. For enabled posting, physical carrying value equals Inventory GL plus Uo before other §8.7 items. Add suppressed signed ordinary amounts separately. A subsequent issue does not settle Uo.
+
+| Event | Physical effect | Ordinary owner and outstanding difference |
+| --- | --- | --- |
+| W12 posted GRN | Add A/V and one required D | No ordinary entry or payable. Increase Uo by A. |
+| W12 explicit zero | No layer or D | No GL or Uo. |
+| W13 partial or final billing of posted GRN | No stock change | Invoice debits Inventory by its exact 018 eligible share, credits payable for total and books tax and unrelated items separately. Decrease Uo by billed share. |
+| Billing without stock on an explicit zero | None | Same invoice accounting. Negative Uo identifies billed goods outside physical stock. No inferred receipt or right to a physical return. |
+| W13 or W15 invoice owns receipt | Post only its newly accepted physical share and D | Same ordinary invoice once. Equal billed and received shares cancel in Uo. |
+| Eligible billing cancellation or deletion | Reverse only invoice-owned stock and D. W12 supply survives. | Invert saved ordinary invoice once, release billing and restore Uo by billed less physically reversed acquisition. W14 later removes only eligible outstanding W12 stock, its D and unbilled amount, without another payable entry. |
+| W16 return and eligible undo | Only proven posted, billed and still eligible shares | Reduce payable by exact credit. Apply §3.9 including precision. Remove the matched billed and physical source claim together, leaving unrelated Uo unchanged. Undo restores those claims. |
+
+Apply 018 cumulative billing and active cancellation limits per accepted source. Check final billing exhausts its eligible source value. Reject unexplained discrepancies atomically under inherited source validation. Never settle a price change through Uo, PPV or 5910. With `autoPostPurchases` off retain the same claims and Uo, measure the missing ordinary effect once and still post required 025 entries. Use saved status for inverses.
+
 ### 3.5 Mandatory worked example — 10.000 KWD divided by 24
 
 #### Receipt and separate sales of one then 23
 
 | Event | Physical balance | A | V | D | Ordinary cost effect | 5910 |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Receive 24 | 24.000 | 10.000 | 10.008 | +0.008 | Dr Inventory 10.000 | Cr 0.008 |
+| Receive and invoice 24 | 24.000 | 10.000 | 10.008 | +0.008 | Dr Inventory 10.000 | Cr 0.008 |
 | Sell one | 23.000 | 0.417 | 0.417 | 0.000 | Dr COGS 0.417 | None |
 | Sell 23 | 0.000 | 9.583 | 9.591 | −0.008 | Dr COGS 9.583 | Dr 0.008 |
 | Total remaining | 0.000 | 0.000 | 0.000 | 0.000 | COGS 10.000 | Net zero |
@@ -438,7 +459,7 @@ V_return = m
 
 Reverse the original signed difference for the corresponding share.
 
-Apply this to each original independently compensable 025 entitlement. Preserve parent totals on mixed-layer returns. Within a parent apportion quantity in original allocation order, then split each of m and r cumulatively by those quantities in the same order. Store the resulting lineage and exhaust the parent once. A restock pools the returned amounts as one bounded segment per entitlement at the return position. Where the original issue includes a deficit, preserve its separately identified draw entitlement for §3.8 and the matching 026 source quantity. Apply §3.6 to the physical parent once and keep effective monetary adjustments outside that allocation. A full true void instead restores each original interval with its exact saved amounts at its original priority, without rewinding later draws. A physical lot choice cannot change a commercial refund or create rounding entitlement. Keep deficit settlement corrections separate per §3.8.
+Run FR-082 once over the physical parent, including any shortage. Save this historical share as Ah,Vh and Rh = Vh − Ah. For an ordinary mixed-layer issue without a deficit this is also the restored money. Attribute lineage by original allocation order, splitting m and r cumulatively across selected quantities. Restock as one bounded segment per entitlement at return position. A full true void reopens the original intervals and priorities without rewinding subsequent draws. Physical lot selection cannot change the refund. For a mixed deficit issue use §3.8's independent economic entitlements. Never apply settlement deltas to pooled Ah or Vh.
 
 After an out-of-order release, retain all still-effective allocations. Restart cumulative allocation over the remaining quantity and remaining A and V only.
 
@@ -518,9 +539,18 @@ If `ΔR ≠ 0`, extend the 025 accounting boundary to post exactly one non-cash 
          Cr 5910        |ΔR|
 ```
 
-Persist an immutable unique key (tenant, reason, settlement link or Q3 return allocation, share ordinal, event identity) with original A/V, actual A/V, ΔA, ΔV, ΔR, currency, period, accounts and voucher ID. Constrain the accepted origin/share to one forward posting across retries, regardless of request key. A reversal references the original adjustment evidence, including a zero result, and consumes its remaining entitlement once. Under the draw lock, reject overlapping active release intervals. A retry of a saved release reuses its event and amounts. A rematch to a different draw owns a fresh link, never a second correction on the first link. Zero retains evidence without a voucher. This has no movement ID of its own, no quantity, no stock position and no effect on supplier, refund or cash.
+Persist an immutable unique key (tenant, reason, settlement, compensation, paired disposal or supplier allocation, share ordinal, event identity) with original A/V, actual A/V, ΔA, ΔV, ΔR, currency, period, accounts and voucher ID. Constrain the accepted origin/share to one forward posting across retries, regardless of request key. A reversal references the original adjustment evidence, including a zero result, and consumes its remaining entitlement once. Under the protected stock key, reject overlapping active release intervals. A retry of a saved release reuses its event and amounts. A rematch to a different draw owns a fresh link, never a second correction on the first link. Zero retains evidence without a voucher. This has no movement ID of its own, no quantity, no stock position and no effect on supplier, refund or cash.
 
-On customer compensation, release live matches in 026 order before cancelling unmatched deficit. Apply FR-082 once to the original physical issue. Unwind the released share of the separate cost and residual on saved accounts. Allocate provisional and actual magnitudes cumulatively by §3.6 within the link and subtract to obtain the released deltas. Exhaust both on final release. For a partial release calculate the signed residual from those allocated magnitudes, never by rounding the full-link ΔR again. The cumulative releases plus remaining adjustment must equal the forward amounts, including any opposite-signed precision shares. Use original voucher accounts for inverses. If a partial share needs a non-zero pair against an original zero residual, require new explicit 025 mappings for that first pair and retain those accounts to unwind it. Never also fold the monetary residual into physical D. Restored effective supply includes the released adjustments. Apply any free restored units to other outstanding draws once under 026. Preserve protected 027 waste shares.
+**Customer release and mixed issues.** At issue partition the original cost into one available-stock pool and separate provisional draw pools whose quantities, A and V sum to the original. Preserve each pool's own §3.6 cursor. For a claim use the validated 026 original children, taking live links in settlement order before unmatched units within each draw. For an undifferentiated claim take draw quantities first in original order, then available-stock entitlement. Respect any stricter 026 allocation order. Charge each quantity to exactly one pool. Never distribute a pooled average to a deficit.
+
+- For each settled slice split its saved provisional and matched actual A/V independently by §3.6 within that link. Release both once. For unmatched cancellation use only remaining provisional amounts. For ordinary quantities use only the positive-stock pool. Partition provisional money when matching, so future matches and cancellations draw only on the unassigned remainder. Preserve active slices on an out-of-order undo and rebase only the free remainder of each affected pool and parent. A final slice exhausts its own remaining quantity and money.
+- Sum the original pool shares as Ab,Vb, with Rb = Vb − Ab. The ordinary return debits Inventory and credits COGS for Ab. Separately reverse each released Q1 adjustment by its signed actual less provisional ΔA on saved accounts. Effective restored Ae,Ve equal Ab,Vb plus released ΔA,ΔV. Equivalently sum nonnegative matched actual, unmatched provisional and positive-stock shares. Cancelling unmatched exposure creates no available unit. Full compensation exhausts original cost plus all effective adjustments.
+- The receipt's physical pair remains +Rh. Through 025 record a distinct signed Inventory correction Rb − Rh against 5910 for parent allocation, then +ΔR per released link as the settlement inverse. Positive Inventory means Dr Inventory / Cr 5910, negative reverses it. Thus Inventory changes by `Ab + ΣΔA + Rh + (Rb − Rh) + ΣΔR = Ve`. The parent allocation corrections sum to zero on exhaustion. Recompute each ΔR from released bases, never by prorating a rounded delta. Retain signed shares including opposite signs against a zero total. Use saved accounts for inverses, validating explicit mappings for the first nonzero share of a zero result and retaining them for subsequent offsets.
+- On restock reserve applicable obligations then rematch available restored supply once under 026. For 027 waste reserve it before any rematch. Both ordinary return and linked disposal follow the original suppression status. Record measured values even then. Post every required physical and monetary 025 pair independently.
+
+**Settled waste.** Preserve 027 FR-037 exactly. The physical receipt stores Ah,Vh,+Rh and the separate disposal stores Ah,Vh,−Rh. Expense Ae once (Dr waste / Cr Inventory) and consume only the restored effective Ae,Ve. The 025 monetary owner posts a distinct disposal correction `−[(Ve − Ae) − Rh]` to Inventory against 5910. This clears the release and parent corrections on that disposed share. Neither net physical legs nor reissue settlement. Zero signed results retain evidence only. Reject unmatched, unavailable or wrong-location supply under FR-046.4–5.
+
+For the 9.600 sale settled by C, the full receipt and disposal each have A = V = 9.600 and D = 0. Reverse 9.600 and 0.400 COGS, credit 5910 by 0.008 on release, expense 10.000, then debit 5910 by 0.008 on disposal. Inventory rises and falls by 10.008. For half use 4.800, 0.200, 0.004, 5.000 and 0.004 respectively. For C− use full expense 11.000 and reverse both residual signs. With ordinary suppression omit only the COGS and expense entries, preserving both residuals and zero net Inventory change from the paired operation.
 
 Resolve the explicit 5910 and Inventory mappings under lock for each new non-zero residual and validate saved accounts for reversal. Missing or unusable required accounts give HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE`. Missing correction provenance, inconsistent adjustment entitlement or no eligible period for the correction gives HTTP `409 FIFO_COST_ADJUSTMENT_UNRESOLVED` absent a more specific inherited refusal. Roll back the entire operation. The current 025 contract has no such monetary owner. Require approval and integration of this extension before enabling these cases. Never silently skip a residual.
 
@@ -557,9 +587,9 @@ Actual V = 10.008
 
 The receipt posts its required 0.008 KWD rounding credit once.
 
-Under Q1-A, recognise the 0.400 KWD ordinary COGS adjustment and the distinct 0.008 KWD correction debit through dedicated 5910. A full void then restores 24 at A 10.000 and V 10.008, reverses 9.600 plus 0.400 COGS and credits 5910 by 0.008 on the correction reversal alone. The original sale D was zero.
+Immediately after settlement and full billing, stock, Inventory and net 5910 are zero. Effective COGS is 10.000 KWD after the additional 0.400 COGS and distinct 0.008 debit through 5910.
 
-Final stock is zero. Effective COGS is 10.000 KWD. Inventory and net rounding are zero.
+After a subsequent full void, stock is 24, A is 10.000, Inventory is 10.008 and effective COGS is zero. Reverse 9.600 plus 0.400 COGS and credit 5910 by 0.008 on the correction reversal alone. The original sale D was zero.
 
 No supplier or customer amount changes.
 
@@ -567,15 +597,32 @@ No supplier or customer amount changes.
 
 Keep 018 FR-029 commercial allowance, 025 W16 posted source and 026 physical eligibility independent. Check them first. Use outstanding original financial units first, then ordinary FIFO only for the consumed shortfall on an otherwise eligible supplier return. Split that boundary deterministically within the original entitlement. Never borrow a different required lot or serial, release committed supply, reopen a sale or use Q3 to admit a cancellation.
 
-For the substituted share let `Ah,Vh` be the original receipt amounts allocated under FR-082 and `Af,Vf` the actual FIFO amounts removed. The commercial credit stays exact under 018 including its own tax, discount and other components. Compare like acquisition components only. For a tax-free fully costed line the credit equals Ah. Post the historical ordinary purchase reversal once (Dr supplier, Cr Inventory for Ah in this simple case). Apply the following additional entries only where required.
+Track three independent quantities of money per accepted share. K is the eligible acquisition component of the exact commercial credit under 018 plan §3.8. Rebuild active commercial totals after cancellation, clamp the original cumulative target less actual active credits to the remaining allowance and exhaust on the final claim. Keep tax, discounts and other components separate. Ah,Vh are the historical physical parent allocation under §3.6, rebased only over unallocated amounts after cancellation. Af,Vf are the sums of the **actual** available intervals removed under §§3.3 and 3.7. Take direct intervals in original offset order before substitution. Preserve holes and reopen exactly those offsets on undo. Never debit a surviving layer for Ah,Vh or refuse a valid claim merely because those magnitudes differ.
+
+For a mixed claim split the historical m and r and commercial components cumulatively at the direct/substituted quantity boundary, last share taking every remainder. Retain actual source offsets separately. Compute P only on substituted quantities as the signed difference in exact acquisition rates times their quantities. Sum the rational differences within the return line before half-up on the absolute value and restore the sign. Use the original eligible acquisition ratio and each replacement's saved acquisition ratio, preserving source ratios through transfer. Equal rates and direct intervals contribute zero. If a new bounded layer has its own acquisition basis use that basis. Missing provenance or a discrepancy beyond replay of these exact rules gives `409 FIFO_COST_ADJUSTMENT_UNRESOLVED`.
 
 | Component | Calculation and owner | Posting |
 | --- | --- | --- |
-| Ordinary price difference | `P = Af − Ah`, same purchase-return voucher when ordinary posting applies | Positive P debits PPV and credits Inventory. Negative P debits Inventory and credits PPV for its magnitude. Zero needs no PPV line or mapping. |
-| Physical rounding | Historical parent `D = −(Vh − Ah)` for a wholly substituted return | 025 reverses the allocated original difference on saved accounts once. Include any directly compensated shares in the same parent totals. |
-| Monetary residual | `ΔR = (Vf − Af) − (Vh − Ah)` for the substituted share | Apply §3.8's required 025 extension with Q3 provenance only for non-zero ΔR. No second movement pair. |
+| Ordinary purchase return | Dr payable for commercial total, Cr Inventory for K, reverse other components separately. Include signed P in the same voucher. | Positive P debits PPV and credits Inventory. Negative P reverses those sides. Zero needs no PPV mapping. |
+| Physical rounding | `D = −(Vh − Ah)` for the whole historical claim | 025 reverses the historical difference once using saved accounts. |
+| Monetary precision | Save `E = (Ah − K) + (Af − Ah − P)` and `ΔR = (Vf − Af) − (Vh − Ah)` | 025 posts one signed Inventory correction `−(E + ΔR)` against dedicated 5910 for the event. Positive correction debits Inventory. Zero creates no voucher. |
 
-The total Inventory change with ordinary posting is `−Vh − P − ΔR = −Vf`. The historical movement stores compensated A/V and links to the actual depleted intervals and bridge separately. Do not post Af again. For a direct original share allocate its historical entitlement once and retain the exact remaining layer amounts as a bounded interval. If direct ownership cannot reconcile, fail with `409 FIFO_COST_ADJUSTMENT_UNRESOLVED` rather than charging PPV for rounding. Preserve ordinary purchase suppression as measured amounts without a PPV voucher. Required 025 entries remain independent. Eligible cancellation or deletion of the **return** restores the actual intervals, supplier allowance and all saved postings once, including any PPV and residual, on their original accounts.
+With ordinary posting Inventory changes by `−K − P − (Vh − Ah) − E − ΔR = −Vf`. E captures only proven allocation precision, including on direct shares. No PPV for precision or ordinary COGS correction. Retain each term even when they cancel. When suppressed, bridge the missing ordinary −K − P, keep measured PPV and post required 025 amounts independently. Undo of the return restores actual intervals and commercial and historical allowances separately, reverses the one ordinary voucher including P once and inverts each saved 025 effect once. Do not apply substitution to W14/W15 cancellation. Use the same precision reconciliation for a proven direct physical reversal with its corresponding source acquisition as K, tracking unbilled reversals through Uo.
+
+**Direct regression in fils.** Receive 9,996/24 at V 10,008, sell one at 417/417. For the other 23 K = Ah = 9,580 and Vh = 9,592. Actual depletion is 9,579/9,591. Credit Inventory 9,580, debit 5910 for the physical 12 and credit 5910 for monetary 1. Net Inventory credit 9,591. Stock and Inventory end at zero, PPV zero, supplier liability and sale COGS 416 and 417 respectively. Net 5910 credit 1 balances the difference.
+
+**Cancellation regression in fils.** Start instead with the unused receipt. Each row shows the signed effect on that step. The ordinary credit to Inventory equals K and the payable debit equals K. The last two columns use positive for Inventory debit and 5910 credit respectively. P is zero throughout.
+
+| Claim | K | Ah/Vh | Af/Vf | Physical D | Monetary Inventory | Cumulative 5910 credit including receipt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First one | 417 | 417/418 | 417/417 | −1 | +1 | 12 |
+| Second one | 416 | 416/416 | 416/417 | 0 | −1 | 11 |
+| Cancel first | −417 | −417/−418 | −417/−417 | +1 | −1 | 11 |
+| Replace first | 417 | 417/418 | 417/417 | −1 | +1 | 11 |
+| Next one | 417 | 416/416 | 417/417 | 0 | 0 | 11 |
+| Final 21 | 8,746 | 8,747/8,758 | 8,746/8,757 | −11 | 0 | 0 |
+
+After each row assert remaining Inventory = 10,008 less cumulative Vf and payable = 9,996 less cumulative K. Both reach zero. These precision corrections require the §16 decision.
 
 Provision a new debit-normal system expense leaf **Purchase price variance** under `5000 Expenses` (proposed number `5920`, distinct from 5910). Use `accountingSettings.defaultPurchasePriceVarianceAccountId` and a composite tenant/account FK. Seed all business types. Backfill once additively under the setup lock, creating only in a free slot or mapping a unique exact system match. Preserve custom settings, explicit later clears, balances and history. Report collisions, absent charts or ambiguous parents without modifying them. No destructive setup, number lookup at posting, fallback or automatic repair. Require an explicit same-tenant active postable expense leaf in company currency with the correct identity and parent, distinct from Inventory, COGS, waste and rounding. Invalid settings writes give `400 VALIDATION_FAILED`. A required invalid PPV account gives `409 PPV_ACCOUNT_UNAVAILABLE` and full rollback.
 
@@ -593,6 +640,14 @@ Provision a new debit-normal system expense leaf **Purchase price variance** und
 | Transfer, loss, count shortage or adjustment | None | Inventory moves via transit or the applicable loss/adjustment counterpart. No supplier credit. |
 | Every valuation rounding amount including Q1/Q3 residuals | None | 025 alone balances Inventory against dedicated 5910 for precision differences. Zero creates no pair. |
 | Reservation, preview, payment only, reclassification of batch identity, replay or suppressed ordinary posting | None | No new ordinary inventory expense. Preserve required independent 025 entries for any real movement. |
+
+### 3.10 Voucher identity and exact posting inputs
+
+Use `gl_entries` keyed by tenant, voucher type and UUID. Retain `stock_rounding` keyed by movement ID only. Give each forward Q1 ordinary adjustment `fifo_cogs_adjustment` and each monetary correction `fifo_rounding_adjustment` its own persisted event UUID. Use separate `fifo_cogs_inverse` and `fifo_rounding_inverse` vouchers with fresh release UUIDs and typed forward references. An original zero or suppressed event has an ID without GL. Use §3.8 share uniqueness and lock all affected keys before assigning any release. Link actual entry IDs, allocation, ordinary status, cost centre, accounts, currency, posting date and fiscal year. Validate paired legs and disjoint intervals at commit. A retry returns the same result without new IDs.
+
+Only the purchase-return voucher owns K and P. Its eligible whole undo reverses those saved ordinary rows together. W16 reversal never separately reverses P. Sales document cancellation reverses only its remaining original ordinary effects, with the adjustment owner handling each released Q1 share. Use linked, explicitly planned inverse entries with a new ID and the allowed reversal date's locked open fiscal year. Preserve original accounts and closed history. For Q1 always use the current open period, including partial inverses. Route these owned vouchers away from the blanket `postVoidToGL` and `gl.ts` reversal by type and ID, including its whole-voucher guard and inherited fiscal year. Reject overlap before writing. Do not reverse `stock_rounding` generically.
+
+All callers supply validated decimal text for quantities and each monetary component, including `PurchasePostingData`, tax breakdown, payment, discount, credits, allocated A, signed adjustments, transfer, loss, stock adjustment and WIP amounts. Compute with bigint, then pass canonical decimal text to GL. Replace `Number`, `moneyNumber`, `adjustedNetCost`, total-minus-posted-tax inference and quantity times rounded cost on these paths. Validate line sums against the commercial total with explicit separate non-stock and tax legs. Never select COGS as purchase Inventory. Never silently skip a required leg. Under enabled posting require distinct, explicitly mapped, active, same-tenant, correctly typed, postable company-currency accounts for every applicable component. Apply §11.1 precedence.
 
 ---
 
@@ -825,6 +880,8 @@ A document that does not increase physical inventory MUST NOT create another lay
 - **AC-FR-004.2** **Given** a twelve-piece receipt worth 3.000 KWD with `updateStock=false`, **When** saved, **Then** HTTP `200` leaves physical stock and FIFO supply at zero.
 - **AC-FR-004.3** **Given** that unposted receipt, **When** an eligible invoice first posts those twelve pieces, **Then** HTTP `200` creates twelve units worth 3.000 KWD once.
 - **AC-FR-004.4** **Given** stock already received, **When** a second independent posting attempts to receive it again, **Then** HTTP `400 STOCK_ALREADY_UPDATED` preserves the original quantity and value. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-004.5** **Given** C, **When** W12 posts, W13 bills twelve twice and each eligible invoice is cancelled before W14 cancellation, **Then** assert successive (Inventory debit, payable credit, 5910 credit, Uo) in fils of (8,0,8,10000), (5008,5000,8,5000), (10008,10000,8,0), (5008,5000,8,5000), (8,0,8,10000), (0,0,0,0). Each transition succeeds once. Independently return twelve after full billing and assert (5004,5000,4,0), then undo back to full billing.
+- **AC-FR-004.6** **Given** an explicit zero GRN for C with all four totals zero, **When** billed without posting stock, **Then** totals become (10000,10000,0,−10000) with zero stock. On an independent invoice-owned receipt expect (10008,10000,8,0) and 24 units. Eligible invoice cancellation in each case restores zero. Repeat with ordinary suppression and compare §8.7.
 
 #### FR-005 — Deterministic acquisition order
 
@@ -924,11 +981,14 @@ Layaway completion and sales-order invoicing MUST consume FIFO cost at physical 
 
 Prepayments and reservations must never consume the same cost beforehand.
 
+The pending sale created by `sales-orders/[id]/create-invoice` owns a cost-only `fifo_fulfilment` voucher keyed by tenant and sale ID at each physical fulfilment under `autoPostSales`. Debit COGS and credit Inventory once for issued A. Record suppression explicitly. Keep revenue, collection and payment timing unchanged. Later payment or sale finalisation must exclude this cost. Return or void consumes the corresponding unreversed evidence only, under §3.10.
+
 **Acceptance criteria**
 
 - **AC-FR-014.1** **Given** F and a twelve-piece layaway worth 36.000 KWD, **When** the layaway completes, **Then** HTTP `200` recognises 14.000 KWD COGS, leaves eight pieces and releases only its own commitment.
 - **AC-FR-014.2** **Given** an equivalent approved sales order, **When** twelve pieces are invoiced, **Then** HTTP `200` produces the same 14.000 KWD acquisition consumption and applicable ordinary posting once. Eight pieces worth 16.000 KWD remain.
 - **AC-FR-014.3** **Given** the sales order fulfils six pieces twice, **When** each invoice succeeds, **Then** HTTP `200` twice recognises 6.000 and 8.000 KWD respectively. Stock falls to fourteen then eight pieces.
+- **AC-FR-014.4** **Given** the pending invoice in AC-FR-014.2, **When** payment posts, **Then** the original 14.000 cost remains the only cost voucher. Independently void the eligible unpaid invoice and restore 14.000 and twelve units once. Repeat suppressed with no ordinary cost GL.
 
 #### FR-015 — Restaurant product settlement
 
@@ -958,18 +1018,25 @@ A split invoice MUST own the cost of its accepted physical units and its applica
 
 The initial split preview must not freeze an estimate as final COGS.
 
+Prospectively supersede the 018 split cost freeze and equality checks only. Version the allocation digest. Keep the prior digest chain, bill and line ancestry, commercial fractions, discounts, tax and exact allocated base counts. Version 2 excludes provisional cost, stores `allocatedCost` null for unissued lines and never distributes an unissued cost remainder. Verify old requests against their original version. Preserve accepted replay and issued v1 costs. Under the split lock validate and chain any outstanding v1 allocation into v2 before new issue, retaining accepted counts and terms. Return `409 SPLIT_CHANGED` on stale unaccepted evidence and require refreshed confirmation. Never rehash a historical result with today's costs.
+
+At physical issue persist immutable allocation IDs, `restaurantAllocatedCost` and `line_cogs` on the linked sale line for the issuing share, including measured zero. The part links to that evidence without changing the accepted digest. Preview, refund and GL resolve the issuing line. Void retires only its live entitlement and restores its owned intervals under Q2. Replacement keeps fresh deterministic identities and the released counts and terms, never copies the old cost. Re-split only unissued shares. Reissue uses the then-current FIFO queue except for already retained ingredient consumption under 027.
+
 **Acceptance criteria**
 
 - **AC-FR-017.1** **Given** two pieces at 1.000 followed by three at 2.000 and a five-piece carton split commercially into two bills of 6.000 KWD each, **When** bill A owns two pieces and B owns three and A issues first, **Then** HTTP `200` records A cost 2.000 and B cost 6.000 KWD. Stock ends at zero.
 - **AC-FR-017.2** **Given** that completed split, **When** one B piece returns, **Then** HTTP `200` returns only B's entitlement and reverses 2.000 KWD COGS without changing A's cost. One piece is back in stock.
 - **AC-FR-017.3** **Given** two split payments against one 0.750 kg recipe consumption from K, **When** final settlement completes, **Then** HTTP `200` leaves 1.250 kg and combined ingredient cost 1.000 KWD, with one physical consumption.
 - **AC-FR-017.4** **Given** F and an unpaid two-piece share priced at 6.000 KWD previewed before another sale consumes ten, **When** that share issues, **Then** HTTP `200` preserves 6.000 KWD revenue, charges 4.000 KWD COGS and leaves eight worth 16.000 KWD.
+- **AC-FR-017.5** **Given** A in AC-FR-017.1 issued then voided, **When** two extra units arrive at 3.000 and another sale takes the restored two before replacement issues, **Then** replacement revenue is 6.000 and cost is 4.000, with three units left and no second A claim. Test old accepted replay, unpaid v1 transition, stale digest refusal and reissue replay.
 
 #### FR-018 — Work-order parts and WIP
 
 A work-order part's acquisition cost MUST be recognised once across physical issue, WIP transfer, invoice, cancellation and reversal.
 
 Existing labour and non-inventory cost treatment remains unchanged.
+
+Partition by persisted part and physical issue ID. A reservation or selling amount proves no capitalisation. With no prior issue, issue once at invoicing and send A only to direct sale COGS. For a proven prior issue with no recognition, recognise its saved A directly once when applicable. Exclude already recognised direct shares. For live posted Dr WIP / Cr Inventory shares send only their outstanding saved A to `postWorkOrderInvoiceWipToGL` (Dr COGS / Cr WIP). Never pass the same amount into both helpers. Retain proven suppression. Reject ambiguous or overlapping evidence with `409 STOCK_LEDGER_INCONSISTENT`. Invert release before capitalisation on a physical cancellation, restoring only quantities actually returned. Invoice-only undo leaves retained WIP and stock intact. No production caller of `postWorkOrderPartsToGL` establishes prior WIP on this baseline.
 
 **Acceptance criteria**
 
@@ -1031,6 +1098,7 @@ Partial returns, voids and eligible return cancellations MUST maintain the remai
 - **AC-FR-023.2** **Given** an original issue of 9.996 KWD for 24, **When** one then 23 return, **Then** HTTP `200` twice restores A/V of 0.417/0.418 and 9.579/9.590 KWD. Stock rises from zero to one then 24 pieces.
 - **AC-FR-023.3** **Given** two one-piece supplier returns against an unused 9.996 KWD receipt of 24, **When** the first eligible unpaid return is cancelled and replaced, **Then** HTTP `200` cancellation restores stock to 23 and HTTP `201` replacement leaves 22. Preserve the second return at A/V 0.416/0.416 KWD. Completing the remaining 22 by supplier return (HTTP `201`) exhausts all 24 units, 9.996 KWD acquisition and 10.008 KWD carrying value exactly.
 - **AC-FR-023.4** **Given** the entire original entitlement has been compensated, **When** another piece is requested, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` produces 0.000 KWD additional reversal.
+- **AC-FR-023.5** **Given** AC-FR-023.3, **When** another piece precedes the final 21, **Then** assert every intermediate voucher in §3.9 including K 417 versus Ah 416 fils and final zero Inventory, payable, 5910 and PPV.
 
 #### FR-024 — Customer return previews
 
@@ -1079,10 +1147,11 @@ For consumed financial supply with independently eligible physical stock, apply 
 - **AC-FR-026.12** **Given** two remaining eligible units but sufficient other stock, **When** three are claimed, **Then** HTTP `400 UOM_SUPPLIER_RETURN_OVER_QUANTITY` preserves both units. **Given** an unrelated lot instead, **When** claiming one, **Then** HTTP `400 BATCH_SOURCE_MISMATCH` preserves both lots and 0.000 KWD PPV.
 - **AC-FR-026.13** **Given** fresh and populated charts for all six types, **When** setup or additive migration repeats, **Then** HTTP `200` settings reads show one mapped PPV leaf per eligible chart, intact 5910, unchanged balances, no new stock or GL and untouched collisions. Omission preserves and explicit null clears on HTTP `200` settings save. Retry never refills that null. Stock and posted value change by 0.000 units and 0.000 KWD.
 - **AC-FR-026.14** **Given** valid 5910 and PPV mappings, **When** an authorised settings edit aliases them or supplies a foreign PPV ID, **Then** HTTP `400 VALIDATION_FAILED` preserves both settings and 0.000 KWD new postings.
+- **AC-FR-026.15** **Given** the §3.9 direct regression after one sale, **When** the remaining 23 return, **Then** HTTP `201` removes 9.579/9.591, reverses historical 9.580/9.592 and leaves zero stock without PPV. Undo restores both original intervals and allowance. Repeat with equal-rate substitution and mixed direct/replacement offsets, suppression and retries.
 
 #### FR-027 — Purchase cancellation and eligible deletion
 
-Station 6.2 purchase deletion and cancellation eligibility MUST remain authoritative.
+Station 6.2 purchase deletion and cancellation eligibility MUST remain authoritative. The later 025 Q3 and FR-061 supersede the conflicting 018 spec line 746 restriction for eligible pending unpaid purchases and negative returns. Preserve status, payment, dependency, supplier, warehouse, availability and source checks and durable ID and number. A never-posted draft has no invented reversal.
 
 A valid compensation must preserve durable document identity, remaining financial supply, original supplier amounts and applicable rounding reversals. W14/W15 reversals of an original purchase require the eligible original ownership. If physical supply is insufficient use `400 INSUFFICIENT_STOCK`. If only unrelated financial intervals remain and source compensation cannot be proven use `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED`. No PPV substitution. An invoice without its own physical posting reverses only the eligible document effects.
 
@@ -1119,6 +1188,7 @@ The immediate disposal must not consume unrelated available FIFO supply.
 - **AC-FR-029.2** **Given** the original C sale, **When** all pieces return as waste, **Then** HTTP `200` produces the two distinct 0.008 KWD pairs in §3.5 and final stock zero.
 - **AC-FR-029.3** **Given** the original ordinary sale and return posting is suppressed under 027, **When** the same return-as-waste succeeds, **Then** HTTP `200` retains 10.000 KWD measured waste, suppresses the linked ordinary cost legs together and still posts each required 5910 pair. Stock ends at zero.
 - **AC-FR-029.4** **Given** an injected persistence fault occurs after the proposed receipt, **When** the operation rolls back, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves the original zero stock, zero refund and zero new waste. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-029.5** **Given** a settled 24-unit deficit under §3.8, **When** all or twelve then twelve are returned as waste, **Then** check each receipt, release and disposal voucher against the C and C− cases there. Verify posted and suppressed modes, no rematch, unchanged final stock and atomic rollback on a failed disposal correction.
 
 #### FR-030 — Waste corrections
 
@@ -1134,7 +1204,7 @@ A permitted whole standalone-waste reversal MUST restore the exact historical ac
 
 The integrated 027 lifecycle MUST retain FIFO allocations for effective ingredient consumption through commercial void, reopen, reissue and disposal.
 
-Only actual additional physical consumption may create a new FIFO issue.
+Only actual additional physical consumption may create a new FIFO issue. Apply draft 027 T044–T046 to individual sent-line reduction, replacement and deletion, whole cancellation and both settlement paths. Check sent quantities, last-line restrictions, branch, made decision and grants before writes or replay, including offline dispatch. Acknowledgement never disposes. Reclassify retained posted cost once, preserve proven suppression and consume only fresh demand on reissue.
 
 **Acceptance criteria**
 
@@ -1330,6 +1400,8 @@ Effective cost compensation must include the attributable actual cost adjustment
 - **AC-FR-046.5** **Given** a settled deficit-origin disposal requested at another warehouse under 027's recommended rule, **When** submitted, **Then** HTTP `409 WASTE_DEFICIT_LOCATION_MISMATCH` leaves both warehouse balances and all settlement links unchanged. Stock change 0.000, new postings 0.000 KWD.
 - **AC-FR-046.6** **Given** D1 three and D2 two at 1.000 with two units at 1.500 matched to D1, **When** all D1 units restock, **Then** HTTP `200` reverses 4.000 KWD effective D1 cost, cancels one unmatched draw, rematches both released units to D2 for 1.000 KWD additional COGS and leaves stock zero.
 - **AC-FR-046.7** **Given** AC-FR-045.1 after settlement, **When** twelve units restock, **Then** HTTP `200` restores twelve at 5.000/5.004 KWD, reverses 4.800 plus 0.200 KWD COGS, credits 5910 by 0.004 KWD on release alone and retains twelve effective matched units.
+- **AC-FR-046.8** **Given** one unit at 1.000, one at 9.000 and one provisional at 9.000 settled at 1.000, **When** the matched unit returns, **Then** parent Ah is 6.333 but Ab is 9.000. Reverse 9.000 plus −8.000, restore 1.000 and leave 10.000 COGS. Returning the other two exhausts 11.000. Repeat settling at 17.000, restoring 17.000 of 27.000. Two half-unit releases restore 0.500 each or 8.500 each. Reverse claim order and check both pools exhaust without negative money.
+- **AC-FR-046.9** **Given** two settlements against one sale across separate periods, **When** each original year closes before partial release and final eligible compensation, **Then** distinct current-period inverse IDs exhaust each forward amount once, even on retry. Preserve closed rows. For a separate mixed parent sell C plus 24 at 1.000 plus 24 provisional at 1.000, then settle at 1.000. Return the draw first, then the other 48. Assert Rh of 3 and 5 fils, Rb of 0 and 8, and monetary Inventory corrections of −3 and +3 despite zero cumulative difference.
 
 #### FR-047 — Supplier compensation against settled supply
 
@@ -1391,7 +1463,7 @@ The system MUST handle acquisition values above and below the extension of the r
 
 #### FR-052 — Ordinary posting and rounding independence
 
-Ordinary inventory and COGS postings MUST receive `A` once. The separate rounding pair brings the applicable Inventory effect to `V`.
+An enabled ordinary sale or return MUST post positive authoritative cost even at zero net revenue, without a delivery fee or tender. Apply this trigger in `sales/route.ts`, `postSaleVoucherToGL` and `postSaleToGL` for split and ordinary paths alike. Use magnitude and explicit direction. Exclude gift-card principal from inventory, preserving separate liability and funding. Require distinct eligible Inventory and COGS mappings for direct cost, including saved return accounts. No cost-only cash, revenue or zero legs. Use the applicable ordinary A once with independent physical D, timing and corrections under §§3.4–3.10.
 
 **Acceptance criteria**
 
@@ -1399,6 +1471,8 @@ Ordinary inventory and COGS postings MUST receive `A` once. The separate roundin
 - **AC-FR-052.2** **Given** C and sales auto-posting disabled, **When** all stock sells, **Then** HTTP `200` records measured COGS 10.000 and the independent 0.008 KWD rounding debit without an ordinary sale voucher. Stock ends at zero.
 - **AC-FR-052.3** **Given** ordinary purchases posting disabled, **When** C is received, **Then** HTTP `200` records its exact acquisition and supplier document amount with only the required 0.008 KWD rounding pair under the applicable financial policy. Stock rises to 24 pieces.
 - **AC-FR-052.4** **Given** a twenty-four-piece issue whose ordinary cost preparation supplies 10.008 KWD instead of the proven 10.000 KWD, **When** authoritative validation runs, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` prevents duplicate recognition.
+- **AC-FR-052.5** **Given** a fully discounted stock line costing 1.000, **When** sold and returned through ordinary, tender and split paths, **Then** post 1.000 cost once each way even without revenue. Repeat with a funded gift card alongside the free item. Only the card funds its liability. No duplicated cash.
+- **AC-FR-052.6** **Given** enabled posting and absent, foreign, invalid or identical required ordinary accounts with valid rounding, **When** posting sale, return or purchase, **Then** HTTP `400 GL_ACCOUNTS_MISSING` rolls back even if COGS could cover missing purchase Inventory. Repeat with both rounding and ordinary mappings missing on nonzero D and require `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` first.
 
 #### FR-053 — Historical account identity
 
@@ -1512,11 +1586,14 @@ Actual COGS in item profitability, margin analysis, food-cost analysis and assoc
 
 Sale returns and approved subsequent cost adjustments must be included with their proper signs and dates.
 
+For job-card profitability and parts usage, group effective part issues once by work order and part before joining services. Keep `workOrderParts.total` as sales value only. Parts usage counts issued base quantities and their saved acquisition net of physical reversals, including WIP once. Job-card profit subtracts recognised parts cost from billed revenue. Show unissued estimates and unreleased WIP separately outside recognised profit, and distinguish unbilled work from billed jobs. A WIP release moves cost to recognised without adding usage. Exclude cancelled jobs from active totals, retain reversal history and respect signed reporting periods. Apply to detail, totals, chart inputs and downloads.
+
 **Acceptance criteria**
 
 - **AC-FR-062.1** **Given** twelve pieces sold from F, **When** reports open, **Then** HTTP `200` shows 36.000 KWD revenue, 14.000 KWD COGS and 22.000 KWD gross profit.
 - **AC-FR-062.2** **Given** that sale and a six-piece return costing 7.000 KWD, **When** reports open, **Then** HTTP `200` shows 18.000 KWD net revenue, 7.000 KWD net COGS and 11.000 KWD gross profit. Fourteen pieces remain worth 23.000 KWD.
 - **AC-FR-062.3** **Given** an ingredient consumption of 1.000 KWD reclassified entirely as waste, **When** food and financial reports open, **Then** HTTP `200` shows 1.000 KWD waste and zero remaining ingredient COGS for that component.
+- **AC-FR-062.4** **Given** twelve F parts billed at 48.000, **When** both service reports and their exports open, **Then** usage is 12.000 at 14.000, profit 34.000. Reprice, repeat through WIP and cancel. Assert unchanged cost on repricing, no second issue on release and zero active contribution after cancellation. Unissued estimates contribute no actual usage.
 
 #### FR-063 — Financial statement classification
 
@@ -1563,6 +1640,10 @@ FIFO costing MUST execute for authorised stock operations regardless of whether 
 
 Cost details must only be disclosed under the applicable existing reporting and financial permissions. Require `viewReports` for stock value, margin and layer history, `viewAccounting` for financial statements and both source access and the relevant read grant for document-linked detail. Keep stricter parent gates and equivalent export filters. Protect 025 company audit start with `manageSettings` and results/progress with `viewActivityLogs` plus company scope. Filter before joins and totals, reauthorise replay and exclude all cost projections from generic batch and realtime payloads.
 
+Every financial event carries its immutable posting-time branch via its 025 movement or a same-tenant snapshot, including boundaries, opening exposure, settlement, release, inverse, monetary correction and suppression. Validate against the locked warehouse and authorised operation at occurrence (`409 BRANCH_MISMATCH` on conflict). Preserve original stamps separately on all linked ends. Store explicit company-only scope for permitted unassigned warehouses, never a guessed default. Reassignment cannot rewrite history or grant access to old events.
+
+For transfers, cross-location compensation and settlement, require both scopes for the combined action or linked view. A permitted local history may show its own stamped leg only. Omit inaccessible counterpart IDs, labels, quantities, costs, derived totals and links before paging, aggregation, cache projection and export. Recheck current grants against the saved stamps for replay. Reject a now-forbidden operation before returning cached success. Tenant RLS and explicit tenant predicates apply in addition to these branch checks.
+
 **Acceptance criteria**
 
 - **AC-FR-066.1** **Given** a cashier permitted to sell without financial reporting access, **When** twelve pieces sell from F, **Then** HTTP `200` records 14.000 KWD COGS without exposing internal layer costs to that cashier.
@@ -1572,16 +1653,20 @@ Cost details must only be disclosed under the applicable existing reporting and 
 - **AC-FR-066.5** **Given** an unauthenticated request, **When** any protected detail is requested, **Then** HTTP `401 UNAUTHORIZED` returns no financial evidence. Stock change 0.000, new postings 0.000 KWD.
 
 - **AC-FR-066.6** **Given** a branch-only actor with audit grants, **When** company results are requested without a selector, **Then** HTTP `403 COMPANY_SCOPE_REQUIRED` reveals no quantities or findings. A forbidden branch selector gives HTTP `403 BRANCH_OUT_OF_SCOPE` first. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-066.7** **Given** a transfer and cross-location return between A and B followed by reassignment, **When** a formerly dual-scope actor now limited to A replays or reads under `app_user`, **Then** deny combined replay, show only authorised A legs and no B lineage. Test both directions, FIFO-only settlement and inverse, company-only unassigned events, a second tenant and unchanged historical totals.
 
 #### FR-067 — Export integrity
 
 Applicable exports MUST reproduce the authorised visible scope, exact quantities, currency, original cost, compensation, adjustment and remaining valuation.
+
+Use exact decimal strings from API through downloads. Format monetary fields to the company's two or three currency decimals and base quantities to three. For CSV preserve literal decimal digits and currency metadata. In XLSX store exact fixed-scale text cells with text format where numeric conversion risks loss. If a numeric cell is used, require exact decimal round-trip and explicit `0.00` or `0.000` format. Never parse a monetary string as float or default invalid text to zero. Retain null/unavailable separately. The shared browser exporter and its column definitions must receive currency and quantity semantics.
 
 **Acceptance criteria**
 
 - **AC-FR-067.1** **Given** a twelve-piece sale from F, **When** exported, **Then** HTTP `200` preserves 12.000 quantity, 36.000 revenue, 14.000 COGS and 22.000 KWD profit.
 - **AC-FR-067.2** **Given** C after one sale, **When** exported, **Then** HTTP `200` preserves acquisition 9.583, carrying value 9.591 and remaining difference 0.008 KWD without truncating to two decimals.
 - **AC-FR-067.3** **Given** branch-A-only access to ten pieces worth 10.000 KWD and ten inaccessible B pieces worth 20.000 KWD, **When** exported, **Then** HTTP `200` includes no unauthorised row, cost, receipt identity or aggregate contribution. Only A's ten pieces worth 10.000 KWD appear.
+- **AC-FR-067.4** **Given** 0.001 quantity, 9.583 KWD, 10.00 SAR, signed credits and large exact values, **When** generating CSV and XLSX from each affected report, **Then** parse the actual CSV and reopen the workbook. Assert cell values, types, scale, formats, totals, unavailable values and absence of forbidden rows and links.
 
 #### FR-068 — Arabic and English presentation
 
@@ -1597,9 +1682,12 @@ Any affected merchant-facing presentation MUST support Arabic RTL and English LT
 
 #### FR-069 — Cutover valuation source
 
-An opening MUST use the authoritative current warehouse valuation established immediately before FIFO activation.
+An opening MUST preserve the authoritative remaining item totals and derive warehouse values by the following rule. The 025 item-wide basis and issue cursor do not establish independent warehouse money.
 
-Use the integrated exact valuation evidence where available. Use the existing proven stored valuation rate only where a finer authoritative basis does not exist.
+1. Under the cutover barrier reconcile quantities, currency and latest 025 positions. Start from the last proven item valuation anchor. Replay subsequent signed A and V once per effective movement using saved version intervals and linked compensation. For an intact version with basis c/b, issued x and no other changes, remaining A is `c − H(c × x / b)` and V is `H(u × b / 1000) − H(u × x / 1000)`. Verify cursor continuity. Carry forward evidenced differences across basis updates. Do not restart the cursor per warehouse. A 025 opening with zero movement amounts is not an acquisition anchor. Only where no finer evidence exists use a proven stored rate on the total quantity, with A = V.
+2. Separate outstanding transfer cost in transit, named obligations with fixed money and signed deficit exposure at saved bases from the item-wide signed total. For a shipped but unreceived interval include its saved transit asset in the company total alongside the source decrease, then remove that asset from the pool available to warehouses. Count completed transfer legs once each with opposite signs. Never pool different currencies, offset one warehouse's shortage against another's stock or reassign a reserved interval. Subtract signed fixed amounts and corresponding quantities before apportioning the residual positive pool. Verify remaining positive quantity equals the sum of participating balances. Preserve any proven independent warehouse values as fixed first.
+3. Order participating warehouses by immutable UUID. For each residual amount M (A and V independently), quantity Q in thousandths and prefix x, allocate `H(M × (x + q) / Q) − H(M × x / Q)`. The last warehouse receives the exact remainder. Combine assigned and fixed slices in one opening layer per positive key with traceable internal bounds. Save anchor, version, cursor, order, prefixes, totals and source references. No money on a zero free pool. Refuse unexplained negative amounts, impossible quantity, missing lineage, contradictory anchors, overflow or unallocated value.
+4. Prove opening on-hand plus transit less outstanding exposure equals net source A and V separately. Tie signed V to Inventory GL plus §8.7 reconciling items and V − A to net historical 5910 credits plus documented opening or non-posting differences, by tenant, currency and saved account, with source-level contributions. Include only attributable inventory legs and retain separately evidenced legacy balances. No plug, revaluation or new pair. Any unexplained minor unit blocks the entire activation.
 
 A stored zero must be distinguishable from absence. A conflicting unresolved valuation must not be guessed from selling price, arbitrary historical receipts or a default zero.
 
@@ -1609,10 +1697,11 @@ A stored zero must be distinguishable from absence. A conflicting unresolved val
 - **AC-FR-069.2** **Given** 24 pieces with preserved exact valuation 10.000 KWD and established carrying value 10.008 KWD, **When** cutover completes, **Then** HTTP `200` history shows those two magnitudes remain separately available without creating another 0.008 KWD pair.
 - **AC-FR-069.3** **Given** only a proven stored valuation of 0.417 KWD for 24 legacy pieces with no finer cost evidence, **When** cutover completes, **Then** HTTP `200` history shows the opening acquisition and carrying values both equal 10.008 KWD and no historical rounding is invented.
 - **AC-FR-069.4** **Given** conflicting unresolvable valuation evidence, **When** the affected key is validated, **Then** HTTP `409 FIFO_OPENING_VALUATION_UNRESOLVED` prevents activation for that unresolved scope. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-069.5** **Given** C with one piece issued on the shared cursor, **When** 0.500 transfers from A holding 2.000 to B holding 21.000 before activation, **Then** allocate remaining 9,583/9,591 fils across 1.500 and 21.500 in UUID order as 625/626 and 8,958/8,965. Net historical 5910 credit is 8. Repeat with the transfer still in transit using its saved amounts separately, reverse enumeration and fail on a one-fil unexplained difference.
 
 #### FR-070 — Zero and negative openings
 
-Zero balances MUST establish the FIFO boundary without a positive layer. Negative balances MUST establish opening deficits without invented sale or receipt identities.
+Zero balances have no positive opening layer. Import 026 draw origins even for zero and positive keys with outstanding rights. Preserve each original Q, compensated C, live matched S, settlement order, incoming slices, prior releases, reserved shares, original sale or opening identity, return caps, historical A/V, status and voucher evidence. Carry only Q − C − S as open exposure. Never rematch prior links or retrospectively post Q1. For already settled historical shares reverse only proven historical cost and postings under FR-071, retaining the actual physical lot. For later matches on an identifiable open sale apply Q1 prospectively to its saved provisional basis. Preserve original draw priority. Keep a separate anonymous opening exposure only for a proven residual with no sale rights, ordered by its historical origin. Never anonymise missing evidence. Reconcile the full 026 replay to signed stock and fail on ambiguous origin, order, valuation or rights.
 
 **Acceptance criteria**
 
@@ -1621,6 +1710,7 @@ Zero balances MUST establish the FIFO boundary without a positive layer. Negativ
 - **AC-FR-070.3** **Given** that opening deficit, **When** five arrive at 0.750, **Then** HTTP `200` settles three, leaves two worth 1.500 KWD and creates no fabricated historical sale.
 
 - **AC-FR-070.4** **Given** the opening deficit of three at 0.750, **When** five arrive at 1.000, **Then** HTTP `200` leaves two worth 2.000 KWD, records the 0.750 KWD cost increase separately in the opening bridge and creates no sale COGS or PPV.
+- **AC-FR-070.5** **Given** D1 of three with one prior compensation and one live match, D2 of two unmatched and no free supply, **When** activating at −3, **Then** preserve both origins, one D1 link and open quantities one and two. The next two settle one each in order. Returning D1 releases its older link first, respecting prior rights. Repeat with a fully matched zero balance, anonymous opening and missing lineage.
 
 #### FR-071 — Historical documents and pre-FIFO returns
 
@@ -1639,11 +1729,11 @@ A pre-FIFO return shall use the original historical cost wherever available. A g
 
 FIFO activation MUST establish an exact boundary between prior valuation and subsequent financial allocations.
 
-No operation may fall between the opening snapshot and initial FIFO posting.
+Before migration expose read-only preflight through the 025 company audit to an authorised company operator (`manageSettings` to start, `viewActivityLogs` for details). Run the same opening checks against legacy evidence without requiring FIFO tables. Perform the check synchronously before queuing the audit, without persisting on refusal. Return scoped HTTP `409 FIFO_OPENING_VALUATION_UNRESOLVED` on conflict. A preflight pass is advisory. The startup migration rechecks after the writer drain and table barrier. Failure there aborts SQL and startup, never returns HTTP or publishes partial openings. Require a compatible preflight build before activating the migration.
 
 **Acceptance criteria**
 
-- **AC-FR-072.1** **Given** twelve pieces at 0.750, **When** activation and a three-piece sale occur concurrently, **Then** HTTP `200` sale and history show a result that corresponds to one serial order, leaving nine worth 6.750 KWD and exactly one 2.250 KWD consumption.
+- **AC-FR-072.1** **Given** L and a three-piece sale racing admission closure, **When** the legacy sale commits before drain, **Then** history shows its one legacy issue of 2.250, opening nine worth 6.750 and no FIFO consumption. If activation wins, reopen only compatible writers and accept the sale once against opening twelve worth 9.000 with one FIFO issue of 2.250. Both histories end at nine worth 6.750. Refuse stale writers after the barrier.
 - **AC-FR-072.2** **Given** activation of L, **When** the data operation repeats, **Then** HTTP `200` history confirms the same opening identity, twelve units and 9.000 KWD.
 - **AC-FR-072.3** **Given** injected failure before L activates, **When** rollback is verified and activation retries, **Then** HTTP `200` history shows exactly one opening of twelve worth 9.000 KWD and no unallocated movement.
 
@@ -1700,6 +1790,8 @@ A station cannot pass acceptance while an applicable writer continues bypassing 
 ## 7. Key Entities *(mandatory)*
 
 ### 7.1 FIFO valuation boundary
+
+All §7 events require the immutable tenant and branch ownership in FR-066, including linked origin and destination stamps.
 
 The point at which one tenant's affected inventory enters FIFO.
 
@@ -1829,7 +1921,7 @@ Key attributes:
 - Original and compensating voucher identities.
 - Posting or suppression status.
 - Unique adjustment identity, reason, share ordinal, signed residual, original and actual A/V, currency, account and inverse links.
-- For Q3, historical receipt and supplier entitlement, actual FIFO depletion links, exact credit and signed PPV.
+- For direct and substituted supplier shares, K, Ah/Vh, Af/Vf, E, ΔR, historical receipt and supplier entitlement, actual FIFO depletion links, exact credit and signed PPV.
 
 A valuation correction must not create fictitious inventory quantity.
 
@@ -1935,7 +2027,7 @@ Where `D ≠ 0`, there must be exactly one eligible station 6.2 pair for that mo
 
 Where `D = 0`, no movement-rounding GL row is permitted.
 
-Reconcile each monetary correction separately against its own signed residual and inverse. For a Q3 substitution or settled return reconcile actual interval depletion/restoration through the saved physical basis plus the signed bridge. Never count a monetary voucher as a physical pair.
+Reconcile each monetary correction separately against its own signed residual and inverse. For any supplier claim, mixed issue release or paired disposal reconcile actual interval depletion/restoration through the saved physical basis plus the signed bridge. Never count a monetary voucher as a physical pair.
 
 ### 8.5 Commercial independence
 
@@ -1970,6 +2062,7 @@ Inventory carrying value and the GL must reconcile through a documented bridge c
 - Actual ordinarily posted inventory movements.
 - Independently posted station 6.2 pairs.
 - Document auto-posting suppressions.
+- Unbilled receipts and billed goods awaiting physical posting, signed as Uo in §3.4.1.
 - Goods in transit.
 - Approved cost corrections.
 - Eligible compensation and reclassification effects.
@@ -2012,17 +2105,17 @@ All locks must be acquired in one deterministic order within the existing busine
 
 ### 9.1 FIFO sub-order at 11c.2
 
-For all affected keys:
+At 11c take the 025 transaction advisory lock for every sorted key including absent ones, then `FOR UPDATE` on all existing `warehouse_stock` rows in the same order. Every competing writer, including settlement-only and correction paths, must participate. At 11c.2 use ordinary scoped SELECT under those protections, never locking SELECT on immutable evidence. Read and validate in this order across all keys.
 
 1. Protect the FIFO activation boundary and corresponding financial stock identity.
-2. Lock existing financial supply layers in ascending `(tenant, item, warehouse, posting position, source ordinal, identity)` order.
-3. Lock outstanding financial deficits in ascending original posting order.
-4. Lock transfer cost ownership in ascending transfer and allocation identity.
-5. Lock applicable historical issue allocations and compensation entitlements in stable source and identity order.
-6. Lock settlement links and valuation-correction ownership in stable origin and identity order.
+2. Read existing financial supply layers in ascending `(tenant, item, warehouse, posting position, source ordinal, identity)` order.
+3. Read outstanding financial deficits in ascending original posting order.
+4. Read transfer cost ownership in ascending transfer and allocation identity.
+5. Read applicable historical issue allocations and compensation entitlements in stable source and identity order.
+6. Read settlement links and valuation-correction ownership in stable origin and identity order.
 7. Revalidate quantity, availability, entitlement and financial coverage against previously protected sources.
 
-Lock ordering determines acquisition safety. FIFO calculation uses authoritative posting position after the required rows are protected.
+Re-read after waits, compare the full protected set and restart from discovery on drift. FIFO uses posting position. Keep operational UPDATE, DELETE and TRUNCATE denied on immutable evidence.
 
 ### 9.2 Locking rules
 
@@ -2037,7 +2130,7 @@ Lock ordering determines acquisition safety. FIFO calculation uses authoritative
 - Never insert a tracked layer, allocation, accounting reference or movement before the complete inventory lock set is protected.
 - Preserve deferred handling of account references so their foreign keys cannot introduce early account locks.
 - Declare all ordinary postings, original-account reversals, rounding pairs, WIP effects and applicable cost adjustments before the first GL write.
-- Lock scoped accounting settings, fiscal years with `FOR KEY SHARE`, then accounts and required parents with `FOR NO KEY UPDATE` in stable identity order.
+- Require the 025 stage 13 fixes before integration. Under the shared tenant setup guard for absent settings, take scoped settings `FOR SHARE` for posting, `FOR UPDATE` for edits, before fiscal years `FOR KEY SHARE` and sorted accounts and parents `FOR NO KEY UPDATE`. Both fiscal eligibility writers must first take conflicting `FOR UPDATE` on the affected year before deciding closure. Recheck mappings and dates after waits.
 - Preserve the existing lock timeout and concurrency response contract.
 - Never return a successful operation whose financial allocation belongs to an earlier rolled-back attempt.
 
@@ -2058,6 +2151,7 @@ Lock ordering determines acquisition safety. FIFO calculation uses authoritative
 | Waste correction versus reissue | Previously discarded inventory | Original ownership restored or a stable conflict |
 | Cutover versus sale | L and a three-piece sale | Nine remaining worth 6.750 KWD with no duplicate opening |
 | Posting versus fiscal closure | Ordinary cost plus 0.008 KWD rounding | Complete valid posting or full rollback |
+| 5910 or PPV remap and either fiscal closure versus forward or inverse | Both orders, valid replacement and invalidation | One coherent locked plan or rollback. Inverses use saved accounts. No entry in a closed period or late lock upgrade. |
 | Duplicate receipt identity | Two submissions of C | 24 units, 10.000 KWD acquisition and one 0.008 KWD pair |
 
 No acceptance race may expose a committed partial result or an unexplained PostgreSQL `40P01`.
@@ -2161,7 +2255,9 @@ New FIFO-specific codes in this specification are proposed public contracts.
 | 404 | `ROW_NOT_FOUND` | Missing or inaccessible requested source |
 | 404 | `ITEM_NOT_FOUND` | Missing or inaccessible item |
 | 404 | `WAREHOUSE_NOT_FOUND` | Missing or inaccessible warehouse |
-| 409 | `FIFO_OPENING_VALUATION_UNRESOLVED` | **New.** Required opening valuation cannot be established |
+| 409 | `FIFO_OPENING_VALUATION_UNRESOLVED` | **New.** Required opening valuation cannot be established during preflight |
+| 409 | `BRANCH_MISMATCH` | Warehouse and authorised posting stamp disagree |
+| 409 | `SPLIT_CHANGED` | Unaccepted split evidence has a stale allocation digest |
 | 409 | `FIFO_COST_ADJUSTMENT_UNRESOLVED` | **New.** A required cost correction lacks approved or consistent financial evidence |
 | 409 | `PPV_ACCOUNT_UNAVAILABLE` | **New.** Required PPV identity, mapping or saved account unusable |
 | 400 | `UOM_SUPPLIER_RETURN_OVER_QUANTITY` | Supplier claim exceeds source allowance |
@@ -2363,7 +2459,7 @@ The eventual money implementation must include regression cases demonstrating th
 1. The authoritative dependency baseline is `pospay/main` at `dd8db729c79f393e3382f94ef127fa62810d3ee7`.
 2. Earlier inventory stations will provide their approved physical posting, source evidence and commercial entitlement contracts before 6.5 integration.
 3. FIFO applies consistently to all stock-tracked items without an additional merchant configuration switch.
-4. The FIFO queue is scoped by tenant, item and warehouse. Branch scope is inherited through the warehouse and operation.
+4. Each tenant, item and warehouse queue retains immutable event branch stamps under FR-066.
 5. Physical FEFO and financial FIFO remain independent.
 6. Transfer receipt establishes destination ordering while preserving the original shipped cost.
 7. Actual financial cost is established at physical consumption. A quote, reservation or unsynchronised offline draft does not freeze FIFO cost.
@@ -2406,6 +2502,10 @@ The eventual money implementation must include regression cases demonstrating th
 ---
 
 ## 16. Owner confirmation and release
+
+### Open questions for owner
+
+**OQ-01.** Approve extending the proposed 025 monetary correction to the parent-versus-pool difference, paired waste disposal and supplier allocation precision in §§3.8–3.9? Recommended yes. Use dedicated 5910 for proven precision only, retaining one physical pair per nonzero D and PPV only for replacement price differences. Without approval keep implementation blocked for a revised accounting contract.
 
 Confirm Q1-A including the monetary-only 025 extension, Q2-A and Q3-A including the dedicated PPV account and application of the residual rule. Reconcile the pending 027 choices before approval. Preserve 025's per-movement rule and dedicated 5910 without fallback in every case.
 
