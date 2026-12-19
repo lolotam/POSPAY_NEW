@@ -5453,7 +5453,14 @@ export async function POST(request: NextRequest) {
                     : undefined,
                   costOfGoodsSold: totalCOGS,
                   paymentMethod: effectivePaymentMethod,
-                  changeAmount: undefined,
+                  // GL-CASH-CHANGE: a single cash tender posts its change as a line
+                  // of its own, like a list of tenders. A delivery keeps its own
+                  // path: its change is already taken off the amount paid above.
+                  // If store credit alone overpays the invoice, keep the original
+                  // settlement instead of treating the excess as cash change.
+                  changeAmount: !hasDeliveryFee && changeText !== null
+                    && compareMoney(changeText, glAmountPaid, currency) <= 0
+                    ? changeText : undefined,
                   refundMethod: isReturn ? effectiveRefundMethod : undefined,
                   // Station 3.4 (decision D3): the refund of a sale that was
                   // paid with several tenders is split, and every method gets

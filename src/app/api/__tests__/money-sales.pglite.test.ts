@@ -1743,7 +1743,7 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(await customerBalance()).toBe(INITIAL_CREDIT)
   })
 
-  it('posts the same sales vouchers for a mixed gift-card cart with and without credited overpayment', async () => {
+  it('posts the change of a mixed gift-card cart out of the cash, and keeps the credited overpayment on the old voucher', async () => {
     // 10.999 of a new gift card and 2.000 of a regular item, paid with 11.235
     // in cash and 2.000 of the store credit of the customer: the money that
     // comes in (11.235) covers the whole of the new gift card (10.999) and
@@ -1768,15 +1768,17 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     const saleRows = await ledgerRowsOf(KWD_LEDGER, 'sale', withoutCredit)
     const giftCardRows = await ledgerRowsOf(KWD_LEDGER, 'gift_card_sale', withoutCredit)
     // The voucher of the sale carries the regular item alone (2.000): its
-    // receivable, the revenue, the 2.000 of store credit that settles it, and
-    // the 0.236 of cash that is left once the gift card is taken off the money
-    // that was handed over. The new gift card is posted by its own voucher,
-    // funded by the cash of the sale.
+    // receivable, the revenue and the 2.000 of store credit that settles it.
+    // The 0.236 of cash that is left once the gift card is taken off the money
+    // that was handed over is the change: it goes back out of the cash
+    // (GL-CASH-CHANGE), so the drawer keeps 10.999 and the receivable nets to
+    // zero. The new gift card is posted by its own voucher, funded by the cash
+    // of the sale.
     expect(saleRows).toEqual([
       'advance 2.000/0.000',
+      'cash 0.000/0.236',
       'cash 0.236/0.000',
       'income 0.000/2.000',
-      'receivable 0.000/0.236',
       'receivable 0.000/2.000',
       'receivable 2.000/0.000',
     ])
@@ -1784,7 +1786,16 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       'cash 10.999/0.000',
       'giftCard 0.000/10.999',
     ])
-    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', withCredit)).toEqual(saleRows)
+    // The credited overpayment is no change: its sale voucher is the one it was
+    // before GL-CASH-CHANGE.
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', withCredit)).toEqual([
+      'advance 2.000/0.000',
+      'cash 0.236/0.000',
+      'income 0.000/2.000',
+      'receivable 0.000/0.236',
+      'receivable 0.000/2.000',
+      'receivable 2.000/0.000',
+    ])
     expect(await ledgerRowsOf(KWD_LEDGER, 'gift_card_sale', withCredit)).toEqual(giftCardRows)
   })
 
