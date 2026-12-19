@@ -728,7 +728,14 @@ export async function postSaleToGL(
       ? paidText
       : overpayment
 
-    if (data.tenders && data.tenders.length > 0) {
+    // A list already supplies net amountPaid. A single cash payment supplies gross.
+    // The change the cashier gave back leaves the cash account: the cash that
+    // stays in the drawer is the net of the cash tender.
+    const change = moneyText(data.changeAmount ?? '0', currency)
+    const singleCashWithChange = !hasTenderList && data.paymentMethod === 'cash'
+      && compareMoney(change, '0', currency) > 0
+    const tenders = singleCashWithChange ? [{ method: 'cash', amount: paidText }] : data.tenders
+    if (tenders && tenders.length > 0) {
       // Station 3.4: a sale that is paid with several tenders keeps one debit
       // line per tender, each on the account of the mode of payment of that
       // tender. The amount of a tender is the gross amount the customer
@@ -736,16 +743,13 @@ export async function postSaleToGL(
       let cashAccountId: string | null = null
       const sellsGiftCards = compareMoney(giftCardItemAmount, '0', currency) > 0
       let nonGiftCardPayable = subMoney(data.total, giftCardItemAmount, currency)
-      // The change the cashier gave back leaves the cash account: the cash that
-      // stays in the drawer is the net of the cash tender.
-      const change = moneyText(data.changeAmount ?? '0', currency)
       // Station 3.4: the money of the gift cards the sale creates is paid by
       // the tenders of the sale. Only the part of a tender that funds a gift
       // card is bound to the rules of the gift card funding; the part that
       // pays for the ordinary goods of the sale goes to the account of the
       // mode of payment of the tender, the way it always did.
       const funding = splitGiftCardFunding(
-        data.tenders.map((tender) => ({
+        tenders.map((tender) => ({
           method: tender.method,
           amount: moneyText(tender.amount, currency),
         })),
@@ -760,7 +764,7 @@ export async function postSaleToGL(
         // behind it.
         throw new GiftCardTenderIsLiabilityError()
       }
-      for (const [index, tender] of data.tenders.entries()) {
+      for (const [index, tender] of tenders.entries()) {
         const spendsGiftCard = normalizeMethodKey(tender.method) === 'gift_card'
         if (sellsGiftCards && spendsGiftCard) {
           // Gift card tenders can settle the rest of the invoice without funding the new liability.
@@ -811,7 +815,8 @@ export async function postSaleToGL(
         })
       }
 
-      const tenderReceivableCredit = subMoney(data.amountPaid, cashOverpayment, currency)
+      const netPaid = singleCashWithChange ? subMoney(paidText, change, currency) : paidText
+      const tenderReceivableCredit = subMoney(netPaid, cashOverpayment, currency)
       if (compareMoney(tenderReceivableCredit, '0', currency) > 0) {
         entries.push({
           accountId: config.defaultReceivableAccountId,
