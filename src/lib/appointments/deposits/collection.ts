@@ -10,6 +10,7 @@ import { bookingClock } from '../booking/create'
 import { bookingFailure, bookingSuccess, hasBookingConstraint, setBookingLockTimeout } from '../booking/http'
 import { lockBookingRows } from '../booking/transaction'
 import { depositMinor, quoteDepositLines } from './balance'
+import { readDepositFacts } from './liability'
 import { authorizeDepositBranches } from './access'
 import { appendDepositEvent } from './posting'
 import { hasDepositProviderReview, hasUncertainDepositCheckout, lockDepositOpening, lockServiceDeposit,
@@ -234,11 +235,13 @@ export async function collectDeposit(tx: TenantDb, session: TenantSessionContext
         eq(gatewayTransactions.status, 'pending'))).returning({ id: gatewayTransactions.id })
       if (closed.length !== 1) return bookingFailure('DEPOSIT_LINK_CHANGED', 409)
     }
+    const facts = await readDepositFacts(tx, deposit)
     const eventId = randomUUID()
     const postingDate = new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(locked.now)
     publish = await appendDepositEvent(tx, {
       id: eventId, tenantId, depositId: deposit.id, branchId: booking.branchId, actorId: locked.actor,
-      actorKind: 'staff', kind: 'collect', operationId: key, sequence: 1, method, amount: input.amount,
+      actorKind: 'staff', kind: 'collect', operationId: key, sequence: (facts.at(-1)?.sequence ?? 0) + 1,
+      method, amount: input.amount,
       currency: deposit.currency, occurredAt: locked.now, postingState: 'disabled', posOpeningEntryId: openingId,
       salonWamdMobileSnapshot: method === 'wamd' && 'salonMobile' in input ? input.salonMobile : null,
       transferReference: 'reference' in input ? input.reference : null,

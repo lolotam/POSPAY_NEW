@@ -5,6 +5,8 @@ import { seedDepositTenants } from '../test-support/service-deposit'
 import { seedBookingEvidence, seedBookingShift } from '../booking/test-support/fixtures'
 import { PUT as terms } from '@/app/api/service-appointments/[id]/deposit/route'
 import { POST as collect } from '@/app/api/service-appointments/[id]/deposit/collect/route'
+import { POST as approve } from '@/app/api/service-appointments/[id]/deposit/approval/route'
+import { POST as move } from '@/app/api/service-appointments/[id]/move/route'
 import { GET as readSettings, PUT as saveSettings } from '@/app/api/tenant/route'
 import { authWithCompany } from '@/lib/auth'
 import { POST as createBooking } from '@/app/api/service-appointments/route'
@@ -137,6 +139,43 @@ it('rejects foreign bank mappings, duplicate transfer proof and ineligible Wamd'
   login(b)
   expect((await term(b.appointment, '2.00')).status).toBe(201)
   expect((await transfer(b.appointment, b.east, 'wamd', '2.00')).status).toBe(409)
+})
+
+it('collects after a branch move with the next event sequence', async () => {
+  const a = company.eligible
+  login(a)
+  expect((await term(a.appointment, '2.000')).status).toBe(201)
+  const day = '2026-12-20'
+  await seedBookingShift(pg.query.bind(pg), a, { day, branchId: a.west, staffUserId: a.otherStaff })
+  const target = { appointmentId: a.appointment, expectedVersion: 1, branchId: a.west, staffUserId: a.otherStaff,
+    scheduledDate: day, scheduledTime: '10:00' }
+  const quoted = await previewBooking(request('POST', target))
+  expect(quoted.status).toBe(200)
+  const { previewRevision } = await quoted.json()
+  expect((await move(request('POST', { ...target, previewRevision }, randomUUID()), ctx(a.appointment))).status).toBe(200)
+  login(a, a.otherStaff)
+  const response = await collect(request('POST', { method: 'cash', amount: '2.000', branchId: a.west,
+    openingId: a.otherRegister.openingId, profileId: a.otherRegister.profileId,
+    expectedAppointmentVersion: 2, expectedDepositVersion: 2 }, randomUUID()), ctx(a.appointment))
+  expect(response.status).toBe(200)
+  expect((await pg.query(`SELECT sequence, kind FROM service_deposit_events
+    WHERE tenant_id = $1 ORDER BY sequence`, [a.tenantId])).rows)
+    .toEqual([{ sequence: 1, kind: 'move' }, { sequence: 2, kind: 'collect' }])
+})
+
+it('collects after an unexecuted waive approval with the next event sequence', async () => {
+  const a = company.eligible
+  login(a)
+  expect((await term(a.appointment, '2.000')).status).toBe(201)
+  const intent = { action: 'waive', amount: '2', expectedVersion: 1, reason: 'Service courtesy' }
+  expect((await approve(request('POST', intent, randomUUID()), ctx(a.appointment))).status).toBe(201)
+  const response = await collect(request('POST', { method: 'cash', amount: '2.000', branchId: a.east,
+    openingId: a.register.openingId, profileId: a.register.profileId,
+    expectedAppointmentVersion: 1, expectedDepositVersion: 1 }, randomUUID()), ctx(a.appointment))
+  expect(response.status).toBe(200)
+  expect((await pg.query(`SELECT sequence, kind FROM service_deposit_events
+    WHERE tenant_id = $1 ORDER BY sequence`, [a.tenantId])).rows)
+    .toEqual([{ sequence: 1, kind: 'approve' }, { sequence: 2, kind: 'collect' }])
 })
 
 it('allows only the owner and authorised system manager to write Wamd and records every changed value', async () => {
