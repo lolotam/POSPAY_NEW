@@ -1,0 +1,15 @@
+# Research for station 6.4
+
+Reviewed against `pospay/main` at `dd8db729` on 2026-12-19. The [dated owner answers](spec.md#clarifications) settle Q1–Q7. No runtime integration is implied.
+
+| Decision | Evidence and rationale | Alternative considered |
+|---|---|---|
+| Extend the log at cutover | 018 plan §§1.9, 3.5, 5.3 and T104 preserve measured input and allocate returns by original line. Current `src/lib/db/schema.ts` has a 100-character reason, 50-character label and four-place quantity. Keep historical text and widen the display label for authoritative snapshots if necessary. | Inferring past stock changes would duplicate unrelated adjustments. |
+| One operation, ordered movement legs | 025 plan “Central stock-posting contract” and FR-077–082 supply preparation, balances, allocation intervals and GL instructions. W06 already owns the return receipt. Use a second, bound disposal leg in the same preparation. | A net-zero shortcut loses the receipt and both rounding vouchers. A fresh weighted issue would consume the wrong cost interval. |
+| Only dispose of real shares | 026 plan “Commitments”, deficit settlement rules, T031 and T045 protect reservations and distinguish release of an actual settling lot from cancellation of an open draw. Check 025 FR-077 on the intermediate balance too. | An unmatched draw cannot finance a decrement at negative stock. Reject atomically and allow a separate eligible restock request. |
+| Shared Stock Adjustment | `src/lib/accounting/default-coa.ts` maps `defaultStockAdjustmentAccountId` to `5500` in the common chart. `src/lib/accounting/auto-post.ts` already reads this setting. | Use the existing mapping for all ordinary waste and refuse unavailable configuration under FR-033. Other adjustments share the account, so reports need the linked movement type and reason. |
+| Classify the actual withdrawn share | `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts` calculates withdrawn sent quantity separately from unsent demand. The order route also calls `withdraw`. `src/lib/recipes/cost.ts` uses usable yield. | Treating every sent meal as made overstates loss. An order-level “already deducted” check misses other meals. |
+| Immutable event as reporting unit | Current `src/app/api/reports/waste-analysis/route.ts` uses negative adjustments. Movement children, GL lines and refund rows have different cardinalities. | Joining raw children multiplies expense. Group by event first and by refund identity independently. |
+| Keep company-only waste tools | `src/lib/navigation/company-only.ts` and `src/lib/branches/scope-coverage.ts` restrict log and summary. Existing parents already support scoped actions. | Globally opening legacy rows to branch users would invent ownership. Keep parent reads independently scoped. |
+
+The current application still predates these dependency implementations. Reconcile against their actual merged handlers, schema, grants and journal before writing code. No separate valuation, FIFO, repair, offline authoring or automatic expiry disposal is needed.
