@@ -15,6 +15,8 @@ export interface UomReconciliationBaseline {
   customerBalances: Array<{ id: string; balance: string }>
   ingredientCount: number
   storageBytes: string
+  recountedBytes: string | null
+  uomRows: string
 }
 
 export interface UomReconciliationFinding {
@@ -51,6 +53,9 @@ export interface UomReconciliationReport {
     differs: boolean
     newTableRows: number
     expectedNewTableBytes: string
+    recordedDeltaBytes: string | null
+    driftCorrectionBytes: string | null
+    expectedDeltaBytes: string | null
   }
   totalStock: string
   totalSales: string
@@ -146,8 +151,11 @@ export async function collectReconciliationBaseline(
     `SELECT count(*)::text AS count FROM recipe_ingredients WHERE tenant_id = $1`,
     [tenantId],
   )
-  const usage = await client.query<{ storage_bytes: string }>(
-    `SELECT storage_bytes::text AS storage_bytes FROM tenant_usage WHERE tenant_id = $1`,
+  const usage = await client.query<{ recorded: string; recounted: string | null; units: string }>(
+    `SELECT COALESCE((SELECT storage_bytes FROM tenant_usage WHERE tenant_id = $1), 0)::text AS recorded,
+            CASE WHEN has_function_privilege('public.calculate_tenant_storage_bytes(uuid)', 'EXECUTE')
+                 THEN calculate_tenant_storage_bytes($1)::text END AS recounted,
+            ${mappingsCaptured ? '(SELECT count(*) FROM units_of_measure WHERE tenant_id = $1)' : '0'}::text AS units`,
     [tenantId],
   )
   return {
@@ -168,7 +176,9 @@ export async function collectReconciliationBaseline(
     supplierObligations: suppliers.rows.map((row) => ({ id: row.id, balance: row.balance })),
     customerBalances: customers.rows.map((row) => ({ id: row.id, balance: row.balance })),
     ingredientCount: Number(ingredients.rows[0]?.count ?? '0'),
-    storageBytes: usage.rows[0]?.storage_bytes ?? '0',
+    storageBytes: usage.rows[0].recorded,
+    recountedBytes: usage.rows[0].recounted,
+    uomRows: String(BigInt(usage.rows[0].units) + BigInt(mappings.rows.length)),
   }
 }
 
@@ -424,7 +434,22 @@ export async function reconcileUnitsOfMeasure(
   const storageRow = storage.rows[0]
   const recorded = storageRow?.recorded ?? '0'
   const recalculated = storageRow?.recalculated ?? '0'
-  const newRows = Number(storageRow?.new_rows ?? '0')
+  const newRows = BigInt(storageRow?.new_rows ?? '0')
+  const recordedDelta = baseline ? BigInt(recorded) - BigInt(baseline.storageBytes) : null
+  let correction: bigint | null = null
+  let expectedDelta: bigint | null = null
+  if (baseline && recordedDelta !== null) {
+    if (baseline.recountedBytes == null || baseline.uomRows == null) {
+      differences.push({ kind: 'storage_baseline_incomplete', id: tenantId, detail: 'Recapture with storage recount privileges' })
+    } else {
+      correction = BigInt(baseline.recountedBytes) - BigInt(baseline.storageBytes)
+      expectedDelta = (newRows - BigInt(baseline.uomRows)) * BigInt(300)
+      if (recordedDelta - correction !== expectedDelta) {
+        differences.push({ kind: 'storage_delta_mismatch', id: tenantId,
+          detail: `Expected ${expectedDelta} bytes after drift correction, measured ${recordedDelta - correction}` })
+      }
+    }
+  }
   return {
     tenantId,
     itemCount,
@@ -445,8 +470,11 @@ export async function reconcileUnitsOfMeasure(
       recordedBytes: recorded,
       recalculatedBytes: recalculated,
       differs: recorded !== recalculated,
-      newTableRows: newRows,
-      expectedNewTableBytes: String(newRows * 300),
+      newTableRows: Number(newRows),
+      expectedNewTableBytes: String(newRows * BigInt(300)),
+      recordedDeltaBytes: recordedDelta?.toString() ?? null,
+      driftCorrectionBytes: correction?.toString() ?? null,
+      expectedDeltaBytes: expectedDelta?.toString() ?? null,
     },
     totalStock: sumDecimal(currentStock.map((row) => row.current)),
     totalSales: sumDecimal(sales.rows.map((row) => row.total)),

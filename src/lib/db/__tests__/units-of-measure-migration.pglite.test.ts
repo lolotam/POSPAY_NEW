@@ -152,6 +152,7 @@ async function seedLegacyWorld(): Promise<LegacyWorld> {
   void itemBBlank
   void purchase
   // Captured before migration 0183: item_units does not exist yet.
+  await pg.query('UPDATE tenant_usage SET storage_bytes = calculate_tenant_storage_bytes($1) + 17 WHERE tenant_id = $1', [a.tenantId])
   const baselineBefore = await collectReconciliationBaseline(pg, a.tenantId)
   return {
     pg, a, b, items, labels, poItemId: poItem, soItemId: soItem,
@@ -274,6 +275,10 @@ describe('unit migration backfill and reconciliation (US8)', () => {
     expect(world.baselineBefore.purchases).toHaveLength(1)
     const report = await reconcileUnitsOfMeasure(world.pg, world.a.tenantId, world.baselineBefore)
     expect(report.differences).toEqual([])
+    const expected = BigInt(mappingIdsBeforeRepeat.length + unitIdsBeforeRepeat.length) * BigInt(300)
+    expect(report.storage).toMatchObject({
+      recordedDeltaBytes: String(expected - BigInt(17)), driftCorrectionBytes: '-17', expectedDeltaBytes: String(expected),
+    })
     expect(report.differences.some((finding) => finding.kind === 'mapping_added')).toBe(false)
     expect(report.mappingCount).toBe(mappingIdsBeforeRepeat.length)
     expect(report.totalSales).toBe('1.750')
@@ -341,6 +346,10 @@ describe('unit migration backfill and reconciliation (US8)', () => {
     expect(await tableCount(world.pg, 'stock_movements', world.a.tenantId)).toBe(1)
     const report = await reconcileUnitsOfMeasure(world.pg, world.a.tenantId, baseline)
     expect(report.differences).toEqual([])
+    expect(report.storage).toMatchObject({ recordedDeltaBytes: '0', expectedDeltaBytes: '0', driftCorrectionBytes: '0' })
+    const inconsistent = await reconcileUnitsOfMeasure(world.pg, world.a.tenantId, { ...baseline, uomRows: '0' })
+    expect(inconsistent.storage.differs).toBe(false)
+    expect(inconsistent.differences.map(row => row.kind)).toContain('storage_delta_mismatch')
     expect(report.itemCount).toBe(6)
     expect(report.itemsWithSingleActiveBase).toBe(6)
     expect(report.missingBaseMappings).toBe(0)
@@ -928,9 +937,10 @@ describe('migration reviewer regressions: legacy duplicates, labels, counters, r
       ],
     )
 
-    // Free-text resolution enforces the increment and resolves the base mapping by item label.
-    await expect(insertIngredient({ unit: 'kg', quantity: '1.5005', itemUnitId: null }))
-      .rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_QTY_INCREMENT') })
+    // Legacy free text keeps the original precision without an invalid snapshot.
+    const legacy = (await insertIngredient({ unit: 'kg', quantity: '1.5005', itemUnitId: null })).rows[0]
+    expect((await pg.query('SELECT quantity::text, item_unit_id FROM recipe_ingredients WHERE id = $1', [legacy.id]))
+      .rows[0]).toEqual({ quantity: '1.5005', item_unit_id: null })
     const autoBaseId = (await insertIngredient({ unit: 'kg', quantity: '2.5000', itemUnitId: null })).rows[0].id
     expect((await pg.query<{
       item_unit_id: string

@@ -74,6 +74,15 @@ describe('UOM lock helpers', () => {
       .not.toBe(tenantNamespaceLockKey('tenant-1', 'barcode', '000123'))
   })
 
+  it('normalizes SQL namespace keys before deduplication without folding serials', () => {
+    expect(sortedNamespaceKeys(' TENANT-A ', [
+      { kind: 'barcode', value: ' Bc-100 ' },
+      { kind: 'plu', value: 'BC-100' },
+      { kind: 'unit-code', value: ' KG ' },
+      { kind: 'serial', value: 'S-1' },
+    ])).toEqual(['uom:tenant-a:identifier:bc-100', 'uom:tenant-a:serial:S-1', 'uom:tenant-a:unit-code:kg'])
+  })
+
   it('deduplicates and sorts namespace keys deterministically', () => {
     const keys = [
       { kind: 'plu' as const, value: '0002' },

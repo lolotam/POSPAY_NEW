@@ -1679,7 +1679,6 @@ DECLARE
   v_redefine BOOLEAN;
   v_explicit BOOLEAN := FALSE;
   v_has_structured_fields BOOLEAN;
-  v_found BOOLEAN;
   v_mapping_active BOOLEAN;
   v_unit_active BOOLEAN;
   v_allow_consumption BOOLEAN;
@@ -1696,7 +1695,8 @@ BEGIN
     v_explicit := NEW.item_unit_id IS NOT NULL;
   ELSE
     v_redefine := NEW.ingredient_item_id IS DISTINCT FROM OLD.ingredient_item_id
-      OR v_unit_norm IS DISTINCT FROM lower(btrim(COALESCE(OLD.unit, '')));
+      OR v_unit_norm IS DISTINCT FROM lower(btrim(COALESCE(OLD.unit, '')))
+      OR (OLD.item_unit_id IS NULL AND NEW.quantity IS DISTINCT FROM OLD.quantity);
     v_explicit := NEW.item_unit_id IS NOT NULL AND (
       OLD.item_unit_id IS NULL
       OR NEW.item_unit_id IS DISTINCT FROM OLD.item_unit_id
@@ -1775,29 +1775,21 @@ BEGIN
         OR (m.is_base AND lower(btrim(COALESCE(i.unit, ''))) = v_unit_norm))
     ORDER BY m.is_base DESC, m.created_at, m.id
     LIMIT 1;
-    v_found := FOUND;
-    IF v_found THEN
-      IF NEW.quantity IS NOT NULL AND mod(NEW.quantity, v_inc) <> 0 THEN
-        RAISE EXCEPTION 'UOM_QTY_INCREMENT' USING ERRCODE = '23514';
-      END IF;
+    -- Like the backfill, leave off-increment free text unresolved.
+    IF FOUND AND mod(NEW.quantity, v_inc) = 0 THEN
       NEW.item_unit_id := v_item_unit_id;
       NEW.conversion_factor := v_factor;
       NEW.base_quantity := (COALESCE(NEW.quantity, 0)::numeric * v_factor)::numeric(32,13);
       NEW.base_unit_code := v_base_unit_code;
       NEW.unit_version := v_version;
       NEW.quantity_increment := v_inc;
-    ELSE
-      NEW.item_unit_id := NULL;
-      NEW.conversion_factor := NULL;
-      NEW.base_quantity := NULL;
-      NEW.base_unit_code := NULL;
-      NEW.unit_version := NULL;
-      NEW.quantity_increment := NULL;
+      RETURN NEW;
     END IF;
-    RETURN NEW;
+    NEW.item_unit_id := NULL;
   END IF;
 
-  IF NEW.item_unit_id IS NULL THEN
+  IF NEW.item_unit_id IS NULL OR mod(NEW.quantity, NEW.quantity_increment) <> 0 THEN
+    NEW.item_unit_id := NULL;
     NEW.conversion_factor := NULL;
     NEW.base_quantity := NULL;
     NEW.base_unit_code := NULL;
@@ -1807,10 +1799,6 @@ BEGIN
   END IF;
   IF NEW.conversion_factor IS NOT NULL AND NEW.quantity IS NOT NULL THEN
     NEW.base_quantity := (NEW.quantity::numeric * NEW.conversion_factor)::numeric(32,13);
-  END IF;
-  IF NEW.quantity IS NOT NULL AND NEW.quantity_increment IS NOT NULL AND NEW.quantity_increment > 0
-     AND mod(NEW.quantity, NEW.quantity_increment) <> 0 THEN
-    RAISE EXCEPTION 'UOM_QTY_INCREMENT' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END $$;
@@ -1855,10 +1843,35 @@ SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  IF TG_TABLE_NAME = 'sales' THEN
+    IF EXISTS (SELECT 1 FROM sale_items i WHERE i.tenant_id = OLD.tenant_id
+               AND i.sale_id = OLD.id AND i.item_unit_id IS NOT NULL) THEN
+      RAISE EXCEPTION 'UOM_SOURCE_LINEAGE_MISMATCH' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF NEW.sales_order_item_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM sales_order_items soi
     WHERE soi.tenant_id = NEW.tenant_id AND soi.id = NEW.sales_order_item_id
       AND soi.item_id IS NOT DISTINCT FROM NEW.item_id
+  ) THEN
+    RAISE EXCEPTION 'UOM_SOURCE_LINEAGE_MISMATCH' USING ERRCODE = '23514';
+  END IF;
+  -- The header and sign establish ancestry. sale_items_cogs then checks
+  -- the applicable evidence. An original line may predate UOM snapshots.
+  IF NEW.item_unit_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM sales s
+    WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.sale_id
+      AND (
+        (NOT s.is_return AND NEW.quantity >= 0 AND NEW.original_sale_item_id IS NULL)
+        OR (s.is_return AND NEW.quantity <= 0 AND EXISTS (
+          SELECT 1 FROM sale_items src
+          JOIN sales orig ON orig.tenant_id = src.tenant_id AND orig.id = src.sale_id
+          WHERE src.tenant_id = s.tenant_id AND src.sale_id = s.return_against
+            AND src.id = NEW.original_sale_item_id AND src.item_id = NEW.item_id
+            AND NOT orig.is_return AND src.original_sale_item_id IS NULL AND src.quantity >= 0
+        ))
+      )
   ) THEN
     RAISE EXCEPTION 'UOM_SOURCE_LINEAGE_MISMATCH' USING ERRCODE = '23514';
   END IF;
@@ -1911,16 +1924,39 @@ UPDATE items SET unit = 'pcs' WHERE unit IS NULL OR btrim(unit) = ''
 DO $$
 DECLARE
   r RECORD;
+  t RECORD;
+  v_before BIGINT;
+  v_rows BIGINT;
 BEGIN
-  FOR r IN
-    SELECT i.tenant_id, i.id, i.unit, COALESCE(i.track_serial_numbers, false) AS serial
-    FROM items i
-    WHERE NOT EXISTS (
-      SELECT 1 FROM item_units m WHERE m.tenant_id = i.tenant_id AND m.item_id = i.id
-    )
-    ORDER BY i.tenant_id, i.id
-  LOOP
-    PERFORM public.uom_ensure_item_base(r.tenant_id, r.id, r.unit, r.serial);
+  -- Reserve all namespace keys before taking any tenant storage lock.
+  PERFORM public.uom_prepare_item_unit_locks(i.tenant_id, i.id, i.unit)
+  FROM items i WHERE NOT EXISTS (
+    SELECT 1 FROM item_units m WHERE m.tenant_id = i.tenant_id AND m.item_id = i.id
+  ) ORDER BY i.tenant_id, i.id;
+  FOR t IN SELECT id FROM tenants ORDER BY id LOOP
+    PERFORM pg_advisory_xact_lock(public.tenant_storage_lock_key(t.id));
+    INSERT INTO tenant_usage (tenant_id) VALUES (t.id) ON CONFLICT (tenant_id) DO NOTHING;
+    SELECT storage_bytes INTO v_before FROM tenant_usage WHERE tenant_id = t.id;
+    SELECT (SELECT count(*) FROM units_of_measure WHERE tenant_id = t.id)
+         + (SELECT count(*) FROM item_units WHERE tenant_id = t.id) INTO v_rows;
+    FOR r IN
+      SELECT i.id, i.unit, COALESCE(i.track_serial_numbers, false) AS serial
+      FROM items i WHERE i.tenant_id = t.id AND NOT EXISTS (
+        SELECT 1 FROM item_units m WHERE m.tenant_id = t.id AND m.item_id = i.id
+      )
+      ORDER BY i.id
+    LOOP
+      PERFORM public.uom_ensure_item_base(t.id, r.id, r.unit, r.serial, false);
+    END LOOP;
+    -- Verify trigger increments before the final recount can mask a missing write.
+    IF (SELECT storage_bytes FROM tenant_usage WHERE tenant_id = t.id) - v_before
+       IS DISTINCT FROM 300 * ((SELECT count(*) FROM units_of_measure WHERE tenant_id = t.id)
+                            + (SELECT count(*) FROM item_units WHERE tenant_id = t.id) - v_rows) THEN
+      RAISE EXCEPTION 'UOM_STORAGE_DELTA_MISMATCH' USING ERRCODE = '23514';
+    END IF;
+    UPDATE tenant_usage
+    SET storage_bytes = calculate_tenant_storage_bytes(t.id), updated_at = NOW()
+    WHERE tenant_id = t.id;
   END LOOP;
 END $$;
 --> statement-breakpoint
@@ -2033,6 +2069,12 @@ DROP TRIGGER IF EXISTS uom_purchase_items_lineage_trg ON purchase_items
 --> statement-breakpoint
 CREATE TRIGGER uom_purchase_items_lineage_trg BEFORE INSERT OR UPDATE ON purchase_items FOR EACH ROW EXECUTE FUNCTION public.uom_purchase_items_lineage_guard()
 --> statement-breakpoint
+DROP TRIGGER IF EXISTS uom_sales_lineage_trg ON sales
+--> statement-breakpoint
+CREATE TRIGGER uom_sales_lineage_trg BEFORE UPDATE OF is_return, return_against ON sales
+FOR EACH ROW WHEN (OLD.is_return IS DISTINCT FROM NEW.is_return OR OLD.return_against IS DISTINCT FROM NEW.return_against)
+EXECUTE FUNCTION public.uom_sale_items_lineage_guard()
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_sale_items_lineage_trg ON sale_items
 --> statement-breakpoint
 CREATE TRIGGER uom_sale_items_lineage_trg BEFORE INSERT OR UPDATE ON sale_items FOR EACH ROW EXECUTE FUNCTION public.uom_sale_items_lineage_guard()
@@ -2091,7 +2133,7 @@ CREATE TRIGGER uom_purchase_items_immutable_trg BEFORE UPDATE ON purchase_items 
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_sale_items_immutable_trg ON sale_items
 --> statement-breakpoint
-CREATE TRIGGER uom_sale_items_immutable_trg BEFORE UPDATE ON sale_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'measured_quantity', 'measurement_unit_code', 'line_cogs', 'returned_cogs', 'sales_order_item_id', 'sale_id', 'item_id', 'quantity', 'unit_price', 'discount', 'discount_type', 'tax', 'tax_amount', 'tax_rate', 'tax_template_id', 'tax_breakdown', 'total')
+CREATE TRIGGER uom_sale_items_immutable_trg BEFORE UPDATE ON sale_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'measured_quantity', 'measurement_unit_code', 'line_cogs', 'returned_cogs', 'original_sale_item_id', 'sales_order_item_id', 'sale_id', 'item_id', 'quantity', 'unit_price', 'discount', 'discount_type', 'tax', 'tax_amount', 'tax_rate', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_layaway_items_immutable_trg ON layaway_items
 --> statement-breakpoint
@@ -2150,19 +2192,6 @@ CREATE POLICY item_units_tenant_policy ON public.item_units FOR ALL TO app_user 
 REVOKE ALL ON TABLE public.item_units FROM PUBLIC, app_user
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.item_units TO app_user
---> statement-breakpoint
-DO $$
-DECLARE
-  t RECORD;
-BEGIN
-  FOR t IN SELECT id FROM tenants ORDER BY id LOOP
-    PERFORM pg_advisory_xact_lock(public.tenant_storage_lock_key(t.id));
-    INSERT INTO tenant_usage (tenant_id) VALUES (t.id) ON CONFLICT (tenant_id) DO NOTHING;
-    UPDATE tenant_usage
-    SET storage_bytes = calculate_tenant_storage_bytes(t.id), updated_at = NOW()
-    WHERE tenant_id = t.id;
-  END LOOP;
-END $$;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.split_invoice_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import type { PGlite } from '@electric-sql/pglite'
 import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { acquireUomNamespaceLocks } from '@/lib/uom/locks'
 import { asAppUser, createLegacyItem, createUomTenant, type UomTenantFixture } from '@/lib/uom/test-support/fixtures'
 import { allocateFixture, issueFixture } from '@/lib/db/test-support/split-ancestry'
 
@@ -743,9 +744,8 @@ describe('units of measure database constraints (T008)', () => {
        VALUES ($1, $2, $3, $4, $5, 1.000, $5, $6, 'kg', 'kg', 1, 0.0010, 1, $7, 1.000) RETURNING id`,
       [a.tenantId, saleA, itemKgA, name, quantity, baseKgMapping, baseQuantity],
     )
-    await insertSale('-1.000', '-1.000', 'Signed Return Sale')
-    await expectFailure(() => insertSale('-1.000', '1.000', 'Mismatched Return Sale'),
-      '23514', /sale_items_uom_values/)
+    await expectFailure(() => insertSale('-1.000', '-1.000', 'Unlinked Return Sale'),
+      '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
     await expectFailure(() => insertSale('1.000', '-1.000', 'Mismatched Issue Sale'),
       '23514', /sale_items_uom_values/)
 
@@ -892,19 +892,35 @@ describe('units of measure database constraints (T008)', () => {
     await expectFailure(() => pg.query('UPDATE sale_items SET returned_cogs = 1.000 WHERE id = $1', [structuredSale]),
       '23514', /UOM_SNAPSHOT_IMMUTABLE/)
 
-    const returnLine = (input: { name: string; lineCogs?: string | null; returnedCogs?: string | null }) => pg.query<{ id: string }>(
+    const returnSale = (await pg.query<{ id: string }>(
+      `INSERT INTO sales (tenant_id, invoice_no, branch_id, original_branch_id, is_return, return_against)
+       VALUES ($1, 'RET-C-1', $2, $2, true, $3) RETURNING id`,
+      [a.tenantId, a.branchId, saleA],
+    )).rows[0].id
+    const returnLine = (input: { name: string; lineCogs?: string; returnedCogs?: string },
+      source: string | null = structuredSale, base = '-2.000') => pg.query<{ id: string }>(
       `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
           original_sale_item_id, item_unit_id, unit_code, base_unit_code, conversion_factor,
           quantity_increment, unit_version, base_quantity, line_cogs, returned_cogs)
-       VALUES ($1, $2, $3, $4, -2.000, 1.000, -2.000, $5, $6, 'kg', 'kg', 1, 0.0010, 1, -2.000, $7, $8)
+       VALUES ($1, $2, $3, $4, -2.000, 1.000, -2.000, $5, $6, 'kg', 'kg', 1, 0.0010, 1, $9, $7, $8)
        RETURNING id`,
-      [a.tenantId, saleA, itemKgA, input.name, structuredSale, baseKgMapping, input.lineCogs ?? null, input.returnedCogs ?? null],
+      [a.tenantId, returnSale, itemKgA, input.name, source, baseKgMapping, input.lineCogs ?? null, input.returnedCogs ?? null, base],
     )
+    await expectFailure(() => returnLine({ name: 'No Original', lineCogs: '1.000' }, null),
+      '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => returnLine({ name: 'Wrong Item', returnedCogs: '1.000' }, saleItemPcsA),
+      '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => returnLine({ name: 'Wrong Sign', returnedCogs: '1.000' }, structuredSale, '2.000'),
+      '23514', /sale_items_uom_values/)
     await expectFailure(() => returnLine({ name: 'Missing Return Cogs' }), '23514', /sale_items_cogs/)
     await expectFailure(() => returnLine({ name: 'Return With Line Cogs', lineCogs: '1.000' }), '23514', /sale_items_cogs/)
     const structuredReturn = (await returnLine({ name: 'Structured Return Costs', returnedCogs: '2.000' })).rows[0].id
     await expectFailure(() => pg.query('UPDATE sale_items SET quantity = -3.000 WHERE id = $1', [structuredReturn]),
       '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+    await expectFailure(() => pg.query('UPDATE sale_items SET original_sale_item_id = $2 WHERE id = $1',
+      [structuredReturn, saleItemKgA]), '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+    await expectFailure(() => pg.query('UPDATE sales SET return_against = NULL, original_branch_id = NULL WHERE id = $1',
+      [returnSale]), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
 
     // Legacy lines remain accepted with both COGS columns null, but not with both set.
     await pg.query(
@@ -1231,12 +1247,18 @@ describe('units of measure database constraints (T008)', () => {
       const before = (await tx.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
       )).rows[0].n
+      await acquireUomNamespaceLocks(tx, ` ${a.tenantId.toUpperCase()} `, [
+        { kind: 'barcode', value: ' Bc-1 ' },
+        { kind: 'plu', value: ' PLU-2 ' },
+        { kind: 'unit-code', value: ' KG ' },
+      ])
+      await tx.query('SELECT public.uom_prepare_item_unit_locks($1, NULL, $2)', [a.tenantId, ' KG '])
       await tx.query('SELECT public.uom_lock_identifier_namespace($1, $2::text[])',
         [a.tenantId, ['  BC-1 ', 'bc-1', 'PLU-2', 'plu-2 ']])
       const after = (await tx.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
       )).rows[0].n
-      expect(after - before).toBe(2)
+      expect(after - before).toBe(3)
       throw ROLLBACK
     })).rejects.toBe(ROLLBACK)
   })

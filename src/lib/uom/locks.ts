@@ -37,7 +37,11 @@ function compareIdentifier(left: string, right: string): number {
 
 /** Deterministic key for a tenant-local namespace advisory lock, including absent keys. */
 export function tenantNamespaceLockKey(tenantId: string, kind: UomNamespaceKind, value: string): string {
-  return ['uom', tenantId, NAMESPACE_SEGMENTS[kind], value].join(':')
+  const segment = NAMESPACE_SEGMENTS[kind]
+  const normalized = segment === 'identifier' || segment === 'unit-code'
+    ? value.trim().toLowerCase()
+    : value
+  return ['uom', tenantId.trim().toLowerCase(), segment, normalized].join(':')
 }
 
 export function sortedNamespaceKeys(
