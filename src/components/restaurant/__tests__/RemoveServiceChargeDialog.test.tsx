@@ -158,6 +158,7 @@ describe('RemoveServiceChargeDialog', () => {
     // The same unchanged request keeps its idempotency key.
     await user.click(screen.getByTestId('service-charge-removal-submit'))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(2))
     const firstHeaders = (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers as Record<string, string>
     const secondHeaders = (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers as Record<string, string>
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key'])
@@ -170,6 +171,7 @@ describe('RemoveServiceChargeDialog', () => {
     expect(thirdHeaders['Idempotency-Key']).not.toBe(firstHeaders['Idempotency-Key'])
     await waitFor(() => expect(screen.getByTestId('service-charge-removal-status'))
       .toHaveTextContent('You do not have permission to remove the service charge.'))
-    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(onRefresh).toHaveBeenCalledTimes(2)
+    expect(onRemoved).not.toHaveBeenCalled()
   })
 })

@@ -228,7 +228,7 @@ async function returnRow(s: Scenario, returnId: string) {
   const [row] = await s.rows(
     `select id, invoice_no, total, subtotal, service_amount, service_base, service_rate_bps,
        service_policy_revision, service_return_posting_basis, service_posting_exception,
-       service_posting_evidence_status, return_against, status
+       service_posting_evidence_status, return_against, restaurant_bill_part_id, status
      from sales where id=$1`,
     [returnId],
   )
@@ -590,7 +590,8 @@ describe('service charge returns (US4)', () => {
     const returned = await returnedResponse.json() as { id: string; total: string; refundAmount: number }
     expect(returned).toMatchObject({ total: '3.300', refundAmount: 3.3 })
     expect(await returnRow(s, returned.id)).toMatchObject({
-      total: '3.300', service_amount: '0.300', service_base: '3.000', restaurant_bill_part_id: null,
+      total: '3.300', service_amount: '0.300', service_base: '3.000',
+      restaurant_bill_part_id: part.id, return_against: invoice.id,
     })
     expect((await serviceLines(s, returned.id))[0]).toMatchObject({
       total: '-0.300', original_sale_item_id: originalService.id, line_kind: 'service_charge',
@@ -698,9 +699,12 @@ describe('service charge returns (US4)', () => {
     expect(response.status).toBe(200)
     const returned = await response.json() as { id: string; refundAmount: number; total: string }
     expect(returned.refundAmount).toBe(9)
+    expect(returned.total).toBe('9.000')
     expect(await returnRow(s, returned.id)).toMatchObject({
-      total: '11.000', service_amount: '1.000',
+      subtotal: '10.000', service_amount: '1.000', total: '9.000',
     })
+    expect(await s.rows("select points from loyalty_transactions where sale_id=$1 and type='restore'", [returned.id]))
+      .toEqual([{ points: 200 }])
     const [customer] = await s.rows('select loyalty_points from customers where id=$1', [s.f.member.id])
     expect(Number(customer.loyalty_points)).toBe(1000)
   })

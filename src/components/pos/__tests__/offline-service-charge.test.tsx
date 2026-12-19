@@ -1,5 +1,5 @@
 import { renderWithIntl } from '@/test-utils/intl'
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { webcrypto } from 'node:crypto'
 import { TextEncoder } from 'node:util'
@@ -205,8 +205,10 @@ it('shows positive and removed service evidence on the protected offline receipt
     serviceState: 'removed', serviceAmount: '0.000', serviceRemovalId: 'removal-1',
   } })
   fireEvent.click(screen.getByText('Bill 1'))
-  expect(await screen.findByText('Total 10.000 KWD')).toBeVisible()
-  expect(screen.getByText('Service charge removed')).toBeVisible()
+  const payment = within(screen.getByRole('region', { name: 'Cash only' }))
+  expect(await payment.findByText('Total 10.000 KWD')).toBeVisible()
+  expect(payment.getByText('Service charge removed')).toBeVisible()
+  expect(screen.getAllByText('Service charge removed')).toHaveLength(2)
   expect(screen.queryByText(/^Service charge.*KWD/)).toBeNull()
   deleted.unmount()
 })

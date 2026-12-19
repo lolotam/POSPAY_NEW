@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { isDate } from 'node:util/types'
 import { NextRequest } from 'next/server'
 import { f, pg, request } from '@/lib/db/test-support/kitchen-settlement'
 import { authWithCompany } from '@/lib/auth'
@@ -139,7 +140,8 @@ describe('online service charge removal route', () => {
       service_rate_bps: 1000, service_policy_revision: 1, service_currency: 'KWD',
       service_base: '10.000', total: '10.000',
     })
-    expect(row.service_removed_at).toBeInstanceOf(Date)
+    expect(isDate(row.service_removed_at)).toBe(true)
+    expect(Number.isFinite(row.service_removed_at?.getTime())).toBe(true)
 
     const activities = await removalActivities(bill.id)
     expect(activities).toHaveLength(1)
