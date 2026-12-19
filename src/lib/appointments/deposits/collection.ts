@@ -84,15 +84,21 @@ export async function insertDepositTerms(tx: TenantDb, booking: Booking, actor: 
   if (!info) return bookingFailure('NOT_FOUND', 404)
   let agreed: bigint
   try { agreed = depositMinor(amount, info.currency) } catch { return bookingFailure('DEPOSIT_INVALID_AMOUNT', 422) }
-  const quote = await quoteBooking(tx, booking, info.currency)
-  if (!quote || agreed > quote.total) return bookingFailure('DEPOSIT_QUOTE_CAP', 422)
+  const deposit = await insertQuotedDeposit(tx, booking, actor, info.currency, agreed)
+  if (!deposit) return bookingFailure('DEPOSIT_QUOTE_CAP', 422)
+  return bookingSuccess({ ...deposit, branchId: booking.branchId }, 201)
+}
+
+export async function insertQuotedDeposit(tx: TenantDb, booking: Booking, actor: string, currency: string, agreed: bigint) {
+  const quote = await quoteBooking(tx, booking, currency)
+  if (!quote || agreed > quote.total) return null
   const [deposit] = await tx.insert(serviceDeposits).values({
     tenantId: booking.tenantId, appointmentId: booking.id, customerId: booking.customerId, createdBy: actor,
-    quotedTotal: fromMinor(quote.total, info.currency), quoteLines: quote.lines,
-    currency: info.currency, agreedAmount: fromMinor(agreed, info.currency),
+    quotedTotal: fromMinor(quote.total, currency), quoteLines: quote.lines,
+    currency, agreedAmount: fromMinor(agreed, currency),
     state: agreed === BigInt(0) ? 'zero' : 'awaiting',
   }).returning()
-  return bookingSuccess({ ...deposit, branchId: booking.branchId }, 201)
+  return deposit
 }
 
 const eligible = (booking: Booking, now: Date) =>
@@ -266,7 +272,8 @@ export async function collectDeposit(tx: TenantDb, session: TenantSessionContext
       eq(serviceDeposits.version, deposit.version), eq(serviceDeposits.state, deposit.state)))
       .returning({ version: serviceDeposits.version })
     if (!funded) return bookingFailure('DEPOSIT_CHANGED', 409)
-    return bookingSuccess({ id: deposit.id, eventId, state: 'held', amount: input.amount, version: funded.version }, replacingLink ? 202 : 200)
+    return bookingSuccess({ id: deposit.id, eventId, state: 'held', amount: fromMinor(amount, deposit.currency),
+      version: funded.version }, replacingLink ? 202 : 200)
   })
   return { response, publish }
 }

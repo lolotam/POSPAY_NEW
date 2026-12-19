@@ -18,7 +18,7 @@ import { lockBookingUsers } from '../booking/transaction'
 import { authorizeDepositBranches } from './access'
 import { depositMinor } from './balance'
 import { planDepositCheckout, type appointmentCheckoutSchema, type ExcessMethod } from './checkout-plan'
-import { findDepositBooking, resolveDepositTender, tenantPaymentInfo } from './collection'
+import { findDepositBooking, insertQuotedDeposit, resolveDepositTender, tenantPaymentInfo } from './collection'
 import { convertDepositCredit } from './credit'
 import { allocateDepositSources, depositLeftovers, readDepositLiability, readOpenDepositRefunds } from './liability'
 import { depositExcessChoices } from './excess-choices'
@@ -114,7 +114,7 @@ export async function prepareDepositCheckout(tx: TenantDb, session: TenantSessio
   const allocations = allocateDepositSources(sources, plan.applied)
     .map(part => ({ event: part.event, amount: fromMinor(part.amount, currency) }))
   const openRefunds = deposit ? await readOpenDepositRefunds(tx, deposit) : []
-  return { amount, allocations, plan, booking, deposit, facts, sources, leftovers,
+  return { amount, allocations, plan, booking, currency, deposit, facts, sources, leftovers,
     remaining: liability?.remaining ?? BigInt(0), openRefund: openRefunds[0]?.refund ?? null, where }
 }
 
@@ -178,10 +178,13 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
   session: TenantSessionContext, scope: BranchScope, input: { saleId: string; actorId: string; openingId: string | null;
     method?: ExcessMethod; usedStoreCredit: boolean }) {
   const { tenantId } = session.user
-  const { deposit, plan, booking, facts, sources, allocations, where } = context
+  const { plan, booking, facts, sources, allocations, where } = context
   // A deposit that was paid back in full keeps no money for the sale: the
   // invoice is paid by the customer, in full.
-  if (!deposit) return
+  // For a booking without terms, create a zero deposit under the appointment
+  // lock so the same checkout decision records the sale.
+  const deposit = context.deposit ?? await insertQuotedDeposit(tx, booking, input.actorId, context.currency, BigInt(0))
+  if (!deposit) throw new Error('DEPOSIT_CHECKOUT_CHANGED')
   const now = await bookingClock(tx)
   const currency = deposit.currency
   let sequence = facts.at(-1)?.sequence ?? 0

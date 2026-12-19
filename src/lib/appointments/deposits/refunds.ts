@@ -222,7 +222,8 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     // lock is therefore taken FOR UPDATE from the start when the operation may
     // convert the money of the deposit into the credit of the customer, and
     // FOR SHARE otherwise (docs/pospay/LOCK_ORDER.md).
-    const [customer] = await tx.select({ id: customers.id, mobile: customers.mobilePhone }).from(customers)
+    const [customer] = await tx.select({ id: customers.id, mobile: customers.mobilePhone, phone: customers.phone })
+      .from(customers)
       .where(and(eq(customers.tenantId, tenantId), eq(customers.id, deposit.customerId)))
       .for(depositCustomerLockMode({ paying, method: locked.instruction?.method }))
     if (!customer) return bookingFailure('NOT_FOUND', 404)
@@ -260,7 +261,9 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       const destination = validDestination(method, mutation.input.destination)
       if (destination === undefined) return bookingFailure('DEPOSIT_REFUND_DESTINATION', 422)
       if (method === 'wamd') {
-        if (!destination || destination !== normalizeGccPhone(customer.mobile ?? '', 'KW')) {
+        if (!destination || ![customer.mobile, customer.phone].some(
+          phone => normalizeGccPhone(phone ?? '', 'KW') === destination,
+        )) {
           return bookingFailure('DEPOSIT_REFUND_DESTINATION', 422)
         }
         if (!await wamdPayoutEligible(tx, tenantId, refund.currency, destination)) {
@@ -399,8 +402,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
         .where(eq(accountingSettings.tenantId, tenantId)).for('share')
       account = settings?.id ?? null
     } else {
-      const method = instruction.method === 'wamd' ? 'wamd' : 'bank_transfer'
-      if (method === 'wamd' && !await wamdPayoutEligible(tx, tenantId, refund.currency)) return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
+      if (instruction.method === 'wamd' &&
+          !await wamdPayoutEligible(tx, tenantId, refund.currency, instruction.destination)) {
+        return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
+      }
       if (!await readBankAccountId(tx, tenantId, account, refund.currency)) {
         return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
       }
@@ -469,9 +474,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
   return { response, publish: publishers.length ? () => publishers.forEach(send => send()) : undefined }
 }
 
-async function wamdPayoutEligible(tx: TenantDb, tenantId: string, currency: string, destination?: string) {
+async function wamdPayoutEligible(tx: TenantDb, tenantId: string, currency: string, destination: string | null) {
+  if (!validDestination('wamd', destination ?? undefined)) return false
   const [tenant] = await tx.select({ country: tenants.country, currency: tenants.currency, salon: tenants.salonWamdMobile })
     .from(tenants).where(eq(tenants.id, tenantId)).for('share')
   return tenant?.country === 'KW' && tenant.currency === 'KWD' && currency === 'KWD'
-    && (!destination || destination !== tenant.salon)
+    && destination !== tenant.salon
 }

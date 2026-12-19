@@ -5,9 +5,9 @@ import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 /**
- * Defect check F2 (P1-2): a single-tender CASH sale with change must debit the
- * GL cash account by the net money that stays in the drawer (invoice less
- * deposit and change), not by the gross cash handed over.
+ * Defect check F2 (P1-2). A single-tender cash sale debits cash for the full
+ * tender and credits cash for change. The net cash increase equals the invoice
+ * total less any deposit applied.
  */
 
 let pglite: PGliteType
@@ -211,7 +211,7 @@ async function saleVoucher(tenantId: string, saleId: string, cashAccountId: stri
   }
 }
 
-describe('F2: single-tender cash sale with change posts the net cash debit', () => {
+describe('F2: a single-tender cash sale debits gross cash and credits change', () => {
   beforeEach(() => {
     jest.clearAllMocks()
   })

@@ -60,7 +60,9 @@ import { withTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { serviceDeposits } from '@/lib/db/schema'
 import { POST as createSale } from '@/app/api/sales/route'
-import { GET as readDepositRoute } from '@/app/api/service-appointments/[id]/deposit/route'
+import { GET as readPosDraft } from '@/app/api/service-appointments/[id]/pos-draft/route'
+import { GET as readDepositRoute, PUT as agreeDeposit } from '@/app/api/service-appointments/[id]/deposit/route'
+import { POST as collectDeposit } from '@/app/api/service-appointments/[id]/deposit/collect/route'
 import { POST as approve } from '@/app/api/service-appointments/[id]/deposit/approval/route'
 import { POST as adjust } from '@/app/api/service-appointments/[id]/deposit/adjust/route'
 import { POST as status } from '@/app/api/service-appointments/[id]/status/route'
@@ -68,6 +70,7 @@ import { POST as disposition } from '@/app/api/service-appointments/[id]/deposit
 import { GET as attention } from '@/app/api/service-appointments/attention/route'
 import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
 import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
+import { POST as reconcileRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/reconcile/route'
 import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { reserveFixture, seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
 import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
@@ -373,10 +376,21 @@ describe('F4 (P1): one sale per appointment even without an applied deposit', ()
     await query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
       agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',8,0,$5,'zero',$6)`,
     [depositId, company.tenantId, appointmentId, company.customer, CURRENCY, company.actor])
+    await expectOneSale(company, appointmentId, 1)
+  }, 180000)
+
+  it('refuses the second checkout when the appointment started without a deposit row', async () => {
+    const company = await seedCompany(true)
+    const appointmentId = await seedAppointment(company, { day: '2099-05-04' })
+    await expectOneSale(company, appointmentId, null)
+  }, 180000)
+
+  async function expectOneSale(company: Awaited<ReturnType<typeof seedCompany>>, appointmentId: string,
+    depositVersion: number | null) {
     await query("UPDATE items SET selling_price='8.000' WHERE id=$1", [company.item])
     const warehouse = await warehouseOf(company)
     const checkout = {
-      appointment: { id: appointmentId, version: 1, depositVersion: 1 },
+      appointment: { id: appointmentId, version: 1, depositVersion },
       customerId: company.customer,
       warehouseId: warehouse,
       posOpeningEntryId: company.register.openingId,
@@ -385,23 +399,41 @@ describe('F4 (P1): one sale per appointment even without an applied deposit', ()
       subtotal: 8, discount: 0, tax: 0, total: 8,
       paymentMethod: 'cash', amountPaid: 8,
     }
+    const draft = () => readPosDraft(bookingRequest('GET', undefined, undefined, {
+      branchId: company.east, expectedVersion: '1',
+    }), ctx(appointmentId))
+    const before = await draft()
+    if (before.status !== 200) {
+      throw new Error(`Expected POS draft HTTP 200, got ${before.status}\n${await before.text()}`)
+    }
+    expect(await before.json()).toMatchObject({ appointment: checkout.appointment })
     const first = await createSale(saleRequest(checkout, randomUUID()))
-    const second = await createSale(saleRequest(checkout, randomUUID()))
-    const secondBody = await second.json() as { code?: string; error?: string }
+    if (first.status !== 200) {
+      throw new Error(`Expected first checkout HTTP 200, got ${first.status}\n${await first.text()}`)
+    }
+    const { id: saleId } = await first.json()
+    const stale = await createSale(saleRequest(checkout, randomUUID()))
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ code: 'DEPOSIT_CHECKOUT_CHANGED' })
+
+    // With the current version and no applied sale, only the checkout decision blocks a new invoice.
+    const { rows } = await query(`SELECT d.version, d.sale_id, e.operation_id FROM service_deposits d
+      JOIN service_deposit_events e ON e.tenant_id=d.tenant_id AND e.deposit_id=d.id
+      WHERE d.tenant_id=$1 AND d.appointment_id=$2 AND e.kind='decision' AND e.reference='checkout'`,
+    [company.tenantId, appointmentId])
+    expect(rows).toEqual([{ version: 2, sale_id: null, operation_id: saleId }])
+    const retry = await createSale(saleRequest({
+      ...checkout, appointment: { ...checkout.appointment, depositVersion: 2 },
+    }, randomUUID()))
+    expect(retry.status).toBe(409)
+    expect(await retry.json()).toMatchObject({ code: 'DEPOSIT_CHECKOUT_CHANGED' })
+    const after = await draft()
+    expect(after.status).toBe(409)
+    expect(await after.json()).toMatchObject({ code: 'DEPOSIT_CHECKOUT_CHANGED' })
     const saleCount = (await query(`SELECT count(*)::int AS count FROM sales
       WHERE tenant_id=$1 AND is_return IS NOT TRUE`, [company.tenantId])).rows[0].count as number
-    expect({
-      firstStatus: first.status,
-      secondStatus: second.status,
-      secondCode: secondBody.code ?? secondBody.error ?? '',
-      secondRefused: second.status >= 400,
-      saleCount,
-    }).toMatchObject({
-      firstStatus: 200,
-      secondRefused: true,
-      saleCount: 1,
-    })
-  }, 180000)
+    expect(saleCount).toBe(1)
+  }
 
   it('(b) refuses the second checkout of an appointment whose deposit was fully refunded', async () => {
     const company = await seedCompany(true)
@@ -431,67 +463,83 @@ describe('F4 (P1): one sale per appointment even without an applied deposit', ()
       [company.tenantId, depositId, company.east, company.actor, company.bank, refund, collect])
       await tx.query("UPDATE service_deposits SET refunded='2.000', state='settled' WHERE id=$1", [depositId])
     })
-    await query("UPDATE items SET selling_price='8.000' WHERE id=$1", [company.item])
-    const warehouse = await warehouseOf(company)
-    const checkout = {
-      appointment: { id: appointmentId, version: 1, depositVersion: 1 },
-      customerId: company.customer,
-      warehouseId: warehouse,
-      posOpeningEntryId: company.register.openingId,
-      cartItems: [{ itemId: company.item, name: 'Service', quantity: 1, unitPrice: 8,
-        performers: [{ userId: company.staff, shareBps: 10000 }] }],
-      subtotal: 8, discount: 0, tax: 0, total: 8,
-      paymentMethod: 'cash', amountPaid: 8,
-    }
-    const first = await createSale(saleRequest(checkout, randomUUID()))
-    const second = await createSale(saleRequest(checkout, randomUUID()))
-    const secondBody = await second.json() as { code?: string; error?: string }
-    const saleCount = (await query(`SELECT count(*)::int AS count FROM sales
-      WHERE tenant_id=$1 AND is_return IS NOT TRUE`, [company.tenantId])).rows[0].count as number
-    expect({
-      firstStatus: first.status,
-      secondStatus: second.status,
-      secondCode: secondBody.code ?? secondBody.error ?? '',
-      secondRefused: second.status >= 400,
-      saleCount,
-    }).toMatchObject({
-      firstStatus: 200,
-      secondRefused: true,
-      saleCount: 1,
-    })
+    await expectOneSale(company, appointmentId, 1)
   }, 180000)
 })
 
-describe('F5 (P1): a Wamd refund refuses a phone that is not the customer mobile', () => {
-  it.each([
-    ['another number', '+96550000002'],
-    ["the salon's own Wamd number", '+96512345678'],
-  ])('refuses %s as the Wamd refund destination', async (_label, destination) => {
+describe('F5 (P1): Wamd pays a customer number and always excludes the salon', () => {
+  async function wamdRefund(phone: string, mobile: string | null, salon: string) {
     const company = await seedCompany(true)
     const appointmentId = await seedAppointment(company, { day: '2099-01-02', status: 'scheduled' })
-    await query("UPDATE customers SET phone='+96550000001', mobile_phone='+96550000001' WHERE id=$1", [company.customer])
-    await query("UPDATE tenants SET salon_wamd_mobile='+96512345678' WHERE id=$1", [company.tenantId])
+    await query('UPDATE customers SET phone=$2, mobile_phone=$3 WHERE id=$1', [company.customer, phone, mobile])
+    await query('UPDATE tenants SET salon_wamd_mobile=$2 WHERE id=$1', [company.tenantId, salon])
     const depositId = await seedDeposit(company, appointmentId, [{ amount: '2.000', posted: true }], '2.000')
     const cancelled = await cancelDeposit(company, appointmentId)
+    expect(cancelled.status).toBe(200)
     const refundRow = (await query(`SELECT id FROM service_deposit_refunds
       WHERE deposit_id=$1 AND purpose='cancel'`, [depositId])).rows[0]
     const refundId = refundRow?.id as string
-    const selected = await selectRefund(bookingRequest('POST', {
+    const context = refundCtx(appointmentId, refundId)
+    const select = (destination: string) => selectRefund(bookingRequest('POST', {
       version: 1, method: 'wamd', amount: '2.000', destination,
-    }, randomUUID()), refundCtx(appointmentId, refundId))
-    const selectedBody = await selected.json() as { code?: string; error?: string }
+    }, randomUUID()), context)
+    return { tenantId: company.tenantId, refundId, context, select }
+  }
+
+  it.each([
+    ['another number', '+96550000002', '+96512345678', 'DEPOSIT_REFUND_DESTINATION'],
+    ["the salon's unlisted number", '+96512345678', '+96512345678', 'DEPOSIT_REFUND_DESTINATION'],
+    ["the salon's number shared with the customer", '+96550000001', '+96550000001', 'DEPOSIT_WAMD_CHANGED'],
+  ])('refuses %s as the Wamd refund destination', async (_label, destination, salon, code) => {
+    const { refundId, select } = await wamdRefund('+96550000001', '+96550000001', salon)
+    const selected = await select(destination)
+    expect(selected.status).toBe(422)
+    expect(await selected.json()).toMatchObject({ code })
     const instructionCount = (await query(`SELECT count(*)::int AS count FROM service_deposit_refund_instructions
       WHERE refund_id=$1`, [refundId])).rows[0].count as number
-    expect({
-      cancelStatus: cancelled.status,
-      selectStatus: selected.status,
-      selectCode: selectedBody.code ?? selectedBody.error ?? '',
-      instructionCount,
-    }).toMatchObject({
-      cancelStatus: 200,
-      selectStatus: 422,
-      instructionCount: 0,
-    })
+    expect(instructionCount).toBe(0)
+  }, 120000)
+
+  it.each([
+    { phone: '5000 0001', mobile: null },
+    { phone: '5000 0001', mobile: '+96560000002' },
+    { phone: '+96560000002', mobile: '5000-0001' },
+  ])('matches either normalized field (phone $phone, mobile $mobile)', async ({ phone, mobile }) => {
+    const { select } = await wamdRefund(phone, mobile, '+96551234567')
+    const selected = await select('+96550000001')
+    expect(selected.status).toBe(200)
+    expect(await selected.json()).toMatchObject({ state: 'selected', version: 2, method: 'wamd' })
+  }, 120000)
+
+  it.each(['confirm', 'reconcile'])('rechecks the stored destination on %s', async action => {
+    const destination = '+96550000001'
+    const { tenantId, refundId, context, select } = await wamdRefund('+96560000002', destination, '+96551234567')
+    expect((await select(destination)).status).toBe(200)
+    const reconcile = action === 'reconcile'
+    if (reconcile) {
+      const unknown = await reconcileRefund(bookingRequest('POST', {
+        version: 2, outcome: 'unknown', reference: 'f5-investigating',
+      }, randomUUID()), context)
+      expect(unknown.status).toBe(200)
+      expect(await unknown.json()).toMatchObject({ state: 'uncertain', version: 3 })
+    }
+    const version = reconcile ? 3 : 2
+    const route = reconcile ? reconcileRefund : confirmRefund
+    const pay = () => route(bookingRequest('POST', {
+      version, confirmed: true, reference: 'f5-paid', ...(reconcile && { outcome: 'paid' }),
+    }, randomUUID()), context)
+
+    await query('UPDATE tenants SET salon_wamd_mobile=$2 WHERE id=$1', [tenantId, destination])
+    const blocked = await pay()
+    expect(blocked.status).toBe(422)
+    expect(await blocked.json()).toMatchObject({ code: 'DEPOSIT_WAMD_CHANGED' })
+    expect((await query('SELECT state, version FROM service_deposit_refund_instructions WHERE refund_id=$1',
+      [refundId])).rows).toEqual([{ state: reconcile ? 'uncertain' : 'selected', version }])
+    expect((await query("SELECT id FROM service_deposit_events WHERE refund_id=$1 AND kind='refund'",
+      [refundId])).rows).toEqual([])
+
+    await query("UPDATE tenants SET salon_wamd_mobile='+96551234567' WHERE id=$1", [tenantId])
+    expect((await pay()).status).toBe(200)
   }, 120000)
 })
 
@@ -611,7 +659,26 @@ it('F7 (by design, round-6 e5): refund_due with a free remainder stays out of th
   expect(decided.status).toBe(200)
 }, 120000)
 
-describe('F8 (P2): the booking deposit data exposes the remaining liability after a partial refund', () => {
+describe('F8 (P2): remaining liability after collection and partial refunds', () => {
+  it('returns the full KWD precision immediately when the till submits 2.00', async () => {
+    const company = await seedCompany(true)
+    const appointmentId = await seedAppointment(company, { day: '2099-04-02', status: 'scheduled' })
+    await query("UPDATE items SET selling_price='8.000' WHERE id=$1", [company.item])
+    const agreed = await agreeDeposit(bookingRequest('PUT', {
+      amount: '2.000', expectedAppointmentVersion: 1,
+    }, randomUUID()), ctx(appointmentId))
+    expect(agreed.status).toBe(201)
+    const collected = await collectDeposit(bookingRequest('POST', {
+      method: 'cash', amount: '2.00', branchId: company.east, expectedAppointmentVersion: 1, expectedDepositVersion: 1,
+      openingId: company.register.openingId, profileId: company.register.profileId,
+    }, randomUUID()), ctx(appointmentId))
+    expect(collected.status).toBe(200)
+    expect(await collected.json()).toMatchObject({ state: 'held', amount: '2.000' })
+    const read = await readDepositRoute(bookingRequest('GET'), ctx(appointmentId))
+    expect(read.status).toBe(200)
+    expect(await read.json()).toMatchObject({ deposit: { agreedAmount: '2.000', remaining: '2.000' } })
+  }, 120000)
+
   it('exposes remaining 2.000 after collecting 3.000 and settling a 1.000 adjustment refund', async () => {
     const company = await seedCompany(true)
     const appointmentId = await seedAppointment(company, { day: '2099-04-01', status: 'scheduled' })

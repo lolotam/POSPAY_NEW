@@ -903,7 +903,10 @@ export async function POST(request: NextRequest) {
     const parsedKey = parseIdempotencyKey(request)
     if ('error' in parsedKey) return parsedKey.error
 
-    const parsed = await validateBody(request, createSaleSchema)
+    // An explicit null means the appointment had no deposit when the draft was read.
+    const parsed = await validateBody(request, createSaleSchema, {
+      preserveNullFields: ['depositVersion'],
+    })
     if (!parsed.success) return parsed.response
     const { attemptKey } = parsed.data
     const idempotencyKey = parsedKey.key ?? attemptKey
