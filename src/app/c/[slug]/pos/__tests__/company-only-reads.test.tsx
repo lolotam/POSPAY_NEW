@@ -273,6 +273,12 @@ describe('POSPage company-only reads', () => {
         if (options.failAccounting) throw new Error('accounting read failed')
         return okTracked(url, { data: [] }, bodies)
       }
+      if (url.startsWith('/api/branches/options')) {
+        return ok([{ id: 'branch-1', name: 'Main', timezone: 'Asia/Kuwait', isDefault: true }])
+      }
+      if (url.startsWith('/api/pos/performers')) {
+        return ok([{ id: 'staff-1', name: 'Amina' }])
+      }
       return ok({ data: [] })
     }) as unknown as typeof fetch
   }
@@ -735,6 +741,93 @@ describe('POSPage company-only reads', () => {
       await waitFor(() => {
         expect(kitchenUrls()).toContain('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
         expect(kitchenUrls()).toContain('/api/kitchen-orders?view=outputs')
+      })
+    })
+  })
+
+  describe('the branch options and performers reads follow the permissions of their routes', () => {
+    const RESTAURANT_COMPANY: CompanyContext = { ...COMPANY, businessType: 'restaurant' }
+
+    function branchOptionUrls(): string[] {
+      return urls.filter((url) => url.startsWith('/api/branches/options'))
+    }
+
+    function performerUrls(): string[] {
+      return urls.filter((url) => url.startsWith('/api/pos/performers'))
+    }
+
+    it('sends no branch-options or performers request for a restaurant waiter whose createSales is overridden off', async () => {
+      // GET /api/branches/options?includeInactive=true needs viewReports,
+      // managePOS or createSales, and GET /api/pos/performers needs createSales:
+      // the waiter whose company took createSales from the role holds none of
+      // them, so the register must not start the reads the server refuses.
+      mockSession.role = 'waiter'
+      mockSession.businessType = 'restaurant'
+      mockDeniedPermissions.add('createSales')
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'waiter' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(urls).toContain('/api/role-permissions/effective')
+        expect(urls).toContain('/api/tenant')
+        expect(urls).toContain('/api/pos-opening-entries?current=true')
+      })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(branchOptionUrls()).toEqual([])
+      expect(performerUrls()).toEqual([])
+    })
+
+    it('still reads the branch options and the performers for an owner', async () => {
+      mockSession.role = 'owner'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'owner', isOwner: true })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(branchOptionUrls()).toContain('/api/branches/options?includeInactive=true')
+        expect(performerUrls()).toContain('/api/pos/performers?branchId=branch-1')
+      })
+    })
+
+    it('keeps both reads for a cashier whose role holds createSales', async () => {
+      mockSession.role = 'cashier'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'cashier' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(branchOptionUrls()).toContain('/api/branches/options?includeInactive=true')
+        expect(performerUrls()).toContain('/api/pos/performers?branchId=branch-1')
+      })
+    })
+
+    it('starts neither read until the effective permissions resolve', async () => {
+      let releasePermissions!: () => void
+      const heldPermissions = new Promise<void>((resolve) => {
+        releasePermissions = resolve
+      })
+      mockSession.role = 'manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { holdPermissions: heldPermissions })
+
+      renderPage(RESTAURANT_COMPANY)
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => {})
+      expect(branchOptionUrls()).toEqual([])
+      expect(performerUrls()).toEqual([])
+
+      releasePermissions()
+      await waitFor(() => {
+        expect(branchOptionUrls()).toContain('/api/branches/options?includeInactive=true')
+        expect(performerUrls()).toContain('/api/pos/performers?branchId=branch-1')
       })
     })
   })

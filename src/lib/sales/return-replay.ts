@@ -53,12 +53,22 @@ export async function authorizeReturnReplay(
 ): Promise<void> {
   const { tenantId, userId, scope, resourceId } = request
   const boundOrigin = request.routeResources?.returnAgainst
-  if (!resourceId || typeof boundOrigin !== 'string') {
+  if (!resourceId) {
     throw new ReturnReplayRefusal(
       'IDEMPOTENCY_SCOPE_UNKNOWN',
       'This idempotency key carries no evidence of the return it wrote.',
     )
   }
+  // A return tied to an invoice carries the id of that invoice. A manual
+  // return of the POS has no invoice: its key carries no origin at all, and
+  // the row it wrote has no returnAgainst either.
+  if (boundOrigin !== undefined && boundOrigin !== null && typeof boundOrigin !== 'string') {
+    throw new ReturnReplayRefusal(
+      'IDEMPOTENCY_SCOPE_UNKNOWN',
+      'This idempotency key carries no evidence of the return it wrote.',
+    )
+  }
+  const boundOriginId = typeof boundOrigin === 'string' ? boundOrigin : null
 
   // Only the identifiers and the branch stamps the authorization needs are read,
   // with the branch scope lifted: a person who lost the branch has to be told
@@ -74,16 +84,25 @@ export async function authorizeReturnReplay(
       .from(sales)
       .where(and(eq(sales.tenantId, tenantId), eq(sales.id, resourceId)))
 
-    if (!returned?.isReturn || returned.returnAgainst !== boundOrigin ||
-        (request.branchId && request.branchId !== returned.branchId)) return null
+    if (!returned?.isReturn || (request.branchId && request.branchId !== returned.branchId)) return null
+
+    if (boundOriginId === null) {
+      // A manual return: the row of the key is a return with no invoice, and
+      // the stored key names none either. A key without an origin never
+      // proves an invoice-backed return, and vice versa.
+      if (returned.returnAgainst !== null) return null
+      return { destination: returned.branchId, origin: null as string | null }
+    }
+
+    if (returned.returnAgainst !== boundOriginId) return null
 
     const [original] = await tx
       .select({ branchId: sales.branchId, isReturn: sales.isReturn })
       .from(sales)
-      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, boundOrigin)))
+      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, boundOriginId)))
     if (!original || original.isReturn ||
         (returned.originalBranchId && returned.originalBranchId !== original.branchId)) return null
-    return { destination: returned.branchId, origin: original.branchId }
+    return { destination: returned.branchId, origin: original.branchId as string | null }
   })
 
   if (!documents) {
@@ -93,9 +112,11 @@ export async function authorizeReturnReplay(
     )
   }
 
-  // 1. Both branches have to be inside the scope of the actor today.
+  // 1. The branch of the return, and the branch of the original invoice when
+  //    the return answers one, have to be inside the scope of the actor today.
   const { destination, origin } = documents
   refuseUnlessInScope(scope, destination)
+  if (origin === null) return
   refuseUnlessInScope(scope, origin)
 
   // 2. A return that leaves the branch of the original sale needs a current
