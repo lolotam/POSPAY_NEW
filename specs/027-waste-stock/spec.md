@@ -4,7 +4,7 @@
 **Feature Directory**: `specs/027-waste-stock`  
 **Spec Number**: 027  
 **Created**: 2026-12-19  
-**Status**: Q1–Q3 final for this revision. Draft pending only the new policy choices below.
+**Status**: Owner answers recorded for Q1–Q7 on 2026-12-19.
 **Station**: 6.4 — Inventory  
 **Tier**: Heavy  
 **Repository**: `POSPAY_NEW`  
@@ -13,24 +13,15 @@
 
 ## Clarifications
 
-### Session 2026-12-19 — PM-picked while owner asleep, PENDING OWNER CONFIRMATION
+### Owner decisions
 
-- Q1 → A (PM). Which account receives waste? Use a dedicated waste-expense mapping per company. Reuse `5280 Waste & Spoilage` for restaurant and `5240 Shrinkage & Loss` for supermarket. Add a new waste account for other business types through the same additive backfill pattern as `5910`. Show waste separately in reports. Only stock rounding differences use `5910`, with no fallback.
-- Q2 → A (PM). How is a mistaken standalone posting corrected? An authorised user reverses the entire standalone entry, then submits a new correct entry. Keep the original, full reversal and replacement in the ledger.
-- Q3 → A (PM). What happens on a post-kitchen void? A permitted user must choose “made and thrown away” (waste at ingredient cost once) or “not made” (zero waste and zero new consumption). Preserve the selling value separately.
-
-Q1–Q3 are binding for this revision (owner instruction, 2026-12-19). Retain the original session label above for provenance. Do not reopen these choices.
-
-## Open questions for owner
-
-These are new policy choices. The linked rules, examples and tasks specify option A for review. Record the owner's dated answers and reconcile the draft before finalising the plan or implementing it.
-
-| ID | Recommended A | Alternative B | Impact |
-|---|---|---|---|
-| OQ-01 | Retain recognised ingredient expense while consumption survives a commercial void, then reclassify it on disposal. Keep proven suppression when originally off (FR-043). | Defer the surviving cost in a clearing account until reissue or disposal. | Expense timing on reopened orders and the need for a new account. |
-| OQ-02 | Source new kitchen demand from the shift warehouse, otherwise the active branch default then lowest ID (FR-003). | Require an explicit kitchen location when more than one is active. | Which site loses stock and whether staff must choose. |
-| OQ-03 | Require the original warehouse for deficit-origin waste returns, including settled draws (FR-047). | Support other sites only after a separate transfer and settlement design. | Ordinary identifiable cross-branch lots remain eligible. |
-| OQ-04 | Use `viewReports` for measured waste cost on otherwise authorised waste and parent surfaces. Preserve `viewAccounting` for financial statements (FR-046). | Also allow `manageItems` alone to see measured loss. | Whether a disposal operator can see cost without reporting rights. |
+- Q1 — Owner answer 2026-12-19: All business types post ordinary waste to the existing Stock Adjustment account `5500` through `defaultStockAdjustmentAccountId`, alongside other adjustments. Reports distinguish waste by stock movement type and reason. This replaces the earlier account choice. The chart and settings stay unchanged.
+- Q2 — Owner answer 2026-12-19: Reverse the full standalone entry, then record the corrected entry separately. Retain all three linked events.
+- Q3 — Owner answer 2026-12-19: A permitted user chooses “made and thrown away” or “not made” for each sent portion. Only the former counts as waste.
+- Q4 — Owner answer 2026-12-19: Ingredient cost remains an expense when consumption survives a kitchen void. Reclassify the cost as waste once if the food is thrown away.
+- Q5 — Owner answer 2026-12-19: Use the shift warehouse for new kitchen demand. If none is assigned, use the order branch’s default warehouse.
+- Q6 — Owner answer 2026-12-19: A deficit-origin waste return must go to its original warehouse, including after settlement.
+- Q7 — Owner answer 2026-12-19: Only users with `viewReports` may see measured waste cost in KWD or any other company currency. Existing surface permissions still apply.
 
 Stock rounding remains dedicated 5910 under 025 with no fallback.
 
@@ -80,7 +71,7 @@ Station 6.4 extends the 025 writer inventory and the 026 batch allocation contra
 | `src/app/c/[slug]/restaurant/waste-log/page.tsx` | Lists, creates, summarises and exports waste entries. | Support warehouse, unit, batch, preview, posting, correction and source history. |
 | `src/app/c/[slug]/accounting/reports/waste-analysis/page.tsx` | Displays movement-derived totals, categories, quantities and charts. | Reconcile with posted waste and distinguish quantities by compatible base unit. |
 
-There is no existing dedicated waste reversal route in the inspected baseline.
+The inspected baseline has no route for reversing a waste entry.
 
 #### Customer returns and financial processing
 
@@ -117,7 +108,7 @@ The customer return is written through `POST /api/sales`. The `refunds` records 
 | Recipe stock consumption | `src/lib/pos/split-issuance.ts` including `deductOrderRecipes`, `src/lib/pos/split-terminal.ts`, `src/app/api/restaurant-orders/[id]/route.ts` and restaurant settlement through `src/app/api/sales/route.ts` |
 | Kitchen withdrawal writers | `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts` PUT and DELETE, order cancellation through `src/app/api/restaurant-orders/[id]/route.ts` PUT, and `withdraw` in `src/lib/pos/restaurant-kitchen.ts` |
 | Withdrawal clients and authorisation | `src/app/c/[slug]/restaurant/waitstaff/page.tsx:305–350` sends reason-only PUT and DELETE with a fresh UUID per call. The line route checks last-line cancellation under lock at lines 80–89. The order route checks sent cancellation at lines 1097–1101. `billCommand` currently checks only branch in its replay callback. Cover both paths and the order status field allowlist. |
-| Validation and reporting | `src/lib/validation/schemas/{accounting,purchases}.ts`, `src/lib/validation/helpers.ts`, `src/app/api/accounting/settings/route.ts` and `src/lib/accounting/reports.ts:getProfitAndLoss` own parsing, null preservation and both financial periods. |
+| Validation and reporting | `src/lib/validation/schemas/purchases.ts` and `src/lib/validation/helpers.ts` handle supplier parsing. `src/lib/accounting/reports.ts:getProfitAndLoss` calculates both financial periods. |
 | Kitchen withdrawal evidence | `restaurant_order_item_voids`, `recordedWithdrawals`, kitchen order detail, retraction list and acknowledgement routes |
 | Restaurant lifecycle | `src/lib/pos/restaurant-bill.ts`, `restaurant-bill-void-split.ts`, `open-table-bills.ts`, `restaurant-kitchen.ts`, restaurant order list/detail and split issuance |
 | Void reporting | `src/lib/pos/restaurant-void-summary.ts`, `src/app/api/pos-opening-entries/[id]/route.ts`, `[id]/close/route.ts`, `src/app/api/pos-daily-summary/route.ts`, `SentItemVoids.tsx`, `ShiftCloseModal.tsx` |
@@ -141,17 +132,10 @@ The following accounts exist in `src/lib/accounting/default-coa.ts` at the inspe
 |---|---|---|---|
 | `1140` | Inventory / Stock | Common chart | `defaultStockAccountId` |
 | `5100` | Cost of Goods Sold | Common chart | `defaultCOGSAccountId` |
-| `5200` | Operating Expenses | Common group, non-postable | None |
-| `5240` | Shrinkage & Loss | Supermarket chart | No dedicated waste mapping |
-| `5280` | Waste & Spoilage | Restaurant chart | No dedicated waste mapping |
-| `5290` | Miscellaneous Expense | Common chart | `defaultExpenseAccountId` |
 | `5500` | Stock Adjustment | Common chart | `defaultStockAdjustmentAccountId` |
-| `5800` | Write Off | Common chart | `defaultWriteOffAccountId` |
 | `5900` | Round Off | Common chart | `defaultRoundOffAccountId` |
 
-`5280` also represents **Demo Vehicle Expense** in the dealership chart. An account number alone cannot establish the correct waste expense account.
-
-The inspected baseline has no `defaultWasteAccountId` and no `5910` in its chart template. The binding 025 contract introduces dedicated `5910 Stock rounding differences`, mapped through `defaultStockRoundingDifferencesAccountId`.
+The inspected baseline has no `5910` in its chart template. The binding 025 contract introduces dedicated `5910 Stock rounding differences`, mapped through `defaultStockRoundingDifferencesAccountId`.
 
 Station 6.4 must consume that dependency even when the implementation branch has not yet integrated it.
 
@@ -204,7 +188,7 @@ Seed F. Record a measured quantity of flour as waste. Verify its warehouse balan
 
 - **AC-US1.5** **Given** the first successful request, **When** its accepted identity and payload are retried, **Then** HTTP `200` returns the same waste and movement IDs, stock remains 9.900 kg and total expense remains 0.120 KWD.
 
-- **AC-US1.6** **Given** supermarket M, **When** three pieces are discarded, **Then** HTTP `200` leaves 21.000 and debits the mapped `5240` by 0.750 KWD, separately traceable as waste.
+- **AC-US1.6** **Given** supermarket M, **When** three pieces are discarded, **Then** HTTP `200` leaves 21.000 and debits the mapped `5500` by 0.750 KWD, separately traceable as waste.
 
 ---
 
@@ -346,7 +330,7 @@ Create posted waste, an independent stock-count shortage, a return-to-waste entr
 
 - **AC-US6.4** **Given** tenants T1 and T2 with identical item names and separate 24.000-piece balances, **When** T1 requests T2's waste record, **Then** HTTP `404 ROW_NOT_FOUND` reveals no T2 data and both tenants retain their quantities and financial totals with 0.000 KWD change.
 
-- **AC-US6.5** **Given** a supermarket with 0.750 KWD posted waste and another 1.000 KWD unrelated charge to `5240`, **When** financial reports open, **Then** HTTP `200` separates 0.750 KWD waste from the remaining 1.000 KWD, totals 1.750 KWD once and preserves 21.000 pieces.
+- **AC-US6.5** **Given** a supermarket with 0.750 KWD posted waste and another 1.000 KWD unrelated charge to `5500`, **When** financial reports open, **Then** HTTP `200` separates 0.750 KWD waste from the remaining 1.000 KWD, totals 1.750 KWD once and preserves 21.000 pieces.
 
 ---
 
@@ -370,7 +354,7 @@ Create posted waste, an independent stock-count shortage, a return-to-waste entr
 | Four-decimal entered quantity | Preserve the valid input and require exact three-decimal physical representation. |
 | Recipe preparation waste percentage | Apply the established recipe calculation once. Never automatically create another waste deduction for its existing allowance. |
 | Kitchen withdrawal before preparation | Preserve withdrawal evidence without automatically consuming ingredients. |
-| Kitchen withdrawal after preparation | Follow the PM-selected classification rule and prevent duplicate consumption. |
+| Kitchen withdrawal after preparation | Follow the Q3 classification rule and prevent duplicate consumption. |
 | Sale void after kitchen settlement | Preserve existing restaurant settlement and reopening rules. No inferred second disposal. |
 | Customer return after batch expiry | Restore the original allocation as unavailable or immediately dispose of the identified returned share. |
 | Partial return in a different unit | Preserve original commercial entitlement and historical conversion evidence. |
@@ -416,7 +400,7 @@ Manual, customer-return and reversal reasons MUST be trimmed to 1–100 characte
 
 Each new physical deduction requires one active, authorised warehouse. Derive its branch and verify operating scope. Manual commands require an explicit location. Returns follow FR-047.
 
-For unconsumed kitchen demand use one resolver in withdrawal, ordinary settlement and final split settlement. Resolve the locked order branch and applicable parent shift. Use its assigned warehouse if present, otherwise choose the first active tenant warehouse of that branch ordered by `isDefault DESC, id ASC` as in `resolveSaleStockLocation`. Validate activity even on the shift path. Refuse an invalid or inactive assigned site or no candidate with `404 WAREHOUSE_NOT_FOUND`, branch disagreement with `409 BRANCH_MISMATCH` and access failure under FR-046. Never fall through from a bad assignment or shop for a warehouse with stock. No balance row means zero under the 025 key lock. Refuse insufficient free supply with `400 INSUFFICIENT_STOCK`.
+For unconsumed kitchen demand use one resolver in withdrawal, ordinary settlement and final split settlement. Resolve the locked order branch and applicable parent shift. Use its assigned warehouse if present, otherwise use the active default warehouse of that tenant and branch. Validate activity even on the shift path. Refuse an invalid or inactive assigned site or no candidate with `404 WAREHOUSE_NOT_FOUND`, branch disagreement with `409 BRANCH_MISMATCH` and access failure under FR-046. Never fall through from a bad assignment or shop for a warehouse with stock. No balance row means zero under the 025 key lock. Refuse insufficient free supply with `400 INSUFFICIENT_STOCK`.
 
 Persist the resolved site with each demand allocation. Recheck assignment, activity, branch and winner under protection before posting. Restart on drift. Previously consumed shares always reference their original movement location and historical branch, even if now inactive. Require historical scope and matching evidence. Never move them to a current default. No location resolution for unsent or unconsumed “not made” shares.
 
@@ -425,7 +409,7 @@ Persist the resolved site with each demand allocation. Recheck assignment, activ
 - **AC-FR-003.1** **Given** A contains 24.000 M and B contains 12.000 M, **When** three pieces are discarded in B, **Then** HTTP `200` leaves A at 24.000 and B at 9.000, charges 0.750 KWD to B and stamps B's branch.
 - **AC-FR-003.2** **Given** the same inventory, **When** no warehouse is provided, **Then** HTTP `400 WAREHOUSE_REQUIRED` leaves both balances unchanged and commits 0.000 KWD.
 - **AC-FR-003.3** **Given** a conflicting warehouse and branch, **When** submitted, **Then** HTTP `409 BRANCH_MISMATCH` changes stock by 0.000 and commits 0.000 KWD.
-- **AC-FR-003.4** **Given** two active warehouses A (default) and B (shift), each with F, **When** K is discarded or settled on independent fixtures, **Then** HTTP `200` leaves A at 10.000 and B at 9.500 kg with 0.600 KWD cost. Without a shift assignment only A falls. With assigned B inactive expect `404 WAREHOUSE_NOT_FOUND`, with B missing its stock row expect `400 INSUFFICIENT_STOCK`, both with zero expense.
+- **AC-FR-003.4** **Given** two active warehouses A (default) and B (shift), each with F, **When** K is discarded or settled on independent fixtures, **Then** HTTP `200` leaves A at 10.000 and B at 9.500 kg with 0.600 KWD cost. Without a shift assignment only A falls. Without an assignment or an active branch default expect `404 WAREHOUSE_NOT_FOUND` even if another warehouse has stock. With assigned B inactive expect `404 WAREHOUSE_NOT_FOUND`, with B missing its stock row expect `400 INSUFFICIENT_STOCK`, both with zero expense.
 
 **FR-004 — Stock eligibility**
 
@@ -475,7 +459,7 @@ Direct quantity updates and independent movement insertion are prohibited.
 
 Each physical waste movement MUST have an unambiguous source classification, waste identity, source-line identity, warehouse, actor, exact base quantity, posting position and running balance.
 
-Use the existing signed `adjustment` convention for physical loss and restoration. Distinguish standalone waste, return waste, kitchen waste and waste reversal through durable reference identities.
+Use the existing signed `adjustment` convention for physical loss and restoration. Distinguish standalone waste, return waste, kitchen waste and waste reversal through durable reference identities. Classify physical waste by movement type and reason using the scoped event kind and its recorded reason. A negative sign, free text or GL account alone is insufficient.
 
 **Acceptance criteria**
 
@@ -749,24 +733,16 @@ Costs MUST use exact integer minor-unit arithmetic with half-up line rounding. S
 - **AC-FR-032.2** **Given** an independently proven zero-cost item with five pieces, **When** two pieces are discarded, **Then** HTTP `200` leaves three pieces, records 0.000 KWD cost and creates no unnecessary zero-value GL entry.
 - **AC-FR-032.3** **Given** five pieces without required valuation evidence, **When** two are discarded, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves five and commits 0.000 KWD.
 
-**FR-033 — Waste expense account**
+**FR-033 — Shared Stock Adjustment posting**
 
-Before any required positive-value ordinary waste posting, resolve the approved company waste expense and its actual counterpart. Use Inventory for a new physical loss and the original consumption expense for a reclassification. Validate original identities on reversal.
+Every required ordinary waste debit MUST use the company’s existing `defaultStockAdjustmentAccountId` for `5500 Stock Adjustment` in `src/lib/accounting/default-coa.ts`. Credit Inventory for a physical loss or the original recognised consumption expense for a reclassification. A full reversal credits the original Stock Adjustment leg.
 
-Use `defaultWasteAccountId` for each company. Reuse the unique eligible restaurant `5280 Waste & Spoilage` or supermarket `5240 Shrinkage & Loss` under `5200`. Provision a new `Waste & Spoilage` expense leaf for retail, auto_service, dealership and salon. Apply the 025 additive provisioning pattern on existing charts and seed new charts. Never overwrite custom accounts, reset cleared settings or derive a posting target by number.
-
-Require a distinct active same-tenant, company-currency expense leaf with the intended identity and eligible parent. Refuse ambiguous, missing or conflicting mappings when needed. Never use the general adjustment, rounding, COGS or unrelated business account as a substitute. Identify waste in reports by the linked event even when another expense shares the leaf.
-
-For settings updates use field presence. An omitted mapping retains its value, explicit null clears it and a UUID sets it. Validate the resulting tuple on any affected change, including Stock-only or rounding-only changes. Clearing a mapping never selects a fallback or triggers later repopulation. A missing mapping blocks only postings requiring it.
+Validate the mapped account under lock as an active, postable expense of the same tenant and currency, distinct from its counterpart and the rounding account. If a required mapping is missing or invalid, refuse the whole transaction with `409 STOCK_ADJUSTMENT_ACCOUNT_UNAVAILABLE`. Never select an account by number or change the chart or settings. Zero and suppressed ordinary legs require no adjustment mapping.
 
 **Acceptance criteria**
 
-- **AC-FR-033.1** **Given** a restaurant with valid Waste & Spoilage and Inventory mappings, **When** three pieces of M are discarded, **Then** HTTP `200` leaves 21.000 and debits waste expense 0.750 KWD while crediting Inventory 0.750 KWD.
-- **AC-FR-033.2** **Given** a positive-value loss without the approved waste mapping, **When** submitted, **Then** HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
-- **AC-FR-033.3** **Given** a dealership whose `5280` represents Demo Vehicle Expense, **When** a 0.750 KWD waste is posted, **Then** HTTP `200` leaves 21.000 of M, charges its dedicated leaf 0.750 KWD and posts 0.000 KWD to Demo Vehicle Expense.
-- **AC-FR-033.4** **Given** supermarket M and the valid existing leaf, **When** three pieces are discarded, **Then** HTTP `200` leaves 21.000 and debits mapped `5240` by 0.750 KWD.
-- **AC-FR-033.5** **Given** each of retail, auto_service, dealership and salon with M, **When** setup or additive backfill runs twice and three pieces are discarded, **Then** HTTP `200` leaves 21.000 and charges exactly one new mapped leaf 0.750 KWD with no historical GL.
-- **AC-FR-033.6** **Given** M with conflicting custom or duplicate target numbers, wrong currency, invalid parent, foreign or cleared mapping, **When** backfill repeats and a positive posting needs the unresolved mapping, **Then** HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves 24.000 and 0.000 KWD new expense without changing existing accounts or settings.
+- **AC-FR-033.1** **Given** M in each of retail, restaurant, supermarket, auto_service, dealership and salon with valid mappings, **When** three pieces are discarded, **Then** HTTP `200` leaves 21.000 pieces, debits the existing `5500` by 0.750 KWD and credits Inventory by 0.750 KWD exactly once.
+- **AC-FR-033.2** **Given** M with a missing, inactive, foreign or otherwise invalid `5500` mapping, **When** three pieces are discarded, **Then** HTTP `409 STOCK_ADJUSTMENT_ACCOUNT_UNAVAILABLE` preserves 24.000 pieces and commits no movement, waste event or GL entry.
 
 **FR-034 — Ordinary waste GL posting**
 
@@ -776,7 +752,7 @@ A physical standalone disposal is an inventory accounting event independent of `
 
 **Acceptance criteria**
 
-- **AC-FR-034.1** **Given** M with effective inventory posting configuration, **When** four pieces are discarded, **Then** HTTP `200` leaves 20.000, debits waste expense 1.000 KWD, credits Inventory 1.000 KWD and creates no cash movement.
+- **AC-FR-034.1** **Given** M with effective inventory posting configuration, **When** four pieces are discarded, **Then** HTTP `200` leaves 20.000, debits `5500` by 1.000 KWD, credits Inventory 1.000 KWD and creates no cash movement.
 - **AC-FR-034.2** **Given** the same fixture with sales auto-posting disabled, **When** standalone disposal is posted, **Then** HTTP `200` leaves 20.000 and recognises the same 1.000 KWD loss once.
 - **AC-FR-034.3** **Given** an accounting failure, **When** the operation reaches its expense posting, **Then** HTTP `500 GL_POSTING_FAILED` preserves 24.000 and commits 0.000 KWD.
 
@@ -790,7 +766,7 @@ When ordinary sale/refund auto-posting is disabled, the system MUST preserve the
 
 **Acceptance criteria**
 
-- **AC-FR-035.1** **Given** R with ordinary auto-posting enabled, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, restores Inventory 0.500 KWD against COGS, then expenses 0.500 KWD against Inventory. Net Inventory change is 0.000 KWD, physical stock remains 20.000 and net COGS decreases by 0.500 KWD.
+- **AC-FR-035.1** **Given** R with ordinary auto-posting enabled, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, restores Inventory 0.500 KWD against COGS, then debits `5500` by 0.500 KWD against Inventory. Net Inventory change is 0.000 KWD, physical stock remains 20.000 and net COGS decreases by 0.500 KWD.
 - **AC-FR-035.2** **Given** R with ordinary auto-posting disabled, **When** two pieces are returned as waste, **Then** HTTP `200` preserves the 0.700 KWD commercial refund, leaves 20.000 pieces, stores 0.500 KWD waste cost and produces zero ordinary return/disposal GL cost legs. Reporting distinguishes measured loss from posted expense.
 - **AC-FR-035.3** **Given** the second required accounting leg fails, **When** committing the return, **Then** HTTP `500 GL_POSTING_FAILED` preserves 20.000, 0.000 KWD refund and zero new loss.
 
@@ -812,7 +788,7 @@ D = s × (V − A)
 
 A non-zero pair requires `defaultStockRoundingDifferencesAccountId` and the distinct eligible `defaultStockAccountId`.
 
-No fallback to `5900`, `5500`, COGS, the waste expense account, an account-number lookup or another account is permitted.
+No fallback to `5900`, `5500`, COGS, an account-number lookup or another account is permitted.
 
 **Acceptance criteria**
 
@@ -827,7 +803,7 @@ The 025 compensation contract MUST preserve the original allocated `A`, `V`, dif
 
 A paired waste return MUST post each required movement-level pair independently. Opposite differences cannot be omitted through document-level netting.
 
-For a linked issue of magnitude Q use 025 plan lines 508–512 and 026 plan lines 82–88. At cumulative compensated quantity x, half-up each target `abs(D0) × x / Q` and `min(A0,V0) × x / Q` in minor units, then subtract earlier allocations. Add the resulting difference to the originally larger side. Never round A and V independently. Allocate across both dispositions in locked source order and exhaust the final residual. Retain live shares after an out-of-order release and restart only over the unallocated remainder. The receipt reverses the saved sign. The disposal reverses that precise receipt allocation without releasing customer entitlement. Revalidate current required mappings and use the saved eligible account IDs for both paired legs even after defaults change. A proven pre-Q7 issue has A = V at its historical allocation, D = 0. Missing required post-cutover evidence is an error.
+For a linked issue of magnitude Q use 025 plan lines 508–512 and 026 plan lines 82–88. At cumulative compensated quantity x, half-up each target `abs(D0) × x / Q` and `min(A0,V0) × x / Q` in minor units, then subtract earlier allocations. Add the resulting difference to the originally larger side. Never round A and V independently. Allocate across both dispositions in locked source order and exhaust the final residual. Retain live shares after an out-of-order release and restart only over the unallocated remainder. The receipt reverses the saved sign. The disposal reverses that precise receipt allocation without releasing customer entitlement. Revalidate current required mappings and use the saved eligible account IDs for both paired legs even after defaults change. A proven issue before the 025 rounding cutover has A = V at its historical allocation, D = 0. Missing required post-cutover evidence is an error.
 
 Track releases against the original issue interval. For waste immediately consume that same interval, leaving no released quantity from that share. Restock releases its share once. Neither leg advances a fresh issue cursor or resets, rewinds or rewrites a newer cost version. Keep commercial allocation independent.
 
@@ -837,7 +813,7 @@ Track releases against the original issue interval. For waste immediately consum
 - **AC-FR-037.2** **Given** the original standalone carton disposal, **When** reversed, **Then** HTTP `200` restores 24.000 pieces, reverses 10.000 KWD waste expense and credits the original rounding account 0.008 KWD.
 - **AC-FR-037.3** **Given** a required original rounding account is unavailable, **When** compensation is attempted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves zero remaining pieces and original 10.000 KWD expense.
 - **AC-FR-037.4** **Given** one 24-piece C issue, **When** returning 1 then 23 as waste, **Then** HTTP `200` twice leaves zero pieces and saves (A,V,D receipt,D disposal) in fils of (417,417,0,0) and (9583,9591,+8,−8). Total waste 10.000 KWD. Restock the first instead and leave one piece with 9.583 KWD waste. Restock the second instead and leave 23 pieces with 0.417 KWD waste and only the +8 receipt pair.
-- **AC-FR-037.5** **Given** a 9.992 KWD issue of 24 at rounded rate 0.416, **When** wasting 1 then 23 after changing valid defaults and cost version, **Then** HTTP `200` twice saves (416,416,0,0) and (9576,9568,−8,+8) on original accounts, zero net stock change, 9.992 KWD loss and unchanged newer cursor. Repeat with proven pre-Q7 evidence, A allocated by historical cost, V equal to A, zero pairs.
+- **AC-FR-037.5** **Given** a 9.992 KWD issue of 24 at rounded rate 0.416, **When** wasting 1 then 23 after changing valid defaults and cost version, **Then** HTTP `200` twice saves (416,416,0,0) and (9576,9568,−8,+8) on original accounts, zero net stock change, 9.992 KWD loss and unchanged newer cursor. Repeat with evidence predating the 025 rounding cutover, A allocated by historical cost, V equal to A, zero pairs.
 
 - **AC-FR-037.6** **Given** a 9.996 KWD issue of 24 at rounded rate 0.417 (V = 10008 fils), **When** returning 1 then 23 as waste, **Then** HTTP `200` twice saves (A,V,D receipt,D disposal) of (417,418,+1,−1) then (9579,9590,+11,−11) in fils. Both first targets round half up, 416.5 to 417 and 0.5 to 1. Independent rounding of V would incorrectly give 417. Require zero net stock change, 9.996 KWD loss and four distinct 5910 pairs.
 
@@ -849,7 +825,7 @@ The system MUST use an eligible accounting period, company currency and authoris
 
 - **AC-FR-038.1** **Given** an open accounting period and a 0.750 KWD disposal, **When** posting succeeds, **Then** HTTP `200` records equal debit and credit totals, leaves 21.000 pieces and has one traceable ordinary loss.
 - **AC-FR-038.2** **Given** no eligible posting period, **When** the disposal is submitted, **Then** HTTP `409 WASTE_POSTING_PERIOD_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
-- **AC-FR-038.3** **Given** an attempt to substitute another tenant's expense account, **When** submitted, **Then** HTTP `400 VALIDATION_FAILED` preserves 24.000 and commits 0.000 KWD without disclosing the account.
+- **AC-FR-038.3** **Given** valid server mappings, **When** a client submits another tenant's account ID as a posting override, **Then** HTTP `400 VALIDATION_FAILED` preserves 24.000 and commits 0.000 KWD without disclosing the account.
 
 #### F. Corrections and restaurant withdrawals
 
@@ -919,7 +895,7 @@ Use the [ingredient accounting lifecycle](#reclassification-of-previously-consum
 **Acceptance criteria**
 
 - **AC-FR-043.1** **Given** two meals each requiring 0.500 kg and 10.000 kg initial stock, **When** one prepared meal is discarded and the remaining meal is settled, **Then** HTTP `200` on both operations leaves 9.000 kg, recognises 0.600 KWD waste and 0.600 KWD ordinary consumption.
-- **AC-FR-043.2** **Given** K already consumed 0.500 kg, **When** its eligible cost is reclassified as waste, **Then** HTTP `200` leaves 9.500 kg, recognises 0.600 KWD waste and creates zero additional physical movements.
+- **AC-FR-043.2** **Given** K already consumed 0.500 kg, **When** its eligible cost is reclassified as waste, **Then** HTTP `200` leaves 9.500 kg, debits `5500` and credits original COGS by 0.600 KWD and creates zero additional physical movements.
 - **AC-FR-043.3** **Given** that corrected order is reopened and settled again without further ingredient demand, **When** completed, **Then** HTTP `200` leaves 9.500 kg and the cumulative waste remains 0.600 KWD.
 - **AC-FR-043.4** **Given** two K settled once, **When** the invoice is voided, one made share is discarded on reopen and the remaining meal reissued, **Then** HTTP `200` on each eligible transition leaves 9.000 kg, 0.600 KWD effective COGS and 0.600 KWD waste with no second issue. Repeat with auto-post off for zero ordinary entries and 0.600 KWD measured waste. Whole cancellation of both made shares instead leaves 1.200 KWD measured waste and zero effective COGS.
 
@@ -967,6 +943,7 @@ Line edits and order cancellation require `takeRestaurantOrders` and applicable 
 - **AC-FR-046.5** **Given** a kitchen operator permitted to withdraw K without `manageItems`, **When** “made and thrown away” is requested, **Then** HTTP `403 FORBIDDEN` leaves 10.000 kg and 0.000 KWD waste.
 - **AC-FR-046.6** **Given** a three-piece M loss, **When** a user without `manageItems` requests reversal, **Then** HTTP `403 FORBIDDEN` preserves 21.000 pieces and 0.750 KWD waste.
 - **AC-FR-046.7** **Given** a successful last-sent-line cancellation of made K, **When** replaying after independently revoking `manageRestaurantOrders`, `takeRestaurantOrders` or `manageItems`, **Then** return HTTP `403` without the saved result. Retain one 3.000 KWD void, 9.500 kg and one 0.600 KWD loss. Permission lookup failure returns `503 PERMISSIONS_UNAVAILABLE`.
+- **AC-FR-046.8** **Given** an authorised company operator with `manageItems` and a three-piece M loss, **When** reading waste history with and without `viewReports`, **Then** both requests return HTTP `200` and the same quantity and reason. Only the first exposes the 0.750 KWD cost or derived totals. Neither read changes stock.
 
 **FR-047 — Cross-branch customer returns**
 
@@ -1043,16 +1020,16 @@ Summary totals MUST use tenant-local day and week boundaries and distinguish rec
 
 **FR-052 — Waste Analysis classification**
 
-Waste Analysis MUST use explicit waste relationships and immutable measured cost.
+Waste Analysis MUST classify physical waste and reversals by stock movement type and reason through the scoped `adjustment` link, waste kind and recorded reason (FR-008). Use immutable measured cost. Include a kitchen reclassification once through its original consumption link and disposal decision without creating another movement. The shared account cannot identify waste.
 
 Exclude unrelated count shortages, transfer losses, generic adjustments, opening balances, internal reclassifications without a new waste event and ordinary recipe consumption.
 
 **Acceptance criteria**
 
-- **AC-FR-052.1** **Given** 0.750 KWD posted waste, 1.000 KWD count shortage and 0.500 KWD transfer loss, **When** Waste Analysis is opened, **Then** HTTP `200` reports 0.750 KWD waste, one waste event and zero additional stock changes.
+- **AC-FR-052.1** **Given** two negative `adjustment` movements posted to `5500` for 0.750 KWD of spoilage and a 1.000 KWD count shortage, plus a 0.500 KWD transfer loss, **When** Waste Analysis groups events by stock movement type and reason, **Then** HTTP `200` returns one waste event under `adjustment` / `spoilage` for 0.750 KWD. It excludes the count shortage and transfer loss and leaves stock unchanged.
 - **AC-FR-052.2** **Given** the wasted item's current cost later doubles, **When** the same historical period is requested, **Then** HTTP `200` still reports 0.750 KWD without stock changes.
 - **AC-FR-052.3** **Given** one kilogram of F and three individual pieces of M discarded, **When** results are aggregated, **Then** HTTP `200` shows separate quantity totals by compatible base unit and 1.950 KWD combined, preserving 9.000 kg and 21.000 pieces.
-- **AC-FR-052.4** **Given** a supermarket with 0.750 KWD waste and 1.000 KWD unrelated expense on `5240`, **When** profit and loss is requested, **Then** HTTP `200` separates the 0.750 KWD waste component, leaves total expense 1.750 KWD and preserves 21.000 pieces.
+- **AC-FR-052.4** **Given** a supermarket with 0.750 KWD waste and 1.000 KWD unrelated expense on `5500`, **When** profit and loss is requested, **Then** HTTP `200` separates the 0.750 KWD waste component, leaves total expense 1.750 KWD and preserves 21.000 pieces.
 
 **FR-053 — Financial and operational reader consistency**
 
@@ -1060,7 +1037,7 @@ Sales, customer, tender, loyalty, commission, shift, margin, stock and batch rea
 
 The same customer refund or inventory loss MUST NOT be counted twice.
 
-In `getProfitAndLoss` classify each posted GL row before account grouping. Count only the linked waste expense leg as signed debit less credit, including reversals on their own dates. Preserve other 5240 activity, COGS credits, rounding and all original totals. Apply identical posting-date, cost-center and scope predicates for both current and comparison periods.
+In `getProfitAndLoss` follow each scoped expense-entry link to the FR-052 classification before account grouping. Count only the linked waste expense leg as signed debit less credit, including reversals on their own dates. Preserve other `5500` activity, COGS credits, rounding and all original totals. Apply identical posting-date, cost-center and scope predicates for both current and comparison periods.
 
 **Acceptance criteria**
 
@@ -1153,7 +1130,7 @@ For 3.000 pieces at 0.250 KWD each.
 
 | Account | Debit KWD | Credit KWD |
 |---|---:|---:|
-| Approved Waste Expense | 0.750 | 0.000 |
+| `5500 Stock Adjustment` | 0.750 | 0.000 |
 | Inventory / Stock | 0.000 | 0.750 |
 | **Total** | **0.750** | **0.750** |
 
@@ -1180,14 +1157,14 @@ The same financial refund and original cost reversal apply when ordinary GL post
 
 | Account | Debit KWD | Credit KWD |
 |---|---:|---:|
-| Approved Waste Expense | 0.500 | 0.000 |
+| `5500 Stock Adjustment` | 0.500 | 0.000 |
 | Inventory / Stock | 0.000 | 0.500 |
 
 Combined cost-side effect:
 
 | Account | Net debit KWD | Net credit KWD |
 |---|---:|---:|
-| Approved Waste Expense | 0.500 | 0.000 |
+| `5500 Stock Adjustment` | 0.500 | 0.000 |
 | Cost of Goods Sold | 0.000 | 0.500 |
 | Inventory / Stock | 0.000 | 0.000 |
 
@@ -1199,7 +1176,7 @@ For 24 pieces costing exactly 10.000 KWD and displaying 0.417 KWD per piece.
 
 | Account | Debit KWD | Credit KWD |
 |---|---:|---:|
-| Approved Waste Expense | 10.000 | 0.000 |
+| `5500 Stock Adjustment` | 10.000 | 0.000 |
 | Inventory / Stock — ordinary posting | 0.000 | 10.000 |
 | `5910 Stock rounding differences` | 0.008 | 0.000 |
 | Inventory / Stock — rounding | 0.000 | 0.008 |
@@ -1211,11 +1188,11 @@ No waste amount may be recalculated as 10.008 KWD merely because that is the rou
 
 #### Reclassification of previously consumed kitchen ingredients
 
-When the original ingredient cost was already recognised in COGS and the PM-selected workflow confirms disposal:
+When the original ingredient cost was already recognised in COGS and the permitted user confirms disposal:
 
 | Account | Debit KWD | Credit KWD |
 |---|---:|---:|
-| Approved Waste Expense | 0.600 | 0.000 |
+| `5500 Stock Adjustment` | 0.600 | 0.000 |
 | Original recognised consumption expense | 0.000 | 0.600 |
 
 Physical stock change is 0.000 kg. No additional rounding pair is created without a physical movement.
@@ -1225,7 +1202,7 @@ Physical stock change is 0.000 kg. No additional rounding pair is created withou
 | Ordinary or final split settlement | Allocate the W08 movement's exact A once across ingredient portions by cumulative exact contribution with final residual. When enabled, post Dr COGS / Cr Inventory for A once under a separately identifiable consumption voucher. Exclude this component from commercial sale COGS on every path, including earlier split invoices. Preserve independent product costs. When disabled record suppression, or record proven zero. |
 | Commercial void, payment reversal, split replacement or reopen | Commercial vouchers reverse normally. Retain the consumption voucher, physical issue and 025 rounding. Where a proven ingredient component is embedded in a reversed sale voucher, restore just that reversed component once with Dr original COGS / Cr original Inventory linked to the reversal, in the same void transaction. Require exact original accounts, amount, period validation and cost center. |
 | Previously reversed commercial component with surviving physical issue | Before reclassification or reissue fold all effective voucher links under lock. If a proven originally posted component was reversed without retention, post the same balancing restoration once in the current eligible period. A reversal is not suppression. Missing or ambiguous allocation or voucher evidence refuses the whole action with `409 STOCK_LEDGER_INCONSISTENT`. Never infer cost from the menu price. |
-| Withdrawal or full cancellation | For each made share with effective recognised consumption, post Dr Waste / Cr original COGS once at its saved share as above. For originally suppressed or zero shares record measured evidence only. For new physical waste post Dr Waste / Cr Inventory for positive A independently of sale settings. Unsent and “not made” create no expense. Refuse contradiction under FR-042. |
+| Withdrawal or full cancellation | For each made share with effective recognised consumption, post Dr `5500` / Cr original COGS once at its saved share as above. For originally suppressed or zero shares record measured evidence only. For new physical waste post Dr `5500` / Cr Inventory for positive A independently of sale settings. Unsent and “not made” create no expense. Refuse contradiction under FR-042. |
 | Reissue and replay | Carry retained, suppressed and reclassified shares forward without charging them again, regardless of changed defaults or auto-post flag. Issue only fresh eligible demand. Preserve discarded identities through cancellation. Replay returns the stored projection with no posting. |
 | Proven full W08 physical compensation in the inherited helper | Require intact unclaimed shares, reverse effective recognition once on original accounts and let 025 reverse physical pairs. Only then may new settlement consume anew. No standalone reversal permission. |
 
@@ -1379,7 +1356,7 @@ The following codes define the required behaviour for station-specific cases and
 | 404 | `ROW_NOT_FOUND` | Missing or inaccessible requested document |
 | 404 | `ITEM_NOT_FOUND` | Missing or inaccessible requested item |
 | 404 | `WAREHOUSE_NOT_FOUND` | Missing or inaccessible requested warehouse |
-| 409 | `WASTE_ACCOUNT_UNAVAILABLE` | Required approved waste expense mapping unavailable |
+| 409 | `STOCK_ADJUSTMENT_ACCOUNT_UNAVAILABLE` | Required Stock Adjustment (`5500`) mapping unavailable or invalid |
 | 409 | `WASTE_POSTING_PERIOD_UNAVAILABLE` | No eligible posting period |
 | 409 | `WASTE_ALREADY_REVERSED` | Original loss already compensated |
 | 409 | `WASTE_IMMUTABLE` | Attempted mutation of committed evidence |
@@ -1530,7 +1507,7 @@ Required coverage includes:
 13. Commercial component allocation, tender caps, customer credit and shift protection.
 14. Restaurant split ownership, invoice void, reopening and reissue.
 15. Raw ingredient waste, prepared withdrawal and previously consumed ingredient reclassification.
-16. Existing and proposed chart mappings across all six business types.
+16. Shared Stock Adjustment (`5500`) posting across all six business types, missing mapping refusal and waste classification by movement type and reason.
 17. 10.000 KWD per 24-piece valuation, dedicated rounding and original compensation.
 18. Mandatory failure with missing `5910`, including valid `5900` and disabled document auto-posting.
 19. Transaction rollback after each physical, commercial and financial persistence stage.
@@ -1612,7 +1589,7 @@ This is a heavy station requiring the established independent money, inventory a
 
 11. No historical record is treated as proven physical waste solely because its notes, reference text or adjustment sign suggest damage.
 
-12. The [clarifications](#clarifications) are fixed. Only the explicitly listed new owner questions remain open.
+12. The [owner answers](#clarifications) govern all six business types.
 
 ## Out of Scope
 
@@ -1631,4 +1608,4 @@ This is a heavy station requiring the established independent money, inventory a
 - New offline waste authoring and offline return functionality.
 - A redesign of recipe production, manufacturing or work-in-progress costing.
 - Unrelated permission, accounting and report redesign.
-- Independent approval hierarchies beyond the PM-selected correction and kitchen decisions.
+- Independent approval hierarchies beyond the confirmed correction and kitchen decisions.

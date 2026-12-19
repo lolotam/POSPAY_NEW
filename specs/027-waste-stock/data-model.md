@@ -18,13 +18,13 @@ One `waste_log` row per standalone line, return waste line, grouped ingredient e
 | `WasteLog.reason` | Widen to varchar(500). Preserve legacy verbatim. For kitchen and reclassification copy the exact validated parent reason (1–500). Otherwise require trimmed 1–100 on new entries. |
 | `WasteLog.notes` | Optional, at most 5,000 characters. |
 | `WasteLog.costAmount` | Non-negative historical magnitude in company currency, widen to `numeric(16,3)`. Required for new entries. Legacy null stays unknown. Sign comes from event kind. |
-| `WasteLog.movementId` | Unique scoped 025 movement for each physical event. Absent for legacy and reclassification. Link the disposal, with the original receipt retained through the return line. |
+| `WasteLog.movementId` | Unique scoped 025 movement for each physical event. Absent for legacy and reclassification. Classify the signed `adjustment` by the linked event kind and reason. Link the disposal, with the original receipt retained through the return line. |
 | `WasteLog.reversesId` | Unique scoped reference from reversal to a manual entry only. Match entire quantity, location, cost and original movement. |
 | `WasteLog.replacementForId` | Optional unique scoped link from a new manual entry to an authorised reversal. No changes to prior events. |
 | `WasteLog.accountingState` | `posted`, `zero`, `suppressed` or `legacy`. Posted events require one balanced ordinary voucher with original account IDs and period. Rounding belongs exclusively to the movement. |
 | `WasteLog.operationalTenantId` | Generated NULL only for legacy, otherwise tenant ID. Use MATCH SIMPLE composite references to tenant-qualified parents with required non-null IDs on new events. |
 | `WasteLog.legacyReferenceIssue` | Migration-only unresolved item, unit or actor classification, nullable when clean. Preserve original IDs without linking to foreign data. |
-| `WasteLog.expenseEntryId` | Unique tenant-qualified GL expense leg for posted waste or reversal only. Match voucher, signed amount, account, currency, date and cost center. Exclude counterpart and 5910. |
+| `WasteLog.expenseEntryId` | Unique tenant-qualified GL expense leg for posted waste or reversal only. Use the existing Stock Adjustment (`5500`) mapping under FR-033 and its original leg for reversals. Match voucher, signed amount, account, currency, date and cost center. Exclude counterpart and 5910. |
 
 Persist the authenticated actor, server timestamp, historical label, company currency, original conversion snapshot, canonical request fingerprint and source identity with each applicable event. Index tenant plus branch, recorded time and ID for pagination and tenant plus source for lookup. Resolve reversal status by join. Preserve stored replay results beyond HTTP cache expiry through operation and source evidence.
 
@@ -47,7 +47,6 @@ Reference the scoped command from each new loss, void and accepted keyed return.
 
 | Field | Constraint |
 |---|---|
-| `AccountingSettings.defaultWasteAccountId` | Nullable scoped chart FK. Validate the effective mapping and original compensation accounts under lock per FR-033. |
 | `SaleItem.disposition` | `restock` or `waste` on eligible new physical return lines. Omission means restock. Preserve null on historical and unrelated lines. Unique scoped return-line link on its waste event. |
 | `WithdrawalShare.withdrawalId` | Required scoped FK to one `restaurant_order_item_voids` parent. Keep `void_correction` unique and selling amount on that parent. No historical children inferred. |
 | `WithdrawalShare.offset` | Integer ≥ 0, unique per tenant and parent. Starts a half-open interval in the projected take mapped to original portions. |
@@ -78,4 +77,4 @@ Use immutable allocation evidence for ordinary W08 consumption even when no wast
 | `IngredientCostLeg.kind` | Recognition, commercial reversal, retention, reclassification or physical compensation. Link each successor to its predecessor and causal document. A reversal can be restored once. |
 | `IngredientCostLeg.voucher` | Required immutable tenant voucher and debit/credit entry references, original accounts, currency, period and cost center for each posted leg. Unique per allocation, effect and source share. No legs for suppressed or zero cost. |
 
-Validate signed effective totals per [FR-043 lifecycle](spec.md#reclassification-of-previously-consumed-kitchen-ingredients) at commit and in audit. A grouped voucher can cover multiple allocations only when its links exactly exhaust its entries. A waste expense leg belongs to one event. Defer all new account FKs to transaction end, including historical and settings references.
+Validate signed effective totals per [FR-043 lifecycle](spec.md#reclassification-of-previously-consumed-kitchen-ingredients) at commit and in audit. A grouped voucher can cover multiple allocations only when its links exactly exhaust its entries. A waste expense leg belongs to one event. Defer all new account FKs to transaction end.
