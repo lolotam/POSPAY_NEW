@@ -288,6 +288,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
         tenantId, depositId: deposit.id, operationId: key, purpose: refund.purpose, amount: refund.amount,
         currency: refund.currency, branchId, requestedBy: access.actor.id, reason: 'Verified nonpayment', state: 'due',
         checkoutMethod: refund.checkoutMethod,
+        // Station 4.11 (Carbon round 7): an adjustment request is refused by
+        // the database when it names no approver, so the request that replaces
+        // the refused payout keeps the approver of the original request.
+        approvedBy: refund.approvedBy,
         // Station 4.11 (Carbon round 5, finding 5): the request that replaces
         // the refused one NAMES it, so the database can refuse a writer that
         // refuses two payouts with a single replacement.
