@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { accountingSettings, taxTemplateItems, taxTemplates } from '@/lib/db/schema'
+import { accountingSettings, costCenters, taxTemplateItems, taxTemplates } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 
@@ -65,6 +65,18 @@ export async function GET(_request: NextRequest) {
         columns: { defaultTaxTemplateId: true },
       })
 
+      // Whether the company has an active cost center. It is a yes or no, no
+      // accounting data, so the screens that price a document may require a
+      // cost center at checkout without reading the accounting module.
+      const [costCenter] = await db.select({ id: costCenters.id })
+        .from(costCenters)
+        .where(and(
+          eq(costCenters.tenantId, session.user.tenantId),
+          eq(costCenters.isGroup, false),
+          eq(costCenters.isActive, true),
+        ))
+        .limit(1)
+
       return NextResponse.json({
         templates: templates.map((template) => ({
           id: template.id,
@@ -80,6 +92,7 @@ export async function GET(_request: NextRequest) {
           })),
         })),
         defaultTemplateId: settings?.defaultTaxTemplateId ?? null,
+        hasCostCenters: !!costCenter,
       })
     })
   } catch (error) {

@@ -1,6 +1,6 @@
 import type { Session } from 'next-auth'
 import type { CompanySession } from '@/lib/auth'
-import { hasPermission, sessionEffectiveRole } from '@/lib/auth/roles'
+import { arePermissionOverridesUnavailable, hasPermission, sessionEffectiveRole } from '@/lib/auth/roles'
 import { allowedOrderTypesFor, type RestaurantOrderType } from './restaurant-order-type-policy'
 
 /**
@@ -48,6 +48,29 @@ export function canTakeOrderType(
   type: string,
 ): boolean {
   return orderTypeAccess(session).types.includes(type as RestaurantOrderType)
+}
+
+/**
+ * May the effective role of this session handle an order of this type when
+ * the permission that opened the door is another one (the station of the
+ * restaurant dispatches a delivery with `manageRestaurantOrders`)?
+ *
+ * This reads only the allow-list of the role: it does not require
+ * `takeRestaurantOrders`, because a company may hand the station to a role
+ * without the order taking. It fails closed when the grants of the company
+ * are unknown.
+ */
+export function canRoleHandleOrderType(
+  session: Session | CompanySession | null,
+  type: string,
+): boolean {
+  const user = (session?.user ?? {}) as Record<string, unknown>
+  const tenantId = typeof user.tenantId === 'string' ? user.tenantId : undefined
+  // The owner takes no override, so the cache of the company is not his gate.
+  const isOwner = user.role === 'owner' && !user.customRoleId
+  if (!isOwner && arePermissionOverridesUnavailable(tenantId)) return false
+  const role = sessionEffectiveRole(session)
+  return allowedOrderTypesFor(role, true).includes(type as RestaurantOrderType)
 }
 
 /**

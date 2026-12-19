@@ -28,6 +28,18 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
     if (!session) return NextResponse.json({error:'Unauthorized'}, {status:401})
     const denied = requirePermission(session, 'takeRestaurantOrders')
     if (denied) return denied
+    // Once the kitchen got the order, withdrawing the last line cancels the
+    // order, and that cancellation is the work of the station of the
+    // restaurant, as in the order route. What was sent is read inside the
+    // transaction below, under the same locks as the write.
+    let mayManageOrders = true
+    {
+      const deniedManage = requirePermission(session, 'manageRestaurantOrders')
+      if (deniedManage) {
+        if (deniedManage.status === 503) return deniedManage
+        mayManageOrders = false
+      }
+    }
     const resource = validateParams(await params, z.object({id:z.string().uuid(),itemId:z.string().uuid()}))
     if (!resource.success) return resource.response
     const { id, itemId } = resource.data
@@ -65,6 +77,15 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
       const withdrawn = replace ? data.affectedSentQuantity! : Math.max(0,line.sentQuantity - quantity)
       if (quantity < 0 || withdrawn > line.sentQuantity ||
           (replace && data.affectedQuantity! - withdrawn > line.unsentQuantity)) refuse('Invalid quantity')
+      // Withdrawing the only line of the order cancels the order. Once the
+      // kitchen got the order, only the station of the restaurant may cancel
+      // it. The projection was read under the lock of the order, so a send or
+      // a cancel that races this write is serialized with it.
+      const cancelsOrder = !replace && quantity === 0 && current.items.length === 1
+      if (cancelsOrder && current.hasSent && !mayManageOrders) {
+        refuse('Only the station of the restaurant may cancel an order that was sent to the kitchen',
+          403,'INSUFFICIENT_PERMISSIONS')
+      }
       const { ids, affected } = await withdraw(db,current,line,withdrawn,{
         userId,openingId:opening?.id ?? null,at,reason:data.cancellationReason,correctionId:crypto.randomUUID(),
       })

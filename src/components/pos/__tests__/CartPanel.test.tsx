@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -657,6 +657,120 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(actions.contains(pay)).toBe(true)
   })
 
+  it('commits the typed tip and opens the payment with a single click on Pay Bill', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn((_amount: number) => new Promise<boolean>((resolve) => {
+      resolveTip = resolve
+    }))
+    const onOpenPayment = jest.fn()
+    renderRestaurantCart({ tipAmount: 0, onTipChange, onOpenPayment })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+    expect(onOpenPayment).not.toHaveBeenCalled()
+
+    await act(async () => { resolveTip(true) })
+    await waitFor(() => expect(onOpenPayment).toHaveBeenCalledTimes(1))
+  })
+
+  it('saves the tip on blur again after a Pay Bill tap whose save failed', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn()
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { resolveTip = resolve }))
+      .mockReturnValueOnce(true)
+    const onOpenPayment = jest.fn()
+    renderRestaurantCart({ tipAmount: 0, onTipChange, onOpenPayment })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+
+    await act(async () => { resolveTip(false) })
+    await waitFor(() => expect(onOpenPayment).not.toHaveBeenCalled())
+
+    // The press of Pay Bill is over: a later edit must save on blur again.
+    await user.clear(tip)
+    await user.type(tip, '2')
+    fireEvent.blur(tip)
+    expect(onTipChange).toHaveBeenLastCalledWith(2)
+  })
+
+  it('waits for a blur save that is still on its way and keeps the payment closed when it fails', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn((_amount: number) => new Promise<boolean>((resolve) => {
+      resolveTip = resolve
+    }))
+    const onOpenPayment = jest.fn()
+    renderRestaurantCart({ tipAmount: 0, onTipChange, onOpenPayment })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    // Enter blurs the field and starts the save before the tap of Pay Bill.
+    await user.keyboard('{Enter}')
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+    expect(onTipChange).toHaveBeenCalledTimes(1)
+    expect(onOpenPayment).not.toHaveBeenCalled()
+
+    await act(async () => { resolveTip(false) })
+    await act(async () => {})
+    expect(onOpenPayment).not.toHaveBeenCalled()
+  })
+
+  it('calls the latest onOpenPayment after the save resolves', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveTip!: (saved: boolean) => void
+    const onTipChange = jest.fn((_amount: number) => new Promise<boolean>((resolve) => {
+      resolveTip = resolve
+    }))
+    const firstOpenPayment = jest.fn()
+    const latestOpenPayment = jest.fn()
+    const { props, rerender } = renderRestaurantCart({
+      tipAmount: 0,
+      onTipChange,
+      onOpenPayment: firstOpenPayment,
+    })
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
+
+    rerender(
+      <CompanyContextProvider value={RESTAURANT_COMPANY}>
+        <CartPanel {...props} onOpenPayment={latestOpenPayment} />
+      </CompanyContextProvider>,
+    )
+    await act(async () => { resolveTip(true) })
+    await waitFor(() => expect(latestOpenPayment).toHaveBeenCalledTimes(1))
+    expect(firstOpenPayment).not.toHaveBeenCalled()
+  })
+
+  it('opens the payment once while the first open is still on its way', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveOpen!: () => void
+    const onOpenPayment = jest.fn(() => new Promise<void>((resolve) => { resolveOpen = resolve }))
+    renderRestaurantCart({ tipAmount: 1, onTipChange: jest.fn(), onOpenPayment })
+
+    const pay = screen.getByRole('button', { name: 'Pay Bill' })
+    await user.click(pay)
+    await user.click(pay)
+    expect(onOpenPayment).toHaveBeenCalledTimes(1)
+    await act(async () => { resolveOpen() })
+  })
+
   it('removes the last line of the cart and opens the payment exactly once', async () => {
     const user = userEvent.setup({ delay: null })
     const { props } = renderRestaurantCart()
@@ -670,6 +784,36 @@ describe('CartPanel layout (restaurant register)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
     expect(props.onOpenPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes the pay-press listeners from the window when the cart unmounts', () => {
+    const tracked = new Set(['pointerup', 'mouseup', 'pointercancel'])
+    const addSpy = jest.spyOn(window, 'addEventListener')
+    const removeSpy = jest.spyOn(window, 'removeEventListener')
+    const trackedCalls = (spy: jest.SpyInstance, from: number) =>
+      (spy.mock.calls.slice(from) as unknown as Array<[string, unknown, unknown?]>)
+        .filter(([type]) => tracked.has(type))
+        .map(([type, listener]) => [type, listener] as const)
+    try {
+      const { unmount } = renderRestaurantCart()
+      const pay = screen.getByRole('button', { name: 'Pay Bill' })
+      const addedFrom = addSpy.mock.calls.length
+      const removedFrom = removeSpy.mock.calls.length
+      // A real press fires pointerdown and mousedown: the second one replaces
+      // the listeners of the first instead of stacking another set.
+      fireEvent.pointerDown(pay)
+      fireEvent.mouseDown(pay)
+
+      unmount()
+
+      const added = trackedCalls(addSpy, addedFrom)
+      const removed = trackedCalls(removeSpy, removedFrom)
+      expect(added).toHaveLength(6)
+      expect(removed).toEqual(added)
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 })
 

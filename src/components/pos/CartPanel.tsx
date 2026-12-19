@@ -3,7 +3,7 @@ import {BillSplitPanel} from './BillSplitPanel'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check } from 'lucide-react'
 import {
   Select,
@@ -104,7 +104,7 @@ interface CartPanelProps {
   onRunningBills?:(tableId?:string)=>void
   onTableSelect?: (tableId: string) => void
   tipAmount?: number
-  onTipChange?: (amount: number) => void
+  onTipChange?: (amount: number) => void | boolean | Promise<unknown>
   kitchenDocuments?: React.ReactNode
   onSendToKitchen?: () => void
   restaurantOrderId?: string | null
@@ -218,6 +218,140 @@ export function CartPanel({
     businessType === 'restaurant' ? t('business.restaurant.payNow')
       : t('business.retail.payNow')
   const kgUnit = t('common.kg')
+
+  // The tip is typed in an uncontrolled field and saved on blur. The Pay
+  // action sits beside the field: a tap on it blurs the field first, and the
+  // save it starts used to disable the button before the click arrived. The
+  // tip action keeps the field focused for that tap, commits the tip inside
+  // the click, and opens the payment once the save resolved.
+  const tipInputRef = useRef<HTMLInputElement | null>(null)
+  const committedTipRef = useRef(tipAmount ?? 0)
+  const payActionPressedRef = useRef(false)
+  const tipPayInFlightRef = useRef(false)
+  // The save of the tip that is still on its way: the Pay action waits for it
+  // so a save started by a blur is never left behind by the payment.
+  const inFlightTipSaveRef = useRef<Promise<unknown> | null>(null)
+  /** Removes the listeners of the current press of the Pay action, if any. */
+  const payPressCleanupRef = useRef<(() => void) | null>(null)
+  // The newest callback of the page, read after an await: the closure of the
+  // render that started the save may carry an old total or an old block.
+  const onOpenPaymentRef = useRef(onOpenPayment)
+  onOpenPaymentRef.current = onOpenPayment
+  useEffect(() => {
+    committedTipRef.current = tipAmount ?? 0
+  }, [tipAmount])
+
+  // The flag ignores the blur caused by the press of the Pay action. It is
+  // cleared when the press ends, and when the action runs, so a later edit of
+  // the tip is saved on blur again even when the button became disabled or the
+  // pointer never left it.
+  function releasePayActionOnPressEnd() {
+    if (typeof window === 'undefined') return
+    // A press fires pointerdown and mousedown: the second one replaces the
+    // listeners of the first instead of stacking another set on the window.
+    payPressCleanupRef.current?.()
+    const release = () => {
+      payActionPressedRef.current = false
+      cleanup()
+    }
+    const cleanup = () => {
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('mouseup', release)
+      window.removeEventListener('pointercancel', release)
+      if (payPressCleanupRef.current === cleanup) payPressCleanupRef.current = null
+    }
+    payPressCleanupRef.current = cleanup
+    window.addEventListener('pointerup', release, { once: true })
+    window.addEventListener('mouseup', release, { once: true })
+    window.addEventListener('pointercancel', release, { once: true })
+  }
+
+  // A cart that is gone does not keep its listeners on the window.
+  useEffect(() => () => {
+    payPressCleanupRef.current?.()
+  }, [])
+
+  function normalizeTipInput(raw: string): number {
+    const trimmed = raw.trim()
+    let normalized = 0
+    if (trimmed) {
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+        const rounded = roundMoney(trimmed, currencyCode)
+        normalized = compareMoney(rounded, '0', currencyCode) > 0 ? Number(rounded) : 0
+      } else {
+        const num = parseFloat(trimmed)
+        if (Number.isFinite(num) && num > 0) {
+          const rounded = roundMoney(num, currencyCode)
+          normalized = compareMoney(rounded, '0', currencyCode) > 0 ? Number(rounded) : 0
+        }
+      }
+    }
+    return normalized
+  }
+
+  function hasUncommittedTip(): boolean {
+    const input = tipInputRef.current
+    if (!input || !onTipChange) return false
+    return normalizeTipInput(input.value) !== committedTipRef.current
+  }
+
+  function commitTip(input: HTMLInputElement | null): void | boolean | Promise<unknown> {
+    if (!input || !onTipChange) return undefined
+    const normalized = normalizeTipInput(input.value)
+    input.value = String(normalized)
+    if (normalized === committedTipRef.current) {
+      // The value may already be saving from a blur: the caller waits for that
+      // save instead of opening the payment as if it had finished.
+      return inFlightTipSaveRef.current ?? undefined
+    }
+    const previous = committedTipRef.current
+    committedTipRef.current = normalized
+    const result = onTipChange(normalized)
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      const pending = Promise.resolve(result).then(
+        (ok) => {
+          if (ok === false) committedTipRef.current = previous
+          return ok
+        },
+        () => {
+          committedTipRef.current = previous
+          return false
+        },
+      )
+      inFlightTipSaveRef.current = pending
+      void pending.then(() => {
+        if (inFlightTipSaveRef.current === pending) inFlightTipSaveRef.current = null
+      })
+      return pending
+    }
+    if (result === false) committedTipRef.current = previous
+    return result
+  }
+
+  async function openPaymentAfterTip() {
+    payActionPressedRef.current = false
+    if (tipPayInFlightRef.current) return
+    tipPayInFlightRef.current = true
+    try {
+      const result = commitTip(tipInputRef.current)
+      if (result && typeof (result as Promise<unknown>).then === 'function') {
+        const ok = await result
+        if (ok === false) return
+      } else if (result === false) {
+        return
+      }
+      // A save that started before this tap (a blur or Enter) may still be on
+      // its way: the payment waits for it and stays closed when it fails.
+      const pending = inFlightTipSaveRef.current
+      if (pending) {
+        const ok = await pending
+        if (ok === false) return
+      }
+      await Promise.resolve(onOpenPaymentRef.current())
+    } finally {
+      tipPayInFlightRef.current = false
+    }
+  }
 
   return (
     <div
@@ -645,25 +779,15 @@ export function CartPanel({
                 step={moneyInputStep(currencyCode)}
                 min={0}
                 key={`tip-${tipAmount}`}
+                ref={tipInputRef}
                 defaultValue={tipAmount || 0}
                 aria-label={t('cart.tip')}
                 onBlur={(e) => {
-                  const raw = e.currentTarget.value.trim()
-                  let normalized = 0
-                  if (raw) {
-                    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw)) {
-                      const rounded = roundMoney(raw, currencyCode)
-                      normalized = compareMoney(rounded, '0', currencyCode) > 0 ? Number(rounded) : 0
-                    } else {
-                      const num = parseFloat(raw)
-                      if (Number.isFinite(num) && num > 0) {
-                        const rounded = roundMoney(num, currencyCode)
-                        normalized = compareMoney(rounded, '0', currencyCode) > 0 ? Number(rounded) : 0
-                      }
-                    }
-                  }
-                  e.currentTarget.value = String(normalized)
-                  onTipChange(normalized)
+                  // The tap on the Pay action commits the tip itself, so the
+                  // blur that the tap causes does not start a second save
+                  // that would disable the action before its click.
+                  if (payActionPressedRef.current) return
+                  void commitTip(e.currentTarget)
                 }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                 className="w-24 text-end !px-2 !py-1 xl:!h-7 text-sm"
@@ -767,7 +891,20 @@ export function CartPanel({
               follows the collection of the money: the two are separate. */}
           {(!isReturnMode ? canCollectPayment : (canProcessReturns ?? canCollectPayment)) && (
           <KitchenButton
-            data-testid="pos-payment" onClick={onOpenPayment}
+            data-testid="pos-payment" onClick={() => { void openPaymentAfterTip() }}
+            onPointerDown={() => {
+              payActionPressedRef.current = true
+              releasePayActionOnPressEnd()
+            }}
+            onPointerCancel={() => { payActionPressedRef.current = false }}
+            onPointerLeave={() => { payActionPressedRef.current = false }}
+            onMouseDown={(e) => {
+              payActionPressedRef.current = true
+              releasePayActionOnPressEnd()
+              // Keep the field focused during the tap: the click itself saves
+              // the tip and opens the payment after the save resolves.
+              if (hasUncommittedTip()) e.preventDefault()
+            }}
             disabled={restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode

@@ -3,7 +3,7 @@ import { adminError, adminLabel } from '@/app/sys-control/translations'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useTranslations } from 'next-intl'
-import { useState, useCallback, useEffect } from 'react'
+import { Fragment, useState, useCallback, useEffect } from 'react'
 import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
 import { Button } from '@ui-sdk/react/button'
@@ -65,6 +65,9 @@ interface Stats {
   systemCount: number
   systemNullTenantCount?: number
 }
+
+const COLUMN_COUNT = 9
+const TH_CLASS = 'px-[8px] py-[8px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:px-[12px] md:text-pp-xs xl:px-[10px]'
 
 export default function SysControlErrorLogsPage() {
   const t = useTranslations('sysControl')
@@ -287,259 +290,349 @@ export default function SysControlErrorLogsPage() {
             <p className="text-pp-sm text-pp-fg-muted">{t('noErrorsFound')}</p>
           </div>
         ) : (
-          <div className="divide-y divide-pp-border">
-            {logs.map((log) => {
-              const config = levelConfig[log.level]
-              const LevelIcon = config.icon
-              const isExpanded = expandedId === log.id
-              const src = sourceConfig[log.errorSource || 'system'] || sourceConfig.system
-              const SrcIcon = src.icon
-              const status = log.resolutionStatus || 'open'
-              const count = log.occurrenceCount || 1
-              const tenantLabel = log.tenantId
-                ? (log.tenantName || log.tenantSlug || log.tenantId)
-                : t('system')
-              const statusOption = resolutionOptions.find((o) => o.value === status)
+          <div
+            role="region"
+            aria-label={t('errorLogsTable')}
+            tabIndex={0}
+            className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent"
+          >
+            <table className="w-full">
+              <thead>
+                <tr className="bg-pp-surface-2">
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>
+                    <span className="sr-only">{t('details')}</span>
+                  </th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('levelLabel')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('message')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('sourceLabel')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('tenantLabel')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('occurrencesColumn')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('statusLabel')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('reporter')}</th>
+                  <th scope="col" className={cn(TH_CLASS, 'text-start')}>{t('time')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((log) => {
+                  const config = levelConfig[log.level]
+                  const LevelIcon = config.icon
+                  const isExpanded = expandedId === log.id
+                  const relativeTime = formatRelative(log.createdAt)
+                  const absoluteTime = formatting.formatDateTime(log.createdAt, { seconds: true })
+                  const messageLabel = `\u2068${log.message.slice(0, 60)}\u2069`
+                  const timeLabel = `\u2068${absoluteTime}\u2069`
+                  const idLabel = `\u2068${log.id.slice(0, 8)}\u2069`
+                  const src = sourceConfig[log.errorSource || 'system'] || sourceConfig.system
+                  const SrcIcon = src.icon
+                  const status = log.resolutionStatus || 'open'
+                  const count = log.occurrenceCount || 1
+                  const tenantLabel = log.tenantId
+                    ? (log.tenantName || log.tenantSlug || log.tenantId)
+                    : t('system')
+                  const statusOption = resolutionOptions.find((o) => o.value === status)
+                  const isDimmed = status === 'resolved' || status === 'wont_fix'
 
-              return (
-                <div key={log.id} className={status === 'resolved' || status === 'wont_fix' ? 'opacity-60' : ''}>
-                  <Button
-                    data-variant="ghost"
-                    onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                    className="h-auto w-full items-start justify-start gap-[12px] whitespace-normal p-[16px] text-start"
-                  >
-                    <LevelIcon aria-hidden="true" className={cn('mt-[2px] shrink-0', config.color)} />
-                    <span className="sr-only">{adminLabel(t, log.level)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-[8px]">
-                        <span className="truncate text-pp-sm font-medium text-pp-fg">
-                          {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
-                        </span>
-                        <Badge tone={src.tone}>
-                          <SrcIcon aria-hidden="true" className="size-[10px]" />
-                          {src.label}
-                        </Badge>
-                        <span
-                          className="inline-flex items-center gap-[4px] rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft"
-                          title={t('tenantLabel')}
-                        >
-                          <Building2 aria-hidden="true" className="size-[10px]" />
-                          {tenantLabel}
-                        </span>
-                        {count > 1 && (
-                          <span className="inline-flex items-center gap-[2px] rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft">
-                            <Hash aria-hidden="true" className="size-[9px]" />
-                            {t('occurrences', { count, number: formatting.formatCount(count) })}
+                  return (
+                    <Fragment key={log.id}>
+                      <tr className={cn('border-b border-pp-border transition-colors', isDimmed && 'opacity-60')}>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <Button
+                            data-variant="ghost"
+                            data-size="sm"
+                            onClick={() => setExpandedId(isExpanded ? null : log.id)}
+                            aria-expanded={isExpanded}
+                            aria-label={isExpanded ? t('collapseRowFor', { message: messageLabel, time: timeLabel, id: idLabel }) : t('expandRowFor', { message: messageLabel, time: timeLabel, id: idLabel })}
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
+                          >
+                            {isExpanded ? (
+                              <ChevronUp aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
+                            ) : (
+                              <ChevronDown aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
+                            )}
+                          </Button>
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <span className="inline-flex items-center gap-[6px] whitespace-nowrap">
+                            <LevelIcon aria-hidden="true" className={cn('size-[16px] shrink-0', config.color)} />
+                            <span className={cn('text-pp-xs font-medium md:text-pp-sm', config.color)}>
+                              {adminLabel(t, log.level)}
+                            </span>
                           </span>
-                        )}
-                        {status !== 'open' && (
-                          <Badge tone={statusOption?.tone || 'neutral'}>
-                            {statusOption?.label || t('unknown')}
-                          </Badge>
-                        )}
-                      </span>
-                      <span className="mt-[4px] flex items-center gap-[12px] text-pp-xs text-pp-fg-muted">
-                        <span className="font-mono">{log.source}</span>
-                        <span className="flex items-center gap-[4px]">
-                          <Clock aria-hidden="true" className="size-[11px]" />
-                          {formatRelative(log.createdAt)}
-                        </span>
-                        {log.reportedByName && (
-                          <span className="flex items-center gap-[4px]">
-                            <User aria-hidden="true" className="size-[11px]" />
-                            {log.reportedByName}
-                          </span>
-                        )}
-                        {log.aiAnalysis && (
-                          <span className="flex items-center gap-[4px] text-pp-accent">
-                            <Sparkles aria-hidden="true" className="size-[11px]" />
-                            {t('aiAnalyzed')}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                    {isExpanded ? (
-                      <ChevronUp aria-hidden="true" className="mt-[4px] shrink-0 text-pp-fg-muted" />
-                    ) : (
-                      <ChevronDown aria-hidden="true" className="mt-[4px] shrink-0 text-pp-fg-muted" />
-                    )}
-                  </Button>
-
-                  {isExpanded && (
-                    <div className="ms-[32px] space-y-[12px] border-t border-pp-border px-[16px] pb-[16px] pt-[12px]">
-                      {log.userDescription && (
-                        <div className="rounded-pp-md border border-pp-border bg-pp-info-soft p-[12px]">
-                          <div className="mb-[4px] flex items-center gap-[6px]">
-                            <MessageSquare aria-hidden="true" className="size-[14px] text-pp-info" />
-                            <h4 className="text-pp-xs font-semibold uppercase text-pp-info">
-                              {t('userDescription')}
-                            </h4>
-                            {log.reportedByName && (
-                              <span className="ms-[8px] text-pp-xs text-pp-info">
-                                {t('by')} {log.reportedByName}
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <div className="flex min-w-0 flex-col items-start gap-[2px]">
+                            <span
+                              dir="ltr"
+                              title={log.message}
+                              className="block w-fit max-w-[130px] self-start truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[145px] md:text-pp-sm"
+                            >
+                              {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
+                            </span>
+                            {log.aiAnalysis && (
+                              <span className="inline-flex items-center gap-[4px] text-pp-2xs text-pp-accent">
+                                <Sparkles aria-hidden="true" className="size-[11px]" />
+                                {t('aiAnalyzed')}
                               </span>
                             )}
                           </div>
-                          <p className="whitespace-pre-wrap text-pp-sm text-pp-fg">
-                            {log.userDescription}
-                          </p>
-                        </div>
-                      )}
-                      {log.reportedUrl && (
-                        <div className="flex items-center gap-[6px] text-pp-xs text-pp-fg-muted">
-                          <ExternalLink aria-hidden="true" className="size-[12px]" />
-                          <span>
-                            {t('page')} <bdi dir="ltr">{log.reportedUrl}</bdi>
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <span className="flex min-w-0 flex-col items-start gap-[4px] whitespace-nowrap">
+                            <Badge tone={src.tone}>
+                              <SrcIcon aria-hidden="true" className="size-[10px]" />
+                              {src.label}
+                            </Badge>
+                            <bdi
+                              dir="ltr"
+                              title={log.source}
+                              className="block max-w-[90px] truncate font-mono text-pp-2xs text-pp-fg-muted md:max-w-[100px]"
+                            >
+                              {log.source}
+                            </bdi>
                           </span>
-                        </div>
-                      )}
-                      <div>
-                        <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                          {t('errorMessage')}
-                        </h4>
-                        <p
-                          dir="ltr"
-                          className="break-all rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
-                        >
-                          {log.message}
-                        </p>
-                      </div>
-                      {log.context && (
-                        <div>
-                          <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                            {t('context')}
-                          </h4>
-                          <pre
-                            dir="ltr"
-                            className="overflow-x-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <span
+                            className="inline-flex max-w-[100px] min-w-0 items-center gap-[4px] whitespace-nowrap rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft xl:max-w-[110px]"
+                            title={tenantLabel}
                           >
-                            {JSON.stringify(log.context, null, 2)}
-                          </pre>
-                        </div>
-                      )}
-                      {log.stack && (
-                        <div>
-                          <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                            {t('stackTrace')}
-                          </h4>
-                          <pre
-                            dir="ltr"
-                            className="max-h-[192px] overflow-x-auto overflow-y-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
-                          >
-                            {log.stack}
-                          </pre>
-                        </div>
-                      )}
-                      {log.aiAnalysis && (
-                        <div className="rounded-pp-md border border-pp-border bg-pp-accent-soft p-[12px]">
-                          <div className="mb-[4px] flex items-center gap-[6px]">
-                            <Sparkles aria-hidden="true" className="size-[14px] text-pp-accent-soft-fg" />
-                            <h4 className="text-pp-xs font-semibold uppercase text-pp-accent-soft-fg">
-                              {t('aiAnalysis')}
-                            </h4>
-                          </div>
-                          <p className="text-pp-sm text-pp-accent-soft-fg">{log.aiAnalysis}</p>
-                          {log.aiSuggestion && (
-                            <div className="mt-[8px] border-t border-pp-border pt-[8px]">
-                              <h5 className="mb-[4px] text-pp-xs font-semibold text-pp-accent-soft-fg">
-                                {t('suggestedFix')}
-                              </h5>
-                              <p className="text-pp-sm text-pp-accent-soft-fg">{log.aiSuggestion}</p>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="space-y-[8px] rounded-pp-md bg-pp-surface-2 p-[12px]">
-                        <div className="flex items-center gap-[12px]">
-                          <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                            {t('status')}
+                            <Building2 aria-hidden="true" className="size-[10px] shrink-0" />
+                            <bdi className="min-w-0 truncate">{tenantLabel}</bdi>
                           </span>
-                          <div className="flex flex-wrap gap-[4px]">
-                            {resolutionOptions.map((opt) => (
-                              <Button
-                                key={opt.value}
-                                data-size="sm"
-                                data-variant={status === opt.value ? 'primary' : 'ghost'}
-                                className="min-h-[44px]"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  void handleStatusChange(log.id, opt.value)
-                                }}
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
-                              {t('notes')}
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <span className="inline-flex items-center gap-[2px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
+                            <Hash aria-hidden="true" className="size-[11px] text-pp-fg-muted" />
+                            {t('occurrences', { count, number: formatting.formatCount(count) })}
+                          </span>
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <Badge tone={statusOption?.tone || 'neutral'}>
+                            {statusOption?.label || t('unknown')}
+                          </Badge>
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          {log.reportedByName ? (
+                            <span
+                              className="inline-flex max-w-[90px] min-w-0 items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:max-w-[100px] md:text-pp-sm"
+                              title={log.reportedByName}
+                            >
+                              <User aria-hidden="true" className="size-[12px] shrink-0 text-pp-fg-muted" />
+                              <bdi className="min-w-0 truncate">{log.reportedByName}</bdi>
                             </span>
-                            {editingNotes !== log.id && (
-                              <Button
-                                data-variant="ghost"
-                                data-size="sm"
-                                className="min-h-[44px]"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setEditingNotes(log.id)
-                                  setNotesText(log.resolutionNotes || '')
-                                }}
-                              >
-                                {log.resolutionNotes ? t('edit') : t('addNotes')}
-                              </Button>
-                            )}
-                          </div>
-                          {editingNotes === log.id ? (
-                            <div className="mt-[4px] space-y-[4px]" onClick={(e) => e.stopPropagation()}>
-                              <Textarea
-                                aria-label={t('resolutionNotes')}
-                                value={notesText}
-                                onChange={(e) => setNotesText(e.target.value)}
-                                rows={2}
-                                placeholder={t('addResolutionNotes')}
-                                className="w-full"
-                              />
-                              <div className="flex gap-[4px]">
-                                <Button
-                                  data-variant="secondary"
-                                  data-size="sm"
-                                  className="min-h-[44px]"
-                                  onClick={() => { void handleSaveNotes(log.id) }}
+                          ) : (
+                            <>
+                              <span aria-hidden="true" className="text-pp-fg-muted">—</span>
+                              <span className="sr-only">{t('notReported')}</span>
+                            </>
+                          )}
+                        </td>
+                        <td className="px-[8px] align-middle md:px-[12px] xl:px-[10px]">
+                          <span className="inline-flex items-center gap-[4px] whitespace-nowrap text-pp-xs text-pp-fg-muted md:text-pp-sm">
+                            <Clock aria-hidden="true" className="size-[11px]" />
+                            {relativeTime}
+                          </span>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr className={cn('border-b border-pp-border hover:bg-transparent', isDimmed && 'opacity-60')}>
+                          <td colSpan={COLUMN_COUNT} className="whitespace-normal px-[8px] pb-[16px] pt-[12px] md:px-[12px] xl:px-[10px]">
+                            <div className="min-w-0 max-w-[calc(100vw-64px)] space-y-[12px] md:max-w-[600px] xl:max-w-[720px]">
+                              {log.userDescription && (
+                                <div className="rounded-pp-md border border-pp-border bg-pp-info-soft p-[12px]">
+                                  <div className="mb-[4px] flex items-center gap-[6px]">
+                                    <MessageSquare aria-hidden="true" className="size-[14px] text-pp-info" />
+                                    <h4 className="text-pp-xs font-semibold uppercase text-pp-info">
+                                      {t('userDescription')}
+                                    </h4>
+                                    {log.reportedByName && (
+                                      <span className="ms-[8px] min-w-0 break-words text-pp-xs text-pp-info">
+                                        {t('by')} <bdi>{log.reportedByName}</bdi>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="whitespace-pre-wrap break-words text-pp-sm text-pp-fg [overflow-wrap:anywhere]">
+                                    {log.userDescription}
+                                  </p>
+                                </div>
+                              )}
+                              {log.reportedUrl && (
+                                <div className="flex min-w-0 items-start gap-[6px] text-pp-xs text-pp-fg-muted">
+                                  <ExternalLink aria-hidden="true" className="mt-[2px] size-[12px] shrink-0" />
+                                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                    {t('page')} <bdi dir="ltr">{log.reportedUrl}</bdi>
+                                  </span>
+                                </div>
+                              )}
+                              <div>
+                                <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                                  {t('errorMessage')}
+                                </h4>
+                                <p
+                                  dir="ltr"
+                                  className="break-words rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft [overflow-wrap:anywhere]"
                                 >
-                                  {t('save')}
-                                </Button>
-                                <Button
-                                  data-variant="ghost"
-                                  data-size="sm"
-                                  className="min-h-[44px]"
-                                  onClick={() => setEditingNotes(null)}
-                                >
-                                  {t('cancel')}
-                                </Button>
+                                  {log.message}
+                                </p>
+                              </div>
+                              {log.context && (
+                                <div>
+                                  <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                                    {t('context')}
+                                  </h4>
+                                  <pre
+                                    dir="ltr"
+                                    className="overflow-x-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+                                  >
+                                    {JSON.stringify(log.context, null, 2)}
+                                  </pre>
+                                </div>
+                              )}
+                              {log.stack && (
+                                <div>
+                                  <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                                    {t('stackTrace')}
+                                  </h4>
+                                  <pre
+                                    dir="ltr"
+                                    className="max-h-[192px] overflow-x-auto overflow-y-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+                                  >
+                                    {log.stack}
+                                  </pre>
+                                </div>
+                              )}
+                              {log.aiAnalysis && (
+                                <div className="rounded-pp-md border border-pp-border bg-pp-accent-soft p-[12px]">
+                                  <div className="mb-[4px] flex items-center gap-[6px]">
+                                    <Sparkles aria-hidden="true" className="size-[14px] text-pp-accent-soft-fg" />
+                                    <h4 className="text-pp-xs font-semibold uppercase text-pp-accent-soft-fg">
+                                      {t('aiAnalysis')}
+                                    </h4>
+                                  </div>
+                                  <p className="break-words text-pp-sm text-pp-accent-soft-fg [overflow-wrap:anywhere]">{log.aiAnalysis}</p>
+                                  {log.aiSuggestion && (
+                                    <div className="mt-[8px] border-t border-pp-border pt-[8px]">
+                                      <h5 className="mb-[4px] text-pp-xs font-semibold text-pp-accent-soft-fg">
+                                        {t('suggestedFix')}
+                                      </h5>
+                                      <p className="break-words text-pp-sm text-pp-accent-soft-fg [overflow-wrap:anywhere]">{log.aiSuggestion}</p>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              <div className="space-y-[8px] rounded-pp-md bg-pp-surface-2 p-[12px]">
+                                <div className="flex items-center gap-[12px]">
+                                  <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                                    {t('status')}
+                                  </span>
+                                  <div className="flex flex-wrap gap-[4px]">
+                                    {resolutionOptions.map((opt) => (
+                                      <Button
+                                        key={opt.value}
+                                        data-size="sm"
+                                        data-variant={status === opt.value ? 'primary' : 'ghost'}
+                                        className="min-h-[44px]"
+                                        onClick={() => {
+                                          void handleStatusChange(log.id, opt.value)
+                                        }}
+                                      >
+                                        {opt.label}
+                                      </Button>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                                      {t('notes')}
+                                    </span>
+                                    {editingNotes !== log.id && (
+                                      <Button
+                                        data-variant="ghost"
+                                        data-size="sm"
+                                        className="min-h-[44px]"
+                                        onClick={() => {
+                                          setEditingNotes(log.id)
+                                          setNotesText(log.resolutionNotes || '')
+                                        }}
+                                      >
+                                        {log.resolutionNotes ? t('edit') : t('addNotes')}
+                                      </Button>
+                                    )}
+                                  </div>
+                                  {editingNotes === log.id ? (
+                                    <div className="mt-[4px] space-y-[4px]">
+                                      <Textarea
+                                        aria-label={t('resolutionNotes')}
+                                        value={notesText}
+                                        onChange={(e) => setNotesText(e.target.value)}
+                                        rows={2}
+                                        placeholder={t('addResolutionNotes')}
+                                        className="w-full"
+                                      />
+                                      <div className="flex gap-[4px]">
+                                        <Button
+                                          data-variant="secondary"
+                                          data-size="sm"
+                                          className="min-h-[44px]"
+                                          onClick={() => { void handleSaveNotes(log.id) }}
+                                        >
+                                          {t('save')}
+                                        </Button>
+                                        <Button
+                                          data-variant="ghost"
+                                          data-size="sm"
+                                          className="min-h-[44px]"
+                                          onClick={() => setEditingNotes(null)}
+                                        >
+                                          {t('cancel')}
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  ) : log.resolutionNotes ? (
+                                    <p className="mt-[4px] break-words text-pp-sm text-pp-fg-soft [overflow-wrap:anywhere]">
+                                      {log.resolutionNotes}
+                                    </p>
+                                  ) : (
+                                    <p className="mt-[4px] text-pp-xs italic text-pp-fg-muted">{t('noNotes')}</p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-[16px] gap-y-[6px] text-pp-xs text-pp-fg-muted">
+                                <span className="inline-flex min-w-0 items-center gap-[4px]">
+                                  <span className="font-semibold uppercase">{t('sourceLabel')}:</span>
+                                  <bdi dir="ltr" className="break-words font-mono text-pp-fg-soft [overflow-wrap:anywhere]">
+                                    {log.source}
+                                  </bdi>
+                                </span>
+                                <span className="inline-flex min-w-0 items-center gap-[4px]">
+                                  <span className="font-semibold uppercase">{t('tenantLabel')}:</span>
+                                  <bdi className="break-words text-pp-fg-soft [overflow-wrap:anywhere]">{tenantLabel}</bdi>
+                                </span>
+                                <span className="inline-flex min-w-0 items-center gap-[4px]">
+                                  <span className="font-semibold uppercase">{t('reporter')}:</span>
+                                  {log.reportedByName ? (
+                                    <bdi className="break-words text-pp-fg-soft [overflow-wrap:anywhere]">{log.reportedByName}</bdi>
+                                  ) : (
+                                    <span className="italic">{t('notReported')}</span>
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-[16px] text-pp-xs text-pp-fg-muted">
+                                <span>{t('created')} {formatDate(log.createdAt)}</span>
+                                {log.lastOccurredAt && count > 1 && (
+                                  <span>{t('lastSeen')} {formatDate(log.lastOccurredAt)}</span>
+                                )}
                               </div>
                             </div>
-                          ) : log.resolutionNotes ? (
-                            <p className="mt-[4px] text-pp-sm text-pp-fg-soft">
-                              {log.resolutionNotes}
-                            </p>
-                          ) : (
-                            <p className="mt-[4px] text-pp-xs italic text-pp-fg-muted">{t('noNotes')}</p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-[16px] text-pp-xs text-pp-fg-muted">
-                        <span>{t('created')} {formatDate(log.createdAt)}</span>
-                        {log.lastOccurredAt && count > 1 && (
-                          <span>{t('lastSeen')} {formatDate(log.lastOccurredAt)}</span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 

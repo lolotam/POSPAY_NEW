@@ -19,7 +19,7 @@ import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
-import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
+import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
@@ -111,6 +111,7 @@ import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
+import * as permissionHooks from '@/hooks/usePermission'
 import { usePermission, useAllowedOrderTypes } from '@/hooks/usePermission'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
@@ -351,11 +352,15 @@ async function readPaymentData(url: string) {
   }
 }
 
-async function readPosTaxContext(isCompanyScope: boolean) {
+async function readPosTaxContext(isCompanyScope: boolean, mayViewAccounting: boolean) {
   let templates: PosTaxTemplate[] | null = null
   let defaultTemplateId: string | null = null
+  // The flag of the active cost centers, when the tax context of the sale
+  // carries it: the screens that may not read the accounting module still
+  // have to know whether a cost center is required at checkout.
+  let hasCostCenters: boolean | null = null
 
-  if (isCompanyScope) {
+  if (isCompanyScope && mayViewAccounting) {
     // Wait for both accounting reads, even if one is refused.
     const [result, settings] = await Promise.all([
       readPaymentData('/api/accounting/tax-templates?all=true'),
@@ -369,13 +374,17 @@ async function readPosTaxContext(isCompanyScope: boolean) {
     }
   }
 
-  // Cashiers can read the tax context with sales permissions when the
-  // company-only accounting reads are unavailable.
+  // The accounting endpoints answer only the people who may view the
+  // accounting (viewAccounting). A cashier prices with the sales tax context
+  // instead, so the register never sends a read the company refuses.
   if (!templates) {
     const context = await readPaymentData('/api/sales/tax-context')
     if (Array.isArray(context?.templates)) {
       templates = context.templates
       defaultTemplateId = context.defaultTemplateId ?? null
+    }
+    if (typeof context?.hasCostCenters === 'boolean') {
+      hasCostCenters = context.hasCostCenters
     }
   }
 
@@ -397,7 +406,7 @@ async function readPosTaxContext(isCompanyScope: boolean) {
         })),
       })
     }
-    return { map, defaultTemplate: map.get(defaultTemplateId ?? '') ?? null }
+    return { map, defaultTemplate: map.get(defaultTemplateId ?? '') ?? null, hasCostCenters }
   } catch {
     // Checkout stays blocked until a retry supplies valid tax context.
     return null
@@ -416,14 +425,35 @@ function keepCardStockRefusal(attempt: CheckoutAttempt, response: unknown) {
     readRefusalCode(response) === 'INSUFFICIENT_STOCK'
 }
 
+// The suites of the register that mock the permission module may not carry the
+// pending flag: the register then lets its reads start as before.
+const usePermissionsPendingHook =
+  (permissionHooks as { usePermissionsPending?: () => boolean }).usePermissionsPending ?? (() => false)
+// The gates that open a read the server may refuse use the closed hook (the
+// effective map only): a suite that mocks the permission module without it
+// keeps its own answer.
+const useResolvedPermissionHook =
+  (permissionHooks as {
+    useResolvedPermission?: (permission: Parameters<typeof usePermission>[0]) => boolean
+  }).useResolvedPermission ?? usePermission
+
 export default function POSPage() {
   const [prepared,setPrepared] = useState<Prepared>()
   const locale = useLocale()
+  // The kitchen reads of the register ask for one of the two permissions of
+  // the kitchen-orders route. The effective grants wait before a read starts:
+  // the default of the role is not the grant of the company while the map is
+  // on its way.
+  const canTakeRestaurantOrders = useResolvedPermissionHook('takeRestaurantOrders')
+  const canManageRestaurantOrders = useResolvedPermissionHook('manageRestaurantOrders')
+  const permissionsPending = usePermissionsPendingHook()
+  const canReadKitchenOrders =
+    !permissionsPending && (canTakeRestaurantOrders || canManageRestaurantOrders)
   if (prepared) return <PreparedRegister key={prepared.snapshotId} row={prepared} locale={locale === 'ar' ? 'ar' : 'en'}/>
-  return <KitchenPrintBaseline register><RegisterPage onPrepared={setPrepared}/></KitchenPrintBaseline>
+  return <KitchenPrintBaseline register mayRead={canReadKitchenOrders}><RegisterPage onPrepared={setPrepared} canReadKitchenOrders={canReadKitchenOrders}/></KitchenPrintBaseline>
 }
 
-function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
+function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepared)=>void;canReadKitchenOrders:boolean}) {
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
@@ -507,6 +537,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // follow the collection of the money, so a role that may process a return
   // without taking the orders of the restaurant keeps it.
   const canProcessReturns = usePermission('processReturns')
+  // The company-only accounting reads of the register (tax templates,
+  // accounting settings, cost centers) need the permission of the accounting
+  // module; every other role reads its tax context from the sales route.
+  const canViewAccounting = useResolvedPermissionHook('viewAccounting')
+  // The effective grants wait before the accounting reads start: the default
+  // of the role is not the grant of the company while the map is on its way.
+  const permissionsPending = usePermissionsPendingHook()
   // The money is collected by the people who may create a sale: the
   // permission to open the register is not the permission to take the money.
   // In a restaurant every sale of the company asks the permission of the
@@ -679,6 +716,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
   const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
   const [tipAmount, setTipAmount] = useState(initialSale.tipAmount)
+  const tipAmountRef = useRef(tipAmount)
+  useEffect(() => { tipAmountRef.current = tipAmount }, [tipAmount])
   const [showModifierPicker, setShowModifierPicker] = useState(false)
   const [modifierPickerItem, setModifierPickerItem] = useState<Item | null>(null)
 
@@ -1068,14 +1107,16 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // refuses. The rest of the register works without them (station 1.9c,
   // part C).
   const isCompanyScope = scope?.mode === 'company'
-  const paymentDataKey = scope ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
+  // A role that may not collect the money never pays, so it starts no tax
+  // read and never sees the payment notice: the waiter whose createSales was
+  // taken away simply has no Pay button. A role that may process a return
+  // still reads its tax context in the return mode.
+  const needsPaymentData = canCollectPayment || (isReturnMode && canProcessReturns)
+  const paymentDataKey = scope && !permissionsPending && needsPaymentData ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
   // Wait for the known scope and its tax reads. Company payment also waits for
   // cost centers so it cannot skip a cost center the POS profile requires.
   const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
   const taxContextFailed = currentPaymentData !== null && !currentPaymentData.taxContext
-  const paymentBlocked = (!isReturnMode && config.enableKitchenSend &&
-    !canPayRestaurant(restaurantQueue.current(),restaurantPending || needsRestaurantReview || !!restaurantQueue.disputed() || !!restaurantQueue.reviewDraft() || restaurantQueue.pending())) ||
-    currentPaymentData === null || (!isReturnMode && taxContextFailed)
   const taxTemplatesMap = currentPaymentData?.taxContext?.map ?? emptyTaxTemplates
   const defaultTaxTemplate = currentPaymentData?.taxContext?.defaultTemplate ?? null
   const hasCostCenters = currentPaymentData?.hasCostCenters ?? false
@@ -1087,21 +1128,28 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
     // The reads settle independently, including network and HTTP failures.
     void Promise.all([
-      readPosTaxContext(isCompanyScope),
-      isCompanyScope ? readPaymentData('/api/accounting/cost-centers?all=true') : null,
+      readPosTaxContext(isCompanyScope, canViewAccounting),
+      isCompanyScope && canViewAccounting ? readPaymentData('/api/accounting/cost-centers?all=true') : null,
     ]).then(([taxContext, costCenters]) => {
       if (cancelled) return
       const list = Array.isArray(costCenters) ? costCenters : costCenters?.data
       setPaymentData({
         key: paymentDataKey,
         taxContext,
-        hasCostCenters: Array.isArray(list) && list.some((center: { isGroup?: boolean }) => !center.isGroup),
+        // When the accounting list is not read (a cashier, or a refused
+        // read), the pricing context carries the flag of the company.
+        hasCostCenters: costCenters !== null
+          ? Array.isArray(list) && list.some((center: { isGroup?: boolean; isActive?: boolean }) => !center.isGroup && center.isActive !== false)
+          : (taxContext?.hasCostCenters ?? false),
       })
     })
     return () => {
       cancelled = true
     }
-  }, [isCompanyScope, paymentDataKey, taxRetry])
+  }, [isCompanyScope, canViewAccounting, paymentDataKey, taxRetry])
+
+  // The read follows the key: when the role may not collect the payment the
+  // key is null and the state of the payment data is cleared.
 
   useEffect(() => {
     Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchBranchZones()])
@@ -3082,6 +3130,22 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
 
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  // The payment waits for a restaurant command that is still on its way. The
+  // queue clears its pending flag before the awaited save resolves, while the
+  // state mirror can still be one render behind: a handler that resumes right
+  // after the save reads the state as pending and would keep the payment
+  // closed on the tap that saved the tip. The live flags of the queue answer
+  // at the moment of the call, so the guard is evaluated again in the handlers.
+  const paymentBlockedNow = () => {
+    const reviewNeeded = !!restaurantVersion && restaurantVersion.bill === restaurantQueue.current() &&
+      restaurantVersion.latest !== restaurantVersion.bill.updatedAt
+    const restaurantBusy = restaurantQueue.pending() || (restaurantPending && !!requestedBill) ||
+      reviewNeeded || !!restaurantQueue.disputed() || !!restaurantQueue.reviewDraft()
+    return (!isReturnMode && config.enableKitchenSend &&
+      !canPayRestaurant(restaurantQueue.current(), restaurantBusy)) ||
+      currentPaymentData === null || (!isReturnMode && taxContextFailed)
+  }
+  const paymentBlocked = paymentBlockedNow()
   const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, needsRestaurantReview)
 
   function hasPendingOrderAttempt(orderId: string) {
@@ -3405,10 +3469,14 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     return [...customerVehicles, ...otherVehicles]
   }, [vehicles, selectedCustomer?.id])
 
-  function computePayableTotalText(tip: number): string {
+  function computePayableTotalText(tip: number, bill: ConfirmedBill | null = confirmedBill): string {
+    const deliveryFee = bill?.orderType === 'delivery' ? bill.deliveryFee : undefined
     const redemption = toAmountText(loyaltyRedeemValue)
-    const raw = confirmedBill?.orderType === 'delivery' && confirmedPayable !== undefined
-      ? subMoney(confirmedPayable, redemption, currencyCode)
+    // The total of the stored bill is the money of the order after the
+    // server applied the tip and the header change: every type of restaurant
+    // order pays what the bill says, not the cart of the render before it.
+    const raw = bill?.total != null
+      ? subMoney(addMoney(bill.total, deliveryFee ?? '0', currencyCode), redemption, currencyCode)
       : addMoney(subMoney(toAmountText(total), redemption, currencyCode), toAmountText(tip), currencyCode)
     return compareMoney(raw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : raw
   }
@@ -3691,7 +3759,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   async function openPaymentModal() {
     // Station 1.9c, part C: the payment waits for the accounting reads, so a
     // sale is never priced with a tax the server does not agree with.
-    if (paymentBlocked) return
+    if (paymentBlockedNow()) return
 
     // Station 4.3: the sale is only sent when the shares of every line add up
     // to 100%. A line with a wrong share is refused by the server, so the
@@ -3716,8 +3784,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     }
     if (generation !== saleGeneration.current) return
     setCustomerCredit(credit)
-    const tip = config.enableTips ? tipAmount : 0
-    const payableText = depositForTotal(computePayableTotalText(tip)).due
+    // The tip may have been committed by the tap that opened this dialog:
+    // the ref carries the value the save just accepted, before the render of
+    // the new tip reaches this closure.
+    const tip = config.enableTips ? tipAmountRef.current : 0
+    const payableText = depositForTotal(computePayableTotalText(tip, restaurantQueue.current() ?? confirmedBill)).due
     setExcessChoice(undefined)
     setAmountPaid(payableText)
     setCreditAmount('')
@@ -3739,7 +3810,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // Station 1.9c, part C: the screen may have been left open while the
     // accounting reads started again. A sale is never sent before they
     // resolved.
-    if (paymentBlocked) return
+    if (paymentBlockedNow()) return
 
     // Validate cost center
     if (hasCostCenters && !posProfile?.costCenterId) {
@@ -4157,7 +4228,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         itemCount={itemCount}
         products={
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {company.businessType==='restaurant' && activeBranchId && canTakeRestaurantOrders && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
+            {company.businessType==='restaurant' && activeBranchId && canReadKitchenOrders && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
               <CashierAutoPrint mobileAlert={mobilePrintAlert} tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
             </div>}
             <ProductGrid
@@ -4234,7 +4305,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             onHoldSale={holdSale}
             onOpenPayment={openPaymentModal}
             paymentDisabled={paymentBlocked}
-            paymentNotice={!isReturnMode && taxContextFailed && (
+            paymentNotice={canCollectPayment && !isReturnMode && taxContextFailed && (
               <div role="alert" className="p-3 text-sm text-pp-danger">
                 {t('taxLookup.unavailable')}{' '}
                 <BillButton type="button" className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
@@ -4256,7 +4327,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             onRunningBills={config.enableKitchenSend&&canTakeRestaurantOrders?tableId=>setPicker({tableId}):undefined}
             onTableSelect={config.showTableSelector && isCompanyScope && canTakeRestaurantOrders ? handleTableSelect : undefined}
             tipAmount={tipAmount}
-            onTipChange={config.enableTips ? tip=>void updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>setTipAmount(tip)) : undefined}
+            onTipChange={config.enableTips ? tip=>{
+              if(!restaurantOrderId){tipAmountRef.current=tip;setTipAmount(tip);return true}
+              return updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>{tipAmountRef.current=tip;setTipAmount(tip)})
+            } : undefined}
             onSendToKitchen={config.enableKitchenSend && canTakeRestaurantOrders ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}

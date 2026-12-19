@@ -6,10 +6,10 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 export const PrintBoundary=createContext<number|undefined>(undefined)
 
 // Manual COPY evidence belongs to this screen instance, even with automation off.
-export function KitchenPrintBaseline({children,register=false}:{children:ReactNode,register?:boolean}) {
+export function KitchenPrintBaseline({children,register=false,mayRead=true}:{children:ReactNode,register?:boolean,mayRead?:boolean}) {
   const company=useCompanyOptional()
   const identity=JSON.stringify([company?.tenantId,company?.userId,company?.role])
-  const eligible=!!company?.tenantId && (!register || company.businessType==='restaurant')
+  const eligible=!!company?.tenantId && (!register || company.businessType==='restaurant') && mayRead
   return <ScreenBoundary key={identity} eligible={eligible}>{children}</ScreenBoundary>
 }
 
