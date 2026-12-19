@@ -276,3 +276,32 @@ it('gives the screen and the server the same share of the return (P0-2)', async 
     netApplied: BigInt(2000), priorUnapplied: BigInt(0), priorReturnedTotal: BigInt(0),
     allOriginalLinesReturned: true })).toBe(BigInt(2000))
 }, 60000)
+
+it('records the liability of a return with the money the customer is owed again, not the money applied on the sale', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-04-05' })
+  await seedBookingEvidence(pg.query.bind(pg), a, id)
+  const { saleId, depositId } = await seedTwoReceiptDeposit({ ...a, appointmentId: id })
+  const target = { tenantId: a.tenantId, depositId, saleId, branchId: a.east, actorId: a.actor, currency: 'KWD' }
+
+  // The deposit of 8.000 funded the sale in full, so the liability of the
+  // customer is 0.000 before the return. The return of 4.000 gives 2.000 back
+  // to each receipt: the liability INCREASES with every unapply event, from
+  // 0.000 to 2.000 and then from 2.000 to 4.000. The applied money of the sale
+  // (8.000 going down to 4.000) is not the liability of the customer.
+  const result = await returnAgainst(target, { returnTotal: '4.000', saleTotal: '8.000' })
+  expect(result.share).toBe(BigInt(4000))
+
+  const audit = (await pg.query<{ sequence: number; metadata: { beforeLiability: string; afterLiability: string } }>(
+    `SELECT e.sequence, a.metadata FROM activity_logs a
+       JOIN service_deposit_events e ON e.id::text = a.metadata->>'eventId'
+      WHERE a.tenant_id=$1 AND a.entity_type='service-deposit' AND a.metadata->>'kind'='unapply'
+      ORDER BY e.sequence`, [a.tenantId])).rows
+  expect(audit.map(row => ({
+    beforeLiability: row.metadata.beforeLiability,
+    afterLiability: row.metadata.afterLiability,
+  }))).toEqual([
+    { beforeLiability: '0.000', afterLiability: '2.000' },
+    { beforeLiability: '2.000', afterLiability: '4.000' },
+  ])
+}, 60000)

@@ -4,7 +4,7 @@ import { serviceDepositRefunds, serviceDeposits } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { fromMinor, toMinor } from '@/lib/money/money'
 import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
-import { readDepositFacts, type DepositFact } from './liability'
+import { depositLiability, readDepositFacts, type DepositFact } from './liability'
 import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { allocateDepositReturnShare, depositReturnShareMinor } from './return-share'
 
@@ -231,19 +231,23 @@ export async function restoreDepositOnReturn(tx: TenantDb, input: {
   const { tenantId, deposit, allocations, saleId } = input
   const facts = await readDepositFacts(tx, deposit)
   let sequence = facts.at(-1)?.sequence ?? 0
-  let remaining = toMinor(deposit.applied, input.currency)
+  // The liability of the customer is what the events still owe them, never the
+  // applied amount of the sale: the money of a return goes BACK to the
+  // liability, so every unapply event increases it by its share.
+  let remaining = depositLiability(facts, input.currency).remaining
   const common = { tenantId, depositId: deposit.id, currency: input.currency, operationId: saleId,
     actorId: input.actorId, actorKind: 'staff' as const, occurredAt: input.now }
   const audit = { appointmentId: deposit.appointmentId, customerId: deposit.customerId,
     collectingBranchId: deposit.collectingBranchId, currentBookingBranchId: input.branchId,
     initiatorId: input.actorId, purpose: 'return', status: 'returned' }
   for (const part of allocations) {
-    const after = remaining - part.amount
+    const before = remaining
+    const after = before + part.amount
     await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence, kind: 'unapply',
       amount: fromMinor(part.amount, input.currency), sourceEventId: part.apply.id, branchId: input.branchId,
       postingState: 'not_applicable', advanceAccountId: part.receipt.advanceAccountId,
       reason: 'The sale the deposit paid for was returned',
-    }, { ...audit, beforeLiability: fromMinor(remaining, input.currency), afterLiability: fromMinor(after, input.currency) })
+    }, { ...audit, beforeLiability: fromMinor(before, input.currency), afterLiability: fromMinor(after, input.currency) })
     remaining = after
   }
   const total = allocations.reduce((sum, part) => sum + part.amount, ZERO)
