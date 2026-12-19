@@ -965,6 +965,16 @@ export async function POST(request: NextRequest) {
             { status: 400 }
           )
         }
+        if (cartItem.quantityShare) {
+          return NextResponse.json(
+            {
+              error: `The return line "${lineName}" cannot carry a quantity share without an invoice`,
+              code: 'SPLIT_RETURN_SOURCE',
+              line: index + 1,
+            },
+            { status: 400 }
+          )
+        }
         if (!cartItem.itemId || !cartItem.itemId.trim()) {
           return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
         }
@@ -1926,6 +1936,26 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
         }
 
+        // A manual return carries no invoice and therefore no serial numbers to
+        // put back. Returning a serial-tracked item without its serials would
+        // increase the stock with no serial row behind it (GR-002), so the item
+        // is refused and the cashier is sent to the original invoice.
+        if (isManualReturn) {
+          for (const [index, cartItem] of cartItems.entries()) {
+            const item = tenantItems.find(i => i.id === cartItem.itemId)
+            if (item?.trackSerialNumbers) {
+              return NextResponse.json(
+                {
+                  error: `Serial-tracked item "${cartItem.name}" requires the original invoice to be returned`,
+                  code: 'SERIAL_ITEM_REQUIRES_INVOICE',
+                  line: index + 1,
+                },
+                { status: 400 }
+              )
+            }
+          }
+        }
+
         // Block returns of gift card items — gift cards are non-returnable
         if (isReturn) {
           for (const cartItem of cartItems) {
@@ -2666,6 +2696,15 @@ export async function POST(request: NextRequest) {
             if (!customerLocksAfterOriginalSale) {
               const lockedCustomerRow = await lockCustomerRow()
 
+              // A manual return names its customer directly (there is no
+              // invoice to take it from), so the customer row has to belong to
+              // the company of the session. Without this check a foreign or
+              // unknown uuid reached the insert of the sale and the GL with a
+              // party that is not a customer of the company (GR-001).
+              if (isManualReturn && customerId && !lockedCustomerRow) {
+                return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
+              }
+
               // R3 (owner decision A of 2026-12-14): the credit limit of a
               // customer that is set is a rule. A sale that puts an amount on the
               // account of the customer is refused when the money the customer
@@ -3129,7 +3168,10 @@ export async function POST(request: NextRequest) {
               // F7: the customer row is locked after the original sale and before the
               // counter, so the locks of this route and of the payment route do not
               // contradict each other.
-              await lockCustomerRow()
+              const lockedReturnCustomer = await lockCustomerRow()
+              if (customerId && !lockedReturnCustomer) {
+                return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
+              }
 
               if (effectiveRefundMethod === 'credit' && customerId) {
                 // The customer row is already locked before the counter, a plain read is enough.
@@ -3944,8 +3986,8 @@ export async function POST(request: NextRequest) {
               invoiceNo,
               subtotal: toDbAmount(txSubtotal, currency, { integerDigits: 11 }),
               discountAmount: toDbAmount(txDiscount, currency, { integerDigits: 11 }),
-              discountType: part ? restaurant!.order.discountType : discountType || null,
-              discountReason: part ? restaurant!.order.discountReason : discountReason || null,
+              discountType: part ? restaurant!.order.discountType : isManualReturn ? null : discountType || null,
+              discountReason: part ? restaurant!.order.discountReason : isManualReturn ? null : discountReason || null,
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
@@ -4693,6 +4735,7 @@ export async function POST(request: NextRequest) {
                     .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                     .for('update')
 
+                  if (!refundCustomer) refuse('Customer not found', 400)
                   if (refundCustomer) {
                     const newBalance = moneyNumber(
                       addMoney(refundCustomer.balance || '0', share.amount, currency),
@@ -4776,6 +4819,7 @@ export async function POST(request: NextRequest) {
                   .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                   .for('update')
 
+                if (!creditCustomer) refuse('Customer not found', 400)
                 if (creditCustomer) {
                   const newBalance = moneyNumber(
                     addMoney(creditCustomer.balance || '0', storeCreditPartText, currency),
@@ -5435,7 +5479,7 @@ export async function POST(request: NextRequest) {
               })
             } else {
               // AI: Refund anomaly detection (fire-and-forget)
-              if (txResult.refundAmount > 0 && returnAgainst) {
+              if (txResult.refundAmount > 0) {
                 checkRefundAnomalies(COMPANY_SCOPE, session.user.tenantId, {
                   id: result.id,
                   saleId: result.id,
@@ -5444,7 +5488,9 @@ export async function POST(request: NextRequest) {
                   refundMethod: effectiveRefundMethod,
                   originalSaleTotal: txResult.originalSaleTotal,
                   originalSaleDate: new Date().toISOString(),
-                  originalPaymentMethod: paymentMethod,
+                  // A manual return has no original sale: there is no original
+                  // payment method to compare the refund method with.
+                  originalPaymentMethod: returnAgainst ? paymentMethod : undefined,
                   cashierName: session.user.name || undefined,
                 })
               }

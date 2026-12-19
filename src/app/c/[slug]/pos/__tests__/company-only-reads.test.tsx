@@ -675,6 +675,8 @@ describe('POSPage company-only reads', () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
       expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
       expect(kitchenUrls()).toEqual([])
+      expect(urls.filter((url) => url.startsWith('/api/branches/options'))).toEqual([])
+      expect(urls.filter((url) => url.startsWith('/api/pos/performers'))).toEqual([])
     })
 
     it('sends no accounting or kitchen-orders read when the effective permissions fail', async () => {
@@ -689,6 +691,8 @@ describe('POSPage company-only reads', () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
       expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
       expect(kitchenUrls()).toEqual([])
+      expect(urls.filter((url) => url.startsWith('/api/branches/options'))).toEqual([])
+      expect(urls.filter((url) => url.startsWith('/api/pos/performers'))).toEqual([])
     })
 
     it('reads no tax context and shows no payment notice for a waiter whose createSales is overridden off', async () => {
@@ -829,6 +833,22 @@ describe('POSPage company-only reads', () => {
         expect(branchOptionUrls()).toContain('/api/branches/options?includeInactive=true')
         expect(performerUrls()).toContain('/api/pos/performers?branchId=branch-1')
       })
+    })
+
+    it('reads branch options but not performers for a report_user who holds viewReports without createSales', async () => {
+      mockSession.role = 'report_user'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'report_user', isOwner: false })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(urls).toContain('/api/role-permissions/effective')
+        expect(branchOptionUrls()).toContain('/api/branches/options?includeInactive=true')
+      })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(performerUrls()).toEqual([])
     })
   })
 })

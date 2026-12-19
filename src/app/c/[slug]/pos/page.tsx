@@ -1594,6 +1594,13 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       return
     }
 
+    // A serial-tracked item cannot be returned without its invoice: the
+    // serials of the units that come back live on the invoice-backed return.
+    if (item.trackSerialNumbers && isReturnMode && !returnAgainstSale) {
+      toast.warning(t('posPage.serialReturnRequiresInvoice'))
+      return
+    }
+
     // Supermarket: weighable items need weight input first
     if (config.enableWeighableItems && item.isWeighable && !isReturnMode) {
       setWeightInputItem(item)
@@ -1948,7 +1955,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     }
 
     if (isReturnMode) {
-      if (newQty === 0) { removeFromCart(cartLineId); return }
+      // A return line is always negative: stepping a fractional line (-0.5)
+      // up to zero or above removes it instead of turning it positive.
+      if (newQty >= 0) { removeFromCart(cartLineId); return }
       // Station QA (fix round 1, item 3): the quantity of a line of the cart
       // of a return can never be more than what is left of the line of the
       // original sale it comes from.
@@ -3371,7 +3380,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     ? {
         money: storeCreditRefundPlan?.moneyTotal ?? roundMoney('0', currencyCode),
         receivable: storeCreditRefundPlan?.receivableTotal ?? roundMoney('0', currencyCode),
-        storeCredit: storeCreditRefundPlan?.storeCreditTotal ?? roundMoney('0', currencyCode),
+        // A manual return has no plan of an invoice: the whole amount of the
+        // return goes to the store credit of the customer.
+        storeCredit: storeCreditRefundPlan?.storeCreditTotal
+          ?? (returnAgainstSale ? roundMoney('0', currencyCode) : returnTotalText),
       }
     : {
         money: refundPlan?.moneyTotal,

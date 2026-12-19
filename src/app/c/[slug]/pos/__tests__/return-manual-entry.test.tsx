@@ -7,6 +7,8 @@ import { toast } from '@/components/ui/toast'
 
 const ITEM_ID = '10000000-0000-4000-8000-000000000003'
 const SHIFT_ID = '10000000-0000-4000-8000-000000000004'
+const CUSTOMER_ID = '10000000-0000-4000-8000-000000000006'
+const SERIAL_ITEM_ID = '10000000-0000-4000-8000-000000000007'
 
 /**
  * Return Manual Entry (owner decision): in the POS Return dialog the Manual
@@ -104,6 +106,28 @@ jest.mock('@/components/pos', () => {
           }
         >
           add-item
+        </button>
+        <button
+          type="button"
+          data-testid="add-serial-item"
+          onClick={() =>
+            onAddToCart({
+              id: SERIAL_ITEM_ID,
+              name: 'Serialized Item',
+              sku: null,
+              barcode: null,
+              sellingPrice: '2.500',
+              currentStock: '10.000',
+              reservedStock: '0',
+              availableStock: '10.000',
+              trackStock: true,
+              trackSerialNumbers: true,
+              alternatePartNumbers: null,
+              categoryId: null,
+            })
+          }
+        >
+          add-serial-item
         </button>
       </div>
     ),
@@ -211,6 +235,19 @@ describe('manual entry of a POS return without an invoice (owner decision)', () 
       if (url.startsWith('/api/branches/options')) {
         return ok([{ id: 'branch-1', name: 'Main', timezone: 'Asia/Kuwait', isDefault: true }])
       }
+      if (url.startsWith('/api/customers?all=true')) {
+        return ok([
+          {
+            id: CUSTOMER_ID,
+            name: 'Return Customer',
+            phone: null,
+            balance: '0.000',
+            loyaltyPoints: 0,
+            loyaltyTier: null,
+          },
+        ])
+      }
+      if (url.startsWith('/api/customers/')) return ok({ balance: '0.000' })
       if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
       if (url.startsWith('/api/tenant')) {
         return ok({ name: 'Test Shop', currency: 'KWD', taxRate: '0', taxInclusive: false })
@@ -303,6 +340,86 @@ describe('manual entry of a POS return without an invoice (owner decision)', () 
     expect(body.cartItems[0].originalSaleItemId).toBeUndefined()
 
     // The return is done: the line leaves the cart.
+    await waitFor(() => expect(screen.queryByText('Returnable Item')).not.toBeInTheDocument())
+  }, 30000)
+
+  it('shows the whole manual return as store credit when the credit refund method is selected (GR-003)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+
+    const customerInput = (await screen.findAllByRole('combobox'))[0]
+    await user.click(customerInput)
+    await user.click(await screen.findByRole('option', { name: 'Return Customer' }))
+
+    await user.click(screen.getByTestId('add-item'))
+    expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+
+    await waitFor(() => expect(screen.getByTestId('pos-payment')).toBeEnabled())
+    await user.click(screen.getByTestId('pos-payment'))
+    const dialog = await screen.findByRole('dialog', { name: 'Process Refund' })
+    await user.click(within(dialog).getByRole('button', { name: 'Credit' }))
+
+    const moneyPart = within(dialog).getByText('Paid back in money')
+    expect(moneyPart.parentElement).toHaveTextContent('0.000')
+    const storeCreditPart = within(dialog).getByText('Goes to the store credit of the customer')
+    expect(storeCreditPart.parentElement).toHaveTextContent('1.235')
+  }, 30000)
+
+  it('refuses a serial-tracked item in a manual return and tells the cashier to use the invoice (GR-002)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+    await user.click(screen.getByTestId('add-serial-item'))
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      'Serial-tracked items can only be returned from the original invoice',
+    )
+    expect(screen.queryByText('Serialized Item')).not.toBeInTheDocument()
+  }, 30000)
+
+  it('removes a fractional manual return line when + would make its quantity positive (GR-004)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+    await user.click(screen.getByTestId('add-item'))
+    expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+
+    // The field remounts when the line quantity changes (its key carries the
+    // quantity), so it is read again on every check instead of holding the
+    // node that was typed into.
+    const quantityInput = () =>
+      screen.getByRole('spinbutton', {
+        name: 'Quantity of Returnable Item',
+      }) as HTMLInputElement
+    await user.clear(quantityInput())
+    await user.type(quantityInput(), '0.5')
+    fireEvent.blur(quantityInput())
+    await waitFor(() => expect(quantityInput().value).toBe('-0.5'))
+
+    await user.click(screen.getByRole('button', { name: 'Increase quantity' }))
+
     await waitFor(() => expect(screen.queryByText('Returnable Item')).not.toBeInTheDocument())
   }, 30000)
 })
