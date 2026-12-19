@@ -508,6 +508,18 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // The effective grants wait before the accounting reads start: the default
   // of the role is not the grant of the company while the map is on its way.
   const permissionsPending = usePermissionsPendingHook()
+  // The branch options and the performers of the branch are two reads behind
+  // permissions of their own routes: GET /api/branches/options with
+  // includeInactive needs viewReports, managePOS or createSales, and
+  // GET /api/pos/performers needs createSales. A role without them starts no
+  // read the server refuses, and the effective grants wait while the map is on
+  // its way so the default of the role never opens a gate.
+  const canViewReports = useResolvedPermissionHook('viewReports')
+  const canManagePOS = useResolvedPermissionHook('managePOS')
+  const canCreateSalesResolved = useResolvedPermissionHook('createSales')
+  const canReadBranchOptions =
+    !permissionsPending && (canViewReports || canManagePOS || canCreateSalesResolved)
+  const canReadPosPerformers = !permissionsPending && canCreateSalesResolved
   // The money is collected by the people who may create a sale: the
   // permission to open the register is not the permission to take the money.
   // In a restaurant every sale of the company asks the permission of the
@@ -946,6 +958,14 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     // when the branch changes, so a person of another branch is never the
     // default of a new line.
     setDefaultStaffId(null)
+    // The route of the performers asks for createSales: a role without it
+    // starts no read the server refuses, and has no staff of a branch.
+    if (!canReadPosPerformers) {
+      staffStatusRef.current = 'idle'
+      staffListRef.current = []
+      setStaff([])
+      return
+    }
     if (!activeBranchId) {
       staffStatusRef.current = 'idle'
       staffListRef.current = []
@@ -961,7 +981,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     const request = fetchBranchStaff(activeBranchId)
     staffFetchRef.current = request
     void request
-  }, [activeBranchId, fetchBranchStaff])
+  }, [activeBranchId, canReadPosPerformers, fetchBranchStaff])
 
   const fetchActiveShift = useCallback(async () => {
     try {
@@ -1104,9 +1124,17 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // key is null and the state of the payment data is cleared.
 
   useEffect(() => {
-    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchBranchZones()])
+    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram()])
       .finally(() => setLoading(false))
-  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchBranchZones])
+  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram])
+
+  // The zones of the branches are read only when the person may read the
+  // branch options: the route refuses a role that holds none of its
+  // permissions, so that role starts no read the server would refuse.
+  useEffect(() => {
+    if (!canReadBranchOptions) return
+    void fetchBranchZones()
+  }, [canReadBranchOptions, fetchBranchZones])
 
   // Resolving table scope must not reload the shift or reset checkout state.
   useEffect(() => {
@@ -1566,6 +1594,13 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       return
     }
 
+    // A serial-tracked item cannot be returned without its invoice: the
+    // serials of the units that come back live on the invoice-backed return.
+    if (item.trackSerialNumbers && isReturnMode && !returnAgainstSale) {
+      toast.warning(t('posPage.serialReturnRequiresInvoice'))
+      return
+    }
+
     // Supermarket: weighable items need weight input first
     if (config.enableWeighableItems && item.isWeighable && !isReturnMode) {
       setWeightInputItem(item)
@@ -1669,6 +1704,52 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     const newPerformers = performersForNewLine(item.kind)
 
     if (isReturnMode) {
+      // Manual entry (owner decision): the return is not tied to an invoice,
+      // so the line comes from the grid itself. It carries the catalogue
+      // price of the item (the cashier may edit it on the line) and the
+      // quantity of a return line is negative. A line without an invoice has
+      // no original line of a sale and no people of its own.
+      if (!returnAgainstSale) {
+        setCart(prev => {
+          const existing = prev.find(c =>
+            c.itemId === item.id &&
+            cartPricesEqual(c.unitPrice, price, currencyCode) &&
+            !c.originalSaleItemId &&
+            !c.serialNumberIds?.length &&
+            !c.performers?.length,
+          )
+          if (existing) {
+            const mergedQuantity = addCartQuantity(existing.quantity, -1)
+            if (mergedQuantity === null) {
+              toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
+              return prev
+            }
+            return prev.map(c =>
+              c.cartLineId === existing.cartLineId
+                ? {
+                    ...c,
+                    quantity: mergedQuantity,
+                    total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
+                  }
+                : c
+            )
+          }
+          toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
+          return [...prev, {
+            cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+            itemId: item.id,
+            name: formatItemLabel(item, company.businessType),
+            quantity: -1,
+            unitPrice: price,
+            total: moneyNumber(mulMoney(toAmountText(price), '-1', currencyCode), currencyCode),
+            taxTemplateId: item.taxTemplateId || null,
+            performers: undefined,
+            itemKind: item.kind,
+          }]
+        })
+        return
+      }
+
       // Station QA (fix round 3, P2-4): the line the cashier adds from the
       // grid is mapped to the line of the LOADED INVOICE, and not to a line
       // of the cart: a line that was removed from the cart is still a line
@@ -1874,7 +1955,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     }
 
     if (isReturnMode) {
-      if (newQty === 0) { removeFromCart(cartLineId); return }
+      // A return line is always negative: stepping a fractional line (-0.5)
+      // up to zero or above removes it instead of turning it positive.
+      if (newQty >= 0) { removeFromCart(cartLineId); return }
       // Station QA (fix round 1, item 3): the quantity of a line of the cart
       // of a return can never be more than what is left of the line of the
       // original sale it comes from.
@@ -2024,6 +2107,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       return
     }
     if (quantity === 0) { removeFromCart(cartLineId); return }
+    // Return Manual Entry: a line of a return carries the goods that go back,
+    // so its quantity is stored negative. The cashier types the count as a
+    // positive number, and the screen reads it as a return.
+    if (isReturnMode && quantity > 0) quantity = -quantity
 
     // Station QA (fix round 1, item 3): the typed quantity is capped by what
     // is left of the line of the original sale.
@@ -3293,7 +3380,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     ? {
         money: storeCreditRefundPlan?.moneyTotal ?? roundMoney('0', currencyCode),
         receivable: storeCreditRefundPlan?.receivableTotal ?? roundMoney('0', currencyCode),
-        storeCredit: storeCreditRefundPlan?.storeCreditTotal ?? roundMoney('0', currencyCode),
+        // A manual return has no plan of an invoice: the whole amount of the
+        // return goes to the store credit of the customer.
+        storeCredit: storeCreditRefundPlan?.storeCreditTotal
+          ?? (returnAgainstSale ? roundMoney('0', currencyCode) : returnTotalText),
       }
     : {
         money: refundPlan?.moneyTotal,
@@ -4278,7 +4368,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         isOpen={showReturnLookupModal}
         onClose={() => { setShowReturnLookupModal(false); setReturnSearchQuery(''); setReturnSearchResults([]) }}
         onLoadSaleForReturn={loadSaleForReturn}
-        onManualReturnMode={() => { setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); setRefundableTenders([]); setRefundSplit([]); setRefundSplitEdited(false); toast.info(t('posPage.manualReturnMode')) }}
+        onManualReturnMode={() => { clearCart(); setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); setRefundableTenders([]); setRefundSplit([]); setRefundSplitEdited(false); setReturnSearchQuery(''); setReturnSearchResults([]); toast.info(t('posPage.manualReturnMode')) }}
         returnSearchQuery={returnSearchQuery}
         setReturnSearchQuery={setReturnSearchQuery}
         returnSearchResults={returnSearchResults}

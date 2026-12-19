@@ -935,12 +935,80 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Discount cannot be negative' }, { status: 400 })
     }
 
-    // An unlinked return would trust client-supplied totals and refund amounts, so refuse it.
-    if (isReturn && !returnAgainst) {
-      return NextResponse.json(
-        { error: 'Load the original invoice to process a return' },
-        { status: 400 }
-      )
+    // A return with no invoice is the manual entry of the POS (owner
+    // decision): the cashier adds the lines from the grid and prices them,
+    // and the server computes the amount from those lines. The request may
+    // not carry the links of an invoice-backed return, and every line has to
+    // be a return line with a positive price, a negative quantity and no
+    // discount. No line may name a line of a sale: without an invoice there
+    // is no original line to answer to.
+    const isManualReturn = isReturn && !returnAgainst
+    if (isManualReturn) {
+      if (restaurantOrderId || workOrderId) {
+        return NextResponse.json(
+          {
+            error: 'A return that is not tied to an invoice cannot carry an order link',
+            code: 'RETURN_LINK_NOT_ALLOWED',
+          },
+          { status: 400 }
+        )
+      }
+      for (const [index, cartItem] of (cartItems ?? []).entries()) {
+        const lineName = (cartItem.name || '').trim() || `line ${index + 1}`
+        if (cartItem.originalSaleItemId) {
+          return NextResponse.json(
+            {
+              error: `The return line "${lineName}" cannot point at a line of a sale without an invoice`,
+              code: 'RETURN_LINE_ORIGIN_WITHOUT_INVOICE',
+              line: index + 1,
+            },
+            { status: 400 }
+          )
+        }
+        if (cartItem.quantityShare) {
+          return NextResponse.json(
+            {
+              error: `The return line "${lineName}" cannot carry a quantity share without an invoice`,
+              code: 'SPLIT_RETURN_SOURCE',
+              line: index + 1,
+            },
+            { status: 400 }
+          )
+        }
+        if (!cartItem.itemId || !cartItem.itemId.trim()) {
+          return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
+        }
+        if (!Number.isFinite(cartItem.unitPrice) || cartItem.unitPrice <= 0) {
+          return NextResponse.json(
+            {
+              error: `Price must be positive for "${lineName}"`,
+              code: 'RETURN_PRICE_NOT_POSITIVE',
+              line: index + 1,
+            },
+            { status: 400 }
+          )
+        }
+        if (!(cartItem.quantity < 0)) {
+          return NextResponse.json(
+            {
+              error: `Quantity must be negative for "${lineName}"`,
+              code: 'RETURN_QUANTITY_NOT_NEGATIVE',
+              line: index + 1,
+            },
+            { status: 400 }
+          )
+        }
+        if ((cartItem.discount ?? 0) !== 0) {
+          return NextResponse.json(
+            {
+              error: `A manual return line cannot carry a discount ("${lineName}")`,
+              code: 'RETURN_DISCOUNT_NOT_ALLOWED',
+              line: index + 1,
+            },
+            { status: 400 }
+          )
+        }
+      }
     }
 
     const effectiveRefundMethod = refundMethod ?? 'cash'
@@ -1000,7 +1068,9 @@ export async function POST(request: NextRequest) {
     // the same fingerprint and a retry is never a different write.
     const decision=managerResolutions.get(request)
     const requestHash = decision ? hashRequest('split.manager.sale',{id:decision.attemptKey},decision) : saleFingerprint(parsed.data)
-    const routeResources: Record<string, unknown> = isReturn ? { returnAgainst } : {}
+    // A manual return has no original invoice: its key carries no origin, so
+    // a replay proves the return from the row it wrote alone.
+    const routeResources: Record<string, unknown> = isReturn && returnAgainst ? { returnAgainst } : {}
 
     // The anomaly and the audit checks run after the commit, and never on a replay.
     const afterCommit: { effect: (() => void) | null } = { effect: null }
@@ -1859,8 +1929,31 @@ export async function POST(request: NextRequest) {
               })
             : []
 
-        if (!isReturn && tenantItems.length !== uniqueItemIds.length) {
+        // A sale and a manual return price lines of the catalogue: every item
+        // of the request has to be an item of the company. An invoice-backed
+        // return may name a deleted item of the original sale.
+        if ((!isReturn || !returnAgainst) && tenantItems.length !== uniqueItemIds.length) {
           return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
+        }
+
+        // A manual return carries no invoice and therefore no serial numbers to
+        // put back. Returning a serial-tracked item without its serials would
+        // increase the stock with no serial row behind it (GR-002), so the item
+        // is refused and the cashier is sent to the original invoice.
+        if (isManualReturn) {
+          for (const [index, cartItem] of cartItems.entries()) {
+            const item = tenantItems.find(i => i.id === cartItem.itemId)
+            if (item?.trackSerialNumbers) {
+              return NextResponse.json(
+                {
+                  error: `Serial-tracked item "${cartItem.name}" requires the original invoice to be returned`,
+                  code: 'SERIAL_ITEM_REQUIRES_INVOICE',
+                  line: index + 1,
+                },
+                { status: 400 }
+              )
+            }
+          }
         }
 
         // Block returns of gift card items — gift cards are non-returnable
@@ -2603,6 +2696,15 @@ export async function POST(request: NextRequest) {
             if (!customerLocksAfterOriginalSale) {
               const lockedCustomerRow = await lockCustomerRow()
 
+              // A manual return names its customer directly (there is no
+              // invoice to take it from), so the customer row has to belong to
+              // the company of the session. Without this check a foreign or
+              // unknown uuid reached the insert of the sale and the GL with a
+              // party that is not a customer of the company (GR-001).
+              if (isManualReturn && customerId && !lockedCustomerRow) {
+                return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
+              }
+
               // R3 (owner decision A of 2026-12-14): the credit limit of a
               // customer that is set is a rule. A sale that puts an amount on the
               // account of the customer is refused when the money the customer
@@ -2740,6 +2842,76 @@ export async function POST(request: NextRequest) {
 
             let returnInstant: string | undefined
             let preparedReturn: Awaited<ReturnType<typeof prepareSalonReturnReversals>> | undefined
+
+            if (isReturn && !returnAgainst) {
+              // The manual return of the POS (owner decision): the cashier adds
+              // the lines from the grid with a quantity and a price, without an
+              // invoice to match. The server computes the amount of the return
+              // from those lines and never from the totals or the refund amount
+              // of the request: every line is a negative quantity at a positive
+              // price, with no discount, no tax, no serial numbers and no
+              // performers, and it never points at a line of a sale.
+              const manualLines: ExpandedCartItem[] = expandedCartItems.map((line) => ({
+                ...line,
+                discount: 0,
+                total: moneyNumber(
+                  mulMoney(toAmountText(line.unitPrice), String(line.quantity), currency),
+                  currency,
+                ),
+                taxRate: 0,
+                taxAmount: 0,
+                taxTemplateId: null,
+                taxBreakdown: null,
+                serialNumberIds: undefined,
+                performers: undefined,
+                originalSaleItemId: undefined,
+              }))
+              const manualTotalText = sumMoney(
+                manualLines.map((line) => absMoney(moneyText(line.total, currency), currency)),
+                currency,
+              )
+              if (compareMoney(manualTotalText, '0', currency) <= 0) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The total of a return must be more than zero',
+                      code: 'RETURN_TOTAL_NOT_POSITIVE',
+                    },
+                    { status: 400 },
+                  ),
+                }
+              }
+              const zeroText = roundMoney('0', currency)
+              const manualTender: RefundableTender = {
+                method: effectiveRefundMethod,
+                amount: manualTotalText,
+                refunded: zeroText,
+                refundable: manualTotalText,
+              }
+              txSubtotal = moneyNumber(manualTotalText, currency)
+              txDiscount = 0
+              txTax = 0
+              txTotal = moneyNumber(manualTotalText, currency)
+              txTaxBreakdown = null
+              txRefundAmountText = manualTotalText
+              txCartItems = manualLines
+              txOriginalSaleTotal = moneyNumber(manualTotalText, currency)
+              // A manual return has no invoice behind it: its own amount is the
+              // whole of what the plan of the return answers, so a refund to the
+              // credit of the customer takes the classic path and the whole
+              // amount is credited to him.
+              returnSaleTotalText = manualTotalText
+              refundableTenders = [manualTender]
+              refundChannels = [{ method: effectiveRefundMethod, amount: manualTotalText }]
+              returnPlan = {
+                tenders: [manualTender],
+                refundableMoneyTotal: manualTotalText,
+                moneyTotal: manualTotalText,
+                nonMoneyTotal: zeroText,
+                receivableTotal: zeroText,
+                storeCreditTotal: zeroText,
+              }
+            }
 
             if (isReturn && returnAgainst) {
               // Station 1.9, K7: the origin of the return and the returns that are
@@ -2996,7 +3168,10 @@ export async function POST(request: NextRequest) {
               // F7: the customer row is locked after the original sale and before the
               // counter, so the locks of this route and of the payment route do not
               // contradict each other.
-              await lockCustomerRow()
+              const lockedReturnCustomer = await lockCustomerRow()
+              if (customerId && !lockedReturnCustomer) {
+                return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
+              }
 
               if (effectiveRefundMethod === 'credit' && customerId) {
                 // The customer row is already locked before the counter, a plain read is enough.
@@ -3811,8 +3986,8 @@ export async function POST(request: NextRequest) {
               invoiceNo,
               subtotal: toDbAmount(txSubtotal, currency, { integerDigits: 11 }),
               discountAmount: toDbAmount(txDiscount, currency, { integerDigits: 11 }),
-              discountType: part ? restaurant!.order.discountType : discountType || null,
-              discountReason: part ? restaurant!.order.discountReason : discountReason || null,
+              discountType: part ? restaurant!.order.discountType : isManualReturn ? null : discountType || null,
+              discountReason: part ? restaurant!.order.discountReason : isManualReturn ? null : discountReason || null,
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
@@ -4018,6 +4193,16 @@ export async function POST(request: NextRequest) {
             let itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
             let itemTaxBreakdown = cartItem.taxBreakdown !== undefined ? cartItem.taxBreakdown : (clientCartItem?.taxBreakdown ?? null)
 
+            // A manual return carries no tax of the client: its lines are
+            // priced at the price the cashier set, and the tax the request
+            // sent is never written on the line.
+            if (isReturn && !returnAgainst) {
+              itemTaxRate = 0
+              itemTaxAmount = 0
+              itemTaxTemplateId = null
+              itemTaxBreakdown = null
+            }
+
             const perItem = cartItem.expandedIndex === undefined ? undefined : perItemTax?.[cartItem.expandedIndex]
             if (!isReturn && perItem) {
               itemTaxAmount = perItem.taxAmount
@@ -4069,7 +4254,9 @@ export async function POST(request: NextRequest) {
               // Only a return line carries that id. A sold line has no line
               // of an original sale: the id of the request is ignored, so a
               // sold line can never point at another line.
-              originalSaleItemId: returnPart || Number(cartItem.quantity) < 0
+              // A manual return has no invoice: a line of it never points at a
+              // line of a sale, whatever the request sent.
+              originalSaleItemId: returnPart || (returnAgainst && Number(cartItem.quantity) < 0)
                 ? (cartItem.originalSaleItemId ?? null)
                 : null,
             }).returning({ id: saleItems.id })
@@ -4374,10 +4561,15 @@ export async function POST(request: NextRequest) {
               let shares: { method: string; amount: string }[] = []
               // An explicit single-method split refund must meet the same receipt
               // cap as a tender list, even when the entire invoice is unpaid.
-              const requestedShares = bodyRefundTenders?.length ? bodyRefundTenders
-                : returnPart && isRefundMethod(refundMethod) && refundMethod !== 'credit' && refundAmount !== undefined
-                  ? [{ method: refundMethod, amount: refundAmount }]
-                  : undefined
+              // A manual return has no invoice behind it: its channel is the
+              // method the cashier picked alone, never a split sent by the
+              // request.
+              const requestedShares = !returnAgainst
+                ? undefined
+                : bodyRefundTenders?.length ? bodyRefundTenders
+                  : returnPart && isRefundMethod(refundMethod) && refundMethod !== 'credit' && refundAmount !== undefined
+                    ? [{ method: refundMethod, amount: refundAmount }]
+                    : undefined
 
               if (effectiveRefundMethod === 'credit') {
                 // The classic path (decision D3): the whole refund goes to the
@@ -4454,7 +4646,10 @@ export async function POST(request: NextRequest) {
               // UPDATE before this point (the shift is the first lock of this
               // write), so no sale of the shift can slip in between the
               // reading of the drawer and the writing of the refund.
-              if(returnPart&&!effectiveShiftId&&shares.some(share=>share.method==='cash'&&compareMoney(share.amount,'0',currency)>0))
+              // A manual return of the POS is a refund like the return that
+              // answers an invoice: the cash of the drawer is the cash of a
+              // shift of the cashier, so it needs one too.
+              if((returnPart||isManualReturn)&&!effectiveShiftId&&shares.some(share=>share.method==='cash'&&compareMoney(share.amount,'0',currency)>0))
                 refuse('Shift closed',409)
               if (effectiveShiftId) {
                 const cashShare = sumMoney(
@@ -4471,7 +4666,7 @@ export async function POST(request: NextRequest) {
                     effectiveShiftId,
                   )
 
-                  if(returnPart&&!shiftEntry)refuse('Shift closed',409)
+                  if((returnPart||isManualReturn)&&!shiftEntry)refuse('Shift closed',409)
                   if (shiftEntry) {
                     const drawer = await computeShiftDrawerSummary({
                       db: tx,
@@ -4540,6 +4735,7 @@ export async function POST(request: NextRequest) {
                     .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                     .for('update')
 
+                  if (!refundCustomer) refuse('Customer not found', 400)
                   if (refundCustomer) {
                     const newBalance = moneyNumber(
                       addMoney(refundCustomer.balance || '0', share.amount, currency),
@@ -4623,6 +4819,7 @@ export async function POST(request: NextRequest) {
                   .where(and(eq(customers.id, customerId), eq(customers.tenantId, session.user.tenantId)))
                   .for('update')
 
+                if (!creditCustomer) refuse('Customer not found', 400)
                 if (creditCustomer) {
                   const newBalance = moneyNumber(
                     addMoney(creditCustomer.balance || '0', storeCreditPartText, currency),
@@ -5282,7 +5479,7 @@ export async function POST(request: NextRequest) {
               })
             } else {
               // AI: Refund anomaly detection (fire-and-forget)
-              if (txResult.refundAmount > 0 && returnAgainst) {
+              if (txResult.refundAmount > 0) {
                 checkRefundAnomalies(COMPANY_SCOPE, session.user.tenantId, {
                   id: result.id,
                   saleId: result.id,
@@ -5291,7 +5488,9 @@ export async function POST(request: NextRequest) {
                   refundMethod: effectiveRefundMethod,
                   originalSaleTotal: txResult.originalSaleTotal,
                   originalSaleDate: new Date().toISOString(),
-                  originalPaymentMethod: paymentMethod,
+                  // A manual return has no original sale: there is no original
+                  // payment method to compare the refund method with.
+                  originalPaymentMethod: returnAgainst ? paymentMethod : undefined,
                   cashierName: session.user.name || undefined,
                 })
               }

@@ -340,6 +340,7 @@
     "outOfStock": "نفد مخزون هذا الصنف",
     "notEnoughStock": "المخزون المتوفر غير كافٍ",
     "serialChangeHint": "أزل الصنف وأعد إضافته لتغيير اختيار الرقم التسلسلي",
+    "serialReturnRequiresInvoice": "الأصناف المتتبعة بالرقم التسلسلي تُسترجع من الفاتورة الأصلية فقط",
     "priceMustBePositive": "يجب أن يكون السعر أكبر من صفر",
     "failedToCreateOrder": "تعذّر إنشاء الطلب",
     "itemsSentToKitchen": "تم إرسال الأصناف إلى المطبخ",
