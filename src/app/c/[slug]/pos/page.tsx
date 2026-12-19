@@ -1059,7 +1059,12 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // refuses. The rest of the register works without them (station 1.9c,
   // part C).
   const isCompanyScope = scope?.mode === 'company'
-  const paymentDataKey = scope && !permissionsPending ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
+  // A role that may not collect the money never pays, so it starts no tax
+  // read and never sees the payment notice: the waiter whose createSales was
+  // taken away simply has no Pay button. A role that may process a return
+  // still reads its tax context in the return mode.
+  const needsPaymentData = canCollectPayment || (isReturnMode && canProcessReturns)
+  const paymentDataKey = scope && !permissionsPending && needsPaymentData ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
   // Wait for the known scope and its tax reads. Company payment also waits for
   // cost centers so it cannot skip a cost center the POS profile requires.
   const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
@@ -1094,6 +1099,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       cancelled = true
     }
   }, [isCompanyScope, canViewAccounting, paymentDataKey, taxRetry])
+
+  // The read follows the key: when the role may not collect the payment the
+  // key is null and the state of the payment data is cleared.
 
   useEffect(() => {
     Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchBranchZones()])
@@ -4131,7 +4139,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             onHoldSale={holdSale}
             onOpenPayment={openPaymentModal}
             paymentDisabled={paymentBlocked}
-            paymentNotice={!isReturnMode && taxContextFailed && (
+            paymentNotice={canCollectPayment && !isReturnMode && taxContextFailed && (
               <div role="alert" className="p-3 text-sm text-pp-danger">
                 {t('taxLookup.unavailable')}{' '}
                 <BillButton type="button" className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>

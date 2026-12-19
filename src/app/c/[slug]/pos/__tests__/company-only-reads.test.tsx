@@ -628,7 +628,10 @@ describe('POSPage company-only reads', () => {
       expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
       await waitFor(() => {
         expect(urls).toContain('/api/role-permissions/effective')
-        expect(urls).toContain('/api/sales/tax-context')
+        // The sales manager cannot collect payment in a restaurant, so it
+        // starts no tax-context read; the tenant and shift reads anchor the
+        // settled page instead.
+        expect(urls).toContain('/api/tenant')
         expect(urls).toContain('/api/pos-opening-entries?current=true')
       })
       await act(async () => {})
@@ -680,6 +683,36 @@ describe('POSPage company-only reads', () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
       expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
       expect(kitchenUrls()).toEqual([])
+    })
+
+    it('reads no tax context and shows no payment notice for a waiter whose createSales is overridden off', async () => {
+      mockSession.role = 'waiter'
+      mockSession.businessType = 'restaurant'
+      mockDeniedPermissions.add('createSales')
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'waiter' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(urls).not.toContain('/api/sales/tax-context')
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry tax lookup' })).not.toBeInTheDocument()
+    })
+
+    it('still shows the payment notice for a cashier whose tax read fails', async () => {
+      mockSession.role = 'cashier'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { taxContextFails: true })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'cashier' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+      expect(retry).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent('Tax details are unavailable')
     })
 
     it('starts no kitchen-orders read until the effective permissions resolve', async () => {
