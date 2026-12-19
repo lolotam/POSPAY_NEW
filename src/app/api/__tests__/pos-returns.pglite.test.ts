@@ -27,7 +27,10 @@ const USER_ID = '22222222-2222-4222-8222-222222222222'
 const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444'
 const SECOND_CUSTOMER_ID = '44444444-4444-4444-8444-444444444445'
+const OTHER_TENANT_ID = '11111111-1111-4111-8111-111111111112'
+const OTHER_TENANT_CUSTOMER_ID = '44444444-4444-4444-8444-444444444446'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
+const SERIAL_ITEM_ID = '55555555-5555-4555-8555-555555555556'
 const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444401'
 const SHIFT_ID = '55555555-5555-4555-8555-555555555501'
 
@@ -94,6 +97,10 @@ jest.mock('@/lib/db', () => {
   const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
     typeof import('@/lib/branches/scope')
   >('@/lib/branches/scope')
+  const scopeFor = (session: object) => {
+    const branchScope = (session as { branchScope?: typeof COMPANY_SCOPE }).branchScope
+    return branchScope ?? COMPANY_SCOPE
+  }
   const dbProxy = new Proxy(
     {},
     {
@@ -108,12 +115,12 @@ jest.mock('@/lib/db', () => {
   return {
     db: dbProxy,
     withTenant: jest.fn(async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
-      setRequestScope(session, COMPANY_SCOPE)
+      setRequestScope(session, scopeFor(session))
       return cb(getTestDb())
     }),
     withTenantTransaction: jest.fn(
       async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
-        setRequestScope(session, COMPANY_SCOPE)
+        setRequestScope(session, scopeFor(session))
         return getTestDb().transaction((tx) => cb(tx) as never)
       }
     ),
@@ -153,12 +160,14 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { checkRefundAnomalies } from '@/lib/ai/anomaly-detector'
 import { compareMoney, sumMoney } from '@/lib/money'
 import { createSaleSchema } from '@/lib/validation/schemas/sales'
 import { POST as createSale } from '@/app/api/sales/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+const mockCheckRefundAnomalies = checkRefundAnomalies as jest.Mock
 
 function buildSession(store: StoreFixture) {
   return {
@@ -314,10 +323,47 @@ function posReturnBody({ store, refundMethod, lines, returnAgainst }: PosReturnB
   }
 }
 
-async function postSalesRoute(body: unknown) {
+/**
+ * The manual return of the POS (owner decision): the cashier adds the lines
+ * from the grid, so the request carries no invoice to answer (returnAgainst is
+ * absent) and every line is a negative quantity at a positive price.
+ */
+function manualReturnBody(overrides: {
+  cartItem?: Record<string, unknown>
+  header?: Record<string, unknown>
+} = {}) {
+  return {
+    customerId: CUSTOMER_ID,
+    warehouseId: WAREHOUSE_ID,
+    cartItems: [
+      {
+        cartLineId: `return-${ITEM_ID}-0`,
+        itemId: ITEM_ID,
+        name: 'Returnable Item',
+        quantity: -1,
+        unitPrice: 1.235,
+        total: -1.235,
+        ...overrides.cartItem,
+      },
+    ],
+    paymentMethod: 'cash',
+    subtotal: -1.235,
+    discount: 0,
+    tax: 0,
+    total: -1.235,
+    amountPaid: 0,
+    creditAmount: 0,
+    isReturn: true,
+    refundAmount: 1.235,
+    refundMethod: 'cash',
+    ...overrides.header,
+  }
+}
+
+async function postSalesRoute(body: unknown, headers: Record<string, string> = {}) {
   const request = new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   })
   return createSale(request)
@@ -428,13 +474,22 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
 
     testDb = drizzle(fakeClient as never, { schema })
 
-    await testDb.insert(schema.tenants).values({
-      id: TENANT_ID,
-      name: 'Return Store',
-      slug: 'return-store',
-      email: 'return-store@example.com',
-      currency: 'KWD',
-    })
+    await testDb.insert(schema.tenants).values([
+      {
+        id: TENANT_ID,
+        name: 'Return Store',
+        slug: 'return-store',
+        email: 'return-store@example.com',
+        currency: 'KWD',
+      },
+      {
+        id: OTHER_TENANT_ID,
+        name: 'Other Store',
+        slug: 'other-store',
+        email: 'other-store@example.com',
+        currency: 'KWD',
+      },
+    ])
     // Station 1.8: every operational row carries a branch stamp, so the
     // fixture seeds the default hierarchy of the company first.
     await testDb.insert(schema.activities).values({
@@ -488,24 +543,52 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       },
     ])
 
-    await testDb.insert(schema.items).values({
-      id: ITEM_ID,
-      tenantId: TENANT_ID,
-      name: 'Returnable Item',
-      sku: 'RET-1',
-      sellingPrice: '1.235',
-      costPrice: '0.100',
-      trackStock: true,
-      trackSerialNumbers: false,
+    await testDb.insert(schema.customers).values({
+      id: OTHER_TENANT_CUSTOMER_ID,
+      tenantId: OTHER_TENANT_ID,
+      name: 'Foreign Customer',
+      balance: '9.000',
     })
 
-    await testDb.insert(schema.warehouseStock).values({
-      tenantId: TENANT_ID,
-      warehouseId: WAREHOUSE_ID,
-      itemId: ITEM_ID,
-      currentStock: '3.000',
-      minStock: '0',
-    })
+    await testDb.insert(schema.items).values([
+      {
+        id: ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'Returnable Item',
+        sku: 'RET-1',
+        sellingPrice: '1.235',
+        costPrice: '0.100',
+        trackStock: true,
+        trackSerialNumbers: false,
+      },
+      {
+        id: SERIAL_ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'Serialized Item',
+        sku: 'SER-1',
+        sellingPrice: '2.500',
+        costPrice: '1.000',
+        trackStock: true,
+        trackSerialNumbers: true,
+      },
+    ])
+
+    await testDb.insert(schema.warehouseStock).values([
+      {
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: ITEM_ID,
+        currentStock: '3.000',
+        minStock: '0',
+      },
+      {
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: SERIAL_ITEM_ID,
+        currentStock: '2.000',
+        minStock: '0',
+      },
+    ])
 
     // The cashier opens a shift before the sale: the cash of the sale and
     // the cash of the refund belong to the drawer of that shift.
@@ -525,7 +608,13 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(KWD_STORE))
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
+    await testDb.delete(schema.idempotencyKeys)
     await testDb.delete(schema.glEntries)
+    await testDb.delete(schema.activityLogs)
+    await testDb
+      .update(schema.posOpeningEntries)
+      .set({ status: 'open' })
+      .where(eq(schema.posOpeningEntries.id, SHIFT_ID))
     await testDb.update(schema.chartOfAccounts).set({ balance: '0.000' })
     await testDb.update(schema.accountingSettings).set({ defaultTaxTemplateId: null })
     await testDb.delete(schema.taxTemplateItems)
@@ -549,6 +638,14 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .update(schema.warehouseStock)
       .set({ currentStock: '3.000' })
       .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    await testDb
+      .update(schema.warehouseStock)
+      .set({ currentStock: '2.000' })
+      .where(eq(schema.warehouseStock.itemId, SERIAL_ITEM_ID))
+    await testDb
+      .update(schema.customers)
+      .set({ balance: '9.000' })
+      .where(eq(schema.customers.id, OTHER_TENANT_CUSTOMER_ID))
   })
 
   it.each(['cash', 'card', 'credit'] as const)(
@@ -688,7 +785,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     }
   )
 
-  it('refuses an unlinked POS-shaped return with negative totals and writes nothing', async () => {
+  it('processes a manual POS return without an invoice: restores stock, posts GL and logs the audit', async () => {
     const response = await postSalesRoute(
       posReturnBody({
         store: KWD_STORE,
@@ -704,14 +801,109 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       })
     )
 
-    expect(response.status).toBe(400)
-    expect((await response.json()).error).toBe('Load the original invoice to process a return')
-    await expectNothingWritten()
+    const responseBody = await response.clone().json()
+    expect(response.status === 200 ? { status: 200 } : { status: response.status, body: responseBody }).toEqual({
+      status: 200,
+    })
+    const created = responseBody as { id: string; invoiceNo: string }
+
+    const [returnSale] = await testDb
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, created.id))
+    const returnItems = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, returnSale.id))
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, returnSale.id))
+    const returnPayments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, returnSale.id))
     const [stock] = await testDb
       .select()
       .from(schema.warehouseStock)
       .where(eq(schema.warehouseStock.itemId, ITEM_ID))
-    expect(stock.currentStock).toBe('3.000')
+    const movements = await testDb.select().from(schema.stockMovements)
+    const glRows = await testDb
+      .select()
+      .from(schema.glEntries)
+      .where(and(
+        eq(schema.glEntries.voucherType, 'refund'),
+        eq(schema.glEntries.voucherId, returnSale.id),
+      ))
+    const logs = await testDb.select().from(schema.activityLogs)
+    const accountNames = new Map(
+      Object.entries(KWD_LEDGER.accounts).map(([name, id]) => [id, name] as const),
+    )
+
+    // The return row: no invoice behind it, the amount comes from its lines.
+    expect(returnSale.isReturn).toBe(true)
+    expect(returnSale.returnAgainst).toBeNull()
+    expect(returnSale.total).toBe('1.235')
+    expect(returnSale.subtotal).toBe('1.235')
+    expect(returnSale.discountAmount).toBe('0.000')
+    expect(returnSale.taxAmount).toBe('0.000')
+    expect(returnSale.paymentMethod).toBe('cash')
+    expect(returnSale.createdBy).toBe(USER_ID)
+
+    // The line is a return line with no line of a sale behind it.
+    expect(returnItems).toHaveLength(1)
+    expect(returnItems[0].quantity).toBe('-1.000')
+    expect(returnItems[0].unitPrice).toBe('1.235')
+    expect(returnItems[0].total).toBe('-1.235')
+    expect(returnItems[0].discount).toBe('0.000')
+    expect(returnItems[0].taxAmount).toBe('0.000')
+    expect(returnItems[0].originalSaleItemId).toBeNull()
+
+    // The refund is paid in cash: a refund row, a negative payment row, and the
+    // drawer of the shift carries the money out.
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].amount).toBe('1.235')
+    expect(refundRows[0].method).toBe('cash')
+    expect(refundRows[0].originalSaleId).toBeNull()
+    expect(refundRows[0].processedBy).toBe(USER_ID)
+    expect(returnPayments).toHaveLength(1)
+    expect(returnPayments[0].amount).toBe('-1.235')
+    expect(returnPayments[0].method).toBe('cash')
+    expect(returnPayments[0].receivedBy).toBe(USER_ID)
+    expect(returnPayments[0].posOpeningEntryId).toBe(SHIFT_ID)
+
+    // The stock goes back to the shelf.
+    expect(stock.currentStock).toBe('4.000')
+    expect(movements).toHaveLength(1)
+    expect(movements[0].type).toBe('in')
+    expect(movements[0].referenceType).toBe('return')
+    expect(movements[0].quantity).toBe('1.000')
+
+    // The GL voucher of the refund is balanced and posts the return of income,
+    // the cash out and the cost of the goods back to stock.
+    const totalDebits = sumMoney(glRows.map((row) => row.debit), 'KWD')
+    const totalCredits = sumMoney(glRows.map((row) => row.credit), 'KWD')
+    expect(compareMoney(totalDebits, totalCredits, 'KWD')).toBe(0)
+    expect(
+      glRows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
+    ).toEqual(
+      [
+        'cash 0.000/1.235',
+        'cogs 0.000/0.100',
+        'income 1.235/0.000',
+        'stock 0.100/0.000',
+      ].sort()
+    )
+
+    // The audit row belongs to the write and names the user who processed it.
+    expect(logs).toHaveLength(1)
+    expect(logs[0].userId).toBe(USER_ID)
+    expect(logs[0].action).toBe('create')
+    expect(logs[0].entityType).toBe('sale')
+    expect(logs[0].entityId).toBe(returnSale.id)
+    expect(logs[0].description).toBe(`Processed return ${returnSale.invoiceNo}`)
+    // The anomaly check covers a manual return as well (GR-008).
+    expect(mockCheckRefundAnomalies).toHaveBeenCalledTimes(1)
   })
 
   it('rejects a normal sale with negative subtotal and total and writes nothing', async () => {
@@ -943,90 +1135,294 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     expect(returnPayments[0].amount).toBe('-1.235')
   })
 
-  it.each([
-    {
-      label: 'negative header (POS shape)',
-      body: () =>
-        posReturnBody({
-          store: KWD_STORE,
-          refundMethod: 'cash',
-          lines: [
-            {
-              itemId: ITEM_ID,
-              name: 'Returnable Item',
-              quantity: 1,
-              unitPrice: 1.235,
-            },
-          ],
-        }),
-    },
-    {
-      label: '0/0 header with negative unit price and refundAmount 5000',
-      body: () => ({
-        customerId: CUSTOMER_ID,
-        warehouseId: WAREHOUSE_ID,
-        cartItems: [
-          {
-            itemId: ITEM_ID,
-            name: 'Returnable Item',
-            quantity: 1,
-            unitPrice: -1,
-          },
-        ],
-        paymentMethod: 'cash',
-        subtotal: 0,
-        discount: 0,
-        tax: 0,
-        total: 0,
-        amountPaid: 0,
-        creditAmount: 0,
-        isReturn: true,
-        refundAmount: 5000,
-        refundMethod: 'cash',
-      }),
-    },
-    {
-      label: 'positive header with negative quantity and credit refundAmount 5000',
-      body: () => ({
-        customerId: CUSTOMER_ID,
-        warehouseId: WAREHOUSE_ID,
-        cartItems: [
-          {
-            itemId: ITEM_ID,
-            name: 'Returnable Item',
-            quantity: -1,
-            unitPrice: 1.235,
-          },
-        ],
-        paymentMethod: 'credit',
-        subtotal: 1.235,
-        discount: 0,
-        tax: 0,
-        total: 1.235,
-        amountPaid: 0,
-        creditAmount: 0,
-        isReturn: true,
-        refundAmount: 5000,
-        refundMethod: 'credit',
-      }),
-    },
-  ])('refuses unlinked return ($label) and leaves balances and stock untouched', async ({ body }) => {
-    const response = await postSalesRoute(body())
+  it('derives a manual return from its lines even when the request carries wrong totals and refund amount', async () => {
+    const response = await postSalesRoute(
+      manualReturnBody({
+        header: { subtotal: 0, total: 0, refundAmount: 5000 },
+      })
+    )
 
-    expect(response.status).toBe(400)
-    expect((await response.json()).error).toBe('Load the original invoice to process a return')
-    await expectNothingWritten()
+    expect(response.status).toBe(200)
+    const created = (await response.json()) as { id: string }
+    const [returnSale] = await testDb
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, created.id))
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, returnSale.id))
     const [customer] = await testDb
       .select()
       .from(schema.customers)
       .where(eq(schema.customers.id, CUSTOMER_ID))
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+
+    expect(returnSale.isReturn).toBe(true)
+    expect(returnSale.returnAgainst).toBeNull()
+    expect(returnSale.subtotal).toBe('1.235')
+    expect(returnSale.total).toBe('1.235')
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].amount).toBe('1.235')
+    expect(refundRows[0].method).toBe('cash')
     expect(customer.balance).toBe('5.000')
+    expect(stock.currentStock).toBe('4.000')
+  })
+
+  it('credits a manual return to the customer and ignores the client refund amount', async () => {
+    const response = await postSalesRoute(
+      manualReturnBody({
+        header: {
+          paymentMethod: 'credit',
+          subtotal: 1.235,
+          total: 1.235,
+          refundAmount: 5000,
+          refundMethod: 'credit',
+        },
+      })
+    )
+
+    expect(response.status).toBe(200)
+    const created = (await response.json()) as { id: string }
+    const [returnSale] = await testDb
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, created.id))
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, returnSale.id))
+    const returnPayments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, returnSale.id))
+    const creditTxns = await testDb.select().from(schema.customerCreditTransactions)
+    const [customer] = await testDb
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    const glRows = await testDb
+      .select()
+      .from(schema.glEntries)
+      .where(and(
+        eq(schema.glEntries.voucherType, 'refund'),
+        eq(schema.glEntries.voucherId, returnSale.id),
+      ))
+    const accountNames = new Map(
+      Object.entries(KWD_LEDGER.accounts).map(([name, id]) => [id, name] as const),
+    )
+
+    expect(returnSale.total).toBe('1.235')
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].amount).toBe('1.235')
+    expect(refundRows[0].method).toBe('credit')
+    expect(refundRows[0].originalSaleId).toBeNull()
+    expect(returnPayments).toHaveLength(0)
+    expect(creditTxns).toHaveLength(1)
+    expect(creditTxns[0].referenceId).toBe(returnSale.id)
+    expect(creditTxns[0].type).toBe('refund')
+    expect(creditTxns[0].amount).toBe('1.235')
+    expect(creditTxns[0].balanceAfter).toBe('6.235')
+    expect(customer.balance).toBe('6.235')
+    expect(stock.currentStock).toBe('4.000')
+    expect(
+      glRows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
+    ).toEqual(
+      [
+        'receivable 0.000/1.235',
+        'cogs 0.000/0.100',
+        'income 1.235/0.000',
+        'stock 0.100/0.000',
+      ].sort()
+    )
+  })
+
+  it('lets a role that holds processReturns (sales_manager) post a manual return', async () => {
+    const session = buildSession(KWD_STORE)
+    session.user.role = 'sales_manager'
+    session.user.isOwner = false
+    mockAuthWithCompany.mockResolvedValue(session)
+
+    const response = await postSalesRoute(manualReturnBody())
+
+    expect(response.status).toBe(200)
+    const created = (await response.json()) as { id: string }
+    const [returnSale] = await testDb
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, created.id))
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, returnSale.id))
+    const logs = await testDb.select().from(schema.activityLogs)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+
+    expect(returnSale.isReturn).toBe(true)
+    expect(returnSale.returnAgainst).toBeNull()
+    expect(returnSale.total).toBe('1.235')
+    expect(returnSale.createdBy).toBe(USER_ID)
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].amount).toBe('1.235')
+    expect(logs).toHaveLength(1)
+    expect(logs[0].userId).toBe(USER_ID)
+    expect(stock.currentStock).toBe('4.000')
+  })
+
+  it('refuses a manual return for a role without processReturns (cashier) and writes nothing', async () => {
+    const session = buildSession(KWD_STORE)
+    session.user.role = 'cashier'
+    session.user.isOwner = false
+    mockAuthWithCompany.mockResolvedValue(session)
+
+    const response = await postSalesRoute(manualReturnBody())
+
+    expect(response.status).toBe(403)
+    expect((await response.json()).error).toBe('Insufficient permissions')
+    await expectNothingWritten()
+    expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
     const [stock] = await testDb
       .select()
       .from(schema.warehouseStock)
       .where(eq(schema.warehouseStock.itemId, ITEM_ID))
     expect(stock.currentStock).toBe('3.000')
   })
+
+  it('refuses a cash manual refund above the drawer of the shift and writes nothing', async () => {
+    const response = await postSalesRoute(
+      manualReturnBody({
+        cartItem: { quantity: -2, unitPrice: 60, total: -120 },
+        header: { subtotal: -120, total: -120, refundAmount: 120 },
+      })
+    )
+
+    const responseBody = await response.clone().json()
+    expect(
+      response.status === 400
+        ? {
+            code: responseBody.code,
+            requestedCash: responseBody.requestedCash,
+            availableCash: responseBody.availableCash,
+          }
+        : { status: response.status, body: responseBody }
+    ).toEqual({
+      code: 'REFUND_CASH_EXCEEDS_DRAWER',
+      requestedCash: '120.000',
+      availableCash: '100.000',
+    })
+    await expectNothingWritten()
+    expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
+
+  const invalidManualReturnCases: Array<{
+    label: string
+    body: unknown
+    code: string
+    error: string
+    line?: number
+  }> = [
+    {
+      label: 'zero price',
+      body: manualReturnBody({ cartItem: { unitPrice: 0, total: 0 } }),
+      code: 'RETURN_PRICE_NOT_POSITIVE',
+      error: 'Price must be positive for "Returnable Item"',
+      line: 1,
+    },
+    {
+      label: 'negative price',
+      body: manualReturnBody({ cartItem: { unitPrice: -1 } }),
+      code: 'RETURN_PRICE_NOT_POSITIVE',
+      error: 'Price must be positive for "Returnable Item"',
+      line: 1,
+    },
+    {
+      label: 'positive quantity',
+      body: manualReturnBody({ cartItem: { quantity: 1 } }),
+      code: 'RETURN_QUANTITY_NOT_NEGATIVE',
+      error: 'Quantity must be negative for "Returnable Item"',
+      line: 1,
+    },
+    {
+      label: 'line discount',
+      body: manualReturnBody({ cartItem: { discount: 5 } }),
+      code: 'RETURN_DISCOUNT_NOT_ALLOWED',
+      error: 'A manual return line cannot carry a discount ("Returnable Item")',
+      line: 1,
+    },
+    {
+      label: 'quantity share without invoice',
+      body: manualReturnBody({
+        cartItem: { quantity: undefined, quantityShare: { numerator: '1', denominator: '2' } },
+      }),
+      code: 'SPLIT_RETURN_SOURCE',
+      error: 'The return line "Returnable Item" cannot carry a quantity share without an invoice',
+      line: 1,
+    },
+    {
+      label: 'line of a sale without an invoice',
+      body: manualReturnBody({ cartItem: { originalSaleItemId: '88888888-8888-4888-8888-888888888888' } }),
+      code: 'RETURN_LINE_ORIGIN_WITHOUT_INVOICE',
+      error: 'The return line "Returnable Item" cannot point at a line of a sale without an invoice',
+      line: 1,
+    },
+    {
+      label: 'restaurant order link',
+      body: manualReturnBody({ header: { restaurantOrderId: '99999999-9999-4999-8999-999999999999' } }),
+      code: 'RETURN_LINK_NOT_ALLOWED',
+      error: 'A return that is not tied to an invoice cannot carry an order link',
+    },
+    {
+      label: 'work order link',
+      body: manualReturnBody({ header: { workOrderId: '99999999-9999-4999-8999-999999999999' } }),
+      code: 'RETURN_LINK_NOT_ALLOWED',
+      error: 'A return that is not tied to an invoice cannot carry an order link',
+    },
+  ]
+
+  it.each(invalidManualReturnCases)(
+    'refuses a manual return with $label and writes nothing',
+    async ({ body, code, error, line }) => {
+      const response = await postSalesRoute(body)
+
+      const responseBody = await response.clone().json()
+      expect(
+        response.status === 400
+          ? {
+              code: responseBody.code,
+              error: responseBody.error,
+              ...(line !== undefined ? { line: responseBody.line } : {}),
+            }
+          : { status: response.status, body: responseBody }
+      ).toEqual({ code, error, ...(line !== undefined ? { line } : {}) })
+      await expectNothingWritten()
+      expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
+      const [customer] = await testDb
+        .select()
+        .from(schema.customers)
+        .where(eq(schema.customers.id, CUSTOMER_ID))
+      expect(customer.balance).toBe('5.000')
+      const [stock] = await testDb
+        .select()
+        .from(schema.warehouseStock)
+        .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+      expect(stock.currentStock).toBe('3.000')
+    }
+  )
 
   it('defaults linked return without refundMethod to cash across refunds, negative payment row, and GL', async () => {
     const originalSale = await createOriginalSale(KWD_STORE)
@@ -1901,6 +2297,266 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
     expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
     expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
+
+  it.each([
+    { label: 'another tenant customer', customerId: OTHER_TENANT_CUSTOMER_ID, refundMethod: 'cash' as const },
+    { label: 'another tenant customer', customerId: OTHER_TENANT_CUSTOMER_ID, refundMethod: 'credit' as const },
+    { label: 'missing customer uuid', customerId: '77777777-7777-4777-8777-777777777777', refundMethod: 'cash' as const },
+    { label: 'missing customer uuid', customerId: '77777777-7777-4777-8777-777777777777', refundMethod: 'credit' as const },
+  ])(
+    'refuses a manual return with a $label on $refundMethod and writes nothing (GR-001)',
+    async ({ customerId, refundMethod }) => {
+      const response = await postSalesRoute(
+        manualReturnBody({
+          header: {
+            customerId,
+            refundMethod,
+            paymentMethod: refundMethod,
+            ...(refundMethod === 'credit' ? { addOverpaymentToCredit: true } : {}),
+          },
+        })
+      )
+
+      const responseBody = await response.clone().json()
+      expect(
+        response.status === 400
+          ? { error: responseBody.error }
+          : { status: response.status, body: responseBody }
+      ).toEqual({ error: 'Customer not found' })
+      await expectNothingWritten()
+      expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
+      const [customer] = await testDb
+        .select()
+        .from(schema.customers)
+        .where(eq(schema.customers.id, CUSTOMER_ID))
+      const [foreignCustomer] = await testDb
+        .select()
+        .from(schema.customers)
+        .where(eq(schema.customers.id, OTHER_TENANT_CUSTOMER_ID))
+      const [stock] = await testDb
+        .select()
+        .from(schema.warehouseStock)
+        .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+      expect(customer.balance).toBe('5.000')
+      expect(foreignCustomer.balance).toBe('9.000')
+      expect(stock.currentStock).toBe('3.000')
+    }
+  )
+
+  it('refuses a manual return of a serial-tracked item and writes nothing (GR-002)', async () => {
+    const response = await postSalesRoute(
+      manualReturnBody({
+        cartItem: {
+          itemId: SERIAL_ITEM_ID,
+          name: 'Serialized Item',
+          quantity: -1,
+          unitPrice: 2.5,
+          total: -2.5,
+        },
+        header: { subtotal: -2.5, total: -2.5, refundAmount: 2.5 },
+      })
+    )
+
+    const responseBody = await response.clone().json()
+    expect(
+      response.status === 400
+        ? { code: responseBody.code, error: responseBody.error, line: responseBody.line }
+        : { status: response.status, body: responseBody }
+    ).toEqual({
+      code: 'SERIAL_ITEM_REQUIRES_INVOICE',
+      error: 'Serial-tracked item "Serialized Item" requires the original invoice to be returned',
+      line: 1,
+    })
+    await expectNothingWritten()
+    expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    const [serialStock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, SERIAL_ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+    expect(serialStock.currentStock).toBe('2.000')
+  })
+
+  it('refuses a cash manual return with no open shift and writes nothing (GR-005)', async () => {
+    await testDb
+      .update(schema.posOpeningEntries)
+      .set({ status: 'closed' })
+      .where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+
+    const response = await postSalesRoute(manualReturnBody())
+
+    const responseBody = await response.clone().json()
+    expect(
+      response.status === 409
+        ? { error: responseBody.error, code: responseBody.code, reason: responseBody.reason }
+        : { status: response.status, body: responseBody }
+    ).toEqual({ error: 'Shift closed', code: 'SHIFT_NOT_OPEN', reason: 'SHIFT_NOT_OPEN' })
+    await expectNothingWritten()
+    expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
+
+  it.each(['card', 'knet'] as const)(
+    'processes a %s manual return, ignores client discount/tax/refundTenders and posts the bank GL (GR-005, GR-007)',
+    async (method) => {
+      const response = await postSalesRoute(
+        manualReturnBody({
+          header: {
+            paymentMethod: method,
+            refundMethod: method,
+            discount: 5,
+            tax: 2,
+            discountType: 'percentage',
+            discountReason: 'client value must be ignored',
+            refundTenders: [{ method: 'cash', amount: '1.235' }],
+          },
+        })
+      )
+
+      const responseBody = await response.clone().json()
+      expect(
+        response.status === 200
+          ? { status: 200 }
+          : { status: response.status, body: responseBody }
+      ).toEqual({ status: 200 })
+      const created = responseBody as { id: string }
+
+      const [returnSale] = await testDb
+        .select()
+        .from(schema.sales)
+        .where(eq(schema.sales.id, created.id))
+      const returnItems = await testDb
+        .select()
+        .from(schema.saleItems)
+        .where(eq(schema.saleItems.saleId, returnSale.id))
+      const refundRows = await testDb
+        .select()
+        .from(schema.refunds)
+        .where(eq(schema.refunds.saleId, returnSale.id))
+      const returnPayments = await testDb
+        .select()
+        .from(schema.payments)
+        .where(eq(schema.payments.saleId, returnSale.id))
+      const [stock] = await testDb
+        .select()
+        .from(schema.warehouseStock)
+        .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+      const glRows = await testDb
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.voucherType, 'refund'),
+          eq(schema.glEntries.voucherId, returnSale.id),
+        ))
+      const accountNames = new Map(
+        Object.entries(KWD_LEDGER.accounts).map(([name, id]) => [id, name] as const),
+      )
+
+      expect(returnSale.isReturn).toBe(true)
+      expect(returnSale.returnAgainst).toBeNull()
+      expect(returnSale.paymentMethod).toBe(method)
+      expect(returnSale.total).toBe('1.235')
+      expect(returnSale.subtotal).toBe('1.235')
+      expect(returnSale.discountAmount).toBe('0.000')
+      expect(returnSale.taxAmount).toBe('0.000')
+      expect(returnSale.discountType).toBeNull()
+      expect(returnSale.discountReason).toBeNull()
+
+      expect(returnItems).toHaveLength(1)
+      expect(returnItems[0].discount).toBe('0.000')
+      expect(returnItems[0].taxAmount).toBe('0.000')
+      expect(Number(returnItems[0].taxRate)).toBe(0)
+
+      expect(refundRows).toHaveLength(1)
+      expect(refundRows[0].method).toBe(method)
+      expect(refundRows[0].amount).toBe('1.235')
+      expect(returnPayments).toHaveLength(1)
+      expect(returnPayments[0].method).toBe(method)
+      expect(returnPayments[0].amount).toBe('-1.235')
+      expect(stock.currentStock).toBe('4.000')
+
+      expect(
+        glRows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
+      ).toEqual(
+        [
+          'bank 0.000/1.235',
+          'cogs 0.000/0.100',
+          'income 1.235/0.000',
+          'stock 0.100/0.000',
+        ].sort()
+      )
+      expect(glRows.some((row) => row.accountId === KWD_LEDGER.accounts.cash)).toBe(false)
+    }
+  )
+
+  it('replays an idempotent manual return without duplicating stock, refunds or GL (GR-005)', async () => {
+    const key = crypto.randomUUID()
+    const body = manualReturnBody()
+
+    const first = await postSalesRoute(body, { 'Idempotency-Key': key })
+    const firstBody = await first.clone().json()
+    expect(
+      first.status === 200
+        ? { status: 200 }
+        : { status: first.status, body: firstBody }
+    ).toEqual({ status: 200 })
+    const created = firstBody as { id: string }
+    const glCount = (await testDb.select().from(schema.glEntries)).length
+    expect(glCount).toBeGreaterThan(0)
+    expect(mockCheckRefundAnomalies).toHaveBeenCalledTimes(1)
+
+    const replay = await postSalesRoute(body, { 'Idempotency-Key': key })
+    const replayBody = await replay.clone().json()
+    expect(
+      replay.status === 200
+        ? { status: 200, replay: replay.headers.get('Idempotent-Replay'), id: (replayBody as { id: string }).id }
+        : { status: replay.status, body: replayBody }
+    ).toEqual({ status: 200, replay: 'true', id: created.id })
+
+    expect(await testDb.select().from(schema.sales)).toHaveLength(1)
+    expect(await testDb.select().from(schema.saleItems)).toHaveLength(1)
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(1)
+    expect(await testDb.select().from(schema.payments)).toHaveLength(1)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(1)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(glCount)
+    expect(mockCheckRefundAnomalies).toHaveBeenCalledTimes(1)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('4.000')
+  })
+
+  it('refuses a manual return for a warehouse outside the scope of a scoped user (GR-005)', async () => {
+    const scopedSession = Object.assign(buildSession(KWD_STORE), {
+      branchScope: { mode: 'scoped', branchIds: [] as string[] },
+    })
+    mockAuthWithCompany.mockResolvedValue(scopedSession)
+
+    const response = await postSalesRoute(manualReturnBody())
+
+    const responseBody = await response.clone().json()
+    expect(
+      response.status === 403
+        ? { status: 403, reason: responseBody.reason }
+        : { status: response.status, body: responseBody }
+    ).toEqual({ status: 403, reason: 'BRANCH_OUT_OF_SCOPE' })
+    await expectNothingWritten()
+    expect(await testDb.select().from(schema.activityLogs)).toHaveLength(0)
     const [stock] = await testDb
       .select()
       .from(schema.warehouseStock)

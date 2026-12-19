@@ -31,6 +31,7 @@ const REGISTER_A = 'dddd1111-1111-4111-8111-111111114301'
 const REGISTER_C = 'dddd2222-2222-4222-8222-111111114302'
 const ORIGINAL = 'eeee1111-1111-4111-8111-111111114301'
 const RETURN = 'eeee2222-2222-4222-8222-111111114302'
+const MANUAL_RETURN = 'eeee3333-3333-4333-8333-111111114303'
 const KEY = 'ffff1111-1111-4111-8111-111111114301'
 
 let pglite: PGliteType
@@ -171,8 +172,9 @@ describe('station 4.5 step 6: the authorization of a replayed return (PGlite)', 
       'INSERT INTO public.sales (id, tenant_id, invoice_no, branch_id, subtotal, discount_amount,' +
         ' tax_amount, total, paid_amount, status, is_return)' +
         " VALUES ($1, $2, 'INV-1', $3, '0.000', '0.000', '0.000', '0.000', '0.000', 'completed', false)," +
-        " ($4, $2, 'RTN-1', $5, '0.000', '0.000', '0.000', '0.000', '0.000', 'completed', true)",
-      [ORIGINAL, TENANT, BRANCH_A, RETURN, BRANCH_C],
+        " ($4, $2, 'RTN-1', $5, '0.000', '0.000', '0.000', '0.000', '0.000', 'completed', true)," +
+        " ($6, $2, 'RTN-M', $5, '0.000', '0.000', '0.000', '0.000', '0.000', 'completed', true)",
+      [ORIGINAL, TENANT, BRANCH_A, RETURN, BRANCH_C, MANUAL_RETURN],
     )
     await query('UPDATE public.sales SET return_against = $1, original_branch_id = $2 WHERE id = $3', [
       ORIGINAL,
@@ -193,6 +195,58 @@ describe('station 4.5 step 6: the authorization of a replayed return (PGlite)', 
         }),
       ),
     ).resolves.toBeUndefined()
+  })
+
+  it('authorizes a replay of a manual return that carries no invoice', async () => {
+    // A manual return of the POS has no origin branch and no register of an
+    // origin to prove: the branch of the return alone decides the replay.
+    await expect(
+      inTenantTransaction(BRANCH_C, async (tx) =>
+        authorizeReturnReplay(tx, {
+          tenantId: TENANT,
+          userId: ACTOR,
+          scope: SCOPE_C,
+          resourceId: MANUAL_RETURN,
+          routeResources: {},
+        }),
+      ),
+    ).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['a key that names an invoice for a manual return', { returnAgainst: ORIGINAL }, MANUAL_RETURN],
+    ['a key without an invoice for a linked return', {}, RETURN],
+  ])('fails closed on %s', async (_label, routeResources, resourceId) => {
+    await expect(
+      inTenantTransaction('*', (tx) => authorizeReturnReplay(tx, {
+        tenantId: TENANT,
+        userId: ACTOR,
+        scope: COMPANY_SCOPE,
+        resourceId,
+        routeResources,
+      })),
+    ).rejects.toMatchObject({ status: 409, code: 'IDEMPOTENCY_SCOPE_UNKNOWN' })
+  })
+
+  it('refuses a manual return replay when the actor lost the branch of the return', async () => {
+    const caught = await inTenantTransaction('*', async (tx) => {
+      try {
+        await authorizeReturnReplay(tx, {
+          tenantId: TENANT,
+          userId: ACTOR,
+          scope: SCOPE_A,
+          resourceId: MANUAL_RETURN,
+          routeResources: {},
+        })
+        return null
+      } catch (error) {
+        return error
+      }
+    })
+
+    expect(caught).toBeInstanceOf(ReturnReplayRefusal)
+    expect((caught as ReturnReplayRefusal).code).toBe('RETURN_REPLAY_FORBIDDEN')
+    expect((caught as ReturnReplayRefusal).status).toBe(403)
   })
 
   it.each([['origin', BRANCH_C, SCOPE_C], ['destination', BRANCH_A, SCOPE_A]])(

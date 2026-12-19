@@ -583,7 +583,7 @@ export default function SalesPage() {
                       {/* Show linked original sale for returns */}
                       {sale.isReturn && sale.originalSale && (
                         <div className="text-xs text-pp-fg-muted mt-1">
-                          {t('salesList.returnFor')} <Link className="inline-flex min-h-11 min-w-11 items-center font-medium text-pp-primary underline" onClick={event=>event.stopPropagation()}
+                          {t('salesList.returnFor')} <Link className="inline-flex min-h-[44px] min-w-[44px] items-center font-medium text-pp-primary underline" onClick={event=>event.stopPropagation()}
                             href={'/c/'+tenantSlug+'/sales/'+sale.originalSale.id}><bdi>{sale.originalSale.invoiceNo}</bdi></Link>
                         </div>
                       )}
@@ -593,7 +593,7 @@ export default function SalesPage() {
                           {t('salesList.returnsPrefix')} {sale.linkedReturns.map((r, idx) => (
                             <span key={r.id}>
                               {idx > 0 && ', '}
-                              <Link className="inline-flex min-h-11 min-w-11 items-center font-medium text-pp-danger underline" onClick={event=>event.stopPropagation()}
+                              <Link className="inline-flex min-h-[44px] min-w-[44px] items-center font-medium text-pp-danger underline" onClick={event=>event.stopPropagation()}
                                 href={'/c/'+tenantSlug+'/sales/'+r.id}><bdi>{r.invoiceNo}</bdi></Link>
                             </span>
                           ))}

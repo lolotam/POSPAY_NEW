@@ -346,6 +346,7 @@
     "outOfStock": "This item is out of stock",
     "notEnoughStock": "Not enough stock available",
     "serialChangeHint": "Remove and re-add to change serial number selection",
+    "serialReturnRequiresInvoice": "Serial-tracked items can only be returned from the original invoice",
     "priceMustBePositive": "Price must be greater than zero",
     "failedToCreateOrder": "Failed to create order",
     "itemsSentToKitchen": "Items sent to kitchen",
