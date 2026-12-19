@@ -132,7 +132,7 @@ function validateRow(
   if (input.itemUnitId != null && !isValidUuid(input.itemUnitId)) {
     throw uomError('UOM_REFERENCE_INVALID')
   }
-  if (input.itemId != null && input.itemId !== row.item_id) {
+  if (input.itemId != null && input.itemId.toLowerCase() !== row.item_id.toLowerCase()) {
     throw uomError('UOM_ITEM_MISMATCH')
   }
   if (!row.item_active) throw uomError('UOM_REFERENCE_INVALID')
@@ -156,19 +156,43 @@ function validateRow(
   return toResolved(row, baseUnitCode)
 }
 
-async function loadBaseCodes(client: UomQueryable, tenantId: string, rows: MappingRow[]): Promise<Map<string, string>> {
-  const ids = Array.from(new Set(rows.map((row) => row.item_id)))
-  const result = new Map<string, string>()
-  if (ids.length === 0) return result
-  const { rows: baseRows } = await client.query<{ item_id: string; unit_code: string }>(
-    `SELECT m.item_id, u.code AS unit_code
-     FROM item_units m
-     JOIN units_of_measure u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
-     WHERE m.tenant_id = $1 AND m.item_id = ANY($2::uuid[])
-       AND m.is_base AND m.is_active AND u.is_active`,
-    [tenantId, ids],
+interface ItemIdentityRow {
+  id: string
+  is_active: boolean
+  base_unit_code: string | null
+}
+
+interface ItemIdentity {
+  active: boolean
+  baseUnitCode: string | null
+}
+
+async function loadItemIdentities(
+  client: UomQueryable,
+  tenantId: string,
+  itemIds: readonly string[],
+): Promise<Map<string, ItemIdentity>> {
+  const result = new Map<string, ItemIdentity>()
+  if (itemIds.length === 0) return result
+  const { rows } = await client.query<ItemIdentityRow>(
+    `SELECT i.id, i.is_active,
+            (SELECT u.code
+             FROM item_units m
+             JOIN units_of_measure u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+             WHERE m.tenant_id = i.tenant_id AND m.item_id = i.id
+               AND m.is_base AND m.is_active AND u.is_active
+             ORDER BY m.id
+             LIMIT 1) AS base_unit_code
+     FROM items i
+     WHERE i.tenant_id = $1 AND i.id = ANY($2::uuid[])`,
+    [tenantId, itemIds],
   )
-  for (const row of baseRows) result.set(row.item_id, row.unit_code)
+  for (const row of rows) {
+    result.set(row.id.toLowerCase(), {
+      active: row.is_active,
+      baseUnitCode: row.base_unit_code,
+    })
+  }
   return result
 }
 
@@ -199,9 +223,12 @@ export async function resolveItemUnits(
   for (const request of requests) {
     if (request.itemUnitId != null) {
       if (!isValidUuid(request.itemUnitId)) throw uomError('UOM_REFERENCE_INVALID')
-      ids.add(request.itemUnitId)
+      ids.add(request.itemUnitId.toLowerCase())
     }
-    if (request.itemId != null) itemIds.add(request.itemId)
+    if (request.itemId != null) {
+      if (!isValidUuid(request.itemId)) throw uomError('UOM_REFERENCE_INVALID')
+      itemIds.add(request.itemId.toLowerCase())
+    }
   }
 
   const byId = new Map<string, MappingRow>()
@@ -224,47 +251,49 @@ export async function resolveItemUnits(
   const loaded = await Promise.all(queries)
   for (const result of loaded) {
     for (const row of result.rows) {
-      byId.set(row.id, row)
-      const list = byItem.get(row.item_id) ?? []
-      list.push(row)
-      byItem.set(row.item_id, list)
+      const mappingId = row.id.toLowerCase()
+      const itemId = row.item_id.toLowerCase()
+      byId.set(mappingId, row)
+      const list = byItem.get(itemId) ?? []
+      if (!list.some((candidate) => candidate.id.toLowerCase() === mappingId)) list.push(row)
+      byItem.set(itemId, list)
     }
   }
-  const allRows = Array.from(byId.values())
-  const baseCodes = await loadBaseCodes(client, tenantId, allRows)
+  const identityIds = new Set<string>(itemIds)
+  for (const row of byId.values()) identityIds.add(row.item_id.toLowerCase())
+  const identities = await loadItemIdentities(client, tenantId, Array.from(identityIds))
+  // Every supplied item must exist and be active in this tenant before any mapping
+  // mismatch, incompatible-unit or missing-selection refusal.
+  for (const itemId of itemIds) {
+    const identity = identities.get(itemId)
+    if (!identity || !identity.active) throw uomError('UOM_REFERENCE_INVALID')
+  }
   const baseUnitByItem = new Map<string, string>()
-  for (const row of allRows) {
-    if (row.is_base && row.is_active && row.unit_active) {
-      baseUnitByItem.set(row.item_id, row.unit_code)
-    } else if (!baseUnitByItem.has(row.item_id) && baseCodes.has(row.item_id)) {
-      baseUnitByItem.set(row.item_id, baseCodes.get(row.item_id)!)
-    }
-  }
-  // Ensure the base code is loaded even when the base row was not in the batch.
-  for (const [itemId, code] of baseCodes) {
-    if (!baseUnitByItem.has(itemId)) baseUnitByItem.set(itemId, code)
+  for (const [itemId, identity] of identities) {
+    if (identity.baseUnitCode) baseUnitByItem.set(itemId, identity.baseUnitCode)
   }
 
   return requests.map((request) => {
+    const requestedItemId = request.itemId != null ? request.itemId.toLowerCase() : null
     let row: MappingRow | undefined
     if (request.itemUnitId != null) {
-      row = byId.get(request.itemUnitId)
+      row = byId.get(request.itemUnitId.toLowerCase())
       if (!row) throw uomError('UOM_REFERENCE_INVALID')
     } else if (request.unitCode != null && request.unitCode.trim() !== '') {
-      if (!request.itemId) throw uomError('UOM_ITEM_MISMATCH')
-      const candidates = byItem.get(request.itemId) ?? []
+      if (requestedItemId == null) throw uomError('UOM_ITEM_MISMATCH')
+      const candidates = byItem.get(requestedItemId) ?? []
       const wanted = normalizeCode(request.unitCode)
       row = candidates.find((candidate) => normalizeCode(candidate.unit_code) === wanted)
       if (!row) throw uomError('UOM_INCOMPATIBLE_UNIT')
     } else if (request.allowLegacyOmission) {
-      if (!request.itemId) throw uomError('UOM_UNIT_REQUIRED')
-      const candidates = byItem.get(request.itemId) ?? []
+      if (requestedItemId == null) throw uomError('UOM_UNIT_REQUIRED')
+      const candidates = byItem.get(requestedItemId) ?? []
       row = candidates.find((candidate) => candidate.is_base && candidate.is_active)
       if (!row) throw uomError('UOM_UNIT_REQUIRED')
     } else {
       throw uomError('UOM_UNIT_REQUIRED')
     }
-    const baseCode = baseUnitByItem.get(row.item_id) ?? row.unit_code
+    const baseCode = baseUnitByItem.get(row.item_id.toLowerCase()) ?? row.unit_code
     return validateRow(row, request, baseCode, options)
   })
 }
@@ -378,11 +407,22 @@ function inspectAssertion(value: unknown): string | null {
   return value.trim()
 }
 
+export interface CommercialUomRequestOptions {
+  /**
+   * Resolves an explicit legacy mapping reference before the missing root marker
+   * refusal, so a nonexistent or inaccessible UUID yields UOM_REFERENCE_INVALID.
+   */
+  explicitMappingCheck?: (line: Record<string, unknown>) => void
+}
+
 /**
  * Validates the whole commercial request before null or blank preprocessing:
  * the root v1 marker, mandatory structured selections and assertion shapes.
  */
-export function parseCommercialUomRequest(raw: unknown): {
+export function parseCommercialUomRequest(
+  raw: unknown,
+  options: CommercialUomRequestOptions = {},
+): {
   version: 'legacy' | 'v1'
   lines: CommercialUomLineSelection[]
 } {
@@ -399,6 +439,9 @@ export function parseCommercialUomRequest(raw: unknown): {
     if (version === 'legacy') {
       if (identifier === 'null' || identifier === 'blank' || identifier === 'malformed') {
         throw uomError('UOM_REFERENCE_INVALID')
+      }
+      if (identifier === 'valid' && options.explicitMappingCheck) {
+        options.explicitMappingCheck(line)
       }
       if (hasUomMetadata(line) || identifier === 'valid') {
         throw uomError('UOM_SNAPSHOT_INVALID', 'Unit metadata requires the v1 contract marker')

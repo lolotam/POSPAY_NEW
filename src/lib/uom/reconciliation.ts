@@ -1,12 +1,18 @@
 import type { UomQueryable } from './resolve'
+import { parseConversionFactor } from './decimal'
 
 export interface UomReconciliationBaseline {
   tenantId: string
+  /** False when the baseline was captured before migration 0183 created item_units. */
+  mappingsCaptured: boolean
   items: Array<{ id: string; unit: string | null; costPrice: string; sellingPrice: string }>
   mappings: Array<{ id: string; itemId: string; unitId: string; factor: string; increment: string; isBase: boolean; isActive: boolean; version: number }>
   stock: Array<{ itemId: string; warehouseId: string; current: string; reserved: string; minimum: string }>
   movements: Array<{ id: string; itemId: string; type: string; quantity: string }>
   salesTotals: Array<{ id: string; total: string }>
+  purchases: Array<{ id: string; total: string }>
+  supplierObligations: Array<{ id: string; balance: string }>
+  customerBalances: Array<{ id: string; balance: string }>
   ingredientCount: number
   storageBytes: string
 }
@@ -48,6 +54,9 @@ export interface UomReconciliationReport {
   }
   totalStock: string
   totalSales: string
+  totalPurchases: string
+  totalSupplierBalances: string
+  totalCustomerBalances: string
   differences: UomReconciliationFinding[]
 }
 
@@ -65,6 +74,25 @@ function sumDecimal(values: readonly string[]): string {
   return (negative ? '-' : '') + text.slice(0, -3) + '.' + text.slice(-3)
 }
 
+function isFactorOne(text: string): boolean {
+  try {
+    return parseConversionFactor(text).scaled9 === BigInt(1000000000)
+  } catch {
+    return false
+  }
+}
+
+interface MappingBaselineRow {
+  id: string
+  item_id: string
+  unit_id: string
+  conversion_factor: string
+  quantity_increment: string
+  is_base: boolean
+  is_active: boolean
+  version: number
+}
+
 /** Read-only, tenant-scoped snapshot of the tables that a unit backfill must leave intact. */
 export async function collectReconciliationBaseline(
   client: UomQueryable,
@@ -75,12 +103,18 @@ export async function collectReconciliationBaseline(
      FROM items WHERE tenant_id = $1 ORDER BY id`,
     [tenantId],
   )
-  const mappings = await client.query<{ id: string; item_id: string; unit_id: string; conversion_factor: string; quantity_increment: string; is_base: boolean; is_active: boolean; version: number }>(
-    `SELECT id, item_id, unit_id, conversion_factor::text AS conversion_factor,
-            quantity_increment::text AS quantity_increment, is_base, is_active, version
-     FROM item_units WHERE tenant_id = $1 ORDER BY id`,
-    [tenantId],
+  const mappingTable = await client.query<{ name: string | null }>(
+    "SELECT to_regclass('public.item_units')::text AS name",
   )
+  const mappingsCaptured = mappingTable.rows[0]?.name != null
+  const mappings = mappingsCaptured
+    ? await client.query<MappingBaselineRow>(
+      `SELECT id, item_id, unit_id, conversion_factor::text AS conversion_factor,
+              quantity_increment::text AS quantity_increment, is_base, is_active, version
+       FROM item_units WHERE tenant_id = $1 ORDER BY id`,
+      [tenantId],
+    )
+    : { rows: [] as MappingBaselineRow[] }
   const stock = await client.query<{ item_id: string; warehouse_id: string; current_stock: string; reserved_stock: string; min_stock: string }>(
     `SELECT item_id, warehouse_id, current_stock::text AS current_stock,
             reserved_stock::text AS reserved_stock, min_stock::text AS min_stock
@@ -96,6 +130,18 @@ export async function collectReconciliationBaseline(
     `SELECT id, total::text AS total FROM sales WHERE tenant_id = $1 ORDER BY id`,
     [tenantId],
   )
+  const purchases = await client.query<{ id: string; total: string }>(
+    `SELECT id, total::text AS total FROM purchases WHERE tenant_id = $1 ORDER BY id`,
+    [tenantId],
+  )
+  const suppliers = await client.query<{ id: string; balance: string }>(
+    `SELECT id, balance::text AS balance FROM suppliers WHERE tenant_id = $1 ORDER BY id`,
+    [tenantId],
+  )
+  const customers = await client.query<{ id: string; balance: string }>(
+    `SELECT id, balance::text AS balance FROM customers WHERE tenant_id = $1 ORDER BY id`,
+    [tenantId],
+  )
   const ingredients = await client.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM recipe_ingredients WHERE tenant_id = $1`,
     [tenantId],
@@ -106,6 +152,7 @@ export async function collectReconciliationBaseline(
   )
   return {
     tenantId,
+    mappingsCaptured,
     items: items.rows.map((row) => ({ id: row.id, unit: row.unit, costPrice: row.cost_price, sellingPrice: row.selling_price })),
     mappings: mappings.rows.map((row) => ({
       id: row.id, itemId: row.item_id, unitId: row.unit_id, factor: row.conversion_factor,
@@ -117,6 +164,9 @@ export async function collectReconciliationBaseline(
     })),
     movements: movements.rows.map((row) => ({ id: row.id, itemId: row.item_id, type: row.type, quantity: row.quantity })),
     salesTotals: sales.rows.map((row) => ({ id: row.id, total: row.total })),
+    purchases: purchases.rows.map((row) => ({ id: row.id, total: row.total })),
+    supplierObligations: suppliers.rows.map((row) => ({ id: row.id, balance: row.balance })),
+    customerBalances: customers.rows.map((row) => ({ id: row.id, balance: row.balance })),
     ingredientCount: Number(ingredients.rows[0]?.count ?? '0'),
     storageBytes: usage.rows[0]?.storage_bytes ?? '0',
   }
@@ -142,7 +192,6 @@ export async function reconcileUnitsOfMeasure(
     [tenantId],
   )
   const itemCount = items.rows.length
-  const basesByItem = new Map<string, number>()
   let missing = 0
   let duplicates = 0
   let invalidFactors = 0
@@ -150,10 +199,9 @@ export async function reconcileUnitsOfMeasure(
   for (const item of items.rows) {
     const activeBases = mappings.rows.filter((mapping) =>
       mapping.item_id === item.id && mapping.is_base && mapping.is_active && mapping.unit_active)
-    basesByItem.set(item.id, activeBases.length)
     if (activeBases.length === 0) missing += 1
     else if (activeBases.length > 1) duplicates += 1
-    else if (activeBases[0].conversion_factor !== '1.000000000' && Number(activeBases[0].conversion_factor) !== 1) invalidFactors += 1
+    else if (!isFactorOne(activeBases[0].conversion_factor)) invalidFactors += 1
     else withSingle += 1
   }
   const unresolved = await client.query<{ source: 'recipe_ingredients' | 'waste_log'; id: string; tenant_id: string; item_id: string; unit: string }>(
@@ -166,16 +214,32 @@ export async function reconcileUnitsOfMeasure(
     [tenantId],
   )
   const ambiguous = await client.query<{ value: string; sources: string[] }>(
-    `SELECT value, array_agg(DISTINCT source ORDER BY source) AS sources
-     FROM (
-       SELECT barcode AS value, 'items.barcode'::text AS source FROM items WHERE tenant_id = $1 AND barcode IS NOT NULL
+    `WITH base_mapping AS (
+       SELECT DISTINCT ON (m.tenant_id, m.item_id) m.tenant_id, m.item_id, m.id AS mapping_id
+       FROM item_units m
+       WHERE m.tenant_id = $1 AND m.is_base AND m.is_active
+       ORDER BY m.tenant_id, m.item_id, m.id
+     ),
+     identifiers AS (
+       SELECT btrim(i.barcode) AS value, 'items.barcode'::text AS source,
+              i.id AS item_id, COALESCE(bm.mapping_id, i.id) AS effective_mapping_id
+       FROM items i
+       LEFT JOIN base_mapping bm ON bm.tenant_id = i.tenant_id AND bm.item_id = i.id
+       WHERE i.tenant_id = $1 AND i.barcode IS NOT NULL AND btrim(i.barcode) <> ''
        UNION ALL
-       SELECT plu_code, 'items.plu_code' FROM items WHERE tenant_id = $1 AND plu_code IS NOT NULL
+       SELECT btrim(i.plu_code), 'items.plu_code', i.id, COALESCE(bm.mapping_id, i.id)
+       FROM items i
+       LEFT JOIN base_mapping bm ON bm.tenant_id = i.tenant_id AND bm.item_id = i.id
+       WHERE i.tenant_id = $1 AND i.plu_code IS NOT NULL AND btrim(i.plu_code) <> ''
        UNION ALL
-       SELECT barcode, 'item_units.barcode' FROM item_units WHERE tenant_id = $1 AND barcode IS NOT NULL
-     ) identifiers
+       SELECT btrim(m.barcode), 'item_units.barcode', m.item_id, m.id
+       FROM item_units m
+       WHERE m.tenant_id = $1 AND m.barcode IS NOT NULL AND btrim(m.barcode) <> ''
+     )
+     SELECT value, array_agg(DISTINCT source ORDER BY source) AS sources
+     FROM identifiers
      GROUP BY value
-     HAVING count(*) > 1 AND (count(DISTINCT source) > 1 OR count(*) > 1)
+     HAVING count(DISTINCT item_id::text || ':' || effective_mapping_id::text) > 1
      ORDER BY value`,
     [tenantId],
   )
@@ -198,11 +262,22 @@ export async function reconcileUnitsOfMeasure(
        WHERE ri.tenant_id = $1 AND ri.purchase_order_item_id IS NOT NULL
          AND pr.purchase_order_id IS DISTINCT FROM poi.purchase_order_id
        UNION ALL
+       SELECT ri.id, 'purchase_order_tenant_mismatch'
+       FROM purchase_receipt_items ri
+       JOIN purchase_order_items poi ON poi.id = ri.purchase_order_item_id AND poi.tenant_id = ri.tenant_id
+       LEFT JOIN purchase_orders po ON po.id = poi.purchase_order_id AND po.tenant_id = poi.tenant_id
+       WHERE ri.tenant_id = $1 AND ri.purchase_order_item_id IS NOT NULL AND po.id IS NULL
+       UNION ALL
        SELECT ri.id, 'item_mismatch'
        FROM purchase_receipt_items ri
        JOIN purchase_order_items poi ON poi.id = ri.purchase_order_item_id AND poi.tenant_id = ri.tenant_id
        WHERE ri.tenant_id = $1 AND ri.purchase_order_item_id IS NOT NULL
          AND ri.item_id IS DISTINCT FROM poi.item_id
+       UNION ALL
+       SELECT ri.id, 'item_tenant_mismatch'
+       FROM purchase_receipt_items ri
+       LEFT JOIN items i ON i.id = ri.item_id AND i.tenant_id = ri.tenant_id
+       WHERE ri.tenant_id = $1 AND ri.item_id IS NOT NULL AND i.id IS NULL
      )
      SELECT reason, count(*)::text AS count, string_agg(id::text, ',' ORDER BY id) AS ids
      FROM violations GROUP BY reason ORDER BY reason`,
@@ -221,6 +296,18 @@ export async function reconcileUnitsOfMeasure(
   )
   const sales = await client.query<{ id: string; total: string }>(
     `SELECT id, total::text AS total FROM sales WHERE tenant_id = $1 ORDER BY id`,
+    [tenantId],
+  )
+  const purchases = await client.query<{ id: string; total: string }>(
+    `SELECT id, total::text AS total FROM purchases WHERE tenant_id = $1 ORDER BY id`,
+    [tenantId],
+  )
+  const suppliers = await client.query<{ id: string; balance: string }>(
+    `SELECT id, balance::text AS balance FROM suppliers WHERE tenant_id = $1 ORDER BY id`,
+    [tenantId],
+  )
+  const customers = await client.query<{ id: string; balance: string }>(
+    `SELECT id, balance::text AS balance FROM customers WHERE tenant_id = $1 ORDER BY id`,
     [tenantId],
   )
   const storage = await client.query<{ recorded: string; recalculated: string; new_rows: string }>(
@@ -251,6 +338,11 @@ export async function reconcileUnitsOfMeasure(
         }
       }
     }
+    for (const row of baseline.items) {
+      if (!items.rows.some((item) => item.id === row.id)) {
+        differences.push({ kind: 'item_removed', id: row.id, detail: 'missing item identity' })
+      }
+    }
     const keyOfStock = (row: { itemId: string; warehouseId: string }) => row.itemId + ':' + row.warehouseId
     const beforeStock = new Map(baseline.stock.map((row) => [keyOfStock(row), row]))
     for (const row of currentStock) {
@@ -264,22 +356,56 @@ export async function reconcileUnitsOfMeasure(
       differences.push({ kind: 'stock_row_removed', id: keyOfStock(row), detail: row.current })
     }
     const beforeMovements = new Map(baseline.movements.map((row) => [row.id, row]))
-    for (const row of currentMovements) {
+    for (const row of movements.rows) {
       const before = beforeMovements.get(row.id)
       if (!before) differences.push({ kind: 'movement_added', id: row.id, detail: row.quantity })
-      else if (before.quantity !== row.quantity) differences.push({ kind: 'movement_changed', id: row.id, detail: before.quantity + ' -> ' + row.quantity })
+      else if (before.quantity !== row.quantity || before.itemId !== row.item_id || before.type !== row.type) {
+        differences.push({
+          kind: 'movement_changed',
+          id: row.id,
+          detail: before.itemId + '/' + before.type + '/' + before.quantity + ' -> ' + row.item_id + '/' + row.type + '/' + row.quantity,
+        })
+      }
     }
-    if (baseline.movements.length !== currentMovements.length) {
-      differences.push({ kind: 'movement_count_changed', id: tenantId, detail: baseline.movements.length + ' -> ' + currentMovements.length })
+    if (baseline.movements.length !== movements.rows.length) {
+      differences.push({ kind: 'movement_count_changed', id: tenantId, detail: baseline.movements.length + ' -> ' + movements.rows.length })
     }
-    const beforeSales = new Map(baseline.salesTotals.map((row) => [row.id, row.total]))
-    for (const row of sales.rows) {
-      if (!beforeSales.has(row.id)) differences.push({ kind: 'sale_added', id: row.id, detail: row.total })
-      else if (beforeSales.get(row.id) !== row.total) differences.push({ kind: 'sale_total_changed', id: row.id, detail: String(beforeSales.get(row.id)) + ' -> ' + row.total })
+    const compareTotals = (
+      beforeRows: Array<{ id: string; total: string }>,
+      currentRows: Array<{ id: string; total: string }>,
+      prefix: string,
+    ) => {
+      const beforeById = new Map(beforeRows.map((row) => [row.id, row.total]))
+      for (const row of currentRows) {
+        if (!beforeById.has(row.id)) differences.push({ kind: prefix + '_added', id: row.id, detail: row.total })
+        else if (beforeById.get(row.id) !== row.total) {
+          differences.push({ kind: prefix + '_total_changed', id: row.id, detail: String(beforeById.get(row.id)) + ' -> ' + row.total })
+        }
+      }
+      for (const row of beforeRows) if (!currentRows.some((current) => current.id === row.id)) {
+        differences.push({ kind: prefix + '_removed', id: row.id, detail: row.total })
+      }
     }
-    for (const row of baseline.salesTotals) if (!sales.rows.some((current) => current.id === row.id)) {
-      differences.push({ kind: 'sale_removed', id: row.id, detail: row.total })
+    compareTotals(baseline.salesTotals, sales.rows, 'sale')
+    compareTotals(baseline.purchases, purchases.rows, 'purchase')
+    const compareBalances = (
+      label: string,
+      beforeRows: Array<{ id: string; balance: string }>,
+      currentRows: Array<{ id: string; balance: string }>,
+    ) => {
+      const beforeById = new Map(beforeRows.map((row) => [row.id, row.balance]))
+      for (const row of currentRows) {
+        if (!beforeById.has(row.id)) differences.push({ kind: label + '_added', id: row.id, detail: row.balance })
+        else if (beforeById.get(row.id) !== row.balance) {
+          differences.push({ kind: label + '_changed', id: row.id, detail: String(beforeById.get(row.id)) + ' -> ' + row.balance })
+        }
+      }
+      for (const row of beforeRows) if (!currentRows.some((current) => current.id === row.id)) {
+        differences.push({ kind: label + '_removed', id: row.id, detail: row.balance })
+      }
     }
+    compareBalances('supplier_balance', baseline.supplierObligations, suppliers.rows)
+    compareBalances('customer_balance', baseline.customerBalances, customers.rows)
     for (const row of baseline.mappings) {
       const current = mappings.rows.find((mapping) => mapping.id === row.id)
       if (!current) differences.push({ kind: 'mapping_removed', id: row.id, detail: row.factor })
@@ -287,8 +413,12 @@ export async function reconcileUnitsOfMeasure(
         differences.push({ kind: 'mapping_changed', id: row.id, detail: row.factor + ' -> ' + current.conversion_factor })
       }
     }
-    for (const row of mappings.rows) if (!baseline.mappings.some((mapping) => mapping.id === row.id)) {
-      differences.push({ kind: 'mapping_added', id: row.id, detail: row.conversion_factor })
+    // A baseline captured before migration 0183 has no item_units rows; the first
+    // backfill creates the base mappings, so those additions are expected.
+    if (baseline.mappingsCaptured) {
+      for (const row of mappings.rows) if (!baseline.mappings.some((mapping) => mapping.id === row.id)) {
+        differences.push({ kind: 'mapping_added', id: row.id, detail: row.conversion_factor })
+      }
     }
   }
   const storageRow = storage.rows[0]
@@ -320,6 +450,9 @@ export async function reconcileUnitsOfMeasure(
     },
     totalStock: sumDecimal(currentStock.map((row) => row.current)),
     totalSales: sumDecimal(sales.rows.map((row) => row.total)),
+    totalPurchases: sumDecimal(purchases.rows.map((row) => row.total)),
+    totalSupplierBalances: sumDecimal(suppliers.rows.map((row) => row.balance)),
+    totalCustomerBalances: sumDecimal(customers.rows.map((row) => row.balance)),
     differences,
   }
 }

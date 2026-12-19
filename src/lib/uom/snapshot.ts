@@ -9,6 +9,7 @@ import {
   pow10,
 } from './decimal'
 import {
+  assertQuantityIncrement,
   convertToBaseExact,
   formatBaseQuantity,
   parseQuantity,
@@ -256,6 +257,7 @@ export function buildStructuredSnapshot(input: BuildStructuredSnapshotInput): St
   } catch {
     throw uomError('UOM_SNAPSHOT_INVALID', 'quantity is invalid')
   }
+  assertQuantityIncrement(quantity, increment)
   const base = requireInventoryQuantity(convertToBaseExact(quantity, factor), {
     whole: input.whole ?? false,
     allowNegative,
@@ -398,7 +400,7 @@ export type HeldSaleLineParse =
 
 export function parseHeldSaleLine(raw: unknown): HeldSaleLineParse {
   if (!isPlainObject(raw)) throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
-  const hasAny = HELD_SNAPSHOT_KEYS.some((key) => hasOwnKey(raw, key))
+  const hasAny = UOM_METADATA_KEYS.some((key) => hasOwnKey(raw, key))
   if (!hasAny) return { mode: 'legacy' }
   for (const key of HELD_SNAPSHOT_KEYS) {
     if (!hasOwnKey(raw, key)) {

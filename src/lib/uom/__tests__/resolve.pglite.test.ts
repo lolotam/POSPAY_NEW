@@ -196,7 +196,7 @@ describe('scoped UOM resolver (T015)', () => {
         unitCode: 'pcs',
         baseUnitCode: 'pcs',
         conversionFactor: '1.000000000',
-        quantityIncrement: '0.0010',
+        quantityIncrement: '1.0000',
         unitVersion: 1,
         isBase: true,
         allowPurchase: true,
@@ -254,9 +254,10 @@ describe('scoped UOM resolver (T015)', () => {
       const unknownCode = await resolveItemUnits(client(), [{
         tenantId: a.tenantId, itemId: wA.itemId, unitCode: 'kg', context: 'sale',
       }]).catch((error: { code?: string; message?: string }) => error)
-      expect(foreignCode).toMatchObject({ code: 'UOM_INCOMPATIBLE_UNIT' })
+      expect(foreignCode).toMatchObject({ code: 'UOM_REFERENCE_INVALID' })
       expect(unknownCode).toMatchObject({ code: 'UOM_INCOMPATIBLE_UNIT' })
-      expect((foreignCode as { message?: string }).message).toBe((unknownCode as { message?: string }).message)
+      // Foreign item and foreign mapping ids must not disclose which row exists.
+      expect((foreignById as { message?: string }).message).toBe((foreignCode as { message?: string }).message)
     })
   })
 
@@ -291,12 +292,38 @@ describe('scoped UOM resolver (T015)', () => {
         tenantId: a.tenantId, itemId: wA.itemId, itemUnitId: 'not-a-uuid', context: 'sale',
       }]), 'UOM_REFERENCE_INVALID')
       await expectUomError(() => resolveItemUnits(client(), [{
+        tenantId: a.tenantId, itemId: 'not-a-uuid', itemUnitId: wA.baseMappingId, context: 'sale',
+      }]), 'UOM_REFERENCE_INVALID')
+      await expectUomError(() => resolveItemUnits(client(), [{
+        tenantId: a.tenantId, itemId: 'not-a-uuid', unitCode: 'pcs', context: 'sale',
+      }]), 'UOM_REFERENCE_INVALID')
+      await expectUomError(() => resolveItemUnits(client(), [{
+        tenantId: a.tenantId, itemId: 'not-a-uuid', context: 'sale', allowLegacyOmission: true,
+      }]), 'UOM_REFERENCE_INVALID')
+      await expectUomError(() => resolveItemUnits(client(), [{
         tenantId: a.tenantId, unitCode: 'carton', context: 'sale',
-      }]), 'UOM_ITEM_MISMATCH')
+      }]), 'UOM_ITEM_MISMATCH')      // Nonexistent or foreign items are refused before mismatch, compatibility or omission checks.
+      const missingItem = crypto.randomUUID()
+      for (const missingRequest of [
+        { tenantId: a.tenantId, itemId: missingItem, itemUnitId: wA.baseMappingId, context: 'sale' as const },
+        { tenantId: a.tenantId, itemId: missingItem, unitCode: 'pcs', context: 'sale' as const },
+        { tenantId: a.tenantId, itemId: missingItem, context: 'sale' as const, allowLegacyOmission: true },
+        { tenantId: a.tenantId, itemId: wB.itemId, itemUnitId: wA.baseMappingId, context: 'sale' as const },
+      ]) {
+        await expectUomError(() => resolveItemUnits(client(), [missingRequest]), 'UOM_REFERENCE_INVALID')
+      }
       // Incompatible unit labels and missing selections.
       await expectUomError(() => resolveItemUnits(client(), [{
         tenantId: a.tenantId, itemId: wA.itemId, unitCode: 'kg', context: 'sale',
       }]), 'UOM_INCOMPATIBLE_UNIT')
+      // Case-insensitive UUIDs resolve the same persisted mapping.
+      const uppercase = await resolveItemUnits(client(), [{
+        tenantId: a.tenantId,
+        itemId: wA.itemId.toUpperCase(),
+        itemUnitId: wA.baseMappingId.toUpperCase(),
+        context: 'sale',
+      }])
+      expect(uppercase[0].itemUnitId).toBe(wA.baseMappingId)
       await expectUomError(() => resolveItemUnits(client(), [{
         tenantId: a.tenantId, itemId: wA.itemId, context: 'sale',
       }]), 'UOM_UNIT_REQUIRED')
@@ -370,6 +397,9 @@ describe('scoped UOM resolver (T015)', () => {
         tenantId: a.tenantId, itemId: inactiveItemId, itemUnitId: inactiveItemMappingId, context: 'sale',
       }]), 'UOM_REFERENCE_INVALID')
       await expectUomError(() => resolveItemUnits(client(), [{
+        tenantId: a.tenantId, itemId: inactiveItemId, unitCode: 'pcs', context: 'sale',
+      }]), 'UOM_REFERENCE_INVALID')
+      await expectUomError(() => resolveItemUnits(client(), [{
         tenantId: a.tenantId, itemId: inactiveItemId, context: 'sale', allowLegacyOmission: true,
       }]), 'UOM_REFERENCE_INVALID')
     })
@@ -424,7 +454,7 @@ describe('scoped UOM resolver (T015)', () => {
         unitCode: 'pcs',
         baseUnitCode: 'pcs',
         conversionFactor: '1.000000000',
-        quantityIncrement: '0.0010',
+        quantityIncrement: '1.0000',
         unitVersion: 1,
         baseQuantity: null,
       })

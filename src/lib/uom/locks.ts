@@ -17,9 +17,27 @@ export const UOM_LOCK_POSITIONS = {
 
 export type UomNamespaceKind = 'barcode' | 'plu' | 'item-match' | 'lookup' | 'unit-code' | 'serial'
 
+/** Barcode and PLU claims share one tenant-local identifier namespace (plan §4.6). */
+const NAMESPACE_SEGMENTS: Record<UomNamespaceKind, string> = {
+  barcode: 'identifier',
+  plu: 'identifier',
+  'item-match': 'item-match',
+  lookup: 'lookup',
+  'unit-code': 'unit-code',
+  serial: 'serial',
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function compareIdentifier(left: string, right: string): number {
+  return compareText(left.toLowerCase(), right.toLowerCase())
+}
+
 /** Deterministic key for a tenant-local namespace advisory lock, including absent keys. */
 export function tenantNamespaceLockKey(tenantId: string, kind: UomNamespaceKind, value: string): string {
-  return ['uom', tenantId, kind, value].join(':')
+  return ['uom', tenantId, NAMESPACE_SEGMENTS[kind], value].join(':')
 }
 
 export function sortedNamespaceKeys(
@@ -27,12 +45,13 @@ export function sortedNamespaceKeys(
   keys: ReadonlyArray<{ kind: UomNamespaceKind; value: string }>,
 ): string[] {
   const unique = new Set(keys.map(({ kind, value }) => tenantNamespaceLockKey(tenantId, kind, value)))
-  return Array.from(unique).sort()
+  return Array.from(unique).sort(compareText)
 }
 
 export interface InventoryPrelockPlan {
   tenantId: string
   itemIds: readonly string[]
+  unitIds?: readonly string[]
   itemUnitIds?: readonly string[]
   stockPairs?: ReadonlyArray<{ itemId: string; warehouseId: string }>
   serialIds?: readonly string[]
@@ -40,6 +59,7 @@ export interface InventoryPrelockPlan {
 
 export interface InventoryPrelockResult {
   itemIds: string[]
+  unitIds: string[]
   itemUnitIds: string[]
   stockPairs: Array<{ itemId: string; warehouseId: string }>
   serialIds: string[]
@@ -47,11 +67,16 @@ export interface InventoryPrelockResult {
 
 async function lockIds(
   client: UomQueryable,
-  table: 'items' | 'item_units' | 'item_serial_numbers',
+  table: 'items' | 'units_of_measure' | 'item_units' | 'item_serial_numbers',
   tenantId: string,
   ids: readonly string[],
 ): Promise<string[]> {
-  const sorted = Array.from(new Set(ids)).sort()
+  const unique = new Map<string, string>()
+  for (const id of ids) {
+    const normalized = id.toLowerCase()
+    if (!unique.has(normalized)) unique.set(normalized, normalized)
+  }
+  const sorted = Array.from(unique.values()).sort(compareIdentifier)
   if (sorted.length === 0) return []
   const { rows } = await client.query<{ id: string }>(
     `SELECT id FROM ${table}
@@ -69,9 +94,17 @@ async function lockStock(
   pairs: ReadonlyArray<{ itemId: string; warehouseId: string }>,
 ): Promise<Array<{ itemId: string; warehouseId: string }>> {
   const unique = new Map<string, { itemId: string; warehouseId: string }>()
-  for (const pair of pairs) unique.set(pair.itemId + ':' + pair.warehouseId, pair)
-  const sorted = Array.from(unique.values()).sort((a, b) =>
-    a.itemId === b.itemId ? a.warehouseId.localeCompare(b.warehouseId) : a.itemId.localeCompare(b.itemId))
+  for (const pair of pairs) {
+    const normalized = {
+      itemId: pair.itemId.toLowerCase(),
+      warehouseId: pair.warehouseId.toLowerCase(),
+    }
+    unique.set(normalized.itemId + ':' + normalized.warehouseId, normalized)
+  }
+  const sorted = Array.from(unique.values()).sort((left, right) => {
+    const byItem = compareIdentifier(left.itemId, right.itemId)
+    return byItem !== 0 ? byItem : compareIdentifier(left.warehouseId, right.warehouseId)
+  })
   const locked: Array<{ itemId: string; warehouseId: string }> = []
   for (const pair of sorted) {
     const { rows } = await client.query<{ item_id: string; warehouse_id: string }>(
@@ -88,8 +121,9 @@ async function lockStock(
 /**
  * The whole-request prelock pass for competing stock writers: discover every line
  * (including both transfer locations) before the first write, then lock items,
- * mappings, stock and serials in the documented order. A missing stock row is
- * guarded by its held item row. No stronger item mode may be taken after stock.
+ * vocabulary and mappings, stock and serials in the documented order. A missing
+ * stock row is guarded by its held item row. No stronger item mode may be taken
+ * after stock.
  */
 export async function prelockInventory(
   client: UomQueryable,
@@ -97,10 +131,17 @@ export async function prelockInventory(
 ): Promise<InventoryPrelockResult> {
   if (!plan.tenantId) throw uomError('UOM_REFERENCE_INVALID')
   const items = await lockIds(client, 'items', plan.tenantId, plan.itemIds)
+  const units = await lockIds(client, 'units_of_measure', plan.tenantId, plan.unitIds ?? [])
   const mappings = await lockIds(client, 'item_units', plan.tenantId, plan.itemUnitIds ?? [])
   const stock = await lockStock(client, plan.tenantId, plan.stockPairs ?? [])
   const serials = await lockIds(client, 'item_serial_numbers', plan.tenantId, plan.serialIds ?? [])
-  return { itemIds: items, itemUnitIds: mappings, stockPairs: stock, serialIds: serials }
+  return {
+    itemIds: items,
+    unitIds: units,
+    itemUnitIds: mappings,
+    stockPairs: stock,
+    serialIds: serials,
+  }
 }
 
 export async function acquireUomNamespaceLocks(
@@ -120,8 +161,8 @@ export function assertLockSetUnchanged(
   discovered: readonly string[],
   locked: readonly string[],
 ): void {
-  const left = Array.from(new Set(discovered)).sort()
-  const right = Array.from(new Set(locked)).sort()
+  const left = Array.from(new Set(discovered)).sort(compareText)
+  const right = Array.from(new Set(locked)).sort(compareText)
   if (left.length !== right.length || left.some((value, index) => value !== right[index])) {
     throw uomError('UOM_CONFIG_STALE', 'The locked inventory set changed; restart the transaction')
   }

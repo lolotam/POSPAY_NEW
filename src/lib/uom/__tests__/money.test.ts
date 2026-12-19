@@ -90,8 +90,42 @@ describe('US1 FR-061 Q1 pricing and money', () => {
     }
     expect(roundHalfUpRatio(BigInt(5), BigInt(2))).toBe(BigInt(3))
     expect(roundHalfUpRatio(BigInt(-5), BigInt(2))).toBe(BigInt(-3))
-    expect(minorFromAmount('1.2345', 'KWD')).toBe(BigInt(1235))
-    expect(minorFromAmount('1.234', 'SAR')).toBe(BigInt(123))
+    expect(minorFromAmount('1.234', 'KWD')).toBe(BigInt(1234))
+    expect(minorFromAmount('1.23', 'SAR')).toBe(BigInt(123))
+    expect(minorFromAmount('0.000', 'KWD')).toBe(BigInt(0))
+    expect(minorFromAmount('99999999999.999', 'KWD')).toBe(BigInt('99999999999999'))
+  })
+
+  it('rejects over-precision, negative sub-minor and out-of-range net prices', () => {
+    expectCode(() => minorFromAmount('1.2345', 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => minorFromAmount('1.234', 'SAR'), 'UOM_PRICE_INVALID')
+    expectCode(() => minorFromAmount('-0.0001', 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => minorFromAmount('-0.001', 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => minorFromAmount('100000000000.000', 'KWD'), 'UOM_PRICE_INVALID')
+    expectCode(() => resolveUnitPrice({
+      baseUnitPrice: '0.350', currency: 'KWD', factor: parseConversionFactor('24'), explicitUnitPrice: '1.2345',
+    }), 'UOM_PRICE_INVALID')
+  })
+
+  it('accepts only supported GCC currencies on monetary operations', () => {
+    for (const unsupported of ['USD', 'EUR', 'kwd', '']) {
+      expectCode(() => minorFromAmount('1.000', unsupported), 'UOM_PRICE_INVALID')
+      expectCode(() => amountFromMinor(BigInt(1000), unsupported), 'UOM_PRICE_INVALID')
+      expectCode(() => moneyFromRatio({ numerator: BigInt(1), denominator: BigInt(1) }, unsupported), 'UOM_PRICE_INVALID')
+      expectCode(() => resolveUnitPrice({
+        baseUnitPrice: '1.000', currency: unsupported, factor: parseConversionFactor('1'),
+      }), 'UOM_PRICE_INVALID')
+      expectCode(() => lineTotalFromRate(
+        { numerator: BigInt(1), denominator: BigInt(1) }, parseQuantity('1'), unsupported,
+      ), 'UOM_PRICE_INVALID')
+      expectCode(() => calculateBaseCost({
+        commercialValueMinor: BigInt(100), baseMills: BigInt(1000), currency: unsupported,
+      }), 'UOM_PRICE_INVALID')
+      expectCode(() => calculateWeightedCost({
+        previousValueMinor: BigInt(100), previousBaseMills: BigInt(1000),
+        incomingValueMinor: BigInt(100), incomingBaseMills: BigInt(1000), currency: unsupported,
+      }), 'UOM_PRICE_INVALID')
+    }
   })
 })
 

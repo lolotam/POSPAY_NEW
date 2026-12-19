@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   parseConversionFactor,
+  parseExactDecimal,
   parseQuantityIncrement,
 } from '@/lib/uom/decimal'
 import { parseCommercialUomRequest } from '@/lib/uom/resolve'
@@ -22,6 +23,23 @@ function decimalText(parse: (value: string) => unknown) {
   })
 }
 
+const sellingPriceSchema = z
+  .string()
+  .superRefine((value, ctx) => {
+    try {
+      parseExactDecimal(value, {
+        allowNegative: false,
+        allowZero: true,
+        maxIntegerDigits: 11,
+        maxScale: 3,
+      })
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'Invalid selling price' })
+    }
+  })
+  .nullable()
+  .optional()
+
 export const unitVocabularyInputSchema = z.object({
   code: z.string().min(1).max(50).refine((value) => value.trim().length > 0, 'Code is required'),
   nameEn: z.string().min(1).max(100).refine((value) => value.trim().length > 0, 'English name is required'),
@@ -34,21 +52,38 @@ export const itemUnitMappingInputSchema = z.object({
   unitId: z.string().uuid(),
   conversionFactor: decimalText((value) => parseConversionFactor(value)),
   quantityIncrement: decimalText((value) => parseQuantityIncrement(value)),
+  isBase: z.boolean().optional().default(false),
   allowPurchase: z.boolean(),
   allowSale: z.boolean(),
   allowConsumption: z.boolean(),
   isDefaultPurchase: z.boolean().optional().default(false),
   isDefaultSale: z.boolean().optional().default(false),
-  sellingPrice: z.string().nullable().optional(),
+  sellingPrice: sellingPriceSchema,
   barcode: z.string().max(100).nullable().optional(),
   isActive: z.boolean().optional().default(true),
   version: z.number().int().positive().optional(),
+}).superRefine((mapping, ctx) => {
+  // FR-009: purchase and sale inputs accept at most 0.001 precision. A step of
+  // 0.0001 is valid only when the mapping is consumption-only.
+  if (!mapping.allowPurchase && !mapping.allowSale) return
+  try {
+    const increment = parseQuantityIncrement(mapping.quantityIncrement)
+    if (increment.scaled4 % BigInt(10) !== BigInt(0)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantityIncrement'],
+        message: 'Purchase and sale increments must be a multiple of 0.001',
+      })
+    }
+  } catch {
+    // The field-level refine already reports an unparseable increment.
+  }
 })
 
 export const itemUnitsConfigurationSchema = z.object({
   itemId: z.string().uuid(),
   requiresWholeQuantity: z.boolean().optional(),
-  units: z.array(itemUnitMappingInputSchema).min(1),
+  mappings: z.array(itemUnitMappingInputSchema).min(1),
 })
 
 /** The root v1 contract as a Zod schema; parsing runs before null/blank preprocessing. */

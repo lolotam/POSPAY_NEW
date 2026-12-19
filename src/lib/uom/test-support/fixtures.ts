@@ -188,8 +188,10 @@ export interface ReferenceFixture {
   itemId: string
   baseUnitId: string
   cartonUnitId: string | null
+  gramUnitId: string | null
   baseMappingId: string
   cartonMappingId: string | null
+  gramMappingId: string | null
   serialIds: string[]
 }
 
@@ -207,13 +209,14 @@ export async function seedReferenceFixture(
      RETURNING id`,
     [tenant.tenantId, base, baseName[0], baseName[1]],
   ), 'base unit')
+  const whole = kind === 'W' || kind === 'WD' || kind === 'W12'
   // Migration 0183's item trigger creates the base mapping; replace it atomically
   // with the fixture's explicit version-1 base definition at the same commit.
   const { item, baseMapping } = await pg.transaction(async (tx) => {
     const inserted = one(await tx.query<SqlRow>(
       `INSERT INTO items (tenant_id, name, sku, unit, selling_price, cost_price, track_stock,
-          track_serial_numbers, is_weighable, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, true) RETURNING id`,
+          requires_whole_quantity, track_serial_numbers, is_weighable, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, $9, true) RETURNING id`,
       [
         tenant.tenantId,
         'Fixture ' + kind,
@@ -221,6 +224,7 @@ export async function seedReferenceFixture(
         base,
         kind === 'M' ? '2.400' : kind === 'S' ? '6.000' : '0.350',
         kind === 'F' || kind === 'M' ? '1.200' : kind === 'P' ? '4.000' : kind === 'S' ? '6.000' : '0.250',
+        whole,
         kind === 'S',
         kind === 'M',
       ],
@@ -233,7 +237,14 @@ export async function seedReferenceFixture(
       `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
           is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale, is_active, version)
        VALUES ($1, $2, $3, 1, $4, true, true, true, $5, false, $6, true, 1) RETURNING id`,
-      [tenant.tenantId, inserted.id, unit.id, kind === 'S' ? '1.0000' : '0.0010', kind !== 'S', kind === 'W' || kind === 'WD' || kind === 'F' || kind === 'P' || kind === 'M'],
+      [
+        tenant.tenantId,
+        inserted.id,
+        unit.id,
+        whole || kind === 'S' ? '1.0000' : '0.0010',
+        kind !== 'S',
+        kind === 'W' || kind === 'WD' || kind === 'F' || kind === 'P' || kind === 'M',
+      ],
     ), 'base mapping')
     return { item: inserted, baseMapping: mapping }
   })
@@ -247,7 +258,8 @@ export async function seedReferenceFixture(
     ), 'carton unit')
     cartonUnitId = carton.id
     const factor = kind === 'W12' || kind === 'S' ? '12' : '24'
-    const price = kind === 'WD' ? '7.800' : kind === 'W' ? '8.400' : kind === 'W12' ? '4.200' : '120.000'
+    // W, W12 and F derive the carton price from the base price; WD and S are explicit.
+    const price = kind === 'WD' ? '7.800' : kind === 'S' ? '120.000' : null
     const mapping = one(await pg.query<SqlRow>(
       `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
           is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale,
@@ -257,7 +269,34 @@ export async function seedReferenceFixture(
     ), 'carton mapping')
     cartonMappingId = mapping.id
   }
-  const stock = kind === 'W' || kind === 'WD' ? '48.000' : kind === 'W12' ? '24.000' : kind === 'F' ? '10.000' : kind === 'P' || kind === 'M' ? '5.000' : '12.000'
+  let gramUnitId: string | null = null
+  let gramMappingId: string | null = null
+  if (kind === 'F' || kind === 'P') {
+    const gram = one(await pg.query<SqlRow>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'g', 'Gram', 'غرام')
+       ON CONFLICT (tenant_id, lower(btrim(code))) DO UPDATE SET name_en = EXCLUDED.name_en
+       RETURNING id`,
+      [tenant.tenantId],
+    ), 'gram unit')
+    gramUnitId = gram.id
+    // F accepts purchase and sale at 0.001; P is consumption-only at 0.0001 (FR-009).
+    const gramPurchaseSale = kind === 'F'
+    const gramMapping = one(await pg.query<SqlRow>(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale,
+          is_active, version)
+       VALUES ($1, $2, $3, 0.001, $4, false, $5, $5, true, false, false, true, 1) RETURNING id`,
+      [tenant.tenantId, item.id, gramUnitId, kind === 'P' ? '0.0001' : '0.0010', gramPurchaseSale],
+    ), 'gram mapping')
+    gramMappingId = gramMapping.id
+  }
+  const stock = kind === 'W' || kind === 'WD' ? '48.000'
+    : kind === 'W12' ? '24.000'
+      : kind === 'F' ? '10.000'
+        : kind === 'P' ? '1.000'
+          : kind === 'M' ? '5.000'
+            : '12.000'
   await setStock(pg, tenant.tenantId, tenant.warehouseId, item.id, stock)
   const serialIds: string[] = []
   if (kind === 'S') {
@@ -270,7 +309,16 @@ export async function seedReferenceFixture(
       serialIds.push(serial.id)
     }
   }
-  return { itemId: item.id, baseUnitId: unit.id, cartonUnitId, baseMappingId: baseMapping.id, cartonMappingId, serialIds }
+  return {
+    itemId: item.id,
+    baseUnitId: unit.id,
+    cartonUnitId,
+    gramUnitId,
+    baseMappingId: baseMapping.id,
+    cartonMappingId,
+    gramMappingId,
+    serialIds,
+  }
 }
 
 /** Seeds the T fixture: two independent companies each holding their own W fixture. */

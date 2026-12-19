@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { createMigratedPglite, applyJournaledMigration } from '@/lib/db/test-support/replay-migrations'
 import { allocateFixture, issueFixture } from '@/lib/db/test-support/split-ancestry'
 import {
+  asAppUser,
   captureTenantSnapshot,
   createLegacyItem,
   createUomTenant,
@@ -374,7 +375,7 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     if (pg) await pg.close()
   })
 
-  it('keeps a five-unit legacy invoice at five base units and 1.750 after a carton of 24 is configured', async () => {
+  it('keeps a five-unit legacy invoice at five base units and 1.750 after a carton of 24 is configured', async () => asAppUser(pg, tenant.tenantId, async () => {
     const line = await saleItemRow(invoiceLineId)
     expect(line.quantity).toBe('5.000')
     expect(line.unit_price).toBe('0.350')
@@ -412,9 +413,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     ), 'invoice movement')
     expect(movement.sale_item_id).toBe(invoiceLineId)
     expect(movement.quantity).toBe('5.000')
-  })
+  }))
 
-  it('resumes a two-unit legacy hold as two base units and 6.000 despite a later carton', async () => {
+  it('keeps a stored two-unit legacy hold at two base units and 6.000 despite a later carton', async () => asAppUser(pg, tenant.tenantId, async () => {
     const hold = one(await pg.query<{
       cart_items: Array<{ itemId: string; quantity: number | string; unitPrice: string; total: string }>
       subtotal: string
@@ -440,9 +441,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     expect(formatBaseQuantity(base.mills)).toBe('2.000')
     expect(amount(minorFromAmount(line.unitPrice, 'KWD'), String(line.quantity))).toBe('6.000')
     expect(cartonH.conversion_factor).toBe('24.000000000')
-  })
+  }))
 
-  it('continues a partially fulfilled legacy order with three base units and 9.000 outstanding', async () => {
+  it('keeps stored partially fulfilled order counters at three base units and 9.000 outstanding', async () => asAppUser(pg, tenant.tenantId, async () => {
     const orderItem = one(await pg.query<Record<string, unknown>>(
       'SELECT * FROM sales_order_items WHERE tenant_id = $1 AND id = $2',
       [tenant.tenantId, orderItemId],
@@ -468,9 +469,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     expect(header.status).toBe('partially_fulfilled')
     expect(header.total).toBe('15.000')
     expect(cartonO.conversion_factor).toBe('24.000000000')
-  })
+  }))
 
-  it('completes a four-unit legacy layaway as four base units and 12.000', async () => {
+  it('keeps a stored four-unit legacy layaway at four base units and 12.000', async () => asAppUser(pg, tenant.tenantId, async () => {
     const layawayItem = one(await pg.query<Record<string, unknown>>(
       'SELECT * FROM layaway_items WHERE tenant_id = $1 AND id = $2',
       [tenant.tenantId, layawayItemId],
@@ -489,9 +490,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     expect(header.total).toBe('12.000')
     expect(header.balance_due).toBe('12.000')
     expect(cartonL.conversion_factor).toBe('24.000000000')
-  })
+  }))
 
-  it('keeps legacy weighed and split records at factor one after migration', async () => {
+  it('keeps legacy weighed and split records at factor one after migration', async () => asAppUser(pg, tenant.tenantId, async () => {
     const weighed = await saleItemRow(weighedLineId)
     expect(weighed.quantity).toBe('0.350')
     expect(weighed.unit_price).toBe('2.400')
@@ -545,9 +546,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     expect(splitHeader.total).toBe('5.000')
     expect(splitHeader.restaurant_bill_part_id).not.toBeNull()
     void splitOrderId
-  })
+  }))
 
-  it('treats an absent version with metadata-free lines as legacy omission of the base unit', async () => {
+  it('treats an absent version with metadata-free lines as legacy omission of the base unit', async () => asAppUser(pg, tenant.tenantId, async () => {
     const parsed = parseCommercialUomRequest({
       items: [{ itemId: itemW, quantity: '2', unitPrice: '0.350' }],
     })
@@ -572,9 +573,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     expect(formatBaseQuantity(base.mills)).toBe('2.000')
     expect(amount(minorFromAmount('0.350', 'KWD'), '2')).toBe('0.700')
     expect(formatBaseQuantity(parseBaseQuantityText('48.000').mills - base.mills)).toBe('46.000')
-  })
+  }))
 
-  it('refuses unversioned structured and mixed lines and checks explicit mappings before the metadata refusal', () => {
+  it('refuses unversioned structured and mixed lines and checks explicit mappings before the metadata refusal', async () => asAppUser(pg, tenant.tenantId, async () => {
     expect(validateLegacyRequestLines([{ itemId: itemW, quantity: '2' }])).toBe('legacy')
 
     expectUomCode(() => parseCommercialUomRequest({
@@ -590,9 +591,15 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       { itemId: itemW, quantity: '2', unitVersion: 1 },
     ]), 'UOM_SNAPSHOT_INVALID')
 
-    const known = new Set([baseW.id, cartonW.id])
+    const persistedMappings = await pg.query<{ id: string }>(
+      'SELECT id FROM item_units WHERE tenant_id = $1 AND item_id = $2 ORDER BY id',
+      [tenant.tenantId, itemW],
+    )
+    const known = new Set(persistedMappings.rows.map((row) => row.id))
+    expect(known.has(baseW.id)).toBe(true)
+    expect(known.has(cartonW.id)).toBe(true)
     const explicitMappingCheck = (line: Record<string, unknown>) => {
-      const id = typeof line.itemUnitId === 'string' ? line.itemUnitId : ''
+      const id = typeof line.itemUnitId === 'string' ? line.itemUnitId.toLowerCase() : ''
       if (!known.has(id)) throw uomError('UOM_REFERENCE_INVALID')
     }
     expectUomCode(() => validateLegacyRequestLines([
@@ -601,12 +608,18 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     expectUomCode(() => validateLegacyRequestLines([
       { itemId: itemW, quantity: '2', itemUnitId: cartonW.id },
     ], { explicitMappingCheck }), 'UOM_SNAPSHOT_INVALID')
+    expectUomCode(() => parseCommercialUomRequest({
+      items: [{ itemId: itemW, quantity: '2', itemUnitId: crypto.randomUUID() }],
+    }, { explicitMappingCheck }), 'UOM_REFERENCE_INVALID')
+    expectUomCode(() => parseCommercialUomRequest({
+      items: [{ itemId: itemW, quantity: '2', itemUnitId: cartonW.id }],
+    }, { explicitMappingCheck }), 'UOM_SNAPSHOT_INVALID')
     expectUomCode(() => parseStructuredLineSelection({
       itemId: itemW, itemUnitId: cartonW.id, unitVersion: 1, uomContractVersion: 1,
     }), 'UOM_SNAPSHOT_INVALID')
-  })
+  }))
 
-  it('accepts v1 base and carton selections with exact base quantities and totals', async () => {
+  it('accepts v1 base and carton selections with exact base quantities and totals', async () => asAppUser(pg, tenant.tenantId, async () => {
     const raw = {
       uomContractVersion: 1,
       items: [
@@ -691,9 +704,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       assertedFactor: '12', context: 'sale',
     }]), 'UOM_FACTOR_MISMATCH')
     expect(formatConversionFactor(cartonFactor)).toBe('24.000000000')
-  })
+  }))
 
-  it('distinguishes omitted identifiers from null, blank and malformed values and refuses invalid versions', async () => {
+  it('distinguishes omitted identifiers from null, blank and malformed values and refuses invalid versions', async () => asAppUser(pg, tenant.tenantId, async () => {
     const legacyOmitted = parseCommercialUomRequest({
       items: [{ itemId: itemW, quantity: '2' }],
     })
@@ -746,9 +759,9 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     await expectUomError(() => resolveItemUnits(client(), [{
       tenantId: tenant.tenantId, itemId: itemW, itemUnitId: crypto.randomUUID(), context: 'sale',
     }]), 'UOM_REFERENCE_INVALID')
-  })
+  }))
 
-  it('refuses an explicit nonexistent mapping and wrong item without changing tenant state', async () => {
+  it('refuses an explicit nonexistent mapping and wrong item without changing tenant state', async () => asAppUser(pg, tenant.tenantId, async () => {
     const tables = [
       'items', 'units_of_measure', 'item_units', 'warehouse_stock', 'stock_movements',
       'sales', 'sale_items', 'held_sales', 'sales_orders', 'sales_order_items',
@@ -783,7 +796,115 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       [tenant.tenantId, tenant.warehouseId, itemW],
     ), 'stock W')
     expect(stock.current_stock).toBe('48.000')
-  })
+  }))
+
+  it('round-trips a structured hold persisted as JSON and refuses a forged stored snapshot', async () => asAppUser(pg, tenant.tenantId, async () => {
+    const snapshot = buildStructuredSnapshot({
+      itemId: itemW,
+      itemUnitId: cartonW.id,
+      unitCode: cartonW.unit_code,
+      baseUnitCode: 'pcs',
+      conversionFactor: cartonW.conversion_factor,
+      quantityIncrement: cartonW.quantity_increment,
+      unitVersion: cartonW.version,
+      quantity: '1',
+      whole: true,
+    })
+    expect(snapshot.baseQuantity).toBe('24.000')
+    const line = {
+      itemId: itemW,
+      name: 'Legacy W',
+      quantity: '1',
+      unitPrice: '8.400',
+      total: '8.400',
+      itemUnitId: snapshot.itemUnitId,
+      unitCode: snapshot.unitCode,
+      baseUnitCode: snapshot.baseUnitCode,
+      unitVersion: snapshot.unitVersion,
+      conversionFactor: snapshot.conversionFactor,
+      quantityIncrement: snapshot.quantityIncrement,
+      baseQuantity: snapshot.baseQuantity,
+    }
+    const structuredHoldId = one(await pg.query<{ id: string }>(
+      `INSERT INTO held_sales (tenant_id, hold_number, branch_id, warehouse_id, cart_items, subtotal, held_by)
+       VALUES ($1, 'HOLD-STRUCT-1', $2, $3, $4::jsonb, 8.400, $5) RETURNING id`,
+      [tenant.tenantId, tenant.branchId, tenant.warehouseId, JSON.stringify([line]), tenant.userId],
+    ), 'structured hold').id
+    const stored = one(await pg.query<{ cart_items: Array<Record<string, unknown>> }>(
+      'SELECT cart_items FROM held_sales WHERE tenant_id = $1 AND id = $2',
+      [tenant.tenantId, structuredHoldId],
+    ), 'stored structured hold')
+    expect(stored.cart_items).toHaveLength(1)
+    const parsed = parseHeldSaleLine(stored.cart_items[0])
+    expect(parsed.mode).toBe('structured')
+    if (parsed.mode === 'structured') {
+      expect(parsed.snapshot).toMatchObject({
+        itemId: itemW,
+        itemUnitId: cartonW.id,
+        unitCode: 'carton',
+        baseUnitCode: 'pcs',
+        conversionFactor: '24.000000000',
+        quantityIncrement: '1.0000',
+        unitVersion: cartonW.version,
+        baseQuantity: '24.000',
+      })
+      expect(parsed.baseMills).toBe(BigInt(24000))
+    }
+    expectUomCode(() => parseHeldSaleLine({ ...stored.cart_items[0], quantity: '2' }), 'UOM_SNAPSHOT_INVALID')
+  }))
+
+  it('persists and revalidates a signed structured return snapshot', async () => asAppUser(pg, tenant.tenantId, async () => {
+    const negativeSnapshot = buildStructuredSnapshot({
+      itemId: itemW,
+      itemUnitId: baseW.id,
+      unitCode: baseW.unit_code,
+      baseUnitCode: baseW.unit_code,
+      conversionFactor: baseW.conversion_factor,
+      quantityIncrement: baseW.quantity_increment,
+      unitVersion: baseW.version,
+      quantity: '-2',
+      whole: true,
+      allowNegative: true,
+    })
+    expect(negativeSnapshot.baseQuantity).toBe('-2.000')
+    const returnSaleId = one(await pg.query<{ id: string }>(
+      `INSERT INTO sales (tenant_id, invoice_no, branch_id, original_branch_id, customer_id,
+          subtotal, total, is_return, return_against, created_by)
+       VALUES ($1, 'INV-RETURN-STRUCT', $2, $2, $3, -0.700, -0.700, true, $4, $5) RETURNING id`,
+      [tenant.tenantId, tenant.branchId, tenant.customerId, invoiceSaleId, tenant.userId],
+    ), 'structured return sale').id
+    const returnLineId = one(await pg.query<{ id: string }>(
+      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+          original_sale_item_id, item_unit_id, unit_code, base_unit_code, conversion_factor,
+          quantity_increment, unit_version, base_quantity)
+       VALUES ($1, $2, $3, 'Legacy W', -2.000, 0.350, -0.700, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING id`,
+      [
+        tenant.tenantId, returnSaleId, itemW, invoiceLineId, baseW.id, baseW.unit_code,
+        baseW.unit_code, baseW.conversion_factor, baseW.quantity_increment, baseW.version,
+        negativeSnapshot.baseQuantity,
+      ],
+    ), 'structured return line').id
+    const row = await saleItemRow(returnLineId)
+    expect(row.quantity).toBe('-2.000')
+    expect(row.base_quantity).toBe('-2.000')
+    const persistedSnapshot = {
+      itemId: row.item_id as string,
+      itemUnitId: row.item_unit_id as string,
+      unitCode: row.unit_code as string,
+      baseUnitCode: row.base_unit_code as string,
+      conversionFactor: row.conversion_factor as string,
+      quantityIncrement: row.quantity_increment as string,
+      unitVersion: Number(row.unit_version),
+      baseQuantity: row.base_quantity as string,
+    }
+    const validated = validateAcceptedSnapshot(persistedSnapshot, { quantity: row.quantity as string })
+    expect(validated.baseMills).toBe(BigInt(-2000))
+    expectUomCode(
+      () => validateAcceptedSnapshot(persistedSnapshot, { quantity: '2.000' }),
+      'UOM_SNAPSHOT_INVALID',
+    )
+  }))
 
   it('reports unresolved legacy recipe and waste relationships and refuses new consumption', async () => {
     const report = await reconcileUnitsOfMeasure(client(), tenant.tenantId)
@@ -806,6 +927,7 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       table: 'waste_log', id: wasteGramId, tenantId: tenant.tenantId, itemId: itemF, unit: 'g',
     })
 
+    await asAppUser(pg, tenant.tenantId, async () => {
     const ingredient = one(await pg.query<{ unit: string; item_unit_id: string | null }>(
       'SELECT unit, item_unit_id FROM recipe_ingredients WHERE tenant_id = $1 AND id = $2',
       [tenant.tenantId, recipeGramId],
@@ -842,9 +964,10 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       [tenant.tenantId, tenant.warehouseId, itemF],
     ), 'stock F after')
     expect(stockAfter.current_stock).toBe('10.000')
+    })
   })
 
-  it('uses a structured gram mapping for a new 100 g waste entry and refuses wrong-item or free-text labels', async () => {
+  it('uses a structured gram mapping for a new 100 g waste entry and refuses wrong-item or free-text labels', async () => asAppUser(pg, tenant.tenantId, async () => {
     const gramUnitId = one(await pg.query<{ id: string }>(
       `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
        VALUES ($1, 'g', 'Gram', 'غرام') RETURNING id`,
@@ -902,5 +1025,5 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       [tenant.tenantId, wasteLitreId],
     ), 'legacy waste')
     expect(legacy.unit).toBe('litre')
-  })
+  }))
 })

@@ -11,7 +11,11 @@ import {
   type LegacyItemInput,
   type UomTenantFixture,
 } from '@/lib/uom/test-support/fixtures'
-import { collectReconciliationBaseline, reconcileUnitsOfMeasure } from '@/lib/uom/reconciliation'
+import {
+  collectReconciliationBaseline,
+  reconcileUnitsOfMeasure,
+  type UomReconciliationBaseline,
+} from '@/lib/uom/reconciliation'
 
 jest.setTimeout(300000)
 
@@ -37,6 +41,7 @@ interface LegacyWorld {
   wasteUnresolvedId: string
   stockBefore: Array<Record<string, unknown>>
   purchaseTotalBefore: string
+  baselineBefore: UomReconciliationBaseline
 }
 
 async function seedLegacyWorld(): Promise<LegacyWorld> {
@@ -125,6 +130,19 @@ async function seedLegacyWorld(): Promise<LegacyWorld> {
     [b.tenantId, itemB],
   )
   const stockBefore = await tableRows(pg, 'warehouse_stock', a.tenantId)
+  await pg.query(
+    `INSERT INTO purchases (tenant_id, purchase_no, purchase_order_id, supplier_id, warehouse_id, branch_id,
+        subtotal, total, created_by)
+     VALUES ($1, 'PUR-LEGACY-1', $2, $3, $4, $5, 4.800, 4.800, $6)`,
+    [a.tenantId, po, a.supplierId, a.warehouseId, a.branchId, a.userId],
+  )
+  await pg.query(
+    `INSERT INTO sales (tenant_id, invoice_no, branch_id, subtotal, total, paid_amount, status, created_by)
+     VALUES ($1, 'INV-LEGACY-M1', $2, 1.750, 1.750, 1.750, 'completed', $3)`,
+    [a.tenantId, a.branchId, a.userId],
+  )
+  await pg.query("UPDATE suppliers SET balance = '4.800' WHERE tenant_id = $1 AND id = $2", [a.tenantId, a.supplierId])
+  await pg.query("UPDATE customers SET balance = '3.600' WHERE tenant_id = $1 AND id = $2", [a.tenantId, a.customerId])
   const purchase = await pg.query<{ total: string }>('SELECT total::text AS total FROM purchases WHERE tenant_id = $1', [a.tenantId])
   const labels: Record<string, string | null> = {}
   for (const [key, id] of Object.entries(items)) {
@@ -133,11 +151,14 @@ async function seedLegacyWorld(): Promise<LegacyWorld> {
   }
   void itemBBlank
   void purchase
+  // Captured before migration 0183: item_units does not exist yet.
+  const baselineBefore = await collectReconciliationBaseline(pg, a.tenantId)
   return {
     pg, a, b, items, labels, poItemId: poItem, soItemId: soItem,
     recipeIngredientMatchedId: ri1, recipeIngredientUnresolvedId: ri2,
     wasteMatchedId: w1, wasteUnresolvedId: w2, stockBefore,
     purchaseTotalBefore: '4.800',
+    baselineBefore,
   }
 }
 
@@ -245,6 +266,20 @@ describe('unit migration backfill and reconciliation (US8)', () => {
       'SELECT item_unit_id FROM waste_log WHERE id = $1', [world.wasteUnresolvedId],
     )).rows[0]
     expect(wasteUnresolved.item_unit_id).toBeNull()
+  })
+
+  it('proves first-migration preservation against a baseline captured before 0183', async () => {
+    expect(world.baselineBefore.mappingsCaptured).toBe(false)
+    expect(world.baselineBefore.mappings).toEqual([])
+    expect(world.baselineBefore.purchases).toHaveLength(1)
+    const report = await reconcileUnitsOfMeasure(world.pg, world.a.tenantId, world.baselineBefore)
+    expect(report.differences).toEqual([])
+    expect(report.differences.some((finding) => finding.kind === 'mapping_added')).toBe(false)
+    expect(report.mappingCount).toBe(mappingIdsBeforeRepeat.length)
+    expect(report.totalSales).toBe('1.750')
+    expect(report.totalPurchases).toBe('4.800')
+    expect(report.totalSupplierBalances).toBe('4.800')
+    expect(report.totalCustomerBalances).toBe('3.600')
   })
 
   it('leaves stock, labels, prices and movement quantities numerically unchanged', async () => {
@@ -413,14 +448,15 @@ describe('migration ownership preflight (UOM_PREFLIGHT_FAILED)', () => {
 
   async function expectPreflightFailure(
     seed: (tx: { query: (text: string, params?: unknown[]) => Promise<unknown>; exec: (sql: string) => Promise<unknown> }) => Promise<string>,
-    expected: { reason: string; ids: string[] },
-  ): Promise<void> {
+    expected: { reason: string; ids?: string[] },
+  ): Promise<string> {
     const beforeItems = await pg.query<{ count: string }>('SELECT count(*)::text AS count FROM items')
     let message = ''
+    let seededId = ''
     try {
       await pg.transaction(async (tx) => {
         await tx.exec('ALTER TABLE purchase_receipt_items DISABLE TRIGGER ALL')
-        await seed(tx)
+        seededId = await seed(tx)
         await applyJournaledMigration(tx, MIGRATION)
       })
       message = 'expected the migration preflight to fail'
@@ -431,12 +467,15 @@ describe('migration ownership preflight (UOM_PREFLIGHT_FAILED)', () => {
     expect(message).toContain('UOM_PREFLIGHT_FAILED')
     expect(message).toContain('tenant_id=' + a.tenantId)
     expect(message).toContain('reason=' + expected.reason)
-    for (const id of expected.ids) expect(message).toContain(id)
+    const expectedIds = expected.ids ?? (seededId ? [seededId] : [])
+    expect(expectedIds.length).toBeGreaterThan(0)
+    for (const id of expectedIds) expect(message).toContain(id)
     expect(message).not.toContain(b.tenantId)
     const after = await pg.query<{ count: string }>('SELECT count(*)::text AS count FROM items')
     expect(after.rows[0].count).toBe(beforeItems.rows[0].count)
     const table = await pg.query<{ name: string | null }>("SELECT to_regclass('public.units_of_measure')::text AS name")
     expect(table.rows[0].name).toBeNull()
+    return seededId
   }
 
   const insertReceiptItem = async (
@@ -456,7 +495,7 @@ describe('migration ownership preflight (UOM_PREFLIGHT_FAILED)', () => {
     await expectPreflightFailure(async (tx) => {
       insertedId = await insertReceiptItem(tx, { receiptId: receipt1, poItemId: crypto.randomUUID(), itemId: itemA })
       return insertedId
-    }, { reason: 'missing_or_foreign_purchase_order_item', ids: [] })
+    }, { reason: 'missing_or_foreign_purchase_order_item' })
   })
 
   it('reports a foreign-tenant purchase-order line without disclosing foreign row details', async () => {
@@ -465,26 +504,26 @@ describe('migration ownership preflight (UOM_PREFLIGHT_FAILED)', () => {
     )).rows[0].id
     await expectPreflightFailure(async (tx) => {
       return insertReceiptItem(tx, { receiptId: receipt1, poItemId: foreignLine, itemId: itemA })
-    }, { reason: 'missing_or_foreign_purchase_order_item', ids: [] })
+    }, { reason: 'missing_or_foreign_purchase_order_item' })
   })
 
   it('reports a receipt linked to a line of another purchase order', async () => {
     await expectPreflightFailure(async (tx) => {
       return insertReceiptItem(tx, { receiptId: receiptForPo2, poItemId: line1, itemId: itemA })
-    }, { reason: 'receipt_purchase_order_mismatch', ids: [] })
+    }, { reason: 'receipt_purchase_order_mismatch' })
   })
 
   it('reports a receipt line whose item differs from its purchase-order line', async () => {
     const otherItem = await createLegacyItem(pg, a.tenantId, { name: 'Other Item' })
     await expectPreflightFailure(async (tx) => {
       return insertReceiptItem(tx, { receiptId: receipt1, poItemId: line1, itemId: otherItem })
-    }, { reason: 'item_mismatch', ids: [] })
+    }, { reason: 'item_mismatch' })
   })
 
   it('reports a receipt line whose item belongs to another tenant', async () => {
     await expectPreflightFailure(async (tx) => {
       return insertReceiptItem(tx, { receiptId: receipt1, poItemId: line1, itemId: itemB })
-    }, { reason: 'item_tenant_mismatch', ids: [] })
+    }, { reason: 'item_tenant_mismatch' })
   })
 })
 

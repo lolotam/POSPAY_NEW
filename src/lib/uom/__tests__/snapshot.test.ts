@@ -199,6 +199,36 @@ describe('US8 FR-015 FR-089 structured snapshots and historical authority', () =
     }), 'UOM_SNAPSHOT_INVALID')
   })
 
+  it('refuses quantities that are not a multiple of the selected increment before conversion', () => {
+    const base = {
+      itemId: ITEM_UNIT,
+      itemUnitId: ITEM_UNIT,
+      unitCode: 'carton',
+      baseUnitCode: 'pcs',
+      conversionFactor: '24',
+      unitVersion: 3,
+    }
+    // 0.5 * 24 = 12.000 is representable, but a whole carton cannot take a fractional quantity.
+    expectCode(() => buildStructuredSnapshot({
+      ...base, quantityIncrement: '1', quantity: '0.5',
+    }), 'UOM_QTY_INCREMENT')
+    expectCode(() => buildStructuredSnapshot({
+      ...base, quantityIncrement: '0.001', quantity: '0.0005',
+    }), 'UOM_QTY_INCREMENT')
+    expect(buildStructuredSnapshot({
+      ...base, quantityIncrement: '0.001', quantity: '1.234', whole: false,
+    }).baseQuantity).toBe('29.616')
+    expect(buildStructuredSnapshot({
+      ...base,
+      unitCode: 'g',
+      baseUnitCode: 'kg',
+      conversionFactor: '0.001',
+      quantityIncrement: '0.0010',
+      quantity: '100',
+      whole: false,
+    }).baseQuantity).toBe('0.100')
+  })
+
   it('keeps historical snapshots authoritative after configuration changes', () => {
     const snapshot = built()
     // Current catalogue factor changes to 20; the accepted snapshot stays at 24.
@@ -235,5 +265,9 @@ describe('US5 FR-046 held-sale JSON snapshots', () => {
       itemId: ITEM_UNIT, itemUnitId: ITEM_UNIT, unitCode: 'carton', baseUnitCode: 'pcs', unitVersion: 1,
       conversionFactor: '24', quantityIncrement: '1', quantity: '1', baseQuantity: '20.000',
     }), 'UOM_SNAPSHOT_INVALID')
+    // Pricing or measurement metadata alone must not silently fall back to legacy semantics.
+    expectCode(() => parseHeldSaleLine({ itemId: ITEM_UNIT, pricingBaseAmount: '8.400' }), 'UOM_SNAPSHOT_INVALID')
+    expectCode(() => parseHeldSaleLine({ itemId: ITEM_UNIT, measuredQuantity: '0.350' }), 'UOM_SNAPSHOT_INVALID')
+    expectCode(() => parseHeldSaleLine({ itemId: ITEM_UNIT, measurementUnitCode: 'kg' }), 'UOM_SNAPSHOT_INVALID')
   })
 })

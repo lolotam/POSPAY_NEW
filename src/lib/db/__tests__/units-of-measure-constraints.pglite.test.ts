@@ -399,6 +399,56 @@ describe('units of measure database constraints (T008)', () => {
     ), '23505', /units_of_measure_tenant_code_key/)
   })
 
+  it('guards unit identity and in-use codes while allowing name and unused-code edits', async () => {
+    await expectFailure(
+      () => pg.query('UPDATE units_of_measure SET tenant_id = $2 WHERE id = $1', [unitCartonA, b.tenantId]),
+      '23514', /UOM_UNIT_IDENTITY_IMMUTABLE/,
+    )
+    await expectFailure(
+      () => pg.query("UPDATE units_of_measure SET code = 'kg2' WHERE id = $1", [unitKgA]),
+      '23514', /UOM_UNIT_CODE_IMMUTABLE/,
+    )
+    const unusedUnit = (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'tempunit', 'Temp', 'مؤقت') RETURNING id`,
+      [a.tenantId],
+    )).rows[0].id
+    await expect(pg.transaction(async (tx) => {
+      await tx.query(
+        "UPDATE units_of_measure SET code = 'tempunit2', name_en = 'Temp 2', name_ar = 'مؤقت 2' WHERE id = $1",
+        [unusedUnit],
+      )
+      await tx.query(
+        "UPDATE units_of_measure SET name_en = 'Carton Edited', name_ar = 'كرتون معدل' WHERE id = $1",
+        [unitCartonA],
+      )
+      expect((await tx.query<{ code: string; name_en: string }>(
+        'SELECT code, name_en FROM units_of_measure WHERE id = $1', [unusedUnit],
+      )).rows[0]).toEqual({ code: 'tempunit2', name_en: 'Temp 2' })
+      throw ROLLBACK
+    })).rejects.toBe(ROLLBACK)
+  })
+
+  it('refuses deactivating a unit that is an active base while allowing non-base deactivation', async () => {
+    await expectFailure(
+      () => pg.transaction(async (tx) => {
+        await tx.query('UPDATE units_of_measure SET is_active = false WHERE id = $1', [unitKgA])
+      }),
+      '23514', /UOM_BASE_INACTIVE_UNIT/,
+    )
+    await expect(pg.transaction(async (tx) => {
+      await tx.query('UPDATE units_of_measure SET is_active = false WHERE id = $1', [unitCrateA])
+      await tx.query('SET CONSTRAINTS ALL IMMEDIATE')
+      expect((await tx.query<{ is_active: boolean }>(
+        'SELECT is_active FROM units_of_measure WHERE id = $1', [unitCrateA],
+      )).rows[0].is_active).toBe(false)
+      throw ROLLBACK
+    })).rejects.toBe(ROLLBACK)
+    expect((await pg.query<{ is_active: boolean }>(
+      'SELECT is_active FROM units_of_measure WHERE id = $1', [unitKgA],
+    )).rows[0].is_active).toBe(true)
+  })
+
   it('protects snapshots, validates receipt reconciliation and independent PO and receipt units', async () => {
     const poLine = (await pg.query<{ id: string }>(
       `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total,

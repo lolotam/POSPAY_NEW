@@ -1,5 +1,5 @@
-import { fromMinor, toMinor } from '@/lib/money/money'
-import { currencyDecimals } from '@/lib/money/currencies'
+import { fromMinor } from '@/lib/money/money'
+import { currencyDecimals, isSupportedCurrency } from '@/lib/money/currencies'
 import { uomError } from './errors'
 import { parseExactDecimal, parseConversionFactor, pow10 } from './decimal'
 import { gcd, parseQuantity } from './quantity'
@@ -9,6 +9,7 @@ const ZERO = BigInt(0)
 const ONE = BigInt(1)
 const TWO = BigInt(2)
 const SCALE_9 = BigInt(1000000000)
+const MAX_PRICE_INTEGER_DIGITS = 11
 
 export function roundHalfUpRatio(numerator: bigint, denominator: bigint): bigint {
   if (denominator === ZERO) throw new RangeError('A ratio denominator must not be zero')
@@ -29,16 +30,32 @@ function reduce(numerator: bigint, denominator: bigint): ExactRatio {
   return { numerator: numerator / divisor, denominator: denominator / divisor }
 }
 
+/** Supported GCC currencies only; write paths refuse anything else. */
+export function assertSupportedCurrency(currency: string): void {
+  if (!isSupportedCurrency(currency)) {
+    throw uomError('UOM_PRICE_INVALID', 'The currency is not supported')
+  }
+}
+
+function validatedCurrencyDecimals(currency: string): 2 | 3 {
+  assertSupportedCurrency(currency)
+  return currencyDecimals(currency)
+}
+
 function priceMinor(value: unknown, currency: string): bigint {
-  if (typeof value !== 'string' && typeof value !== 'number') throw uomError('UOM_PRICE_INVALID')
-  let minor: bigint
+  const decimals = validatedCurrencyDecimals(currency)
+  let parsed: ExactDecimal
   try {
-    minor = toMinor(value, currency)
+    parsed = parseExactDecimal(value, {
+      allowNegative: false,
+      allowZero: true,
+      maxIntegerDigits: MAX_PRICE_INTEGER_DIGITS,
+      maxScale: decimals,
+    })
   } catch {
     throw uomError('UOM_PRICE_INVALID')
   }
-  if (minor < ZERO) throw uomError('UOM_PRICE_INVALID', 'The unit price must not be negative')
-  return minor
+  return parsed.coefficient * pow10(decimals - parsed.scale)
 }
 
 export function minorFromAmount(value: unknown, currency: string): bigint {
@@ -46,12 +63,13 @@ export function minorFromAmount(value: unknown, currency: string): bigint {
 }
 
 export function amountFromMinor(minor: bigint, currency: string): string {
+  validatedCurrencyDecimals(currency)
   return fromMinor(minor, currency)
 }
 
 /** Rounds a rational monetary amount to the currency's minor unit once, half-up. */
 export function moneyFromRatio(ratio: ExactRatio, currency: string): bigint {
-  const decimals = currencyDecimals(currency)
+  const decimals = validatedCurrencyDecimals(currency)
   return roundHalfUpRatio(ratio.numerator * pow10(decimals), ratio.denominator)
 }
 
@@ -99,6 +117,7 @@ export function lineTotalFromRate(
 ): { minor: bigint; amount: string } {
   // The rate is already in currency minor units per selected unit, so the exact
   // product is rounded to minor units once, half-up.
+  validatedCurrencyDecimals(currency)
   const minor = roundHalfUpRatio(
     rate.numerator * quantity.coefficient,
     rate.denominator * pow10(quantity.scale),
@@ -119,6 +138,7 @@ export function calculateBaseCost(input: {
   currency: string
 }): CostResult {
   if (input.baseMills <= ZERO) throw new RangeError('Base quantity must be positive')
+  validatedCurrencyDecimals(input.currency)
   const exactRate = reduce(input.commercialValueMinor * BigInt(1000), input.baseMills)
   const minor = roundHalfUpRatio(exactRate.numerator, exactRate.denominator)
   return { minor, amount: fromMinor(minor, input.currency), exactRate }
@@ -133,6 +153,7 @@ export function calculateWeightedCost(input: {
 }): CostResult {
   const quantity = input.previousBaseMills + input.incomingBaseMills
   if (quantity <= ZERO) throw new RangeError('Combined quantity must be positive')
+  validatedCurrencyDecimals(input.currency)
   const value = input.previousValueMinor + input.incomingValueMinor
   const exactRate = reduce(value * BigInt(1000), quantity)
   const minor = roundHalfUpRatio(exactRate.numerator, exactRate.denominator)
