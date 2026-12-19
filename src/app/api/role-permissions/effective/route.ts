@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { arePermissionOverridesUnavailable, getEffectivePermissions } from '@/lib/auth/roles'
-import { orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
+import { canRoleHandleOrderType, orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/role-permissions/effective — Get effective permissions for the current user
@@ -34,6 +34,10 @@ export async function GET() {
     return NextResponse.json({
       permissions,
       allowedOrderTypes: access.types,
+      // The dispatch of a delivery is gated by manageRestaurantOrders and the
+      // allow-list of the role, not by takeRestaurantOrders: a station role
+      // without the order taking still dispatches its driver.
+      canDispatchDelivery: canRoleHandleOrderType(session, 'delivery'),
     })
   } catch (error) {
     logError('api/role-permissions/effective', error)

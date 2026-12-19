@@ -393,6 +393,13 @@ function keepCardStockRefusal(attempt: CheckoutAttempt, response: unknown) {
 // pending flag: the register then lets its reads start as before.
 const usePermissionsPendingHook =
   (permissionHooks as { usePermissionsPending?: () => boolean }).usePermissionsPending ?? (() => false)
+// The gates that open a read the server may refuse use the closed hook (the
+// effective map only): a suite that mocks the permission module without it
+// keeps its own answer.
+const useResolvedPermissionHook =
+  (permissionHooks as {
+    useResolvedPermission?: (permission: Parameters<typeof usePermission>[0]) => boolean
+  }).useResolvedPermission ?? usePermission
 
 export default function POSPage() {
   const [prepared,setPrepared] = useState<Prepared>()
@@ -401,8 +408,8 @@ export default function POSPage() {
   // the kitchen-orders route. The effective grants wait before a read starts:
   // the default of the role is not the grant of the company while the map is
   // on its way.
-  const canTakeRestaurantOrders = usePermission('takeRestaurantOrders')
-  const canManageRestaurantOrders = usePermission('manageRestaurantOrders')
+  const canTakeRestaurantOrders = useResolvedPermissionHook('takeRestaurantOrders')
+  const canManageRestaurantOrders = useResolvedPermissionHook('manageRestaurantOrders')
   const permissionsPending = usePermissionsPendingHook()
   const canReadKitchenOrders =
     !permissionsPending && (canTakeRestaurantOrders || canManageRestaurantOrders)
@@ -497,7 +504,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // The company-only accounting reads of the register (tax templates,
   // accounting settings, cost centers) need the permission of the accounting
   // module; every other role reads its tax context from the sales route.
-  const canViewAccounting = usePermission('viewAccounting')
+  const canViewAccounting = useResolvedPermissionHook('viewAccounting')
   // The effective grants wait before the accounting reads start: the default
   // of the role is not the grant of the company while the map is on its way.
   const permissionsPending = usePermissionsPendingHook()
@@ -1079,7 +1086,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         // When the accounting list is not read (a cashier, or a refused
         // read), the pricing context carries the flag of the company.
         hasCostCenters: costCenters !== null
-          ? Array.isArray(list) && list.some((center: { isGroup?: boolean }) => !center.isGroup)
+          ? Array.isArray(list) && list.some((center: { isGroup?: boolean; isActive?: boolean }) => !center.isGroup && center.isActive !== false)
           : (taxContext?.hasCostCenters ?? false),
       })
     })

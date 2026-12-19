@@ -66,7 +66,9 @@ export function canRoleHandleOrderType(
 ): boolean {
   const user = (session?.user ?? {}) as Record<string, unknown>
   const tenantId = typeof user.tenantId === 'string' ? user.tenantId : undefined
-  if (arePermissionOverridesUnavailable(tenantId)) return false
+  // The owner takes no override, so the cache of the company is not his gate.
+  const isOwner = user.role === 'owner' && !user.customRoleId
+  if (!isOwner && arePermissionOverridesUnavailable(tenantId)) return false
   const role = sessionEffectiveRole(session)
   return allowedOrderTypesFor(role, true).includes(type as RestaurantOrderType)
 }

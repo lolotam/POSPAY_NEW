@@ -231,6 +231,8 @@ export function CartPanel({
   // The save of the tip that is still on its way: the Pay action waits for it
   // so a save started by a blur is never left behind by the payment.
   const inFlightTipSaveRef = useRef<Promise<unknown> | null>(null)
+  /** Removes the listeners of the current press of the Pay action, if any. */
+  const payPressCleanupRef = useRef<(() => void) | null>(null)
   // The newest callback of the page, read after an await: the closure of the
   // render that started the save may carry an old total or an old block.
   const onOpenPaymentRef = useRef(onOpenPayment)
@@ -245,16 +247,29 @@ export function CartPanel({
   // pointer never left it.
   function releasePayActionOnPressEnd() {
     if (typeof window === 'undefined') return
+    // A press fires pointerdown and mousedown: the second one replaces the
+    // listeners of the first instead of stacking another set on the window.
+    payPressCleanupRef.current?.()
     const release = () => {
       payActionPressedRef.current = false
+      cleanup()
+    }
+    const cleanup = () => {
       window.removeEventListener('pointerup', release)
       window.removeEventListener('mouseup', release)
       window.removeEventListener('pointercancel', release)
+      if (payPressCleanupRef.current === cleanup) payPressCleanupRef.current = null
     }
+    payPressCleanupRef.current = cleanup
     window.addEventListener('pointerup', release, { once: true })
     window.addEventListener('mouseup', release, { once: true })
     window.addEventListener('pointercancel', release, { once: true })
   }
+
+  // A cart that is gone does not keep its listeners on the window.
+  useEffect(() => () => {
+    payPressCleanupRef.current?.()
+  }, [])
 
   function normalizeTipInput(raw: string): number {
     const trimmed = raw.trim()

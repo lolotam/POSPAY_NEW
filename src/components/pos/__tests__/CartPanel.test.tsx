@@ -785,6 +785,36 @@ describe('CartPanel layout (restaurant register)', () => {
     await user.click(screen.getByRole('button', { name: 'Pay Bill' }))
     expect(props.onOpenPayment).toHaveBeenCalledTimes(1)
   })
+
+  it('removes the pay-press listeners from the window when the cart unmounts', () => {
+    const tracked = new Set(['pointerup', 'mouseup', 'pointercancel'])
+    const addSpy = jest.spyOn(window, 'addEventListener')
+    const removeSpy = jest.spyOn(window, 'removeEventListener')
+    const trackedCalls = (spy: jest.SpyInstance, from: number) =>
+      (spy.mock.calls.slice(from) as unknown as Array<[string, unknown, unknown?]>)
+        .filter(([type]) => tracked.has(type))
+        .map(([type, listener]) => [type, listener] as const)
+    try {
+      const { unmount } = renderRestaurantCart()
+      const pay = screen.getByRole('button', { name: 'Pay Bill' })
+      const addedFrom = addSpy.mock.calls.length
+      const removedFrom = removeSpy.mock.calls.length
+      // A real press fires pointerdown and mousedown: the second one replaces
+      // the listeners of the first instead of stacking another set.
+      fireEvent.pointerDown(pay)
+      fireEvent.mouseDown(pay)
+
+      unmount()
+
+      const added = trackedCalls(addSpy, addedFrom)
+      const removed = trackedCalls(removeSpy, removedFrom)
+      expect(added).toHaveLength(6)
+      expect(removed).toEqual(added)
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
+  })
 })
 
 describe('CartPanel touch targets (T003)', () => {

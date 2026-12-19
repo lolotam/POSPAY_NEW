@@ -215,6 +215,8 @@ describe('POSPage company-only reads', () => {
       taxContextFails?: boolean
       taxContextHasCostCenters?: boolean
       costCenters?: unknown
+      permissionsStatus?: number
+      permissionsFail?: boolean
     } = {},
   ): void {
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -229,6 +231,14 @@ describe('POSPage company-only reads', () => {
       if (url === '/api/role-permissions/effective') {
         // The effective grants are still on their way.
         if (options.holdPermissions) await options.holdPermissions
+        if (options.permissionsFail) throw new Error('permissions unavailable')
+        if (options.permissionsStatus === 503) {
+          return {
+            ok: false,
+            status: 503,
+            json: async () => ({ error: 'Permissions are temporarily unavailable' }),
+          } as Response
+        }
         const permissions: Record<string, boolean> = {}
         for (const [permission, roles] of Object.entries(ROLE_PERMISSIONS)) {
           permissions[permission] = mockSession.role === 'owner' || (roles as readonly string[]).includes(mockSession.role)
@@ -237,6 +247,7 @@ describe('POSPage company-only reads', () => {
         return ok({
           permissions,
           allowedOrderTypes: ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+          canDispatchDelivery: true,
         })
       }
       if (url === '/api/sales/tax-context') {
@@ -318,7 +329,6 @@ describe('POSPage company-only reads', () => {
 
   it('reads no accounting endpoint for a cashier and prices with the sales tax context', async () => {
     mockSession.role = 'cashier'
-    mockDeniedPermissions.add('viewAccounting')
     mockFetch({ mode: 'company' })
 
     renderPage()
@@ -383,7 +393,6 @@ describe('POSPage company-only reads', () => {
 
   it('requires a cost center at checkout for a cashier when the tax context reports active cost centers', async () => {
     mockSession.role = 'cashier'
-    mockDeniedPermissions.add('viewAccounting')
     mockFetch({ mode: 'company' }, { taxContextHasCostCenters: true })
     const user = userEvent.setup({ delay: null })
 
@@ -402,6 +411,28 @@ describe('POSPage company-only reads', () => {
       ),
     )
     expect(posts).not.toContain('/api/sales')
+  })
+
+  it('does not require a cost center when the accounting list has only inactive cost centers', async () => {
+    mockSession.role = 'manager'
+    mockFetch(
+      { mode: 'company' },
+      { costCenters: { data: [{ id: 'cc-1', name: 'Old branch', isGroup: false, isActive: false }] } },
+    )
+    const user = userEvent.setup({ delay: null })
+
+    renderPage()
+
+    await user.click(await screen.findByTestId('add-item'))
+    await waitFor(() =>
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+    )
+
+    await user.click(screen.getByTestId('force-complete'))
+    await act(async () => {})
+    expect(toast.error).not.toHaveBeenCalledWith(
+      'Cost Center is required. Please configure a Cost Center in your POS Profile settings.',
+    )
   })
 
   describe('the payment waits for the accounting reads of a company person', () => {
@@ -620,6 +651,36 @@ describe('POSPage company-only reads', () => {
         })
       },
     )
+
+    it('sends no accounting or kitchen-orders read when the effective permissions answer 503', async () => {
+      // SEC-PERM-2: the map of the company is unavailable. The gate must fail
+      // closed instead of opening the reads on the static defaults of the role.
+      mockSession.role = 'manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { permissionsStatus: 503 })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'manager' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+      expect(kitchenUrls()).toEqual([])
+    })
+
+    it('sends no accounting or kitchen-orders read when the effective permissions fail', async () => {
+      mockSession.role = 'cashier'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { permissionsFail: true })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'cashier' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+      expect(kitchenUrls()).toEqual([])
+    })
 
     it('starts no kitchen-orders read until the effective permissions resolve', async () => {
       let releasePermissions!: () => void

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
-import { usePermission, useAllowedOrderTypes } from '@/hooks/usePermission'
+import { usePermission, useCanDispatchDelivery } from '@/hooks/usePermission'
 import { compareMoneyExact } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -83,11 +83,11 @@ export default function DeliveriesPage() {
   // the cashier collects the money of the counter and never dispatches the
   // driver, so the buttons of the dispatch are hidden for him.
   const mayManageOrders = usePermission('manageRestaurantOrders')
-  const allowedOrderTypes = useAllowedOrderTypes()
-  // The station of the restaurant drives a delivery, and only a role that may
-  // handle a delivery may show its buttons: the waiter manages the kitchen
-  // station and never dispatches a driver.
-  const canDispatch = mayManageOrders && allowedOrderTypes.includes('delivery')
+  // The server decides whether the role may handle a delivery: the station of
+  // the restaurant drives it without takeRestaurantOrders, while the waiter
+  // manages the kitchen station and never dispatches a driver.
+  const canDispatchDelivery = useCanDispatchDelivery()
+  const canDispatch = mayManageOrders && canDispatchDelivery
 
   const {
     data: orders,

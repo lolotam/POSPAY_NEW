@@ -29,6 +29,7 @@ jest.mock('@/hooks/useSelectedBranch', () => ({ useSelectedBranch: () => ({ bran
 jest.mock('@/hooks/usePermission', () => ({
   usePermission: () => true,
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+  useCanDispatchDelivery: () => true,
 }))
 jest.mock('@/components/auth/PermissionGuard', () => ({ PermissionGuard: ({ children }: { children: React.ReactNode }) => children }))
 jest.mock('@/components/pospay/CompanyScopeGuard', () => ({ CompanyScopeGuard: ({ children }: { children: React.ReactNode }) => children }))

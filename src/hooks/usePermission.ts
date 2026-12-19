@@ -17,9 +17,27 @@ import { useEffectivePermissions } from './useEffectivePermissions'
  * for the answer of the server.
  */
 export function usePermissionsPending(): boolean {
+  const { status, data: session } = useSession()
+  const { permissions, loading, stale } = useEffectivePermissions()
+  // The session is not read yet: the person of the screen is unknown.
+  if (status === 'loading') return true
+  if (!session?.user?.tenantId) return false
+  // A read in flight, a failed read with no map, or a stale map may not open
+  // a gate on the defaults of the role: the server answer is not known.
+  return loading || stale || permissions === null
+}
+
+/**
+ * A permission read from the effective map only: false while the map is still
+ * loading, failed, missing or stale. The gates that open a read the server may
+ * refuse use this hook, so the system defaults of the role never open them.
+ */
+export function useResolvedPermission(permission: Permission): boolean {
   const { data: session } = useSession()
-  const { loading } = useEffectivePermissions()
-  return loading && !!session?.user?.tenantId
+  const { permissions, loading, stale } = useEffectivePermissions()
+  if (!session?.user?.role) return false
+  if (loading || stale || permissions === null) return false
+  return permissions[permission] === true
 }
 
 export function usePermission(permission: Permission): boolean {
@@ -57,6 +75,16 @@ export function useUserRole(): string | undefined {
 export function useAllowedOrderTypes(): readonly RestaurantOrderType[] {
   const { allowedOrderTypes } = useEffectivePermissions()
   return allowedOrderTypes ?? []
+}
+
+/**
+ * Whether the server allows the role of the person to handle a delivery
+ * (dispatch a driver). It fails closed while the answer is missing, loading
+ * or stale, and does not require takeRestaurantOrders.
+ */
+export function useCanDispatchDelivery(): boolean {
+  const { canDispatchDelivery, loading, stale } = useEffectivePermissions()
+  return !loading && !stale && canDispatchDelivery === true
 }
 
 /**

@@ -73,6 +73,7 @@ export async function GET(_request: NextRequest) {
         .where(and(
           eq(costCenters.tenantId, session.user.tenantId),
           eq(costCenters.isGroup, false),
+          eq(costCenters.isActive, true),
         ))
         .limit(1)
 
