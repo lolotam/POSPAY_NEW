@@ -695,22 +695,23 @@ describe('POSPage company-only reads', () => {
       expect(urls.filter((url) => url.startsWith('/api/pos/performers'))).toEqual([])
     })
 
-    it('reads no tax context and shows no payment notice for a waiter whose createSales is overridden off', async () => {
+    it('T04 handles failed display tax without payment notices when a waiter cannot collect', async () => {
       mockSession.role = 'waiter'
       mockSession.businessType = 'restaurant'
       mockDeniedPermissions.add('createSales')
-      mockFetch({ mode: 'company' })
+      mockFetch({ mode: 'company' }, { taxContextFails: true })
 
       renderPage({ ...RESTAURANT_COMPANY, role: 'waiter' })
 
       expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
       await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
-      expect(urls).not.toContain('/api/sales/tax-context')
+      await waitFor(() => expect(urls).toContain('/api/sales/tax-context'))
+      const taxRead = jest.mocked(global.fetch).mock.results[urls.indexOf('/api/sales/tax-context')]
+      await act(async () => { await expect(taxRead.value).rejects.toThrow('tax context unavailable') })
       expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Retry tax lookup' })).not.toBeInTheDocument()
-    })
+    }, 30000)
 
     it('still shows the payment notice for a cashier whose tax read fails', async () => {
       mockSession.role = 'cashier'

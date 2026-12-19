@@ -81,6 +81,7 @@ const TENANT_B_ID = '22222222-2222-4222-8222-222222222222'
 const TENANT_C_ID = 'aaaaaaaa-3333-4333-8333-333333333333'
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
 const TEMPLATE_A_ID = '44444444-4444-4444-8444-444444444444'
+const VAT_ACCOUNT_ID = 'aaaaaaaa-4444-4444-8444-444444444444'
 const COMPONENT_A_ID = '55555555-5555-4555-8555-555555555555'
 const TEMPLATE_B_ID = '66666666-6666-4666-8666-666666666666'
 const COMPONENT_B_ID = '77777777-7777-4777-8777-777777777777'
@@ -188,6 +189,15 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
       },
     ])
 
+    await testDb.insert(schema.chartOfAccounts).values({
+      id: VAT_ACCOUNT_ID,
+      tenantId: TENANT_A_ID,
+      name: 'VAT payable',
+      accountNumber: '2100',
+      rootType: 'liability',
+      accountType: 'tax',
+    })
+
     // The template of every company: a value added tax that is not in the
     // price.
     await testDb.insert(schema.taxTemplates).values([
@@ -201,7 +211,7 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
         taxTemplateId: TEMPLATE_A_ID,
         taxName: 'VAT',
         rate: '5',
-        accountId: null,
+        accountId: VAT_ACCOUNT_ID,
         includedInPrice: false,
       },
       {
@@ -267,10 +277,28 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
     expect(body.templates[0].items).toHaveLength(1)
     expect(body.templates[0].items[0].id).toBe(COMPONENT_A_ID)
     expect(body.templates[0].items[0].rate).toBe('5')
+    expect(body.templates[0].items[0].accountId).toBe(VAT_ACCOUNT_ID)
     expect(body.templates[0].items[0].includedInPrice).toBe(false)
     expect(body.defaultTemplateId).toBe(TEMPLATE_A_ID)
     // The flag of the active cost center of the company, and no accounting data.
     expect(body.hasCostCenters).toBe(true)
+  })
+
+  it('T04 gives a restaurant order taker display rates without accounting data', async () => {
+    const session = buildSession('chef')
+    session.user.businessType = 'restaurant'
+    mockAuthWithCompany.mockResolvedValue(session)
+    const response = await getTaxContext(new NextRequest('http://localhost/api/sales/tax-context'))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.templates[0].items[0]).toMatchObject({ rate: '5', accountId: null })
+    expect(body.hasCostCenters).toBe(false)
+  })
+
+  it('T04 refuses display rates to a retail chef', async () => {
+    mockAuthWithCompany.mockResolvedValue(buildSession('chef'))
+    const response = await getTaxContext(new NextRequest('http://localhost/api/sales/tax-context'))
+    expect(response.status).toBe(403)
   })
 
   it('never answers the templates of another company', async () => {

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
@@ -15,7 +15,7 @@ jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
 }))
 
-const mockSession = { role: 'chef' }
+const mockSession = { role: 'chef', orderStatus: 'open' }
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
@@ -49,7 +49,7 @@ jest.mock('@/hooks/usePaginatedData', () => ({
       deliveryStatus: 'pending',
       deliveryFee: '0.000',
       total: '5.000',
-      status: 'open',
+      status: mockSession.orderStatus,
       customer: null,
       createdAt: '2026-04-11T10:30:00Z',
     }],
@@ -146,6 +146,7 @@ describe('the dispatch buttons of the deliveries screen', () => {
   })
 
   beforeEach(() => {
+    mockSession.orderStatus = 'open'
     jsonRead = false
     __resetSharedReadsForTests()
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
@@ -184,6 +185,30 @@ describe('the dispatch buttons of the deliveries screen', () => {
 
     expect(await screen.findByText('Block 2')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Dispatch' })).toBeInTheDocument()
+  })
+
+  it('T05 removes Dispatch when a pending order is cancelled', async () => {
+    const { rerender } = renderPage('chef')
+    expect(await screen.findByRole('button', { name: 'Dispatch' })).toBeEnabled()
+    mockSession.orderStatus = 'cancelled'
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    expect(screen.getByText('Block 2')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dispatch' })).toBeNull()
+  })
+
+  it('GR-006 keeps dispatch closed when the order becomes eligible again', async () => {
+    const { rerender } = renderPage('chef')
+    fireEvent.click(await screen.findByRole('button', { name: 'Dispatch' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    mockSession.orderStatus = 'cancelled'
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    mockSession.orderStatus = 'open'
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    expect(await screen.findByRole('button', { name: 'Dispatch' })).toBeEnabled()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it.each(['waiter', 'sales_manager'] as const)('hides the dispatch of a delivery from a %s', async (role) => {
