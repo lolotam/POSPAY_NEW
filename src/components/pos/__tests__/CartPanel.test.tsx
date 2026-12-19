@@ -496,7 +496,32 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(props.onOpenPayment).toHaveBeenCalledTimes(1)
   })
 
-  it('C02 drops a delivery draft when the same bill returns with a new version', () => {
+  it('keeps the delivery draft and blocks payment after a tip save', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onTipChange = jest.fn().mockResolvedValue(true)
+    const bill = { id: 'order-1', updatedAt: '2026-12-17T10:00:00Z', items: [], deliveryFee: '1.000' }
+    const { props, rerender } = renderRestaurantCart({
+      orderType: 'delivery', deliveryBill: bill, onDeliveryChange: jest.fn(), tipAmount: 0, onTipChange,
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Delivery fee' }), { target: { value: '1.250' } })
+    expect(screen.getByTestId('pos-payment')).toBeDisabled()
+
+    const tip = screen.getByRole('spinbutton', { name: 'Tip' })
+    await user.clear(tip)
+    await user.type(tip, '1.500{Enter}')
+    expect(onTipChange).toHaveBeenCalledWith(1.5)
+    await waitFor(() => expect(tip).toBeEnabled())
+    const saved = { ...bill, updatedAt: '2026-12-17T10:01:00Z', tipAmount: '1.500' }
+    rerender(<CompanyContextProvider value={RESTAURANT_COMPANY}>
+      <CartPanel {...props} tipAmount={1.5} deliveryBill={saved} />
+    </CompanyContextProvider>)
+
+    expect(screen.getByRole('textbox', { name: 'Delivery fee' })).toHaveValue('1.250')
+    expect(screen.getByRole('button', { name: 'Save delivery details' })).toBeEnabled()
+    expect(screen.getByTestId('pos-payment')).toBeDisabled()
+  })
+
+  it('C02 drops the draft when the server changes the delivery fee', () => {
     const bill = { id: 'order-1', updatedAt: '2026-12-17T10:00:00Z', items: [], deliveryFee: '1.000' }
     const { props, rerender } = renderRestaurantCart({
       orderType: 'delivery', deliveryBill: bill, onDeliveryChange: jest.fn(),
@@ -504,10 +529,18 @@ describe('CartPanel layout (restaurant register)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Delivery phone' }), { target: { value: '12345678' } })
     expect(screen.getByRole('button', { name: 'Save delivery details' })).toBeEnabled()
     rerender(<CompanyContextProvider value={RESTAURANT_COMPANY}>
-      <CartPanel {...props} deliveryBill={{ ...bill, updatedAt: '2026-12-17T10:01:00Z', deliveryFee: '2.500' }} />
+      <CartPanel {...props} deliveryBill={{ ...bill, deliveryFee: '2.500' }} />
     </CompanyContextProvider>)
     expect(screen.getByRole('textbox', { name: 'Delivery fee' })).toHaveValue('2.500')
     expect(screen.queryByRole('button', { name: 'Save delivery details' })).toBeNull()
+    expect(screen.getByTestId('pos-payment')).toBeEnabled()
+
+    // Restoring the original fee must not revive the discarded draft.
+    rerender(<CompanyContextProvider value={RESTAURANT_COMPANY}>
+      <CartPanel {...props} deliveryBill={{ ...bill, updatedAt: '2026-12-17T10:02:00Z' }} />
+    </CompanyContextProvider>)
+    expect(screen.getByRole('textbox', { name: 'Delivery phone' })).toHaveValue('')
+    expect(screen.getByTestId('pos-payment')).toBeEnabled()
   })
 
   it('shares delivery field validation and saves the fee before enabling payment',()=>{
