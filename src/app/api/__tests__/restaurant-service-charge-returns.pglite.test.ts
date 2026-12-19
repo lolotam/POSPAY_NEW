@@ -377,8 +377,8 @@ async function removalRequest(orderId: string, body: object) {
 describe('service charge returns (US4)', () => {
   it('AC-030 returns 4.000 then 6.000 and reconciles the stored 1.000 service', async () => {
     const s = splitScenario()
-    const dish = await createDish(s, 'Return 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Return 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order)
     const line = await goodsLine(s, invoice.id)
     const originalService = (await serviceLines(s, invoice.id))[0]
@@ -414,11 +414,11 @@ describe('service charge returns (US4)', () => {
 
   it('ignores a later rate change and keeps the original stored rate on the return', async () => {
     const s = splitScenario()
-    const dish = await createDish(s, 'Rate 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Rate 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order)
     await s.rows(
-      `update tenants set service_charge_rate_bps=1500, service_charge_revision=2 where id=$1`,
+      `update tenants set service_charge_enabled=true, service_charge_rate_bps=1500, service_charge_revision=2 where id=$1`,
       [s.f.a.tenantId],
     )
     try {
@@ -431,7 +431,7 @@ describe('service charge returns (US4)', () => {
       })
     } finally {
       await s.rows(
-        `update tenants set service_charge_rate_bps=1250, service_charge_revision=1 where id=$1`,
+        `update tenants set service_charge_enabled=false, service_charge_rate_bps=null, service_charge_revision=0 where id=$1`,
         [s.f.a.tenantId],
       )
     }
@@ -455,8 +455,8 @@ describe('service charge returns (US4)', () => {
 
   it('accepts the exact submitted service reversal', async () => {
     const s = splitScenario()
-    const dish = await createDish(s, 'Exact 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Exact 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order)
     const line = await goodsLine(s, invoice.id)
     const response = await returnOf(s, invoice.id, line, 4, { serviceAmount: '0.400' })
@@ -467,8 +467,8 @@ describe('service charge returns (US4)', () => {
 
   it('refuses a submitted service reversal above the remaining entitlement with 409', async () => {
     const s = splitScenario()
-    const dish = await createDish(s, 'Excess 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Excess 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order)
     const line = await goodsLine(s, invoice.id)
     const response = await returnOf(s, invoice.id, line, 4, { serviceAmount: '0.500' })
@@ -480,8 +480,8 @@ describe('service charge returns (US4)', () => {
 
   it('refuses a submitted service reversal below the computed reversal with 409', async () => {
     const s = splitScenario()
-    const dish = await createDish(s, 'Mismatch 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Mismatch 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order)
     const line = await goodsLine(s, invoice.id)
     const response = await returnOf(s, invoice.id, line, 4, { serviceAmount: '0.300' })
@@ -583,7 +583,9 @@ describe('service charge returns (US4)', () => {
     const invoice = await response.json() as { id: string }
     const line = await goodsLine(s, invoice.id)
     const originalService = (await serviceLines(s, invoice.id))[0]
-    const returnedResponse = await returnOf(s, invoice.id, line, 1)
+    // The server enforces the refund split: the requested cash refund must equal
+    // the computed money part of the return (merchandise plus stored service).
+    const returnedResponse = await returnOf(s, invoice.id, line, 1, { refundAmount: '3.300' })
     expect(returnedResponse.status).toBe(200)
     const returned = await returnedResponse.json() as { id: string; total: string; refundAmount: number }
     expect(returned).toMatchObject({ total: '3.300', refundAmount: 3.3 })
@@ -604,7 +606,6 @@ describe('service charge returns (US4)', () => {
         { itemId: first.itemId, itemName: first.itemName, unitPrice: '3.000' },
         { itemId: second.itemId, itemName: second.itemName, unitPrice: '1.000' },
       ],
-      tipAmount: '0.200',
     })
     const saved = await confirmSplit(s, order, {
       mode: 'item', parts: [
@@ -612,12 +613,19 @@ describe('service charge returns (US4)', () => {
         { partNo: 2, lines: [{ restaurantOrderItemId: order.items[1].id, quantity: '1' }] },
       ],
     })
-    const part = saved.split.parts[0] as typeof saved.split.parts[number] & { tipAmount: string }
-    const sold = await sellPart(s, order, part, saved)
+    const part = saved.split.parts[0]
+    expect(part).toMatchObject({ subtotal: '3.000', serviceAmount: '0.300', tipAmount: '0.000', total: '3.300' })
+    // AC-032: the 0.200 tip is added when the part is settled. The tip is
+    // never part of the refundable value.
+    const sold = await sellPart(s, order, part, saved, {
+      total: '3.500', amountPaid: '3.500', additionalTipAmount: '0.200',
+    })
     expect(sold.status).toBe(200)
     const invoice = await sold.json() as { id: string }
     const line = await goodsLine(s, invoice.id)
-    const response = await returnOf(s, invoice.id, line, 1)
+    // The requested cash refund must equal the computed money part of the
+    // return (merchandise plus stored service; the added tip is excluded).
+    const response = await returnOf(s, invoice.id, line, 1, { refundAmount: '3.300' })
     expect(response.status).toBe(200)
     const returned = await response.json() as { id: string; total: string; refundAmount: number }
     expect(returned).toMatchObject({ total: '3.300', refundAmount: 3.3 })
@@ -644,8 +652,8 @@ describe('service charge returns (US4)', () => {
   it('caps mixed tender refunds at the tender amount and splits a valid return (AC-033)', async () => {
     const s = splitScenario()
     await ensureCardMode(s)
-    const dish = await createDish(s, 'Mixed 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Mixed 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order, {
       payments: [{ method: 'cash', amount: '3.000' }, { method: 'card', amount: '8.000' }],
     })
@@ -678,6 +686,7 @@ describe('service charge returns (US4)', () => {
     await ensureLoyaltyTier(s)
     const dish = await createDish(s, 'Loyal 10', '10.000')
     const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000' }] })
+    await s.rows('update restaurant_orders set customer_id=$1 where id=$2', [s.f.member.id, order.orderId])
     const invoice = await settle(s, order, {
       customerId: s.f.member.id,
       loyaltyPointsRedeemed: 200,
@@ -756,8 +765,8 @@ describe('service charge returns (US4)', () => {
     const s = splitScenario()
     await setAutoPost(s, false)
     try {
-      const dish = await createDish(s, 'Disabled 10', '10.000')
-      const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+      const dish = await createDish(s, 'Disabled 10', '1.000')
+      const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
       const invoice = await settle(s, order)
       expect(await glRows(s, invoice.id, 'sale')).toEqual([])
       const line = await goodsLine(s, invoice.id)
@@ -787,8 +796,8 @@ describe('service charge returns (US4)', () => {
     const s = splitScenario()
     await setAutoPost(s, false)
     try {
-      const dish = await createDish(s, 'Fallback 10', '10.000')
-      const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+      const dish = await createDish(s, 'Fallback 10', '1.000')
+      const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
       const invoice = await settle(s, order)
       await setAutoPost(s, true)
       const line = await goodsLine(s, invoice.id)
@@ -816,8 +825,8 @@ describe('service charge returns (US4)', () => {
 
   it('flags an unusable original posting and still posts the refund', async () => {
     const s = splitScenario()
-    const dish = await createDish(s, 'Unusable 10', '10.000')
-    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }] })
+    const dish = await createDish(s, 'Unusable 10', '1.000')
+    const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }] })
     const invoice = await settle(s, order)
     await s.rows(
       `insert into gl_entries (tenant_id, posting_date, account_id, debit, credit, voucher_type, voucher_id,

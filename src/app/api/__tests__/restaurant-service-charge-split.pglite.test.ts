@@ -908,7 +908,9 @@ it('merges and resplits unpaid parts while issued service stays fixed (AC-026)',
   ])
   expect(finalParts[0].id).toBe(saved.split.parts[0].id)
   expect(finalParts.map(part => part.id)).not.toContain(mergedParts[1].id)
-  expect(finalParts.map(part => part.id)).toEqual(resplit.split.parts.map(part => part.id))
+  // The resplit response carries the newly created parts; the issued part
+  // above stays in the database with its fixed service.
+  expect(finalParts.slice(1).map(part => part.id)).toEqual(resplit.split.parts.map(part => part.id))
   const finalLines = await partLinesRows(s, order.orderId)
   expect(finalLines.map(line => line.service_eligible_base)).toEqual(['3.334', '3.333', '3.333'])
   expect(await saleRow(s, first.id)).toMatchObject({

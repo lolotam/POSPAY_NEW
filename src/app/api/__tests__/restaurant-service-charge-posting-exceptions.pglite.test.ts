@@ -96,9 +96,9 @@ async function expectBalanced(s: Scenario, voucherId: string, voucherType: strin
 /** A ten-dish invoice that carries 1.000 of stored service and no GL posting. */
 async function missingPostingInvoice(s: Scenario, name: string) {
   await setAutoPost(s, false)
-  const dish = await createDish(s, name, '10.000')
+  const dish = await createDish(s, name, '1.000')
   const order = await createOrder(s, {
-    items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+    items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
   })
   const invoice = await settle(s, order)
   return { invoice, line: await goodsLine(s, invoice.id) }
@@ -185,9 +185,9 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
   it('AC-084 flags a missing typed credit despite posting having been enabled and returns in full', async () => {
     const s = splitScenario()
     const income = s.f.accounts.accounts.income
-    const dish = await createDish(s, 'Deleted Credit 10', '10.000')
+    const dish = await createDish(s, 'Deleted Credit 10', '1.000')
     const order = await createOrder(s, {
-      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
     })
     const invoice = await settle(s, order)
     expect(await glRows(s, invoice.id, 'sale')).not.toEqual([])
@@ -218,7 +218,7 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
     const s = splitScenario()
     const { invoice, line } = await missingPostingInvoice(s, 'Fifteen 10')
     await s.rows(
-      `update tenants set service_charge_rate_bps=1500, service_charge_revision=2 where id=$1`,
+      `update tenants set service_charge_enabled=true, service_charge_rate_bps=1500, service_charge_revision=2 where id=$1`,
       [s.f.a.tenantId],
     )
     try {
@@ -254,7 +254,7 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
       }
     } finally {
       await s.rows(
-        `update tenants set service_charge_rate_bps=1000, service_charge_revision=1 where id=$1`,
+        `update tenants set service_charge_enabled=false, service_charge_rate_bps=null, service_charge_revision=0 where id=$1`,
         [s.f.a.tenantId],
       )
     }
@@ -263,33 +263,42 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
   it('AC-086 refunds a split rounding share of 3.667 with 0.334 service and excludes the tip', async () => {
     const s = splitScenario()
     await setAutoPost(s, false)
-    const first = await createDish(s, 'Round A 3', '3.333')
-    const second = await createDish(s, 'Round B 3', '3.334')
-    const third = await createDish(s, 'Round C 3', '3.333')
+    const dish = await createDish(s, 'Round 10', '10.000')
     const order = await createOrder(s, {
-      items: [
-        { itemId: first.itemId, itemName: first.itemName, unitPrice: '3.333' },
-        { itemId: second.itemId, itemName: second.itemName, unitPrice: '3.334' },
-        { itemId: third.itemId, itemName: third.itemName, unitPrice: '3.333' },
-      ],
-      tipAmount: '0.750',
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000' }],
     })
-    const saved = await confirmSplit(s, order, {
-      mode: 'item', parts: [
-        { partNo: 1, lines: [{ restaurantOrderItemId: order.items[0].id, quantity: '1' }] },
-        { partNo: 2, lines: [{ restaurantOrderItemId: order.items[1].id, quantity: '1' }] },
-        { partNo: 3, lines: [{ restaurantOrderItemId: order.items[2].id, quantity: '1' }] },
-      ],
-    }, splitPost)
-    // The residual cursor leaves the rounding unit of the service on the last
-    // equal merchandise contribution.
-    const part = saved.split.parts[2]
-    expect(part).toMatchObject({ subtotal: '3.333', serviceAmount: '0.334', tipAmount: '0.250' })
-    const sold = await sellPart(s, order, part, saved)
+    const saved = await confirmSplit(s, order, { mode: 'equal', partCount: 3 }, splitPost)
+    // AC-024/FR-018: the equal-division cursor leaves the rounding unit of the
+    // service on the second share (3.333 merchandise + 0.334 service).
+    const part = saved.split.parts[1]
+    expect(part).toMatchObject({ subtotal: '3.333', serviceAmount: '0.334', tipAmount: '0.000', total: '3.667' })
+    // AC-086: the 0.250 tip is added when the part is settled.
+    const sold = await sellPart(s, order, part, saved, {
+      total: '3.917', amountPaid: '3.917', additionalTipAmount: '0.250',
+    })
     expect(sold.status).toBe(200)
     const invoice = await sold.json() as { id: string }
     const line = await goodsLine(s, invoice.id)
-    const response = await returnOf(s, invoice.id, line, 1)
+    // An equal-share part returns through its quantity share, and the requested
+    // cash refund must equal the computed money part of the split return
+    // (merchandise plus stored service; the tip is excluded).
+    const response = await s.sale({
+      warehouseId: s.f.a1.warehouseId,
+      posOpeningEntryId: s.f.openings[0].id,
+      isReturn: true,
+      returnAgainst: invoice.id,
+      refundMethod: 'cash',
+      refundAmount: '3.667',
+      subtotal: '-3.667',
+      total: '-3.667',
+      cartItems: [{
+        itemId: line.item_id,
+        name: line.item_name,
+        originalSaleItemId: line.id,
+        unitPrice: String(line.unit_price),
+        quantityShare: { numerator: '1', denominator: '3' },
+      }],
+    })
     expect(response.status).toBe(200)
     const returned = await response.json() as { id: string; total: string; refundAmount: number }
     expect(returned).toMatchObject({ total: '3.667', refundAmount: 3.667 })
@@ -311,9 +320,9 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
       'update accounting_settings set default_cost_center_id=$1 where tenant_id=$2',
       [center, s.f.a.tenantId],
     )
-    const dish = await createDish(s, 'Valid 10', '10.000')
+    const dish = await createDish(s, 'Valid 10', '1.000')
     const order = await createOrder(s, {
-      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
     })
     const invoice = await settle(s, order)
     const incomeB = await createIncomeAccount(s, { name: 'Changed Income' })
@@ -341,9 +350,9 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
   it('marks duplicated typed credits as unusable evidence and still refunds the commercial service', async () => {
     const s = splitScenario()
     const income = s.f.accounts.accounts.income
-    const dish = await createDish(s, 'Duplicated 10', '10.000')
+    const dish = await createDish(s, 'Duplicated 10', '1.000')
     const order = await createOrder(s, {
-      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
     })
     const invoice = await settle(s, order)
     await s.rows(
@@ -501,6 +510,8 @@ describe('service charge posting exceptions (US4/US5, D4)', () => {
         end if;
         return NEW;
       end $$;
+    `)
+    await s.rows(`
       create trigger fail_service_charge_posting_activity before insert on activity_logs
         for each row execute function fail_service_charge_posting_activity();
     `)

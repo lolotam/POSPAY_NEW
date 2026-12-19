@@ -78,8 +78,8 @@ async function createTaxAccount(s: Scenario) {
   await s.rows(
     `insert into chart_of_accounts
       (id, tenant_id, name, account_number, root_type, account_type, is_active, currency)
-     values ($1,$2,'VAT','TAX-' || substr($1::text,1,8),'liability','tax',true,'KWD')`,
-    [id, s.f.a.tenantId],
+     values ($1,$2,'VAT',$3,'liability','tax',true,'KWD')`,
+    [id, s.f.a.tenantId, 'TAX-' + id.slice(0, 8)],
   )
   await s.rows(
     'update accounting_settings set default_tax_account_id=$1 where tenant_id=$2',
@@ -296,9 +296,9 @@ describe('service charge accounting (US5)', () => {
   it('posts the return against the original service account after the mapping changes (AC-040)', async () => {
     const s = splitScenario()
     const incomeA = s.f.accounts.accounts.income
-    const dish = await createDish(s, 'Change 10', '10.000')
+    const dish = await createDish(s, 'Change 10', '1.000')
     const order = await createOrder(s, {
-      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
     })
     const invoice = await settle(s, order)
     const incomeB = await createIncomeAccount(s, { name: 'Changed Sales Income' })
@@ -347,9 +347,9 @@ describe('service charge accounting (US5)', () => {
     const s = splitScenario()
     const income = s.f.accounts.accounts.income
     await setAutoPost(s, false)
-    const dish = await createDish(s, 'Missing Post 10', '10.000')
+    const dish = await createDish(s, 'Missing Post 10', '1.000')
     const order = await createOrder(s, {
-      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
     })
     const invoice = await settle(s, order)
     await setAutoPost(s, true)
@@ -378,9 +378,9 @@ describe('service charge accounting (US5)', () => {
   it('posts no return voucher when automatic posting stays disabled and flags the exception (AC-082)', async () => {
     const s = splitScenario()
     await setAutoPost(s, false)
-    const dish = await createDish(s, 'Disabled Return 10', '10.000')
+    const dish = await createDish(s, 'Disabled Return 10', '1.000')
     const order = await createOrder(s, {
-      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+      items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '1.000', quantity: 10 }],
     })
     const invoice = await settle(s, order)
     const line = await goodsLine(s, invoice.id)
@@ -427,11 +427,14 @@ describe('service charge accounting (US5)', () => {
     const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000' }] })
     const saved = await confirmSplit(s, order, { mode: 'equal', partCount: 2 }, splitPost)
     expect(saved.split.parts).toHaveLength(2)
+    // Every part sale advances the order version: the next sellPart must quote it.
+    let current = saved
     let totalServiceCredit = 0
     for (const part of saved.split.parts) {
-      const response = await sellPart(s, order, part, saved)
+      const response = await sellPart(s, order, part, current)
       expect(response.status).toBe(200)
-      const invoice = await response.json() as { id: string }
+      const invoice = await response.json() as { id: string; updatedAt: string }
+      current = { ...saved, updatedAt: invoice.updatedAt }
       const typed = (await voucherLines(s, invoice.id, 'sale')).filter((line) => line.line_kind !== null)
       expect(typed).toHaveLength(2)
       expect(typed.every((line) => line.account_id === income)).toBe(true)
@@ -449,6 +452,8 @@ describe('service charge accounting (US5)', () => {
     const income = s.f.accounts.accounts.income
     const dish = await createDish(s, 'Loyal Post 10', '10.000')
     const order = await createOrder(s, { items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000' }] })
+    // The checkout refuses a sale whose customer differs from the customer of the order.
+    await s.rows('update restaurant_orders set customer_id=$1 where id=$2', [s.f.member.id, order.orderId])
     const invoice = await settle(s, order, {
       customerId: s.f.member.id,
       loyaltyPointsRedeemed: 200,

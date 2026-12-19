@@ -230,13 +230,17 @@ describe('service charge GL identity and reversal', () => {
     const s = splitScenario()
     const receivable = s.f.accounts.accounts.receivable
     const foreignAccount = await createIncomeAccount(s, 'Foreign Service', s.f.b.tenantId)
-    const saleId = await postVoucher(s, {
-      entries: [
-        { accountId: receivable, debit: '11.000', remarks: 'Sale receivable' },
-        { accountId: foreignAccount, credit: '1.000', lineKind: 'service_charge', remarks: 'Service charge revenue' },
-        { accountId: foreignAccount, credit: '10.000', lineKind: 'goods', remarks: 'Sales revenue' },
-      ],
-    })
+    // The corrupted historical voucher is written raw: the ledger writer refuses
+    // a foreign account, while the evidence reader must still classify the row.
+    const saleId = crypto.randomUUID()
+    await s.rows(
+      `insert into gl_entries (tenant_id, posting_date, account_id, debit, credit, voucher_type, voucher_id,
+         voucher_number, line_kind, remarks)
+       values ($1,'2026-12-15',$2,'11.000','0.000','sale',$3,'INV-FOREIGN-1',null,'Sale receivable'),
+              ($1,'2026-12-15',$4,'0.000','1.000','sale',$3,'INV-FOREIGN-1','service_charge','Service charge revenue'),
+              ($1,'2026-12-15',$4,'0.000','10.000','sale',$3,'INV-FOREIGN-1','goods','Sales revenue')`,
+      [s.f.a.tenantId, receivable, saleId, foreignAccount],
+    )
     const foreignAccountEvidence = await s.db.transaction((tx) =>
       resolveServiceChargePostingEvidence(tx, {
         tenantId: s.f.a.tenantId, originalSaleId: saleId, originalServiceAmount: '1.000',
@@ -244,15 +248,17 @@ describe('service charge GL identity and reversal', () => {
     )
     expect(foreignAccountEvidence.status).toBe('unusable')
 
-    const account = await createIncomeAccount(s, 'Local Service')
+    const localAccount = await createIncomeAccount(s, 'Local Service')
     const foreignCenter = await createCostCenter(s, 'Foreign Center', s.f.b.tenantId)
-    const secondSaleId = await postVoucher(s, {
-      entries: [
-        { accountId: receivable, debit: '11.000', remarks: 'Sale receivable' },
-        { accountId: account, credit: '1.000', lineKind: 'service_charge', costCenterId: foreignCenter, remarks: 'Service charge revenue' },
-        { accountId: account, credit: '10.000', lineKind: 'goods', remarks: 'Sales revenue' },
-      ],
-    })
+    const secondSaleId = crypto.randomUUID()
+    await s.rows(
+      `insert into gl_entries (tenant_id, posting_date, account_id, debit, credit, voucher_type, voucher_id,
+         voucher_number, line_kind, cost_center_id, remarks)
+       values ($1,'2026-12-15',$2,'11.000','0.000','sale',$3,'INV-FOREIGN-2',null,null,'Sale receivable'),
+              ($1,'2026-12-15',$5,'0.000','1.000','sale',$3,'INV-FOREIGN-2','service_charge',$4,'Service charge revenue'),
+              ($1,'2026-12-15',$5,'0.000','10.000','sale',$3,'INV-FOREIGN-2','goods',null,'Sales revenue')`,
+      [s.f.a.tenantId, receivable, secondSaleId, foreignCenter, localAccount],
+    )
     const foreignCenterEvidence = await s.db.transaction((tx) =>
       resolveServiceChargePostingEvidence(tx, {
         tenantId: s.f.a.tenantId, originalSaleId: secondSaleId, originalServiceAmount: '1.000',
