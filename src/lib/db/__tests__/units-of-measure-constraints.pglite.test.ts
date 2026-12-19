@@ -1,0 +1,674 @@
+/** @jest-environment node */
+import type { PGlite } from '@electric-sql/pglite'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { createLegacyItem, createUomTenant, type UomTenantFixture } from '@/lib/uom/test-support/fixtures'
+import { allocateFixture, issueFixture } from '@/lib/db/test-support/split-ancestry'
+
+jest.setTimeout(300000)
+
+const ROLLBACK = new Error('ROLLBACK_CONSTRAINT_TEST')
+
+interface DbFailure {
+  code?: string
+  message: string
+  constraint?: string
+}
+
+function normalizeDbError(error: unknown): DbFailure {
+  if (error && typeof error === 'object') {
+    const candidate = error as { code?: string; message?: string; constraint?: string }
+    return {
+      code: candidate.code,
+      message: candidate.message ?? String(error),
+      constraint: candidate.constraint,
+    }
+  }
+  return { message: String(error) }
+}
+
+async function expectFailure(
+  run: () => Promise<unknown>,
+  code: string,
+  pattern?: RegExp,
+): Promise<DbFailure> {
+  let failure: DbFailure | null = null
+  try {
+    await run()
+  } catch (error) {
+    failure = normalizeDbError(error)
+  }
+  if (!failure) throw new Error('Expected the database statement to fail')
+  expect(failure.code).toBe(code)
+  if (pattern) expect(failure.message).toMatch(pattern)
+  return failure
+}
+
+interface ItemUnitValues {
+  itemId: string
+  unitId: string
+  factor?: string
+  increment?: string
+  isBase?: boolean
+  allowPurchase?: boolean
+  allowSale?: boolean
+  allowConsumption?: boolean
+  defaultPurchase?: boolean
+  defaultSale?: boolean
+  price?: string | null
+  version?: number
+  active?: boolean
+}
+
+describe('units of measure database constraints (T008)', () => {
+  let pg: PGlite
+  let a: UomTenantFixture
+  let b: UomTenantFixture
+  let itemKgA: string
+  let itemPcsA: string
+  let itemSerialA: string
+  let unitKgA: string
+  let unitPcsA: string
+  let unitPcsB: string
+  let unitCartonA: string
+  let unitCrateA: string
+  let unitPairA: string
+  let unitBadA: string
+  let baseKgMapping: string
+  let basePcsMapping: string
+  let cartonKgMapping: string
+  let cratePcsMapping: string
+  let poA: string
+  let poLineA: string
+  let receiptA: string
+  let receiptItemA: string
+  let purchaseA: string
+  let purchaseItemA: string
+  let saleA: string
+  let saleItemKgA: string
+  let saleItemPcsA: string
+  let serialA: string
+  let restaurantOrderA: string
+  let restaurantPartA: string
+  let restaurantOrderItemA: string
+  let restaurantOrderItemB: string
+  let splitSaleA: string
+  let splitPartLines: { id: string; restaurant_order_item_id: string }[]
+
+  const insertMapping = (values: ItemUnitValues) => pg.query<{ id: string }>(
+    `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+        is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale,
+        selling_price, is_active, version)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+    [
+      a.tenantId, values.itemId, values.unitId, values.factor ?? '1', values.increment ?? '0.0010',
+      values.isBase ?? false, values.allowPurchase ?? true, values.allowSale ?? true,
+      values.allowConsumption ?? true, values.defaultPurchase ?? false, values.defaultSale ?? false,
+      values.price ?? null, values.active ?? true, values.version ?? 1,
+    ],
+  )
+
+  beforeAll(async () => {
+    pg = await createMigratedPglite()
+    a = await createUomTenant(pg, 'uom-constraints-a')
+    b = await createUomTenant(pg, 'uom-constraints-b')
+    itemKgA = await createLegacyItem(pg, a.tenantId, { name: 'Flour A', unit: 'kg' })
+    itemPcsA = await createLegacyItem(pg, a.tenantId, { name: 'Water A', unit: 'pcs' })
+    itemSerialA = await createLegacyItem(pg, a.tenantId, { name: 'Device A', unit: 'pcs', trackSerialNumbers: true })
+    await createLegacyItem(pg, b.tenantId, { name: 'B Thing', unit: 'pcs' })
+
+    const unitId = async (tenantId: string, code: string) => (await pg.query<{ id: string }>(
+      'SELECT id FROM units_of_measure WHERE tenant_id = $1 AND lower(btrim(code)) = lower($2)', [tenantId, code],
+    )).rows[0].id
+    unitKgA = await unitId(a.tenantId, 'kg')
+    unitPcsA = await unitId(a.tenantId, 'pcs')
+    unitPcsB = await unitId(b.tenantId, 'pcs')
+
+    const addUnit = async (code: string) => (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [a.tenantId, code, code, code],
+    )).rows[0].id
+    unitCartonA = await addUnit('carton')
+    unitCrateA = await addUnit('crate')
+    unitPairA = await addUnit('pair')
+    unitBadA = await addUnit('badunit')
+
+    const mappingId = async (itemId: string, unitIdValue: string) => (await pg.query<{ id: string }>(
+      'SELECT id FROM item_units WHERE tenant_id = $1 AND item_id = $2 AND unit_id = $3',
+      [a.tenantId, itemId, unitIdValue],
+    )).rows[0].id
+    baseKgMapping = await mappingId(itemKgA, unitKgA)
+    basePcsMapping = await mappingId(itemPcsA, unitPcsA)
+    cartonKgMapping = (await pg.query<{ id: string }>(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale,
+          selling_price, is_active, version)
+       VALUES ($1, $2, $3, 12, 1.0000, false, true, true, false, false, false, 6.000, true, 1) RETURNING id`,
+      [a.tenantId, itemKgA, unitCartonA],
+    )).rows[0].id
+    cratePcsMapping = (await pg.query<{ id: string }>(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale,
+          is_active, version)
+       VALUES ($1, $2, $3, 20, 1.0000, false, true, false, false, false, false, true, 1) RETURNING id`,
+      [a.tenantId, itemPcsA, unitCrateA],
+    )).rows[0].id
+
+    poA = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_orders (tenant_id, order_no, supplier_id, warehouse_id, branch_id)
+       VALUES ($1, 'PO-C-1', $2, $3, $4) RETURNING id`,
+      [a.tenantId, a.supplierId, a.warehouseId, a.branchId],
+    )).rows[0].id
+    poLineA = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Flour A', 10.000, 1.200, 12.000) RETURNING id`,
+      [a.tenantId, poA, itemKgA],
+    )).rows[0].id
+    receiptA = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_receipts (tenant_id, receipt_no, purchase_order_id, receipt_date, supplier_id, warehouse_id)
+       VALUES ($1, 'GRN-C-1', $2, '2026-02-01', $3, $4) RETURNING id`,
+      [a.tenantId, poA, a.supplierId, a.warehouseId],
+    )).rows[0].id
+    receiptItemA = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, purchase_order_item_id, item_id, item_name,
+          quantity_received, quantity_accepted, quantity_rejected)
+       VALUES ($1, $2, $3, $4, 'Flour A', 4.000, 4.000, 0.000) RETURNING id`,
+      [a.tenantId, receiptA, poLineA, itemKgA],
+    )).rows[0].id
+    purchaseA = (await pg.query<{ id: string }>(
+      `INSERT INTO purchases (tenant_id, purchase_no, purchase_order_id, supplier_id, warehouse_id, branch_id)
+       VALUES ($1, 'PUR-C-1', $2, $3, $4, $5) RETURNING id`,
+      [a.tenantId, poA, a.supplierId, a.warehouseId, a.branchId],
+    )).rows[0].id
+    purchaseItemA = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_items (tenant_id, purchase_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Flour A', 4.000, 1.200, 4.800) RETURNING id`,
+      [a.tenantId, purchaseA, itemKgA],
+    )).rows[0].id
+    await pg.query(
+      `INSERT INTO purchase_items (tenant_id, purchase_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Water A', 2.000, 1.000, 2.000)`,
+      [a.tenantId, purchaseA, itemPcsA],
+    )
+
+    saleA = (await pg.query<{ id: string }>(
+      `INSERT INTO sales (tenant_id, invoice_no, branch_id) VALUES ($1, 'INV-C-1', $2) RETURNING id`,
+      [a.tenantId, a.branchId],
+    )).rows[0].id
+    saleItemKgA = (await pg.query<{ id: string }>(
+      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Flour A', 2.000, 2.400, 4.800) RETURNING id`,
+      [a.tenantId, saleA, itemKgA],
+    )).rows[0].id
+    saleItemPcsA = (await pg.query<{ id: string }>(
+      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Water A', 2.000, 0.350, 0.700) RETURNING id`,
+      [a.tenantId, saleA, itemPcsA],
+    )).rows[0].id
+
+    serialA = (await pg.query<{ id: string }>(
+      `INSERT INTO item_serial_numbers (tenant_id, item_id, warehouse_id, serial_number)
+       VALUES ($1, $2, $3, 'SN-CON-1') RETURNING id`,
+      [a.tenantId, itemSerialA, a.warehouseId],
+    )).rows[0].id
+
+    restaurantOrderA = (await pg.query<{ id: string }>(
+      `INSERT INTO restaurant_orders (tenant_id, order_no, branch_id, order_type, subtotal, total)
+       VALUES ($1, 'RO-C-1', $2, 'takeaway', 20.000, 20.000) RETURNING id`,
+      [a.tenantId, a.branchId],
+    )).rows[0].id
+    restaurantOrderItemA = (await pg.query<{ id: string }>(
+      `INSERT INTO restaurant_order_items (tenant_id, order_id, item_id, item_name, quantity, unit_price)
+       VALUES ($1, $2, $3, 'Flour A', 2, 5.000) RETURNING id`,
+      [a.tenantId, restaurantOrderA, itemKgA],
+    )).rows[0].id
+    restaurantOrderItemB = (await pg.query<{ id: string }>(
+      `INSERT INTO restaurant_order_items (tenant_id, order_id, item_id, item_name, quantity, unit_price)
+       VALUES ($1, $2, $3, 'Water A', 2, 5.000) RETURNING id`,
+      [a.tenantId, restaurantOrderA, itemPcsA],
+    )).rows[0].id
+    await pg.query(
+      `with t as (
+        insert into restaurant_tables (tenant_id, name, status, current_order_id, occupied_at)
+        values ($1, 'T1', 'occupied', $2, now()) returning id
+      ) update restaurant_orders set table_id = t.id, order_type = 'dine_in' from t
+        where restaurant_orders.tenant_id = $1 and restaurant_orders.id = $2`,
+      [a.tenantId, restaurantOrderA],
+    )
+    restaurantPartA = await allocateFixture(pg, restaurantOrderA, a.userId)
+    splitSaleA = (await pg.query<{ id: string }>(issueFixture, [restaurantPartA, 'INV-SPLIT-C-1'])).rows[0].id
+    splitPartLines = (await pg.query<{ id: string; restaurant_order_item_id: string }>(
+      `SELECT id, restaurant_order_item_id FROM restaurant_bill_part_lines
+       WHERE tenant_id = $1 AND part_id = $2 ORDER BY restaurant_order_item_id`,
+      [a.tenantId, restaurantPartA],
+    )).rows
+  })
+
+  afterAll(async () => {
+    if (pg) await pg.close()
+  })
+
+  it('rejects cross-tenant references, wrong-item mappings and immutable mapping identity', async () => {
+    const badMapping = (tenantId: string, itemId: string, unitIdValue: string) => pg.query(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          allow_purchase, allow_sale, allow_consumption)
+       VALUES ($1, $2, $3, 1, 0.0010, true, true, true)`,
+      [tenantId, itemId, unitIdValue],
+    )
+    await expectFailure(() => badMapping(b.tenantId, itemKgA, unitPcsB), '23503', /item_units_item_fk/)
+    await expectFailure(() => badMapping(a.tenantId, itemKgA, unitPcsB), '23503', /item_units_unit_fk/)
+
+    const recipeId = (await pg.query<{ id: string }>(
+      `INSERT INTO recipes (tenant_id, name, item_id) VALUES ($1, 'Constraint Recipe', $2) RETURNING id`,
+      [a.tenantId, itemKgA],
+    )).rows[0].id
+    await expectFailure(() => pg.query(
+      `INSERT INTO recipe_ingredients (tenant_id, recipe_id, ingredient_item_id, quantity, unit,
+          item_unit_id, conversion_factor, base_quantity, base_unit_code, unit_version, quantity_increment)
+       VALUES ($1, $2, $3, 1.0000, 'pcs', $4, 1, 1, 'pcs', 1, 0.0010)`,
+      [a.tenantId, recipeId, itemKgA, basePcsMapping],
+    ), '23503', /recipe_ingredients_item_unit_fk/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO waste_log (tenant_id, item_id, quantity, unit, reason,
+          item_unit_id, conversion_factor, base_quantity, base_unit_code, unit_version, quantity_increment)
+       VALUES ($1, $2, 1.0000, 'pcs', 'spoilage', $3, 1, 1, 'pcs', 1, 0.0010)`,
+      [a.tenantId, itemKgA, basePcsMapping],
+    ), '23503', /waste_log_item_unit_fk/)
+
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total,
+          item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity)
+       VALUES ($1, $2, $3, 'Wrong', 1, 1, 1, $4, 'pcs', 'pcs', 1, 0.0010, 1, 1)`,
+      [a.tenantId, poA, itemKgA, basePcsMapping],
+    ), '23503', /purchase_order_items_item_unit_fk/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, item_id, item_name, quantity_received,
+          quantity_accepted, item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment,
+          unit_version, base_quantity_received, base_quantity_accepted, base_quantity_rejected)
+       VALUES ($1, $2, $3, 'Wrong', 1, 1, $4, 'pcs', 'pcs', 1, 0.0010, 1, 1, 1, 0)`,
+      [a.tenantId, receiptA, itemKgA, basePcsMapping],
+    ), '23503', /purchase_receipt_items_item_unit_fk/)
+
+    await expectFailure(
+      () => pg.query('UPDATE item_units SET item_id = $2 WHERE id = $1', [cartonKgMapping, itemPcsA]),
+      '23514', /UOM_MAPPING_IDENTITY_IMMUTABLE/,
+    )
+    await expectFailure(
+      () => pg.query('UPDATE item_units SET unit_id = $2 WHERE id = $1', [cartonKgMapping, unitPcsA]),
+      '23514', /UOM_MAPPING_IDENTITY_IMMUTABLE/,
+    )
+    await expect(pg.transaction(async (tx) => {
+      await tx.query('UPDATE item_units SET selling_price = $2 WHERE id = $1', [cartonKgMapping, '7.500'])
+      expect((await tx.query<{ version: number }>('SELECT version FROM item_units WHERE id = $1', [cartonKgMapping])).rows[0].version)
+        .toBe(2)
+      throw ROLLBACK
+    })).rejects.toBe(ROLLBACK)
+  })
+
+  it('keeps exactly one active base at commit and replaces a base atomically', async () => {
+    await expectFailure(() => pg.transaction(async (tx) => {
+      await tx.query('DELETE FROM item_units WHERE id = $1', [baseKgMapping])
+    }), '23514', /UOM_BASE_INTEGRITY/)
+
+    await expectFailure(() => pg.query(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption)
+       VALUES ($1, $2, $3, 1, 0.0010, true, true, true, true)`,
+      [a.tenantId, itemKgA, unitPairA],
+    ), '23505', /item_units_active_base_key/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption)
+       VALUES ($1, $2, $3, 2, 0.0010, true, true, true, true)`,
+      [a.tenantId, itemKgA, unitPairA],
+    ), '23514', /item_units_base_rule/)
+
+    const replaceable = await createLegacyItem(pg, a.tenantId, { name: 'Replace Me', unit: 'pcs' })
+    const oldBase = (await pg.query<{ id: string }>(
+      'SELECT id FROM item_units WHERE tenant_id = $1 AND item_id = $2 AND is_base', [a.tenantId, replaceable],
+    )).rows[0].id
+    // Failed replacement rolls back the delete and the invalid insert together.
+    await expectFailure(() => pg.transaction(async (tx) => {
+      await tx.query('DELETE FROM item_units WHERE id = $1', [oldBase])
+      await tx.query(
+        `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+            is_base, allow_purchase, allow_sale, allow_consumption)
+         VALUES ($1, $2, $3, 2, 0.0010, true, true, true, true)`,
+        [a.tenantId, replaceable, unitPairA],
+      )
+    }), '23514', /item_units_base_rule/)
+    expect((await pg.query('SELECT id FROM item_units WHERE id = $1', [oldBase])).rows).toHaveLength(1)
+    // A complete replacement commits with exactly one active base.
+    await pg.transaction(async (tx) => {
+      await tx.query('DELETE FROM item_units WHERE id = $1', [oldBase])
+      await tx.query(
+        `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+            is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_active, version)
+         VALUES ($1, $2, $3, 1, 0.0010, true, true, true, true, true, true, 1)`,
+        [a.tenantId, replaceable, unitPairA],
+      )
+    })
+    const bases = await pg.query<{ unit_id: string; is_active: boolean }>(
+      'SELECT unit_id, is_active FROM item_units WHERE tenant_id = $1 AND item_id = $2 AND is_base AND is_active',
+      [a.tenantId, replaceable],
+    )
+    expect(bases.rows).toEqual([{ unit_id: unitPairA, is_active: true }])
+  })
+
+  it('enforces defaults and single active defaults per item and context', async () => {
+    const badUnit = { itemId: itemPcsA, unitId: unitBadA, factor: '1', increment: '0.0010' }
+    await expectFailure(() => insertMapping({ ...badUnit, allowPurchase: false, defaultPurchase: true }),
+      '23514', /item_units_default_purchase_rule/)
+    await expectFailure(() => insertMapping({ ...badUnit, allowSale: false, defaultSale: true }),
+      '23514', /item_units_default_sale_rule/)
+    await pg.query('UPDATE item_units SET is_default_purchase = true WHERE id = $1', [basePcsMapping])
+    await expectFailure(() => pg.query('UPDATE item_units SET is_default_purchase = true WHERE id = $1', [cratePcsMapping]),
+      '23505', /item_units_default_purchase_key/)
+  })
+
+  it('enforces finite positive factors, increments, prices, versions and vocabulary checks', async () => {
+    const bad = { itemId: itemPcsA, unitId: unitBadA }
+    await expectFailure(() => insertMapping({ ...bad, factor: '0' }), '23514', /item_units_amounts_finite/)
+    await expectFailure(() => insertMapping({ ...bad, factor: '-1' }), '23514', /item_units_amounts_finite/)
+    await expectFailure(() => insertMapping({ ...bad, factor: 'Infinity' }), '22003')
+    await expectFailure(() => insertMapping({ ...bad, increment: '0' }), '23514', /item_units_amounts_finite/)
+    await expectFailure(() => insertMapping({ ...bad, increment: '-0.1' }), '23514', /item_units_amounts_finite/)
+    await expectFailure(() => insertMapping({ ...bad, increment: 'Infinity' }), '22003')
+    await expectFailure(() => pg.query('UPDATE item_units SET conversion_factor = 0 WHERE id = $1', [cartonKgMapping]),
+      '23514', /item_units_amounts_finite/)
+    await expectFailure(() => pg.query('UPDATE item_units SET quantity_increment = 0 WHERE id = $1', [cartonKgMapping]),
+      '23514', /item_units_amounts_finite/)
+    await expectFailure(() => pg.query('UPDATE item_units SET selling_price = -0.001 WHERE id = $1', [cartonKgMapping]),
+      '23514', /item_units_price_rule/)
+    await expectFailure(() => pg.query("UPDATE item_units SET selling_price = 'Infinity'::numeric WHERE id = $1", [cartonKgMapping]),
+      '22003')
+    await expectFailure(() => pg.query('UPDATE item_units SET version = 0 WHERE id = $1', [cartonKgMapping]),
+      '23514', /UOM_MAPPING_VERSION_INVALID/)
+
+    await expectFailure(() => pg.query(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar) VALUES ($1, '  ', 'Blank', 'فارغ')`, [a.tenantId],
+    ), '23514', /units_of_measure_code_nonblank/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar) VALUES ($1, 'okcode', ' ', 'فارغ')`, [a.tenantId],
+    ), '23514', /units_of_measure_name_en_nonblank/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar) VALUES ($1, 'okcode2', 'Ok', '  ')`, [a.tenantId],
+    ), '23514', /units_of_measure_name_ar_nonblank/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar) VALUES ($1, ' KG ', 'Kilogram', 'كيلوغرام')`, [a.tenantId],
+    ), '23505', /units_of_measure_tenant_code_key/)
+  })
+
+  it('protects snapshots, validates receipt reconciliation and independent PO and receipt units', async () => {
+    const poLine = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total,
+          item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity)
+       VALUES ($1, $2, $3, 'Carton Flour', 2.000, 6.000, 12.000, $4, 'carton', 'kg', 12, 1.0000, 1, 24.000)
+       RETURNING id`,
+      [a.tenantId, poA, itemKgA, cartonKgMapping],
+    )).rows[0].id
+    await pg.query("UPDATE purchase_order_items SET item_name = 'Carton Flour Renamed' WHERE id = $1", [poLine])
+    expect((await pg.query<{ received_base_quantity: string | null }>(
+      'SELECT received_base_quantity::text AS received_base_quantity FROM purchase_order_items WHERE id = $1', [poLine],
+    )).rows[0].received_base_quantity).toBeNull()
+    // Nullable inexact PO projection is accepted independently of received_quantity.
+    await pg.query('UPDATE purchase_order_items SET received_base_quantity = 0.333 WHERE id = $1', [poLine])
+    await expectFailure(() => pg.query('UPDATE purchase_order_items SET received_base_quantity = -0.001 WHERE id = $1', [poLine]),
+      '23514', /purchase_order_items_received_base/)
+    await expectFailure(() => pg.query("UPDATE purchase_order_items SET unit_code = 'box' WHERE id = $1", [poLine]),
+      '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total,
+          item_unit_id)
+       VALUES ($1, $2, $3, 'Incomplete', 1, 1, 1, $4)`,
+      [a.tenantId, poA, itemKgA, baseKgMapping],
+    ), '23514', /uom_snapshot_complete/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total,
+          item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity)
+       VALUES ($1, $2, NULL, 'No Item', 1, 1, 1, $3, 'kg', 'kg', 1, 0.0010, 1, 1)`,
+      [a.tenantId, poA, baseKgMapping],
+    ), '23514', /uom_item_required/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total,
+          ordered_components)
+       VALUES ($1, $2, $3, 'Bad Components', 1, 1, 1, '[]'::jsonb)`,
+      [a.tenantId, poA, itemKgA],
+    ), '23514', /purchase_order_items_components/)
+
+    const receiptLine = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, item_id, item_name, quantity_received,
+          quantity_accepted, quantity_rejected, item_unit_id, unit_code, base_unit_code, conversion_factor,
+          quantity_increment, unit_version, base_quantity_received, base_quantity_accepted, base_quantity_rejected,
+          unit_price, received_value, accepted_value)
+       VALUES ($1, $2, $3, 'Base Flour', 10.000, 8.000, 2.000, $4, 'kg', 'kg', 1, 0.0010, 1, 10.000, 8.000, 2.000,
+          1.200, 12.000, 9.600) RETURNING id`,
+      [a.tenantId, receiptA, itemKgA, baseKgMapping],
+    )).rows[0].id
+    await expectFailure(() => pg.query("UPDATE purchase_receipt_items SET base_unit_code = 'g' WHERE id = $1", [receiptLine]),
+      '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, item_id, item_name, quantity_received,
+          quantity_accepted, quantity_rejected, item_unit_id, unit_code, base_unit_code, conversion_factor,
+          quantity_increment, unit_version, base_quantity_received, base_quantity_accepted, base_quantity_rejected)
+       VALUES ($1, $2, $3, 'Unbalanced', 10.000, 8.000, 1.000, $4, 'kg', 'kg', 1, 0.0010, 1, 10.000, 8.000, 1.000)`,
+      [a.tenantId, receiptA, itemKgA, baseKgMapping],
+    ), '23514', /base_quantities/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, item_id, item_name, quantity_received,
+          quantity_accepted, quantity_rejected, item_unit_id, unit_code, base_unit_code, conversion_factor,
+          quantity_increment, unit_version)
+       VALUES ($1, $2, $3, 'No Bases', 1.000, 1.000, 0.000, $4, 'kg', 'kg', 1, 0.0010, 1)`,
+      [a.tenantId, receiptA, itemKgA, baseKgMapping],
+    ), '23514', /uom_base_quantities/)
+    // Independent receipt unit snapshot: carton on the PO line, piece/kilogram on the receipt.
+    await pg.query(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, item_id, item_name, quantity_received,
+          quantity_accepted, quantity_rejected, item_unit_id, unit_code, base_unit_code, conversion_factor,
+          quantity_increment, unit_version, base_quantity_received, base_quantity_accepted, base_quantity_rejected)
+       VALUES ($1, $2, $3, 'Independent Unit', 1.000, 1.000, 0.000, $4, 'carton', 'kg', 12, 1.0000, 1, 12.000, 12.000, 0.000)`,
+      [a.tenantId, receiptA, itemKgA, cartonKgMapping],
+    )
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_receipt_items (tenant_id, receipt_id, item_id, item_name, quantity_received,
+          quantity_accepted, quantity_rejected, received_components)
+       VALUES ($1, $2, $3, 'Bad Components', 1, 1, 0, '[]'::jsonb)`,
+      [a.tenantId, receiptA, itemKgA],
+    ), '23514', /purchase_receipt_items_components/)
+    await expectFailure(() => pg.query(
+      `INSERT INTO purchase_items (tenant_id, purchase_id, item_id, item_name, quantity, unit_price, total,
+          allocated_components)
+       VALUES ($1, $2, $3, 'Bad Components', 1, 1, 1, '[]'::jsonb)`,
+      [a.tenantId, purchaseA, itemKgA],
+    ), '23514', /purchase_items_components/)
+  })
+
+  it('validates cost evidence, zero versus null values and source lineage', async () => {
+    const insertCost = (values: { itemId?: string; commercialValue: string | null; purchaseItemId?: string | null; receiptItemId?: string | null }) => pg.query(
+      `INSERT INTO item_cost_history (tenant_id, item_id, source, previous_cost_price, new_cost_price,
+          purchase_item_id, purchase_receipt_item_id, commercial_value)
+       VALUES ($1, $2, 'purchase', 0.250, 0.300, $3, $4, $5) RETURNING id`,
+      [a.tenantId, values.itemId ?? itemKgA, values.purchaseItemId ?? null, values.receiptItemId ?? null, values.commercialValue],
+    )
+    const zeroCost = await insertCost({ commercialValue: '0', purchaseItemId: purchaseItemA, receiptItemId: receiptItemA })
+    await insertCost({ commercialValue: null })
+    await expectFailure(() => insertCost({ commercialValue: '-0.001' }), '23514', /item_cost_history_commercial_value/)
+    await expectFailure(() => insertCost({
+      itemId: itemPcsA, commercialValue: '1', purchaseItemId: purchaseItemA,
+    }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => insertCost({
+      itemId: itemPcsA, commercialValue: '1', receiptItemId: receiptItemA,
+    }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    const costRow = (await pg.query<{ id: string }>('SELECT id FROM item_cost_history WHERE purchase_item_id = $1', [purchaseItemA])).rows[0]
+    await expectFailure(() => pg.query("UPDATE item_cost_history SET commercial_value = 1 WHERE id = $1", [costRow.id]),
+      '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+    expect(zeroCost.rows).toHaveLength(1)
+
+    // Stock movement source lineage: wrong item fails, matching item passes.
+    const movement = (itemId: string, lineage: { sale?: string; purchase?: string; receipt?: string }) => pg.query(
+      `INSERT INTO stock_movements (tenant_id, branch_id, warehouse_id, item_id, type, quantity,
+          sale_item_id, purchase_item_id, purchase_receipt_item_id)
+       VALUES ($1, $2, $3, $4, 'in', 1.000, $5, $6, $7) RETURNING id`,
+      [a.tenantId, a.branchId, a.warehouseId, itemId, lineage.sale ?? null, lineage.purchase ?? null, lineage.receipt ?? null],
+    )
+    await expectFailure(() => movement(itemKgA, { sale: saleItemPcsA }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => movement(itemPcsA, { purchase: purchaseItemA }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => movement(itemPcsA, { receipt: receiptItemA }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await movement(itemKgA, { sale: saleItemKgA, purchase: purchaseItemA, receipt: receiptItemA })
+
+    // Purchase item lineage: original, PO line and receipt line must name the same item.
+    const purchaseLine = (itemId: string, lineage: { original?: string; po?: string; receipt?: string }) => pg.query(
+      `INSERT INTO purchase_items (tenant_id, purchase_id, item_id, item_name, quantity, unit_price, total,
+          original_purchase_item_id, purchase_order_item_id, purchase_receipt_item_id)
+       VALUES ($1, $2, $3, 'Lineage', 1.000, 1.000, 1.000, $4, $5, $6) RETURNING id`,
+      [a.tenantId, purchaseA, itemId, lineage.original ?? null, lineage.po ?? null, lineage.receipt ?? null],
+    )
+    await expectFailure(() => purchaseLine(itemPcsA, { original: purchaseItemA }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => purchaseLine(itemPcsA, { po: poLineA }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await expectFailure(() => purchaseLine(itemPcsA, { receipt: receiptItemA }), '23514', /UOM_SOURCE_LINEAGE_MISMATCH/)
+    await purchaseLine(itemKgA, { original: purchaseItemA, po: poLineA, receipt: receiptItemA })
+
+    // Serial movement lineage: serial must exist and belong to the linked purchase item.
+    const serialPurchaseItem = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_items (tenant_id, purchase_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Serial Device', 1.000, 6.000, 6.000) RETURNING id`,
+      [a.tenantId, purchaseA, itemSerialA],
+    )).rows[0].id
+    const serialMovement = (serialId: string, purchaseItemId: string | null, receiptItemId: string | null) => pg.query(
+      `INSERT INTO serial_number_movements (tenant_id, serial_number_id, to_status,
+          purchase_item_id, purchase_receipt_item_id)
+       VALUES ($1, $2, 'sold', $3, $4) RETURNING id`,
+      [a.tenantId, serialId, purchaseItemId, receiptItemId],
+    )
+    await expectFailure(() => serialMovement(serialA, purchaseItemA, null), '23514', /UOM_SERIAL_LINEAGE_MISMATCH/)
+    await expectFailure(() => serialMovement(serialA, null, receiptItemA), '23514', /UOM_SERIAL_LINEAGE_MISMATCH/)
+    await expectFailure(() => serialMovement(crypto.randomUUID(), null, null), '23514', /UOM_SERIAL_LINEAGE_MISMATCH/)
+    await serialMovement(serialA, serialPurchaseItem, null)
+  })
+
+  it('protects PO command evidence and keeps command uniqueness across cancellation', async () => {
+    const commandId = crypto.randomUUID()
+    const insertPurchase = (input: {
+      id?: string
+      no: string
+      orderId?: string | null
+      commandId?: string | null
+      actorId?: string | null
+      hash?: string | null
+      result?: string | null
+    }) => pg.query<{ id: string }>(
+      `INSERT INTO purchases (tenant_id, purchase_no, purchase_order_id, supplier_id, warehouse_id, branch_id,
+          po_command_id, po_command_actor_id, po_command_hash, po_command_result)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb) RETURNING id`,
+      [
+        a.tenantId, input.no, input.orderId === undefined ? poA : input.orderId, a.supplierId, a.warehouseId, a.branchId,
+        input.commandId ?? null, input.actorId ?? null, input.hash ?? null, input.result ?? null,
+      ],
+    )
+    await expectFailure(() => insertPurchase({ no: 'CMD-BAD-1', commandId: crypto.randomUUID() }),
+      '23514', /UOM_PO_COMMAND_INVALID/)
+    await expectFailure(() => insertPurchase({ no: 'CMD-BAD-2', orderId: null, commandId: crypto.randomUUID(), actorId: a.userId, hash: 'h', result: '{}' }),
+      '23514', /UOM_PO_COMMAND_INVALID/)
+    await expectFailure(() => insertPurchase({ no: 'CMD-BAD-3', commandId: crypto.randomUUID(), actorId: b.userId, hash: 'h', result: '{}' }),
+      '23514', /UOM_PO_COMMAND_INVALID/)
+    await expectFailure(() => insertPurchase({ no: 'CMD-BAD-4', commandId: crypto.randomUUID(), actorId: a.userId, hash: 'h', result: '[]' }),
+      '23514', /UOM_PO_COMMAND_INVALID/)
+
+    const first = await insertPurchase({
+      no: 'CMD-OK-1', commandId, actorId: a.userId, hash: 'hash-1', result: '{"ok":true}',
+    })
+    await expectFailure(() => insertPurchase({
+      no: 'CMD-DUP-1', commandId, actorId: a.userId, hash: 'hash-1', result: '{"ok":true}',
+    }), '23505', /purchases_po_command_key/)
+    await expectFailure(() => pg.query("UPDATE purchases SET po_command_hash = 'changed' WHERE id = $1", [first.rows[0].id]),
+      '23514', /UOM_PO_COMMAND_IMMUTABLE/)
+    await pg.query("UPDATE purchases SET status = 'cancelled' WHERE id = $1", [first.rows[0].id])
+    await expectFailure(() => insertPurchase({
+      no: 'CMD-DUP-2', commandId, actorId: a.userId, hash: 'hash-2', result: '{"ok":true}',
+    }), '23505', /purchases_po_command_key/)
+  })
+
+  it('checks pricing basis, split allocation and physical split serial counts', async () => {
+    const insertSaleLine = (input: {
+      saleId?: string
+      itemId?: string
+      quantity: string
+      baseQuantity?: string | null
+      pricingBaseAmount?: string | null
+      partId?: string | null
+      partLineId?: string | null
+      orderItemId?: string | null
+      serialIds?: string | null
+      name?: string
+    }) => {
+      const itemId = input.itemId ?? itemKgA
+      const snapshot = input.baseQuantity == null
+        ? { mappingId: null, unitCode: null, baseUnitCode: null, factor: null, increment: null, version: null }
+        : itemId === itemPcsA
+          ? { mappingId: basePcsMapping, unitCode: 'pcs', baseUnitCode: 'pcs', factor: '1', increment: '0.0010', version: 1 }
+          : { mappingId: baseKgMapping, unitCode: 'kg', baseUnitCode: 'kg', factor: '1', increment: '0.0010', version: 1 }
+      return pg.query(
+        `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+            base_quantity, pricing_base_amount, restaurant_bill_part_id, serial_number_ids,
+            restaurant_branch_id, restaurant_order_id, restaurant_bill_part_line_id, restaurant_order_item_id,
+            item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version)
+         VALUES ($1, $2, $3, $4, $5, 5.000, 10.000, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+         RETURNING id`,
+        [
+          a.tenantId, input.saleId ?? saleA, itemId, input.name ?? 'Split Line',
+          input.quantity, input.baseQuantity ?? null, input.pricingBaseAmount ?? null,
+          input.partId ?? null, input.serialIds ?? null,
+          input.partId ? a.branchId : null, input.partId ? restaurantOrderA : null,
+          input.partLineId ?? null, input.orderItemId ?? null,
+          snapshot.mappingId, snapshot.unitCode, snapshot.baseUnitCode, snapshot.factor, snapshot.increment, snapshot.version,
+        ],
+      )
+    }
+    await expectFailure(() => insertSaleLine({ quantity: '1.000', pricingBaseAmount: '-0.001' }),
+      '23514', /sale_items_pricing_basis/)
+    await insertSaleLine({ quantity: '1.000', pricingBaseAmount: '5.000' })
+
+    const extraOrderItem = (await pg.query<{ id: string }>(
+      `INSERT INTO restaurant_order_items (tenant_id, order_id, item_id, item_name, quantity, unit_price)
+       VALUES ($1, $2, $3, 'Extra Order Item', 1, 5.000) RETURNING id`,
+      [a.tenantId, restaurantOrderA, itemKgA],
+    )).rows[0].id
+    const insertPartLine = (allocatedBaseQuantity: string) => pg.query(
+      `INSERT INTO restaurant_bill_part_lines (tenant_id, branch_id, order_id, part_id, restaurant_order_item_id,
+          quantity_numerator, quantity_denominator, posting_quantity, gross_amount, discount_amount, tax_amount,
+          tax_breakdown, total, allocated_cost, allocated_base_quantity)
+       VALUES ($1, $2, $3, $4, $5, 1, 2, 1.000, 5.000, 0, 0, '{}'::jsonb, 5.000, 5.000, $6)`,
+      [a.tenantId, a.branchId, restaurantOrderA, restaurantPartA, extraOrderItem, allocatedBaseQuantity],
+    )
+    await expectFailure(() => insertPartLine('-0.001'), '23514', /allocated_base_quantity_check/)
+    await insertPartLine('0.500')
+
+    // Physical split serial counts: the base quantity is authoritative over the commercial quantity.
+    expect(splitPartLines).toHaveLength(2)
+    expect(new Set(splitPartLines.map((line) => line.restaurant_order_item_id)))
+      .toEqual(new Set([restaurantOrderItemA, restaurantOrderItemB]))
+    await expectFailure(() => insertSaleLine({
+      saleId: splitSaleA, quantity: '2.000', baseQuantity: '2.000', partId: restaurantPartA,
+      partLineId: splitPartLines[0].id, orderItemId: splitPartLines[0].restaurant_order_item_id,
+      serialIds: '["s1","s2","s3"]',
+    }), '23514', /SPLIT_SERIAL_MISMATCH/)
+    await expectFailure(() => insertSaleLine({
+      saleId: splitSaleA, quantity: '2.000', baseQuantity: '2.000', partId: restaurantPartA,
+      partLineId: splitPartLines[0].id, orderItemId: splitPartLines[0].restaurant_order_item_id,
+      serialIds: '["s1","s1"]',
+    }), '23514', /SPLIT_SERIAL_MISMATCH/)
+    // Two serials for base_quantity 2 match even though the commercial quantity is also two.
+    await insertSaleLine({
+      saleId: splitSaleA, quantity: '2.000', baseQuantity: '2.000', partId: restaurantPartA,
+      partLineId: splitPartLines[0].id, orderItemId: splitPartLines[0].restaurant_order_item_id,
+      serialIds: '["s1","s2"]', name: 'Split Serial Line',
+    })
+    // Three distinct serials for base_quantity three are accepted regardless of quantity.
+    await insertSaleLine({
+      saleId: splitSaleA, quantity: '2.000', baseQuantity: '3.000', partId: restaurantPartA,
+      partLineId: splitPartLines[1].id, orderItemId: splitPartLines[1].restaurant_order_item_id,
+      serialIds: '["s1","s2","s3"]', name: 'Split Base Quantity Line',
+    })
+  })
+})

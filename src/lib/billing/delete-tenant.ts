@@ -115,19 +115,11 @@ export const EARLY_TENANT_TABLES = [
   'pos_profile_item_groups',
   'pos_profile_payment_methods',
   'pos_profile_users',
-  'purchase_receipt_items',
-  'purchase_order_items',
-  'purchase_receipts',
-  'supplier_quotations',
-  'purchase_orders',
   'purchase_payments',
-  'purchase_requisitions',
   'recurring_journal_templates',
   ...POS_HISTORY_TABLES,
   'restaurant_order_item_voids',
   'table_group_members',
-  'sales_order_items',
-  'sales_orders',
   'saved_reports',
   'staff_chat_conversations',
   'staff_chat_messages',
@@ -167,6 +159,33 @@ async function deleteTenantRows(tx: { execute: (query: ReturnType<typeof sql>) =
   for (const table of tables) {
     await tx.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE tenant_id = ${tenantId}`)
   }
+}
+
+/** Historical replays can predate a later station's table; skip it when absent. */
+async function deleteTenantTableIfExists(
+  tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
+  table: string,
+  tenantId: string,
+): Promise<void> {
+  const present = await tx.execute(
+    sql`SELECT to_regclass(${'public.' + table}) IS NOT NULL AS present`,
+  ) as unknown as { rows: Array<{ present: boolean }> }
+  if (present.rows[0]?.present === true) {
+    await tx.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE tenant_id = ${tenantId}`)
+  }
+}
+
+async function tenantColumnExists(
+  tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
+  table: string,
+  column: string,
+): Promise<boolean> {
+  const result = await tx.execute(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}
+    ) AS present`) as unknown as { rows: Array<{ present: boolean }> }
+  return result.rows[0]?.present === true
 }
 
 export async function cascadeDeleteTenant(
@@ -263,6 +282,7 @@ export async function cascadeDeleteTenant(
     for (const { name } of missingPosHistoryTables.rows) missing.add(name)
     await deleteServiceAppointments(tx, tenantId)
     for (const table of await prepareLeaveDeletion(tx, tenantId)) missing.add(table)
+    await tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId))
     await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data
@@ -356,9 +376,22 @@ export async function cascadeDeleteTenant(
     // 8. Day end sessions
     await tx.delete(dayEndSessions).where(eq(dayEndSessions.tenantId, tenantId))
 
-    // 9. Purchases & Suppliers
+    // 9. Purchases, receipts, purchase orders, quotations and requisitions. Child first:
+    // stock movements, serial movements and cost history went before their posting lines.
+    // Supplier-return lines go before the original purchase lines, then the purchase headers.
+    if (await tenantColumnExists(tx, 'purchase_items', 'original_purchase_item_id')) {
+      await tx.execute(sql`DELETE FROM purchase_items WHERE tenant_id = ${tenantId} AND original_purchase_item_id IS NOT NULL`)
+    }
     await tx.delete(purchaseItems).where(eq(purchaseItems.tenantId, tenantId))
     await tx.delete(purchases).where(eq(purchases.tenantId, tenantId))
+    for (const table of [
+      'purchase_receipt_items', 'purchase_receipts',
+      'supplier_quotation_items', 'supplier_quotations',
+      'purchase_order_items', 'purchase_orders',
+      'purchase_requisition_items', 'purchase_requisitions',
+    ]) {
+      await deleteTenantTableIfExists(tx, table, tenantId)
+    }
     await tx.delete(suppliers).where(eq(suppliers.tenantId, tenantId))
 
     // 10. Held sales
@@ -374,6 +407,8 @@ export async function cascadeDeleteTenant(
     await tx.delete(saleItems).where(eq(saleItems.tenantId, tenantId))
     await tx.delete(sales).where(eq(sales.tenantId, tenantId))
     await deleteTenantRows(tx, SHIFT_AND_PROFILE_TABLES, tenantId)
+    await deleteTenantTableIfExists(tx, 'sales_order_items', tenantId)
+    await deleteTenantTableIfExists(tx, 'sales_orders', tenantId)
 
     // 12. Work order data. The core returns and the appointments name the
     // work orders (and the appointments the vehicles), so they go first.
@@ -399,7 +434,9 @@ export async function cascadeDeleteTenant(
 
     // 17. Items & Categories
     await tx.delete(partCompatibility).where(eq(partCompatibility.tenantId, tenantId))
-    await tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId))
+    for (const table of ['recipe_ingredients', 'recipes', 'item_units', 'units_of_measure']) {
+      await deleteTenantTableIfExists(tx, table, tenantId)
+    }
     await tx.delete(items).where(eq(items.tenantId, tenantId))
     await tx.delete(categories).where(eq(categories.tenantId, tenantId))
 

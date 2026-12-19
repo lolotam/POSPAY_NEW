@@ -60,9 +60,14 @@ export async function seedRestaurantFixture(pg: PGlite | Pool, suffix = '') {
       }
       const saleAmount = '1.250'
       const costAmount = '0.300'
-      const [item] = await db.insert(schema.items).values({
-        tenantId, name: 'Hummus', sku: code + '-H', sellingPrice: saleAmount, costPrice: costAmount,
-      }).returning()
+      // Raw predecessor columns: replay fixtures also run before 0183 added
+      // items.requires_whole_quantity and the unit mapping tables.
+      const itemResult = await execute(
+        `insert into items (tenant_id, name, sku, selling_price, cost_price) values ($1, 'Hummus', $2, $3, $4)
+         returning id, name`,
+        [tenantId, code + '-H', saleAmount, costAmount],
+      )
+      const item = itemResult.rows[0] as { id: string; name: string }
       // Seed only predecessor columns so the same data can exercise pending replay.
       const order = { id: crypto.randomUUID(), tenantId, branchId }
       await execute(`insert into restaurant_orders (id,tenant_id,branch_id,order_no,order_type,total,subtotal)

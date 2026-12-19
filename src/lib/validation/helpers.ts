@@ -7,7 +7,7 @@ import type { FieldIssue } from '@/lib/errors/contract'
 type ValidationSuccess<T> = { success: true; data: T }
 type ValidationFailure = { success: false; response: NextResponse }
 type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
-type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[]; preserveNullFields?: readonly string[]; strictBody?: boolean }
+type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[]; preserveNullFields?: readonly string[]; preserveIdentifierFields?: readonly string[]; strictBody?: boolean }
 
 /** The refusal of the validator, as the contract describes it. */
 type ZodIssue = ZodError['issues'][number]
@@ -315,15 +315,20 @@ export function stripNullValues(
   options?: BodyValidationOptions
 ): unknown {
   const keepNulls = options?.keepNulls ?? false
+  const identifierFields = options?.preserveIdentifierFields ?? []
   if (Array.isArray(value)) {
-    return value.map((item) => stripNullValues(item, { keepNulls }))
+    return value.map((item) => stripNullValues(item, { keepNulls, preserveNullFields: options?.preserveNullFields, preserveBlankFields: options?.preserveBlankFields, preserveIdentifierFields: identifierFields }))
   }
   if (typeof value === 'object' && value !== null) {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (identifierFields.includes(k)) {
+        out[k] = v
+        continue
+      }
       if ((v === '' || (!keepNulls && v === null && !options?.preserveNullFields?.includes(k))) &&
         !options?.preserveBlankFields?.includes(k)) continue
-      out[k] = stripNullValues(v, { keepNulls })
+      out[k] = stripNullValues(v, { keepNulls, preserveNullFields: options?.preserveNullFields, preserveBlankFields: options?.preserveBlankFields, preserveIdentifierFields: identifierFields })
     }
     return out
   }
