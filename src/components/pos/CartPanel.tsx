@@ -227,7 +227,7 @@ export function CartPanel({
   const ui = useTranslations('ui')
   const locale = useLocale()
   const { currency: currencyCode } = useCurrency()
-  const [deliveryDraft, setDeliveryDraft] = useState<{id:string; updatedAt:string; value:DeliveryOrderDraft}>()
+  const [deliveryDraft, setDeliveryDraft] = useState<{ version: string; value: DeliveryOrderDraft }>()
   const [clearOrderDialog, setClearOrderDialog] = useState(false)
   const [clearOrderBusy, setClearOrderBusy] = useState(false)
   const [clearOrderError, setClearOrderError] = useState('')
@@ -244,17 +244,28 @@ export function CartPanel({
   // A synchronous lock for the cancel action: two taps in the same frame must
   // not start two PUT commands with two different idempotency keys.
   const clearOrderCancelRef = useRef(false)
-  // A cart that loses its server order closes the dialog that belonged to it.
+
+  // Header saves also bump updatedAt. Only the bill identity and server delivery fields matter here.
+  const deliveryVersion = deliveryBill ? JSON.stringify([
+    deliveryBill.id,
+    deliveryBill.deliveryAddress,
+    deliveryBill.deliveryPhone,
+    deliveryBill.deliveryNotes,
+    deliveryBill.deliveryFee,
+  ]) : ''
   useEffect(() => {
     setDeliveryDraft(undefined)
+  }, [restaurantOrderId, orderType, deliveryVersion])
+
+  // A cart that loses its server order closes the dialog that belonged to it.
+  useEffect(() => {
     if (!restaurantOrderId) {
       setClearOrderDialog(false)
       setClearOrderError('')
     }
   }, [restaurantOrderId])
-  const activeDeliveryDraft = orderType === 'delivery' && deliveryBill &&
-    deliveryDraft?.id === deliveryBill.id && deliveryDraft.updatedAt === deliveryBill.updatedAt
-      ? deliveryDraft.value : undefined
+  const activeDeliveryDraft = orderType === 'delivery' && deliveryBill && deliveryDraft?.version === deliveryVersion
+    ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
   const moneyLocale = useMoneyLocale()
   // Station 2.7d: the weights and the money of the cart are written through
@@ -613,7 +624,7 @@ export function CartPanel({
               deliveryNotes: deliveryBill.deliveryNotes ?? '',
               deliveryFee: deliveryBill.deliveryFee ? roundMoney(deliveryBill.deliveryFee, currencyCode) : '',
             }} invalidFee={!!activeDeliveryDraft && deliveryFee === null} disabled={restaurantPending}
-              onChange={value => setDeliveryDraft({id:deliveryBill.id, updatedAt:deliveryBill.updatedAt, value})} />
+              onChange={value => setDeliveryDraft({ version: deliveryVersion, value })} />
             {activeDeliveryDraft && <>
               <KitchenButton className="min-h-[44px] min-w-[44px] px-3" disabled={restaurantPending || deliveryFee === null}
                 onClick={async () => {
