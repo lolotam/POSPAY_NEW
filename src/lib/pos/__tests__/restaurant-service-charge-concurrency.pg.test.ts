@@ -47,10 +47,17 @@ jest.mock('@/lib/db/pool', () => ({
   }),
 }))
 
-jest.mock('@/lib/auth', () => ({
-  ...jest.requireActual('@/lib/auth/resolve-user'),
-  authWithCompany: jest.fn(),
-}))
+jest.mock('@/lib/auth', () => {
+  // Loading resolve-user eagerly re-enters this factory through db/with-auth-tenant.
+  // Let Jest register the shared authWithCompany mock before loading the resolvers.
+  const loadResolvers = () =>
+    jest.requireActual<typeof import('@/lib/auth/resolve-user')>('@/lib/auth/resolve-user')
+  return {
+    authWithCompany: jest.fn(),
+    get resolveUserId() { return loadResolvers().resolveUserId },
+    get resolveUserIdRequired() { return loadResolvers().resolveUserIdRequired },
+  }
+})
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
 jest.mock('@/lib/ai/anomaly-detector', () => ({
   checkSaleAnomalies: jest.fn(),
