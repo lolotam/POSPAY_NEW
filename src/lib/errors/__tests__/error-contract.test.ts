@@ -337,4 +337,33 @@ describe('the display adapter', () => {
     expect(isValidIssue(issue)).toBe(true)
     expect(resolveErrorDescriptor({ issue })).toEqual(issue)
   })
+
+  it('reads the shift refusals of a cash collection and gives them a sentence in both languages', () => {
+    expect(
+      resolveErrorDescriptor({
+        error: 'This shift is not open',
+        code: 'SHIFT_NOT_OPEN',
+        reason: 'SHIFT_NOT_OPEN',
+      }),
+    ).toEqual({ code: 'SHIFT_NOT_OPEN' })
+    expect(
+      resolveErrorDescriptor({
+        error: 'A cash collection needs an open shift: open a shift before you collect',
+        code: 'OPEN_SHIFT_REQUIRED',
+      }),
+    ).toEqual({ code: 'OPEN_SHIFT_REQUIRED' })
+
+    expect(en.codes.OPEN_SHIFT_REQUIRED).toBe(
+      'A cash payment needs an open shift. Open a shift, then try again.',
+    )
+    expect(en.codes.SHIFT_NOT_OPEN).toBe(
+      'Your shift is not open. Open a shift, then try again.',
+    )
+    expect(ar.codes.OPEN_SHIFT_REQUIRED).toBe(
+      'الدفع النقدي يحتاج وردية مفتوحة. افتح وردية ثم حاول مرة أخرى.',
+    )
+    expect(ar.codes.SHIFT_NOT_OPEN).toBe(
+      'ورديتك غير مفتوحة. افتح وردية ثم حاول مرة أخرى.',
+    )
+  })
 })

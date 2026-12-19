@@ -254,4 +254,32 @@ describe('the collection of a payment on the list of the sales', () => {
       expect(tooSmall).toEqual([])
     }
   })
+
+  it('tells the cashier to open a shift when the collection is refused for want of one', async () => {
+    const user = userEvent.setup()
+    global.fetch = jest.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return Promise.resolve({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: 'A cash collection needs an open shift: open a shift before you collect',
+            code: 'OPEN_SHIFT_REQUIRED',
+          }),
+        } as unknown as Response)
+      }
+      return readsOf(url)
+    }) as unknown as typeof fetch
+
+    renderWithIntl(<SalesPage />)
+    await openTheCollection(user)
+    await user.click(screen.getByRole('button', { name: /^Add Payment - / }))
+
+    expect(
+      await screen.findByText(
+        'A cash payment needs an open shift. Open a shift, then try again.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Failed to add payment')).not.toBeInTheDocument()
+  })
 })
