@@ -1428,7 +1428,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         const knetBankAccount = isKnetBankAccountRefusal(result.json)
         const depositAnswer = saleRefusalAnswer(result.status, result.json)
         const depositRefusal = depositAnswer.kind === 'key' &&
-          (depositAnswer.key.startsWith('errors.deposit.') || depositAnswer.key === 'errors.splitTotalChanged')
+          (depositAnswer.key.startsWith('errors.deposit.') || depositAnswer.key === 'errors.splitTotalChanged' || depositAnswer.key === 'errors.saleTotalChanged')
           ? t(depositAnswer.key) : null
         toast.error(knetBankAccount ? t('errors.knetBankAccountMissing') :
           depositRefusal ||
