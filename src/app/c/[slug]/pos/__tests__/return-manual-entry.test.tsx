@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import * as React from 'react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -6,6 +7,7 @@ import POSPage from '../page'
 import { toast } from '@/components/ui/toast'
 
 const ITEM_ID = '10000000-0000-4000-8000-000000000003'
+const SECOND_ITEM_ID = '10000000-0000-4000-8000-000000000008'
 const SHIFT_ID = '10000000-0000-4000-8000-000000000004'
 const CUSTOMER_ID = '10000000-0000-4000-8000-000000000006'
 const SERIAL_ITEM_ID = '10000000-0000-4000-8000-000000000007'
@@ -32,6 +34,8 @@ jest.mock('next-auth/react', () => ({
 // The person of this suite may do everything: the subject is the manual return.
 jest.mock('@/hooks/usePermission', () => ({
   usePermission: () => true,
+  useResolvedPermission: () => true,
+  usePermissionsPending: () => false,
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
 }))
 
@@ -106,6 +110,50 @@ jest.mock('@/components/pos', () => {
           }
         >
           add-item
+        </button>
+        <button
+          type="button"
+          data-testid="add-item-twice"
+          onClick={() => {
+            const item = {
+              id: ITEM_ID,
+              name: 'Returnable Item',
+              sku: null,
+              barcode: null,
+              sellingPrice: '1.235',
+              currentStock: '100.000',
+              reservedStock: '0',
+              availableStock: '100.000',
+              trackStock: true,
+              alternatePartNumbers: null,
+              categoryId: null,
+            }
+            onAddToCart(item)
+            onAddToCart(item)
+          }}
+        >
+          add-item-twice
+        </button>
+        <button
+          type="button"
+          data-testid="add-second-item"
+          onClick={() =>
+            onAddToCart({
+              id: SECOND_ITEM_ID,
+              name: 'Second Item',
+              sku: null,
+              barcode: null,
+              sellingPrice: '3.000',
+              currentStock: '100.000',
+              reservedStock: '0',
+              availableStock: '100.000',
+              trackStock: true,
+              alternatePartNumbers: null,
+              categoryId: null,
+            })
+          }
+        >
+          add-second-item
         </button>
         <button
           type="button"
@@ -421,5 +469,127 @@ describe('manual entry of a POS return without an invoice (owner decision)', () 
     await user.click(screen.getByRole('button', { name: 'Increase quantity' }))
 
     await waitFor(() => expect(screen.queryByText('Returnable Item')).not.toBeInTheDocument())
+  }, 30000)
+
+  it('shows the negative sign of a manual-return line and keeps a typed positive count negative in the box', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+    await user.click(screen.getByTestId('add-item'))
+    expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+
+    const quantityInput = () =>
+      screen.getByRole('spinbutton', {
+        name: 'Quantity of Returnable Item',
+      }) as HTMLInputElement
+
+    // The initial line is stored negative and the box shows the same sign.
+    expect(quantityInput().value).toBe('-1')
+
+    // Typing the positive count 1 keeps the stored quantity at -1 and the
+    // field is redrawn with the negative sign instead of showing "1".
+    await user.clear(quantityInput())
+    await user.type(quantityInput(), '1')
+    fireEvent.blur(quantityInput())
+    await waitFor(() => expect(quantityInput().value).toBe('-1'))
+
+    // A positive count is still stored negative: 2 becomes -2.
+    await user.clear(quantityInput())
+    await user.type(quantityInput(), '2')
+    fireEvent.blur(quantityInput())
+    await waitFor(() => expect(quantityInput().value).toBe('-2'))
+  }, 30000)
+
+  it('keeps focus on another line quantity field when a quantity field blurs (GR-003)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+    await user.click(screen.getByTestId('add-item'))
+    await user.click(screen.getByTestId('add-second-item'))
+    expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+    expect(await screen.findByText('Second Item')).toBeInTheDocument()
+
+    const firstQuantity = () =>
+      screen.getByRole('spinbutton', { name: 'Quantity of Returnable Item' }) as HTMLInputElement
+    const secondQuantity = () =>
+      screen.getByRole('spinbutton', { name: 'Quantity of Second Item' }) as HTMLInputElement
+    const secondNode = secondQuantity()
+
+    act(() => {
+      firstQuantity().focus()
+      secondNode.focus()
+    })
+
+    expect(firstQuantity().value).toBe('-1')
+    expect(secondQuantity()).toBe(secondNode)
+    expect(secondNode).toHaveFocus()
+  }, 30000)
+
+  it('accumulates two rapid additions of a return line in the same batch (GR-005)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+    const addButton = screen.getByTestId('add-item-twice')
+    act(() => {
+      addButton.click()
+    })
+
+    expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+    const quantityInput = () =>
+      screen.getByRole('spinbutton', { name: 'Quantity of Returnable Item' }) as HTMLInputElement
+    await waitFor(() => expect(quantityInput().value).toBe('-2'))
+    expect(screen.getAllByText('Returnable Item')).toHaveLength(1)
+    expect(toast.success).toHaveBeenCalledTimes(1)
+  }, 30000)
+
+  it('adds a manual-return line with one success toast and no React render warning under StrictMode', async () => {
+    const user = userEvent.setup({ delay: null })
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      renderWithIntl(
+        <React.StrictMode>
+          <CompanyContextProvider value={RETAIL_COMPANY}>
+            <POSPage />
+          </CompanyContextProvider>
+        </React.StrictMode>,
+        { locale: 'en' },
+      )
+
+      await user.click(await screen.findByTestId('pos-returns'))
+      await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+      await user.click(screen.getByTestId('add-item'))
+
+      expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Returnable Item added for return'),
+      )
+      expect(toast.success).toHaveBeenCalledTimes(1)
+      const logs = errorSpy.mock.calls.flat().map((value) => String(value)).join('\n')
+      expect(logs).not.toContain('Cannot update a component')
+      expect(logs).not.toContain('while rendering a different component')
+    } finally {
+      errorSpy.mockRestore()
+    }
   }, 30000)
 })

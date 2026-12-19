@@ -427,7 +427,16 @@
     "staffForNewLinesPlaceholder": "غير مُسند",
     "staffForNewLinesNone": "غير مُسند",
     "quantityLabel": "كمية {name}",
-    "unitPriceLabel": "سعر الوحدة لـ {name}"
+    "unitPriceLabel": "سعر الوحدة لـ {name}",
+    "clearOrderTitle": "إبقاء الطلب أم إلغاؤه؟",
+    "clearOrderDescription": "هذه السلة تابعة لطلب مطعم مفتوح. الركن يبقي الطلب مفتوحاً ويفرّغ السلة. إلغاء الطلب يلغيه في الخادم ويحرّر طاولته.",
+    "clearOrderPark": "ركن الطلب",
+    "clearOrderCancel": "إلغاء الطلب",
+    "cancelOrderFailed": "تعذّر إلغاء الطلب",
+    "cancelOrderConflict": "تغيّر الطلب من مستخدم آخر. حدّث الطلب وحاول مرة أخرى.",
+    "cancelOrderPermissionDenied": "ليست لديك صلاحية إلغاء هذا الطلب.",
+    "cancelOrderTypeNotAllowed": "دورك لا يسمح بإلغاء هذا النوع من الطلب.",
+    "orderCancelled": "تم إلغاء الطلب"
   },
   "orderType": {
     "dineIn": "محلي",

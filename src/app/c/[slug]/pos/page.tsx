@@ -2,6 +2,7 @@
 
 import { TerminalAttemptDialog, legReference, needsTerminalProtection } from '@/components/pos/TerminalAttemptDialog'
 import { protectedTerminalCheckout, releasableAttempt } from '@/lib/pos/checkout-intent'
+import { BUILTIN_REASONS } from '@/components/modals/cancellation-reasons'
 import { redemptionRefusal, type RedemptionRefusal } from '@/components/pos/split-payment'
 
 import { isKnet } from '@/lib/accounting/knet-method'
@@ -117,6 +118,7 @@ import {
   getPendingAttempt,restaurantPayment,
   markAttemptUnknown,
   recordOutcome,
+  restaurantCommandSucceeded,
   resolveSubmitAttempt,
   submitCheckout,
   type CheckoutAttempt,
@@ -495,7 +497,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const { data: session } = useSession()
   // The permissions of the screen: a control the role of the person may not
   // use is not shown, so no button of the screen answers 403.
-  const canTakeRestaurantOrders = usePermission('takeRestaurantOrders')
+  const canTakeRestaurantOrders = useResolvedPermissionHook('takeRestaurantOrders')
+  const canManageRestaurantOrders = useResolvedPermissionHook('manageRestaurantOrders')
   const canCreateSales = usePermission('createSales')
   // The refund is the work of the people who may process returns: it does not
   // follow the collection of the money, so a role that may process a return
@@ -563,6 +566,11 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
 
   // Cart state
   const [cart, setCart] = useState(initialSale.cart)
+  // The newest cart synchronously: a path that fires its toast outside the
+  // state updater reads this ref so consecutive additions in one batch
+  // accumulate instead of replacing each other.
+  const cartRef = useRef<CartItem[]>(initialSale.cart)
+  useEffect(() => { cartRef.current = cart }, [cart])
   const [selectedCustomer, setSelectedCustomer] = useState(initialSale.selectedCustomer)
   const [selectedVehicle, setSelectedVehicle] = useState(initialSale.selectedVehicle)
 
@@ -1702,51 +1710,57 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     // item and the same price are only merged when they are served by the
     // same people with the same shares.
     const newPerformers = performersForNewLine(item.kind)
+    const applyCart = (next: CartItem[]) => {
+      cartRef.current = next
+      setCart(next)
+    }
 
     if (isReturnMode) {
+      // The toast is fired before setCart: a side effect inside a state
+      // updater runs during render, warns React, and fires twice in StrictMode.
+      const prev = cartRef.current
       // Manual entry (owner decision): the return is not tied to an invoice,
       // so the line comes from the grid itself. It carries the catalogue
       // price of the item (the cashier may edit it on the line) and the
       // quantity of a return line is negative. A line without an invoice has
       // no original line of a sale and no people of its own.
       if (!returnAgainstSale) {
-        setCart(prev => {
-          const existing = prev.find(c =>
-            c.itemId === item.id &&
-            cartPricesEqual(c.unitPrice, price, currencyCode) &&
-            !c.originalSaleItemId &&
-            !c.serialNumberIds?.length &&
-            !c.performers?.length,
-          )
-          if (existing) {
-            const mergedQuantity = addCartQuantity(existing.quantity, -1)
-            if (mergedQuantity === null) {
-              toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
-              return prev
-            }
-            return prev.map(c =>
-              c.cartLineId === existing.cartLineId
-                ? {
-                    ...c,
-                    quantity: mergedQuantity,
-                    total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
-                  }
-                : c
-            )
+        const existing = prev.find(c =>
+          c.itemId === item.id &&
+          cartPricesEqual(c.unitPrice, price, currencyCode) &&
+          !c.originalSaleItemId &&
+          !c.serialNumberIds?.length &&
+          !c.performers?.length,
+        )
+        if (existing) {
+          const mergedQuantity = addCartQuantity(existing.quantity, -1)
+          if (mergedQuantity === null) {
+            toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
+            return
           }
-          toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
-          return [...prev, {
-            cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-            itemId: item.id,
-            name: formatItemLabel(item, company.businessType),
-            quantity: -1,
-            unitPrice: price,
-            total: moneyNumber(mulMoney(toAmountText(price), '-1', currencyCode), currencyCode),
-            taxTemplateId: item.taxTemplateId || null,
-            performers: undefined,
-            itemKind: item.kind,
-          }]
-        })
+          applyCart(prev.map(c =>
+            c.cartLineId === existing.cartLineId
+              ? {
+                  ...c,
+                  quantity: mergedQuantity,
+                  total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
+                }
+              : c
+          ))
+          return
+        }
+        toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
+        applyCart([...prev, {
+          cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          itemId: item.id,
+          name: formatItemLabel(item, company.businessType),
+          quantity: -1,
+          unitPrice: price,
+          total: moneyNumber(mulMoney(toAmountText(price), '-1', currencyCode), currencyCode),
+          taxTemplateId: item.taxTemplateId || null,
+          performers: undefined,
+          itemKind: item.kind,
+        }])
         return
       }
 
@@ -1757,125 +1771,123 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       // is added carries the id of the line of the invoice and the price it
       // was sold for, and the quantity of the cart can never be more than
       // what is left of that line of the invoice.
-      setCart(prev => {
-        const invoiceLines = invoiceLinesOf(item.id, price)
-        if (invoiceLines.length === 0) {
-          // The item was never sold on this invoice: there is nothing of it
-          // to return.
-          toast.warning(t('posPage.returnQuantityLimited', {
-            name: item.name,
-            countText: '0',
-          }))
-          return prev
-        }
+      const invoiceLines = invoiceLinesOf(item.id, price)
+      if (invoiceLines.length === 0) {
+        // The item was never sold on this invoice: there is nothing of it
+        // to return.
+        toast.warning(t('posPage.returnQuantityLimited', {
+          name: item.name,
+          countText: '0',
+        }))
+        return
+      }
 
-        // The line of the invoice that still has room for one more unit. The
-        // line of the same price comes first, and a line that was returned
-        // in full is left out.
-        const withRoom = invoiceLines.find((line) => {
-          const remainingOfLine = returnRemainingByLine[line.id]
-            ?? returnRemainingByItem[line.itemKey]
-          if (remainingOfLine === undefined) return false
-          const already = sumCartQuantities(
-            prev.filter(c => c.originalSaleItemId === line.id).map(c => c.quantity),
-          ) ?? 0
-          const wanted = addCartQuantity(already, -1) ?? already
-          const capped = capReturnQuantity({
-            wanted,
-            alreadyInCart: 0,
-            remaining: remainingOfLine,
-          })
-          return Math.min(0, capped - already) < 0
-        })
-        const invoiceLine = withRoom ?? invoiceLines[0]
-        const invoiceLineId = invoiceLine.id
-        const linePrice = invoiceLine.unitPrice
-        const remaining = returnRemainingByLine[invoiceLineId]
-          ?? returnRemainingByItem[invoiceLine.itemKey]
-        if (remaining === undefined) {
-          // What is left of the line is unknown, so the line is not offered:
-          // the original quantity is never used instead.
-          toast.warning(t('posPage.returnQuantityLimited', {
-            name: item.name,
-            countText: '0',
-          }))
-          return prev
-        }
-
-        // What the cart already carries for that line of the invoice. The
-        // other lines of the same line of the invoice are counted too (a
-        // serial line is one line per serial), so the cap is the cap of the
-        // invoice and not the cap of one line.
-        const alreadyForLine = sumCartQuantities(
-          prev
-            .filter(c => c.originalSaleItemId === invoiceLineId)
-            .map(c => c.quantity),
+      // The line of the invoice that still has room for one more unit. The
+      // line of the same price comes first, and a line that was returned
+      // in full is left out.
+      const withRoom = invoiceLines.find((line) => {
+        const remainingOfLine = returnRemainingByLine[line.id]
+          ?? returnRemainingByItem[line.itemKey]
+        if (remainingOfLine === undefined) return false
+        const already = sumCartQuantities(
+          prev.filter(c => c.originalSaleItemId === line.id).map(c => c.quantity),
         ) ?? 0
-        const wantedForLine = addCartQuantity(alreadyForLine, -1) ?? alreadyForLine
-        const cappedTotal = capReturnQuantity({
-          wanted: wantedForLine,
+        const wanted = addCartQuantity(already, -1) ?? already
+        const capped = capReturnQuantity({
+          wanted,
           alreadyInCart: 0,
-          remaining,
+          remaining: remainingOfLine,
         })
-        // The extra quantity the line of the invoice still has room for. It
-        // is never positive: a line of a return never carries more than it
-        // did.
-        const extra = Math.min(0, cappedTotal - alreadyForLine)
-        if (extra === 0) {
-          // Nothing is left of that line of the invoice: it was returned in
-          // full, or the cart already carries all of it.
-          toast.warning(t('posPage.returnQuantityLimited', {
-            name: item.name,
-            countText: String(Math.abs(cappedTotal)),
-          }))
-          return prev
-        }
-
-        // Station 4.3: a return line is only merged with a line of the same
-        // original sale. A line of a serial is never touched: the serial of
-        // a line is chosen on the line itself.
-        const existing = prev.find(c =>
-          c.originalSaleItemId === invoiceLineId &&
-          !c.serialNumberIds?.length,
-        )
-
-        const mergedQuantity = existing ? addCartQuantity(existing.quantity, extra) : null
-        if (existing && mergedQuantity === null) {
-          toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
-          return prev
-        }
-        if (existing) {
-          return prev.map(c =>
-            c.cartLineId === existing.cartLineId
-              ? {
-                  ...c,
-                  quantity: mergedQuantity as number,
-                  total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
-                }
-              : c
-          )
-        } else {
-          toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
-          return [...prev, {
-            cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-            itemId: item.id,
-            name: formatItemLabel(item, company.businessType),
-            quantity: extra,
-            unitPrice: linePrice,
-            total: moneyNumber(mulMoney(toAmountText(linePrice), String(extra), currencyCode), currencyCode),
-            // Station QA (fix round 3, P2-4): the line of the invoice this
-            // line comes from. The server matches the return of the invoice
-            // on this id, and the screen caps the quantity of the line with
-            // what is left of it.
-            originalSaleItemId: invoiceLineId,
-            // Station 4.3: a line the cashier adds from the grid does not
-            // belong to a line of the original sale, so it has no people of
-            // its own. The server copies the people of the original line
-            // only when the match is unambiguous.
-            performers: undefined,
-          }]
-        }
+        return Math.min(0, capped - already) < 0
       })
+      const invoiceLine = withRoom ?? invoiceLines[0]
+      const invoiceLineId = invoiceLine.id
+      const linePrice = invoiceLine.unitPrice
+      const remaining = returnRemainingByLine[invoiceLineId]
+        ?? returnRemainingByItem[invoiceLine.itemKey]
+      if (remaining === undefined) {
+        // What is left of the line is unknown, so the line is not offered:
+        // the original quantity is never used instead.
+        toast.warning(t('posPage.returnQuantityLimited', {
+          name: item.name,
+          countText: '0',
+        }))
+        return
+      }
+
+      // What the cart already carries for that line of the invoice. The
+      // other lines of the same line of the invoice are counted too (a
+      // serial line is one line per serial), so the cap is the cap of the
+      // invoice and not the cap of one line.
+      const alreadyForLine = sumCartQuantities(
+        prev
+          .filter(c => c.originalSaleItemId === invoiceLineId)
+          .map(c => c.quantity),
+      ) ?? 0
+      const wantedForLine = addCartQuantity(alreadyForLine, -1) ?? alreadyForLine
+      const cappedTotal = capReturnQuantity({
+        wanted: wantedForLine,
+        alreadyInCart: 0,
+        remaining,
+      })
+      // The extra quantity the line of the invoice still has room for. It
+      // is never positive: a line of a return never carries more than it
+      // did.
+      const extra = Math.min(0, cappedTotal - alreadyForLine)
+      if (extra === 0) {
+        // Nothing is left of that line of the invoice: it was returned in
+        // full, or the cart already carries all of it.
+        toast.warning(t('posPage.returnQuantityLimited', {
+          name: item.name,
+          countText: String(Math.abs(cappedTotal)),
+        }))
+        return
+      }
+
+      // Station 4.3: a return line is only merged with a line of the same
+      // original sale. A line of a serial is never touched: the serial of
+      // a line is chosen on the line itself.
+      const existing = prev.find(c =>
+        c.originalSaleItemId === invoiceLineId &&
+        !c.serialNumberIds?.length,
+      )
+
+      const mergedQuantity = existing ? addCartQuantity(existing.quantity, extra) : null
+      if (existing && mergedQuantity === null) {
+        toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
+        return
+      }
+      if (existing) {
+        applyCart(prev.map(c =>
+          c.cartLineId === existing.cartLineId
+            ? {
+                ...c,
+                quantity: mergedQuantity as number,
+                total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(mergedQuantity), currencyCode), currencyCode),
+              }
+            : c
+        ))
+      } else {
+        toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
+        applyCart([...prev, {
+          cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          itemId: item.id,
+          name: formatItemLabel(item, company.businessType),
+          quantity: extra,
+          unitPrice: linePrice,
+          total: moneyNumber(mulMoney(toAmountText(linePrice), String(extra), currencyCode), currencyCode),
+          // Station QA (fix round 3, P2-4): the line of the invoice this
+          // line comes from. The server matches the return of the invoice
+          // on this id, and the screen caps the quantity of the line with
+          // what is left of it.
+          originalSaleItemId: invoiceLineId,
+          // Station 4.3: a line the cashier adds from the grid does not
+          // belong to a line of the original sale, so it has no people of
+          // its own. The server copies the people of the original line
+          // only when the match is unambiguous.
+          performers: undefined,
+        }])
+      }
       return
     }
 
@@ -2167,6 +2179,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   function clearCart() {
     saleGeneration.current += 1
     const initial = createInitialSaleState(posProfile)
+    cartRef.current = initial.cart
+    cancelIdempotencyRef.current = null
     setCart(initial.cart)
     setSelectedCustomer(initial.selectedCustomer)
     setSelectedVehicle(initial.selectedVehicle)
@@ -3121,6 +3135,24 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
   const paymentBlocked = paymentBlockedNow()
   const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, needsRestaurantReview)
+  const orderHasSent = !!confirmedBill && (
+    confirmedBill.hasSent === true ||
+    (confirmedBill.items ?? []).some(line => (line.sentQuantity ?? 0) > 0)
+  )
+  // The cancel action fails closed: it is offered only when the resolved
+  // permissions (never the system defaults) and the confirmed server bill
+  // agree that the server will accept the cancel. Pending or stale
+  // permissions, a missing bill, a role without takeRestaurantOrders, an
+  // order type outside the role list and a sent order without
+  // manageRestaurantOrders all hide the button.
+  const canCancelOrder =
+    !permissionsPending &&
+    !!confirmedBill &&
+    canTakeRestaurantOrders &&
+    (!confirmedBill.orderType || (orderTypesOfRole as readonly string[]).includes(confirmedBill.orderType)) &&
+    (!orderHasSent || canManageRestaurantOrders)
+  const cancelOrderInFlightRef = useRef(false)
+  const cancelIdempotencyRef = useRef<{ orderId: string; expectedUpdatedAt: string; key: string; body: string } | null>(null)
 
   function hasPendingOrderAttempt(orderId: string) {
     if (!userId) return false
@@ -3140,15 +3172,135 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     })
   }
 
-  function parkOpenOrder() {
-    if (registerBusy || !canParkOpenOrder || !restaurantOrderId) return
-    if (hasPendingOrderAttempt(restaurantOrderId)) {
+  function parkOpenOrder(): boolean {
+    if (!canParkOpenOrder || !restaurantOrderId) return false
+    if (registerBusy || restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
+        hasPendingOrderAttempt(restaurantOrderId)) {
       toast.error(t('openOrders.pendingCommand'))
-      return
+      return false
     }
-    if (!restaurantQueue.park()) return
+    if (!restaurantQueue.park()) return false
     clearCart()
     setOrderType('dine_in')
+    return true
+  }
+
+  // Clearing a cart that is bound to a server restaurant order either keeps
+  // that order open (park) or cancels it on the server. Returns false when
+  // the order may not be parked or cleared now, so the dialog stays open.
+  function parkServerOrder(): boolean {
+    if (canParkOpenOrder) return parkOpenOrder()
+    if (restaurantOrderId && (
+      restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
+      hasPendingOrderAttempt(restaurantOrderId)
+    )) {
+      toast.error(t('openOrders.pendingCommand'))
+      return false
+    }
+    // A table order is not one of the parked register orders: the local
+    // register lets it go and the server keeps the order and its table open.
+    clearCart()
+    setOrderType('dine_in')
+    return true
+  }
+
+  async function cancellationReasonForOrder(): Promise<string> {
+    // A transient failure of the reasons read may not hide the custom reasons
+    // of the company: ask once more before the built-in fallback.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch('/api/cancellation-reasons?documentType=sales_order')
+        if (res.ok) {
+          const data = await res.json()
+          if (Array.isArray(data)) {
+            const found = data.find((row: unknown) => {
+              const value = (row as { reason?: unknown } | null)?.reason
+              return typeof value === 'string' && value.trim().length > 0
+            }) as { reason: string } | undefined
+            if (found) return found.reason.trim()
+          }
+        }
+      } catch {
+        // Retry once before falling back to the built-in reason.
+      }
+    }
+    return BUILTIN_REASONS.customerRequest.value
+  }
+
+  async function cancelRestaurantOrder(): Promise<{ ok: boolean; error?: string }> {
+    if (!restaurantOrderId) return { ok: false, error: kitchenText('cancelOrderFailed') }
+    if (cancelOrderInFlightRef.current) {
+      return { ok: false, error: t('openOrders.pendingCommand') }
+    }
+    if (restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
+        hasPendingOrderAttempt(restaurantOrderId)) {
+      return { ok: false, error: t('openOrders.pendingCommand') }
+    }
+    const expectedUpdatedAt = restaurantQueue.current()?.updatedAt ?? confirmedBill?.updatedAt
+    if (!expectedUpdatedAt) return { ok: false, error: kitchenText('cancelOrderFailed') }
+    // One key and one body per (order, version): a retry after a lost response
+    // replays the same cancel command with the body of the first attempt, so
+    // the server never receives the same key with a different reason.
+    const previous = cancelIdempotencyRef.current
+    const reusable = previous && previous.orderId === restaurantOrderId &&
+      previous.expectedUpdatedAt === expectedUpdatedAt
+      ? previous
+      : null
+    const idempotencyKey = reusable?.key ?? crypto.randomUUID()
+    cancelOrderInFlightRef.current = true
+    setRestaurantPending(true)
+    try {
+      let requestBody = reusable?.body
+      if (requestBody === undefined) {
+        const reason = await cancellationReasonForOrder()
+        requestBody = JSON.stringify({
+          status: 'cancelled',
+          cancellationReason: reason,
+          expectedUpdatedAt,
+        })
+      }
+      cancelIdempotencyRef.current = {
+        orderId: restaurantOrderId,
+        expectedUpdatedAt,
+        key: idempotencyKey,
+        body: requestBody,
+      }
+      const res = await fetch(`/api/restaurant-orders/${encodeURIComponent(restaurantOrderId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        body: requestBody,
+      })
+      if (!res.ok) {
+        // A refusal is final for this version: the next attempt starts fresh.
+        if (res.status >= 400 && res.status < 500) cancelIdempotencyRef.current = null
+        if (res.status === 409) void refreshRestaurantVersion()
+        const body = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null
+        const code = typeof body?.code === 'string' ? body.code : null
+        let error: string | null = null
+        if (code === 'INSUFFICIENT_PERMISSIONS') error = kitchenText('cancelOrderPermissionDenied')
+        else if (code === 'ORDER_TYPE_NOT_ALLOWED') error = kitchenText('cancelOrderTypeNotAllowed')
+        else if (code === 'CONFLICT' || res.status === 409) error = kitchenText('cancelOrderConflict')
+        else {
+          const descriptor = resolveErrorDescriptor(body)
+          error = descriptor ? errorDisplay.describe(descriptor) : null
+        }
+        return { ok: false, error: error ?? kitchenText('cancelOrderFailed') }
+      }
+      const confirmed = (await res.json().catch(() => null)) as { id?: string; status?: string } | null
+      if (confirmed?.id !== restaurantOrderId || !restaurantCommandSucceeded('cancel', confirmed)) {
+        return { ok: false, error: kitchenText('cancelOrderFailed') }
+      }
+      cancelIdempotencyRef.current = null
+      toast.success(kitchenText('orderCancelled'))
+      void fetchTables()
+      return { ok: true }
+    } catch {
+      // Unknown outcome: keep the key and the body so the retry replays the same request.
+      return { ok: false, error: kitchenText('cancelOrderFailed') }
+    } finally {
+      cancelOrderInFlightRef.current = false
+      setRestaurantPending(false)
+    }
   }
   useEffect(()=>{
     if(!config.enableKitchenSend||!userId||restaurantOrderId||cart.length||requestedBill||
@@ -4257,6 +4409,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             } : undefined}
             onSendToKitchen={config.enableKitchenSend && canTakeRestaurantOrders ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
+            canCancelOrder={canCancelOrder}
+            onParkOrder={parkServerOrder}
+            onCancelOrder={cancelRestaurantOrder}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
             restaurantReview={restaurantQueue.reviewDraft()
               ? {label:t('reviewDraft'),onReview:()=>setReviewOpen(true)}

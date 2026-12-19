@@ -212,7 +212,7 @@ export function ToastContainer() {
             <SdkToastClose
               aria-label={t('toast.dismiss')}
               onMouseDown={(e) => e.preventDefault()}
-              className="relative h-auto w-auto p-0.5 text-current hover:text-current hover:bg-black/5 rounded transition-colors"
+              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-0.5 text-current hover:text-current hover:bg-black/5 rounded transition-colors"
             >
               <X size={14} aria-hidden="true" />
             </SdkToastClose>

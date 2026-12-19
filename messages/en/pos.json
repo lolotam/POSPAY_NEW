@@ -427,7 +427,16 @@
     "staffForNewLinesPlaceholder": "Not assigned",
     "staffForNewLinesNone": "Not assigned",
     "quantityLabel": "Quantity of {name}",
-    "unitPriceLabel": "Unit price of {name}"
+    "unitPriceLabel": "Unit price of {name}",
+    "clearOrderTitle": "Keep or cancel this order?",
+    "clearOrderDescription": "This cart belongs to an open restaurant order. Park keeps the order open and clears the cart. Cancel order cancels it on the server and frees its table.",
+    "clearOrderPark": "Park order",
+    "clearOrderCancel": "Cancel order",
+    "cancelOrderFailed": "Could not cancel the order",
+    "cancelOrderConflict": "The order changed by someone else. Refresh and try again.",
+    "cancelOrderPermissionDenied": "You do not have permission to cancel this order.",
+    "cancelOrderTypeNotAllowed": "Your role cannot cancel this order type.",
+    "orderCancelled": "Order cancelled"
   },
   "orderType": {
     "dineIn": "Dine In",

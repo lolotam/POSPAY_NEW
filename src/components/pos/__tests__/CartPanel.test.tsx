@@ -904,4 +904,19 @@ describe('CartPanel touch targets (T003)', () => {
       expect(props.onSetQuantityDirectly).toHaveBeenCalledWith('line-1', 2.5)
     })
   })
+
+  it('hides Cancel order when canCancelOrder is not given (GR-001 fail-closed default)', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderCartPanel({
+      restaurantOrderId: 'order-1',
+      onParkOrder: jest.fn(),
+      onCancelOrder: jest.fn(async () => ({ ok: true })),
+    })
+
+    await screen.findByText('Brake Pad')
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: 'Park order' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  })
 })

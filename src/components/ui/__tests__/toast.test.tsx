@@ -450,6 +450,15 @@ describe('Toast announcements and close button accessibility (regression)', () =
     disconnect()
     expect(writes).toEqual(['Added before mount'])
   })
+
+  it('gives the dismiss button a 44px hit area on phone and tablet', () => {
+    renderWithIntl(<ToastContainer />)
+    act(() => {
+      toast.info('Dismiss target', 0)
+    })
+    const dismiss = screen.getByRole('button', { name: 'Dismiss notification' })
+    expect(dismiss).toHaveClass('min-h-[44px]', 'min-w-[44px]', 'inline-flex', 'items-center', 'justify-center')
+  })
 })
 
 describe('Toast timers and dismissal', () => {
