@@ -481,7 +481,14 @@ BEGIN
     -- a sale never goes back to 'held': the money of the customer is owed to
     -- the customer, and the appointment was consumed by the sale. Only a
     -- deposit that never touched a sale may wait for the staff again.
-    WHEN 'refund_due' THEN (NEW.state = 'settled' OR (NEW.state = 'held' AND OLD.sale_id IS NULL))
+    -- Station 4.11 (review): a partial refund that is settled after the visit
+    -- was marked no_show leaves the money of the customer waiting for the
+    -- no-show decision, not held again by the staff.
+    WHEN 'refund_due' THEN (NEW.state = 'settled' OR (NEW.state = 'held' AND OLD.sale_id IS NULL)
+      OR (NEW.state = 'decision_due' AND OLD.sale_id IS NULL AND EXISTS (
+        SELECT 1 FROM public.service_appointments AS appointment
+        WHERE appointment.tenant_id = NEW.tenant_id AND appointment.id = NEW.appointment_id
+          AND appointment.status = 'no_show')))
     WHEN 'settled' THEN NEW.state IN ('refund_due')
     ELSE false
   END) THEN

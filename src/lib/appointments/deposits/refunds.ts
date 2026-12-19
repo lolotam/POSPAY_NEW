@@ -239,6 +239,12 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     // the application that answered DEPOSIT_REMAINING_CAP is dead: the
     // database answers before the application can.
     const now = await bookingClock(tx)
+    // When the last open request of the deposit is settled, the money that is
+    // left waits for the no-show decision if the visit was missed: it is not
+    // held again, or readNoShowAttention and disposeNoShow lose it.
+    const remainingState = remaining === amount ? 'settled'
+      : otherReserved > BigInt(0) ? 'refund_due'
+      : booking.status === 'no_show' ? 'decision_due' : 'held'
 
     if (mutation.action === 'selectRefund') {
       if (instruction) return bookingFailure('DEPOSIT_REFUND_CHANGED', 409)
@@ -365,7 +371,7 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
         state: 'confirmed', evidence: creditTransactionId, updatedAt: now, version: instruction.version + 1,
       }).where(scope)
       await tx.update(serviceDeposits).set({
-        state: remaining === amount ? 'settled' : otherReserved > BigInt(0) ? 'refund_due' : 'held',
+        state: remainingState,
         updatedAt: now, version: deposit.version + 1,
       }).where(and(eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.id, deposit.id)))
       return bookingSuccess({ id: refundId, state: 'confirmed', version: instruction.version + 1 })
@@ -449,7 +455,7 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       state: 'confirmed', evidence: proof, updatedAt: now, version: instruction.version + 1,
     }).where(scope)
     await tx.update(serviceDeposits).set({
-      state: remaining === amount ? 'settled' : otherReserved > BigInt(0) ? 'refund_due' : 'held',
+      state: remainingState,
       updatedAt: now, version: deposit.version + 1,
     }).where(and(eq(serviceDeposits.tenantId, tenantId), eq(serviceDeposits.id, deposit.id)))
     return bookingSuccess({ id: refundId, eventId: firstEventId, state: 'confirmed', version: instruction.version + 1,

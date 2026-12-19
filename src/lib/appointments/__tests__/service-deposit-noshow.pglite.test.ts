@@ -234,3 +234,65 @@ it.each(['credit', 'refund'] as const)('records a missed visit once and resolves
   expect((await pg.query("SELECT count(*)::int AS count FROM service_appointment_events WHERE appointment_id=$1 AND kind='no_show'", [id])).rows)
     .toEqual([{ count: 1 }])
 })
+
+it.each(['credit', 'refund'] as const)('keeps the remainder of a missed visit for the no-show decision after a partial refund (%s)', async method => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2020-01-01' })
+  const params = Promise.resolve({ id })
+  const deposit = randomUUID()
+  await pg.transaction(async tx => {
+    await seedCollectedDeposit(tx, { tenantId: a.tenantId, appointmentId: id, customerId: a.customer,
+      actorId: a.actor, branchId: a.east, currency: 'KWD', openingId: a.register.openingId },
+    { depositId: deposit, amount: '5' })
+  })
+  const intent = { action: 'decrease', amount: '2', expectedVersion: 1, reason: 'Approved partial refund' }
+  const issued = await approve(request('POST', intent, randomUUID()), { params })
+  expect(issued.status).toBe(201)
+  const { approvalId } = await issued.json()
+  expect((await adjust(request('POST', { ...intent, approvalId }, randomUUID()), { params })).status).toBe(200)
+  const [partial] = (await pg.query<{ id: string }>(
+    "SELECT id FROM service_deposit_refunds WHERE deposit_id=$1 AND purpose='adjustment'", [deposit])).rows
+  expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows)
+    .toEqual([{ state: 'refund_due' }])
+  // The visit is missed while the partial refund is still open.
+  expect((await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(200)
+  expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows)
+    .toEqual([{ state: 'refund_due' }])
+  const payoutParams = Promise.resolve({ id, refundId: partial.id })
+  expect((await selectRefund(request('POST', { method: 'cash', amount: '2', version: 1 }, randomUUID()),
+    { params: payoutParams })).status).toBe(200)
+  expect((await confirmRefund(request('POST', { version: 2, reference: 'partial-cash', confirmed: true,
+    openingId: a.register.openingId, profileId: a.register.profileId }, randomUUID()),
+    { params: payoutParams })).status).toBe(200)
+  const [after] = (await pg.query<{ state: string; version: number }>(
+    'SELECT state, version FROM service_deposits WHERE id=$1', [deposit])).rows
+  expect(after.state).toBe('decision_due')
+  expect((await pg.query('SELECT collected, refunded, credited, refund_reserved FROM service_deposits WHERE id=$1',
+    [deposit])).rows).toEqual([{ collected: '5.000', refunded: '2.000', credited: '0.000', refund_reserved: '0.000' }])
+  const alerts = await attention(request())
+  expect(alerts.status).toBe(200)
+  expect((await alerts.json()).rows).toEqual([expect.objectContaining({ id, status: 'no_show',
+    state: 'decision_due', amount: '3.000' })])
+  expect((await disposition(request('POST', { method, expectedAppointmentVersion: 2,
+    expectedDepositVersion: after.version, amount: '3' }, randomUUID()), { params })).status).toBe(200)
+  if (method === 'credit') {
+    expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows)
+      .toEqual([{ state: 'settled' }])
+    expect((await pg.query('SELECT balance FROM customers WHERE id=$1', [a.customer])).rows)
+      .toEqual([{ balance: '3.000' }])
+  } else {
+    expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows)
+      .toEqual([{ state: 'refund_due' }])
+    const [refund] = (await pg.query<{ id: string }>(
+      "SELECT id FROM service_deposit_refunds WHERE deposit_id=$1 AND purpose='no_show'", [deposit])).rows
+    const noShowParams = Promise.resolve({ id, refundId: refund.id })
+    expect((await selectRefund(request('POST', { method: 'cash', amount: '3', version: 1 }, randomUUID()),
+      { params: noShowParams })).status).toBe(200)
+    expect((await confirmRefund(request('POST', { version: 2, reference: 'no-show-remainder', confirmed: true,
+      openingId: a.register.openingId, profileId: a.register.profileId }, randomUUID()),
+      { params: noShowParams })).status).toBe(200)
+    expect((await pg.query('SELECT state FROM service_deposits WHERE id=$1', [deposit])).rows)
+      .toEqual([{ state: 'settled' }])
+  }
+})
