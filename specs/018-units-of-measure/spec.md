@@ -161,6 +161,7 @@ A refusal response contains a stable `code` and a human-readable `error`. The us
 | 400 | `UOM_SUPPLIER_RETURN_OVER_QUANTITY` | A supplier return exceeds the original purchase line's remaining returnable quantity. |
 | 400 | `UOM_SERIAL_COUNT_MISMATCH` | The number of serials does not match the required physical quantity. |
 | 400 | `UOM_SERIAL_INVALID` | A serial is duplicated, unavailable, unrelated to the item or otherwise ineligible. |
+| 409 | `SPLIT_SERIAL_UNAVAILABLE` | A protected split cannot secure the required physical device count or an owned device is unavailable at issue. |
 | 400 | `UOM_MEASUREMENT_INVALID` | A scale measurement is missing, invalid, non-positive or uses an unsupported measurement configuration. |
 | 400 | `UOM_NOT_WEIGHABLE` | Scale-based pricing or stock deduction is requested for an item that is not weighable. |
 | 409 | `UOM_OFFLINE_CONVERSION_CONFLICT` | An offline sale's captured conversion cannot be verified or reconciled without changing its commercial or physical meaning. |
@@ -705,6 +706,7 @@ Received, accepted and rejected quantities MUST remain distinguishable in the se
 1. Receive five cartons at 6.000 KWD each. Accept four and reject one.
 2. The receipt records 120 received pieces worth 30.000 KWD, 96 accepted pieces worth 24.000 KWD and 24 rejected pieces worth 6.000 KWD.
 3. Declaring five received, four accepted and two rejected returns HTTP 400 `UOM_RECEIPT_MISMATCH`.
+4. Accept three pieces with an inclusive 1.000 KWD total, 0.950 subtotal and two recorded tax components of 0.030 and 0.020, eligible cost 0.950. Change the tax template before billing one then two. The two invoices reproduce 0.317 + 0.633 subtotal, 0.010 + 0.020 and 0.007 + 0.013 tax, and 0.950 combined cost. Submission and cancellation use these saved shares. Repeat with an applicable discount and verify exact exhaustion by component, excluding rejected units.
 
 **FR-027 — Accepted inventory only**
 
@@ -728,7 +730,7 @@ Creating an invoice for stock already received MUST NOT add that stock a second 
 4. **Given** ten cartons ordered at 6.000 KWD each and four received and invoiced for 24.000 KWD, **When** six more are received and accepted, then billed on a second invoice, **Then** HTTP 200 leaves 240 pieces in stock, 96 and 144 pieces billed respectively, obligations of 24.000 and 36.000 KWD and zero open quantity. Replaying the same keyed command creates no third obligation.
 5. **Given** 96 accepted pieces already billed for 24.000 KWD and 144 still unreceived, **When** a new invoice claims one more piece, **Then** HTTP 400 `UOM_INVOICE_OVER_QUANTITY` preserves stock 96 and liability 24.000 KWD. Apply the same refusal to rejected pieces and repeated entries totalling 145 against 144 newly accepted pieces, preserving stock 240 and the first invoice in the latter case.
 6. **Given** both invoices in AC-4, **When** the second receipt-backed invoice is validly cancelled, **Then** HTTP 200 leaves stock 240, active billing 96 pieces for 24.000 KWD and 144 billable for 36.000 KWD. Rebilling them once restores 60.000 KWD without receiving again.
-7. **Given** 24 accepted pieces worth 6.000 KWD, **When** a v1 invoice bills 12 pieces for 3.000 KWD and is retried with the same `Idempotency-Key`, **Then** HTTP 200 returns the original invoice. Stock remains 24 and 12 pieces worth 3.000 KWD remain billable. A changed payload under that key or a missing key gives HTTP 400 `UOM_SNAPSHOT_INVALID`. A new key claiming 6.000 KWD for the remaining 12 gives HTTP 400 `UOM_TOTAL_MISMATCH`. Each refusal preserves the balance.
+7. **Given** 24 accepted pieces worth 6.000 KWD, **When** a v1 invoice bills 12 pieces for 3.000 KWD and is retried with the same `Idempotency-Key`, **Then** HTTP 200 returns the original invoice. Stock remains 24 and 12 pieces worth 3.000 KWD remain billable. A changed payload under that key or a missing key gives HTTP 400 `UOM_SNAPSHOT_INVALID`. A new key claiming 6.000 KWD for the remaining 12 gives HTTP 400 `UOM_TOTAL_MISMATCH`. Each refusal preserves the balance. After seven-day cache cleanup the same key still returns that invoice, even after cancellation. Reuse with changed input still fails. Cancellation releases the allocation once and only a distinct command may rebill it.
 
 **FR-029 — Purchase cancellation, reversal and supplier returns**
 
@@ -741,6 +743,7 @@ Purchase cancellation, reversal and supplier returns MUST use the original conve
 3. In an independent full cancellation, reverse all 48 pieces and the eligible 12.000 KWD.
 4. Attempting to return 49 pieces against the original 48 returns HTTP 400 `UOM_SUPPLIER_RETURN_OVER_QUANTITY`.
 5. Naming a different accessible purchase's source line returns HTTP 400 `UOM_RETURN_LINE_MISMATCH`.
+6. DELETE removes only an eligible unposted, unpaid, unlinked draft. Refuse physical deletion of pending, posted, billed or source-linked documents with the existing HTTP 400 state protection. Cancel an eligible linked invoice instead. Preserve its lines, serial, cost, movement and replay evidence, restore only its billing allowance and reverse only its own effects once. Retry cannot erase history or release the claim again.
 
 **FR-030 — Comparable supplier quotations**
 
@@ -825,6 +828,7 @@ Checkout, stock deduction, stock movements and cost-of-goods calculations MUST u
 1. Sell one carton and five pieces of W. Validation and movements account for exactly 29 pieces.
 2. Stock falls from 48 to 19, revenue is 10.150 KWD and cost of goods sold is 7.250 KWD.
 3. A submitted base quantity of 28 for the same sale returns HTTP 400 `UOM_BASE_QTY_MISMATCH`.
+4. Sell 24 pieces at a cost of 0.250 KWD each. After a purchase changes the current cost to 0.400, return three. The original line retains 6.000 KWD COGS, the return reverses 0.750 and 5.250 remains for 21 pieces in reports and future reversals. Cancelling the return restores 6.000. A fresh full void reverses exactly 6.000 once.
 
 **FR-038 — Weighed sale processing**
 
@@ -858,10 +862,10 @@ Existing modifier, discount, tax, serial-number, split-bill and POS profile rest
 3. An invalid required modifier selection returns HTTP 400 `MODIFIER_SELECTION_INVALID`.
 4. Splitting the valid 8.400 KWD bill into two 4.200 KWD payments consumes 24 pieces once. A payment split creates no new physical entitlement. For separate restaurant invoices preserve the commercial fractions and independently reversible physical allocations.
 5. A serial-numbered carton with eleven of twelve required serials returns HTTP 400 `UOM_SERIAL_COUNT_MISMATCH`.
-6. **Given** five pieces in stock and a 6.000 KWD five-piece carton split equally in money, **When** staff assign two pieces to A and three to B and issue both bills, **Then** HTTP 200 records 3.000 KWD per bill and two and three pieces respectively, leaving zero stock. Returning one B piece restores one and refunds 1.000 KWD to B alone. A retains two pieces and 3.000 KWD of entitlement.
+6. **Given** five pieces in stock and a 6.000 KWD five-piece carton split equally in money, **When** staff assign two pieces to A and three to B and issue both bills, **Then** HTTP 200 records 3.000 KWD per bill and two and three pieces respectively, leaving zero stock. Returning one B piece restores one and refunds 1.000 KWD to B alone. A retains two pieces and 3.000 KWD of entitlement. At 0.250 KWD cost per piece, A owns 0.500 and B owns 0.750 KWD COGS. B’s refund reverses 0.250 cost, leaving 0.500 on B and 0.500 on A.
 7. **Given** the unissued split in AC-6, **When** staff allocate 2.5 pieces each, **Then** HTTP 400 `UOM_QTY_NOT_DIVISIBLE` leaves five pieces and 0.000 KWD posted. Missing allocations give HTTP 400 `UOM_SNAPSHOT_INVALID` and totals of four or six give HTTP 400 `UOM_BASE_QTY_MISMATCH` with the same rollback.
 8. **Given** the issued bills before returns, **When** A claims B’s line, **Then** HTTP 400 `RETURN_LINE_NOT_IN_SALE` leaves stock zero and both 3.000 KWD bills unchanged. Claiming three against A’s own two gives HTTP 400 `RETURN_ITEM_OVER_QUANTITY` with zero refunded.
-9. **Given** both bills issued and no returns, **When** A is voided and reissued, **Then** HTTP 200 restores two pieces and reverses 3.000 KWD once, then consumes two and records 3.000 KWD once. Replay leaves stock zero. Only the replacement owns those two pieces. B retains three.
+9. **Given** both bills issued and no returns, **When** A is voided and reissued, **Then** HTTP 200 restores two pieces and reverses 3.000 KWD once, then consumes two and records 3.000 KWD once. Replay leaves stock zero. Only the replacement owns those two pieces. B retains three. With the AC-6 costs, reverse and reissue A’s 0.500 KWD only, including when current cost changes. A concurrent replacement issue can consume that allocation at most once.
 
 **FR-041 — Physical serial allocation**
 
@@ -874,6 +878,7 @@ Serial-number requirements MUST be evaluated against the number of physical base
 3. Supplying eleven serials for the carton returns HTTP 400 `UOM_SERIAL_COUNT_MISMATCH`.
 4. Supplying twelve entries containing an ineligible or duplicate serial returns HTTP 400 `UOM_SERIAL_INVALID`.
 5. A permitted commercial increment resulting in 1.2 devices returns HTTP 400 `UOM_QTY_NOT_DIVISIBLE`.
+6. Protect a permitted split payment for one S carton. Eleven available devices cause the existing HTTP 409 `SPLIT_SERIAL_UNAVAILABLE` before protection. With twelve, protect and approve, then issue five devices to the first bill, reserving seven for the second bill until its issue. Recheck availability before issue. Losing a required serial prevents issue. Retrying a successful issue creates no duplicate reservation, charge or serial movement.
 
 **FR-042 — Historical commercial presentation**
 
@@ -906,6 +911,7 @@ All reservation readers, including checkout and layaway completion, MUST interpr
 1. With 30 physical pieces and a 24-piece hold worth 8.400 KWD, competing checkout and layaway completion each calculate six available pieces.
 2. An independent seven-piece sale worth 2.450 KWD returns HTTP 400 `INSUFFICIENT_STOCK`.
 3. An independent six-piece sale worth 2.100 KWD succeeds. The remaining 24 physical pieces remain accounted for by the hold.
+4. Repeat AC-1 for work-order creation and insurance-estimate conversion. A competing seven-piece part cannot reserve seven. For that part alone expect HTTP 400 and no work order or part. Preserve the estimate skip and partial-conversion rules. Six succeed in independent fixtures. Replacing a qualifying own commitment counts it once. The unrelated hold remains 24.
 
 **FR-045 — Hold resumption**
 
@@ -973,7 +979,7 @@ Every new return line MUST identify its original sale or purchase line.
 2. Omitting the source line returns HTTP 400 `UOM_ORIGINAL_LINE_REQUIRED`.
 3. Naming an accessible line from another sale returns HTTP 400 `RETURN_LINE_NOT_IN_SALE`.
 4. Naming a mismatched accessible purchase line returns HTTP 400 `UOM_RETURN_LINE_MISMATCH`.
-5. A foreign-tenant line returns HTTP 400 `UOM_REFERENCE_INVALID`.
+5. A foreign-tenant line returns HTTP 400 `UOM_REFERENCE_INVALID`. Exercise AC-1–5 through the two new read-only return previews as applicable and through posting. Both previews enforce posting permissions and branch scope. An inaccessible source gives `400 UOM_REFERENCE_INVALID`, a missing permission `403 UOM_PERMISSION_DENIED`. No allowance or counter changes on preview.
 
 **FR-051 — Remaining physical return allowance**
 
@@ -1317,6 +1323,7 @@ Both ordinary and split restaurant settlement MUST use the same conversion seman
 2. Repeat from the same initial state using two 4.000 KWD payments. Total deduction and cost remain 1.000 kg and 1.200 KWD.
 3. Replaying the final settlement produces zero additional ingredient movement and 0.000 KWD additional cost.
 4. If the final aggregate is unrepresentable, HTTP 400 `UOM_QTY_NOT_REPRESENTABLE` preserves the pre-request stock and financial state.
+5. Exercise ordinary order completion and POS settlement independently. A stocked carton of 24 at 0.250 KWD cost consumes 24 and records 6.000 KWD COGS. With a required recipe, force a deduction failure after sale preparation. Both paths roll back sale, lines, stock, ingredients, order state, payment and GL together. Retry succeeds once.
 
 **FR-082 — Waste quantity and cost**
 
@@ -1457,6 +1464,7 @@ The migration MUST be repeatable without creating duplicate records or changing 
 2. The second run creates zero additional unit definitions and zero additional item mappings. Existing stable identifiers remain unchanged.
 3. A 48-piece stock balance, six reservations, 12-piece minimum and 12.000 KWD inventory value remain identical after both runs.
 4. A previously configured legitimate 24-piece alternative remains intact.
+5. In each tenant, each new vocabulary or mapping row contributes 300 bytes including index overhead. Compare incremental usage with a full recount after backfill, insert, delete and replay. The second backfill adds zero bytes. File usage is unchanged.
 
 #### K. Tenant isolation, permissions and transaction integrity
 
@@ -1482,6 +1490,7 @@ Every new tenant-owned reference MUST use an appropriate composite tenant foreig
 2. A direct database write combining company A's item with company B's mapping fails its composite reference constraints. The API returns HTTP 400 `UOM_REFERENCE_INVALID`.
 3. An accessible W12 mapping paired with W fails the item-bound constraint. The API returns HTTP 400 `UOM_ITEM_MISMATCH`.
 4. No invalid line, 24-piece deduction or 8.400 KWD posting survives either refusal.
+5. Preflight populated legacy receipt links before adding constraints. A missing parent, wrong tenant, different PO or mismatched item aborts migration with a scoped diagnostic and no ownership changes. On valid populated graphs, authorised test teardown removes one tenant’s dependent history before its sources without touching the other tenant.
 
 **FR-097 — Scoped tenant access**
 
@@ -1492,7 +1501,7 @@ All tenant reads and writes MUST run through the existing tenant-scoped helpers 
 1. Company A and B each use a unit code `carton` and barcode `000124`. Each authorised query returns only its own mapping, stock and 8.400 KWD price.
 2. Access without an authenticated company session returns HTTP 401 `UOM_AUTH_REQUIRED` for the unit-specific operation.
 3. A foreign reference returns HTTP 400 `UOM_REFERENCE_INVALID` and reveals no foreign names, quantities or prices.
-4. Review confirms explicit tenant predicates and tenant-scoped execution for every new read and write path.
+4. Review confirms explicit tenant predicates and tenant-scoped execution for every new read and write path. Capture SQL and bound values for receiving, PO invoicing, receipt and purchase cancellation, DELETE and warehouse availability. With two tenants and a branch-restricted actor verify tenant filters on each alias and mutation, scoped results and no out-of-scope effects. For import, AI and export, include unit-sensitive operations and the shared helpers they require. Record unrelated issues separately.
 
 **FR-098 — Ownership and actor scope**
 
@@ -1547,7 +1556,7 @@ Where stock locks are required, affected item rows MUST be acquired in determini
 1. Submit simultaneous requests listing W and W12 in opposite input orders. Each request contains one W carton and one W12 carton, representing 36 total physical pieces across the two items and 12.600 KWD at proportional prices.
 2. Both requests acquire shared item and stock rows in the documented deterministic order.
 3. Starting from 48 W pieces and 24 W12 pieces, two valid completed requests leave both items at zero and total sales at 25.200 KWD.
-4. No introduced deadlock or statement timeout occurs. Any configuration lock has a documented position shared by all relevant paths.
+4. No introduced deadlock or statement timeout occurs. Any configuration lock has a documented position shared by all relevant paths. Race checkout separately against transfer, bulk adjustment and stock-take completion on the same items. Include movement FK locks and compare stock and movements to a legal serial execution.
 
 **FR-103 — Stock, storage and ledger ordering**
 
@@ -1558,7 +1567,7 @@ Tracked inserts affecting `tenant_usage` and subsequent ledger locks MUST respec
 1. Execute a sale of one W carton for 8.400 KWD with automatic ledger posting enabled.
 2. The changed path acquires the required stock locks before tracked inserts affecting `tenant_usage`, then takes the applicable fiscal-year and account locks in the established order.
 3. The completed transaction deducts 24 pieces, records 6.000 KWD cost and posts its financial effects once.
-4. A concurrent reversal sharing those rows completes without an introduced `40P01` or `57014`.
+4. A concurrent reversal sharing those rows completes without an introduced `40P01` or `57014`. For split void, lock order and part ancestry before the sale, insert the replacement after stock locks and before GL, and run all reversals last. Race reissue and verify FR-040.AC-9.
 
 **FR-104 — Concurrent configuration consistency**
 
@@ -1605,6 +1614,7 @@ Transaction screens MUST clearly distinguish the selected commercial quantity fr
 2. Sale entry displays one carton, 24 pieces and 7.800 KWD for WD.
 3. A flour ingredient screen displays 250 g, 0.250 kg and 0.300 KWD.
 4. A refused 0.0025 kg physical posting displays the translated HTTP 400 `UOM_QTY_NOT_REPRESENTABLE` explanation and guidance to use a smaller suitable base unit.
+5. After one of 24 pieces is received, a null carton projection still shows 23 outstanding. Invoice existing accepted lines by their IDs. For combined receiving and billing, send one keyed command with exact decimal strings. Force invoice failure after receipt preparation and verify no receipt, progress, stock, cost, invoice, supplier or journal change. Retry with the same key commits once.
 
 **FR-108 — Base-unit stock reporting**
 
@@ -1781,12 +1791,15 @@ Additional proposed fields:
 | `purchase_receipt_items` | `base_quantity_accepted` | Physical quantity accepted |
 | `purchase_receipt_items` | `base_quantity_rejected` | Physical quantity rejected |
 | `purchase_receipt_items` | `unit_price`, `received_value`, `accepted_value`, `stock_posted` | Entered-unit price projection, allocated PO values and posting evidence. Rejected value equals received less accepted. |
+| `purchase_order_items`, `purchase_receipt_items`, `purchase_items` | `ordered_components`, `received_components` and `accepted_components`, `allocated_components` respectively | Frozen line subtotal, discounts, tax breakdown, total and eligible cost by source and stage |
+| `purchases` | `po_command_id`, `po_command_actor_id`, `po_command_hash`, `po_command_result` | Durable PO invoice identity and original response across cancellation and cache expiry |
 | `sales_order_items` | `fulfilled_base_quantity` | Cumulative fulfilled physical quantity |
 | `purchase_items` | `original_purchase_item_id` | Exact source line for supplier returns |
 | `purchase_items` | `purchase_order_item_id`, `purchase_receipt_item_id`, `stock_posted` | Identify accepted sources and whether the invoice itself moved stock |
 | `restaurant_bill_part_lines` | `allocated_base_quantity` | Saved physical share of a split order line before invoice issue |
 | `sale_items` | `original_sale_item_id` | Reuse the existing customer-return reference |
 | `sale_items` | `base_quantity` with existing split ancestry | Whole pieces assigned to this bill, independent of the commercial fraction |
+| `sale_items` | `line_cogs`, `returned_cogs` | Immutable original line cost or actual return allocation in currency units, including physical split shares |
 | `sale_items` | `measured_quantity` | Preserve the physical measurement when commercial quantity alone is insufficient |
 
 **Constraints**
@@ -1915,26 +1928,26 @@ Station 6.1 retains the exact source amount and quantity alongside the scale-thr
 
 #### Stock rounding differences — station 6.2 (spec 025)
 
-Q7-B applies to each posted stock movement, including movements independent of sales auto-posting. The following mapping and journal design implement that decision in spec 025. They are technical defaults, separate from the owner card.
+The owner’s shared account contract (2026-12-19) applies to both stations. Station 6.1 preserves the exact valuation inputs. Station 6.2 alone provisions accounts, changes accounting settings and posts the Q7-B journals for each nonzero movement difference, independently of `autoPostSales` and `autoPostPurchases`.
 
-Use a debit-normal expense leaf **5910 Stock rounding differences** under **5000 Expenses**, mapped by tenant setting `defaultStockRoundingDifferencesAccountId`. When unset, use the tenant’s mapped `defaultRoundOffAccountId` (standard **5900 Round Off**) and tag the entry as a stock rounding difference. Require a valid, active, same-tenant posting leaf. For a nonzero difference with no usable mapping, or an invalid explicit mapping, refuse the entire operation with HTTP 400 `GL_ACCOUNTS_MISSING`. Never resolve another tenant’s account by number.
+Use one dedicated debit-normal system expense leaf **5910 Stock rounding differences** under **5000 Expenses**. Map `defaultStockRoundingDifferencesAccountId` by composite tenant/account FK. Seed new charts and additively backfill existing charts once, preserving mappings and history. Never rerun destructive setup or repurpose a collision. Require the dedicated leaf and a distinct, explicitly mapped Inventory asset leaf (`defaultStockAccountId`), both active, postable, same tenant and company currency. No silent fallback to 5900, 5500, COGS or a number lookup. For a required pair, missing settings or an unavailable or invalid mapping gives HTTP 409 `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` and full rollback. The existing 6.1 document error `GL_ACCOUNTS_MISSING` remains separate.
 
 For each movement compute two magnitudes in minor units. `E` is the authoritative allocated valuation, rounded once from the exact source amount and quantity. `R` is the movement quantity times the rounded carrying rate, rounded to the currency minor unit. Use cumulative allocation with final remainder for partial movements from one basis. Use cost, never sale revenue. Set `D = direction × (R − E)`, with +1 for increases and −1 for decreases. The normal journal uses `E`. Add the following balanced adjustment once per movement in the same transaction, leaving the original invoice and counterparty amounts intact.
 
 | Movement | Rule |
 | --- | --- |
-| Receipt, direct purchase, opening stock, positive count or adjustment | Increase. For positive D debit Inventory and credit Stock rounding differences by D. For negative D swap sides using its magnitude. |
+| Receipt, direct purchase, positive count or adjustment | Increase. For positive D debit Inventory and credit Stock rounding differences by D. For negative D swap sides using its magnitude. |
 | Sale, supplier return, ingredient issue, stock loss, negative count or adjustment | Decrease. Apply the same signed rule. For R greater than E debit Stock rounding differences and credit Inventory. |
 | Customer return, void, cancellation or reversal | Allocate the original E and R separately by cumulative quantity, then reverse their difference using the saved accounts. The final reversal exhausts both amounts. A supplier return linked to a receipt likewise reverses its allocated inbound basis. |
 | Transfer | Match the outbound leg to the inbound leg at the same cost basis. Post each leg separately with opposite signs and zero net rounding across locations. |
-| Zero difference or no movement | No rounding line for zero. No movement on a quotation, reservation, log-only waste or billing stock already posted. |
+| Zero difference or no movement | No rounding line for zero, ledger opening balances or historical cutover evidence. No movement on a quotation, reservation, log-only waste or billing stock already posted. |
 
 **Deferred acceptance cases for spec 025**
 
-- **025-AC-1. Given** zero stock, **When** a direct purchase posts a 10.000 KWD carton of 24 at 0.41666… KWD per piece (displayed 0.417), **Then** HTTP 200 posts Inventory debit 10.008, payable credit 10.000 and 5910 credit 0.008 KWD in total. Stock is 24. The invoice remains 10.000 KWD. Retry adds nothing.
-- **025-AC-2. Given** those 24 pieces, **When** all leave in one sale, **Then** HTTP 200 leaves zero stock, debits COGS 10.000 and 5910 0.008 and credits Inventory 10.008 KWD. Full return restores 24 and reverses those cost entries exactly once. Independently, issues of one then 23 allocate 0.417 and 9.583 KWD with rounding debits of zero and 0.008 KWD.
+- **025-AC-1. Given** zero stock and purchase auto-posting enabled, **When** a direct purchase posts a 10.000 KWD carton of 24 at 0.41666… KWD per piece (displayed 0.417), **Then** HTTP 200 posts Inventory debit 10.008, payable credit 10.000 and 5910 credit 0.008 KWD in total. Stock is 24. The invoice remains 10.000 KWD. Retry adds nothing.
+- **025-AC-2. Given** those 24 pieces with the exact source basis and sales auto-posting enabled, **When** all leave in one sale, **Then** HTTP 200 leaves zero stock, debits COGS 10.000 and 5910 0.008 and credits Inventory 10.008 KWD. Full return restores 24 and reverses those cost entries exactly once. Independently, issues of one then 23 allocate 0.417 and 9.583 KWD with rounding debits of zero and 0.008 KWD.
 - **025-AC-3. Given** the same basis, **When** 24 pieces transfer, **Then** HTTP 200 moves balances from 24/0 to 0/24 and posts opposite 0.008 KWD differences. Independently verify ±24 adjustments and consumption against the table. A separate 11.000 KWD/24 receipt at 0.458 KWD debits Inventory 10.992 and 5910 0.008 KWD. A 6.000 KWD/24 receipt has zero difference and no rounding line.
-- **025-AC-4. Given** 5910 unmapped, **When** 025-AC-1 runs with valid 5900, **Then** HTTP 200 credits 5900 by 0.008 KWD. Without either mapping or with an explicit foreign account, HTTP 400 `GL_ACCOUNTS_MISSING` leaves zero stock, 0.000 KWD posted and no invoice or partial journal.
+- **025-AC-4. Given** two new and two existing charts, **When** provisioned twice, **Then** each clean chart has one mapped 5910 and unchanged prior balances. Preserve conflicting accounts and report collisions. With auto-posting disabled, the same purchase posts just the 0.008 KWD pair. Missing settings, null mappings, collisions or invalid accounts fail with HTTP 409 `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` even with valid 5900, 5500 or COGS. No stock, invoice or journal survives. Zero difference requires no rounding account. An unauthorised mapping change is denied. Saving a foreign account fails with HTTP 400 `VALIDATION_FAILED` and leaves the setting intact. Direct cross-tenant storage fails with SQLSTATE `23503`.
 
 #### Partial return reconciliation
 
@@ -2099,6 +2112,10 @@ Required races:
 | Barcode assignment overlaps an item barcode or PLU change | Shared identifier in one tenant | One assignment wins. The other receives HTTP 409 `UOM_BARCODE_DUPLICATE`. |
 | Mixed create/update import overlaps configuration | Reverse W and W12 order and include a new item whose trigger creates its base | Exactly one base per item, no lost configuration or partial update. |
 | Mixed create/update import overlaps checkout | Use the same batch and sell an affected carton | Checkout uses one consistent snapshot or returns HTTP 409 `UOM_CONFIG_STALE`. Stock and money match the accepted operations. |
+| Checkout versus transfer | Same source stock, reverse item input order | Serial-equivalent shipment and checkout, no duplicated movement or reservation release. |
+| Checkout versus bulk adjustment | Same stock and item FK parents | Serial-equivalent variance, sale and movement totals. |
+| Checkout versus stock-take completion | Same counted stock | One application of each committed variance and sale. |
+| Split void versus reissue | FR-040.AC-9, shared order, stock and GL | One reversal and one replacement identity. After eligible issue or retry only the replacement owns A’s two pieces and 0.500 KWD cost. |
 
 The resulting transactions must preserve stock and money invariants and complete without an introduced `40P01` deadlock or `57014` statement timeout.
 
