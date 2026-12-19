@@ -734,6 +734,7 @@ export async function postSaleToGL(
     const change = moneyText(data.changeAmount ?? '0', currency)
     const singleCashWithChange = !hasTenderList && data.paymentMethod === 'cash'
       && compareMoney(change, '0', currency) > 0
+      && compareMoney(change, paidText, currency) <= 0
     const tenders = singleCashWithChange ? [{ method: 'cash', amount: paidText }] : data.tenders
     if (tenders && tenders.length > 0) {
       // Station 3.4: a sale that is paid with several tenders keeps one debit

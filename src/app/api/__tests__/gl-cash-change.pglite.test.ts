@@ -240,6 +240,9 @@ describe('GL-CASH-CHANGE: single-tender cash sales', () => {
     const voucher = await saleVoucher(company.tenantId, saleId, company.cash, company.receivable)
     expect(voucher).toMatchObject({
       cashDebit: 6,
+      grossCash: 10,
+      cashLines: 2,
+      changeLines: [{ accountId: company.cash, amount: '4.000' }],
       receivableNet: 0,
       balanced: true,
     })
@@ -265,7 +268,40 @@ describe('GL-CASH-CHANGE: single-tender cash sales', () => {
     const voucher = await saleVoucher(company.tenantId, saleId, company.cash, company.receivable)
     expect(voucher).toMatchObject({
       cashDebit: 6,
+      grossCash: 10,
+      cashLines: 2,
+      changeLines: [{ accountId: company.cash, amount: '4.000' }],
       receivableNet: 0,
+      balanced: true,
+    })
+  }, 180000)
+
+  it.each([
+    { amountPaid: 0, receivableNet: -2 },
+    { amountPaid: 1, receivableNet: -3 },
+  ])('GL-CASH-CHANGE: 12.000 store credit on a 10.000 sale with $amountPaid cash', async ({ amountPaid, receivableNet }) => {
+    const company = await seedCompany('retail')
+    await query("UPDATE customers SET balance='12.000' WHERE id=$1", [company.customer])
+    await query("UPDATE items SET selling_price='10.000', kind='product', duration_minutes=NULL WHERE id=$1", [company.item])
+
+    const response = await createSale(saleRequest({
+      customerId: company.customer,
+      warehouseId: await warehouseOf(company),
+      posOpeningEntryId: company.register.openingId,
+      cartItems: [{ itemId: company.item, name: 'Service', quantity: 1, unitPrice: 10 }],
+      subtotal: 10, discount: 0, tax: 0, total: 10,
+      paymentMethod: 'cash', amountPaid, creditAmount: 12,
+    }, randomUUID()))
+    const body = await response.json() as { id: string; error?: string; code?: string }
+    expect([response.status, body.error ?? body.code ?? '']).toEqual([200, ''])
+
+    const voucher = await saleVoucher(company.tenantId, body.id, company.cash, company.receivable)
+    expect(voucher).toMatchObject({
+      grossCash: amountPaid,
+      cashDebit: amountPaid,
+      cashLines: amountPaid > 0 ? 1 : 0,
+      changeLines: [],
+      receivableNet,
       balanced: true,
     })
   }, 180000)
