@@ -2570,6 +2570,12 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     }
 
     setCart(validCartItems)
+    // Station 4.11: the recalled hold replaces the basket, so the appointment
+    // the earlier basket came from is dropped with it, like clearCart does. The
+    // deposit of that appointment and the excess choice of its screen must never
+    // be applied to the sale of the held items.
+    setBookingCheckout(undefined)
+    setExcessChoice(undefined)
 
     if (heldSale.customerId) {
       const cust = customers.find(c => c.id === heldSale.customerId)
