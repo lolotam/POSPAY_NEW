@@ -8,9 +8,9 @@
 **Feature identifier**: `018-units-of-measure`  
 **Tier**: Heavy — money, inventory integrity, tenant isolation  
 **Constitution**: v1.1.1  
-**Repository revision inspected**: `20a411c0c881ead972605a7d7461b4a35fd03294`  
+**Repository revision rechecked**: `51fc437c3078e8750fc9409739e5cecf36cfe59b`
 **Migration**: `drizzle/NNNN_units_of_measure.sql` — number reserved by the PM in merge order.  
-**Status**: Owner clarifications complete. Independent plan critique and implementation evidence remain pending.
+**Status**: Owner clarifications complete. Stage 3 critique addressed in the design. Implementation and runtime evidence remain pending.
 
 ## Summary
 
@@ -81,7 +81,7 @@ No new decimal dependency, external conversion service or independent inventory 
 
 **Pre-research result**: Owner decisions and accepted defaults are recorded in the specification.
 
-**Post-design result**: The design covers principles I–VII. Complete the independent critique before implementation. Runtime evidence remains outstanding.
+**Post-design result**: The design covers principles I–VII. Verify disposition of the independent critique in T001. Runtime evidence remains outstanding.
 
 ## Project Structure
 
@@ -176,7 +176,7 @@ e2e/tests/critical/
 | Sales orders | Fulfilment uses commercial quantities. Invoice reversal can group by item. | Add exact original order-line lineage and cumulative physical fulfilment. |
 | Restaurant | Ordinary settlement and final split settlement share `deductOrderRecipes`. Existing deduction directly multiplies ingredient quantity by ordered portions. | Extract a shared exact consumption planner and acquire ingredient stock locks before settlement writes. |
 | Offline | Existing offline pricing uses signed captured price evidence and reconciliation re-enters sales processing. | Extend trusted evidence with conversion identity and preserve existing version compatibility. |
-| Reporting | Several report queries aggregate `sale_items.quantity` or multiply it by base cost. | Aggregate physical quantities by compatible base identity and preserve commercial display. |
+| Reporting | Several report queries aggregate `sale_items.quantity` or multiply it by base cost. | Aggregate physical quantities by compatible base identity and compute historical margins from signed §1.6 line costs, preserving commercial display. |
 | Database lifecycle | Existing migrations, grants, schema-catalogue tests, storage registration and tenant deletion have explicit conventions. | Include all associated integration points in the migration phase. |
 
 ## 0.2 Research decisions
@@ -455,10 +455,15 @@ Where existing posting conventions use negative quantities, preserve the sign in
 | `purchase_order_items` | `received_base_quantity numeric(12,3)` | Cumulative physical quantity received. |
 | `purchase_receipt_items` | `base_quantity_received`, `base_quantity_accepted`, `base_quantity_rejected` as `numeric(12,3)` | Independent physical receipt quantities. |
 | `purchase_receipt_items` | `unit_price numeric(14,3)`, `received_value numeric(16,3)`, `accepted_value numeric(16,3)`, `stock_posted boolean` | Receipt price projection, allocated received and accepted amounts and posting evidence. |
+| `purchase_order_items` | `ordered_components jsonb` | Accepted PO terms per line, including invoice-level shares where applicable. |
+| `purchase_receipt_items` | `received_components jsonb`, `accepted_components jsonb` | Immutable received and accepted component allocations under §5.1. |
+| `purchase_items` | `allocated_components jsonb` | Exact billed or credited shares linked to one source. |
+| `purchases` | `po_command_id uuid`, `po_command_actor_id uuid`, `po_command_hash text`, `po_command_result jsonb` | Immutable successful PO command identity, fingerprint and replay result. |
 | `purchase_items` | `original_purchase_item_id uuid` | Exact supplier-return source. |
 | `purchase_items` | `purchase_order_item_id uuid`, `purchase_receipt_item_id uuid` | Invoice and receipt lineage where applicable. |
 | `purchase_items` | `stock_posted boolean` | Distinguish direct posting from receipt-backed invoicing. |
 | `sale_items` | Reuse `original_sale_item_id` | Exact customer-return source. |
+| `sale_items` | `line_cogs numeric(16,3)`, `returned_cogs numeric(16,3)` | Nonnegative original COGS on issue or actual allocated cost on a return. |
 | `sale_items` | `sales_order_item_id uuid` | Exact fulfilment and reversal source. |
 | `sale_items` | `measured_quantity numeric(12,4)`, `measurement_unit_code varchar(50)` | Historical measurement when commercial quantity is one. |
 | `sales_order_items` | `fulfilled_base_quantity numeric(12,3)` | Cumulative physical fulfilment. |
@@ -466,7 +471,11 @@ Where existing posting conventions use negative quantities, preserve the sign in
 
 New historical posting-evidence fields remain nullable for genuinely unverified legacy documents. For new eligible writes, populate them explicitly.
 
-For a PO invoice covering several accepted receipt lines, retain separate source-linked invoice lines where required to preserve lineage. For partial receipts retain the source receipt quantity and unit by reference and store only the billed quantity on each invoice line and the PO terms through its source key. Use the allocated amount for totals. Index active allocations by tenant and receipt line. Reuse the existing `idempotency_keys` request fingerprint and response for a supplied `Idempotency-Key` scoped to tenant, actor and PO. Check access before replay. Acquire the request guard before shared locks and defer any tracked inserts to step 12. Require a UUID key for v1 PO invoicing. Legacy unkeyed conversions retain duplicate protection by consuming only the entire unbilled balance of identified accepted sources. For an ambiguous legacy PO, refuse with `400 UOM_SNAPSHOT_INVALID` rather than infer a new billing entitlement.
+**Historical cost.** At issue freeze each eligible line’s currency amount, including zero, from its locked physical demand and applicable valuation. Apply this to checkout, order, layaway, compatible work-order and both restaurant invoice paths. Keep existing non-inventory and WIP treatment. For splits require equality with the saved physical cost share. Persist exactly one applicable cost field, immutable with the accepted snapshot. On a return link the original line and allocate its cost under §3.8. Recompute remaining cost from active `returned_cogs` under the original lock. Cancelling a return undoes that actual allocation. Void only the eligible unreversed share. Both GL and historical margins use these values with the transaction sign, never a later `items.costPrice`. Keep legacy split evidence and established legacy behaviour where no snapshot ever existed. Do not backfill a guessed cost or treat null as a measured zero. Reject incomplete structured evidence with `400 UOM_SNAPSHOT_INVALID`.
+
+For a PO invoice covering several accepted receipt lines, retain separate source-linked invoice lines where required to preserve lineage. For partial receipts retain the source receipt quantity and unit by reference and store only the billed quantity on each invoice line and the PO terms through its source key. Use the allocated amount for totals. Index active allocations by tenant and receipt line. Anchor replay on the purchase itself, independent of the seven-day `idempotency_keys` cache. Check access before replay. Acquire the request guard before shared locks and defer any tracked inserts to step 12. Require a UUID key for v1 PO invoicing. Legacy unkeyed conversions retain duplicate protection by consuming only the entire unbilled balance of identified accepted sources. For an ambiguous legacy PO, refuse with `400 UOM_SNAPSHOT_INVALID` rather than infer a new billing entitlement.
+
+Create a partial unique index on `purchases(tenant_id, purchase_order_id, po_command_id)` for non-null commands, including cancelled rows. Require the whole command tuple and a PO for keyed invoices. Tenant-bind the actor to `users(tenant_id,id)` and validate PO ownership through the scoped header and line chain. Store the original response (including any receipt ID), status and membership identity in the result in the same transaction. Keep these fields null for legacy and unrelated documents. Reject client writes to this evidence.
 
 **Additional parent keys and references**
 
@@ -504,9 +513,13 @@ Payment shares do not divide inventory. For separate invoices retain the exact c
 
 Persist the agreed counts in `restaurant_bill_part_lines.allocated_base_quantity numeric(12,3)` (nullable for legacy lines) and copy them into `sale_items.base_quantity` with immutable ancestry. Check the parent sum and distinct bill identities instead of multiplying a commercial fraction by the factor. Issue each share once. For two 3.000 KWD bills owning two and three pieces, stock moves by five and B’s one-piece return refunds 1.000 KWD. Use §3.8 on the owning bill’s amount and allocated count for both preview and posting. Reject a sibling line with `400 RETURN_LINE_NOT_IN_SALE` and excess with `400 RETURN_ITEM_OVER_QUANTITY`. An eligible void releases only that bill’s saved allocation. Lock and consume it once on reissue, retiring the old entitlement. Keep ingredient deduction under the existing settlement guard.
 
+In `restaurant-bill-split-apply.ts` value the accepted physical parent once under lock, replacing the commercial multiplication at line 63. In `restaurant-bill-split.ts` retain commercial weights for price, discount and tax only. Replace the cost distribution at line 137 with cumulative half-up by allocated base in stable part order, taking the last remainder. Store each `allocatedCost` on its part line and copy to `restaurantAllocatedCost` and `line_cogs` at issue. Two and three pieces of a 1.250 KWD cost own 0.500 and 0.750 KWD. Returning one from B reverses 0.250. Carry the saved cost through void and replacement. Re-split only unissued residual cost and base. Include both in the digest.
+
 Include the physical counts in split persistence, allocation digest, preview, readback and retry comparisons. On void copy the released counts into new replacement part lines with fresh line IDs under the existing deterministic replacement identity. Keep the voided rows for history and exclude them from live totals. This preserves the `split_original_line` uniqueness constraint. Re-splitting unpaid parts redistributes only their remaining whole pieces. For structured split returns derive the exact commercial return fraction from the original fraction times returned pieces divided by allocated pieces. Keep the legacy share path unchanged.
 
 The current `split_invoice_guard()` compares serial counts with `abs(NEW.quantity)`. Update its affected serial check in the new migration to use the applicable physical count for structured lines, preserving its existing ancestry, payment, refund and immutability checks.
+
+For `split-terminal.ts` protection and approval and the checkout caller in `sales/route.ts`, pass the immutable physical parent and part counts through `split-issuance.ts`. In `partReservationIssue` and `reserveSerialShare` replace every structured use of commercial source quantity for stock, availability, bounds and slicing. On first issue cover the entire outstanding physical parent. Thereafter validate the outstanding owned serial set against the remaining physical count and release only this part’s share. Exclude eligible own reservations once. Validate location, tenant, item, distinct IDs and eligibility again under §6 locks. Preserve existing split errors, approval transitions and retry protection. Never infer device count from commercial posting ticks.
 
 Coordinate this change with the restaurant lead. Do not edit `0175_restaurant_bill_split.sql`.
 
@@ -633,7 +646,8 @@ Use the repository's established policy-role convention where the migration repl
 - Use invoker-rights functions.
 - Do not introduce `SECURITY DEFINER`.
 - Never resolve tenant-owned references through an unrestricted privileged lookup.
-- Every join and query includes the tenant predicate.
+- For every UOM read, join, subquery, lock, update and delete constrain each tenant alias to the active tenant, including dynamic keys. Stamp inserts. Apply actor, branch and warehouse restrictions through scoped parents before use. Cover PO lines, receipts, invoice and posting checks, supplier balances, cancellation and progress mutations, movement evidence, and item, visible-warehouse subquery, warehouse and stock reads. Replace ID-only conditions even under RLS.
+- Limit import, AI and export changes to unit-sensitive projections and their required shared helpers. Record unrelated predicate debt separately without expanding this station.
 - New handlers that touch branch-stamped data must be registered in the applicable branch-scope coverage inventory.
 
 ---
@@ -657,10 +671,10 @@ Do not add independent `BEGIN` or `COMMIT` statements, concurrent index creation
 
 ### 2.2 Migration sequence
 
-1. Capture reconciliation baselines for the migration test and authorised deployment evidence.
+1. Capture reconciliation baselines and run the legacy link preflight below before any backfill or constraint validation.
 2. Create the two new tables and their parent keys.
-3. Add indexes, checks, tenant foreign keys and item-bound foreign keys.
-4. Add nullable snapshot and lineage columns to existing tables.
+3. Add indexes, checks and references on the new tables. Register both storage triggers before any rows are inserted.
+4. Add nullable snapshot and lineage columns, parent keys and referencing constraints in dependency order. Validate existing links only after preflight succeeds.
 5. Add the physical indivisibility setting to `items`.
 6. Backfill tenant-local unit vocabulary.
 7. Backfill exactly one factor-one mapping for every existing item.
@@ -669,11 +683,15 @@ Do not add independent `BEGIN` or `COMMIT` statements, concurrent index creation
 10. Identify unresolved relationships and ambiguous barcode data.
 11. Install base-integrity, barcode-consistency and snapshot-protection checks.
 12. Enable and force RLS, apply policies and minimum grants.
-13. Register storage tracking in accordance with existing repository conventions.
+13. Reconcile incremental and calculated storage per affected tenant as described below.
 14. Run migration reconciliation assertions.
 15. Complete the Drizzle snapshot and journal entry.
 
 Ensure the migration's existing privileged migration context can process all tenants. Runtime access remains tenant-scoped.
+
+**Legacy link preflight.** Run the same read-only check in the scoped report and inside the startup transaction before strengthening `purchase_receipt_items.purchase_order_item_id` (currently a single-ID FK at `schema.ts:5233`). For each tenant left join receipt lines to their own receipt and every non-null source to its PO line and PO by tenant and ID. Check receipt PO equals line PO and compare nullable catalogue identities with `IS DISTINCT FROM`. Check each non-null item against its own tenant. Allow genuinely unlinked legacy lines to stay unlinked. Check any populated references being strengthened on replay in the same way. Report counts and local offending IDs by reason, without foreign row details. Fail closed on missing, foreign or inconsistent parents. Raise before validation so the encompassing transaction rolls back. No reassignment, inferred repair or permanently unvalidated FK. Require separately authorised correction and a clean rerun.
+
+**Storage.** Register `units_of_measure` and `item_units` in `src/lib/storage/table-modules.ts` at 250 bytes per row, matching the dynamic recount default in 0098. Attach exactly one AFTER INSERT OR DELETE trigger per table using `track_storage_bytes()` (0165 default 300 bytes including 1.2 index overhead). Preserve grants and tenant-erasure guards. Establish the pre-backfill recount baseline and ensure usage rows exist under migration authority. Compare the incremental delta to 300 times net new rows and compare final usage with `calculate_tenant_storage_bytes` under the existing tenant storage lock. Reconcile prior drift by assigning the recount to `storage_bytes` once, never adding the backfill twice. Preserve file bytes. Verify insert/delete deltas, rollback and a zero-delta repeat against two tenants.
 
 ### 2.3 Factor-one item backfill
 
@@ -764,6 +782,8 @@ Provide a reusable read-only reconciliation query module and a local test/report
 | Unresolved ingredient and waste relationships | Explicit tenant-scoped record list |
 | Ambiguous legacy barcode and PLU assignments | Explicit tenant-scoped record list |
 | Additional mappings on repeat backfill | 0 |
+| Inconsistent populated source links | 0 before validation, otherwise abort and report |
+| Storage increase from new rows | 300 bytes per row, final usage equals full recount and repeat delta is zero |
 
 Reconcile quantities by row identity and location, with totals as supplementary evidence. Aggregate totals alone could conceal compensating errors.
 
@@ -1008,9 +1028,14 @@ Reverse the actual incoming amount and physical quantity. Persist exact source v
 
 #### Station 6.2 handoff — spec 025, Q7-B
 
-Implement the [movement rules and deferred acceptance cases](./spec.md#stock-rounding-differences--station-62-spec-025) in 025. Add the 5910 expense leaf under 5000 in `src/lib/accounting/default-coa.ts`, the tenant setting `defaultStockRoundingDifferencesAccountId` in `src/lib/db/schema.ts` and a PM-numbered migration. Map new charts by default. Never overwrite custom mappings or bind an unrelated account on a number collision. For an unset mapping use that tenant’s `defaultRoundOffAccountId` (5900). Validate scope, active state and leaf type before posting. An invalid explicit mapping or unavailable fallback for a required entry gives `400 GL_ACCOUNTS_MISSING` and atomic rollback.
+Station 6.2 alone implements the [movement contract](./spec.md#stock-rounding-differences--station-62-spec-025). Apply the owner’s shared account contract to spec 025 FR-081 before implementation. No accounting schema, setup, settings or rounding journal changes in 6.1.
 
-Resolve each source’s exact allocated cost E and extended rounded carrying value R with bigint half-up arithmetic. In the stock transaction use the signed difference from the spec for `in`, `out` and signed `adjustment` movements, separately for each transfer leg. Preserve the original entry for reversals, including its account IDs. Store the movement-to-journal link uniquely per tenant and movement. Include both accounts in the existing GL lock plan after inventory and tracked writes (§6). Keep the invoice, payments, taxes and tender postings unchanged. Test both signs, partial and final allocations, zero, retry, rollback and tenant isolation before enabling posting in 025.
+- In `src/lib/accounting/default-coa.ts` add one system leaf 5910 **Stock rounding differences** (`expense/round_off`, debit-normal) under 5000 Expenses for every business type. Set `SYSTEM_ACCOUNT_DEFAULTS.defaultStockRoundingDifferencesAccountId = '5910'`. Map its tenant UUID in both `src/lib/setup/create-seed-data.ts` and `src/app/api/accounting/setup/route.ts`. Preserve the separate general Round Off mapping.
+- Add nullable `accounting_settings.default_stock_rounding_differences_account_id` in Drizzle and a PM-numbered migration with `(tenant_id, default_stock_rounding_differences_account_id) REFERENCES chart_of_accounts(tenant_id,id)` following 0179. Include `src/lib/validation/schemas/accounting.ts`, `src/app/api/accounting/settings/route.ts`, `src/app/c/[slug]/accounting/settings/page.tsx`, translations, authorised old/new audit and config loading in `auto-post.ts`. Validate scope and eligibility on save and posting. Reject foreign selections on save with `400 VALIDATION_FAILED`. Prove the composite FK independently with SQLSTATE `23503`.
+- Existing charts are skipped by setup. Backfill additively under tenant/chart locks. Under a verified unique system expense group, insert only if vacant or reuse the single verified dedicated system leaf. Fill only unset mappings in existing settings. Preserve balances, journals, overrides and other settings. Account numbers are not unique. Report duplicate, custom, wrong-parent or invalid collisions and missing configuration for explicit resolution. Never rerun destructive setup, auto-repair a broken mapping, or choose a row by number during posting.
+- Give nonzero movements independent validation in `validate-config.ts` and posting in `auto-post.ts`, before generic missing-config or auto-post skips. Require the dedicated mapped leaf and distinct mapped Inventory (`defaultStockAccountId`, `asset/stock`), active same-tenant, company-currency, non-group, postable, including valid custom Inventory mappings. Never fall back to 5900, 5500, COGS or general rounding. Missing settings or an unusable pair aborts with `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE`. Zero creates no rounding pair. Neither `autoPostSales` nor `autoPostPurchases` disables Q7-B.
+
+Resolve each source’s exact allocated cost E and extended rounded carrying value R with bigint half-up arithmetic. In the stock transaction use the signed difference from the spec for `in`, `out` and signed `adjustment` movements, separately for each transfer leg. Preserve the original entry for reversals, including its account IDs. Store the movement-to-journal link uniquely per tenant and movement. Declare both accounts with all document and reversal accounts before the first ledger write, then acquire fiscal-year and account locks once after inventory and tracked writes (§6). Keep the invoice, payments, taxes and tender postings unchanged. Test both signs, partial and final allocations, zero, retry, rollback and tenant isolation before enabling posting in 025.
 
 ### 3.8 Partial returns
 
@@ -1270,7 +1295,7 @@ The complete status/code matrix in [spec.md](./spec.md#stable-refusal-contract) 
 | 401 | `UOM_AUTH_REQUIRED` |
 | 403 | `UOM_PERMISSION_DENIED`, `RATE_CHANGE_NOT_ALLOWED`, `DISCOUNT_NOT_ALLOWED` |
 | 404 | `UOM_BARCODE_NOT_FOUND` |
-| 409 | `UOM_CODE_DUPLICATE`, `UOM_MAPPING_DUPLICATE`, `UOM_BASE_DUPLICATE`, `UOM_BASE_LOCKED`, `UOM_UNIT_IN_USE`, `UOM_DEFAULT_DUPLICATE`, `UOM_CONFIG_STALE`, `UOM_OFFLINE_CONVERSION_CONFLICT`, `UOM_BARCODE_DUPLICATE`, `UOM_BARCODE_AMBIGUOUS`, `SHIFT_NOT_OPEN` |
+| 409 | `UOM_CODE_DUPLICATE`, `UOM_MAPPING_DUPLICATE`, `UOM_BASE_DUPLICATE`, `UOM_BASE_LOCKED`, `UOM_UNIT_IN_USE`, `UOM_DEFAULT_DUPLICATE`, `UOM_CONFIG_STALE`, `UOM_OFFLINE_CONVERSION_CONFLICT`, `UOM_BARCODE_DUPLICATE`, `UOM_BARCODE_AMBIGUOUS`, `SHIFT_NOT_OPEN`, `SPLIT_SERIAL_UNAVAILABLE` |
 | 400 — references | `UOM_REFERENCE_INVALID`, `UOM_ITEM_MISMATCH`, `UOM_UNIT_REQUIRED`, `UOM_UNIT_INACTIVE`, `UOM_CONTEXT_NOT_ALLOWED`, `UOM_INCOMPATIBLE_UNIT` |
 | 400 — configuration | `UOM_DEFINITION_INVALID`, `UOM_BASE_REQUIRED`, `UOM_BASE_FACTOR_INVALID`, `UOM_FACTOR_INVALID`, `UOM_FACTOR_NOT_REPRESENTABLE`, `UOM_CONVERSION_CHAIN`, `UOM_INCREMENT_INVALID`, `UOM_DEFAULT_INVALID`, `UOM_PRICE_INVALID` |
 | 400 — quantities | `UOM_QTY_INVALID`, `UOM_QTY_INCREMENT`, `UOM_QTY_NOT_REPRESENTABLE`, `UOM_QTY_NOT_DIVISIBLE`, `UOM_QTY_OVERFLOW`, `UOM_FACTOR_MISMATCH`, `UOM_BASE_QTY_MISMATCH`, `UOM_SNAPSHOT_INVALID`, `INSUFFICIENT_STOCK` |
@@ -1322,6 +1347,10 @@ For Q5-A retain `purchase_order_item_id` and the unchanged PO unit, factor, pric
 
 Allocate each PO monetary component by cumulative received base in stable line order. For amount V and ordered base Q, calculate `roundHalfUp(V × cumulativeBase / Q)` less actual prior allocations, bounded as in §3.8. Allocate accepted pieces first within each entry, then rejected pieces as the difference. Persist both received and accepted amounts. Reject a conflicting client amount with `400 UOM_TOTAL_MISMATCH`. On exhaustion assign the exact remainder. For 12 loose pieces against 24 at 6.000 KWD, allocate 3.000 KWD and leave 12 pieces and 3.000 KWD open. For 1 then 23 against 10.000 KWD use 0.417 then 9.583 KWD.
 
+**Component evidence.** At PO acceptance freeze the authoritative currency, pre-discount basis, applicable line and document discount shares, net subtotal excluding tax, ordered tax components (identity, rate, account, inclusive flag and amount), payable total and eligible inventory cost under existing policy. Reuse existing tax fields and store the complete §1.6 component objects with exact scale-three decimal strings, checked against typed money columns. Bind tax references to the tenant. Do not introduce a new discount or tax rule. Allocate independent components in bigint minor units, derive totals from the allocated parts without adding included tax twice, and reconcile header sums. Derive rejected shares by subtraction. Carry accepted component balances through each receipt and invoice allocation. Subtract actual live allocations, including any residuals, when calculating the next claim. Never prorate a rounded projection. Reversals release the exact stored shares. Require complete reconcilable evidence for new writes.
+
+Use these component snapshots in PO invoice creation and linked purchase edit, draft submission, supplier balance, cost, audit and GL paths. Bypass the current template recalculations at `create-invoice/route.ts:226–238` and `purchases/[id]/route.ts:600–645` for these lines. Revalidate assertions against the locked source, never against a changed template or quantity times projected price. Refuse incomplete or ambiguous lineage with `400 UOM_SNAPSHOT_INVALID`. Preserve existing direct-purchase tax policy.
+
 Use `received_base_quantity` for all structured progress, status, API and UI calculations. Keep `received_quantity` as a compatibility projection in PO units only when exactly representable. Make it nullable for inexact equivalents such as 1/24 carton and expose the authoritative base balance instead. Never infer zero from that null. Retain the legacy factor-one backfill.
 
 Group repeated submitted receipt entries by PO line identifier before validating the remaining allowance.
@@ -1370,6 +1399,8 @@ Compute billable base and value per accepted receipt line under the source locks
 
 Replace the PO-wide one-invoice guard with Q6-A. Reject missing or malformed v1 keys with `400 UOM_SNAPSHOT_INVALID`. For a supplied key check the scoped replay record before checking status. Revalidate all new claims under the PO lock. A matching retry returns the original result without another write. A changed payload for that ID gives `400 UOM_SNAPSHOT_INVALID`. Bind each new claim to its accepted receipt line. No allocation may borrow from another line. Reject quantities above the remaining accepted base, even on a fully billed PO, with `400 UOM_INVOICE_OVER_QUANTITY`. Reject an asserted amount mismatch with `400 UOM_TOTAL_MISMATCH`. Allocate partial invoices from the receipt’s accepted value by the same bounded cumulative rule. A simultaneous receive must create its accepted source within this transaction before billing it. Roll back both on failure.
 
+**PO replay protocol.** Before shared row locks take a transaction advisory guard on tenant, PO and command UUID. Verify current actor, membership, permission and branch access before disclosing a result. Under the PO lock check §1.6 durable identity, including cancelled invoices, before mutable eligibility. Use the existing canonical request hashing convention covering operation mode, sources, normalised exact lines, stock intent and supplier terms. Match actor and membership. Return the saved response on an identical command, without repeating writes, GL, counters or notifications. In the PO adapter translate same-owner fingerprint mismatch (generic `src/lib/idempotency/server.ts` returns 422) to `400 UOM_SNAPSHOT_INVALID`. Preserve access denials. Do not alter global middleware or seven-day cleanup. A failed transaction leaves no success marker. At step 12 persist invoice and replay evidence atomically with all effects. Cancellation retains the record. Rebilling needs a fresh key. Apply the same guard to alternate PO invoice writers. No new command table.
+
 Recompute status across all lines after receipt, billing and eligible cancellation. Keep `partially_received` while some goods have arrived and others remain receivable. Use `fully_received` when receiving is complete but accepted goods remain unbilled. Set `invoice_created` only after receiving is complete and all accepted quantities and values are billed on active invoices. Preserve the existing zero-receipt and all-rejected paths. Four cartons billed for 24.000 KWD leave six open. Receiving and billing those six for 36.000 KWD leaves 240 pieces and 60.000 KWD in obligations. Cancelling only the latter invoice restores 144 billable pieces without altering stock.
 
 #### Direct purchasing and cost history
@@ -1390,6 +1421,8 @@ Three pieces returned against a `6.000 KWD` carton of 24 produce a `0.750 KWD` s
 Reversing an invoice that did not post stock must not reverse a separate receipt's stock movement.
 
 For a receipt of 24 followed by an invoice with `stock_posted=false`, returning three goods leaves 21. In a fresh fixture, cancelling that invoice leaves 24 and cancelling the eligible receipt then removes 24 once. Never cancel stock already returned or still encumbered by an active dependent document.
+
+**Purchase DELETE.** In `src/app/api/purchases/[id]/route.ts` lock and recheck state, tenant, scope, source and dependent evidence. Allow physical deletion only of eligible unpaid, unposted standalone drafts with no source, command, payment, allocation, serial, cost, movement or ledger dependency. Delete draft children before the header. Replace the pending-document branch and document-movement reconstruction/deletion with HTTP 400 directing the caller to the existing cancellation transition. Route eligible pending, posted or source-linked reversals through that transition with existing permission and payment checks. Preserve originals, record linked compensation and cancellation status, release only active allocations once and retain the replay tuple. Never delete historical movements or rely on cascade to cancel.
 
 #### Dealership import linkage
 
@@ -1428,7 +1461,7 @@ Proposed interface:
 | `lockAndValidateSaleUnits` | Final immutable sale plan after item, mapping, stock and reservation revalidation. |
 | `saleUnitSnapshot` | Drizzle insert fields for one accepted sale line. |
 | `saleStockLine` | Physical stock and serial demand for the existing stock finaliser. |
-| `saleLineCost` | Exact applicable base-unit COGS or preserved split allocation. |
+| `saleLineCost` | Compute and persist §1.6 issue COGS or use the saved split cost. For returns allocate original cost and store the actual reversal. Never use the current cost lookup at `sales/route.ts:3460` to reverse a structured sale. |
 
 The adapter receives the existing transaction and scoped context. It must not start a nested stock-posting transaction or independently post payments, loyalty, ledger entries or restaurant state.
 
@@ -1501,6 +1534,8 @@ For sales-order invoices, reverse the exact fulfilled order lines and restore re
 
 #### Return previews
 
+Both handlers are **new**. T104 owns both, including their scoped POST dispositions in `src/lib/branches/scope-coverage.ts`. Run `src/__tests__/branch-scope-ratchet.test.ts` and the two-tenant refusal suite. The restaurant lead coordinates the existing sales posting route separately.
+
 Use `POST /api/sales/[id]/return-preview` and `POST /api/purchases/[id]/return-preview`. Apply the corresponding posting permission, tenant and branch scope, strict v1 body and original-line validation. Accept the same proposed return lines (source line ID, selected mapping, quantity and optional proposed tender split) without requiring a client total. In one consistent read snapshot invoke the posting resolver and `allocateReturnEntitlement`. Return 200 with currency, source IDs, prior remaining base, requested base, component amounts, refund or supplier credit, remaining allowance after the proposal and applicable tender caps as decimal strings. Use the same refusal codes as posting.
 
 Write nothing, including counters, reservations and allocations. Discard stale UI responses. At submission reload active returns and tender state under source locks, recompute and recheck all limits. A stale quantity gets the applicable overrun or exhaustion error, a stale submitted total gets `400 UOM_TOTAL_MISMATCH`. A preview never guarantees eligibility.
@@ -1533,6 +1568,8 @@ Count each source once.
 Include relevant existing work-order, estimate and held-sale reservations. Preserve existing serial availability rules.
 
 A hold representing 24 pieces against 30 physical pieces leaves six available to a competing checkout.
+
+Replace the draft-only calculation in `POST /api/work-orders` and raw physical stock checks in `POST /api/insurance-estimates/[id]/convert` with the same scoped resolver. Check aggregate base demand per item and eligible location during preview, adjustment and final locked conversion before inserting any work order or parts. Credit only the actual qualifying commitment being replaced, once. Never credit a competing hold. Preserve estimate skip reasons, partial and service-only rules. Test the 30/24/6 boundary independently in both writers, including concurrent changes between preview and save.
 
 On resume:
 
@@ -1624,6 +1661,8 @@ Ordinary and split settlement must share:
 
 The precomputed ingredient item set must be included in the settlement's complete item-lock set.
 
+Treat `src/app/api/restaurant-orders/[id]/route.ts` as a separate settlement writer alongside `src/app/api/sales/route.ts`. Replace the commercial cost loop at 1270–1287 and late reservation/stock work at 1324–1410 with a single validated product, recipe, serial and reservation plan under §6 locks before sale or sale-line insertion. Persist §1.6 physical line COGS, deduct that plan once, and post GL last. Remove the log-and-continue catch around `deductOrderRecipes` at 1517–1531. Propagate conversion, availability and deduction failures through transaction abort, including ordinary settlement. Emit success events only after commit.
+
 Preserve the current prevention of duplicate ingredient deduction when an order is reopened or final settlement is replayed.
 
 ### 5.8 Waste logging
@@ -1707,6 +1746,8 @@ At position 4 acquire applicable holds, layaways, restaurant orders and split pa
 
 In the matrix, **inventory** means positions 11a–11d in order for the entire request. Acquire items, vocabulary, mappings, stock, then serials. Include FK parents even for non-stock lines. Omit unused groups. Guard absent warehouse rows by their item lock. At 11d lock existing serials, then serial movements and cost history by ID before writes. Include the 10a serial namespace for new identifiers. **Storage** means the earliest listed tracked insert or delete, including any nested trigger or missing stock insertion. An update alone need not touch usage. **Ledger** always means fiscal years before accounts, then GL writes. Never discover a new parent through a later insert.
 
+**Competing stock writers.** Use one prelock pass in checkout and the transfer, adjustment and count writers below. Discover all lines, both transfer locations and potential missing rows first. Acquire all item rows `FOR UPDATE` in ID order at 11a, applicable mappings at 11b, all existing stock rows `FOR UPDATE` in (item, warehouse) order at 11c, then serials at 11d. Revalidate quantities before any tracked insert or delete. Movement FK key-share now hits an already held item. Replace warehouse-first loops and late per-line item discovery. Do not upgrade a key-share after locking stock. Retain the documented key-share-only void path for read-only item parents when no stronger protection is needed. Coordinate every affected writer before enabling checkout. This changes ordering only for base-unit transfers, adjustments and counts.
+
 ### 6.2 Configuration locking
 
 For a configuration update:
@@ -1739,17 +1780,20 @@ A transaction must never combine a factor of 24 with an unintended current facto
 | Bulk pricing | Actor, all target items, vocabulary and mappings, then verify versions. | Price history or audit. Preview is read-only. |
 | Quotation, requisition conversion, PO create/edit/bulk action | Requisition, quotation, PO, actor, supplier, counter, inventory parents. | New quotation or PO header, otherwise first changed line insert/delete or audit. |
 | PO receive or receipt edit/cancel | PO, receipt, dependent purchase sources, actor, supplier, warehouse, receipt counter if issuing, inventory. | Receipt header or first receipt-line, stock or reversal movement write. |
-| PO invoice, including receive-on-invoice | Scoped request guard, PO, receipts, existing invoice allocations, actor, supplier, warehouse, counters, inventory. | Replay record if tracked, new receipt or purchase header, then lines, movements and ledger. |
+| PO invoice, including receive-on-invoice | Scoped request guard, PO, receipts, existing invoice allocations, actor, supplier, warehouse, counters, inventory. | Receipt header if new, purchase with durable replay identity, lines and movements, then ledger. |
 | Direct purchase, edits and posting | Linked PO, receipts, purchase and lines, actor, supplier, warehouse, counter, inventory. | Purchase header, changed line, serial or stock movement, then ledger when posting. |
-| Supplier return, purchase or return cancellation | PO, receipt, original purchase, affected returns and allocations, actor, supplier, warehouse, counter if issuing, inventory. | Return header or first reversal movement, then supplier adjustments and ledger. |
+| Supplier return, purchase DELETE, purchase or return cancellation | PO, receipt, original purchase, affected returns and allocations, actor, supplier, warehouse, counter if issuing, inventory. | Draft child deletion, return header or first reversal movement, then supplier adjustments and ledger. |
 | Vehicle import with PO | PO and lines, existing import, actor, supplier, vehicle reference and counter as applicable. Read accepted PO snapshots only. | Import insert or audit. No inventory posting. |
 | Hold create, edit or release | Shift, branch bills, hold revision, actor, customer, inventory. | Hold insert/delete or audit. Checkout consumption follows checkout below. |
 | Layaway create, edit or complete | Applicable shift and branch bills, layaway, actor, customer, counter, inventory. Resolve warehouse stock only on completion. | Layaway, line or payment insert, or completion sale, then movements and applicable ledger. |
 | Sales order confirmation, release and invoice | Applicable shift and branch bills, sales order, actor, customer, counter, inventory. | Order or line insert/delete, reservation write or invoice, then movements and applicable ledger. |
 | Estimates and work-order parts, compatibility invoice and cancellation | Applicable shift and branch bills, estimate, work order, linked invoice, users, customer, counter, inventory including held demand. | Estimate/part change, sale or reversal movement, then applicable ledger. |
+| Work-order creation and insurance-estimate conversion | Estimate and affected existing sources at 4, existing work orders at 5, users, customer, vehicle and warehouse, counter, inventory. Recheck commitments under stock locks. | Work-order header or first new part after availability checks. |
 | Restaurant order edit, bill split, issue and reissue | Applicable shift and branch bills, order and split ancestry, existing sale if applicable, users, customer, counter, inventory. | Order, order line, split part or invoice insert, then any settlement follows checkout. |
-| Checkout, hold consumption and restaurant settlement | Shift, branch bills, deposit, hold, orders and split sources, recipes, work orders, original sales, users, customers, gift cards, counter, inventory including ingredients. | Earliest hold delete, sale or missing stock insert, then lines, serials, ingredient movements, commissions and ledger. |
+| Checkout, hold consumption and both restaurant settlement writers (§5.7) | Shift, branch bills, deposit, hold, orders and split sources, recipes, work orders, original sales, users, customers, gift cards, counter, inventory including ingredients. | Earliest hold delete, sale or missing stock insert, then lines, serials, ingredient movements, commissions and ledger. |
 | Customer return, void or return cancellation | Applicable shift, branch bills, deposits, orders, work orders including implicit parents, original and affected sales, users, customers, gift cards, counter if needed, inventory. | Return invoice or first reversal movement, then serial, loyalty, commission and ledger effects. |
+| Split void and replacement issue | Applicable shift, branch bills, restaurant order, table, parts by part number and ID, then part lines by ID at 4. Lock applicable work orders at 5, invoice at 6, then users, customer, gift cards, counters and inventory. | Reversal movements and replacement part and line inserts at 12, all GL reversals last at 13. |
+| Transfer, bulk adjustment and stock-take completion | Applicable source headers and lines at 4, actor and locations, counters if used, complete sorted inventory per §6.1. | Missing stock or first movement after the whole set is locked, then applicable GL. |
 | Recipe edit and log-only waste | Recipe and ingredient sources, actor, location, inventory parents. | Recipe, ingredient or waste row. No stock movement. |
 | Payment attempt and offline action | Existing identity and device guards, then applicable shift and complete target path above. Include evidence FK parents and original action identity. | First tracked attempt, action, event, review or target write only after required locks. No later stock discovery. |
 | Tenant teardown | Under the existing tenant lifecycle exclusion, prelock affected parents in global order, including inventory. | First tracked child deletion, then mappings before vocabulary and items. |
@@ -1762,6 +1806,8 @@ A transaction must never combine a factor of 24 with an unintended current facto
 The inspected checkout path inserts the sale and can delete a hold before final stock locking. The purchase receipt path can number the receipt after physical updates. Some purchase cost paths acquire stock before items.
 
 Station 6.1 must resolve these ordering issues within the affected paths.
+
+In `sales/[id]/route.ts` split `replaceVoidedSplitPart` from `restaurant-bill-void-split.ts` into early ancestry locking and validation, then replacement materialisation under those locks. Revalidate the sale link after locking the invoice. Precompute the deterministic replacement and fresh lines, mark the old part retired through the existing void state, and insert the replacement before `planGLReversals` and every `postVoidToGL` call. Move the entire ledger block at 1353–1377 behind all tracked effects, including the current 1422 replacement call. No new ancestry locks inside the insert helper. Reissue takes the same ancestry order. A late GL failure rolls back the void and replacement together.
 
 - Acquire the complete affected stock set before the first tracked insert or delete.
 - Include implicit foreign-key `FOR KEY SHARE` locks in the acquisition plan.
@@ -1823,7 +1869,12 @@ src/lib/billing/__tests__/delete-tenant-fk-coverage.pglite.test.ts
 
 Update fixtures or explicit inventories only where the new schema requires them. Preserve the existing test assertions and coverage ratchets.
 
-Ensure authorised tenant lifecycle deletion removes referencing children before mappings and vocabulary definitions. No tenant deletion is performed during implementation.
+**Tenant teardown.** Revise `src/lib/billing/delete-tenant.ts` for the following UOM dependencies in one tenant-scoped transaction. Move affected tables out of `EARLY_TENANT_TABLES` where their consumers still exist. Move stock movements forward from the current final item pass. Preserve existing authorisation, unsettled-payment, immutable history, cross-tenant file and missing-table guards. Test only on disposable fixtures.
+
+1. Keep lifecycle checks and existing dependent cleanup. Delete serial movements before devices and posting lines, cost history before purchase and receipt lines, and stock movements before any referenced sale, purchase or receipt line. Remove item supplier costs, purchase payments, supplier audit and vehicle import dependents before their purchase, PO or supplier parents.
+2. Delete supplier-return lines before original purchase lines, then purchase headers (returns first), including command evidence before users. Only then delete receipt lines, receipt headers, PO lines and PO headers, in that order. Remove quotation lines before quotations, quotations before requisitions, and all supplier children before suppliers.
+3. Keep payment attempts, refunds, commissions and other eligible sale dependents ahead of their parents. Preserve the existing restaurant cycle handling in 0166 and 0175. Remove part lines before parts, kitchen children and voids before order lines, then restaurant orders before sale headers. The sale-to-restaurant references and split history checks are deferred to commit. Preserve guarded performer behaviour. Remove gateway rows before payments, return sale lines before original sale lines, then return and sale headers before sales-order lines and orders, shift/profile, work-order, customer and user parents.
+4. Remove remaining mapping consumers including layaway lines before headers, holds, waste, recipe ingredients before recipes and all other snapshot lines. Clear remaining stock, serial, transfer, count, batch and item dependencies. Delete `item_units` before vocabulary and items, allowing the deferred base check only when its item is gone at commit. Keep warehouse, branch, usage and tenant cleanup after dependents. Never disable FK, storage or history guards.
 
 **Exit condition**: Migration replay, two-tenant isolation, exactly-one-base protection, database grants and repeated backfill pass.
 
@@ -1923,6 +1974,7 @@ src/lib/uom/purchase.ts
 src/lib/uom/receiving.ts
 src/lib/uom/cost.ts
 src/lib/uom/returns.ts
+src/app/api/purchases/[id]/return-preview/route.ts
 
 src/lib/uom/__tests__/purchase-cost.test.ts
 src/lib/uom/__tests__/quotation.pglite.test.ts
@@ -1963,7 +2015,6 @@ src/app/api/purchases/[id]/route.ts
 src/app/api/purchases/[id]/items/route.ts
 src/app/api/purchases/[id]/items/[itemId]/route.ts
 src/app/api/purchases/[id]/return/route.ts
-src/app/api/purchases/[id]/return-preview/route.ts
 src/app/api/vehicle-imports/route.ts
 src/app/api/vehicle-imports/[id]/route.ts
 src/app/api/vehicle-imports/[id]/calculate-tax/route.ts
@@ -2022,14 +2073,16 @@ src/app/api/items/route.ts
 src/app/api/items/[id]/reservations/route.ts
 
 src/app/api/work-orders/[id]/route.ts
+src/app/api/work-orders/route.ts
 src/app/api/work-orders/[id]/parts/route.ts
 src/app/api/work-orders/[id]/invoice/route.ts
 
 src/app/api/insurance-estimates/[id]/route.ts
+src/app/api/insurance-estimates/[id]/convert/route.ts
 src/app/api/insurance-estimates/[id]/items/route.ts
 ```
 
-For work orders and estimates, change the shared interpretation of held quantities and factor-one invoice compatibility only. Their ordinary inventory entry remains base-unit based.
+Work-order and estimate entry remains base-unit based. Update shared availability, reservation writes, lock order and factor-one invoice evidence under §5.4.
 
 **Exit condition**: Every reservation reader produces the same physical expectation, and fulfilment remains bound to exact originating lines.
 
@@ -2041,6 +2094,7 @@ For work orders and estimates, change the shared interpretation of held quantiti
 
 ```text
 src/lib/uom/sale.ts
+src/app/api/sales/[id]/return-preview/route.ts
 
 src/lib/uom/__tests__/sale.test.ts
 src/lib/uom/__tests__/returns.test.ts
@@ -2078,6 +2132,10 @@ src/lib/commissions/posting.ts
 src/lib/commissions/reversals.ts
 
 src/app/api/sales/[id]/route.ts
+src/app/api/stock-transfers/route.ts
+src/app/api/stock-transfers/[id]/route.ts
+src/app/api/stock-adjustments/bulk/route.ts
+src/app/api/stock-takes/[id]/complete/route.ts
 src/app/api/pos/payment-attempts/route.ts
 ```
 
@@ -2085,7 +2143,6 @@ src/app/api/pos/payment-attempts/route.ts
 
 ```text
 src/app/api/sales/route.ts
-src/app/api/sales/[id]/return-preview/route.ts
 ```
 
 Commercial commission bases remain governed by the existing salon policies. Adapt physical return fractions and source comparisons where necessary without introducing a commission-policy change.
@@ -2121,6 +2178,7 @@ src/lib/pos/restaurant-bill-split.ts
 src/lib/pos/restaurant-bill-split-apply.ts
 src/lib/pos/restaurant-bill-void-split.ts
 src/lib/pos/split-issuance.ts
+src/lib/pos/split-terminal.ts
 src/lib/sales/split-return.ts
 
 src/app/api/recipes/route.ts
@@ -2374,7 +2432,7 @@ src/app/c/[slug]/accounting/reports/margin-analysis/page.tsx
 
 Change downstream aggregate consumers only where they calculate physical quantities, comparable unit cost or unit-sensitive presentation.
 
-Preserve existing commercial revenue, currency, accounting basis and report scope.
+Preserve existing commercial revenue, currency, accounting basis and report scope. Historical profitability, reports and unit-sensitive exports consume signed issue and return costs from §1.6 even when a later purchase changes valuation.
 
 **Exit condition**: Printed documents reproduce accepted prices and units. Reports aggregate compatible physical quantities and preserve historical values.
 
@@ -2468,6 +2526,8 @@ Each applicable line displays:
 - Applicable remaining receivable quantity.
 
 Receiving displays ordered, previously received, newly received, accepted and rejected quantities in both relevant representations. Show the PO terms alongside the actual receipt unit, prorated amount and remaining base quantity and value. Offer another invoice while unbilled accepted sources remain. Show their caps separately from quantities still to receive.
+
+In `src/app/(dashboard)/purchase-orders/[id]/page.tsx`, `handleReceiveItems` uses receive alone for receipt-only requests. For combined requests replace the receive then `/api/purchases` sequence with one keyed POST to `/api/purchase-orders/[id]/create-invoice`. Send PO-line IDs, selected mapping/version, received, accepted and rejected decimal strings, exact component assertions and stock intent. Resolve newly accepted receipt-line IDs inside that transaction. `handleCreateInvoice` submits selected existing receipt-line IDs and exact claim quantities and amounts for billing, or explicitly requested new acceptance through the same combined path. Never rebuild quantities from ordered minus a null projection, infer full receipt, or round tax in the browser. Both modals emit selections to their callbacks. The page retains the UUID and payload across retries, creates a fresh UUID for a distinct command, and refreshes authoritative balances only on success.
 
 Quotation comparison shows the original packaging and exact comparable base-unit cost.
 
@@ -2664,7 +2724,7 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - Deactivation of a unit supporting an active base.
 - Physical deletion of referenced mappings.
 - Historical snapshot protection.
-- Existing tenant deletion lifecycle compatibility.
+- Existing tenant deletion lifecycle compatibility. Seed both complete document graphs and force deferred checks at commit.
 
 #### Purchasing
 
@@ -2680,6 +2740,7 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - Reload the exact 10.000 KWD/24 source, verify 0.417 KWD presentation, no 10.008 KWD obligation and no new 6.1 journal (FR-062.AC-5).
 - Direct purchase and weighted cost.
 - Supplier cost history and cumulative base quantity.
+- FR-026.AC-4 and FR-028.AC-7 through both invoice entry paths, including changed template, cache cleanup, cancellation, new-key rebilling and rollback after combined receipt preparation.
 - Purchase cancellation, receipt cancellation and different-unit supplier returns.
 - Changed factor after source acceptance.
 - Unposted receipt reversal produces no artificial stock deduction.
@@ -2689,6 +2750,7 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - Mixed proportional sale of 29 pieces for `10.150 KWD`.
 - Mixed explicit-price sale of 29 pieces for `9.550 KWD`.
 - `7.250 KWD` COGS for the mixed physical demand.
+- FR-037.AC-4, including issue, intervening purchase, partial return, return cancellation, independent void and historical margin after reload.
 - Failure against only 28 available pieces.
 - Configured zero-price sale.
 - Authorised and unauthorised rate changes.
@@ -2720,6 +2782,7 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - Failed resume preserves the hold.
 - Historical hold survives configuration changes.
 - Every existing hold reader gives consistent physical availability.
+- Work-order POST and estimate conversion fail to allocate seven pieces when only six remain, preserving legitimate partial conversion and own-commitment treatment.
 - Layaway completion consumes 48 physical pieces once.
 - Sales-order confirmation, partial invoice, void and cancellation.
 - Different commercial lines for the same item retain independent fulfilment limits.
@@ -2751,7 +2814,7 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 
 - T100 and T108 use `commissions.pglite.test.ts` for actual commission posting, partial reversal, cancellation and replay. Give A a discounted carton of 24 and B a carton of 12 with different rates. Return three A pieces and apply 3/24 of eligible historical commission under the existing policy. Verify only A’s entries change, cancellation restores the allocation once and foreign line or performer substitutions fail.
 - T020 and T147 use `ai-projections.pglite.test.ts` for real chat-tool queries, insights and action validation. Use matching codes in A and B, factors 24 and 12, distinct costs and a three-piece partial return. Assert scoped base quantities, original costs, appropriate net totals and no B data or unauthorised branch data. Exercise exports with the same fixture.
-- T036, T112 and T020 share `tenant-predicates.pglite.test.ts`. For each changed query inspect emitted SQL and bound tenant values as well as persisted results under RLS. Include import ID and alternate-key reads and updates, item/PLU/category and stock joins, supplier lookup, AI subqueries and export filters. Every tenant alias is constrained directly or by equality to a tenant-filtered parent. Require explicit tenant IDs on inserts. Compare both tenants after success and refusal.
+- T036, T112 and T020 share `tenant-predicates.pglite.test.ts`. For each changed query inspect emitted SQL and bound tenant values as well as persisted results under RLS. Include import ID and alternate-key reads and updates, item/PLU/category and stock joins, supplier lookup, AI subqueries and export filters. Every tenant alias is constrained directly or by equality to a tenant-filtered parent. Require explicit tenant IDs on inserts. Compare both tenants after success and refusal. Include restricted-branch successes and refusals for warehouse availability, receiving, invoice creation, linked submission, cancellation and DELETE. Check bound tenant values on all aliases, including supplier, source and counter mutations and visible-warehouse subqueries.
 
 #### Local performance acceptance
 
@@ -2797,6 +2860,10 @@ Use real independent connections and deterministic barriers. Avoid timing-only a
 | Cross-table barcode/PLU assignment | Exactly one effective identifier claim survives. |
 | Mixed import versus configuration | One valid base per item, coherent versions, no lost change. |
 | Mixed import versus checkout | One consistent accepted snapshot or stale refusal, exact stock and money. |
+| Checkout versus transfer | Both stock locations reconcile with shipped quantities and reservations. |
+| Checkout versus bulk adjustment | Variance and sale movements match one serial order. |
+| Checkout versus stock-take completion | Count variance and sale applied once in a legal order. |
+| Split void versus reissue | One reversal, one replacement and at most one live issue. Verify two pieces and 0.500 KWD on A after successful retry, B unchanged. |
 
 No race may treat a server error, deadlock or statement timeout as an acceptable business refusal.
 
