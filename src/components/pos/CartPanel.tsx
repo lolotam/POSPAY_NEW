@@ -116,10 +116,10 @@ interface CartPanelProps {
   restaurantPending?: boolean
   restaurantError?: string
   restaurantReview?: {label:string;onReview:()=>void}
-  /** False when the role certainly may not cancel the bound order (sent order, no manage permission). */
+  /** False when the role certainly may not cancel the bound order (fail-closed default). */
   canCancelOrder?: boolean
-  /** Keeps the bound server order open and clears the cart. */
-  onParkOrder?: () => void
+  /** Keeps the bound server order open and clears the cart. Returns false when the order may not be parked now. */
+  onParkOrder?: () => boolean | void
   /** Cancels the bound server order through the existing API. */
   onCancelOrder?: () => Promise<{ ok: boolean; error?: string }>
 
@@ -191,7 +191,7 @@ export function CartPanel({
   restaurantPending = false,
   restaurantError,
   restaurantReview,
-  canCancelOrder = true,
+  canCancelOrder = false,
   onParkOrder,
   onCancelOrder,
   staff = [],
@@ -208,9 +208,16 @@ export function CartPanel({
   const [clearOrderDialog, setClearOrderDialog] = useState(false)
   const [clearOrderBusy, setClearOrderBusy] = useState(false)
   const [clearOrderError, setClearOrderError] = useState('')
-  // A blur remounts the quantity field, so a typed positive count of a return
-  // line is redrawn with the negative sign of the stored quantity.
-  const [quantityFieldRevision, setQuantityFieldRevision] = useState(0)
+  // A synchronous lock for the cancel action: two taps in the same frame must
+  // not start two PUT commands with two different idempotency keys.
+  const clearOrderCancelRef = useRef(false)
+  // A cart that loses its server order closes the dialog that belonged to it.
+  useEffect(() => {
+    if (!restaurantOrderId) {
+      setClearOrderDialog(false)
+      setClearOrderError('')
+    }
+  }, [restaurantOrderId])
   const activeDeliveryDraft = orderType === 'delivery' && deliveryBill &&
     deliveryDraft?.id === deliveryBill.id ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
@@ -381,14 +388,22 @@ export function CartPanel({
   }
 
   function parkBoundOrder() {
+    if (clearOrderCancelRef.current) return
+    if (onParkOrder) {
+      // The page answers false when the order may not be parked now: the
+      // dialog stays open instead of closing silently without clearing.
+      const parked = onParkOrder()
+      if (parked === false) return
+    } else {
+      onClearCart()
+    }
     setClearOrderDialog(false)
     setClearOrderError('')
-    if (onParkOrder) onParkOrder()
-    else onClearCart()
   }
 
   async function cancelBoundOrder() {
-    if (!onCancelOrder || clearOrderBusy) return
+    if (!onCancelOrder || clearOrderCancelRef.current) return
+    clearOrderCancelRef.current = true
     setClearOrderBusy(true)
     setClearOrderError('')
     try {
@@ -402,6 +417,7 @@ export function CartPanel({
     } catch {
       setClearOrderError(t('cart.cancelOrderFailed'))
     } finally {
+      clearOrderCancelRef.current = false
       setClearOrderBusy(false)
     }
   }
@@ -698,7 +714,7 @@ export function CartPanel({
                       type="number"
                       size="sm"
                       step="0.001"
-                      key={`qty-${item.cartLineId}-${item.quantity}-${quantityFieldRevision}`}
+                      key={`qty-${item.cartLineId}-${item.quantity}`}
                       defaultValue={item.quantity}
                       aria-label={t('cart.quantityLabel', { name: item.name })}
                       onBlur={(e) => {
@@ -711,9 +727,11 @@ export function CartPanel({
                         const newQty = text === '' ? 0 : Number(text)
                         if (!Number.isFinite(newQty)) return
                         if (newQty !== item.quantity) onSetQuantityDirectly(item.cartLineId, newQty)
-                        // Remount the uncontrolled field from the stored signed
-                        // quantity: typing "1" for a stored -1 must read "-1".
-                        setQuantityFieldRevision(value => value + 1)
+                        // Redraw the typed text from the stored signed quantity:
+                        // typing "1" for a stored -1 must read "-1". The field
+                        // is remounted only by its own quantity key when the
+                        // stored value changes, never by another line's blur.
+                        e.currentTarget.value = String(item.quantity)
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                       className="w-14 text-center font-bold !border-0 !ring-0 !shadow-none xl:!h-7"
@@ -975,7 +993,7 @@ export function CartPanel({
       </div>
 
       <Dialog
-        open={clearOrderDialog}
+        open={clearOrderDialog && !!restaurantOrderId}
         modal
         onOpenChange={(nextOpen) => {
           if (clearOrderBusy) return
@@ -1011,7 +1029,7 @@ export function CartPanel({
             >
               {t('cart.clearOrderPark')}
             </KitchenButton>
-            {canCancelOrder !== false && onCancelOrder && (
+            {canCancelOrder && onCancelOrder && (
               <KitchenButton
                 type="button"
                 disabled={clearOrderBusy || restaurantPending}

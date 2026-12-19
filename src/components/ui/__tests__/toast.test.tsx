@@ -451,8 +451,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
     expect(writes).toEqual(['Added before mount'])
   })
 
-  it('gives the dismiss button a 44px hit area on phone and tablet', async () => {
-    jest.useFakeTimers()
+  it('gives the dismiss button a 44px hit area on phone and tablet', () => {
     renderWithIntl(<ToastContainer />)
     act(() => {
       toast.info('Dismiss target', 0)

@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { beginIntent, persistAttempt } from '@/lib/pos/checkout-intent'
 import POSPage from '../page'
 
 /**
@@ -15,6 +16,7 @@ const ORDER_ID = '20000000-0000-4000-8000-000000000001'
 const ITEM_ID = '20000000-0000-4000-8000-000000000002'
 const SHIFT_ID = '20000000-0000-4000-8000-000000000004'
 const ORDER_UPDATED_AT = '2026-12-19T08:00:00.000Z'
+const ORDER_LATEST_UPDATED_AT = '2026-12-19T09:00:00.000Z'
 
 const mockPermissions: Record<string, boolean> = {
   takeRestaurantOrders: true,
@@ -22,9 +24,19 @@ const mockPermissions: Record<string, boolean> = {
   createSales: true,
   processReturns: true,
 }
+let mockPermissionsPending = false
+let mockPermissionsStale = false
+let mockAllowedOrderTypes: Array<'dine_in' | 'takeaway' | 'delivery' | 'drive_through'> =
+  ['dine_in', 'takeaway', 'delivery', 'drive_through']
 
 let orderHasSent = false
+let orderType = 'dine_in'
+let orderTableId: string | null = 'table-1'
+let orderGetUpdatedAt = ORDER_UPDATED_AT
 let cancelFailure: { status: number; body: unknown } | null = null
+let cancelNetworkFailures = 0
+let cancelPutDelay: Promise<void> | null = null
+let cancelGetCount = 0
 
 jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'resto-shop' }),
@@ -39,7 +51,10 @@ jest.mock('next-auth/react', () => ({
 
 jest.mock('@/hooks/usePermission', () => ({
   usePermission: (permission: string) => mockPermissions[permission] ?? false,
-  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+  useResolvedPermission: (permission: string) =>
+    !mockPermissionsPending && !mockPermissionsStale && (mockPermissions[permission] ?? false),
+  usePermissionsPending: () => mockPermissionsPending || mockPermissionsStale,
+  useAllowedOrderTypes: () => mockAllowedOrderTypes,
 }))
 
 jest.mock('@/hooks/usePrint', () => ({
@@ -134,9 +149,9 @@ function orderResponse() {
     id: ORDER_ID,
     orderNo: 'ORD-1',
     status: 'open',
-    orderType: 'dine_in',
-    tableId: 'table-1',
-    updatedAt: ORDER_UPDATED_AT,
+    orderType,
+    tableId: orderTableId,
+    updatedAt: orderGetUpdatedAt,
     canOpenPos: true,
     paid: false,
     hasSent: orderHasSent,
@@ -203,7 +218,16 @@ describe('clearing a cart bound to a server restaurant order', () => {
     localStorage.clear()
     sessionStorage.clear()
     orderHasSent = false
+    orderType = 'dine_in'
+    orderTableId = 'table-1'
+    orderGetUpdatedAt = ORDER_UPDATED_AT
     cancelFailure = null
+    cancelNetworkFailures = 0
+    cancelPutDelay = null
+    cancelGetCount = 0
+    mockPermissionsPending = false
+    mockPermissionsStale = false
+    mockAllowedOrderTypes = ['dine_in', 'takeaway', 'delivery', 'drive_through']
     mockPermissions.takeRestaurantOrders = true
     mockPermissions.manageRestaurantOrders = true
     jest.clearAllMocks()
@@ -244,11 +268,17 @@ describe('clearing a cart bound to a server restaurant order', () => {
       }
       if (url === '/api/restaurant-orders/' + ORDER_ID) {
         if (init?.method === 'PUT') {
+          if (cancelPutDelay) await cancelPutDelay
+          if (cancelNetworkFailures > 0) {
+            cancelNetworkFailures -= 1
+            throw new TypeError('Failed to fetch')
+          }
           if (cancelFailure) {
             return { ok: false, status: cancelFailure.status, json: async () => cancelFailure!.body }
           }
           return ok({ id: ORDER_ID, status: 'cancelled' })
         }
+        cancelGetCount += 1
         return ok(orderResponse())
       }
       if (url.startsWith('/api/cancellation-reasons')) return ok([{ reason: 'Customer request' }])
@@ -277,20 +307,21 @@ describe('clearing a cart bound to a server restaurant order', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  function renderPOS(company: CompanyContext) {
+  function renderPOS(company: CompanyContext, locale: 'en' | 'ar' = 'en') {
     return renderWithIntl(
       <CompanyContextProvider value={company}>
         <POSPage />
       </CompanyContextProvider>,
-      { locale: 'en' },
+      { locale },
     )
   }
 
-  async function renderBoundOrder() {
+  async function renderBoundOrder(locale: 'en' | 'ar' = 'en') {
     window.history.replaceState({}, '', '/c/resto-shop/pos?restaurantOrderId=' + ORDER_ID)
-    renderPOS(RESTAURANT_COMPANY)
+    renderPOS(RESTAURANT_COMPANY, locale)
     expect(await screen.findByText('Shawarma')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled())
+    const clearLabel = locale === 'ar' ? 'تفريغ' : 'Clear'
+    await waitFor(() => expect(screen.getByRole('button', { name: clearLabel })).toBeEnabled())
   }
 
   function cancelPuts() {
@@ -330,6 +361,65 @@ describe('clearing a cart bound to a server restaurant order', () => {
     expect(cancelPuts()).toHaveLength(0)
   }, 30000)
 
+  it('parks a takeaway order and clears the cart (GR-006)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderType = 'takeaway'
+    orderTableId = null
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Park order' }))
+
+    await waitFor(() => expect(screen.queryByText('Shawarma')).not.toBeInTheDocument())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(cancelPuts()).toHaveLength(0)
+  }, 30000)
+
+  it('keeps the clear dialog open when Park is refused by a pending order action (GR-006)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderType = 'takeaway'
+    orderTableId = null
+    await renderBoundOrder()
+
+    const scope = {
+      tenantId: 'tenant-resto',
+      userId: 'staff-1',
+      kind: 'sale' as const,
+      billId: 'command-' + ORDER_ID,
+    }
+    const intent = beginIntent(scope)
+    expect(persistAttempt(intent, {
+      endpoint: '/api/restaurant-orders/' + ORDER_ID,
+      method: 'PUT',
+      body: { status: 'cancelled' },
+    })).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Park order' }))
+
+    expect(toast.error).toHaveBeenCalledWith('Resolve the pending action for this order first.')
+    expect(screen.getByRole('dialog', { name: 'Keep or cancel this order?' })).toBeInTheDocument()
+    expect(screen.getByText('Shawarma')).toBeInTheDocument()
+  }, 30000)
+
+  it('closes the clear dialog when the cart is cleared externally (GR-006)', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })).toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('pos:split-completed', {
+        detail: { orderId: ORDER_ID, saleId: 'sale-1' },
+      }))
+    })
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }, 30000)
+
   it('sends the cancel request and clears the cart on success', async () => {
     const user = userEvent.setup({ delay: null })
     await renderBoundOrder()
@@ -354,11 +444,60 @@ describe('clearing a cart bound to a server restaurant order', () => {
     expect(toast.success).toHaveBeenCalledWith('Order cancelled')
   }, 30000)
 
-  it('keeps the cart and shows the server error when the cancel is refused with 403', async () => {
+  it('sends one PUT when Cancel order is tapped twice in the same frame (GR-002)', async () => {
+    const user = userEvent.setup({ delay: null })
+    let releasePut!: () => void
+    cancelPutDelay = new Promise<void>((resolve) => { releasePut = resolve })
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    const cancelButton = within(dialog).getByRole('button', { name: 'Cancel order' })
+
+    act(() => {
+      cancelButton.click()
+      cancelButton.click()
+    })
+
+    await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+    releasePut()
+    await waitFor(() => expect(screen.queryByText('Shawarma')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(cancelPuts()).toHaveLength(1)
+  }, 30000)
+
+  it('reuses the same Idempotency-Key when Cancel is retried after a lost response (GR-002)', async () => {
+    const user = userEvent.setup({ delay: null })
+    cancelNetworkFailures = 1
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    const cancelButton = within(dialog).getByRole('button', { name: 'Cancel order' })
+
+    await user.click(cancelButton)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not cancel the order')
+
+    await user.click(cancelButton)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(2))
+
+    const keys = cancelPuts().map(([, init]) =>
+      ((init as RequestInit).headers as Record<string, string>)['Idempotency-Key'],
+    )
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    await waitFor(() => expect(screen.queryByText('Shawarma')).not.toBeInTheDocument())
+  }, 30000)
+
+  it('keeps the cart and shows the translated refusal when the cancel is refused with 403 (GR-004)', async () => {
     const user = userEvent.setup({ delay: null })
     cancelFailure = {
       status: 403,
-      body: { error: 'Only the station of the restaurant may cancel an order that was sent to the kitchen' },
+      body: {
+        error: 'Only the station of the restaurant may cancel an order that was sent to the kitchen',
+        code: 'INSUFFICIENT_PERMISSIONS',
+      },
     }
     await renderBoundOrder()
 
@@ -367,13 +506,60 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
 
     const alert = await within(dialog).findByRole('alert')
-    expect(alert).toHaveTextContent(
-      'Only the station of the restaurant may cancel an order that was sent to the kitchen',
-    )
+    expect(alert).toHaveTextContent('You do not have permission to cancel this order.')
+    expect(alert).not.toHaveTextContent('Only the station of the restaurant')
     expect(cancelPuts()).toHaveLength(1)
     expect(screen.getByText('Shawarma')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Keep or cancel this order?' })).toBeInTheDocument()
     expect(toast.success).not.toHaveBeenCalledWith('Order cancelled')
+  }, 30000)
+
+  it('shows the translated conflict and refreshes the Order version on 409 (GR-004)', async () => {
+    const user = userEvent.setup({ delay: null })
+    cancelFailure = {
+      status: 409,
+      body: {
+        error: 'This order was modified by another user. Please refresh and try again.',
+        code: 'CONFLICT',
+      },
+    }
+    await renderBoundOrder()
+    orderGetUpdatedAt = ORDER_LATEST_UPDATED_AT
+    const getsBefore = cancelGetCount
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('The order changed by someone else. Refresh and try again.')
+    expect(alert).not.toHaveTextContent('This order was modified by another user')
+    await waitFor(() => expect(cancelGetCount).toBeGreaterThan(getsBefore))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Reload the order and review changes' })).toBeInTheDocument(),
+    )
+  }, 30000)
+
+  it('shows Arabic labels and the translated refusal, including ركن الطلب (GR-004/GR-007)', async () => {
+    const user = userEvent.setup({ delay: null })
+    cancelFailure = {
+      status: 403,
+      body: {
+        error: 'Only the station of the restaurant may cancel an order that was sent to the kitchen',
+        code: 'INSUFFICIENT_PERMISSIONS',
+      },
+    }
+    await renderBoundOrder('ar')
+
+    await user.click(screen.getByRole('button', { name: 'تفريغ' }))
+    const dialog = await screen.findByRole('dialog', { name: 'إبقاء الطلب أم إلغاؤه؟' })
+    expect(within(dialog).getByRole('button', { name: 'ركن الطلب' })).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('الركن يبقي الطلب مفتوحاً ويفرّغ السلة.')
+    await user.click(within(dialog).getByRole('button', { name: 'إلغاء الطلب' }))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('ليست لديك صلاحية إلغاء هذا الطلب.')
+    expect(alert).not.toHaveTextContent('Only the station of the restaurant')
   }, 30000)
 
   it('hides Cancel for a sent order when the role has no manage permission', async () => {
@@ -386,5 +572,113 @@ describe('clearing a cart bound to a server restaurant order', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
     expect(within(dialog).getByRole('button', { name: 'Park order' })).toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  }, 30000)
+
+  it('hides Cancel for a waiter on a takeaway order (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderType = 'takeaway'
+    orderTableId = null
+    mockAllowedOrderTypes = ['dine_in', 'drive_through']
+    mockPermissions.takeRestaurantOrders = true
+    mockPermissions.manageRestaurantOrders = false
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).getByRole('button', { name: 'Park order' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  }, 30000)
+
+  it('hides Cancel when the role has no takeRestaurantOrders permission (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderHasSent = false
+    mockPermissions.takeRestaurantOrders = false
+    mockPermissions.manageRestaurantOrders = true
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  }, 30000)
+
+  it('hides Cancel while permissions are pending (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockPermissionsPending = true
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  }, 30000)
+
+  it('hides Cancel while permissions are stale (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockPermissionsStale = true
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  }, 30000)
+
+  it('shows Cancel to a cashier on an unsent order (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderHasSent = false
+    mockPermissions.takeRestaurantOrders = true
+    mockPermissions.manageRestaurantOrders = false
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument()
+  }, 30000)
+
+  it('hides Cancel from a cashier on a sent order (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderHasSent = true
+    mockPermissions.takeRestaurantOrders = true
+    mockPermissions.manageRestaurantOrders = false
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+  }, 30000)
+
+  it('shows Cancel to a manager on a sent order (GR-001)', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderHasSent = true
+    mockPermissions.takeRestaurantOrders = true
+    mockPermissions.manageRestaurantOrders = true
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument()
+  }, 30000)
+
+  it('retries the cancellation reasons read once before falling back (GR-008)', async () => {
+    const user = userEvent.setup({ delay: null })
+    let reasonRequests = 0
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      if (url.startsWith('/api/cancellation-reasons')) {
+        reasonRequests += 1
+        if (reasonRequests === 1) throw new TypeError('Failed to fetch')
+        return { ok: true, status: 200, json: async () => [{ reason: 'Kitchen closed' }] }
+      }
+      return baseImplementation(input, init)
+    })
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
+
+    await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+    expect(reasonRequests).toBe(2)
+    const [, init] = cancelPuts()[0] as [RequestInfo | URL, RequestInit]
+    expect(JSON.parse(String(init.body)).cancellationReason).toBe('Kitchen closed')
   }, 30000)
 })

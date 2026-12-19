@@ -433,6 +433,9 @@
     "clearOrderPark": "Park order",
     "clearOrderCancel": "Cancel order",
     "cancelOrderFailed": "Could not cancel the order",
+    "cancelOrderConflict": "The order changed by someone else. Refresh and try again.",
+    "cancelOrderPermissionDenied": "You do not have permission to cancel this order.",
+    "cancelOrderTypeNotAllowed": "Your role cannot cancel this order type.",
     "orderCancelled": "Order cancelled"
   },
   "orderType": {

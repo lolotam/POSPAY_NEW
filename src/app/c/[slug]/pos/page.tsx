@@ -497,8 +497,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const { data: session } = useSession()
   // The permissions of the screen: a control the role of the person may not
   // use is not shown, so no button of the screen answers 403.
-  const canTakeRestaurantOrders = usePermission('takeRestaurantOrders')
-  const canManageRestaurantOrders = usePermission('manageRestaurantOrders')
+  const canTakeRestaurantOrders = useResolvedPermissionHook('takeRestaurantOrders')
+  const canManageRestaurantOrders = useResolvedPermissionHook('manageRestaurantOrders')
   const canCreateSales = usePermission('createSales')
   // The refund is the work of the people who may process returns: it does not
   // follow the collection of the money, so a role that may process a return
@@ -566,6 +566,11 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
 
   // Cart state
   const [cart, setCart] = useState(initialSale.cart)
+  // The newest cart synchronously: a path that fires its toast outside the
+  // state updater reads this ref so consecutive additions in one batch
+  // accumulate instead of replacing each other.
+  const cartRef = useRef<CartItem[]>(initialSale.cart)
+  useEffect(() => { cartRef.current = cart }, [cart])
   const [selectedCustomer, setSelectedCustomer] = useState(initialSale.selectedCustomer)
   const [selectedVehicle, setSelectedVehicle] = useState(initialSale.selectedVehicle)
 
@@ -1705,11 +1710,15 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     // item and the same price are only merged when they are served by the
     // same people with the same shares.
     const newPerformers = performersForNewLine(item.kind)
+    const applyCart = (next: CartItem[]) => {
+      cartRef.current = next
+      setCart(next)
+    }
 
     if (isReturnMode) {
       // The toast is fired before setCart: a side effect inside a state
       // updater runs during render, warns React, and fires twice in StrictMode.
-      const prev = cart
+      const prev = cartRef.current
       // Manual entry (owner decision): the return is not tied to an invoice,
       // so the line comes from the grid itself. It carries the catalogue
       // price of the item (the cashier may edit it on the line) and the
@@ -1729,7 +1738,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
             return
           }
-          setCart(prev.map(c =>
+          applyCart(prev.map(c =>
             c.cartLineId === existing.cartLineId
               ? {
                   ...c,
@@ -1741,7 +1750,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           return
         }
         toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
-        setCart([...prev, {
+        applyCart([...prev, {
           cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
           itemId: item.id,
           name: formatItemLabel(item, company.businessType),
@@ -1849,7 +1858,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         return
       }
       if (existing) {
-        setCart(prev.map(c =>
+        applyCart(prev.map(c =>
           c.cartLineId === existing.cartLineId
             ? {
                 ...c,
@@ -1860,7 +1869,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         ))
       } else {
         toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
-        setCart([...prev, {
+        applyCart([...prev, {
           cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
           itemId: item.id,
           name: formatItemLabel(item, company.businessType),
@@ -2170,6 +2179,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   function clearCart() {
     saleGeneration.current += 1
     const initial = createInitialSaleState(posProfile)
+    cartRef.current = initial.cart
+    cancelIdempotencyRef.current = null
     setCart(initial.cart)
     setSelectedCustomer(initial.selectedCustomer)
     setSelectedVehicle(initial.selectedVehicle)
@@ -3128,6 +3139,20 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     confirmedBill.hasSent === true ||
     (confirmedBill.items ?? []).some(line => (line.sentQuantity ?? 0) > 0)
   )
+  // The cancel action fails closed: it is offered only when the resolved
+  // permissions (never the system defaults) and the confirmed server bill
+  // agree that the server will accept the cancel. Pending or stale
+  // permissions, a missing bill, a role without takeRestaurantOrders, an
+  // order type outside the role list and a sent order without
+  // manageRestaurantOrders all hide the button.
+  const canCancelOrder =
+    !permissionsPending &&
+    !!confirmedBill &&
+    canTakeRestaurantOrders &&
+    (!confirmedBill.orderType || (orderTypesOfRole as readonly string[]).includes(confirmedBill.orderType)) &&
+    (!orderHasSent || canManageRestaurantOrders)
+  const cancelOrderInFlightRef = useRef(false)
+  const cancelIdempotencyRef = useRef<{ orderId: string; expectedUpdatedAt: string; key: string } | null>(null)
 
   function hasPendingOrderAttempt(orderId: string) {
     if (!userId) return false
@@ -3147,66 +3172,87 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     })
   }
 
-  function parkOpenOrder() {
-    if (registerBusy || !canParkOpenOrder || !restaurantOrderId) return
-    if (hasPendingOrderAttempt(restaurantOrderId)) {
+  function parkOpenOrder(): boolean {
+    if (!canParkOpenOrder || !restaurantOrderId) return false
+    if (registerBusy || restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
+        hasPendingOrderAttempt(restaurantOrderId)) {
       toast.error(t('openOrders.pendingCommand'))
-      return
+      return false
     }
-    if (!restaurantQueue.park()) return
+    if (!restaurantQueue.park()) return false
     clearCart()
     setOrderType('dine_in')
+    return true
   }
 
   // Clearing a cart that is bound to a server restaurant order either keeps
-  // that order open (park) or cancels it on the server.
-  function parkServerOrder() {
-    if (canParkOpenOrder) {
-      parkOpenOrder()
-      return
-    }
-    if (restaurantOrderId && hasPendingOrderAttempt(restaurantOrderId)) {
+  // that order open (park) or cancels it on the server. Returns false when
+  // the order may not be parked or cleared now, so the dialog stays open.
+  function parkServerOrder(): boolean {
+    if (canParkOpenOrder) return parkOpenOrder()
+    if (restaurantOrderId && (
+      restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
+      hasPendingOrderAttempt(restaurantOrderId)
+    )) {
       toast.error(t('openOrders.pendingCommand'))
-      return
+      return false
     }
     // A table order is not one of the parked register orders: the local
     // register lets it go and the server keeps the order and its table open.
     clearCart()
     setOrderType('dine_in')
+    return true
   }
 
   async function cancellationReasonForOrder(): Promise<string> {
-    try {
-      const res = await fetch('/api/cancellation-reasons?documentType=sales_order')
-      if (res.ok) {
-        const data = await res.json()
-        if (Array.isArray(data)) {
-          const found = data.find((row: unknown) => {
-            const value = (row as { reason?: unknown } | null)?.reason
-            return typeof value === 'string' && value.trim().length > 0
-          }) as { reason: string } | undefined
-          if (found) return found.reason.trim()
+    // A transient failure of the reasons read may not hide the custom reasons
+    // of the company: ask once more before the built-in fallback.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch('/api/cancellation-reasons?documentType=sales_order')
+        if (res.ok) {
+          const data = await res.json()
+          if (Array.isArray(data)) {
+            const found = data.find((row: unknown) => {
+              const value = (row as { reason?: unknown } | null)?.reason
+              return typeof value === 'string' && value.trim().length > 0
+            }) as { reason: string } | undefined
+            if (found) return found.reason.trim()
+          }
         }
+      } catch {
+        // Retry once before falling back to the built-in reason.
       }
-    } catch {
-      // Fall back to the built-in reason of the product.
     }
     return BUILTIN_REASONS.customerRequest.value
   }
 
   async function cancelRestaurantOrder(): Promise<{ ok: boolean; error?: string }> {
     if (!restaurantOrderId) return { ok: false, error: kitchenText('cancelOrderFailed') }
-    if (restaurantQueue.pending() || hasPendingOrderAttempt(restaurantOrderId)) {
+    if (cancelOrderInFlightRef.current) {
+      return { ok: false, error: t('openOrders.pendingCommand') }
+    }
+    if (restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
+        hasPendingOrderAttempt(restaurantOrderId)) {
       return { ok: false, error: t('openOrders.pendingCommand') }
     }
     const expectedUpdatedAt = restaurantQueue.current()?.updatedAt ?? confirmedBill?.updatedAt
     if (!expectedUpdatedAt) return { ok: false, error: kitchenText('cancelOrderFailed') }
+    // One key per (order, version): a retry after a lost response replays the
+    // same cancel command instead of sending a second one with a new key.
+    const previousKey = cancelIdempotencyRef.current
+    const idempotencyKey = previousKey && previousKey.orderId === restaurantOrderId &&
+      previousKey.expectedUpdatedAt === expectedUpdatedAt
+      ? previousKey.key
+      : crypto.randomUUID()
+    cancelIdempotencyRef.current = { orderId: restaurantOrderId, expectedUpdatedAt, key: idempotencyKey }
+    cancelOrderInFlightRef.current = true
     setRestaurantPending(true)
     try {
       const reason = await cancellationReasonForOrder()
       const res = await fetch(`/api/restaurant-orders/${encodeURIComponent(restaurantOrderId)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           status: 'cancelled',
           cancellationReason: reason,
@@ -3214,24 +3260,34 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         }),
       })
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: unknown } | null
-        return {
-          ok: false,
-          error: typeof body?.error === 'string' && body.error.trim()
-            ? body.error
-            : kitchenText('cancelOrderFailed'),
+        // A refusal is final for this version: the next attempt starts fresh.
+        if (res.status >= 400 && res.status < 500) cancelIdempotencyRef.current = null
+        if (res.status === 409) void refreshRestaurantVersion()
+        const body = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null
+        const code = typeof body?.code === 'string' ? body.code : null
+        let error: string | null = null
+        if (code === 'INSUFFICIENT_PERMISSIONS') error = kitchenText('cancelOrderPermissionDenied')
+        else if (code === 'ORDER_TYPE_NOT_ALLOWED') error = kitchenText('cancelOrderTypeNotAllowed')
+        else if (code === 'CONFLICT' || res.status === 409) error = kitchenText('cancelOrderConflict')
+        else {
+          const descriptor = resolveErrorDescriptor(body)
+          error = descriptor ? errorDisplay.describe(descriptor) : null
         }
+        return { ok: false, error: error ?? kitchenText('cancelOrderFailed') }
       }
       const confirmed = (await res.json().catch(() => null)) as { id?: string; status?: string } | null
       if (confirmed?.id !== restaurantOrderId || !restaurantCommandSucceeded('cancel', confirmed)) {
         return { ok: false, error: kitchenText('cancelOrderFailed') }
       }
+      cancelIdempotencyRef.current = null
       toast.success(kitchenText('orderCancelled'))
       void fetchTables()
       return { ok: true }
     } catch {
+      // Unknown outcome: keep the key so the retry replays the same request.
       return { ok: false, error: kitchenText('cancelOrderFailed') }
     } finally {
+      cancelOrderInFlightRef.current = false
       setRestaurantPending(false)
     }
   }
@@ -4342,7 +4398,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             } : undefined}
             onSendToKitchen={config.enableKitchenSend && canTakeRestaurantOrders ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
-            canCancelOrder={!orderHasSent || canManageRestaurantOrders}
+            canCancelOrder={canCancelOrder}
             onParkOrder={parkServerOrder}
             onCancelOrder={cancelRestaurantOrder}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
