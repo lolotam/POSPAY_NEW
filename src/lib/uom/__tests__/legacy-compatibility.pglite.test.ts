@@ -876,8 +876,8 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     const returnLineId = one(await pg.query<{ id: string }>(
       `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
           original_sale_item_id, item_unit_id, unit_code, base_unit_code, conversion_factor,
-          quantity_increment, unit_version, base_quantity)
-       VALUES ($1, $2, $3, 'Legacy W', -2.000, 0.350, -0.700, $4, $5, $6, $7, $8, $9, $10, $11)
+          quantity_increment, unit_version, base_quantity, returned_cogs)
+       VALUES ($1, $2, $3, 'Legacy W', -2.000, 0.350, -0.700, $4, $5, $6, $7, $8, $9, $10, $11, 0.700)
        RETURNING id`,
       [
         tenant.tenantId, returnSaleId, itemW, invoiceLineId, baseW.id, baseW.unit_code,

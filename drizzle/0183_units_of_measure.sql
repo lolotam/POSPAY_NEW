@@ -363,8 +363,11 @@ BEGIN
        OR btrim(COALESCE(v_tax ->> 'id', '')) = ''
        OR jsonb_typeof(v_tax -> 'rate') IS DISTINCT FROM 'string'
        OR (v_tax ->> 'rate') !~ v_money
-       OR jsonb_typeof(v_tax -> 'accountId') IS DISTINCT FROM 'string'
-       OR btrim(COALESCE(v_tax ->> 'accountId', '')) = ''
+       OR NOT (v_tax ? 'accountId')
+       OR NOT (
+         jsonb_typeof(v_tax -> 'accountId') = 'null'
+         OR (jsonb_typeof(v_tax -> 'accountId') = 'string' AND btrim(COALESCE(v_tax ->> 'accountId', '')) <> '')
+       )
        OR jsonb_typeof(v_tax -> 'inclusive') IS DISTINCT FROM 'boolean'
        OR jsonb_typeof(v_tax -> 'amount') IS DISTINCT FROM 'string'
        OR (v_tax ->> 'amount') !~ v_money THEN
@@ -768,7 +771,7 @@ END $$;
 --> statement-breakpoint
 DO $$
 BEGIN
-  ALTER TABLE "sale_items" ADD CONSTRAINT "sale_items_cogs" CHECK ((line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL));
+  ALTER TABLE "sale_items" ADD CONSTRAINT "sale_items_cogs" CHECK ((line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL) AND (item_unit_id IS NULL OR (CASE WHEN original_sale_item_id IS NULL THEN line_cogs IS NOT NULL AND returned_cogs IS NULL ELSE line_cogs IS NULL AND returned_cogs IS NOT NULL END)));
 EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL;
 END $$;
 --> statement-breakpoint
@@ -969,6 +972,31 @@ BEGIN
   END IF;
 END $$;
 --> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.uom_lock_identifier_namespace(p_tenant UUID, p_values TEXT[])
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_key TEXT;
+BEGIN
+  IF p_tenant IS NULL OR p_values IS NULL THEN
+    RETURN;
+  END IF;
+  FOR v_key IN
+    SELECT k
+    FROM (
+      SELECT DISTINCT lower(btrim(raw.value)) AS k
+      FROM unnest(p_values) AS raw(value)
+      WHERE raw.value IS NOT NULL AND btrim(raw.value) <> ''
+    ) AS keys
+    ORDER BY k COLLATE "C"
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('uom:' || p_tenant::text || ':identifier:' || v_key, 0));
+  END LOOP;
+END $$;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.uom_prepare_item_unit_locks(p_tenant UUID, p_item UUID, p_label TEXT)
 RETURNS VOID
 LANGUAGE plpgsql
@@ -1000,7 +1028,9 @@ BEGIN
      AND lower(btrim(v_suffix)) <> lower(btrim(v_own)) THEN
     v_keys := array_append(v_keys, 'uom:' || p_tenant::text || ':unit-code:' || lower(btrim(v_suffix)));
   END IF;
-  FOR v_key IN SELECT DISTINCT k FROM unnest(v_keys) AS k ORDER BY k LOOP
+  FOR v_key IN
+    SELECT k FROM (SELECT DISTINCT k FROM unnest(v_keys) AS k) AS keys ORDER BY k COLLATE "C"
+  LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended(v_key, 0));
   END LOOP;
   FOR r IN
@@ -1392,9 +1422,16 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     v_barcode_changed := TRUE;
     v_plu_changed := TRUE;
+    PERFORM public.uom_lock_identifier_namespace(NEW.tenant_id, ARRAY[NEW.barcode, NEW.plu_code]);
   ELSE
     v_barcode_changed := NEW.barcode IS DISTINCT FROM OLD.barcode;
     v_plu_changed := NEW.plu_code IS DISTINCT FROM OLD.plu_code;
+    IF v_barcode_changed OR v_plu_changed THEN
+      PERFORM public.uom_lock_identifier_namespace(
+        NEW.tenant_id,
+        ARRAY[OLD.barcode, OLD.plu_code, NEW.barcode, NEW.plu_code]
+      );
+    END IF;
   END IF;
   IF v_barcode_changed AND NEW.barcode IS NOT NULL AND btrim(NEW.barcode) <> '' THEN
     IF EXISTS (
@@ -1434,6 +1471,15 @@ AS $$
 DECLARE
   v_new_claim BOOLEAN;
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    PERFORM public.uom_lock_identifier_namespace(NEW.tenant_id, ARRAY[NEW.barcode]);
+  ELSIF OLD.barcode IS DISTINCT FROM NEW.barcode
+     OR OLD.item_id IS DISTINCT FROM NEW.item_id
+     OR OLD.tenant_id IS DISTINCT FROM NEW.tenant_id
+     OR OLD.unit_id IS DISTINCT FROM NEW.unit_id
+     OR OLD.is_base IS DISTINCT FROM NEW.is_base THEN
+    PERFORM public.uom_lock_identifier_namespace(NEW.tenant_id, ARRAY[OLD.barcode, NEW.barcode]);
+  END IF;
   IF NEW.barcode IS NOT NULL THEN
     IF btrim(NEW.barcode) = '' THEN
       RAISE EXCEPTION 'UOM_BARCODE_INVALID' USING ERRCODE = '23514';
@@ -1631,17 +1677,89 @@ DECLARE
   v_base_unit_code TEXT;
   v_unit_norm TEXT := lower(btrim(COALESCE(NEW.unit, '')));
   v_redefine BOOLEAN;
+  v_explicit BOOLEAN := FALSE;
+  v_has_structured_fields BOOLEAN;
   v_found BOOLEAN;
+  v_mapping_active BOOLEAN;
+  v_unit_active BOOLEAN;
+  v_allow_consumption BOOLEAN;
 BEGIN
+  v_has_structured_fields := NEW.item_unit_id IS NOT NULL
+    OR NEW.conversion_factor IS NOT NULL
+    OR NEW.base_quantity IS NOT NULL
+    OR NEW.base_unit_code IS NOT NULL
+    OR NEW.unit_version IS NOT NULL
+    OR NEW.quantity_increment IS NOT NULL;
+
   IF TG_OP = 'INSERT' THEN
     v_redefine := TRUE;
+    v_explicit := NEW.item_unit_id IS NOT NULL;
   ELSE
     v_redefine := NEW.ingredient_item_id IS DISTINCT FROM OLD.ingredient_item_id
-      OR lower(btrim(COALESCE(NEW.unit, ''))) IS DISTINCT FROM lower(btrim(COALESCE(OLD.unit, '')));
+      OR v_unit_norm IS DISTINCT FROM lower(btrim(COALESCE(OLD.unit, '')));
+    v_explicit := NEW.item_unit_id IS NOT NULL AND (
+      OLD.item_unit_id IS NULL
+      OR NEW.item_unit_id IS DISTINCT FROM OLD.item_unit_id
+      OR NEW.conversion_factor IS DISTINCT FROM OLD.conversion_factor
+      OR NEW.base_quantity IS DISTINCT FROM OLD.base_quantity
+      OR NEW.base_unit_code IS DISTINCT FROM OLD.base_unit_code
+      OR NEW.unit_version IS DISTINCT FROM OLD.unit_version
+      OR NEW.quantity_increment IS DISTINCT FROM OLD.quantity_increment
+    );
   END IF;
-  IF TG_OP = 'INSERT' AND NEW.item_unit_id IS NOT NULL THEN
+
+  -- Never rewrite or clear a partial structured definition supplied by the caller;
+  -- the completeness constraint rejects it instead.
+  IF NEW.item_unit_id IS NULL AND v_has_structured_fields THEN
     RETURN NEW;
   END IF;
+
+  IF v_explicit THEN
+    IF NEW.conversion_factor IS NULL OR NEW.base_quantity IS NULL
+       OR NEW.base_unit_code IS NULL OR NEW.unit_version IS NULL
+       OR NEW.quantity_increment IS NULL THEN
+      RETURN NEW;
+    END IF;
+    SELECT m.conversion_factor, m.quantity_increment, m.version,
+           COALESCE(bu.code, u.code), m.is_active, u.is_active, m.allow_consumption
+      INTO v_factor, v_inc, v_version, v_base_unit_code,
+           v_mapping_active, v_unit_active, v_allow_consumption
+    FROM item_units m
+    JOIN units_of_measure u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+    LEFT JOIN item_units bm ON bm.tenant_id = m.tenant_id AND bm.item_id = m.item_id AND bm.is_base AND bm.is_active
+    LEFT JOIN units_of_measure bu ON bu.tenant_id = bm.tenant_id AND bu.id = bm.unit_id
+    WHERE m.tenant_id = NEW.tenant_id
+      AND m.item_id = NEW.ingredient_item_id
+      AND m.id = NEW.item_unit_id
+    LIMIT 1;
+    IF NOT FOUND THEN
+      -- Leave ownership/tenant mismatches to the composite foreign key (23503).
+      RETURN NEW;
+    END IF;
+    IF NOT v_mapping_active OR NOT v_unit_active THEN
+      RAISE EXCEPTION 'UOM_UNIT_INACTIVE' USING ERRCODE = '23514';
+    END IF;
+    IF NOT v_allow_consumption THEN
+      RAISE EXCEPTION 'UOM_CONTEXT_NOT_ALLOWED' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.conversion_factor IS DISTINCT FROM v_factor THEN
+      RAISE EXCEPTION 'UOM_FACTOR_MISMATCH' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.base_unit_code IS DISTINCT FROM v_base_unit_code
+       OR NEW.unit_version IS DISTINCT FROM v_version
+       OR NEW.quantity_increment IS DISTINCT FROM v_inc THEN
+      RAISE EXCEPTION 'UOM_SNAPSHOT_INVALID' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.base_quantity IS DISTINCT FROM (COALESCE(NEW.quantity, 0)::numeric * v_factor)::numeric(32,13) THEN
+      RAISE EXCEPTION 'UOM_BASE_QTY_MISMATCH' USING ERRCODE = '23514';
+    END IF;
+    IF v_inc IS NULL OR v_inc <= 0
+       OR (NEW.quantity IS NOT NULL AND mod(NEW.quantity, v_inc) <> 0) THEN
+      RAISE EXCEPTION 'UOM_QTY_INCREMENT' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF v_redefine THEN
     SELECT m.id, m.conversion_factor, m.quantity_increment, m.version, COALESCE(bu.code, u.code)
       INTO v_item_unit_id, v_factor, v_inc, v_version, v_base_unit_code
@@ -1653,12 +1771,15 @@ BEGIN
     WHERE m.tenant_id = NEW.tenant_id
       AND m.item_id = NEW.ingredient_item_id
       AND m.is_active AND u.is_active AND m.allow_consumption
-      AND (lower(btrim(COALESCE(i.unit, ''))) = v_unit_norm
-        OR v_unit_norm IN (lower(btrim(u.code)), lower(btrim(u.name_en)), lower(btrim(u.name_ar))))
+      AND (v_unit_norm IN (lower(btrim(u.code)), lower(btrim(u.name_en)), lower(btrim(u.name_ar)))
+        OR (m.is_base AND lower(btrim(COALESCE(i.unit, ''))) = v_unit_norm))
     ORDER BY m.is_base DESC, m.created_at, m.id
     LIMIT 1;
     v_found := FOUND;
     IF v_found THEN
+      IF NEW.quantity IS NOT NULL AND mod(NEW.quantity, v_inc) <> 0 THEN
+        RAISE EXCEPTION 'UOM_QTY_INCREMENT' USING ERRCODE = '23514';
+      END IF;
       NEW.item_unit_id := v_item_unit_id;
       NEW.conversion_factor := v_factor;
       NEW.base_quantity := (COALESCE(NEW.quantity, 0)::numeric * v_factor)::numeric(32,13);
@@ -1675,6 +1796,7 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
+
   IF NEW.item_unit_id IS NULL THEN
     NEW.conversion_factor := NULL;
     NEW.base_quantity := NULL;
@@ -1685,6 +1807,10 @@ BEGIN
   END IF;
   IF NEW.conversion_factor IS NOT NULL AND NEW.quantity IS NOT NULL THEN
     NEW.base_quantity := (NEW.quantity::numeric * NEW.conversion_factor)::numeric(32,13);
+  END IF;
+  IF NEW.quantity IS NOT NULL AND NEW.quantity_increment IS NOT NULL AND NEW.quantity_increment > 0
+     AND mod(NEW.quantity, NEW.quantity_increment) <> 0 THEN
+    RAISE EXCEPTION 'UOM_QTY_INCREMENT' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END $$;
@@ -1698,11 +1824,25 @@ AS $$
 BEGIN
   IF TG_TABLE_NAME = 'purchase_order_items' THEN
     IF NEW.item_unit_id IS NULL THEN
-      NEW.received_base_quantity := NEW.received_quantity;
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.received_base_quantity IS NULL THEN
+          NEW.received_base_quantity := NEW.received_quantity;
+        END IF;
+      ELSIF NEW.received_quantity IS DISTINCT FROM OLD.received_quantity
+        AND NEW.received_base_quantity IS NOT DISTINCT FROM OLD.received_base_quantity THEN
+        NEW.received_base_quantity := NEW.received_quantity;
+      END IF;
     END IF;
   ELSIF TG_TABLE_NAME = 'sales_order_items' THEN
     IF NEW.item_unit_id IS NULL THEN
-      NEW.fulfilled_base_quantity := NEW.fulfilled_quantity;
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.fulfilled_base_quantity IS NULL THEN
+          NEW.fulfilled_base_quantity := NEW.fulfilled_quantity;
+        END IF;
+      ELSIF NEW.fulfilled_quantity IS DISTINCT FROM OLD.fulfilled_quantity
+        AND NEW.fulfilled_base_quantity IS NOT DISTINCT FROM OLD.fulfilled_base_quantity THEN
+        NEW.fulfilled_base_quantity := NEW.fulfilled_quantity;
+      END IF;
     END IF;
   END IF;
   RETURN NEW;
@@ -1733,9 +1873,33 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF NEW.purchase_order_item_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM purchase_order_items poi
+    SELECT 1
+    FROM purchase_order_items poi
+    JOIN purchase_receipts pr ON pr.tenant_id = NEW.tenant_id AND pr.id = NEW.receipt_id
     WHERE poi.tenant_id = NEW.tenant_id AND poi.id = NEW.purchase_order_item_id
       AND poi.item_id IS NOT DISTINCT FROM NEW.item_id
+      AND pr.purchase_order_id IS NOT DISTINCT FROM poi.purchase_order_id
+  ) THEN
+    RAISE EXCEPTION 'UOM_SOURCE_LINEAGE_MISMATCH' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.uom_purchase_receipts_po_guard()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id AND EXISTS (
+    SELECT 1
+    FROM purchase_receipt_items pri
+    JOIN purchase_order_items poi
+      ON poi.tenant_id = pri.tenant_id AND poi.id = pri.purchase_order_item_id
+    WHERE pri.tenant_id = OLD.tenant_id AND pri.receipt_id = OLD.id
+      AND pri.purchase_order_item_id IS NOT NULL
+      AND poi.purchase_order_id IS DISTINCT FROM NEW.purchase_order_id
   ) THEN
     RAISE EXCEPTION 'UOM_SOURCE_LINEAGE_MISMATCH' USING ERRCODE = '23514';
   END IF;
@@ -1776,7 +1940,8 @@ WHERE ri.item_unit_id IS NULL
   AND m.tenant_id = ri.tenant_id AND m.item_id = ri.ingredient_item_id
   AND u.tenant_id = m.tenant_id AND u.id = m.unit_id
   AND i.tenant_id = ri.tenant_id AND i.id = ri.ingredient_item_id
-  AND m.is_base AND m.is_active AND u.is_active
+  AND m.is_base AND m.is_active AND u.is_active AND m.allow_consumption
+  AND mod(ri.quantity, m.quantity_increment) = 0
   AND lower(btrim(ri.unit)) IN (
     lower(btrim(u.code)), lower(btrim(u.name_en)), lower(btrim(u.name_ar)), lower(btrim(i.unit))
   )
@@ -1793,7 +1958,8 @@ WHERE w.item_unit_id IS NULL
   AND m.tenant_id = w.tenant_id AND m.item_id = w.item_id
   AND u.tenant_id = m.tenant_id AND u.id = m.unit_id
   AND i.tenant_id = w.tenant_id AND i.id = w.item_id
-  AND m.is_base AND m.is_active AND u.is_active
+  AND m.is_base AND m.is_active AND u.is_active AND m.allow_consumption
+  AND mod(w.quantity, m.quantity_increment) = 0
   AND lower(btrim(w.unit)) IN (
     lower(btrim(u.code)), lower(btrim(u.name_en)), lower(btrim(u.name_ar)), lower(btrim(i.unit))
   )
@@ -1875,6 +2041,10 @@ DROP TRIGGER IF EXISTS uom_purchase_receipt_items_lineage_trg ON purchase_receip
 --> statement-breakpoint
 CREATE TRIGGER uom_purchase_receipt_items_lineage_trg BEFORE INSERT OR UPDATE ON purchase_receipt_items FOR EACH ROW EXECUTE FUNCTION public.uom_purchase_receipt_items_lineage_guard()
 --> statement-breakpoint
+DROP TRIGGER IF EXISTS uom_purchase_receipts_po_guard_trg ON purchase_receipts
+--> statement-breakpoint
+CREATE TRIGGER uom_purchase_receipts_po_guard_trg BEFORE UPDATE OF purchase_order_id ON purchase_receipts FOR EACH ROW EXECUTE FUNCTION public.uom_purchase_receipts_po_guard()
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_item_cost_history_lineage_trg ON item_cost_history
 --> statement-breakpoint
 CREATE TRIGGER uom_item_cost_history_lineage_trg BEFORE INSERT OR UPDATE ON item_cost_history FOR EACH ROW EXECUTE FUNCTION public.uom_item_cost_history_lineage_guard()
@@ -1905,35 +2075,35 @@ CREATE CONSTRAINT TRIGGER uom_units_base_check_trg AFTER UPDATE OF is_active ON 
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_supplier_quotation_items_immutable_trg ON supplier_quotation_items
 --> statement-breakpoint
-CREATE TRIGGER uom_supplier_quotation_items_immutable_trg BEFORE UPDATE ON supplier_quotation_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity')
+CREATE TRIGGER uom_supplier_quotation_items_immutable_trg BEFORE UPDATE ON supplier_quotation_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'quotation_id', 'item_id', 'quantity', 'unit_price', 'tax', 'tax_rate', 'tax_amount', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_purchase_order_items_immutable_trg ON purchase_order_items
 --> statement-breakpoint
-CREATE TRIGGER uom_purchase_order_items_immutable_trg BEFORE UPDATE ON purchase_order_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'ordered_components')
+CREATE TRIGGER uom_purchase_order_items_immutable_trg BEFORE UPDATE ON purchase_order_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'ordered_components', 'purchase_order_id', 'item_id', 'quantity', 'unit_price', 'tax', 'tax_rate', 'tax_amount', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_purchase_receipt_items_immutable_trg ON purchase_receipt_items
 --> statement-breakpoint
-CREATE TRIGGER uom_purchase_receipt_items_immutable_trg BEFORE UPDATE ON purchase_receipt_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity_received', 'base_quantity_accepted', 'base_quantity_rejected', 'unit_price', 'received_value', 'accepted_value', 'stock_posted', 'received_components', 'accepted_components')
+CREATE TRIGGER uom_purchase_receipt_items_immutable_trg BEFORE UPDATE ON purchase_receipt_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity_received', 'base_quantity_accepted', 'base_quantity_rejected', 'unit_price', 'received_value', 'accepted_value', 'stock_posted', 'received_components', 'accepted_components', 'receipt_id', 'purchase_order_item_id', 'item_id', 'quantity_received', 'quantity_accepted', 'quantity_rejected')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_purchase_items_immutable_trg ON purchase_items
 --> statement-breakpoint
-CREATE TRIGGER uom_purchase_items_immutable_trg BEFORE UPDATE ON purchase_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'allocated_components', 'stock_posted', 'original_purchase_item_id', 'purchase_order_item_id', 'purchase_receipt_item_id')
+CREATE TRIGGER uom_purchase_items_immutable_trg BEFORE UPDATE ON purchase_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'allocated_components', 'stock_posted', 'original_purchase_item_id', 'purchase_order_item_id', 'purchase_receipt_item_id', 'purchase_id', 'item_id', 'quantity', 'unit_price', 'tax', 'tax_rate', 'tax_amount', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_sale_items_immutable_trg ON sale_items
 --> statement-breakpoint
-CREATE TRIGGER uom_sale_items_immutable_trg BEFORE UPDATE ON sale_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'measured_quantity', 'measurement_unit_code', 'line_cogs', 'returned_cogs', 'sales_order_item_id')
+CREATE TRIGGER uom_sale_items_immutable_trg BEFORE UPDATE ON sale_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'measured_quantity', 'measurement_unit_code', 'line_cogs', 'returned_cogs', 'sales_order_item_id', 'sale_id', 'item_id', 'quantity', 'unit_price', 'discount', 'discount_type', 'tax', 'tax_amount', 'tax_rate', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_layaway_items_immutable_trg ON layaway_items
 --> statement-breakpoint
-CREATE TRIGGER uom_layaway_items_immutable_trg BEFORE UPDATE ON layaway_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount')
+CREATE TRIGGER uom_layaway_items_immutable_trg BEFORE UPDATE ON layaway_items FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'layaway_id', 'item_id', 'quantity', 'unit_price', 'tax_rate', 'tax_amount', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_sales_order_items_immutable_trg ON sales_order_items
 --> statement-breakpoint
-CREATE TRIGGER uom_sales_order_items_immutable_trg BEFORE UPDATE ON sales_order_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount')
+CREATE TRIGGER uom_sales_order_items_immutable_trg BEFORE UPDATE ON sales_order_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'sales_order_id', 'item_id', 'quantity', 'unit_price', 'discount', 'discount_type', 'tax', 'tax_amount', 'tax_rate', 'tax_template_id', 'tax_breakdown', 'total')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_restaurant_order_items_immutable_trg ON restaurant_order_items
 --> statement-breakpoint
-CREATE TRIGGER uom_restaurant_order_items_immutable_trg BEFORE UPDATE ON restaurant_order_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount')
+CREATE TRIGGER uom_restaurant_order_items_immutable_trg BEFORE UPDATE ON restaurant_order_items FOR EACH ROW EXECUTE FUNCTION public.uom_document_line_immutable_guard('item_unit_id', 'unit_code', 'base_unit_code', 'conversion_factor', 'quantity_increment', 'unit_version', 'base_quantity', 'pricing_base_amount', 'order_id', 'item_id', 'quantity', 'unit_price')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_recipe_ingredients_immutable_trg ON recipe_ingredients
 --> statement-breakpoint
@@ -1943,7 +2113,7 @@ CREATE TRIGGER uom_recipe_ingredients_sync_trg BEFORE INSERT OR UPDATE ON recipe
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_waste_log_immutable_trg ON waste_log
 --> statement-breakpoint
-CREATE TRIGGER uom_waste_log_immutable_trg BEFORE UPDATE ON waste_log FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'conversion_factor', 'base_quantity', 'base_unit_code', 'unit_version', 'quantity_increment')
+CREATE TRIGGER uom_waste_log_immutable_trg BEFORE UPDATE ON waste_log FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('item_unit_id', 'conversion_factor', 'base_quantity', 'base_unit_code', 'unit_version', 'quantity_increment', 'item_id', 'quantity', 'unit')
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS uom_restaurant_bill_part_lines_immutable_trg ON restaurant_bill_part_lines
 --> statement-breakpoint
@@ -1953,9 +2123,9 @@ DROP TRIGGER IF EXISTS uom_item_cost_history_immutable_trg ON item_cost_history
 --> statement-breakpoint
 CREATE TRIGGER uom_item_cost_history_immutable_trg BEFORE UPDATE ON item_cost_history FOR EACH ROW EXECUTE FUNCTION public.uom_snapshot_immutable_guard('purchase_item_id', 'purchase_receipt_item_id', 'commercial_value')
 --> statement-breakpoint
-SET CONSTRAINTS ALL IMMEDIATE
+SET CONSTRAINTS uom_item_units_base_check_trg, uom_items_base_check_trg, uom_units_base_check_trg IMMEDIATE
 --> statement-breakpoint
-SET CONSTRAINTS ALL DEFERRED
+SET CONSTRAINTS uom_item_units_base_check_trg, uom_items_base_check_trg, uom_units_base_check_trg DEFERRED
 --> statement-breakpoint
 ALTER TABLE public.units_of_measure ENABLE ROW LEVEL SECURITY
 --> statement-breakpoint

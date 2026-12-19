@@ -2909,7 +2909,7 @@ export const saleItems = pgTable('sale_items', {
   check('sale_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
   check('sale_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
   check('sale_items_pricing_basis', sql`pricing_base_amount IS NULL OR (pricing_base_amount >= 0 AND pricing_base_amount < 'Infinity'::numeric)`),
-  check('sale_items_cogs', sql`(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL)`),
+  check('sale_items_cogs', sql`(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL) AND (item_unit_id IS NULL OR (CASE WHEN original_sale_item_id IS NULL THEN line_cogs IS NOT NULL AND returned_cogs IS NULL ELSE line_cogs IS NULL AND returned_cogs IS NOT NULL END))`),
   check('sale_items_measurement', sql`(measured_quantity IS NULL AND measurement_unit_code IS NULL) OR (measured_quantity IS NOT NULL AND measured_quantity > 0 AND measured_quantity < 'Infinity'::numeric AND measurement_unit_code IS NOT NULL AND btrim(measurement_unit_code) <> '')`),
 ])
 

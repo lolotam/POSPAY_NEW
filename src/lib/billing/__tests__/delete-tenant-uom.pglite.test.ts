@@ -182,9 +182,9 @@ async function populateTenant(pgInstance: PGlite, tenant: UomTenantFixture): Pro
   const saleItemId = one(await pgInstance.query<{ id: string }>(
     `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
         sales_order_item_id, base_quantity, pricing_base_amount,
-        item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version)
+        item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, line_cogs)
      VALUES ($1, $2, $3, 'Tracked Item', 2.000, 1.000, 2.000, $4, 2.000, 2.000,
-        $5, $6, $6, 1, $7, $8) RETURNING id`,
+        $5, $6, $6, 1, $7, $8, 1.000) RETURNING id`,
     [
       tenant.tenantId, saleId, itemId, salesOrderItemId, mapping.id, unitCode,
       mapping.quantity_increment, mapping.version,
@@ -200,9 +200,9 @@ async function populateTenant(pgInstance: PGlite, tenant: UomTenantFixture): Pro
   one(await pgInstance.query<{ id: string }>(
     `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, original_sale_item_id,
         unit_price, total, base_quantity, pricing_base_amount,
-        item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version)
+        item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, returned_cogs)
      VALUES ($1, $2, $3, 'Tracked Item', -1.000, $4, 1.000, -1.000, -1.000, 1.000,
-        $5, $6, $6, 1, $7, $8) RETURNING id`,
+        $5, $6, $6, 1, $7, $8, 1.000) RETURNING id`,
     [
       tenant.tenantId, returnSaleId, itemId, saleItemId, mapping.id, unitCode,
       mapping.quantity_increment, mapping.version,
@@ -279,10 +279,10 @@ async function populateTenant(pgInstance: PGlite, tenant: UomTenantFixture): Pro
     `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
         base_quantity, item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version,
         pricing_base_amount, restaurant_bill_part_id, restaurant_branch_id, restaurant_order_id,
-        restaurant_bill_part_line_id, restaurant_order_item_id, serial_number_ids)
+        restaurant_bill_part_line_id, restaurant_order_item_id, serial_number_ids, line_cogs)
      VALUES ($1, $2, $3, 'Split Item', 1.000, 5.000, 5.000,
         1.000, $4, $5, $5, 1, $6, $7,
-        5.000, $8, $9, $10, $11, $12, '["s1"]'::jsonb) RETURNING id`,
+        5.000, $8, $9, $10, $11, $12, '["s1"]'::jsonb, 5.000) RETURNING id`,
     [
       tenant.tenantId, splitSaleId, itemId, mapping.id, unitCode, mapping.quantity_increment,
       mapping.version, partId, tenant.branchId, orderId, partLine.id, partLine.restaurant_order_item_id,

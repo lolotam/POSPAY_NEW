@@ -680,6 +680,28 @@ describe('migration reviewer regressions: legacy duplicates, labels, counters, r
       [legacyLine.id],
     )).rows[0]
     expect(synced).toEqual({ received_quantity: '2.500', received_base_quantity: '2.500' })
+    // An explicit base-counter update is not clobbered by the commercial mirror.
+    await pg.query('UPDATE purchase_order_items SET received_base_quantity = 7.000 WHERE id = $1', [legacyLine.id])
+    expect((await pg.query<{ received_quantity: string; received_base_quantity: string }>(
+      `SELECT received_quantity::text AS received_quantity, received_base_quantity::text AS received_base_quantity
+       FROM purchase_order_items WHERE id = $1`,
+      [legacyLine.id],
+    )).rows[0]).toEqual({ received_quantity: '2.500', received_base_quantity: '7.000' })
+    await pg.query('UPDATE purchase_order_items SET received_quantity = 4.000, received_base_quantity = 8.000 WHERE id = $1', [legacyLine.id])
+    await pg.query('UPDATE purchase_order_items SET received_quantity = NULL, received_base_quantity = 9.000 WHERE id = $1', [legacyLine.id])
+    expect((await pg.query<{ received_quantity: string | null; received_base_quantity: string }>(
+      `SELECT received_quantity::text AS received_quantity, received_base_quantity::text AS received_base_quantity
+       FROM purchase_order_items WHERE id = $1`,
+      [legacyLine.id],
+    )).rows[0]).toEqual({ received_quantity: null, received_base_quantity: '9.000' })
+    const insertExplicitBase = (await pg.query<{ received_quantity: string; received_base_quantity: string }>(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity,
+          received_quantity, received_base_quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Explicit Base Counter', 10.000, 1.000, 2.000, 1.000, 10.000)
+       RETURNING received_quantity::text AS received_quantity, received_base_quantity::text AS received_base_quantity`,
+      [a.tenantId, poId, recipeItem],
+    )).rows[0]
+    expect(insertExplicitBase).toEqual({ received_quantity: '1.000', received_base_quantity: '2.000' })
 
     const structuredLine = (await pg.query<{ id: string }>(
       `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity,
@@ -721,6 +743,13 @@ describe('migration reviewer regressions: legacy duplicates, labels, counters, r
       [legacySoLine.id],
     )).rows[0]
     expect(soSynced).toEqual({ fulfilled_quantity: '3.500', fulfilled_base_quantity: '3.500' })
+    await pg.query('UPDATE sales_order_items SET fulfilled_quantity = 4.000, fulfilled_base_quantity = 8.000 WHERE id = $1', [legacySoLine.id])
+    await pg.query('UPDATE sales_order_items SET fulfilled_base_quantity = 9.000 WHERE id = $1', [legacySoLine.id])
+    expect((await pg.query<{ fulfilled_quantity: string; fulfilled_base_quantity: string }>(
+      `SELECT fulfilled_quantity::text AS fulfilled_quantity, fulfilled_base_quantity::text AS fulfilled_base_quantity
+       FROM sales_order_items WHERE id = $1`,
+      [legacySoLine.id],
+    )).rows[0]).toEqual({ fulfilled_quantity: '4.000', fulfilled_base_quantity: '9.000' })
 
     const structuredSoLine = (await pg.query<{ id: string }>(
       `INSERT INTO sales_order_items (tenant_id, sales_order_id, item_id, item_name, quantity,
@@ -855,17 +884,218 @@ describe('migration reviewer regressions: legacy duplicates, labels, counters, r
     )).rows[0]).toEqual({ item_unit_id: baseRecipeMappingId, base_quantity: '1.0000000000000' })
   })
 
-  it('restores deferred constraint timing for later migrations in the same transaction', async () => {
-    // The probe constraint is initially immediate; only a restored SET CONSTRAINTS ALL DEFERRED
-    // lets the duplicate row wait until commit instead of failing inside the transaction.
-    let duplicateInserted = false
-    await expect(pg.transaction(async (tx) => {
-      await applyJournaledMigration(tx, MIGRATION)
-      await tx.query('INSERT INTO uom_deferred_probe (probe) VALUES (1)')
-      duplicateInserted = true
-      throw new Error('ROLLBACK_DEFERRED_PROBE')
-    })).rejects.toThrow('ROLLBACK_DEFERRED_PROBE')
-    expect(duplicateInserted).toBe(true)
+  it('validates explicit recipe snapshots and restricts item-label resolution to base mappings', async () => {
+    const explicitItem = await createLegacyItem(pg, a.tenantId, { name: 'Explicit Recipe Item', unit: 'kg' })
+    const explicitRecipe = (await pg.query<{ id: string }>(
+      `INSERT INTO recipes (tenant_id, name, item_id) VALUES ($1, 'Explicit Recipe', $2) RETURNING id`,
+      [a.tenantId, explicitItem],
+    )).rows[0].id
+    const explicitBase = (await pg.query<{ id: string; version: number }>(
+      'SELECT id, version FROM item_units WHERE tenant_id = $1 AND item_id = $2 AND is_base',
+      [a.tenantId, explicitItem],
+    )).rows[0]
+    const gramUnit = (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'gexp', 'Gram Explicit', 'غرام صريح') RETURNING id`,
+      [a.tenantId],
+    )).rows[0].id
+    const gram = (await pg.query<{ id: string; version: number }>(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale, is_active, version)
+       VALUES ($1, $2, $3, 0.001, 0.0010, false, true, true, true, false, false, true, 1)
+       RETURNING id, version`,
+      [a.tenantId, explicitItem, gramUnit],
+    )).rows[0]
+    const insertIngredient = (input: {
+      recipeId?: string
+      itemId?: string
+      unit: string
+      quantity: string
+      itemUnitId: string | null
+      factor?: string | null
+      baseQuantity?: string | null
+      baseUnitCode?: string | null
+      unitVersion?: number | null
+      increment?: string | null
+    }) => pg.query<{ id: string }>(
+      `INSERT INTO recipe_ingredients (tenant_id, recipe_id, ingredient_item_id, quantity, unit,
+          item_unit_id, conversion_factor, base_quantity, base_unit_code, unit_version, quantity_increment)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      [
+        a.tenantId, input.recipeId ?? explicitRecipe, input.itemId ?? explicitItem, input.quantity, input.unit,
+        input.itemUnitId, input.factor ?? null, input.baseQuantity ?? null, input.baseUnitCode ?? null,
+        input.unitVersion ?? null, input.increment ?? null,
+      ],
+    )
+
+    // Free-text resolution enforces the increment and resolves the base mapping by item label.
+    await expect(insertIngredient({ unit: 'kg', quantity: '1.5005', itemUnitId: null }))
+      .rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_QTY_INCREMENT') })
+    const autoBaseId = (await insertIngredient({ unit: 'kg', quantity: '2.5000', itemUnitId: null })).rows[0].id
+    expect((await pg.query<{
+      item_unit_id: string
+      conversion_factor: string
+      base_quantity: string
+      base_unit_code: string
+      unit_version: number
+      quantity_increment: string
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor, base_quantity::text AS base_quantity,
+              base_unit_code, unit_version, quantity_increment::text AS quantity_increment
+       FROM recipe_ingredients WHERE id = $1`,
+      [autoBaseId],
+    )).rows[0]).toEqual({
+      item_unit_id: explicitBase.id,
+      conversion_factor: '1.000000000',
+      base_quantity: '2.5000000000000',
+      base_unit_code: 'kg',
+      unit_version: explicitBase.version,
+      quantity_increment: '0.0010',
+    })
+
+    // An explicit complete snapshot is validated against the mapping and preserved even when
+    // the free-text label does not match it.
+    const explicitId = (await insertIngredient({
+      unit: 'label-does-not-match',
+      quantity: '2.5000',
+      itemUnitId: explicitBase.id,
+      factor: '1',
+      baseQuantity: '2.5000000000000',
+      baseUnitCode: 'kg',
+      unitVersion: explicitBase.version,
+      increment: '0.0010',
+    })).rows[0].id
+    expect((await pg.query<{
+      item_unit_id: string
+      conversion_factor: string
+      base_quantity: string
+      base_unit_code: string
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor,
+              base_quantity::text AS base_quantity, base_unit_code
+       FROM recipe_ingredients WHERE id = $1`,
+      [explicitId],
+    )).rows[0]).toEqual({
+      item_unit_id: explicitBase.id,
+      conversion_factor: '1.000000000',
+      base_quantity: '2.5000000000000',
+      base_unit_code: 'kg',
+    })
+
+    await expect(insertIngredient({ unit: 'kg', quantity: '2.5000', itemUnitId: explicitBase.id }))
+      .rejects.toMatchObject({ code: '23514', message: expect.stringContaining('uom_snapshot_complete') })
+    await expect(insertIngredient({
+      unit: 'kg', quantity: '2.5000', itemUnitId: explicitBase.id, factor: '2',
+      baseQuantity: '5.0000000000000', baseUnitCode: 'kg', unitVersion: explicitBase.version, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_FACTOR_MISMATCH') })
+    await expect(insertIngredient({
+      unit: 'kg', quantity: '2.5000', itemUnitId: explicitBase.id, factor: '1',
+      baseQuantity: '2.5000000000000', baseUnitCode: 'kg', unitVersion: explicitBase.version + 5, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_SNAPSHOT_INVALID') })
+    await expect(insertIngredient({
+      unit: 'kg', quantity: '2.5000', itemUnitId: explicitBase.id, factor: '1',
+      baseQuantity: '2.5000000000000', baseUnitCode: 'g', unitVersion: explicitBase.version, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_SNAPSHOT_INVALID') })
+    await expect(insertIngredient({
+      unit: 'kg', quantity: '2.5000', itemUnitId: explicitBase.id, factor: '1',
+      baseQuantity: '3.0000000000000', baseUnitCode: 'kg', unitVersion: explicitBase.version, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_BASE_QTY_MISMATCH') })
+    await expect(insertIngredient({
+      unit: 'kg', quantity: '2.5005', itemUnitId: explicitBase.id, factor: '1',
+      baseQuantity: '2.5005000000000', baseUnitCode: 'kg', unitVersion: explicitBase.version, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_QTY_INCREMENT') })
+
+    // An explicit mapping update with a non-matching label is preserved instead of re-resolved/cleared.
+    await pg.query(
+      `UPDATE recipe_ingredients SET unit = 'still-mismatched', item_unit_id = $2, conversion_factor = 0.001,
+          base_quantity = 0.0025000000000, base_unit_code = 'kg', unit_version = $3, quantity_increment = 0.0010
+       WHERE id = $1`,
+      [explicitId, gram.id, gram.version],
+    )
+    expect((await pg.query<{
+      item_unit_id: string
+      conversion_factor: string
+      base_quantity: string
+      unit: string
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor,
+              base_quantity::text AS base_quantity, unit
+       FROM recipe_ingredients WHERE id = $1`,
+      [explicitId],
+    )).rows[0]).toEqual({
+      item_unit_id: gram.id,
+      conversion_factor: '0.001000000',
+      base_quantity: '0.0025000000000',
+      unit: 'still-mismatched',
+    })
+
+    const inactiveUnit = (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'ginactive', 'Gram Inactive', 'غرام غير نشط') RETURNING id`,
+      [a.tenantId],
+    )).rows[0].id
+    const inactiveMapping = (await pg.query<{ id: string; version: number }>(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale, is_active, version)
+       VALUES ($1, $2, $3, 0.5, 0.0010, false, true, true, true, false, false, false, 1)
+       RETURNING id, version`,
+      [a.tenantId, explicitItem, inactiveUnit],
+    )).rows[0]
+    await expect(insertIngredient({
+      unit: 'kg', quantity: '2.0000', itemUnitId: inactiveMapping.id, factor: '0.5',
+      baseQuantity: '1.0000000000000', baseUnitCode: 'kg', unitVersion: inactiveMapping.version, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_UNIT_INACTIVE') })
+
+    // A non-base consumption mapping must not be matched through the item's base label.
+    const strictItem = await createLegacyItem(pg, a.tenantId, { name: 'Strict Resolution Item', unit: 'kg' })
+    const strictRecipe = (await pg.query<{ id: string }>(
+      `INSERT INTO recipes (tenant_id, name, item_id) VALUES ($1, 'Strict Recipe', $2) RETURNING id`,
+      [a.tenantId, strictItem],
+    )).rows[0].id
+    const strictBase = (await pg.query<{ id: string; version: number }>(
+      'SELECT id, version FROM item_units WHERE tenant_id = $1 AND item_id = $2 AND is_base',
+      [a.tenantId, strictItem],
+    )).rows[0]
+    await pg.query('UPDATE item_units SET allow_consumption = false WHERE id = $1', [strictBase.id])
+    const strictGramUnit = (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'gstrict', 'Gram Strict', 'غرام صارم') RETURNING id`,
+      [a.tenantId],
+    )).rows[0].id
+    await pg.query(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale, is_active, version)
+       VALUES ($1, $2, $3, 0.001, 0.0010, false, true, true, true, false, false, true, 1)`,
+      [a.tenantId, strictItem, strictGramUnit],
+    )
+    const strictIngredientId = (await insertIngredient({
+      recipeId: strictRecipe, itemId: strictItem, unit: 'kg', quantity: '2.0000', itemUnitId: null,
+    })).rows[0].id
+    expect((await pg.query<{ item_unit_id: string | null; base_quantity: string | null }>(
+      `SELECT item_unit_id, base_quantity::text AS base_quantity
+       FROM recipe_ingredients WHERE id = $1`,
+      [strictIngredientId],
+    )).rows[0]).toEqual({ item_unit_id: null, base_quantity: null })
+    await expect(insertIngredient({
+      recipeId: strictRecipe, itemId: strictItem, unit: 'kg', quantity: '1.0000',
+      itemUnitId: strictBase.id, factor: '1', baseQuantity: '1.0000000000000',
+      baseUnitCode: 'kg', unitVersion: strictBase.version, increment: '0.0010',
+    })).rejects.toMatchObject({ code: '23514', message: expect.stringContaining('UOM_CONTEXT_NOT_ALLOWED') })
+  })
+
+  it('scopes deferred constraint timing so unrelated deferrable constraints stay immediate', async () => {
+    // The probe constraint is initially immediate. Scoped SET CONSTRAINTS statements must not
+    // defer it, so the duplicate fails inside the transaction instead of waiting until commit.
+    let failure: unknown = null
+    try {
+      await pg.transaction(async (tx) => {
+        await applyJournaledMigration(tx, MIGRATION)
+        await tx.query('INSERT INTO uom_deferred_probe (probe) VALUES (1)')
+      })
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toMatchObject({ code: '23505' })
     expect((await pg.query('SELECT probe FROM uom_deferred_probe')).rows).toEqual([{ probe: 1 }])
   })
 })
