@@ -70,6 +70,7 @@
     "title": "عربون الخدمة",
     "quote": "السعر المقدّر {amount} {currency}",
     "agreed": "العربون المتفق عليه {amount} {currency}",
+    "remaining": "المتبقي من العربون {amount} {currency}",
     "loading": "جارٍ تحميل العربون…",
     "loadFailed": "تعذّر تحميل العربون.",
     "collected": "تم تحصيل العربون",

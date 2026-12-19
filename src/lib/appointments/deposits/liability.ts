@@ -75,7 +75,7 @@ export async function readOpenDepositRefunds(tx: TenantDb, deposit: Deposit) {
       sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_events AS payout
         WHERE payout.tenant_id = ${serviceDepositRefunds.tenantId}
           AND payout.refund_id = ${serviceDepositRefunds.id} AND payout.kind = 'refund')`,
-    ))
+    )).orderBy(sql`${serviceDepositRefunds.purpose} = 'return' DESC`, serviceDepositRefunds.createdAt, serviceDepositRefunds.id)
 }
 
 /**
@@ -167,15 +167,57 @@ export function depositLiability(facts: DepositFact[], currency: string, reserve
  *
  * @param tx - The transaction of the company
  * @param deposit - The deposit of the company
- * @param options - The money the open refunds have already claimed, when the
- *   caller has read them
  */
-export async function readDepositLiability(tx: TenantDb, deposit: Deposit,
-  options?: { reserved?: bigint }): Promise<DepositLiability> {
+export async function readDepositLiability(tx: TenantDb, deposit: Deposit) {
   const facts = await readDepositFacts(tx, deposit)
-  const reserved = options?.reserved ?? (await readOpenDepositRefunds(tx, deposit))
-    .reduce((total, row) => total + toMinor(row.refund.amount, deposit.currency), ZERO)
-  return depositLiability(facts, deposit.currency, reserved)
+  const liability = depositLiability(facts, deposit.currency)
+  const checkedOut = facts.some(event => event.kind === 'decision' && event.reference === 'checkout')
+  const open = await readOpenDepositRefunds(tx, deposit)
+  const fundingByRefund = new Map<string, ReturnType<typeof allocateDepositSources>>()
+  const receipts = new Map(liability.sources.map(source => [source.event.id, source]))
+  const applications = new Map(facts.filter(event => event.kind === 'apply').map(event => [event.id, event.sourceEventId]))
+
+  // A replacement keeps the original return's operation, even after several refusals.
+  const history = open.some(({ refund }) => refund.purpose === 'return' && refund.replacesRefundId)
+    ? await tx.select().from(serviceDepositRefunds).where(and(eq(serviceDepositRefunds.tenantId, deposit.tenantId),
+      eq(serviceDepositRefunds.depositId, deposit.id))) : []
+  const requests = new Map(history.map(row => [row.id, row]))
+  for (const { refund } of open) {
+    const amount = toMinor(refund.amount, deposit.currency)
+    let parts: ReturnType<typeof allocateDepositSources>
+    if (refund.purpose === 'return') {
+      let original = refund
+      const seen = new Set<string>()
+      while (original.replacesRefundId) {
+        const prior = requests.get(original.replacesRefundId)
+        if (!prior || seen.has(prior.id)) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
+        seen.add(prior.id)
+        original = prior
+      }
+      // Reserve reversals on their own receipts before allocating any FIFO claims.
+      parts = facts.filter(event => event.kind === 'unapply' && event.operationId === original.operationId)
+        .map(event => {
+          const source = receipts.get(applications.get(event.sourceEventId ?? '') ?? '')
+          if (!source) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
+          return { event: source.event, amount: toMinor(event.amount, deposit.currency) }
+        })
+    } else {
+      parts = allocateDepositSources(liability.sources, amount)
+    }
+    if (parts.reduce((sum, part) => sum + part.amount, ZERO) !== amount) {
+      throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
+    }
+    for (const part of parts) {
+      const source = receipts.get(part.event.id)
+      if (!source || source.spendable < part.amount) throw new Error('DEPOSIT_REFUND_SOURCE_UNAVAILABLE')
+      source.reserved += part.amount
+      source.spendable -= part.amount
+    }
+    liability.reserved += amount
+    liability.free -= amount
+    fundingByRefund.set(refund.id, parts)
+  }
+  return { ...liability, checkedOut, fundingByRefund }
 }
 
 /**

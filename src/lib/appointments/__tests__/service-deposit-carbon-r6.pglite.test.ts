@@ -19,7 +19,7 @@ import { appendDepositEvent } from '../deposits/posting'
 const CURRENCY = 'KWD'
 const DESTINATIONS = {
   bank_transfer: 'GB82WEST12345698765432',
-  wamd: '+96512345678',
+  wamd: '+96550000001',
 } as const
 
 type Company = Awaited<ReturnType<typeof seedDepositCompany>>
@@ -27,6 +27,7 @@ type Company = Awaited<ReturnType<typeof seedDepositCompany>>
 async function seedCompany() {
   const company = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: CURRENCY, autoPost: true })
   await pg.query("UPDATE tenants SET salon_wamd_mobile='+96512345678' WHERE id=$1", [company.tenantId])
+  await pg.query('UPDATE customers SET mobile_phone=$2 WHERE id=$1', [company.customer, DESTINATIONS.wamd])
   return company
 }
 

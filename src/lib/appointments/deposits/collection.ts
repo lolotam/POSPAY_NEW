@@ -9,7 +9,7 @@ import { readDepositBankMode } from '@/lib/accounting/modes-of-payment'
 import { bookingClock } from '../booking/create'
 import { bookingFailure, bookingSuccess, hasBookingConstraint, setBookingLockTimeout } from '../booking/http'
 import { lockBookingRows } from '../booking/transaction'
-import { depositMinor, quoteDepositLines } from './balance'
+import { depositBalance, depositMinor, quoteDepositLines } from './balance'
 import { readDepositFacts } from './liability'
 import { authorizeDepositBranches } from './access'
 import { appendDepositEvent } from './posting'
@@ -84,15 +84,21 @@ export async function insertDepositTerms(tx: TenantDb, booking: Booking, actor: 
   if (!info) return bookingFailure('NOT_FOUND', 404)
   let agreed: bigint
   try { agreed = depositMinor(amount, info.currency) } catch { return bookingFailure('DEPOSIT_INVALID_AMOUNT', 422) }
-  const quote = await quoteBooking(tx, booking, info.currency)
-  if (!quote || agreed > quote.total) return bookingFailure('DEPOSIT_QUOTE_CAP', 422)
+  const deposit = await insertQuotedDeposit(tx, booking, actor, info.currency, agreed)
+  if (!deposit) return bookingFailure('DEPOSIT_QUOTE_CAP', 422)
+  return bookingSuccess({ ...deposit, branchId: booking.branchId }, 201)
+}
+
+export async function insertQuotedDeposit(tx: TenantDb, booking: Booking, actor: string, currency: string, agreed: bigint) {
+  const quote = await quoteBooking(tx, booking, currency)
+  if (!quote || agreed > quote.total) return null
   const [deposit] = await tx.insert(serviceDeposits).values({
     tenantId: booking.tenantId, appointmentId: booking.id, customerId: booking.customerId, createdBy: actor,
-    quotedTotal: fromMinor(quote.total, info.currency), quoteLines: quote.lines,
-    currency: info.currency, agreedAmount: fromMinor(agreed, info.currency),
+    quotedTotal: fromMinor(quote.total, currency), quoteLines: quote.lines,
+    currency, agreedAmount: fromMinor(agreed, currency),
     state: agreed === BigInt(0) ? 'zero' : 'awaiting',
   }).returning()
-  return bookingSuccess({ ...deposit, branchId: booking.branchId }, 201)
+  return deposit
 }
 
 const eligible = (booking: Booking, now: Date) =>
@@ -119,6 +125,7 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
   const history = deposit ? (await tx.select({
     id: serviceDepositEvents.id, kind: serviceDepositEvents.kind, branchId: serviceDepositEvents.branchId,
     fromBranchId: serviceDepositEvents.fromBranchId, toBranchId: serviceDepositEvents.toBranchId,
+    method: serviceDepositEvents.method,
     occurredAt: serviceDepositEvents.occurredAt, amount: serviceDepositEvents.amount,
   }).from(serviceDepositEvents).where(and(eq(serviceDepositEvents.tenantId, tenantId),
     eq(serviceDepositEvents.depositId, deposit.id))).orderBy(serviceDepositEvents.sequence)).filter(event =>
@@ -136,10 +143,18 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
     ? await listDepositOpenings(tx, tenantId, booking.branchId, collecting.actor.id) : []
   const adjustmentOpenings = canApprove && collecting && deposit?.collectingBranchId
     ? await listDepositOpenings(tx, tenantId, deposit.collectingBranchId, collecting.actor.id) : []
+  const balance = deposit && depositBalance({
+    collected: toMinor(deposit.collected, deposit.currency), applied: toMinor(deposit.applied, deposit.currency),
+    refunded: toMinor(deposit.refunded, deposit.currency), credited: toMinor(deposit.credited, deposit.currency),
+    refundReserved: toMinor(deposit.refundReserved, deposit.currency),
+  })
   return bookingSuccess({
     appointmentVersion: booking.version, branchId: booking.branchId,
-    deposit: deposit && { id: deposit.id, version: deposit.version, state: deposit.state, currency: deposit.currency,
+    deposit: deposit && balance && { id: deposit.id, version: deposit.version, state: deposit.state, currency: deposit.currency,
       quotedTotal: deposit.quotedTotal, agreedAmount: deposit.state === 'zero' ? fromMinor(BigInt(0), deposit.currency) : deposit.agreedAmount,
+      applied: deposit.applied, refunded: deposit.refunded, credited: deposit.credited,
+      reserved: deposit.refundReserved, remaining: fromMinor(balance.remaining, deposit.currency),
+      free: fromMinor(balance.free, deposit.currency),
       collected: deposit.collected, collectingBranchId: visibleBranch(collectingBranchId ?? null),
       earnedBranchId: visibleBranch(earnedBranchId ?? null) },
     history, canApprove, adjustmentOpenings, currency: info.currency,
@@ -257,7 +272,8 @@ export async function collectDeposit(tx: TenantDb, session: TenantSessionContext
       eq(serviceDeposits.version, deposit.version), eq(serviceDeposits.state, deposit.state)))
       .returning({ version: serviceDeposits.version })
     if (!funded) return bookingFailure('DEPOSIT_CHANGED', 409)
-    return bookingSuccess({ id: deposit.id, eventId, state: 'held', amount: input.amount, version: funded.version }, replacingLink ? 202 : 200)
+    return bookingSuccess({ id: deposit.id, eventId, state: 'held', amount: fromMinor(amount, deposit.currency),
+      version: funded.version }, replacingLink ? 202 : 200)
   })
   return { response, publish }
 }

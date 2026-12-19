@@ -17,7 +17,7 @@ type Detail = {
   currency: string
   quotedTotal: string | null
   canAgree: boolean
-  deposit: { version: number; state: string; agreedAmount: string } | null
+  deposit: { version: number; state: string; agreedAmount: string; remaining: string } | null
   salonMobile: string | null
   methods: Method[]
   openings: { id: string; profileId: string; name: string }[]
@@ -79,11 +79,12 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     setBusy(true)
     setError('')
     try {
-      const result = await bookingRequest<{ version?: number }>(current.display ? path + '/collect' : path,
+      const result = await bookingRequest<{ version?: number; amount?: string }>(current.display ? path + '/collect' : path,
         bookingWrite(current.display ? 'POST' : 'PUT', current.body, current.key))
       clear(current)
       if (current.display && deposit) setDetail(detail => detail && ({ ...detail, methods: [],
-        deposit: { ...deposit, state: 'held', version: result.version ?? deposit.version } }))
+        deposit: { ...deposit, state: 'held', remaining: result.amount ?? deposit.agreedAmount,
+          version: result.version ?? deposit.version } }))
       else reload(value => value + 1)
     } catch (cause) {
       setError(describe(cause))
@@ -98,6 +99,8 @@ export function DepositCollection({ appointmentId, refresh }: { appointmentId: s
     <h3 className="font-semibold">{t('deposit.title')}</h3>
     {detail.quotedTotal !== null && <p>{t('deposit.quote', { amount: detail.quotedTotal, currency: detail.currency })}</p>}
     {deposit && <p>{t('deposit.agreed', { amount: deposit.agreedAmount, currency: detail.currency })}</p>}
+    {deposit && ['held', 'refund_due', 'decision_due', 'settled'].includes(deposit.state) &&
+      <p>{t('deposit.remaining', { amount: deposit.remaining, currency: detail.currency })}</p>}
     {deposit?.state === 'held' && <p role="status">{t('deposit.collected')}</p>}
     {deposit?.state === 'zero' && <p>{t('deposit.zero')}</p>}
     {deposit?.state === 'link_pending' && <p role="status">{t('deposit.pending')}</p>}

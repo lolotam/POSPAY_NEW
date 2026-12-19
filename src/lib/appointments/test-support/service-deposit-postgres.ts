@@ -95,9 +95,10 @@ async function migrateTemplate(target: string): Promise<MigratedTemplate> {
         const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
           entries: Array<{ tag: string }>
         }
-        const depositMigration = journal.entries.findIndex(({ tag }) => tag === '0182_service_deposits')
-        if (depositMigration === -1) throw new Error('Missing service deposit migration 0182')
-        for (const { tag } of journal.entries.slice(0, depositMigration + 1)) {
+        if (!journal.entries.some(({ tag }) => tag === '0182_service_deposits')) {
+          throw new Error('Missing service deposit migration 0182')
+        }
+        for (const { tag } of journal.entries) {
           await applyJournaledMigration({ exec: statement => client.query(statement) }, tag)
         }
       } finally {

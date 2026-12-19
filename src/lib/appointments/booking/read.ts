@@ -84,6 +84,7 @@ export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionCo
   // The money the deposit still holds: the refunds that were already paid out
   // and the ones that are already promised come out of it first.
   const liability = deposit ? await readDepositLiability(tx, deposit) : null
+  if (liability?.checkedOut) return bookingFailure('DEPOSIT_CHECKOUT_CHANGED', 409)
   const available = liability?.free ?? BigInt(0)
   const prices = new Map(active.map(item => [item.id, toMinor(item.price ?? '0', currency)]))
   const price = snapshots.reduce((sum, line) => sum + (prices.get(line.itemId) ?? BigInt(0)), BigInt(0))

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { accountingSettings, customers, gatewayTransactions, serviceDepositRefundInstructions,
   serviceDepositRefunds, serviceDeposits, tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { lockGLAccounts } from '@/lib/accounting/gl'
-import { readDepositBankMode } from '@/lib/accounting/modes-of-payment'
+import { readBankAccountId, readDepositBankMode } from '@/lib/accounting/modes-of-payment'
+import { normalizeGccPhone } from '@/lib/utils/phone'
 import { visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { fromMinor, toMinor } from '@/lib/money/money'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
@@ -18,7 +19,7 @@ import { depositMinor } from './balance'
 import { findDepositBooking, listDepositOpenings } from './collection'
 import { convertDepositCredit } from './credit'
 import { depositCustomerLockMode } from './customer-lock'
-import { allocateDepositSources, readDepositLiability } from './liability'
+import { readDepositLiability } from './liability'
 import { appendDepositEvent, depositCollectionAccount } from './posting'
 import { hasDepositProviderReview, lockDepositOpening, lockAppointmentDeposit, writeDepositReceipt } from './transaction'
 
@@ -221,17 +222,18 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     // lock is therefore taken FOR UPDATE from the start when the operation may
     // convert the money of the deposit into the credit of the customer, and
     // FOR SHARE otherwise (docs/pospay/LOCK_ORDER.md).
-    const [customer] = await tx.select({ id: customers.id }).from(customers)
+    const [customer] = await tx.select({ id: customers.id, mobile: customers.mobilePhone, phone: customers.phone })
+      .from(customers)
       .where(and(eq(customers.tenantId, tenantId), eq(customers.id, deposit.customerId)))
       .for(depositCustomerLockMode({ paying, method: locked.instruction?.method }))
     if (!customer) return bookingFailure('NOT_FOUND', 404)
     const booking = await findDepositBooking(tx, tenantId, appointmentId)
     if (!booking) return bookingFailure('NOT_FOUND', 404)
-    const others = await refundView(tx).where(and(eq(serviceDepositRefunds.tenantId, tenantId),
-      eq(serviceDepositRefunds.depositId, deposit.id), ne(serviceDepositRefunds.id, refundId), openRefund()))
-    const otherReserved = others.reduce((total, item) => total + toMinor(item.refund.amount, refund.currency), BigInt(0))
-    const { facts, remaining, sources, free } = await readDepositLiability(tx, deposit, { reserved: otherReserved })
+    const { facts, remaining, reserved, fundingByRefund } = await readDepositLiability(tx, deposit)
+    const funding = fundingByRefund.get(refundId)
+    if (!funding) return bookingFailure('DEPOSIT_REFUND_CHANGED', 409)
     const amount = toMinor(refund.amount, refund.currency)
+    const otherReserved = reserved - amount
     // The cap of the money of the deposit is the cap of the row of the
     // deposit: the row carries the money that is promised, and the database
     // refuses a write that promises it twice. The answer of the route for
@@ -258,7 +260,16 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       if (method === 'credit' && refund.purpose !== 'return') return bookingFailure('DEPOSIT_CREDIT_UNAVAILABLE', 422)
       const destination = validDestination(method, mutation.input.destination)
       if (destination === undefined) return bookingFailure('DEPOSIT_REFUND_DESTINATION', 422)
-      if (method === 'wamd' && !await wamdPayoutEligible(tx, tenantId, refund.currency)) return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
+      if (method === 'wamd') {
+        if (!destination || ![customer.mobile, customer.phone].some(
+          phone => normalizeGccPhone(phone ?? '', 'KW') === destination,
+        )) {
+          return bookingFailure('DEPOSIT_REFUND_DESTINATION', 422)
+        }
+        if (!await wamdPayoutEligible(tx, tenantId, refund.currency, destination)) {
+          return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
+        }
+      }
       const account = method === 'cash' || method === 'credit' ? null
         : await readDepositBankMode(tx, tenantId, method, true, refund.currency)
       if (method !== 'cash' && method !== 'credit' && !account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
@@ -327,8 +338,6 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       if (refund.checkoutMethod && refund.checkoutMethod !== instruction.method) {
         return bookingFailure('DEPOSIT_EXCESS_METHOD', 409)
       }
-      const funding = allocateDepositSources(sources, amount)
-      if (!funding.length) return bookingFailure('DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 422)
       // The credit is ONE transaction of the customer with one line per receipt
       // that funds it: the money of a receipt that WAS booked is the money of
       // the liability of the customer, and the money of a receipt that was
@@ -341,8 +350,9 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
           : await depositCollectionAccount(tx, tenantId, refund.currency, part.event.method, part.event.tenderAccountId)
         allocations.push({ accountId, amount: fromMinor(part.amount, refund.currency), posted, eventId: part.event.id })
       }
+      const creditEventId = randomUUID()
       const creditTransactionId = await convertDepositCredit(tx, {
-        tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId: randomUUID(),
+        tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId: creditEventId,
         amount: fromMinor(amount, refund.currency), currency: refund.currency,
         date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
         allocations: allocations.map(part => ({ accountId: part.accountId, amount: part.amount, posted: part.posted })),
@@ -352,13 +362,13 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       // receipt its money came from. The money of the customer is one credit
       // of the customer, and the ledger of the deposit tells which receipt
       // paid for it.
-      let creditLeft = free
+      let creditLeft = remaining
       let creditSequence = facts.at(-1)?.sequence ?? 0
-      for (const part of allocations) {
+      for (const [index, part] of allocations.entries()) {
         const before = creditLeft
         creditLeft -= toMinor(part.amount, refund.currency)
         publishers.push(await appendDepositEvent(tx, {
-          id: randomUUID(), tenantId, depositId: deposit.id, operationId: key, kind: 'credit',
+          id: index === 0 ? creditEventId : randomUUID(), tenantId, depositId: deposit.id, operationId: key, kind: 'credit',
           sequence: ++creditSequence, amount: part.amount,
           currency: refund.currency, branchId, actorId: access.actor.id, actorKind: 'staff', approverId: access.actor.id,
           reason: 'The money of the deposit became the store credit of the customer',
@@ -381,12 +391,6 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       return bookingSuccess({ id: refundId, state: 'confirmed', version: instruction.version + 1 })
     }
 
-    // The receipts that fund the payout: the money is spread over the
-    // receipts in the order they were written, and only the share of the
-    // receipts that were booked is booked back.
-    const funding = allocateDepositSources(sources, amount)
-    const source = funding[0]?.event
-    if (!source) return bookingFailure('DEPOSIT_REFUND_SOURCE_UNAVAILABLE', 422)
     let account = instruction.bankAccountId
     if (instruction.method === 'cash') {
       if (!openingId) return bookingFailure('DEPOSIT_SHIFT_REQUIRED', 409)
@@ -398,9 +402,11 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
         .where(eq(accountingSettings.tenantId, tenantId)).for('share')
       account = settings?.id ?? null
     } else {
-      const method = instruction.method === 'wamd' ? 'wamd' : 'bank_transfer'
-      if (method === 'wamd' && !await wamdPayoutEligible(tx, tenantId, refund.currency)) return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
-      if (!account || account !== await readDepositBankMode(tx, tenantId, method, true, refund.currency)) {
+      if (instruction.method === 'wamd' &&
+          !await wamdPayoutEligible(tx, tenantId, refund.currency, instruction.destination)) {
+        return bookingFailure('DEPOSIT_WAMD_CHANGED', 422)
+      }
+      if (!await readBankAccountId(tx, tenantId, account, refund.currency)) {
         return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
       }
     }
@@ -468,8 +474,10 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
   return { response, publish: publishers.length ? () => publishers.forEach(send => send()) : undefined }
 }
 
-async function wamdPayoutEligible(tx: TenantDb, tenantId: string, currency: string) {
-  const [tenant] = await tx.select({ country: tenants.country, currency: tenants.currency })
+async function wamdPayoutEligible(tx: TenantDb, tenantId: string, currency: string, destination: string | null) {
+  if (!validDestination('wamd', destination ?? undefined)) return false
+  const [tenant] = await tx.select({ country: tenants.country, currency: tenants.currency, salon: tenants.salonWamdMobile })
     .from(tenants).where(eq(tenants.id, tenantId)).for('share')
   return tenant?.country === 'KW' && tenant.currency === 'KWD' && currency === 'KWD'
+    && destination !== tenant.salon
 }

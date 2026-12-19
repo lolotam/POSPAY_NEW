@@ -18,7 +18,7 @@ import { lockBookingUsers } from '../booking/transaction'
 import { authorizeDepositBranches } from './access'
 import { depositMinor } from './balance'
 import { planDepositCheckout, type appointmentCheckoutSchema, type ExcessMethod } from './checkout-plan'
-import { findDepositBooking, resolveDepositTender, tenantPaymentInfo } from './collection'
+import { findDepositBooking, insertQuotedDeposit, resolveDepositTender, tenantPaymentInfo } from './collection'
 import { convertDepositCredit } from './credit'
 import { allocateDepositSources, depositLeftovers, readDepositLiability, readOpenDepositRefunds } from './liability'
 import { depositExcessChoices } from './excess-choices'
@@ -80,6 +80,7 @@ export async function prepareDepositCheckout(tx: TenantDb, session: TenantSessio
   if (deposit && (await hasDepositProviderReview(tx, tenantId, deposit.id) ||
       await hasUncertainDepositCheckout(tx, tenantId, deposit.id))) throw new Error('DEPOSIT_PROVIDER_REVIEW')
   const liability = deposit ? await readDepositLiability(tx, deposit) : null
+  if (liability?.checkedOut) throw new Error('DEPOSIT_CHECKOUT_CHANGED')
   const facts = liability?.facts ?? []
   const sources = liability?.sources ?? []
   const bill = toMinor(input.bill, currency)
@@ -113,7 +114,7 @@ export async function prepareDepositCheckout(tx: TenantDb, session: TenantSessio
   const allocations = allocateDepositSources(sources, plan.applied)
     .map(part => ({ event: part.event, amount: fromMinor(part.amount, currency) }))
   const openRefunds = deposit ? await readOpenDepositRefunds(tx, deposit) : []
-  return { amount, allocations, plan, booking, deposit, facts, sources, leftovers,
+  return { amount, allocations, plan, booking, currency, deposit, facts, sources, leftovers,
     remaining: liability?.remaining ?? BigInt(0), openRefund: openRefunds[0]?.refund ?? null, where }
 }
 
@@ -177,12 +178,28 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
   session: TenantSessionContext, scope: BranchScope, input: { saleId: string; actorId: string; openingId: string | null;
     method?: ExcessMethod; usedStoreCredit: boolean }) {
   const { tenantId } = session.user
-  const { deposit, plan, booking, facts, sources, allocations, where } = context
+  const { plan, booking, facts, sources, allocations, where } = context
   // A deposit that was paid back in full keeps no money for the sale: the
   // invoice is paid by the customer, in full.
-  if (!deposit || deposit.state === 'zero' || deposit.state === 'unpaid_closed'
-    || (deposit.state === 'settled' && !deposit.saleId)) return
+  // For a booking without terms, create a zero deposit under the appointment
+  // lock so the same checkout decision records the sale.
+  const deposit = context.deposit ?? await insertQuotedDeposit(tx, booking, input.actorId, context.currency, BigInt(0))
+  if (!deposit) throw new Error('DEPOSIT_CHECKOUT_CHANGED')
   const now = await bookingClock(tx)
+  const currency = deposit.currency
+  let sequence = facts.at(-1)?.sequence ?? 0
+  const publish: (() => void)[] = []
+  const common = { tenantId, depositId: deposit.id, currency, operationId: input.saleId,
+    actorId: input.actorId, actorKind: 'staff', occurredAt: now }
+  // Only an apply event projects sale_id. Record a zero-value checkout under the same deposit lock.
+  if (plan.applied === BigInt(0)) {
+    const balance = fromMinor(context.remaining, currency)
+    publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence,
+      kind: 'decision', reference: 'checkout', amount: '0', branchId: booking.branchId, postingState: 'not_applicable',
+    }, { appointmentId: booking.id, customerId: deposit.customerId, collectingBranchId: deposit.collectingBranchId,
+      currentBookingBranchId: booking.branchId, initiatorId: input.actorId, purpose: 'checkout', status: 'invoiced',
+      beforeLiability: balance, afterLiability: balance }))
+  }
   if (deposit.state === 'awaiting' || deposit.state === 'link_pending') {
     // The attempt is a child row of the deposit: the branch of the parent is
     // checked at the write, so no row of a branch outside the scope is written.
@@ -190,21 +207,19 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
     await tx.update(gatewayTransactions).set({ status: 'cancelled', depositClosedAt: now,
       depositCloseReason: 'checkout', updatedAt: now }).where(and(eq(gatewayTransactions.tenantId, tenantId),
       eq(gatewayTransactions.depositId, deposit.id), eq(gatewayTransactions.status, 'pending')))
-    await tx.update(serviceDeposits).set({ state: 'unpaid_closed', version: deposit.version + 1, updatedAt: now }).where(where)
-    return
+  }
+  if (['zero', 'settled', 'unpaid_closed', 'awaiting', 'link_pending'].includes(deposit.state)) {
+    const state = ['awaiting', 'link_pending'].includes(deposit.state) ? 'unpaid_closed' : deposit.state
+    await tx.update(serviceDeposits).set({ state, version: deposit.version + 1, updatedAt: now }).where(where)
+    return { refundDue: false, refundAmount: fromMinor(BigInt(0), currency), publish: () => publish.forEach(send => send()) }
   }
   const collecting = deposit.collectingBranchId
   if (!collecting) throw new Error('DEPOSIT_CHECKOUT_BALANCE')
-  const currency = deposit.currency
   const excess = fromMinor(plan.excess, currency)
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now)
-  let sequence = facts.at(-1)?.sequence ?? 0
   let remaining = context.remaining
-  const common = { tenantId, depositId: deposit.id, currency, operationId: input.saleId,
-    actorId: input.actorId, actorKind: 'staff', occurredAt: now }
   const audit = { appointmentId: booking.id, customerId: deposit.customerId, collectingBranchId: collecting,
     currentBookingBranchId: booking.branchId, initiatorId: input.actorId, purpose: 'checkout', status: 'applied' }
-  const publish: (() => void)[] = []
   for (const allocation of allocations) {
     const after = remaining - toMinor(allocation.amount, currency)
     publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence,
@@ -251,14 +266,16 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
     // the receipt its money came from. The money of the customer is one
     // credit of the customer, and the ledger of the deposit tells which
     // receipt paid for it.
+    const creditEventId = randomUUID()
     const creditTransactionId = await convertDepositCredit(tx, { tenantId, customerId: deposit.customerId,
-      sourceId: deposit.id, actorId: input.actorId, eventId: randomUUID(), amount: excess, currency, date,
+      sourceId: deposit.id, actorId: input.actorId, eventId: creditEventId, amount: excess, currency, date,
       allocations: excessAllocations.map(part => ({ accountId: part.accountId, amount: part.amount, posted: part.posted })) })
-    let left = toMinor(excess, currency)
-    for (const part of excessAllocations) {
+    let left = remaining
+    for (const [index, part] of excessAllocations.entries()) {
       const before = left
       left -= toMinor(part.amount, currency)
-      publish.push(await appendDepositEvent(tx, { ...common, id: randomUUID(), sequence: ++sequence, kind: 'credit',
+      publish.push(await appendDepositEvent(tx, { ...common, id: index === 0 ? creditEventId : randomUUID(),
+        sequence: ++sequence, kind: 'credit',
         amount: part.amount, sourceEventId: part.eventId, creditTransactionId, branchId: booking.branchId,
         postingState: 'not_applicable',
       }, { ...audit, beforeLiability: fromMinor(before, currency), afterLiability: fromMinor(left, currency) }))
@@ -303,7 +320,7 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
       // names the receipt its money came from. The ledger of the deposit
       // then replays exactly, and the receipt that was never booked is
       // never charged with the money of another receipt.
-      let left = toMinor(excess, currency)
+      let left = remaining
       for (const part of excessAllocations) {
         const before = left
         left -= toMinor(part.amount, currency)
