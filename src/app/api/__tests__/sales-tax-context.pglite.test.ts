@@ -273,6 +273,17 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
     expect(body.hasCostCenters).toBe(true)
   })
 
+  it('T04 gives a restaurant order taker display rates without accounting data', async () => {
+    const session = buildSession('chef')
+    session.user.businessType = 'restaurant'
+    mockAuthWithCompany.mockResolvedValue(session)
+    const response = await getTaxContext(new NextRequest('http://localhost/api/sales/tax-context'))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.templates[0].items[0]).toMatchObject({ rate: '5', accountId: null })
+    expect(body.hasCostCenters).toBe(false)
+  })
+
   it('never answers the templates of another company', async () => {
     mockAuthWithCompany.mockResolvedValue(buildSession('cashier', TENANT_B_ID))
 

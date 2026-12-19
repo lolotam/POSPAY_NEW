@@ -28,6 +28,7 @@ jest.mock('@/hooks/useSelectedBranch', () => ({ useSelectedBranch: () => ({ bran
 // this suite is the owner of the company, so the dispatch is his.
 jest.mock('@/hooks/usePermission', () => ({
   usePermission: () => true,
+  useResolvedPermission: () => true,
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
   useCanDispatchDelivery: () => true,
 }))

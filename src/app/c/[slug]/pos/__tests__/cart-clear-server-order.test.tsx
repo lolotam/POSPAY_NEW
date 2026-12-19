@@ -33,6 +33,7 @@ let orderHasSent = false
 let orderType = 'dine_in'
 let orderTableId: string | null = 'table-1'
 let orderGetUpdatedAt = ORDER_UPDATED_AT
+let orderOverrides: Record<string, unknown> = {}
 let cancelFailure: { status: number; body: unknown } | null = null
 let cancelNetworkFailures = 0
 let cancelPutDelay: Promise<void> | null = null
@@ -70,6 +71,11 @@ jest.mock('@/components/modals', () => ({
   VehicleModal: () => null,
 }))
 
+jest.mock('@/components/ui/creatable-select', () => ({
+  CreatableSelect: ({ value, onChange }: { value: string; onChange: (id: string) => void }) =>
+    <button type="button" data-testid="customer" onClick={() => onChange('B')}>{value}</button>,
+}))
+
 jest.mock('@/components/ui/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() },
 }))
@@ -96,7 +102,8 @@ jest.mock('@/components/pos', () => {
     VehicleMismatchDialog: () => null,
     PendingAttemptDialog: () => null,
     SaleSuccessModal: () => null,
-    POSPaymentModal: () => null,
+    POSPaymentModal: ({ isOpen, customerCredit }: { isOpen: boolean; customerCredit: number }) =>
+      isOpen ? <output data-testid="credit">{customerCredit}</output> : null,
     ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
       <button
         type="button"
@@ -173,6 +180,7 @@ function orderResponse() {
     discountReason: null,
     tipAmount: '0',
     customer: null,
+    ...orderOverrides,
   }
 }
 
@@ -217,6 +225,8 @@ describe('clearing a cart bound to a server restaurant order', () => {
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
+    orderOverrides = {}
+    mockPermissions.createSales = true
     orderHasSent = false
     orderType = 'dine_in'
     orderTableId = 'table-1'
@@ -268,6 +278,9 @@ describe('clearing a cart bound to a server restaurant order', () => {
       }
       if (url === '/api/restaurant-orders/' + ORDER_ID) {
         if (init?.method === 'PUT') {
+          if (JSON.parse(String(init.body)).customerId === 'B') {
+            return ok({ ...orderResponse(), updatedAt: ORDER_LATEST_UPDATED_AT })
+          }
           if (cancelPutDelay) await cancelPutDelay
           if (cancelNetworkFailures > 0) {
             cancelNetworkFailures -= 1
@@ -287,6 +300,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
       if (url.startsWith('/api/branches/options')) {
         return ok([{ id: 'branch-1', name: 'Main', timezone: 'Asia/Kuwait', isDefault: true }])
       }
+      if (url === '/api/customers?all=true') return ok([{ id: 'B', name: 'Buyer B' }])
       if (url.startsWith('/api/customers')) return ok([])
       if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
       if (url.startsWith('/api/tenant')) {
@@ -331,6 +345,118 @@ describe('clearing a cart bound to a server restaurant order', () => {
         (init as RequestInit | undefined)?.method === 'PUT',
     )
   }
+
+  async function choose(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, name = 'Customer request') {
+    await user.click(await within(dialog).findByRole('button', { name }))
+  }
+
+  async function clearDialog(user: ReturnType<typeof userEvent.setup>) {
+    await renderBoundOrder()
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    return screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+  }
+
+  it('T02 ignores credit returned after switching customers on the same order', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderOverrides = { customer: { id: 'A', name: 'Buyer A' } }
+    let finish!: () => void
+    const delay = new Promise<void>(resolve => { finish = resolve })
+    const base = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/customers/A/credit') {
+        await delay
+        return { ok: true, json: async () => ({ balance: '5.000' }) }
+      }
+      return base(url, init)
+    })
+    await renderBoundOrder()
+    const pay = screen.getByTestId('pos-payment')
+    await waitFor(() => expect(pay).toBeEnabled())
+    await user.click(pay)
+    expect(fetchMock).toHaveBeenCalledWith('/api/customers/A/credit')
+    await user.click(screen.getByTestId('customer'))
+    await waitFor(() => expect(screen.getByTestId('customer')).toHaveTextContent('B'))
+    await act(async () => { finish() })
+    expect(screen.queryByTestId('credit')).toBeNull()
+    await user.click(pay)
+    expect(await screen.findByTestId('credit')).toHaveTextContent('0')
+  }, 30000)
+
+  it('T04 shows item tax and the confirmed total without allowing payment', async () => {
+    mockPermissions.createSales = false
+    orderOverrides = {
+      items: [{ ...orderResponse().items[0], unitPrice: '10.000', item: { taxTemplateId: 'vat' } }],
+      subtotal: '10.000', total: '10.500',
+    }
+    const base = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/sales/tax-context') return { ok: true, json: async () => ({
+        templates: [{ id: 'vat', name: 'VAT', items: [{ taxName: 'VAT', rate: '5', includedInPrice: false }] }],
+        defaultTemplateId: null,
+      }) }
+      return base(url, init)
+    })
+    await renderBoundOrder()
+    await waitFor(() => expect(screen.getByText('Tax').parentElement).toHaveTextContent('0.500'))
+    expect(screen.getByText(/10\.500/)).toBeInTheDocument()
+    expect(screen.queryByTestId('pos-payment')).toBeNull()
+  })
+
+  it('C01 keeps a bill after an ambiguous cancel even if Park is tapped', async () => {
+    const user = userEvent.setup({ delay: null })
+    cancelNetworkFailures = 1
+    const dialog = await clearDialog(user)
+    if (within(dialog).getByRole('button', { name: 'Cancel order' }).hasAttribute('disabled')) await choose(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
+    await within(dialog).findByRole('alert')
+    const park = within(dialog).getByRole('button', { name: 'Park order' })
+    await user.click(park)
+    expect(park).toBeDisabled()
+    expect(screen.getByText('Shawarma')).toBeInTheDocument()
+  })
+
+  it('C03 requires the cashier to choose the reason sent to the kitchen', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderHasSent = true
+    const base = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url, init) =>
+      String(url).startsWith('/api/cancellation-reasons')
+        ? { ok: true, json: async () => [{ reason: 'Sold out' }, { reason: 'Duplicate ticket' }] }
+        : base(url, init))
+    const dialog = await clearDialog(user)
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel order' })
+    expect(cancel).toBeDisabled()
+    await choose(user, dialog, 'Duplicate ticket')
+    await user.click(cancel)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+    expect(JSON.parse(cancelPuts()[0][1].body).cancellationReason).toBe('Duplicate ticket')
+  })
+
+  it('C04 hides Cancel while a split allocation is active', async () => {
+    orderOverrides = { splitMode: 'equal' }
+    const dialog = await clearDialog(userEvent.setup({ delay: null }))
+    expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).toBeNull()
+  })
+
+  it('C05 replays the original cancel after a lost reply and a 429', async () => {
+    const user = userEvent.setup({ delay: null })
+    cancelNetworkFailures = 1
+    const dialog = await clearDialog(user)
+    if (within(dialog).getByRole('button', { name: 'Cancel order' }).hasAttribute('disabled')) await choose(user, dialog)
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel order' })
+    await user.click(cancel)
+    await within(dialog).findByRole('alert')
+    cancelFailure = { status: 429, body: {} }
+    await user.click(cancel)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(2))
+    await within(dialog).findByRole('alert')
+    cancelFailure = null
+    await user.click(cancel)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(3))
+    const requests = cancelPuts().map(([, init]) => init as RequestInit)
+    expect(requests[2].headers).toEqual(requests[0].headers)
+    expect(requests[2].body).toBe(requests[0].body)
+  })
 
   it('clears a cart with no server order immediately and without a dialog', async () => {
     window.history.replaceState({}, '', '/c/retail-shop/pos')
@@ -426,6 +552,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
 
     await waitFor(() => expect(cancelPuts()).toHaveLength(1))
@@ -452,6 +579,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog)
     const cancelButton = within(dialog).getByRole('button', { name: 'Cancel order' })
 
     act(() => {
@@ -473,6 +601,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog)
     const cancelButton = within(dialog).getByRole('button', { name: 'Cancel order' })
 
     await user.click(cancelButton)
@@ -510,6 +639,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog, 'Kitchen closed')
     const cancelButton = within(dialog).getByRole('button', { name: 'Cancel order' })
 
     await user.click(cancelButton)
@@ -542,6 +672,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
 
     const alert = await within(dialog).findByRole('alert')
@@ -568,6 +699,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
 
     const alert = await within(dialog).findByRole('alert')
@@ -594,6 +726,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
     const dialog = await screen.findByRole('dialog', { name: 'إبقاء الطلب أم إلغاؤه؟' })
     expect(within(dialog).getByRole('button', { name: 'ركن الطلب' })).toBeInTheDocument()
     expect(dialog).toHaveTextContent('الركن يبقي الطلب مفتوحاً ويفرّغ السلة.')
+    await choose(user, dialog, 'طلب العميل')
     await user.click(within(dialog).getByRole('button', { name: 'إلغاء الطلب' }))
 
     const alert = await within(dialog).findByRole('alert')
@@ -713,6 +846,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await choose(user, dialog, 'Kitchen closed')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
 
     await waitFor(() => expect(cancelPuts()).toHaveLength(1))

@@ -44,7 +44,11 @@ export async function GET(_request: NextRequest) {
         (user.customRoleId as string | undefined) ?? null,
       ),
     )
-    if (!mayPrice) {
+    const displayOnly = !mayPrice && user.businessType === 'restaurant' && hasPermission(
+      String(user.role ?? ''), 'takeRestaurantOrders', session.user.tenantId,
+      (user.customRoleId as string | undefined) ?? null,
+    )
+    if (!mayPrice && !displayOnly) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -68,7 +72,7 @@ export async function GET(_request: NextRequest) {
       // Whether the company has an active cost center. It is a yes or no, no
       // accounting data, so the screens that price a document may require a
       // cost center at checkout without reading the accounting module.
-      const [costCenter] = await db.select({ id: costCenters.id })
+      const [costCenter] = displayOnly ? [] : await db.select({ id: costCenters.id })
         .from(costCenters)
         .where(and(
           eq(costCenters.tenantId, session.user.tenantId),
@@ -87,7 +91,7 @@ export async function GET(_request: NextRequest) {
             id: item.id,
             taxName: item.taxName,
             rate: item.rate,
-            accountId: item.accountId,
+            accountId: displayOnly ? null : item.accountId,
             includedInPrice: item.includedInPrice,
           })),
         })),
