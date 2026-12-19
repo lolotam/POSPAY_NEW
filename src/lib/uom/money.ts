@@ -9,9 +9,9 @@ const ZERO = BigInt(0)
 const ONE = BigInt(1)
 const TWO = BigInt(2)
 const SCALE_9 = BigInt(1000000000)
-const MAX_PRICE_INTEGER_DIGITS = 11
+const MAX_AMOUNT_INTEGER_DIGITS = 11
 /** Monetary columns are numeric(14,3); trailing fractional zeros are insignificant. */
-const MAX_PRICE_TEXT_SCALE = 3
+const MAX_AMOUNT_TEXT_SCALE = 3
 
 export function roundHalfUpRatio(numerator: bigint, denominator: bigint): bigint {
   if (denominator === ZERO) throw new RangeError('A ratio denominator must not be zero')
@@ -51,8 +51,8 @@ function priceMinor(value: unknown, currency: string): bigint {
     parsed = parseExactDecimal(value, {
       allowNegative: false,
       allowZero: true,
-      maxIntegerDigits: MAX_PRICE_INTEGER_DIGITS,
-      maxScale: MAX_PRICE_TEXT_SCALE,
+      maxIntegerDigits: MAX_AMOUNT_INTEGER_DIGITS,
+      maxScale: MAX_AMOUNT_TEXT_SCALE,
     })
   } catch {
     throw uomError('UOM_PRICE_INVALID')

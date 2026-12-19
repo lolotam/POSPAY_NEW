@@ -935,6 +935,43 @@ describe('units of measure database constraints (T008)', () => {
     ), '23514', /sale_items_cogs/)
   })
 
+
+  it('leaves legacy lines editable after 0190 while snapshotted lines stay frozen', async () => {
+    const legacySale = (await pg.query<{ id: string }>(
+      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Legacy Editable', 1.000, 1.000, 1.000) RETURNING id`,
+      [a.tenantId, saleA, itemKgA],
+    )).rows[0].id
+    await pg.query('UPDATE sale_items SET quantity = 2.000, unit_price = 1.500, total = 3.000 WHERE id = $1', [legacySale])
+    const saleRow = (await pg.query<{ quantity: string; total: string }>(
+      'SELECT quantity::text, total::text FROM sale_items WHERE id = $1', [legacySale])).rows[0]
+    expect(saleRow).toEqual({ quantity: '2.000', total: '3.000' })
+
+    await pg.transaction(async (tx) => {
+      const legacyOrderItem = (await tx.query<{ id: string }>(
+        `INSERT INTO restaurant_order_items (tenant_id, order_id, item_id, item_name, quantity, unit_price)
+         VALUES ($1, $2, $3, 'Legacy Order Editable', 1, 5.000) RETURNING id`,
+        [a.tenantId, restaurantOrderA, itemKgA],
+      )).rows[0].id
+      await tx.query("UPDATE restaurant_orders SET status = 'completed' WHERE id = $1", [restaurantOrderA])
+      await tx.query('UPDATE restaurant_order_items SET quantity = 3, unit_price = 4.000 WHERE id = $1', [legacyOrderItem])
+      const row = (await tx.query<{ quantity: string }>(
+        'SELECT quantity::text FROM restaurant_order_items WHERE id = $1', [legacyOrderItem])).rows[0]
+      expect(Number(row.quantity)).toBe(3)
+      await tx.rollback()
+    })
+
+    const snapshotted = (await pg.query<{ id: string }>(
+      `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+          item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity, line_cogs)
+       VALUES ($1, $2, $3, 'Snapshotted Frozen', 2.000, 1.000, 2.000, $4, 'kg', 'kg', 1, 0.0010, 1, 2.000, 2.000)
+       RETURNING id`,
+      [a.tenantId, saleA, itemKgA, baseKgMapping],
+    )).rows[0].id
+    await expectFailure(() => pg.query('UPDATE sale_items SET quantity = 9.000 WHERE id = $1', [snapshotted]),
+      '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+  })
+
   it('rejects incomplete component evidence objects and accepts complete allocations', async () => {
     const evidence = {
       currency: 'KWD',
