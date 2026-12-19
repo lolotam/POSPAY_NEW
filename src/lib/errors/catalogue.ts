@@ -233,7 +233,8 @@ export const ERROR_CATALOGUE = {
   CREDIT_LIMIT_EXCEEDED: { params: {} },
   SALE_PAYMENT_FAILED: { params: {} },
   SALE_VOID_FAILED: { params: {} },
-  // The shift a cash operation needs: none is open, or the shift it names is not open.
+  // Shift refusals: an operation needs an open shift and none is open, or the shift it
+  // works in (named in the request or the last one of the cashier) is not open.
   OPEN_SHIFT_REQUIRED: { params: {} },
   SHIFT_NOT_OPEN: { params: {} },
 
