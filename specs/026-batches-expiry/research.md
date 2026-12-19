@@ -1,6 +1,6 @@
 # 6.3 design decisions
 
-Reviewed 2026-12-19 against the baseline and both pinned spec/plan pairs in [the feature specification](spec.md#dependencies). The baseline contains the old batch routes, not evidence that the planned 6.1 and 6.2 helpers have shipped. These are technical choices. The owner decisions are recorded separately in the spec.
+Reviewed 2026-12-19 against the baseline and the current 018 and 025 working files in [the feature specification](spec.md#dependencies). The baseline contains the old batch routes, not evidence that the planned 6.1 and 6.2 helpers have shipped. These are technical choices. The owner decisions are recorded separately in the spec.
 
 | Decision | Rationale | Alternative considered |
 |---|---|---|

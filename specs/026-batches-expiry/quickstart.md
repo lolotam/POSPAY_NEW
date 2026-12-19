@@ -27,3 +27,23 @@ The second command requires the existing `TEST_PG_URL` harness pointed solely at
 | Read a filtered movement and audit from allowed and restricted scopes. | Stored parent balance, no duplicated totals, no foreign rows or aggregates. A 0.001 discrepancy is reported without repair. |
 
 4. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci`. Record results, isolated reruns, timing, viewport evidence and the migration's data change for the lead. Do not count this guide as a test run.
+
+## Valuation parity
+
+Run each independent fixture with tracking disabled and enabled (split each eligible parent between lots). Compare 018 grouped basis, 025 positions and `balance_after`, exact amounts, original account IDs, supplier, invoice, COGS, tender, GL rows and final balances. Ignore generated IDs and compare corresponding business identities. Run zero and nonzero Q7 with document auto-post both on and off.
+
+| Fixture | Expected outcome |
+|---|---|
+| Start with 24 at 0.200 KWD. Receive 24 for 6.000, then repeat from fresh stock as compatible lines 12 + 12 for 3.000 each. | Both yield 48 and 10.800 / 48 = 0.225 KWD. One grouped cost update, distinct physical lines, zero Q7. Reversing the eligible incoming amount restores 24 and 4.800. |
+| Start at −3 at 0.250 KWD. Receive one at 0.250. Separately receive five at that cost from −3. | End at −2 or +2. Cost remains 0.250, payables rise by 0.250 or 1.250. Settlement adds no movement or GL. |
+| Receive three pieces for 1.000 and a separate item's three for 1.001 KWD. | Values 0.999 and 1.002. Invoice 2.001. Debit then credit 5910 by 0.001 each. Two pairs, four rows. |
+| Receive 24 for 10.000 KWD, then sell one and 23 in separate transactions. | Received Inventory 10.008, Q7 credit 0.008. COGS 0.417 and 9.583, Q7 debit zero and 0.008. Stock and net Inventory zero. Full linked returns restore saved values. |
+| Transfer 24 at that same exact basis. Receive all and record a three-piece named loss. | Shipment and arrival carry opposite 0.008 pairs. Loss A = 1.250, V = 1.251, separate 0.001 debit to 5910. A warehouse zero, B 21. |
+| Change mapped Inventory after the 10.000 receipt and reverse eligible shares. | Original accounts only. One then 23 reverse zero then 0.008. Twelve then twelve reverse 0.004 each. On an independent run cancel the first partial supplier return and reallocate only remaining shares. Test invalid original account rollback. |
+| Receive 24 for 10.00 SAR, display 0.42 per piece. | V = 10.08, payable 10.00, Q7 credit 0.08 SAR. Full eligible reversal zeroes all three. Persist scale three. |
+
+Run the existing regression controls too.
+
+```text
+npx jest --runInBand branch-scope-ratchet.test.ts branch-writers-ratchet.test.ts split-payment-fix5.pglite.test.ts branch-moves.pglite.test.ts
+```

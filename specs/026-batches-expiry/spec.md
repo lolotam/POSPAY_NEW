@@ -8,7 +8,7 @@
 **Station**: 6.3 — Inventory  
 **Tier**: Heavy  
 **Repository**: `POSPAY_NEW`  
-**Repository baseline**: `a72454c7cc21295443513bc196684ab9b48936bb`  
+**Repository baseline**: `de0e73be63057ab1fe9586bf6c49fb57f660885c` (code reviewed for the 2026-12-19 revision)
 **Input**: Purchases and sales must actually use item batches, retain expiry dates, and alert users before stock expires.
 
 ## Clarifications
@@ -37,12 +37,12 @@ Batch selection determines physical allocation. Existing commercial pricing, wei
 
 ### Dependencies
 
-| Station | Specification | Reference reviewed |
-|---|---|---|
-| 6.1 | `specs/018-units-of-measure/spec.md` | `pospay/inv/6.1-uom-spec` at `51fc437c3078e8750fc9409739e5cecf36cfe59b` |
-| 6.2 | `specs/025-stock-ledger/spec.md` | `pospay/inv/6.2-ledger-spec` at `f4b5cf0560640849ce71cccf063b2d61bc187d65` |
+Use the working files under `F:/Dev/Worktrees/POSPAY_NEW/inv-6x-rework/specs/` reviewed on 2026-12-19. The older references in [the original critique](critique.md) are historical. Confirm integrated implementations before changing shared files.
 
-Both spec.md and plan.md were read at the revisions above. Confirm the integrated implementations before changing shared files.
+| Station | Current spec, plan and tasks | Authority |
+|---|---|---|
+| 6.1 | `018-units-of-measure/` | Entered units, exact physical demand, original prices, cost basis, commercial claims and tender limits. See plan §§3.7–3.8, 5.3–5.4 and 6. |
+| 6.2 | `025-stock-ledger/` | Physical postings, document eligibility including W15 deletion after 6.1, ledger ordering and stock valuation. FR-080–082 govern Q7, including partial compensation wherever 018's handoff describes different arithmetic. |
 
 Station 6.3 inherits the following decisions.
 
@@ -160,7 +160,7 @@ Each independent scenario starts with fresh fixtures.
 
 Every refusal preserves stock, batch positions, reservations, movements, document status, payments, supplier balances, cash and GL entries unless an existing operation explicitly supports independent per-line or per-action outcomes.
 
-All monetary examples use exact KWD minor-unit arithmetic. Quantities are expressed in base units to three decimal places.
+Monetary examples use exact company minor units, KWD unless specified. Quantities are expressed in base units to three decimal places.
 
 ### User Story 1 — Receive purchases into identifiable batches (Priority: P1)
 
@@ -421,9 +421,9 @@ The system MUST protect existing quantities and historical allocations when trac
 
 **FR-006 — Batch-to-warehouse invariant**
 
-For every batch-tracked tenant, warehouse and item, the signed sum of operational batch positions MUST equal `warehouse_stock.current_stock` exactly.
+For every active batch-tracked tenant, warehouse and item, the signed sum of operational batch positions MUST equal `warehouse_stock.current_stock` exactly.
 
-The sum includes identified, expired, quarantined, unknown and authorised deficit quantities.
+The sum includes identified, expired, quarantined, unknown and authorised deficit quantities. An unresolved key in conflict has no trusted composition. Enforce FR-041 before ordinary posting.
 
 **Acceptance criteria**
 
@@ -487,6 +487,7 @@ Every physical incoming purchase quantity for a tracked item MUST be assigned to
 - **AC-FR-011.1** **Given** zero stock and one carton of `24.000` pieces costing `6.000 KWD`, **When** allocated as `10.000 + 14.000`, **Then** HTTP `200` — the system receives exactly `24.000`.
 - **AC-FR-011.2** **Given** zero stock and carton allocations of `10.000 + 13.999`, **When** the receipt is posted, **Then** HTTP `400 BATCH_QUANTITY_MISMATCH` leaves stock at zero. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
 - **AC-FR-011.3** **Given** a negative or zero incoming allocation, **When** submitted, **Then** HTTP `400 INVALID_STOCK_QUANTITY` commits no stock or amount. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
+- **AC-FR-011.4** **Given** a draft split 10/14, **When** POST adds the line, PUT edits to 9/15 and the dashboard reloads, **Then** submit receives exactly 9/15 for 6.000 KWD once. Refuse stale mismatched quantities before posting. Repeat through PO receive and invoice, including retry and the no-stock option.
 
 **FR-012 — Partial PO receipt and alternative units**
 
@@ -587,13 +588,14 @@ Quarantined stock MUST remain physically present and excluded from ordinary sale
 
 **FR-020 — Availability and reservation ownership**
 
-The system MUST calculate available batch stock after existing holds, reservations and serial restrictions. An operation fulfilling its own reservation MUST avoid subtracting that reservation twice.
+Use 6.1 `holds.ts` and `availability.ts` for every read, commitment mutation and physical posting. Compute available base stock per tenant/item/warehouse as physical less materialised reservations less distinct dynamic commitments plus only the already-counted share being replaced or fulfilled. Apply [batch restrictions and provisional allocation](plan.md#commitments) before accepting combined demand. Never persist a second reserve count.
 
 **Acceptance criteria**
 
 - **AC-FR-020.1** **Given** `24.000` eligible pieces and `6.000` reserved for another order, **When** an ordinary sale requests `19.000` worth `6.650 KWD`, **Then** HTTP `400 INSUFFICIENT_STOCK` leaves `24.000` physical and `6.000` reserved.
 - **AC-FR-020.2** **Given** the original order fulfils its `6.000` reservation, **When** invoiced for `2.100 KWD`, **Then** HTTP `200` — physical stock becomes `18.000`, its reservation becomes `0.000`, and one deduction occurs.
 - **AC-FR-020.3** **Given** `6.000` held against A, **When** the hold expires or is released, **Then** HTTP `200` — availability returns to `24.000` without a movement. Additional financial effect `0.000 KWD`.
+- **AC-FR-020.4** **Given** 30 pieces (L1 10, L2 20), **When** a live hold, draft part or qualifying estimate independently claims 24 automatically, **Then** only six L2 remain for a competing sale, work order, conversion or transfer. Seven fail with `400 INSUFFICIENT_STOCK` at a stock refusal boundary. Preserve 018 conversion skip reasons. Editing to 20 frees four. Conversion replaces only its own 24. Release, cancellation or expiry restores availability without a movement or monetary effect. Run both race orders in the concurrency matrix.
 
 **FR-021 — Negative-stock authority**
 
@@ -612,6 +614,7 @@ A deficit MUST NOT invent a manufacturing date, expiry, supplier, receipt or pos
 The deficit mechanism applies only to genuine aggregate shortages. It cannot replace known expired, quarantined, reserved or otherwise prohibited stock to evade eligibility controls.
 
 - **AC-FR-021.6** **Given** expired L1 `10.000`, eligible L2 `14.000` and verified POS negative authority, **When** automatic checkout requests `15.000`, **Then** HTTP `409 BATCH_EXPIRED` leaves A at `24.000`, no deficit and `0.000 KWD` posted.
+- **AC-FR-021.7** **Given** zero and authorised deficit sales D1 of three and D2 of two (1.050 and 0.700 KWD), **When** R1 supplies two L3 and R2 five L4 at 0.250 KWD, **Then** match R1→D1 two, R2→D1 one and R2→D2 two. L3 is zero, L4 and warehouse two, deficit zero. A one-piece D1 return restores L3 one for 0.350 KWD. Returning D2 next restores L4 two for 0.700 KWD. Finish D1 for 0.700 KWD to reach L3 two, L4 five, warehouse seven. Reverse the order of customer compensations on a fresh fixture and verify the same totals and no duplicate releases. Separately return all three D1 units after R1 alone. Release two L3 and cancel one unmatched deficit unit. Apply the two restored units to D2 once, leaving zero warehouse and deficit, with 1.050 KWD refunded.
 
 **FR-022 — Repeated sale lines and split bills**
 
@@ -640,13 +643,14 @@ Non-physical document stages MUST preserve relevant selections without premature
 
 **FR-024 — Original batch return entitlement**
 
-A linked customer return MUST restore quantities against the original sale-line allocations, bounded by quantities already returned or compensated.
+A linked customer return MUST restore quantities against the original sale-line allocations, bounded by quantities already returned or compensated. Extend [both 6.1 return previews](contracts/batches.md#return-previews) and submission with the same source-line and allocation checks.
 
 **Acceptance criteria**
 
 - **AC-FR-024.1** **Given** the sale consumed L1 `10.000` and L2 `2.000`, **When** L2 `2.000` is returned, **Then** HTTP `200` — L2 returns to `14.000`, warehouse stock becomes `14.000`, and the refund is `0.700 KWD`.
 - **AC-FR-024.2** **Given** the original L2 allocation is exhausted, **When** another L2 piece is claimed while L1 remains returnable, **Then** HTTP `400 BATCH_RETURN_OVER_QUANTITY` prevents the additional refund. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
 - **AC-FR-024.3** **Given** a return references a different sale's accessible batch allocation, **When** submitted, **Then** HTTP `400 BATCH_SOURCE_MISMATCH` commits nothing. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
+- **AC-FR-024.4** **Given** two remaining L2 on a sale and separately a supplier receipt, **When** previewing two repeated one-piece claims, **Then** each preview returns 200, remaining two before and zero after, 0.700 KWD refund or 0.500 KWD supplier credit, no writes. Posting agrees. If one L2 was claimed concurrently while L1 remains open, reject the stale two with `400 BATCH_RETURN_OVER_QUANTITY`. Test both endpoints for inaccessible IDs, wrong sources, split ownership and applicable tender caps.
 
 **FR-025 — Ambiguous and historical returns**
 
@@ -672,14 +676,16 @@ Returns MUST use the original commercial price and accepted base quantity under 
 
 **FR-027 — Voids and compensating operations**
 
-Voids and other eligible compensations MUST reverse the remaining original allocation effects exactly once, including linked deficit effects where applicable.
+Voids and other eligible compensations MUST reverse remaining original effects exactly once under [the settlement rules](plan.md#deficit-settlement). Preserve the active-return prohibition. Only a supported replay can reuse a committed outcome.
 
 **Acceptance criteria**
 
 - **AC-FR-027.1** **Given** a `12.000`-piece sale worth `4.200 KWD`, **When** it is fully voided, **Then** HTTP `200` — the original two batch positions and `24.000` warehouse stock are restored.
-- **AC-FR-027.2** **Given** an eligible compensation follows an earlier partial return of `3.000` pieces, **When** the remaining physical entitlement is reversed, **Then** HTTP `200` — only `9.000` additional pieces are restored to reach `24.000`, reversing the remaining `3.150 KWD`.
-- **AC-FR-027.3** **Given** an already completed void, **When** the posting helper replays the same accepted identity, **Then** stock remains `24.000` with `0.000 KWD` additional compensation. A separate prohibited repeat transition returns HTTP `400 INVALID_DOCUMENT_STATE`.
+- **AC-FR-027.2** **Given** an active L1 return of `3.000` for `1.050 KWD`, **When** PUT requests a void of the original invoice, **Then** it fails with `409 SALE_HAS_ACTIVE_RETURN`. Stock stays at `15.000`. A second eligible customer return via POST `/api/sales` for the remaining L1 `7.000` and L2 `2.000` restores `24.000` and refunds just `3.150 KWD` (HTTP 200). No direct void of a return.
+- **AC-FR-027.3** **Given** an already completed void, **When** the posting helper replays the same accepted identity, **Then** stock remains `24.000` with `0.000 KWD` additional compensation. A separate prohibited repeat transition returns HTTP `400 INVALID_DOCUMENT_STATE` per 025. Preserve the baseline `SALE_ALREADY_VOIDED` issue for diagnostics.
 - **AC-FR-027.4** **Given** the FR-021 sale of five from two and the later receipt of five into L3, **When** the `1.750 KWD` sale is voided, **Then** HTTP `200` restores the two original pieces and three settled L3 pieces, leaving L3 `5.000`, deficit `0.000`, A `7.000` and `1.750 KWD` reversed once.
+- **AC-FR-027.5** **Given** AC-FR-021.7 before returns, **When** reversing R1 first, **Then** `400 INSUFFICIENT_STOCK` leaves the two units on its settlement link intact. Independently return R2's two free units to the supplier (201, 0.500 KWD credit), leaving zero. On a fresh fixture compensate D1 first, then cancel the eligible R1 (200, −2 L3, −0.500 KWD supplier effect for an invoice-owned posting). L4 and warehouse stay three. Selling or shipping one restored L3 before cancellation instead causes atomic `400 INSUFFICIENT_STOCK`, even with spare L4. Retry a supported compensation and verify zero additional effect.
+- **AC-FR-027.6** **Given** a fresh sale, **When** return and void contend, **Then** assert both exact [race outcomes](#concurrency-acceptance), active-return refusal and no second physical or money effect on repeat.
 
 #### F. Transfers, adjustments and stock takes
 
@@ -761,18 +767,19 @@ Recipe consumption MUST apply existing yield, waste and unit-conversion rules on
 
 **FR-035 — Ordinary and split restaurant settlement**
 
-Ordinary restaurant settlement, split issuance and their applicable reversals MUST share the same allocation and duplicate-prevention rules.
+Ordinary and final split settlement MUST check effective order consumption under the restaurant order lock. A table invoice void and reopen, split replacement, payment cancellation or commercial refund alone never restores ingredients. Only explicit linked physical compensation of an original recipe deduction can restore its shares. There is no such standalone user action in this baseline. Apply the [order lifecycle](plan.md#recipe-lifecycle) independently of product returns.
 
 **Acceptance criteria**
 
 - **AC-FR-035.1** **Given** `2.000 kg` available and four portions consume `1.000 kg` worth `1.200 KWD`, **When** an `8.000 KWD` bill is settled in one payment, **Then** HTTP `200` — exactly `1.000 kg` is consumed, leaving `1.000 kg`.
 - **AC-FR-035.2** **Given** the same bill settles through two `4.000 KWD` shares, **When** both complete, **Then** HTTP `200` — total ingredient consumption remains `1.000 kg` and total allocated cost remains `1.200 KWD`.
 - **AC-FR-035.3** **Given** flour demand `0.500 kg` with only `0.250 kg` expired and a separate `0.250 kg` quarantined, **When** settlement requires both, **Then** HTTP `409 BATCH_NO_ELIGIBLE_STOCK` prevents partial settlement. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
-- **AC-FR-035.4** **Given** final settlement already deducted `1.000 kg` from two lots for `8.000 KWD`, **When** an eligible full reversal succeeds, **Then** HTTP `200` restores the two original shares totalling `1.000 kg` and reverses `8.000 KWD` once. Replaying the posting key at the helper adds no stock or money.
+- **AC-FR-035.4** **Given** two order ingredient deductions totalling `1.000 kg`, **When** the posting helper receives proven, authorised full compensation in isolation, **Then** restore the original shares once, with any corresponding `8.000 KWD` document reversal owned separately by its document. Replay adds nothing. A fresh valid settlement after full physical reversal deducts `1.000 kg` exactly once. No new reversal transition or permission.
+- **AC-FR-035.5** **Given** AC-FR-035.1, **When** the ordinary invoice is voided, reopened and reissued or an eligible split share replaced, **Then** the effective deduction stays 1.000 kg at 1.200 KWD, including after replay. No ingredient restoration from a financial transition alone.
 
 **FR-036 — Serial-number compatibility**
 
-Items tracking both batches and serial numbers MUST retain the batch ownership of each serialised base item.
+Every on-hand serial of a dual-tracked item MUST own exactly one compatible same-key position. Match on-hand counts including reserved serials to position quantities, forbid fractional or deficit serials and preserve off-hand lineage. A shipment's destination warehouse field alone never makes that serial on hand. Apply these rules to S01–S03 below, even outside checkout.
 
 **Acceptance criteria**
 
@@ -780,6 +787,7 @@ Items tracking both batches and serial numbers MUST retain the batch ownership o
 - **AC-FR-036.2** **Given** eleven serials are supplied, **When** the carton is sold, **Then** HTTP `400 UOM_SERIAL_COUNT_MISMATCH` preserves all twelve devices. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
 - **AC-FR-036.3** **Given** a serial belongs to L2, **When** the request assigns it to L1, **Then** HTTP `400 BATCH_SERIAL_MISMATCH` commits nothing. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
 - **AC-FR-036.4** **Given** a serialised transfer loses one device without naming the missing serial, **When** receipt is attempted, **Then** HTTP `400 SERIAL_SHORTFALL_NAMES_REQUIRED` preserves the shipment state. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
+- **AC-FR-036.5** **Given** two tracked on-hand devices and two matching position units, **When** S01 adds an independent serial or S02 moves one, marks it lost or restores it directly, **Then** `400 BATCH_SERIAL_MISMATCH` leaves both intact. A prepared sale and return restore original ownership. Ship both and lose one by name to leave exactly one at destination. Refuse ambiguous activation and verify metadata-only edits leave quantities unchanged.
 
 #### H. Expiry warnings and status
 
@@ -799,7 +807,7 @@ Expiry eligibility MUST use the tenant's configured local date. It MUST remain c
 
 The dashboard, item expiry filters, temperature-zone views and batch inventory MUST use batch expiry for tracked items. Existing item-level expiry remains available for untracked items.
 
-Alerts MUST show item, batch number, warehouse, expiry date, remaining days, current base quantity and effective status. Cost information follows existing financial visibility permissions.
+Alerts MUST show item, batch number, warehouse, expiry date, remaining days, current base quantity and effective status. Omit costs from the alert projection per FR-048.
 
 **Acceptance criteria**
 
@@ -848,6 +856,7 @@ The system MUST NOT guess their warehouse, silently discard them or inflate phys
 - **AC-FR-041.1** **Given** physical stock `24.000` and existing claimed batches totalling `30.000`, **When** activation is evaluated, **Then** it records a `6.000` discrepancy equivalent to `1.500 KWD` and prevents normal tracked posting for that unresolved key with HTTP `409 BATCH_BACKFILL_CONFLICT`.
 - **AC-FR-041.2** **Given** a legacy batch contains `5.000` with no warehouse, **When** cutover runs, **Then** the record remains identifiable as unresolved and neither A nor B receives an inferred `5.000`. Additional financial effect `0.000 KWD`.
 - **AC-FR-041.3** **Given** corrected, verified claims for `18.000` of `24.000`, **When** activation resumes, **Then** HTTP `200` — the remaining `6.000` enter unknown without changing physical stock. Additional financial effect `0.000 KWD`.
+- **AC-FR-041.4** **Given** independently mismatched item, warehouse, supplier and receipt parents plus duplicate canonical identities and null locations, **When** upgrading twice, **Then** classify before validation, retain claims once without cross-tenant projection or quantity inflation, reject new invalid operational parents with SQLSTATE `23503` and prove full rollback on injected failure.
 
 **FR-042 — Existing negative stock**
 
@@ -861,13 +870,15 @@ Historical negative physical stock MUST remain negative and independently identi
 
 **FR-043 — Repeatable migration and activation**
 
-Backfill MUST be idempotent, tenant-isolated, compatible with the existing migration transaction and safe against concurrent stock changes.
+Backfill MUST be idempotent, tenant-isolated and exclusive across old and new writers, including keys that do not yet exist. Enforce [cutover and transition checks](plan.md#cutover-and-outstanding-documents) at migration and runtime. Preserve unresolved evidence before validating operational constraints. At transaction end every new tracked physical effect MUST have exact same-key movement allocations and reconciled positions even if the application omitted the shared helper.
 
 **Acceptance criteria**
 
 - **AC-FR-043.1** **Given** T1 holds `24.000` and T2 holds `48.000` of the same item description, **When** migration runs twice, **Then** their positions remain `24.000` and `48.000` respectively, without duplicated evidence or financial changes. Additional financial effect `0.000 KWD`.
 - **AC-FR-043.2** **Given** a failure during backfill, **When** the migration transaction rolls back, **Then** existing quantities, historical records and station 6.2 openings remain unchanged. Additional financial effect `0.000 KWD`.
 - **AC-FR-043.3** **Given** an untracked balance `24.000` and a dated `2.000` receipt worth `0.500 KWD` overlapping activation, **When** both succeed, **Then** A and summed positions equal `26.000` with exactly one receipt.
+- **AC-FR-043.4** **Given** an old W06 waiting across cutover, **When** it attempts an update or first insert, **Then** no uncovered key commits. Direct stock or position mutation without evidence and a new tracked movement without children fail at commit. Inject failure after classification and verify rollback of the entire pending journal transaction including earlier pending migrations.
+- **AC-FR-043.5** **Given** a proven shipment of two before activation, **When** received afterwards, **Then** destination gains two once (0.500 KWD equivalent). On a separate cancellation source regains two and destination stays zero. Verify both serial locations. Repeat without provenance, blocking both transitions pending proof. Exercise every [outstanding state](plan.md#cutover-and-outstanding-documents) at migration and runtime including approved transfers, open reservations, unposted receipts, pending invoices and stale counts.
 
 The migration must follow Constitution IV. The PM assigns its number in merge order. Existing data changes require explicit disclosure in the eventual PR.
 
@@ -887,13 +898,15 @@ KWD amounts MUST retain three decimals and use half-up rounding at the applicabl
 
 **FR-045 — Station 6.2 valuation rounding**
 
-Batch allocations MUST preserve the station 6.2 movement-level valuation basis and rounding difference. Allocations MUST NOT generate extra rounding vouchers merely because a movement crosses batches.
+Only 6.2 implements stock rounding GL posting. Preserve FR-080–082 at the parent movement, once regardless of batch count. For nonzero differences require dedicated 5910 via `defaultStockRoundingDifferencesAccountId` and distinct eligible `defaultStockAccountId`. No fallback or number lookup. An unavailable required pair fails atomically with `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` even with valid 5900 and document auto-post off. Zero needs no pair. Use [the original-account compensation rule](plan.md#valuation-and-compensation).
 
 **Acceptance criteria**
 
 - **AC-FR-045.1** **Given** zero opening stock and one carton costing `10.000 KWD` for `24.000` pieces, **When** received into two batches of `10.000` and `14.000`, **Then** HTTP `200` — warehouse stock is `24.000`, displayed base cost is `0.417 KWD`, the original purchase remains `10.000 KWD`, and the station 6.2 movement posts one `0.008 KWD` rounding pair.
 - **AC-FR-045.2** **Given** that receipt, **When** `1.000` and then `23.000` pieces are returned through eligible supplier returns, **Then** HTTP `201` — stock becomes `23.000` then `0.000` and the original difference reverses by `0.000 KWD` and `0.008 KWD` respectively under station 6.2's cumulative allocation rule.
 - **AC-FR-045.3** **Given** the rounding account is unavailable for a required non-zero difference, **When** receiving is attempted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves both batches and warehouse stock at `0.000`. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
+- **AC-FR-045.4** **Given** valid 5900 but missing 5910 or null mapping, **When** posting AC-FR-045.1, **Then** refuse as in AC-FR-045.3 even with auto-post off. A 6.000 KWD receipt needs no pair. After a valid posting change current Inventory mapping and cost. Reverse 12 then 12 against the original accounts for 0.004 KWD each. Refuse unusable original accounts atomically. Test out-of-order release and exact final exhaustion per 025.
+- **AC-FR-045.5** **Given** each [valuation fixture](quickstart.md#valuation-parity), **When** run with tracking off and on, **Then** compare exact commercial, basis, movement, supplier, tender and GL results including signs, accounts and row counts. Only batch evidence differs.
 
 **FR-046 — Atomic financial and stock effects**
 
@@ -922,7 +935,7 @@ All batch operations MUST use the authenticated tenant context, explicit tenant 
 
 Batch inventory and detailed batch history MUST require `manageInventory`. Batch configuration changes retain `manageItems`. Physical adjustments require the applicable inventory permission. Operational transactions retain their existing document permissions.
 
-Cashiers may receive only the batch information required for their authorised transaction. The separate `selectSaleBatch` permission enables a pick, never inventory history, costs or cross-branch access.
+Apply the [operation and field matrix](contracts/batches.md#permissions-and-projections) before filters, counts, exports and replay. Scope current inventory by current warehouse and history by immutable branch at occurrence, including standalone events. Cashiers may receive only the batch information required for their authorised transaction. The separate `selectSaleBatch` permission enables a pick, never inventory history, costs or cross-branch access.
 
 **Acceptance criteria**
 
@@ -931,6 +944,7 @@ Cashiers may receive only the batch information required for their authorised tr
 - **AC-FR-048.3** **Given** a BA-only employee explicitly selects BB, **When** the report is requested, **Then** HTTP `403 BRANCH_OUT_OF_SCOPE` applies. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
 - **AC-FR-048.4** **Given** a BA-only employee requests an inaccessible BB batch by ID, **When** the detail is requested, **Then** HTTP `404 ROW_NOT_FOUND` reveals no BB evidence. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
 - **AC-FR-048.5** **Given** a batch creation exceeds the applicable storage quota, **When** submitted, **Then** HTTP `402 STORAGE_LIMIT` prevents partial creation. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
+- **AC-FR-048.6** **Given** report-only, inventory-only, cashier, picker alone, cashier plus picker and custom grants, **When** exercising every [projection](contracts/batches.md#permissions-and-projections), **Then** assert allowlisted fields, no cost derivatives, identical authorised counts and sums with hidden rows added, and 403 for missing grants. Repeat after revocation.
 
 **FR-049 — History, filtering and export**
 
@@ -938,13 +952,14 @@ Authorised history MUST support filtering by item, batch, warehouse, effective s
 
 **Acceptance criteria**
 
-- **AC-FR-049.1** **Given** one `4.200 KWD` sale movement allocated across two batches, **When** exported, **Then** HTTP `200` — its total physical effect remains `-12.000` and its commercial amount is counted once.
+- **AC-FR-049.1** **Given** one `4.200 KWD` sale movement allocated across two batches, **When** exported, **Then** HTTP `200` — its total physical effect remains `-12.000` and any independently authorised commercial total counts it once. The batch export adds no money fields.
 - **AC-FR-049.2** **Given** a filtered report shows only L2, **When** the sale is inspected, **Then** HTTP `200` — the L2 allocation shows `-2.000` while the original movement retains `balance_after = 12.000`. Additional financial effect `0.000 KWD`.
 - **AC-FR-049.3** **Given** an authorised purchase deletion, **When** the affected batch is searched, **Then** HTTP `200` — original receipt and compensation remain distinguishable with their durable references. Additional financial effect `0.000 KWD`.
+- **AC-FR-049.4** **Given** activation, quarantine and reclassification in BA, **When** the warehouse moves to BB, **Then** BA-only sees those events through history but no current stock. BB-only sees current stock and subsequent events only. On a BA to BB transfer each reader sees only their own stamped leg, including searches, totals and export.
 
 **FR-050 — Reconciliation and audit**
 
-The existing inventory audit MUST independently compare batch sums, warehouse balances and station 6.2 movement history.
+The existing inventory audit MUST independently compare batch sums, warehouse balances and station 6.2 movement history using the [ordered replay algorithm](data-model.md#replay-order) across every activation interval.
 
 It MUST distinguish unknown stock, negative positions, missing allocations, duplicate effects, orphaned relationships and genuine quantity discrepancies.
 
@@ -954,6 +969,7 @@ It MUST distinguish unknown stock, negative positions, missing allocations, dupl
 - **AC-FR-050.2** **Given** warehouse stock and batch stock both equal `24.000`, including `6.000` unknown, **When** audit runs, **Then** HTTP `200` — unknown stock is reported separately from quantity inconsistency. Additional financial effect `0.000 KWD`.
 - **AC-FR-050.3** **Given** a valid reversal restores `24.000`, **When** audit runs, **Then** HTTP `200` — the original and compensating allocations produce no false duplicate finding. Additional financial effect `0.000 KWD`.
 - **AC-FR-050.4** **Given** a branch-only actor requests company audit results, **When** the request is evaluated, **Then** HTTP `403 COMPANY_SCOPE_REQUIRED` applies for no selector or an accessible one. An inaccessible selector returns HTTP `403 BRANCH_OUT_OF_SCOPE` first. A company actor supplying a selector gets HTTP `400 VALIDATION_FAILED`. Stock change `0.000`, committed `0.000 KWD` for the refused operation.
+- **AC-FR-050.5** **Given** equal timestamps, **When** interleaving sale, identification, deficit sale, receipt, settlement, compensation and two further activation cycles (close at zero), **Then** replay reconstructs every position exactly. Include several events between consecutive movements and close/reopen at one position. Moving an event across a movement or dropping an ordinal produces a finding without repair.
 
 **FR-051 — Protected deletion and lifecycle**
 
@@ -996,6 +1012,7 @@ Every station 6.2 writer affecting tracked inventory MUST apply the batch contra
 - **AC-FR-054.1** **Given** each writer in the coverage matrix below, **When** its scenario is executed with tracking enabled, **Then** warehouse quantities, allocations, movement balances and stated financial outcomes agree. Assert each row's stock, KWD and HTTP result including W19 refusal and W20 isolated erasure.
 - **AC-FR-054.2** **Given** the same writer with tracking disabled, **When** the same ordinary operation is completed, **Then** existing station 6.1 and 6.2 behaviour remains unchanged and no batch obligation is introduced. Match 6.2 stock, KWD and response baselines.
 - **AC-FR-054.3** **Given** a newly discovered integration-head stock writer, **When** it would change a tracked quantity without allocation, **Then** delivery remains incomplete until the writer and its acceptance test are included. The static check fails even for a `0.001` bypass worth `0.000 KWD`.
+- **AC-FR-054.4** **Given** the existing branch gates, **When** a writer moves to a helper or a route or table appears, **Then** fail until both branch inventories and the batch guard reflect its exact scoped disposition. Keep the unregistered-writer negative controls.
 
 **FR-055 — Arabic-first responsive operation**
 
@@ -1022,8 +1039,8 @@ Paths beginning with `api/` are relative to `src/app/`. Paths beginning with `li
 | W04 | `api/stock-takes/[id]/complete/route.ts` | Count `23.000` against `24.000`. Record the identified `-1.000` batch variance worth `0.250 KWD` |
 | W05 | `api/stock-transfers/[id]/route.ts` | Ship L1 `6.000`, receive `5.000` and record loss `1.000`. Preserve source and destination batch identity |
 | W06 | `lib/sales/sale-finalisation.ts` | Sell `12.000` for `4.200 KWD` across two batches and return L1 `3.000` for `1.050 KWD` |
-| W07 | `api/sales/[id]/route.ts` | Void the `4.200 KWD` sale. Restore the exact original allocation once |
-| W08 | `lib/pos/split-issuance.ts` | Consume `0.500 kg` flour worth `0.600 KWD` once across split payments |
+| W07 | `api/sales/[id]/route.ts` | Void a fresh `4.200 KWD` sale without a prior return. Restore the exact original allocation once |
+| W08 | `lib/pos/split-issuance.ts`, `lib/pos/split-terminal.ts` | Consume `0.500 kg` flour worth `0.600 KWD` once across split payments |
 | W09 | `api/layaways/[id]/complete/route.ts` | Complete `3.000` pieces worth `1.050 KWD`. Deduct only at completion |
 | W10 | `api/sales-orders/[id]/route.ts` | Reserve and release `6.000` pieces worth `2.100 KWD`. No physical movement |
 | W11 | `api/sales-orders/[id]/create-invoice/route.ts` | Fulfil the same reservation once. Physical stock becomes `18.000` |
@@ -1035,7 +1052,11 @@ Paths beginning with `api/` are relative to `src/app/`. Paths beginning with `li
 | W17 | `api/work-orders/[id]/invoice/route.ts` | Invoice two tracked parts for `8.000 KWD`. Allocate and deduct exactly `2.000` |
 | W18 | `api/work-orders/[id]/route.ts` | Cancel that work order. Restore the original two parts and reverse the applicable `8.000 KWD` effect once |
 | W19 | `api/warehouses/[id]/route.ts` | Preserve a warehouse with historical batch movements. HTTP `409 RESOURCE_HAS_HISTORY` |
-| W20 | `lib/billing/delete-tenant.ts` | Privileged isolated erasure removes only the selected tenant's batch relationships |
+| W20 | `lib/billing/delete-tenant.ts`, `api/account/companies/route.ts` | Privileged isolated erasure removes only the selected tenant's batch relationships |
+| S01 | `api/items/[id]/serial-numbers/route.ts` POST | Direct available-serial creation lacks a physical parent. Refuse it for dual tracking. Receive through an authorised stock writer instead. |
+| S02 | `api/serial-numbers/[id]/route.ts` PUT | Preserve permitted metadata edits. Refuse independent warehouse, position, availability, loss, sale or return changes. |
+| S03 | `lib/inventory/serial-numbers.ts` | Require prepared context for `allocateSerials`, `transferSerials` and movement evidence. Reservation alone binds ownership without a physical delta. |
+| R01 | Held sales, draft work-order parts and stock-holding estimates (T033–T034) | Exercise creation, edit, expiry, release, conversion, cancellation and competing fulfilment. No physical posting for a commitment alone. |
 
 The shared entry points `api/sales/route.ts` and `api/restaurant-orders/[id]/route.ts` MUST be exercised in addition to their underlying helpers.
 
@@ -1102,6 +1123,8 @@ The following table is normative for this specification.
 | 400 | `SERIAL_SHORTFALL_NAMES_REQUIRED` | Missing serials are unidentified |
 | 400 | `SERIAL_SHORTFALL_MISMATCH` | Named serials disagree with the loss |
 | 400 | `SERIAL_MISMATCH` | Other invalid stock-level serial assignment |
+| 403 | `UOM_PERMISSION_DENIED` | 018 denial on a protected unit-aware operation including a return preview |
+| 400 | `UOM_REFERENCE_INVALID` | 018 invalid unit or source reference on those operations |
 | 400 | `UOM_QTY_NOT_REPRESENTABLE` | Final converted physical quantity cannot be represented exactly |
 | 400 | `UOM_QTY_NOT_DIVISIBLE` | Fractional result for an indivisible physical item |
 | 400 | `UOM_QTY_OVERFLOW` | Converted quantity exceeds the supported range |
@@ -1118,6 +1141,7 @@ The following table is normative for this specification.
 | 400 | `UOM_TOTAL_MISMATCH` | Unit-aware commercial total is incorrect |
 | 400 | `REFUND_SPLIT_OVER_CAP` | Refund exceeds remaining tender entitlement |
 | 400 | `OPEN_SHIFT_REQUIRED` | Cash requires an open shift |
+| 409 | `SALE_HAS_ACTIVE_RETURN` | Original sale void while any return is active |
 | 400 | `INVALID_DOCUMENT_STATE` | Existing document transition is prohibited |
 | 400 | `IMPORT_ENTITY_NOT_SUPPORTED` | Unsupported direct inventory history import |
 | 409 | `BRANCH_MISMATCH` | Warehouse and required branch stamps disagree |
@@ -1261,12 +1285,12 @@ The existing order remains authoritative.
 | 11a | `items` | Ascending item ID, strongest required mode first |
 | 11b | `units_of_measure`, then `item_units` | Sorted vocabulary and mapping IDs |
 | 11c | Stock keys, then `warehouse_stock` | All 6.2 advisory keys, then all existing rows by item and warehouse |
-| 11c.1 | Batch positions including missing keys | Under parent stock-key protection, lock existing positions by item, warehouse, canonical number and ID, then batch reservations and source links in ID order |
+| 11c.1 | Independent batch rows only | Lock state by stock key, positions by item, warehouse, canonical number and ID, then independent batch evidence by table and ID. Recheck previously locked source lines without acquiring any source lock. |
 | 11d | Serial rows | Existing serials, serial movements and cost history in 6.1 order |
 | 12 | `tenant_usage` | Includes implicit `track_storage` effects |
 | 13 | `fiscal_years`, then `chart_of_accounts` | Existing station 6.2 valuation and GL ordering |
 
-Keep 6.1 source-document and commercial entitlement locks at their original stages. Only batch-specific evidence follows warehouse stock. Defer all missing-row inserts until the complete lock pass ends.
+Pre-discover sources and competing commitments. At 4 use 018 §6 order (holds, layaways, restaurant orders and split parts, sales orders, estimates, requisitions, supplier quotations, POs, receipts, vehicle imports, recipes), then transfer and count sources when applicable. At 5 lock work orders and parts. At 6 lock sales then purchases with originals and active commercial allocations. Lock headers before lines and IDs ascending within groups, strongest mode first. This includes source-line reservation shares and links. At 8 follow customers with suppliers and other scoped FK parents. Under 11c.1 revalidate the complete set, versions, expiry and ownership. On drift abort and rediscover from the start, never lock an earlier row late. Defer all missing-row inserts until the complete lock pass ends.
 
 ### Locking rules
 
@@ -1290,7 +1314,11 @@ Keep 6.1 source-document and commercial entitlement locks at their original stag
 | Explicit competing selection | L1 `10.000`, L2 `14.000`. Two explicit L1 requests of `8.000` | One succeeds, one returns `400 BATCH_INSUFFICIENT_STOCK`. L2 remains `14.000` |
 | Concurrent first receipt | Missing L3. Receipts `4.000` and `6.000` | One L3 position with `10.000` and `2.500 KWD` combined receipt value |
 | Receipt versus sale | L1 `10.000`. Receive `6.000` and sell `8.000` | Final L1 `8.000`. Both operations remain traceable |
-| Return versus void | Original `12.000` sale worth `4.200 KWD` | Combined restoration cannot exceed `12.000` or the original financial entitlement |
+| Return versus void | Fresh `12.000` sale for `4.200 KWD`, L1 return of three versus full void | Return wins with 200, stock 15, refund 1.050 and void `409 SALE_HAS_ACTIVE_RETURN`. Void wins with 200, stock 24, reversal 4.200 and return HTTP 400 `Cannot process return against a voided sale` (existing body). A new repeat void is `400 INVALID_DOCUMENT_STATE` under 025, distinct from a helper replay. |
+| Hold edit versus checkout | Edit a six-piece hold to eight versus resume | Edit first forces locked revalidation of eight. Checkout first removes the hold once and prevents a stale update from resurrecting it. |
+| Reservation release versus fulfilment | Cancel a six-piece order versus full invoice | Either release once with no deduction, or deduct six once and release its claim once. No stale fulfilment after cancellation. |
+| Dynamic commitment versus sale or transfer approval | Race a 24-piece commitment against seven of 30 | Only one claim succeeds. Recheck availability after waiting. No double reserve or late source locks. |
+| Writer across cutover | Pause an incompatible writer before mutation on existing and absent keys | Drain or reject it. No unallocated movement or uncovered key survives commit. |
 | Quarantine versus sale | Explicit L1 sale competes with quarantine | A valid serial order. A committed quarantine prevents later ordinary consumption |
 | Opposite transfers | A and B transfer the same item simultaneously in opposite directions | Conserved combined quantity, correct branch stamps and no deadlock |
 | Count versus sale and return | Balance returns to its original numeric value after intervening postings | `409 STALE_STOCK_COUNT` |
@@ -1309,7 +1337,7 @@ Keep 6.1 source-document and commercial entitlement locks at their original stag
 - **SC-007** — Every accepted linked return or reversal restores or removes the correct original batch quantities without exceeding its remaining entitlement.
 - **SC-008** — All supported purchase, sale, transfer and compensation examples retain their exact expected KWD amounts. Batch splitting introduces `0.000 KWD` additional commercial rounding error.
 - **SC-009** — Existing warehouse stock quantities and financial balances remain unchanged by migration and repeated activation.
-- **SC-010** — All twenty inherited stock writer acceptance cases pass for tracked and untracked inventory.
+- **SC-010** — All twenty inherited cases plus S01–S03 and R01 pass with tracking enabled and disabled.
 - **SC-011** — Concurrent operations produce no lost quantities, duplicate allocations or unauthorised negative balances.
 - **SC-012** — No cross-tenant or unauthorised branch information appears in batch lists, detail, warnings, histories, audit findings or exports.
 - **SC-013** — A receiving employee can record one carton split between two batches in under 60 seconds during the acceptance walkthrough.
@@ -1357,6 +1385,7 @@ Verify the following independently.
 4. A `0.125 kg` sale at `1.004 KWD/kg` totals `0.126 KWD`.
 5. Batch reclassification, expiry status changes, stock identification and migration introduce `0.000 KWD` additional commercial effects.
 6. A failed allocation, stock posting or required GL posting leaves no partial document, cash or inventory change.
+7. Run the complete tracked/untracked [valuation parity matrix](quickstart.md#valuation-parity) including SAR.
 
 ### UI verification
 
@@ -1406,6 +1435,10 @@ The heavy-tier review, independent reviewer-family requirement, migration coordi
 - A valid supplier date wins over the FR-004 calculation. Every new identified batch has a persisted expiry.
 - Existing document permissions remain authoritative. `selectSaleBatch` is additional for explicit sale selection.
 - Verify the integrated lock sites and deficit accounting against 6.1 and 6.2 before implementation.
+
+## Open questions for owner
+
+None. Q1–Q3 stand. The order reversal case exercises existing posting semantics only.
 
 ## Out of Scope
 
