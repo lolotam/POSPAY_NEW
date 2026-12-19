@@ -1,57 +1,41 @@
-## نتيجة `/speckit-analyze` — المحطة 6.1
+# Specification Analysis Report — Station 6.1, units of measure
 
-**التوصية: إيقاف `/speckit-implement` لحين معالجة الـCRITICAL والـHIGH.**
+**Final pass, 2026-12-19** · `/speckit-analyze` · `018-units-of-measure`
 
-قرارات المالك Q1-A وQ2-A وQ3-A والـ10 defaults نهائية. الملاحظات التالية تخص تطبيقها وتغطيتها.
+Reviewed the working copies of [spec.md](./spec.md), [plan.md](./plan.md) and [tasks.md](./tasks.md) against Constitution v1.1.1, `CLAUDE.md` and `docs/pospay/LOCK_ORDER.md`. The checkout baseline was `45eeccfb3c74897991e5e3d955f31645f1be1ffb`. Prerequisites resolved the requested feature with persistence disabled. No extension hooks or standalone `data-model.md` were present. The schema review used plan §1. Separate constrained-field citations do not apply.
 
-| ID | Severity | Location | Finding | Fix |
-|---|---|---|---|---|
-| C01 | CRITICAL | `plan.md:936–948,1059–1083`، `spec.md:827,1132` | تقريب السعر المشتق قبل ضرب الكمية يخرق Constitution II. مثال `2.400 KWD/kg × 0.001` يصبح `0.002 KWD/g`، وبيع `350 g` ينتج `0.700` بدل `0.840 KWD`. | الاحتفاظ بالسعر النسبي الدقيق حتى حساب السطر، والتقريب مرة واحدة. إضافة regression في T012 وT080. |
-| C02 | CRITICAL | `tasks.md:255,383`، `plan.md:2027,2292–2294` | T108 يغيّر العمولات وعكسها، وT147 يغيّر استعلامات AI. لا توجد اختبارات PGlite محددة تثبت عزل المستأجرين والسلوك الجديد لهذه المسارات. مخالفة تغطية Constitution I. | إضافة اختبارات بمستأجرين للعمولات والعكس واستعلامات AI، تشمل المرتجع الجزئي واختلاف وحدات القياس. |
-| C03 | CRITICAL | `tasks.md:127,278,383`، `src/lib/import-export/run-import-job.ts:219,236,460,471`، `src/app/api/items/barcode-lookup/route.ts:28–35` | المسارات الحالية المستهدفة تحتوي استعلامات بلا شرط `tenant_id` صريح. الخطة تشترطه، لكن مهام الدمج لا تحدد إصلاح هذه المواضع القائمة. خطر استمرار مخالفة Constitution I. | إدراج التصحيح صراحة ضمن T044 وT115 وT147، مع اختبار عزل ومراجعة predicates لكل استعلام متأثر. |
-| H01 | HIGH | `plan.md:428,442–444,896–923`، `spec.md:611–618` | تخزين `base_quantity numeric(12,3)` لكل سطر يتعارض مع تجميع الكميات الدقيقة قبل الترحيل عندما يكون كل سطر منفرداً غير قابل للتمثيل. حدود التجميع التجاري غير محسومة. | تحديد العمليات التي تتطلب تمثيلاً مستقلاً لكل سطر، وتلك التي تسمح بتجميع intermediates. اختبار سطرين بقيمة `0.0025` لكل منهما. |
-| H02 | HIGH | `plan.md:494–507`، `tasks.md:304–305`، `src/lib/pos/restaurant-bill-split.ts:136–152` | التقسيم الحالي يوزع `postingQuantity` بالتقريب التراكمي. لا توجد قاعدة واضحة لتقسيم عبوة تحتوي عدداً فردياً من القطع على فاتورتين مع الحفاظ على Q3 والمرتجعات. | فصل الحصة التجارية الكسرية عن التخصيص الفيزيائي، وتحديد التعامل مع القطع غير القابلة للتجزئة واختبار التقسيم والإلغاء وإعادة الإصدار. |
-| H03 | HIGH | `plan.md:1023–1041`، `tasks.md:241,251` | معادلة `targetCumulative - previouslyAllocatedMinor` قد تنتج تخصيصاً سالباً بعد إلغاء مرتجعات سابقة واحتفاظ المرتجعات الأخرى بفروق التقريب. | تحديد حد أدنى صفر، وحد أقصى للاستحقاق المتبقي، وتسوية آخر مرتجع. اختبار إلغاء مرتجعات غير متتالية بمبالغ صغيرة. |
-| H04 | HIGH | `plan.md:461–464,1330–1358`، `tasks.md:157,252–253` | فاتورة مبنية على استلام سابق تحمل `stock_posted=false`. الاعتماد على هذا الحقل وحده في مرتجع المورد قد يمنع خصم البضاعة التي دخلت فعلياً عبر الاستلام. | تتبع مصدر حركة المخزون عبر `purchase_receipt_item_id`، والفصل بين إلغاء الفاتورة وإرجاع البضاعة. إضافة اختبار T098/T099. |
-| H05 | HIGH | `spec.md:660–662,680–682`، `plan.md:1177–1178,1297–1328` | FR-022 يسمح باختيار وحدة الاستلام، بينما FR-024 يلزم الاحتفاظ بوحدة أمر الشراء الأصلية. لا يوجد عقد لاستلام قطع مقابل أمر بالكرتونة. | تحديد هل اختيار وحدة مختلفة متاح للاستلام المرتبط بأمر، وكيف تُحفظ الوحدتان وتُحتسب الكمية المتبقية والقيمة. |
-| H06 | HIGH | `plan.md:1330–1341`، `tasks.md:157`، `src/app/api/purchase-orders/[id]/create-invoice/route.ts:99–115` | حماية الفاتورة المكررة الحالية تمنع فاتورة أخرى لنفس PO. بعد استلام وفوترة أربع كراتين من عشرة، مصير الست المتبقية غير محدد. | تحديد دورة الفوترة الجزئية وربط منع التكرار بالكمية والمصدر المقبولين. اختبار استلام وفوترة `4 + 6` دون تكرار. |
-| H07 | HIGH | `plan.md:400–402,1647–1651,1685–1686`، `tasks.md:71,80,127` | إنشاء mapping تلقائياً داخل trigger مع تسجيل التخزين قد يأخذ `tenant_usage` قبل استكمال أقفال بقية عناصر الاستيراد. ترتيب الأقفال المقترح لا يشرح هذا المسار الضمني. | توثيق ترتيب trigger وأقفال الاستيراد الدفعي، وتجميع الأقفال المطلوبة قبل الكتابات المتتبعة. إضافة سباق import مقابل configuration/checkout. |
-| H08 | HIGH | `spec.md:2080–2082`، `plan.md:1656,1683–1699`، `tasks.md:397` | المواصفة تلزم الخطة بإثبات ترتيب كل مسار. الخطة تؤجل تفاصيل أقفال الشراء والكتالوج للتنفيذ، وتغفل ترتيب بعض المسارات المعدلة مثل bulk pricing وwork-order compatibility. | إكمال مصفوفة الأقفال قبل التنفيذ، متضمنة implicit FK locks وأول كتابة تمس `tenant_usage`. |
-| H09 | HIGH | `spec.md:1562–1569`، `plan.md:1597–1622`، `src/app/api/pos/offline/sync/route.ts:18–53` | عقد `409 UOM_OFFLINE_CONVERSION_CONFLICT` غير متوافق بوضوح مع المزامنة الدفعيّة الحالية التي تعالج كل action منفرداً وتعيد `results`. قد تنجح عمليات قبل رفض الدفعة. | تحديد مستوى الرفض والذرية، وحفظ نتائج العمليات الناجحة، واختبار دفعة مختلطة وإعادة إرسالها دون ازدواج. |
-| H10 | HIGH | `plan.md:1147–1169`، `spec.md:1415–1423` | الخطة تذكر إصدار عقد الطلب للتمييز بين العميل القديم والجديد، لكن المثال لا يحتوي هذا الحقل. `unitVersion` يخص إصدار mapping. | تحديد اسم ومكان وقيم إصدار العقد، وقواعد الطلبات المختلطة والحقول المحذوفة و`null`، واختبارها في T013/T030/T078. |
-| H11 | HIGH | `spec.md:1243–1249`، `plan.md:1191–1222`، `tasks.md:272,278,345` | FR-076.AC-1 مطلوب في شراء فعلي بالقيمة `6.000 KWD`. T112 يختبر lookup، بينما T135 لا يحدد دمج مسح الباركود في شاشة الشراء، وعقد lookup لا يحدد سياق الشراء أو مصدر سعر المورد. | إضافة purchase context ومصدر السعر إلى العقد، ودمج المسح في المشتريات واختباره E2E. |
-| H12 | HIGH | `plan.md:2422–2435`، `tasks.md:247,258,360` | الواجهة تتطلب `Server-calculated refund preview` دون endpoint أو مهمة backend محددة لتنفيذ المعاينة. | تحديد API للمعاينة يستخدم نفس allocator، مع إعادة التحقق عند الترحيل واختبار عدم تغيير الاستحقاق بالمعاينة. |
-| H13 | HIGH | `tasks.md:53,539,541,546,559,684–685`، `spec.md:2013–2022` | تغطية شكلية لبعض ردود HTTP. مثل FR-002.AC-2–4 مرتبطة بـT008 لاختبارات DB المباشرة، وFR-004.AC-3 بـT010، وFR-098 بـT015. هذه الاختبارات وحدها لا تثبت استجابة handler وآثار الرفض. | ربط كل AC سلبي باختبار handler مناسب، وتخصيص حالات T016 حسب السيناريو والمصدر، مع الاحتفاظ باختبارات DB والوحدات. |
-| H14 | HIGH | `tasks.md:50,399`، `plan.md:2321`، `jest.config.js:24–37` | `src/lib/uom/__tests__/fixtures.ts` يطابق `testMatch` الحالي. ملف fixtures بلا اختبارات سيُكتشف كسلسلة اختبارات فارغة وقد يفشل `npx jest --ci`. | نقل الملف إلى `src/lib/uom/test-support/fixtures.ts` وتحديث المراجع. |
-| H15 | HIGH | `spec.md:855–863,2322`، `tasks.md:145–146,207,242,252` | اختبارات serial تركز على البيع ومرتجع العميل. لا توجد تغطية محددة لاستلام كرتونة serial أو مرتجع المورد وإلغاء الاستلام بعد تغيير العامل. | إضافة اختبارات لمسارات الشراء التي تدعم serial، مع إثبات العدد الفيزيائي والملكية والعكس دون تكرار. |
-| H16 | HIGH | `spec.md:1143–1150`، `tasks.md:146,152`، `src/app/api/purchases/route.ts:222–238` | FR-067.AC-4 يطلب شراء استيراد dealership بوحدة مهيأة. T050 يحيله لاختبارات الشراء العادي الذي يستخدم عملة الشركة، بينما `cifCurrency` موجود في `vehicle_imports`. | تحديد مسار الاستيراد الفعلي وربطه بأمر الشراء والوحدة واختباره، مع الحفاظ على الاستثناء الضيق في Constitution II. |
-| M01 | MEDIUM | `spec.md:913,942–949`، `plan.md:1503–1514` | FR-046.AC-1 يوحي بحجز 48 قطعة عند إنشاء layaway، بينما النموذج الحالي يحدد المخزن عند الإكمال. | توضيح أن الطلب الفيزيائي المحفوظ 48 قطعة، وتحديد توقيت الحجز الفعلي واختبار الرصيد قبل الإكمال وبعده. |
-| M02 | MEDIUM | `spec.md:515–522`، `plan.md:316,442,686` | خطوة الإدخال تسمح بأربع منازل، بينما معظم الكميات التجارية مخزنة بثلاث. خطوة `0.0001` قد تُقبل في الإعداد وتتعذر في البيع. | تحديد صلاحية increment حسب السياق، مع رفض الإعداد غير القابل للتطبيق واختبار الحدود. |
-| M03 | MEDIUM | `plan.md:351–358,371–380`، `tasks.md:115–116,123` | استبدال الوحدة الأساسية لصنف غير مستخدم لا يحدد مصير عوامل البدائل وأسعارها والافتراضيات القديمة. | اشتراط إعادة التحقق من كل البدائل أو إعادة تعريفها ذرياً، واختبار عدم استمرار عامل محسوب على الأساس القديم. |
-| M04 | MEDIUM | `plan.md:345,355,1195–1201`، `tasks.md:117,272` | مصير باركود mapping غير نشط غير محدد. الفهرس الفريد يحجزه، بينما البحث والتمييز بين غير النشط وغير الموجود يحتاجان نتيجة صريحة. | تحديد سياسة الحجز وإعادة الإسناد والرد عند المسح بعد التعطيل، وإضافة حالات T037/T112. |
-| M05 | MEDIUM | `plan.md:58,2813`، `tasks.md:399` | أهداف الأداء وتجربة migration بحجم ممثل بلا حجم بيانات أو حد زمني أو معيار نجاح قابل للقياس. | تحديد حجم fixture، الحد المقبول لزمن migration، وعدد استعلامات resolution والتحقق من استخدام الفهارس. |
-| M06 | MEDIUM | `tasks.md:161,227,245,496–505` | T096 يطلب تشغيل T063–T066 وT077–T083 قبل اكتمال T109/T110، رغم اعتماد بعض حالات الإرجاع والإلغاء عليها. | فصل الاختبارات الممكن نجاحها في Phase 7 عن الحالات المؤجلة صراحة إلى Phase 8. |
-| M07 | MEDIUM | `spec.md:1622–1625,1645–1648`، `tasks.md:64,331,398` | T019 لا يحدد صراحة اختبار إعدادات التاريخ والتوقيت، وT130 لا يثبت وحده توافق props وexports لكل المكونات المنقولة. | إضافة اختبارات locale/time-zone واختبارات توافق الواجهات العامة للمكونات المتأثرة. |
-| L01 | LOW | `spec.md:3,21`، `plan.md:3,11` | اختلاف اسم الفرع ومرجع المراجعة بين المواصفة والخطة. | توثيق الفرق بين baseline الاستكشاف وintegration head وتحديث مرجع الفرع. |
-| L02 | LOW | `spec.md:2239–2324`، `plan.md:2967`، `tasks.md:858` | عناوين أسئلة المالك والـdefaults ما زالت توحي بانتظار تأكيد. آخر الخطة والمهام يحتوي ملاحظات جلسة صياغة قديمة. | إبقاء سجل القرارات النهائي، وتسمية البدائل التاريخية بوضوح، وإزالة ملاحظات جلسة الصياغة من وثائق التنفيذ. |
+## Final findings
 
-### التغطية المتحقق منها
+| ID | Category | Severity | Locations | Finding | Recommendation |
+|---|---|---|---|---|---|
+| — | All checks | — | Spec, plan and tasks | No open findings after remediation and recheck. | Complete the independent plan critique in T001 before implementation. |
 
-| البند | التغطية الاسمية | الملاحظة |
-|---|---:|---|
-| Functional requirements | 112/112 | جميعها مرتبطة بمهام |
-| Functional acceptance criteria | 414/414 | توجد إحالات غير كافية لإثبات بعض النتائج |
-| User stories | 8/8 | جميعها ممثلة |
-| Story acceptance scenarios | 65/65 | جميعها مرتبطة بمهام |
-| Success criteria | 18/18 | جميعها مرتبطة بمهام |
-| HTTP refusal pairs | 60/60 | تطابق الأكواد والحالات بين الوثائق الثلاث |
-| Concurrency scenarios | 8/8 | توجد سباقات إضافية غير مغطاة |
-| Tasks | 159/159 | تسلسل صحيح دون تكرار |
+| CRITICAL | HIGH | MEDIUM | LOW | Open ambiguities | Duplicate requirements | Owner questions |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-**إجمالي النتائج:** 28 ملاحظة — 3 CRITICAL، و16 HIGH، و7 MEDIUM، و2 LOW.
+## Follow-up decisions and resolved gaps
 
-التغطية الاسمية **100%**. التغطية التنفيذية لم تُثبت بعد. لا يوجد `data-model.md` مستقل، فراجعت نموذج البيانات المدمج في `plan.md §1`.
+| Decision | Verified contract | Implementation and test evidence required |
+|---|---|---|
+| Q4-A / H02 | FR-013 and FR-040.AC-6–9, plan §1.7. Two 3.000 KWD bills own two and three pieces. One piece returned to the second bill refunds 1.000 KWD. Fresh replacement lines preserve allocation without reusing a voided line. | T022–T023, T104, T107, T110, T124–T125, T139, T141. T016, T018 and T120 cover issue, refusal, preview, return, void and reissue. |
+| Q5-A / H05 | FR-024.AC-4–5, plan §§1.6 and 5.1. A 12-piece receipt consumes 3.000 KWD and leaves 12 pieces and 3.000 KWD open. The base counter survives a nonrepresentable PO-unit fraction. | T054, T056–T057 and T136. T016, T018, T047 and T049 cover different units, proration, final remainder and rollback. |
+| Q6-A / H06 | FR-028.AC-4–7, plan §§5.1, 6 and 9.5. The 96 and 144 accepted pieces support two invoices totalling 60.000 KWD. A partial retry uses the original key. Source locks protect competing new commands. | T058–T059, T106 and T135–T136. T016, T018, T050, T051 and T099 cover receipt caps, replay, concurrent billing, cancellation and rebilling. |
+| Q7-B | FR-062.AC-1–5, plan §3.7. Store 10,000 fils over 24 pieces and display 0.417 KWD in 6.1. The invoice remains 10.000 KWD. | T022, T053–T054 and T057–T059. T016, T047, T050 and T099 cover the exact basis, reload, mismatch and reversal. |
+| Spec 025 handoff | [Movement rules](./spec.md#stock-rounding-differences--station-62-spec-025) cover signed differences, both transfer legs, reversals, zero and rollback. The proposed 5910 mapping and 5900 fallback are technical defaults. | [025-AC-1 through 025-AC-4](./tasks.md#deferred-q7-b-tests-for-station-62-spec-025) each name a future PGlite test. T153 verifies the handoff. Posting and those four tests belong to 6.2. |
 
-**الخطوة التالية:** مراجعة `/speckit-plan` ثم `/speckit-tasks` لمعالجة النتائج، وإعادة `/speckit-analyze` قبل التنفيذ.
+## Coverage summary
 
-تمت المراجعة قراءة فقط عند `20a411c0c881ead972605a7d7461b4a35fd03294`. لم أعدّل ملفات أو أشغّل اختبارات التنفيذ.
+| Requirement key | Has task? | Task IDs or detailed mapping | Coverage |
+|---|---|---|---:|
+| FR-001–FR-112 | Yes | [Per-criterion test matrix](./tasks.md#acceptance-criterion-traceability) | 112/112 requirements, 425/425 criteria |
+| US1–US8 | Yes | [Story matrix](./tasks.md#user-story-acceptance-scenario-traceability) | 8/8 stories, 65/65 scenarios |
+| SC-001–SC-018 | Yes | [Success criteria matrix](./tasks.md#success-criteria-traceability) | 18/18 |
+| HTTP status and code | Yes | T014, T016 and [workflow suites](./tasks.md#refusal-contract-coverage) | 61/61 identical pairs across all three documents |
+| Real concurrency | Yes | T039, T051, T082, T083, T102, T113 and T155 | 11/11 scenarios in six planned files |
+
+All 130 FR and SC identifiers have task coverage (100%). All 159 checklist IDs are sequential and unique. No unmapped tasks or unresolved test references were found. Every numbered functional and story criterion has a test task, including T016 coverage for negative HTTP cases. T152 and T153 supply additional review evidence.
+
+No remaining constitution conflicts were identified. The design retains tenant and actor checks, two-tenant persistence tests, exact currency arithmetic, test-first sequencing, migration controls, the responsive bilingual matrix, production safeguards and independent review. Plan §6 orders source, stock, storage and ledger locks. T029 and T152 require implementation verification.
+
+**Verification boundary.** These results measure document consistency and planned test coverage. Arithmetic checks reproduced the split refund, PO amounts and rounding differences of +8, −8 and 0 fils. No runtime tests, migrations or GL postings were executed. Recheck any critique changes with `/speckit-analyze` before `/speckit-implement`.

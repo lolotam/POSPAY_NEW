@@ -2,7 +2,7 @@
 
 **Feature Branch**: `inv/6.1-uom-spec`\
 **Created**: 2026-12-19  
-**Status**: Owner clarifications recorded on 2026-12-19. Three additional workflow questions remain open.\
+**Status**: Owner decisions Q1–Q7 recorded on 2026-12-19. Station 6.2 (spec 025) owns GL posting for Q7.\
 **Station**: 6.1  
 **Tier**: Heavy — money, inventory integrity and tenant isolation  
 **Input**: Buy by carton, sell by piece, automatic conversion.  
@@ -36,7 +36,7 @@ This station introduces structured units, item-specific conversions and conversi
 
 ### Confirmed business decisions
 
-The owner selected **Q1 option A, Q2 option A and Q3 option A** on 2026-12-19 and accepted all ten proposed business defaults.
+The owner selected option A for Q1–Q6, option B for Q7 and all ten proposed business defaults on 2026-12-19.
 
 - Alternative sale units may have an explicit selling price. Without an override, the selling price is the base selling price multiplied by the conversion factor.
 - Compatible configured return units are permitted. Financial entitlement comes from the original transaction and its returned base quantity.
@@ -145,10 +145,11 @@ A refusal response contains a stable `code` and a human-readable `error`. The us
 | 400 | `UOM_QTY_OVERFLOW` | A converted quantity or resulting cumulative inventory quantity exceeds the supported range. |
 | 400 | `UOM_FACTOR_MISMATCH` | A supplied conversion factor conflicts with the authoritative configuration or accepted snapshot. |
 | 400 | `UOM_BASE_QTY_MISMATCH` | A supplied base quantity conflicts with the server's exact calculation. |
-| 400 | `UOM_SNAPSHOT_INVALID` | A required structured conversion snapshot is incomplete, inconsistent or unverifiable. |
+| 400 | `UOM_SNAPSHOT_INVALID` | A required structured snapshot or v1 PO invoice command identity is missing, inconsistent or unverifiable. |
 | 400 | `INSUFFICIENT_STOCK` | Combined physical demand exceeds available stock under the applicable existing stock policy. |
 | 400 | `UOM_RECEIPT_OVER_QUANTITY` | Combined receipt entries exceed the original line's remaining receivable quantity. |
 | 400 | `UOM_RECEIPT_MISMATCH` | Received, accepted and rejected quantities do not reconcile. |
+| 400 | `UOM_INVOICE_OVER_QUANTITY` | A PO invoice claims unreceived, rejected or already billed quantity, including combined claims above the remaining accepted base quantity. |
 | 400 | `STOCK_ALREADY_UPDATED` | Invoice creation requests an inventory increase already posted by receiving. |
 | 400 | `UOM_FULFILMENT_OVER_QUANTITY` | Fulfilment exceeds the remaining physical quantity of the specified order line. |
 | 400 | `UOM_ORIGINAL_LINE_REQUIRED` | A new return line lacks its required original document-line reference. |
@@ -558,7 +559,7 @@ Changes to conversion factors, defaults, prices, barcodes and activation status 
 
 **FR-013 — Canonical base quantity**
 
-The canonical stock quantity MUST be the entered quantity multiplied by the applicable conversion factor.
+The canonical stock quantity MUST be the entered quantity multiplied by the applicable conversion factor. For weighed goods use the validated measurement (FR-038). Convert a split order line once at parent level and distribute that exact physical total under FR-040.
 
 **Acceptance criteria**
 
@@ -655,7 +656,7 @@ A conversion failure MUST refuse the complete affected transaction without leavi
 
 **FR-022 — Purchase-unit selection**
 
-Supplier quotations, purchase orders, purchase receipts and direct purchases MUST allow an authorised purchase unit to be selected. For PO-linked receiving, the accepted source remains authoritative under FR-024. See H05 for the unresolved entry-unit choice.
+Supplier quotations, purchase orders, purchase receipts and direct purchases MUST allow an authorised purchase unit to be selected. For PO-linked receiving, the accepted source remains authoritative under FR-024. A receipt may use a different eligible purchase unit from the PO, even when the PO requires whole cartons.
 
 **Acceptance criteria**
 
@@ -675,13 +676,15 @@ Purchase entry MUST display the selected quantity, unit, price per selected unit
 
 **FR-024 — Purchase document transitions**
 
-The purchasing workflow MUST retain the original unit and factor when converting a quotation into a purchase order and an order into a receipt or invoice.
+The purchasing workflow MUST preserve the accepted PO line, factor and price through receiving and invoicing. Store the actual receipt unit and factor separately. Convert to base quantities and prorate the original value using cumulative half-up minor-unit allocation. Assign any remainder to the last quantity. The open PO balance is the unreceived quantity and its unallocated value.
 
 **Acceptance criteria**
 
 1. Convert a quotation of three cartons at 6.000 KWD each through order, receipt and invoice. Every accepted line retains three cartons, factor 24, 72 pieces and 18.000 KWD.
 2. Change the current carton factor to 20 after the order is accepted. Receiving the original three cartons still applies 72 pieces and 18.000 KWD.
 3. Submitting a conflicting factor of 20 against the original accepted line returns HTTP 400 `UOM_FACTOR_MISMATCH`.
+4. **Given** zero stock and one 24-piece carton ordered for 6.000 KWD, **When** staff receive and accept 12 loose pieces, **Then** HTTP 200 records 12 pieces at factor 1 against the unchanged factor-24 PO, adds 12 pieces worth 3.000 KWD and leaves 12 pieces worth 3.000 KWD open. Receiving the last 12 brings stock to 24 and value to 6.000 KWD.
+5. **Given** the first 12 pieces received, **When** staff request 13 more, **Then** HTTP 400 `UOM_RECEIPT_OVER_QUANTITY` leaves 12 in stock and 12 open. In a separate attempt claiming 6.000 KWD for the remaining 12, HTTP 400 `UOM_TOTAL_MISMATCH` preserves the same 3.000 KWD balance.
 
 **FR-025 — Partial receiving limits**
 
@@ -715,13 +718,17 @@ Only accepted quantities that the existing workflow posts to inventory MUST affe
 
 **FR-028 — Prevent duplicate stock increases**
 
-Creating an invoice for stock already received MUST NOT add that stock a second time. Existing `STOCK_ALREADY_UPDATED` protection MUST remain effective. Every billed quantity and value must be traceable to an accepted source line. Exclude rejected quantities and prevent duplicate billing under retry or concurrent submission. See H06 for the remaining six cartons after a partial invoice.
+Creating an invoice for stock already received MUST NOT add that stock a second time. Existing `STOCK_ALREADY_UPDATED` protection MUST remain effective. Every billed quantity and value must be traceable to an accepted source line. Exclude rejected quantities and prevent duplicate billing under retry or concurrent submission. Allow further invoices on the same PO. Total active invoiced base quantity and value per receipt line MUST stay within its received and accepted quantity and value. A combined receive-and-invoice operation must first establish that acceptance atomically.
 
 **Acceptance criteria**
 
 1. Receive four cartons worth 24.000 KWD into an empty warehouse. Stock becomes 96 pieces.
 2. Create the corresponding invoice without additional stock posting. Stock remains 96 pieces and the supplier obligation is recorded once.
 3. Requesting another inventory update during invoice creation returns HTTP 400 `STOCK_ALREADY_UPDATED`. No duplicate 96-piece movement or 24.000 KWD obligation exists.
+4. **Given** ten cartons ordered at 6.000 KWD each and four received and invoiced for 24.000 KWD, **When** six more are received and accepted, then billed on a second invoice, **Then** HTTP 200 leaves 240 pieces in stock, 96 and 144 pieces billed respectively, obligations of 24.000 and 36.000 KWD and zero open quantity. Replaying the same keyed command creates no third obligation.
+5. **Given** 96 accepted pieces already billed for 24.000 KWD and 144 still unreceived, **When** a new invoice claims one more piece, **Then** HTTP 400 `UOM_INVOICE_OVER_QUANTITY` preserves stock 96 and liability 24.000 KWD. Apply the same refusal to rejected pieces and repeated entries totalling 145 against 144 newly accepted pieces, preserving stock 240 and the first invoice in the latter case.
+6. **Given** both invoices in AC-4, **When** the second receipt-backed invoice is validly cancelled, **Then** HTTP 200 leaves stock 240, active billing 96 pieces for 24.000 KWD and 144 billable for 36.000 KWD. Rebilling them once restores 60.000 KWD without receiving again.
+7. **Given** 24 accepted pieces worth 6.000 KWD, **When** a v1 invoice bills 12 pieces for 3.000 KWD and is retried with the same `Idempotency-Key`, **Then** HTTP 200 returns the original invoice. Stock remains 24 and 12 pieces worth 3.000 KWD remain billable. A changed payload under that key or a missing key gives HTTP 400 `UOM_SNAPSHOT_INVALID`. A new key claiming 6.000 KWD for the remaining 12 gives HTTP 400 `UOM_TOTAL_MISMATCH`. Each refusal preserves the balance.
 
 **FR-029 — Purchase cancellation, reversal and supplier returns**
 
@@ -842,15 +849,19 @@ The existing `is_weighable` permission MUST remain authoritative for scale-based
 
 **FR-040 — Existing POS restrictions**
 
-Existing modifier, discount, tax, serial-number, split-bill and POS profile restrictions MUST remain effective after unit selection.
+Existing modifier, discount, tax, serial-number, split-bill and POS profile restrictions MUST remain effective after unit selection. For separate bills, staff MUST allocate whole pieces of an indivisible line explicitly. Each bill owns its allocated pieces and the refund entitlement for them. Retain its commercial share independently.
 
 **Acceptance criteria**
 
 1. An authorised 0.400 KWD discount on an 8.400 KWD carton produces an 8.000 KWD pre-tax amount. A configured 5% exclusive tax produces 0.400 KWD tax and an 8.400 KWD total. Physical demand remains 24 pieces.
 2. With discounts disabled, the same discount returns HTTP 403 `DISCOUNT_NOT_ALLOWED`.
 3. An invalid required modifier selection returns HTTP 400 `MODIFIER_SELECTION_INVALID`.
-4. Splitting the valid 8.400 KWD bill into two 4.200 KWD payments consumes 24 pieces once. A payment split creates no new physical entitlement. For separate restaurant invoices preserve the commercial fractions and independently reversible physical allocations. See H02 for indivisible shares.
+4. Splitting the valid 8.400 KWD bill into two 4.200 KWD payments consumes 24 pieces once. A payment split creates no new physical entitlement. For separate restaurant invoices preserve the commercial fractions and independently reversible physical allocations.
 5. A serial-numbered carton with eleven of twelve required serials returns HTTP 400 `UOM_SERIAL_COUNT_MISMATCH`.
+6. **Given** five pieces in stock and a 6.000 KWD five-piece carton split equally in money, **When** staff assign two pieces to A and three to B and issue both bills, **Then** HTTP 200 records 3.000 KWD per bill and two and three pieces respectively, leaving zero stock. Returning one B piece restores one and refunds 1.000 KWD to B alone. A retains two pieces and 3.000 KWD of entitlement.
+7. **Given** the unissued split in AC-6, **When** staff allocate 2.5 pieces each, **Then** HTTP 400 `UOM_QTY_NOT_DIVISIBLE` leaves five pieces and 0.000 KWD posted. Missing allocations give HTTP 400 `UOM_SNAPSHOT_INVALID` and totals of four or six give HTTP 400 `UOM_BASE_QTY_MISMATCH` with the same rollback.
+8. **Given** the issued bills before returns, **When** A claims B’s line, **Then** HTTP 400 `RETURN_LINE_NOT_IN_SALE` leaves stock zero and both 3.000 KWD bills unchanged. Claiming three against A’s own two gives HTTP 400 `RETURN_ITEM_OVER_QUANTITY` with zero refunded.
+9. **Given** both bills issued and no returns, **When** A is voided and reissued, **Then** HTTP 200 restores two pieces and reverses 3.000 KWD once, then consumes two and records 3.000 KWD once. Replay leaves stock zero. Only the replacement owns those two pieces. B retains three.
 
 **FR-041 — Physical serial allocation**
 
@@ -1088,7 +1099,7 @@ The system MUST support Q1 option A. An explicit alternative-unit selling price 
 
 **FR-062 — Authoritative purchase value**
 
-A purchase line's cost contribution MUST use its original eligible purchase value and converted base quantity. The system MUST NOT reconstruct that value by multiplying a rounded base-unit cost by the converted quantity.
+A purchase line's cost contribution MUST use its original eligible purchase value and converted base quantity. The system MUST NOT reconstruct that value by multiplying a rounded base-unit cost by the converted quantity. Station 6.1 MUST persist the exact source amount, quantity and posting lineage for station 6.2 (spec 025).
 
 **Acceptance criteria**
 
@@ -1096,6 +1107,7 @@ A purchase line's cost contribution MUST use its original eligible purchase valu
 2. The stored unit cost rounds to 0.417 KWD. The purchase, supplier obligation and eligible purchase cost contribution each remain 10.000 KWD.
 3. Full reversal removes 24 pieces and reverses 10.000 KWD.
 4. A client submitting 10.008 KWD as the reconstructed original total receives HTTP 400 `UOM_TOTAL_MISMATCH`.
+5. **Given** zero stock and the 10.000 KWD carton, **When** a receipt adds 24 pieces and its invoice is saved and reloaded in 6.1, **Then** HTTP 200 preserves 10,000 fils and 24 pieces as the exact basis (0.41666… KWD each, displayed 0.417), one 10.000 KWD obligation and no new rounding journal. See the separate spec 025 acceptance cases below.
 
 **FR-063 — Weighted-average costing**
 
@@ -1768,10 +1780,13 @@ Additional proposed fields:
 | `purchase_receipt_items` | `base_quantity_received` | Physical quantity received |
 | `purchase_receipt_items` | `base_quantity_accepted` | Physical quantity accepted |
 | `purchase_receipt_items` | `base_quantity_rejected` | Physical quantity rejected |
+| `purchase_receipt_items` | `unit_price`, `received_value`, `accepted_value`, `stock_posted` | Entered-unit price projection, allocated PO values and posting evidence. Rejected value equals received less accepted. |
 | `sales_order_items` | `fulfilled_base_quantity` | Cumulative fulfilled physical quantity |
 | `purchase_items` | `original_purchase_item_id` | Exact source line for supplier returns |
 | `purchase_items` | `purchase_order_item_id`, `purchase_receipt_item_id`, `stock_posted` | Identify accepted sources and whether the invoice itself moved stock |
+| `restaurant_bill_part_lines` | `allocated_base_quantity` | Saved physical share of a split order line before invoice issue |
 | `sale_items` | `original_sale_item_id` | Reuse the existing customer-return reference |
+| `sale_items` | `base_quantity` with existing split ancestry | Whole pieces assigned to this bill, independent of the commercial fraction |
 | `sale_items` | `measured_quantity` | Preserve the physical measurement when commercial quantity alone is insufficient |
 
 **Constraints**
@@ -1896,7 +1911,30 @@ A carton of 24 pieces costs 10.000 KWD.
 - The system must never replace the original purchase amount with 24 multiplied by 0.417 KWD, which is 10.008 KWD.
 - Full reversal uses the original eligible amount and physical quantity.
 
-The existing scale-three item cost remains an approximation where the exact allocation contains fractions of a fils. This station preserves the authoritative transaction amount. Inventory valuation residual accounting belongs to station 6.2.
+Station 6.1 retains the exact source amount and quantity alongside the scale-three cost. Its existing GL behaviour stays unchanged.
+
+#### Stock rounding differences — station 6.2 (spec 025)
+
+Q7-B applies to each posted stock movement, including movements independent of sales auto-posting. The following mapping and journal design implement that decision in spec 025. They are technical defaults, separate from the owner card.
+
+Use a debit-normal expense leaf **5910 Stock rounding differences** under **5000 Expenses**, mapped by tenant setting `defaultStockRoundingDifferencesAccountId`. When unset, use the tenant’s mapped `defaultRoundOffAccountId` (standard **5900 Round Off**) and tag the entry as a stock rounding difference. Require a valid, active, same-tenant posting leaf. For a nonzero difference with no usable mapping, or an invalid explicit mapping, refuse the entire operation with HTTP 400 `GL_ACCOUNTS_MISSING`. Never resolve another tenant’s account by number.
+
+For each movement compute two magnitudes in minor units. `E` is the authoritative allocated valuation, rounded once from the exact source amount and quantity. `R` is the movement quantity times the rounded carrying rate, rounded to the currency minor unit. Use cumulative allocation with final remainder for partial movements from one basis. Use cost, never sale revenue. Set `D = direction × (R − E)`, with +1 for increases and −1 for decreases. The normal journal uses `E`. Add the following balanced adjustment once per movement in the same transaction, leaving the original invoice and counterparty amounts intact.
+
+| Movement | Rule |
+| --- | --- |
+| Receipt, direct purchase, opening stock, positive count or adjustment | Increase. For positive D debit Inventory and credit Stock rounding differences by D. For negative D swap sides using its magnitude. |
+| Sale, supplier return, ingredient issue, stock loss, negative count or adjustment | Decrease. Apply the same signed rule. For R greater than E debit Stock rounding differences and credit Inventory. |
+| Customer return, void, cancellation or reversal | Allocate the original E and R separately by cumulative quantity, then reverse their difference using the saved accounts. The final reversal exhausts both amounts. A supplier return linked to a receipt likewise reverses its allocated inbound basis. |
+| Transfer | Match the outbound leg to the inbound leg at the same cost basis. Post each leg separately with opposite signs and zero net rounding across locations. |
+| Zero difference or no movement | No rounding line for zero. No movement on a quotation, reservation, log-only waste or billing stock already posted. |
+
+**Deferred acceptance cases for spec 025**
+
+- **025-AC-1. Given** zero stock, **When** a direct purchase posts a 10.000 KWD carton of 24 at 0.41666… KWD per piece (displayed 0.417), **Then** HTTP 200 posts Inventory debit 10.008, payable credit 10.000 and 5910 credit 0.008 KWD in total. Stock is 24. The invoice remains 10.000 KWD. Retry adds nothing.
+- **025-AC-2. Given** those 24 pieces, **When** all leave in one sale, **Then** HTTP 200 leaves zero stock, debits COGS 10.000 and 5910 0.008 and credits Inventory 10.008 KWD. Full return restores 24 and reverses those cost entries exactly once. Independently, issues of one then 23 allocate 0.417 and 9.583 KWD with rounding debits of zero and 0.008 KWD.
+- **025-AC-3. Given** the same basis, **When** 24 pieces transfer, **Then** HTTP 200 moves balances from 24/0 to 0/24 and posts opposite 0.008 KWD differences. Independently verify ±24 adjustments and consumption against the table. A separate 11.000 KWD/24 receipt at 0.458 KWD debits Inventory 10.992 and 5910 0.008 KWD. A 6.000 KWD/24 receipt has zero difference and no rounding line.
+- **025-AC-4. Given** 5910 unmapped, **When** 025-AC-1 runs with valid 5900, **Then** HTTP 200 credits 5900 by 0.008 KWD. Without either mapping or with an explicit foreign account, HTTP 400 `GL_ACCOUNTS_MISSING` leaves zero stock, 0.000 KWD posted and no invoice or partial journal.
 
 #### Partial return reconciliation
 
@@ -1926,11 +1964,11 @@ The first two examples use an ingredient costing 4.000 KWD/kg.
 
 - **SC-001**: A merchant can configure an item with a carton of 24 pieces, purchase two cartons and sell five pieces without manually entering any converted quantity. Closing stock is exactly 43 pieces, the purchase is 12.000 KWD and the sale is 1.750 KWD.
 - **SC-002**: Across all acceptance examples, the selected commercial quantity and equivalent base quantity remain consistent through quotation, order, receipt, invoice, sale, return and cancellation.
-- **SC-003**: Receiving a purchase order and subsequently invoicing it produces exactly one inventory increase for the quantity received. Four accepted cartons produce 96 pieces and one applicable 24.000 KWD obligation.
+- **SC-003**: Receiving a purchase order and subsequently invoicing it produces exactly one inventory increase for the quantity received. Four accepted cartons produce 96 pieces and one applicable 24.000 KWD obligation. Six more received and invoiced on the same PO bring totals to 240 pieces and 60.000 KWD.
 - **SC-004**: A sale containing one carton of 24 and five pieces consumes exactly 29 pieces, including when the two lines have different prices. The total is 10.150 KWD with proportional pricing and 9.550 KWD with the specified carton override.
 - **SC-005**: Every tested hold, layaway demand and sales-order reservation uses the correct physical quantity. Completing or cancelling a document releases or consumes that quantity exactly once.
-- **SC-006**: Every tested full return or void restores the original physical quantity and eligible financial value, including transactions whose current conversion configuration has changed.
-- **SC-007**: Cumulative partial refunds never exceed the original refundable amount. A final full return reconciles to the original permitted amount within zero minor units of difference.
+- **SC-006**: Every tested full return or void restores the original physical quantity and eligible financial value, including transactions whose current conversion configuration has changed. On separate bills only the owning invoice releases its pieces and money.
+- **SC-007**: Cumulative partial refunds never exceed the original refundable amount. A final full return reconciles to the original permitted amount within zero minor units of difference. For split invoices enforce the cap independently per bill.
 - **SC-008**: Supplier quotations expressed in different packaging units can be compared by equivalent base-unit cost without losing their original quoted amounts. The reference comparison identifies 0.240 KWD per piece as cheaper than 0.250 KWD.
 - **SC-009**: Scanning a piece barcode and a carton barcode identifies the correct unit in every configured barcode acceptance case.
 - **SC-010**: A weighed sale of 0.350 kg at 2.400 KWD/kg charges exactly 0.840 KWD and consumes exactly 0.350 kg.
@@ -2052,6 +2090,7 @@ Required races:
 | --- | --- | --- |
 | Two checkouts compete for the last available carton | 24 available pieces, two 8.400 KWD requests | One sale succeeds. One returns HTTP 400 `INSUFFICIENT_STOCK`. Closing stock is zero and total sales are 8.400 KWD. |
 | Two partial receipts compete for the final receivable quantity | One outstanding carton, 24 pieces and 6.000 KWD | One receipt succeeds. One returns HTTP 400 `UOM_RECEIPT_OVER_QUANTITY`. Exactly 24 pieces are added. |
+| Two new invoices claim the same remaining accepted receipt | 144 pieces worth 36.000 KWD unbilled after 96 billed for 24.000 KWD | One succeeds, one returns HTTP 400 `UOM_INVOICE_OVER_QUANTITY`. Stock remains 240 and total obligations equal 60.000 KWD. |
 | Two returns compete for the final refundable quantity | Four pieces and 1.300 KWD remaining on a single-line sale | One complete remaining return succeeds. The other returns HTTP 400 `SALE_FULLY_RETURNED`. Exactly four pieces and 1.300 KWD are restored. |
 | An item-unit change overlaps checkout | Factor 24 at 8.400 KWD changes to factor 20 at 7.000 KWD | A successful sale uses a consistent accepted snapshot. A stale conflicting request returns HTTP 409 `UOM_CONFIG_STALE`. |
 | Two users assign the same barcode concurrently | `000777` is available | Exactly one assignment succeeds. The other returns HTTP 409 `UOM_BARCODE_DUPLICATE`. Stock and money remain unchanged. |
@@ -2226,7 +2265,7 @@ It does not depend on completion of stations 6.2, 6.3 or 6.7.
 
 ## Out of scope
 
-- **Station 6.2 — Inventory ledger.** New balance-after movement accounting, inventory ledger reconstruction, valuation layers and cumulative rounding-residual accounting.
+- **Station 6.2 — Inventory ledger.** New balance-after movement accounting, inventory ledger reconstruction, valuation layers and per-movement rounding journals under Q7-B (spec 025).
 - **Station 6.3 — Batches.** Lot allocation, batch-specific conversion factors, expiry allocation, FIFO or FEFO selection.
 - **Station 6.7 — Variants.** Separate stock identities for size, colour, flavour or other product variants.
 - Manufacturing, repacking or assembly documents that transform one item into another.
@@ -2243,14 +2282,6 @@ It does not depend on completion of stations 6.2, 6.3 or 6.7.
 - A general rewrite of inventory or POS screens unrelated to unit selection.
 - Expansion of inventory stock or reservation precision to four decimal places.
 - Silent rounding or truncation of unrepresentable final physical quantities.
-
-## Open questions for owner
-
-These workflow choices require owner decisions before plan approval. The existing Clarifications remain final.
-
-- **H02 — Separate restaurant invoices.** For two equal commercial shares of a five-piece carton, should the system require an explicit whole-piece allocation (for example, two and three), or refuse that invoice split and allow separate payments on one bill? Neither option rounds stock. Which invoice owns each returnable piece after void and reissue?
-- **H05 — PO-linked receiving.** May staff receive 12 loose pieces against a one-carton PO for 24 pieces at 6.000 KWD, or must entry use the original carton and its increment? If alternate entry is allowed, should the accepted PO value be prorated to 3.000 KWD for those 12 pieces?
-- **H06 — Partial PO invoicing.** After receiving and invoicing four of ten cartons for 24.000 KWD, may the remaining six be received and billed on a second invoice for 36.000 KWD on the same PO? If one active invoice per PO must remain, how should the outstanding six be billed?
 
 ## Historical owner decisions
 
@@ -2345,3 +2376,10 @@ All ten recommended defaults below were accepted as written by the owner on 2026
 - Q2 → A: returns in a different configured unit are allowed; the refund is prorated on the sold unit's price using base quantities (3 bottles from a 7.800 carton of 24 = 0.975).
 - Q3 → A: refuse a final quantity that cannot be stored exactly at 3 decimals and ask the user to use a smaller base unit; no rounding, no 4-decimal migration.
 - Proposed business defaults: all 10 accepted as written.
+
+### Session 2026-12-19 (follow-up) — owner (card), relayed by PM
+
+- **Q4 (H02) → A.** Split an indivisible line by whole pieces per bill, for example two and three from a five-piece carton. Refund the bill that owns the returned piece.
+- **Q5 (H05) → A.** Allow PO-linked receiving in another unit. Twelve of 24 pieces of a 6.000 KWD carton receive 3.000 KWD of value. The remaining 12 pieces and 3.000 KWD stay open on the PO.
+- **Q6 (H06) → A.** Allow further invoices on the same PO up to received and accepted quantities. Four cartons for 24.000 KWD followed by six for 36.000 KWD total ten cartons and 60.000 KWD.
+- **Q7 → B (non-recommended option chosen).** From station 6.2 (spec 025), every stock movement posts its valuation rounding difference to “Stock rounding differences”. The invoice stays exact. Station 6.1 stores the exact amounts and quantities. Spec 025 implements posting.

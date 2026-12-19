@@ -10,7 +10,7 @@
 **Constitution**: v1.1.1  
 **Repository revision inspected**: `20a411c0c881ead972605a7d7461b4a35fd03294`  
 **Migration**: `drizzle/NNNN_units_of_measure.sql` — number reserved by the PM in merge order.  
-**Status**: Draft. Resolve [H02, H05 and H06](./spec.md#open-questions-for-owner) before plan approval and implementation.
+**Status**: Owner clarifications complete. Independent plan critique and implementation evidence remain pending.
 
 ## Summary
 
@@ -24,13 +24,17 @@ The restaurant lead retains ownership of `src/app/api/sales/route.ts`. Station 6
 
 ### Binding owner decisions
 
-The Clarifications session dated 2026-12-19 is authoritative.
+The Clarifications sessions dated 2026-12-19 are authoritative.
 
 | Decision | Implementation |
 |---|---|
 | Q1 — Alternative selling price | An explicit unit price takes precedence, including an authorised zero price. Otherwise derive the price from the base price multiplied by the factor. |
 | Q2 — Different-unit returns | Permit compatible configured return units. Calculate financial entitlement from the original transaction using returned base quantities. |
 | Q3 — Physical precision | Preserve exact intermediate values. Aggregate compatible demand within the same posting operation. Refuse any final physical quantity that cannot be stored exactly at three decimals. |
+| Q4-A — Separate restaurant bills | Allocate whole pieces explicitly per invoice and refund only its own allocation (§1.7). |
+| Q5-A — PO receipts | Accept eligible alternate units and prorate the original PO value (§5.1). |
+| Q6-A — PO invoices | Allow successive invoices capped by accepted receipt balances (§5.1). |
+| Q7-B — Movement rounding | Preserve exact valuation inputs in 6.1. Station 6.2 (spec 025) posts differences on each movement (§3.7). |
 | Base-unit choice | Use the smallest practical stock unit. |
 | Defaults | Independent purchase and sale defaults, with eligible base fallback. |
 | Partial packaging | Enforce the configured quantity increment. |
@@ -73,11 +77,11 @@ No new decimal dependency, external conversion service or independent inventory 
 | IV. Migration Discipline | PASS | One PM-numbered additive migration, newer journal timestamp, idempotent backfill, transaction compatibility and reconciliation evidence. |
 | V. Arabic-First, Responsive UI | PASS | Arabic and English translations, ui-sdk controls, eight viewport-direction combinations, accessible interactions and contained tables. |
 | VI. Production and Secret Safety | PASS | No production operations required for planning or implementation testing. Existing deployment authority remains unchanged. |
-| VII. Spec-Driven Delivery | OPEN | Clarifications incorporated, mandatory plan critique, independent implementation and testing, heavy review and PM-controlled integration. |
+| VII. Spec-Driven Delivery | PASS (design) | Clarifications incorporated, mandatory plan critique, independent implementation and testing, heavy review and PM-controlled integration. |
 
-**Pre-research result**: Recheck principle VII after the owner answers the additional workflow questions.
+**Pre-research result**: Owner decisions and accepted defaults are recorded in the specification.
 
-**Post-design result**: Open pending those answers, plan critique and analysis. Runtime evidence remains outstanding.
+**Post-design result**: The design covers principles I–VII. Complete the independent critique before implementation. Runtime evidence remains outstanding.
 
 ## Project Structure
 
@@ -87,22 +91,11 @@ No new decimal dependency, external conversion service or independent inventory 
 specs/018-units-of-measure/
 ├── spec.md
 ├── plan.md
-├── research.md
-├── data-model.md
-├── quickstart.md
-├── contracts/
-│   ├── catalogue.md
-│   ├── commercial-lines.md
-│   ├── purchasing.md
-│   ├── sales-and-returns.md
-│   ├── reservations.md
-│   ├── consumption.md
-│   ├── offline.md
-│   └── errors.md
-└── tasks.md
+├── tasks.md
+└── analysis.md
 ```
 
-`tasks.md` belongs to `/speckit-tasks`. The research, data-model, contract and quickstart contents are incorporated below for this read-only planning deliverable.
+This plan includes research, the data model, contracts and quickstart inline. The final cross-artifact findings are in [analysis.md](./analysis.md).
 
 ### Source Code (repository root)
 
@@ -266,7 +259,7 @@ The inspected journal currently ends at `0181_restaurant_drive_through`. This do
 
 ### Research conclusion
 
-Q1, Q2, Q3 and the ten defaults are final. Record the separate H02, H05 and H06 decisions before finalising this plan.
+Both clarification sessions are binding. Q4–Q6 govern the 6.1 workflows. Q7-B defines the handoff to spec 025.
 
 ---
 
@@ -461,7 +454,7 @@ Where existing posting conventions use negative quantities, preserve the sign in
 |---|---|---|
 | `purchase_order_items` | `received_base_quantity numeric(12,3)` | Cumulative physical quantity received. |
 | `purchase_receipt_items` | `base_quantity_received`, `base_quantity_accepted`, `base_quantity_rejected` as `numeric(12,3)` | Independent physical receipt quantities. |
-| `purchase_receipt_items` | `unit_price numeric(14,3)`, `accepted_value numeric(16,3)`, `stock_posted boolean` | Historical receipt price, eligible accepted value and posting evidence. |
+| `purchase_receipt_items` | `unit_price numeric(14,3)`, `received_value numeric(16,3)`, `accepted_value numeric(16,3)`, `stock_posted boolean` | Receipt price projection, allocated received and accepted amounts and posting evidence. |
 | `purchase_items` | `original_purchase_item_id uuid` | Exact supplier-return source. |
 | `purchase_items` | `purchase_order_item_id uuid`, `purchase_receipt_item_id uuid` | Invoice and receipt lineage where applicable. |
 | `purchase_items` | `stock_posted boolean` | Distinguish direct posting from receipt-backed invoicing. |
@@ -473,7 +466,7 @@ Where existing posting conventions use negative quantities, preserve the sign in
 
 New historical posting-evidence fields remain nullable for genuinely unverified legacy documents. For new eligible writes, populate them explicitly.
 
-For a PO invoice covering several accepted receipt lines, retain separate source-linked invoice lines where required to preserve lineage.
+For a PO invoice covering several accepted receipt lines, retain separate source-linked invoice lines where required to preserve lineage. For partial receipts retain the source receipt quantity and unit by reference and store only the billed quantity on each invoice line and the PO terms through its source key. Use the allocated amount for totals. Index active allocations by tenant and receipt line. Reuse the existing `idempotency_keys` request fingerprint and response for a supplied `Idempotency-Key` scoped to tenant, actor and PO. Check access before replay. Acquire the request guard before shared locks and defer any tracked inserts to step 12. Require a UUID key for v1 PO invoicing. Legacy unkeyed conversions retain duplicate protection by consuming only the entire unbilled balance of identified accepted sources. For an ambiguous legacy PO, refuse with `400 UOM_SNAPSHOT_INVALID` rather than infer a new billing entitlement.
 
 **Additional parent keys and references**
 
@@ -507,7 +500,11 @@ Where an existing restaurant order line carries a configured commercial unit bef
 - Ensure the aggregate physical allocation equals the original accepted physical quantity.
 - Preserve existing split restrictions for serial-numbered items and gift cards.
 
-Payment shares do not divide inventory. For separately issued invoices keep the exact commercial numerator and denominator. Never feed the cumulatively rounded commercial `postingQuantity` into stock or return eligibility. Persist the allocation in each issued line’s `base_quantity` with its order-line and split ancestry. Require exact thousandths, whole pieces where applicable, and conservation across all shares before issuance. Validate split snapshots against this allocation and their parent rather than multiplying a rounded share by the factor. Void reverses only the historical allocation, returns are capped by it, and reissue may consume only released entitlement once. H02 gates the choice for five pieces split equally. Test the approved explicit allocation or atomic refusal and a valid split through return, void and reissue.
+Payment shares do not divide inventory. For separate invoices retain the exact commercial numerator and denominator. In the split request bind `allocatedBaseQuantity` to each order-line and bill pair. Require an explicit positive whole count for each indivisible share (Q4-A). Validate under the order and split locks before any issue. Missing counts give `400 UOM_SNAPSHOT_INVALID`, fractions `400 UOM_QTY_NOT_DIVISIBLE` and a sum different from the parent’s remaining physical quantity `400 UOM_BASE_QTY_MISMATCH`. Preserve exact thousandths for divisible items. Never derive physical shares from rounded commercial `postingQuantity`.
+
+Persist the agreed counts in `restaurant_bill_part_lines.allocated_base_quantity numeric(12,3)` (nullable for legacy lines) and copy them into `sale_items.base_quantity` with immutable ancestry. Check the parent sum and distinct bill identities instead of multiplying a commercial fraction by the factor. Issue each share once. For two 3.000 KWD bills owning two and three pieces, stock moves by five and B’s one-piece return refunds 1.000 KWD. Use §3.8 on the owning bill’s amount and allocated count for both preview and posting. Reject a sibling line with `400 RETURN_LINE_NOT_IN_SALE` and excess with `400 RETURN_ITEM_OVER_QUANTITY`. An eligible void releases only that bill’s saved allocation. Lock and consume it once on reissue, retiring the old entitlement. Keep ingredient deduction under the existing settlement guard.
+
+Include the physical counts in split persistence, allocation digest, preview, readback and retry comparisons. On void copy the released counts into new replacement part lines with fresh line IDs under the existing deterministic replacement identity. Keep the voided rows for history and exclude them from live totals. This preserves the `split_original_line` uniqueness constraint. Re-splitting unpaid parts redistributes only their remaining whole pieces. For structured split returns derive the exact commercial return fraction from the original fraction times returned pieces divided by allocated pieces. Keep the legacy share path unchanged.
 
 The current `split_invoice_guard()` compares serial counts with `abs(NEW.quantity)`. Update its affected serial check in the new migration to use the applicable physical count for structured lines, preserving its existing ancestry, payment, refund and immutability checks.
 
@@ -703,7 +700,7 @@ Ten units with the legacy Arabic box label at `3.000 KWD` each retain a value of
 Do not rewrite posted commercial amounts or historical movement quantities.
 
 - Existing commercial lines without structured metadata resolve as historical factor-one lines.
-- Legacy PO `received_quantity` establishes its equivalent received base quantity.
+- Legacy PO `received_quantity` establishes its equivalent received base quantity only for a legacy line. Never overwrite a structured base counter from a null or projected PO quantity. Deduct provable historical billed allocations before issuing another invoice. Refuse ambiguous source history with `400 UOM_SNAPSHOT_INVALID`.
 - Legacy SO `fulfilled_quantity` establishes its equivalent fulfilled base quantity.
 - Legacy holds retain their original JSON and factor-one semantics.
 - Existing open layaways remain completable.
@@ -1007,7 +1004,13 @@ Authoritative purchase value = 10.000 KWD
 
 Never reconstruct the purchase as `0.417 × 24 = 10.008 KWD`.
 
-A reversal uses the original eligible incoming amount and actual physical quantity. Historical valuation residual accounting remains outside Station 6.1.
+Reverse the actual incoming amount and physical quantity. Persist exact source values in scale-three document and cost records with their base quantities and movement references (§1.6 and §1.10). For the example, retain 10,000 fils over 24 pieces through receipt, invoice, reload and reversal. No new GL mapping or posting code ships in 6.1.
+
+#### Station 6.2 handoff — spec 025, Q7-B
+
+Implement the [movement rules and deferred acceptance cases](./spec.md#stock-rounding-differences--station-62-spec-025) in 025. Add the 5910 expense leaf under 5000 in `src/lib/accounting/default-coa.ts`, the tenant setting `defaultStockRoundingDifferencesAccountId` in `src/lib/db/schema.ts` and a PM-numbered migration. Map new charts by default. Never overwrite custom mappings or bind an unrelated account on a number collision. For an unset mapping use that tenant’s `defaultRoundOffAccountId` (5900). Validate scope, active state and leaf type before posting. An invalid explicit mapping or unavailable fallback for a required entry gives `400 GL_ACCOUNTS_MISSING` and atomic rollback.
+
+Resolve each source’s exact allocated cost E and extended rounded carrying value R with bigint half-up arithmetic. In the stock transaction use the signed difference from the spec for `in`, `out` and signed `adjustment` movements, separately for each transfer leg. Preserve the original entry for reversals, including its account IDs. Store the movement-to-journal link uniquely per tenant and movement. Include both accounts in the existing GL lock plan after inventory and tracked writes (§6). Keep the invoice, payments, taxes and tender postings unchanged. Test both signs, partial and final allocations, zero, retry, rollback and tenant isolation before enabling posting in 025.
 
 ### 3.8 Partial returns
 
@@ -1187,7 +1190,7 @@ Use `validateBody()` with strict or null-preserving parsing where required. The 
 | New selection | Current authorised mapping and applicable catalogue pricing |
 | New calculation with client assertions | Current authorised mapping, checked against submitted assertions |
 | Quotation converted to PO | Accepted source quotation line |
-| PO received or invoiced | Accepted PO/receipt source line |
+| PO received or invoiced | Accepted PO for original terms, eligible receipt selection for entry, accepted receipt allocation for billing |
 | Resumed hold | Locked stored hold and accepted revision |
 | Completed layaway | Accepted layaway lines |
 | Sales-order fulfilment | Accepted original sales-order lines |
@@ -1271,7 +1274,7 @@ The complete status/code matrix in [spec.md](./spec.md#stable-refusal-contract) 
 | 400 — references | `UOM_REFERENCE_INVALID`, `UOM_ITEM_MISMATCH`, `UOM_UNIT_REQUIRED`, `UOM_UNIT_INACTIVE`, `UOM_CONTEXT_NOT_ALLOWED`, `UOM_INCOMPATIBLE_UNIT` |
 | 400 — configuration | `UOM_DEFINITION_INVALID`, `UOM_BASE_REQUIRED`, `UOM_BASE_FACTOR_INVALID`, `UOM_FACTOR_INVALID`, `UOM_FACTOR_NOT_REPRESENTABLE`, `UOM_CONVERSION_CHAIN`, `UOM_INCREMENT_INVALID`, `UOM_DEFAULT_INVALID`, `UOM_PRICE_INVALID` |
 | 400 — quantities | `UOM_QTY_INVALID`, `UOM_QTY_INCREMENT`, `UOM_QTY_NOT_REPRESENTABLE`, `UOM_QTY_NOT_DIVISIBLE`, `UOM_QTY_OVERFLOW`, `UOM_FACTOR_MISMATCH`, `UOM_BASE_QTY_MISMATCH`, `UOM_SNAPSHOT_INVALID`, `INSUFFICIENT_STOCK` |
-| 400 — purchasing | `UOM_RECEIPT_OVER_QUANTITY`, `UOM_RECEIPT_MISMATCH`, `STOCK_ALREADY_UPDATED`, `UOM_SUPPLIER_RETURN_OVER_QUANTITY` |
+| 400 — purchasing | `UOM_RECEIPT_OVER_QUANTITY`, `UOM_RECEIPT_MISMATCH`, `UOM_INVOICE_OVER_QUANTITY`, `STOCK_ALREADY_UPDATED`, `UOM_SUPPLIER_RETURN_OVER_QUANTITY` |
 | 400 — fulfilment and returns | `UOM_FULFILMENT_OVER_QUANTITY`, `UOM_ORIGINAL_LINE_REQUIRED`, `RETURN_LINE_NOT_IN_SALE`, `UOM_RETURN_LINE_MISMATCH`, `RETURN_ITEM_OVER_QUANTITY`, `RETURN_ITEM_ALREADY_RETURNED`, `SALE_FULLY_RETURNED` |
 | 400 — serials and measurements | `UOM_SERIAL_COUNT_MISMATCH`, `UOM_SERIAL_INVALID`, `UOM_MEASUREMENT_INVALID`, `UOM_NOT_WEIGHABLE` |
 | 400 — financial | `UOM_TOTAL_MISMATCH`, `MODIFIER_SELECTION_INVALID`, `REFUND_SPLIT_OVER_CAP`, `OPEN_SHIFT_REQUIRED`, `GL_ACCOUNTS_MISSING` |
@@ -1315,7 +1318,11 @@ Use exact ratios when ranking. Display rounding must not change ranking.
 
 Lock the source PO and relevant original lines.
 
-PO-linked receipt entry is gated by H05. Always retain the PO line ID, original unit, factor, price and value. If alternate entry is approved, store the entered receipt mapping and received/accepted/rejected snapshots separately, compare in base units and apply the confirmed value allocation to the original line with exact residuals. Never cast an inexact equivalent back into the PO commercial counter. If original entry is required, enforce its saved increment and reject conflicting selection before writing.
+For Q5-A retain `purchase_order_item_id` and the unchanged PO unit, factor, price and amount. A receipt in the ordered unit uses that snapshot even after a catalogue edit. For a different `itemUnitId` resolve the current same-item purchase mapping, version and increment under §4.3. Validate the entered receipt quantities against that increment, independently of the PO carton step. Store receipt unit, factor and quantities separately.
+
+Allocate each PO monetary component by cumulative received base in stable line order. For amount V and ordered base Q, calculate `roundHalfUp(V × cumulativeBase / Q)` less actual prior allocations, bounded as in §3.8. Allocate accepted pieces first within each entry, then rejected pieces as the difference. Persist both received and accepted amounts. Reject a conflicting client amount with `400 UOM_TOTAL_MISMATCH`. On exhaustion assign the exact remainder. For 12 loose pieces against 24 at 6.000 KWD, allocate 3.000 KWD and leave 12 pieces and 3.000 KWD open. For 1 then 23 against 10.000 KWD use 0.417 then 9.583 KWD.
+
+Use `received_base_quantity` for all structured progress, status, API and UI calculations. Keep `received_quantity` as a compatibility projection in PO units only when exactly representable. Make it nullable for inexact equivalents such as 1/24 carton and expose the authoritative base balance instead. Never infer zero from that null. Retain the legacy factor-one backfill.
 
 Group repeated submitted receipt entries by PO line identifier before validating the remaining allowance.
 
@@ -1361,7 +1368,9 @@ Preserve `STOCK_ALREADY_UPDATED` when a second physical increase is requested fo
 
 Compute billable base and value per accepted receipt line under the source locks, subtracting non-cancelled invoice allocations including pending invoices. Aggregate repeated requests by source before checking both caps. For simultaneous receiving and invoicing, consume the outstanding PO allowance once and retain posting lineage. Reject duplicate claims without changing counters or obligations. Cancelling a receipt-backed invoice releases only its billing allocation and reverses its financial effects.
 
-H06 must settle the lifecycle before modifying the current PO-wide guard or terminal `invoice_created` transition. If multiple invoices are approved, keep the PO receivable while quantities remain, allow only unbilled sources and close only after receiving and billing reconcile. Otherwise retain the one-active-invoice guard and implement the owner’s chosen handling of the remainder. Test 4 + 6 against 10, including duplicate attempts and cancellation, under the recorded decision.
+Replace the PO-wide one-invoice guard with Q6-A. Reject missing or malformed v1 keys with `400 UOM_SNAPSHOT_INVALID`. For a supplied key check the scoped replay record before checking status. Revalidate all new claims under the PO lock. A matching retry returns the original result without another write. A changed payload for that ID gives `400 UOM_SNAPSHOT_INVALID`. Bind each new claim to its accepted receipt line. No allocation may borrow from another line. Reject quantities above the remaining accepted base, even on a fully billed PO, with `400 UOM_INVOICE_OVER_QUANTITY`. Reject an asserted amount mismatch with `400 UOM_TOTAL_MISMATCH`. Allocate partial invoices from the receipt’s accepted value by the same bounded cumulative rule. A simultaneous receive must create its accepted source within this transaction before billing it. Roll back both on failure.
+
+Recompute status across all lines after receipt, billing and eligible cancellation. Keep `partially_received` while some goods have arrived and others remain receivable. Use `fully_received` when receiving is complete but accepted goods remain unbilled. Set `invoice_created` only after receiving is complete and all accepted quantities and values are billed on active invoices. Preserve the existing zero-receipt and all-rejected paths. Four cartons billed for 24.000 KWD leave six open. Receiving and billing those six for 36.000 KWD leaves 240 pieces and 60.000 KWD in obligations. Cancelling only the latter invoice restores 144 billable pieces without altering stock.
 
 #### Direct purchasing and cost history
 
@@ -1730,7 +1739,7 @@ A transaction must never combine a factor of 24 with an unintended current facto
 | Bulk pricing | Actor, all target items, vocabulary and mappings, then verify versions. | Price history or audit. Preview is read-only. |
 | Quotation, requisition conversion, PO create/edit/bulk action | Requisition, quotation, PO, actor, supplier, counter, inventory parents. | New quotation or PO header, otherwise first changed line insert/delete or audit. |
 | PO receive or receipt edit/cancel | PO, receipt, dependent purchase sources, actor, supplier, warehouse, receipt counter if issuing, inventory. | Receipt header or first receipt-line, stock or reversal movement write. |
-| PO invoice, including receive-on-invoice | PO, receipts, existing invoice allocations, actor, supplier, warehouse, counters, inventory. | New receipt or purchase header, then lines, movements and ledger. |
+| PO invoice, including receive-on-invoice | Scoped request guard, PO, receipts, existing invoice allocations, actor, supplier, warehouse, counters, inventory. | Replay record if tracked, new receipt or purchase header, then lines, movements and ledger. |
 | Direct purchase, edits and posting | Linked PO, receipts, purchase and lines, actor, supplier, warehouse, counter, inventory. | Purchase header, changed line, serial or stock movement, then ledger when posting. |
 | Supplier return, purchase or return cancellation | PO, receipt, original purchase, affected returns and allocations, actor, supplier, warehouse, counter if issuing, inventory. | Return header or first reversal movement, then supplier adjustments and ledger. |
 | Vehicle import with PO | PO and lines, existing import, actor, supplier, vehicle reference and counter as applicable. Read accepted PO snapshots only. | Import insert or audit. No inventory posting. |
@@ -2110,6 +2119,7 @@ src/lib/recipes/cost.ts
 src/lib/pos/restaurant-bill.ts
 src/lib/pos/restaurant-bill-split.ts
 src/lib/pos/restaurant-bill-split-apply.ts
+src/lib/pos/restaurant-bill-void-split.ts
 src/lib/pos/split-issuance.ts
 src/lib/sales/split-return.ts
 
@@ -2457,7 +2467,7 @@ Each applicable line displays:
 - Commercial line total.
 - Applicable remaining receivable quantity.
 
-Receiving displays ordered, previously received, newly received, accepted and rejected quantities in both relevant representations.
+Receiving displays ordered, previously received, newly received, accepted and rejected quantities in both relevant representations. Show the PO terms alongside the actual receipt unit, prorated amount and remaining base quantity and value. Offer another invoice while unbilled accepted sources remain. Show their caps separately from quantities still to receive.
 
 Quotation comparison shows the original packaging and exact comparable base-unit cost.
 
@@ -2482,6 +2492,8 @@ Total                      9.550 KWD
 ```
 
 ### 8.4 Returns
+
+For separate restaurant bills collect whole-piece counts before issue and show each bill’s allocation, remaining returnable count and own refund preview.
 
 Display:
 
@@ -2664,6 +2676,8 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - Five received, four accepted and one rejected.
 - All rejected produces no stock movement.
 - Receipt-backed invoice produces no second increase.
+- Test FR-024.AC-4–5 and FR-028.AC-4–7, including alternate receipt entry, fractional PO equivalents, separate invoices, replay, rejected quantities, over-claims and cancellation.
+- Reload the exact 10.000 KWD/24 source, verify 0.417 KWD presentation, no 10.008 KWD obligation and no new 6.1 journal (FR-062.AC-5).
 - Direct purchase and weighted cost.
 - Supplier cost history and cumulative base quantity.
 - Purchase cancellation, receipt cancellation and different-unit supplier returns.
@@ -2717,7 +2731,7 @@ Use the W, WD, W12, F, P, M, S and T fixtures defined in the specification. Ever
 - `2.5000 g` remains exact during costing.
 - Single unrepresentable posting fails.
 - Two compatible portions aggregate to `0.005 kg`.
-- Ordinary and split restaurant settlement deduct once.
+- Ordinary and split restaurant settlement deduct once. Verify FR-040.AC-6–9 through issue, owner-only return, void and reissue, including atomic refusal of invalid allocations.
 - Replay produces no duplicate ingredient movement.
 - `100 g` waste costs `0.120 KWD` with no new stock movement.
 - Unresolved legacy relationships remain readable and cannot establish a new conversion.
@@ -2774,6 +2788,7 @@ Use real independent connections and deterministic barriers. Avoid timing-only a
 |---|---|
 | Two checkouts compete for the final carton | One `8.400 KWD` sale, one `400 INSUFFICIENT_STOCK`, closing stock zero. |
 | Two receipts compete for one outstanding carton | One 24-piece receipt, one `400 UOM_RECEIPT_OVER_QUANTITY`. |
+| Two invoices claim the final 144 accepted pieces | One 36.000 KWD obligation, one `400 UOM_INVOICE_OVER_QUANTITY`, 240 pieces unchanged and 60.000 KWD billed overall. |
 | Two returns compete for four remaining pieces | One `1.300 KWD` refund, one `400 SALE_FULLY_RETURNED`. |
 | Configuration changes during checkout | A consistent accepted factor/price pair or `409 UOM_CONFIG_STALE`. |
 | Same barcode assigned concurrently | One assignment, one `409 UOM_BARCODE_DUPLICATE`. |
@@ -3005,7 +3020,7 @@ Implementation and review must keep the approved station boundary intact.
 ### Explicit exclusions
 
 - Inventory ledger reconstruction and valuation layers.
-- Cumulative rounding-residual accounting.
+- Movement rounding GL mapping and posting (station 6.2, spec 025, Q7-B).
 - Batch, FIFO or FEFO allocation.
 - Product variants.
 - Manufacturing, assembly and repacking workflows.

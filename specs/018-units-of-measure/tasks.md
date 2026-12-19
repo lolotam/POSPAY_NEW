@@ -22,7 +22,7 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 - Every negative API test asserts the exact HTTP status, stable code, usable error, unchanged documents and snapshots, unchanged stock and reservations, unchanged allowances, no partial serial or movement writes, zero additional financial effects and no foreign-data disclosure.
 - Every monetary regression demonstrates the incorrect amount on the previous implementation where applicable.
 - `NNNN` is the PM-assigned migration number. It is the only unresolved filename substitution. Do not independently reserve `0182`.
-- The owner’s 2026-12-19 Clarifications are final. Apply Q1-A, Q2-A, Q3-A and all ten accepted business defaults.
+- The owner’s 2026-12-19 Clarifications are final. Apply Q1-A through Q6-A, Q7-B and all ten accepted business defaults.
 - The restaurant lead owns integration into `src/app/api/sales/route.ts`. Inventory supplies the tested adapters and integration contract.
 - The independent test writer follows the current pipeline routing. Implementers never commit or push. The orchestrator owns gates, review coordination and commits.
 
@@ -32,7 +32,7 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 
 **Purpose** Establish the approved integration baseline, implementation contracts and ownership boundaries.
 
-- [ ] T001 Complete the mandatory independent heavy-tier plan critique of `specs/018-units-of-measure/plan.md` against `specs/018-units-of-measure/spec.md`, `.specify/memory/constitution.md` and `docs/pospay/LOCK_ORDER.md`. Resolve technical findings without reopening settled owner decisions. First obtain and record the H02, H05 and H06 answers under the spec’s owner process. Update conditional tests and contracts before approval.
+- [ ] T001 Complete the mandatory independent heavy-tier plan critique of `specs/018-units-of-measure/plan.md` against `specs/018-units-of-measure/spec.md`, `.specify/memory/constitution.md` and `docs/pospay/LOCK_ORDER.md`. Resolve technical findings without reopening settled owner decisions. Check Q4–Q6 against the follow-up decisions and keep Q7-B journal implementation in station 6.2 (spec 025).
 - [ ] T002 Run `/speckit-analyze` against `specs/018-units-of-measure/spec.md`, `specs/018-units-of-measure/plan.md` and `specs/018-units-of-measure/tasks.md`. Resolve missing acceptance coverage, contradictions and blocking dependencies before `/speckit-implement`.
 - [ ] T003 Confirm the PM integration revision and migration assignment against `drizzle/meta/_journal.json`. Refresh implementation briefs for `src/lib/db/schema.ts`, `src/app/api/sales/route.ts`, `src/lib/pos/split-issuance.ts` and `docs/pospay/LOCK_ORDER.md`. Agree shared-file handoffs with the restaurant lead.
 - [ ] T004 Verify Node.js 24-compatible dependencies against `package.json` and `package-lock.json`. Read the applicable installed guides in `node_modules/next/dist/docs/`, `.agents/skills/ui-sdk/SKILL.md`, `node_modules/@ui-sdk/react/docs/llms.txt`, `node_modules/@ui-sdk/react/docs/core.md`, `node_modules/@ui-sdk/react/docs/rendering.md` and the responsive rules in `docs/pospay/DESIGN_SYSTEM.md`.
@@ -50,25 +50,25 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 - [ ] T005 Create reusable W, WD, W12, F, P, M, S and T fixtures in `src/lib/uom/test-support/fixtures.ts`. Add authenticated tenant contexts, scoped warehouses, permissions, financial baselines, snapshot comparisons and unchanged-state assertions. Keep helper-only modules outside Jest discovery directories.
 - [ ] T006 [P] Write migration replay and backfill tests in `src/lib/db/__tests__/units-of-measure-migration.pglite.test.ts`. Cover active and inactive items, Arabic/custom/null/blank labels, stable identifiers, repeat execution, legacy counters, ambiguous relationships and exact numerical reconciliation.
 - [ ] T007 [P] Write forced-RLS, policy, grant and cross-tenant CRUD tests in `src/lib/db/__tests__/units-of-measure-rls.pglite.test.ts`. Verify both new tables under `app_user`, including absent tenant context and denied administrative privileges.
-- [ ] T008 [P] Write direct constraint tests in `src/lib/db/__tests__/units-of-measure-constraints.pglite.test.ts`. Cover composite references, wrong-item mappings, exactly one active base at commit, defaults, finite positive factors and increments, prices, immutable snapshots, receipt reconciliation, source lineage and physical split serial counts. Verify replacement atomicity, exact pricing basis and source-bound serial lineage.
+- [ ] T008 [P] Write direct constraint tests in `src/lib/db/__tests__/units-of-measure-constraints.pglite.test.ts`. Cover composite references, wrong-item mappings, exactly one active base at commit, defaults, finite positive factors and increments, prices, immutable snapshots, receipt reconciliation, source lineage and physical split serial counts. Verify replacement atomicity, exact pricing basis and source-bound serial lineage. Check the split allocation column, independent PO and receipt units, nullable inexact PO projection and exact received and accepted amounts.
 - [ ] T009 [P] Write tenant lifecycle tests in `src/lib/billing/__tests__/delete-tenant-uom.pglite.test.ts`. Prove child-first deletion, surviving-tenant isolation and deferred base checks during authorised parent deletion.
 - [ ] T010 [P] Write bounded decimal parsing tests in `src/lib/uom/__tests__/decimal.test.ts`. Cover malformed inputs, signs, trailing zeros, non-finite values, maximum factor `99999999999.999999999`, minimum positive factor `0.000000001` and rejected `0.0000000001`.
 - [ ] T011 [P] Write exact conversion and deterministic generated invariant tests in `src/lib/uom/__tests__/quantity.test.ts`. Cover increments, signs, whole-piece divisibility, exact intermediate products, grouping boundaries, maximum stock, cumulative overflow and smaller-base guidance. Reject two independently returnable 0.0025 kg lines together. Accept two such ingredient contributions only in one eligible posting.
 - [ ] T012 [P] Write pricing and money tests in `src/lib/uom/__tests__/money.test.ts`. Cover proportional, explicit, cleared and zero prices, per-line half-up rounding, all six GCC currencies, authoritative totals and exact minor-unit arithmetic. Show that rounding 2.400 KWD/kg × 0.001 first gives the wrong 0.700 KWD for 350 g. Assert exact 2.4 fils/g yields 0.840 KWD after one rounding, including ordinary derived rates.
 - [ ] T013 [P] Write snapshot tests in `src/lib/uom/__tests__/snapshot.test.ts`. Cover factor-one legacy input, complete structured snapshots, partial metadata, explicit invalid identifiers, forged quantities, historical deactivation, changed factors and prevention of double conversion. Exercise every root `uomContractVersion` and per-line `unitVersion` case in plan section 4.3, including omitted and null assertions.
-- [ ] T014 [P] Write the complete 60-pair HTTP status/code contract in `src/lib/uom/__tests__/errors.test.ts`, using the matrix in `specs/018-units-of-measure/spec.md`. Verify usable error bodies and preservation of existing named protections.
+- [ ] T014 [P] Write the complete 61-pair HTTP status/code contract in `src/lib/uom/__tests__/errors.test.ts`, using the matrix in `specs/018-units-of-measure/spec.md`. Verify usable error bodies and preservation of existing named protections.
 - [ ] T015 [P] Write scoped resolver tests in `src/lib/uom/__tests__/resolve.pglite.test.ts`. Cover batched mapping resolution, ownership, branch and business scope, permissions, item mismatch, contexts, inactive mappings, compatibility, versions and assertion mismatches.
 - [ ] T016 [P] Write executable refusal cases in `src/lib/uom/__tests__/refusal-contract.pglite.test.ts` for every status/code pair and representative refusal fixture in `specs/018-units-of-measure/spec.md`. Exercise actual handlers and persisted-state invariants. Implement the scenario and source matrix below. Key each case by AC ID, route, input variant and originating line or document. Run all variants even where the status and code repeat.
 - [ ] T017 [P] Write atomic transaction tests in `src/lib/uom/__tests__/atomicity.pglite.test.ts` for mixed valid/invalid lines, factor mismatch, receipt overrun, precision failure, mandatory GL failure, preserved reservations, counters and complete rollback.
-- [ ] T018 [P] Write the end-to-end acceptance journeys in `e2e/tests/critical/units-of-measure.spec.ts`. Cover configuration, receipt, invoice, sale, scan, holds, layaways, orders, returns, historical reprints, quotation comparison, recipes, waste, refusals and reports. For FR-076.AC-1 scan a purchase-only barcode on the purchase screen with supplier cost 0.250 KWD/piece, verify 6.000 KWD/carton and submit. Assert 24 added pieces and one supplier obligation, then verify POS refusal in a fresh fixture.
+- [ ] T018 [P] Write the end-to-end acceptance journeys in `e2e/tests/critical/units-of-measure.spec.ts`. Cover configuration, receipt, invoice, sale, scan, holds, layaways, orders, returns, historical reprints, quotation comparison, recipes, waste, refusals and reports. For FR-076.AC-1 scan a purchase-only barcode on the purchase screen with supplier cost 0.250 KWD/piece, verify 6.000 KWD/carton and submit. Assert 24 added pieces and one supplier obligation, then verify POS refusal in a fresh fixture. Exercise FR-024.AC-4, FR-028.AC-4 and FR-040.AC-6 through the receiving, invoice, split and refund controls.
 - [ ] T019 [P] Write the eight-combination responsive and localisation suite in `e2e/tests/critical/units-of-measure-responsive.spec.ts`. Cover every changed screen, accessible controls, keyboard and touch, translated errors, table containment, Latin digits and identical commercial submissions. Freeze an instant across a local midnight. Vary tenant time zone, date order and 12/24-hour preference. Assert the expected Gregorian day, local time and Latin digits on forms, receipts and reports in both locales.
 - [ ] T020 [P] Write report and export persistence tests in `src/lib/uom/__tests__/reporting.pglite.test.ts`. Cover base balances, reservation availability, compatible aggregation, incompatible dimensions, supplier comparisons, historical costs, margin and tenant scope. Before T147 add `src/lib/uom/__tests__/ai-projections.pglite.test.ts` and export cases covering chat tools, insights and action validation. Use identical codes with A/24 and B/12, different costs and a three-piece A return. Verify scoped net quantities, original costs, no B or out-of-branch results and unchanged B state. Add SQL predicate cases in `src/lib/uom/__tests__/tenant-predicates.pglite.test.ts` and provide shared SQL capture assertions for T036 and T112.
 - [ ] T021 [P] Write historical print contract tests in `src/lib/uom/__tests__/printing.test.ts`. Cover receipts, invoices, purchase orders, sales orders, saved receipts, legacy lines, changed factors, changed prices and unchanged balances.
 
 ### Database implementation
 
-- [ ] T022 Define `units_of_measure`, `item_units`, `items.requires_whole_quantity`, commercial and restaurant snapshots, consumption snapshots, source references, physical counters, posting evidence and movement lineage in `src/lib/db/schema.ts` according to [plan.md §1](./plan.md#1-data-model). Preserve existing stock precision and compatibility fields. Include the derived base price basis, receipt-to-invoice lineage and physical serial source references.
-- [ ] T023 Create `drizzle/NNNN_units_of_measure.sql` following [plan.md §2](./plan.md#2-migration-and-backfill). Include composite keys, indexes, checks, deferred base integrity, invoker-rights item creation, barcode enforcement, snapshot protection, updated `split_invoice_guard()`, idempotent factor-one backfill, provable legacy metadata, forced RLS, minimum grants and storage registration. Use statement breakpoints and the existing transaction wrapper. Use the prelocked creation protocol in plan section 6.3 before any trigger can touch `tenant_usage`. Check deferred triggers take no later locks.
+- [ ] T022 Define `units_of_measure`, `item_units`, `items.requires_whole_quantity`, commercial and restaurant snapshots, consumption snapshots, source references, physical counters, posting evidence and movement lineage in `src/lib/db/schema.ts` according to [plan.md §1](./plan.md#1-data-model). Preserve existing stock precision and compatibility fields. Include the derived base price basis, receipt-to-invoice lineage and physical serial source references. Include the §1.7 physical split allocation and §5.1 receipt values and nullable PO-unit projection.
+- [ ] T023 Create `drizzle/NNNN_units_of_measure.sql` following [plan.md §2](./plan.md#2-migration-and-backfill). Include composite keys, indexes, checks, deferred base integrity, invoker-rights item creation, barcode enforcement, snapshot protection, updated `split_invoice_guard()`, idempotent factor-one backfill, provable legacy metadata, forced RLS, minimum grants and storage registration. Use statement breakpoints and the existing transaction wrapper. Use the prelocked creation protocol in plan section 6.3 before any trigger can touch `tenant_usage`. Check deferred triggers take no later locks. Migrate these counters and split fields with the compatibility rules in §§1.7 and 5.1.
 - [ ] T024 Register `drizzle/meta/NNNN_snapshot.json` and `drizzle/meta/_journal.json` with the PM-assigned contiguous number and strictly newer `when`. Update `src/lib/storage/table-modules.ts`, `src/lib/billing/delete-tenant.ts` and `src/lib/db/test-support/app-user-grant-expectations.ts`. Verify existing schema, grants and deletion coverage without weakening assertions.
 
 ### Shared conversion implementation
@@ -140,22 +140,22 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 
 ### Tests first
 
-- [ ] T047 [P] [US2] Write cost tests in `src/lib/uom/__tests__/purchase-cost.test.ts` for exact incoming value, `6.000 / 24`, `10.000 / 24`, `0.225 KWD` weighted average, grouped receipts, original-value reversal and rejection of reconstructed `10.008 KWD`.
+- [ ] T047 [P] [US2] Write cost tests in `src/lib/uom/__tests__/purchase-cost.test.ts` for exact incoming value, `6.000 / 24`, `10.000 / 24`, `0.225 KWD` weighted average, grouped receipts, original-value reversal and rejection of reconstructed `10.008 KWD`. Test 12 + 12 pieces for 3.000 + 3.000 KWD and 1 + 23 for 0.417 + 9.583 KWD. Verify exact final remainders.
 - [ ] T048 [P] [US2] Write quotation and PO tests in `src/lib/uom/__tests__/quotation.pglite.test.ts`. Cover context permissions, distinct packaging, exact `0.240` versus `0.250 KWD` ranking, original supplier prices, draft edits, requisition conversion, accepted-source preservation and zero quotation stock effects.
-- [ ] T049 [P] [US2] Write receipt tests in `src/lib/uom/__tests__/receiving.pglite.test.ts` for partial and repeated entries, `3 + 3` acceptance, `3 + 4` refusal, five received/four accepted/one rejected, all rejected, source factor changes, mismatches, physical overflow and atomic rollback. Exercise H05 after decision, including 12 pieces against a 24-piece PO and unchanged source factor. Receive a 12-device carton with 12 eligible serials. Reject 11, duplicates, wrong-item and foreign serials atomically. Verify rejected units create no serials.
-- [ ] T050 [P] [US2] Write direct purchase and invoice tests in `src/lib/uom/__tests__/purchase-invoice.pglite.test.ts` for selected commercial prices, half-cartons, base-cost updates, receipt-backed invoices, duplicate prevention, supplier history, ordered counters, replay and company currency. Test serialised direct posting and no duplicate serials on receipt-backed billing. For H06, test 4 + 6 against ten with 96/144 pieces and 24.000/36.000 KWD, the approved status transitions, cancellation, retries and duplicate source claims. In `src/lib/uom/__tests__/dealership-import.pglite.test.ts` create a USD CIF vehicle import linked to an authorised configured PO, update it and recalculate tax. Confirm original factor 24 after a change to 20, 24 received once, company-currency purchase and rejection of foreign PO and unsupported currency.
-- [ ] T051 [P] [US2] Write the final-receivable-carton race in `src/lib/uom/__tests__/receipt-concurrency.pg.test.ts`. Assert exactly one 24-piece receipt, one `400 UOM_RECEIPT_OVER_QUANTITY` and no duplicate `6.000 KWD` cost contribution.
+- [ ] T049 [P] [US2] Write receipt tests in `src/lib/uom/__tests__/receiving.pglite.test.ts` for partial and repeated entries, `3 + 3` acceptance, `3 + 4` refusal, five received/four accepted/one rejected, all rejected, source factor changes, mismatches, physical overflow and atomic rollback. Exercise FR-024.AC-4–5 through PO receive. Verify factor-1 entry against factor 24, two 3.000 KWD allocations, overrun and amount mismatch. Test 1/24 with null commercial progress and exact base progress. Receive a 12-device carton with 12 eligible serials. Reject 11, duplicates, wrong-item and foreign serials atomically. Verify rejected units create no serials.
+- [ ] T050 [P] [US2] Write direct purchase and invoice tests in `src/lib/uom/__tests__/purchase-invoice.pglite.test.ts` for selected commercial prices, half-cartons, base-cost updates, receipt-backed invoices, duplicate prevention, supplier history, ordered counters, replay and company currency. Test serialised direct posting and no duplicate serials on receipt-backed billing. Test FR-028.AC-4–7 with 4 + 6 cartons, 96/144 pieces and 24.000/36.000 KWD. Assert partial, fully received and billed statuses, rejection of unreceived, rejected, duplicate and combined excess claims, keyed replay, missing or malformed keys, key reuse with changed input, exact 12/24 replay, mismatched value, ambiguous legacy billing, cancellation and rebilling. Verify partial claims on one receipt, same-transaction receipt rollback and separate source caps. For FR-062.AC-5 reload 10,000 fils and 24 pieces, 0.417 KWD displayed, exact obligation and no new rounding journal. In `src/lib/uom/__tests__/dealership-import.pglite.test.ts` create a USD CIF vehicle import linked to an authorised configured PO, update it and recalculate tax. Confirm original factor 24 after a change to 20, 24 received once, company-currency purchase and rejection of foreign PO and unsupported currency.
+- [ ] T051 [P] [US2] Write the final-receivable-carton race in `src/lib/uom/__tests__/receipt-concurrency.pg.test.ts`. Assert exactly one 24-piece receipt, one `400 UOM_RECEIPT_OVER_QUANTITY` and no duplicate `6.000 KWD` cost contribution. Race two distinct invoices for the final accepted 144 pieces under one PO. Assert one 36.000 KWD winner, one `400 UOM_INVOICE_OVER_QUANTITY`, 240 pieces unchanged and 60.000 KWD total billed.
 
 ### Implementation
 
 - [ ] T052 [US2] Implement purchase-line resolution and accepted-source propagation in `src/lib/uom/purchase.ts`. Extend `src/lib/validation/schemas/purchases.ts` with exact quantities, mapping versions, source identifiers, commercial values and receipt assertions.
 - [ ] T053 [P] [US2] Implement equivalent cost and grouped weighted-average calculations in `src/lib/uom/cost.ts`. Preserve original eligible incoming amounts, existing valuation policies and currency-specific rounding. Retain the existing exception in `src/lib/dealership/import-currencies.ts`. Verify scoped `purchaseOrderId` resolution and `cifCurrency` isolation in `src/app/api/vehicle-imports/route.ts`, `src/app/api/vehicle-imports/[id]/route.ts` and `src/app/api/vehicle-imports/[id]/calculate-tax/route.ts`. Keep configured quantities on the linked PO.
-- [ ] T054 [US2] Implement source-line-grouped receiving in `src/lib/uom/receiving.ts`. Reconcile commercial and base received, accepted and rejected quantities. Enforce remaining allowance, cumulative range, actual stock-posting evidence and accepted value. Apply the recorded H05 entry rule while retaining the original PO snapshot. Integrate T026 physical serial checks with receiving before T057 and T059. Associate accepted serials with their exact posting source.
+- [ ] T054 [US2] Implement source-line-grouped receiving in `src/lib/uom/receiving.ts`. Reconcile commercial and base received, accepted and rejected quantities. Enforce remaining allowance, cumulative range, actual stock-posting evidence and accepted value. Resolve eligible alternate receipt mappings separately from the PO snapshot. Allocate received, accepted and rejected value cumulatively with exact final remainders under §5.1. Integrate T026 physical serial checks with receiving before T057 and T059. Associate accepted serials with their exact posting source.
 - [ ] T055 [US2] Integrate selected units and exact comparison into `src/app/api/supplier-quotations/route.ts`, `src/app/api/supplier-quotations/[id]/route.ts`, `src/app/api/supplier-quotations/[id]/items/route.ts`, `src/app/api/supplier-quotations/compare/route.ts` and `src/app/api/supplier-quotations/[id]/convert-to-po/route.ts`.
-- [ ] T056 [US2] Integrate draft and accepted PO snapshots in `src/app/api/purchase-orders/route.ts`, `src/app/api/purchase-orders/[id]/route.ts`, `src/app/api/purchase-orders/[id]/items/route.ts`, `src/app/api/purchase-orders/[id]/items/[itemId]/route.ts`, `src/app/api/purchase-orders/bulk-action/route.ts` and `src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts`.
-- [ ] T057 [US2] Apply source locks, receipt numbering before stock locks, accepted-only posting, physical counters and movement lineage in `src/app/api/purchase-orders/[id]/receive/route.ts`, `src/app/api/purchase-orders/[id]/receipts/route.ts`, `src/app/api/purchase-receipts/route.ts` and `src/app/api/purchase-receipts/[id]/route.ts`. Record and lock distinct accepted serials by tenant, item, location and source. Exclude rejected quantities.
-- [ ] T058 [US2] Implement receipt-backed versus outstanding-quantity invoicing in `src/app/api/purchase-orders/[id]/create-invoice/route.ts`. Preserve source-line separation, accepted historical pricing, duplicate-invoice protection and `STOCK_ALREADY_UPDATED`. Apply H06 before changing the one-invoice guard or `invoice_created` transition. Lock each accepted source, subtract active billed base and value, aggregate repeated claims and retain `purchase_receipt_item_id` even when `stock_posted=false`. Do not issue receipt serials again.
-- [ ] T059 [US2] Integrate direct purchase resolution, stock locks, exact costs and posting evidence in `src/app/api/purchases/route.ts`, `src/app/api/purchases/[id]/route.ts`, `src/app/api/purchases/[id]/items/route.ts` and `src/app/api/purchases/[id]/items/[itemId]/route.ts`. Validate and create exactly one serial per physical device at direct posting.
+- [ ] T056 [US2] Integrate draft and accepted PO snapshots in `src/app/api/purchase-orders/route.ts`, `src/app/api/purchase-orders/[id]/route.ts`, `src/app/api/purchase-orders/[id]/items/route.ts`, `src/app/api/purchase-orders/[id]/items/[itemId]/route.ts`, `src/app/api/purchase-orders/bulk-action/route.ts` and `src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts`. Read progress and status from base counters. Expose remaining receivable and billable quantities and values separately.
+- [ ] T057 [US2] Apply source locks, receipt numbering before stock locks, accepted-only posting, physical counters and movement lineage in `src/app/api/purchase-orders/[id]/receive/route.ts`, `src/app/api/purchase-orders/[id]/receipts/route.ts`, `src/app/api/purchase-receipts/route.ts` and `src/app/api/purchase-receipts/[id]/route.ts`. Record and lock distinct accepted serials by tenant, item, location and source. Exclude rejected quantities. Persist both unit identities via PO lineage, exact value allocations and base progress. Project PO-unit progress only where exact.
+- [ ] T058 [US2] Implement receipt-backed versus outstanding-quantity invoicing in `src/app/api/purchase-orders/[id]/create-invoice/route.ts`. Preserve source-line separation, accepted historical pricing, duplicate-invoice protection and `STOCK_ALREADY_UPDATED`. Replace the one-invoice guard with §5.1 source caps, required v1 keyed replay, legacy source checks and derived PO states. Return `400 UOM_INVOICE_OVER_QUANTITY` on excess. For combined operations establish acceptance before billing atomically. Lock each accepted source, subtract active billed base and value, aggregate repeated claims and retain `purchase_receipt_item_id` even when `stock_posted=false`. Do not issue receipt serials again.
+- [ ] T059 [US2] Integrate direct purchase resolution, stock locks, exact costs and posting evidence in `src/app/api/purchases/route.ts`, `src/app/api/purchases/[id]/route.ts`, `src/app/api/purchases/[id]/items/route.ts` and `src/app/api/purchases/[id]/items/[itemId]/route.ts`. Validate and create exactly one serial per physical device at direct posting. Apply T058 caps to every PO-linked entry or edit so no alternate writer can overbill.
 - [ ] T060 [US2] Expose original commercial quantities, equivalent base costs, cumulative base purchases and receipt lineage in `src/app/api/items/[id]/supplier-costs/route.ts`, `src/app/api/items/[id]/cost-history/route.ts`, `src/app/api/suppliers/[id]/item-costs/route.ts` and `src/app/api/suppliers/[id]/performance/route.ts`.
 - [ ] T061 [US2] Preserve selected units, accepted factors, original values and actual posting evidence in `src/lib/audit/purchase-audit.ts`. Ensure document transitions remain traceable without adding a separate inventory ledger.
 - [ ] T062 [US2] Execute and reconcile the Phase 5 cases in `src/lib/uom/__tests__/quotation.pglite.test.ts`, `src/lib/uom/__tests__/receiving.pglite.test.ts`, `src/lib/uom/__tests__/purchase-invoice.pglite.test.ts` and `src/lib/uom/__tests__/purchase-cost.test.ts` against both tenants. Include T050 dealership and serial cases. Run receipt and billing successes and duplicate refusals here, then run cancellation-dependent cases after T106.
@@ -250,7 +250,7 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 
 - [ ] T104 [US4] Implement exact original-line entitlement and `allocateReturnEntitlement` in `src/lib/uom/returns.ts`. Aggregate active historical and repeated submitted quantities by source line, preserve recorded allocations and assign final residual minor units exactly. Clamp each unsigned component to zero through its remaining entitlement before applying direction. Implement read-only POST handlers `src/app/api/sales/[id]/return-preview/route.ts` and `src/app/api/purchases/[id]/return-preview/route.ts` using the shared allocator, scoped permissions, validated source lines and response contract in plan section 5.3.
 - [ ] T105 [US4] Integrate source-specific supplier returns in `src/app/api/purchases/[id]/return/route.ts` and `src/lib/validation/schemas/purchases.ts`. Lock original purchase lines, resolve eligible alternative units and apply historical physical and supplier amounts. Recompute after preview under PO, receipt and purchase locks in that order. Follow `purchase_receipt_item_id` when the receipt posted stock. Cap by physical origin and active invoice entitlement, validating serial lineage.
-- [ ] T106 [US4] Integrate posting-evidence-based cancellation in `src/app/api/purchases/[id]/route.ts`, `src/app/api/purchase-receipts/[id]/route.ts`, `src/lib/uom/receiving.ts` and `src/lib/uom/cost.ts`. Lock the PO before receipt sources and reverse only quantities actually posted. Release billing allocations on invoice cancellation without unwinding separate receipts. Check downstream returns, serial eligibility and prior reversal evidence.
+- [ ] T106 [US4] Integrate posting-evidence-based cancellation in `src/app/api/purchases/[id]/route.ts`, `src/app/api/purchase-receipts/[id]/route.ts`, `src/lib/uom/receiving.ts` and `src/lib/uom/cost.ts`. Lock the PO before receipt sources and reverse only quantities actually posted. Release billing allocations on invoice cancellation without unwinding separate receipts. Check downstream returns, serial eligibility and prior reversal evidence. Recompute PO status and remaining value after each reversal. Run T050 cancellation and rebilling cases.
 - [ ] T107 [US4] Implement `prepareSaleReturnUnits` in `src/lib/uom/sale.ts`. Update `src/lib/sales/return-amount.ts`, `src/lib/sales/return-replay.ts`, `src/lib/sales/split-return.ts` and `src/lib/validation/schemas/sales.ts` for original-sale-line identity, physical allowances and historical financial allocation.
 - [ ] T108 [P] [US4] Adapt `src/lib/sales/loyalty-return.ts`, `src/lib/commissions/posting.ts` and `src/lib/commissions/reversals.ts` to use applicable historical allocation fractions while retaining existing loyalty and commission policies. Run the T100 two-tenant commission posting and reversal suite.
 - [ ] T109 [US4] Have the restaurant lead integrate `prepareSaleReturnUnits` into `src/app/api/sales/route.ts` under original invoice locks. Preserve work-order-before-invoice ordering, tender caps, shift validation, physical serial returns and atomic financial rollback. Reload actual entitlements and recompute under lock regardless of preview results.
@@ -293,15 +293,15 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 - [ ] T117 [P] [US7] Write exact consumption tests in `src/lib/uom/__tests__/consumption.test.ts`. Cover gram/kilogram and millilitre/litre conversion, rational yield, portions, `900 g` with 10% waste, sub-gram precision, aggregation boundaries and prohibited inferred density.
 - [ ] T118 [P] [US7] Write ingredient persistence tests in `src/lib/uom/__tests__/recipes.pglite.test.ts`. Verify four-decimal inputs, exact `numeric(32,13)` equivalents, configured contexts, incompatible units, historical labels, exact cost and physical posting refusal.
 - [ ] T119 [P] [US7] Write waste tests in `src/lib/uom/__tests__/waste.pglite.test.ts` for 100 g and 250 g costs, structured identity, mismatching factors, wrong-item mappings, unresolved legacy labels and zero additional movement, reservation or ledger effects.
-- [ ] T120 [P] [US7] Write ordinary and split settlement tests in `src/lib/uom/__tests__/restaurant-settlement.pglite.test.ts`. Cover `8.000 KWD` versus two `4.000 KWD` payments, once-only ingredient deduction, reopening, replay, combined precision, complete rollback and physical split consistency. Cover separate invoice shares of a five-piece carton per H02 and an exactly allocatable split. Test physical return caps, independent void, reissue and replay. Contrast two 0.0025 kg ingredient contributions with two independently returnable lines.
+- [ ] T120 [P] [US7] Write ordinary and split settlement tests in `src/lib/uom/__tests__/restaurant-settlement.pglite.test.ts`. Cover `8.000 KWD` versus two `4.000 KWD` payments, once-only ingredient deduction, reopening, replay, combined precision, complete rollback and physical split consistency. Exercise FR-040.AC-6–9 with two 3.000 KWD bills owning two and three pieces. Check B’s one-piece preview and refund of 1.000 KWD, cross-bill and excess refusals, missing, fractional and non-conserving splits, independent void, reissue on delivery and ordinary bills, and replay. Test returns and GL effects through real handlers. Contrast two 0.0025 kg ingredient contributions with two independently returnable lines. Verify distinct replacement line IDs, no reuse of voided entitlement, unpaid redistribution and unchanged historical share handling.
 
 ### Implementation
 
 - [ ] T121 [US7] Implement `src/lib/uom/consumption.ts` with exact rational yield and waste calculations, compatible demand grouping by tenant, posting, location, item and direction, final physical validation and precomputed ingredient lock sets.
 - [ ] T122 [US7] Integrate configured ingredient snapshots and exact costing in `src/lib/validation/schemas/restaurant.ts`, `src/lib/recipes/ingredients.ts`, `src/lib/recipes/cost.ts`, `src/app/api/recipes/route.ts`, `src/app/api/recipes/[id]/route.ts`, `src/app/api/recipes/[id]/ingredients/route.ts` and `src/app/api/recipes/[id]/ingredients/[ingredientId]/route.ts`.
 - [ ] T123 [P] [US7] Integrate structured waste entries and exact log-only cost in `src/lib/validation/schemas/waste-log.ts`, `src/app/api/waste-log/route.ts` and `src/app/api/waste-log/summary/route.ts`. Retain entered labels and historical records.
-- [ ] T124 [US7] Coordinate accepted restaurant line snapshots in `src/app/api/restaurant-orders/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts`, `src/app/api/restaurant-orders/[id]/items/route.ts`, `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts` and `src/app/api/restaurant-orders/[id]/split/route.ts`. Preserve integer portions and existing modifier and kitchen rules.
-- [ ] T125 [US7] Coordinate physical split allocation and once-only ingredient planning in `src/lib/pos/restaurant-bill.ts`, `src/lib/pos/restaurant-bill-split.ts`, `src/lib/pos/restaurant-bill-split-apply.ts`, `src/lib/pos/split-issuance.ts` and `src/lib/sales/split-return.ts`. Retain existing commercial split fractions and restrictions. Persist exact base allocations with split ancestry independently of rounded `postingQuantity`. Apply H02 only after owner resolution. Validate whole pieces, conservation and remaining entitlement on return, void and reissue.
+- [ ] T124 [US7] Coordinate accepted restaurant line snapshots in `src/app/api/restaurant-orders/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts`, `src/app/api/restaurant-orders/[id]/items/route.ts`, `src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts` and `src/app/api/restaurant-orders/[id]/split/route.ts`. Preserve integer portions and existing modifier and kitchen rules. Validate explicit `allocatedBaseQuantity` per line and bill before issuance. Keep the split request validation and error responses consistent with FR-040.
+- [ ] T125 [US7] Coordinate physical split allocation and once-only ingredient planning in `src/lib/pos/restaurant-bill.ts`, `src/lib/pos/restaurant-bill-split.ts`, `src/lib/pos/restaurant-bill-split-apply.ts`, `src/lib/pos/split-issuance.ts`, `src/lib/pos/restaurant-bill-void-split.ts` and `src/lib/sales/split-return.ts`. Retain existing commercial split fractions and restrictions. Persist whole-piece counts and split ancestry on bill part lines and issued sale lines independently of rounded `postingQuantity`. Use the owning bill’s amount and count for T104 preview and final refund. Validate whole pieces, conservation and remaining entitlement on return, void and reissue. Carry counts into split digests and fresh replacement lines. Derive returned commercial fractions from the allocated physical share under §1.7.
 - [ ] T126 [US7] Have the restaurant lead integrate the complete ingredient lock set and shared consumption plan into `src/app/api/sales/route.ts` before tracked writes. Make ordinary settlement and `finishSplit` consume the same validated demand under the existing order-level movement guard.
 
 **Checkpoint** Recipe costing retains exact intermediates. Physical posting follows Q3-A. Ordinary and split settlement deduct once. Waste remains log-only.
@@ -342,8 +342,8 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 
 ### US2 — Purchasing and receiving
 
-- [ ] T135 [P] Integrate selected quantities, commercial prices, equivalent base quantities, totals and exact quotation comparisons in `src/app/(dashboard)/purchase-orders/[id]/page.tsx`, `src/app/(dashboard)/purchases/[id]/page.tsx`, `src/app/c/[slug]/supplier-quotations/page.tsx`, `src/app/c/[slug]/supplier-quotations/[id]/page.tsx`, `src/app/c/[slug]/supplier-quotations/compare/page.tsx` and `src/app/c/[slug]/suppliers/page.tsx`. Wire scanning on the purchase detail editor to T115 with purchase context, supplier, warehouse and source. Preserve the returned mapping, factor, price source and exact rate on refresh and submit. Run T018 through posting.
-- [ ] T136 [P] Update `src/components/modals/ReceiveItemsModal.tsx` and `src/components/modals/CreatePurchaseInvoiceModal.tsx` to distinguish ordered, previously received, outstanding, received, accepted and rejected quantities in both representations. Preserve receipt-backed invoicing protection.
+- [ ] T135 [P] Integrate selected quantities, commercial prices, equivalent base quantities, totals and exact quotation comparisons in `src/app/(dashboard)/purchase-orders/[id]/page.tsx`, `src/app/(dashboard)/purchases/[id]/page.tsx`, `src/app/c/[slug]/supplier-quotations/page.tsx`, `src/app/c/[slug]/supplier-quotations/[id]/page.tsx`, `src/app/c/[slug]/supplier-quotations/compare/page.tsx` and `src/app/c/[slug]/suppliers/page.tsx`. Wire scanning on the purchase detail editor to T115 with purchase context, supplier, warehouse and source. Preserve the returned mapping, factor, price source and exact rate on refresh and submit. Run T018 through posting. Display active invoices and remaining billable sources after each partial invoice.
+- [ ] T136 [P] Update `src/components/modals/ReceiveItemsModal.tsx` and `src/components/modals/CreatePurchaseInvoiceModal.tsx` to distinguish ordered, previously received, outstanding, received, accepted and rejected quantities in both representations. Preserve receipt-backed invoicing protection. Support alternate receipt mappings and prorated PO balances. Allow subsequent invoices up to accepted unbilled amounts and send a fresh UUID `Idempotency-Key` per invoice command and retain the same key on retries.
 
 ### US5 — Deferred transactions
 
@@ -352,12 +352,12 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 ### US3 and US6 — Checkout and scanning
 
 - [ ] T138 Integrate exact mapping selection, scanning, commercial line identity, physical availability and structured checkout/hold projections in `src/components/pos/types.ts`, `src/app/(dashboard)/pos/page.tsx`, `src/app/c/[slug]/pos/page.tsx`, `src/components/pos/CartPanel.tsx` and `src/components/pos/ProductGrid.tsx`.
-- [ ] T139 Update `src/components/pos/WeightInputModal.tsx`, `src/components/pos/SerialPickerModal.tsx`, `src/components/pos/SaleSuccessModal.tsx`, `src/components/pos/POSPaymentModal.tsx` and `src/components/pos/BillSplitPanel.tsx` to preserve measured charges, physical serial counts, accepted summaries, payment intent and split identity.
+- [ ] T139 Update `src/components/pos/WeightInputModal.tsx`, `src/components/pos/SerialPickerModal.tsx`, `src/components/pos/SaleSuccessModal.tsx`, `src/components/pos/POSPaymentModal.tsx` and `src/components/pos/BillSplitPanel.tsx` to preserve measured charges, physical serial counts, accepted summaries, payment intent and split identity. Collect and validate explicit whole-piece allocations per bill, showing the parent total and unallocated count.
 - [ ] T140 [P] Integrate explicit selected mappings, quantity and price refresh, distinct lines and historical detail presentation in `src/app/(dashboard)/sales/page.tsx`, `src/app/c/[slug]/sales/page.tsx` and `src/app/(dashboard)/sales/[id]/page.tsx`.
 
 ### US4 — Customer and supplier returns
 
-- [ ] T141 Implement `src/components/uom/ReturnUnitSelector.tsx` and integrate it into `src/components/pos/ReturnLookupModal.tsx`, `src/app/(dashboard)/sales/[id]/page.tsx` and `src/app/(dashboard)/purchases/[id]/page.tsx`. Show original prices, remaining physical entitlement, compatible units, server refund previews and tender caps. Use the T104 preview API and refresh the remaining entitlement on posting refusal.
+- [ ] T141 Implement `src/components/uom/ReturnUnitSelector.tsx` and integrate it into `src/components/pos/ReturnLookupModal.tsx`, `src/app/(dashboard)/sales/[id]/page.tsx` and `src/app/(dashboard)/purchases/[id]/page.tsx`. Show original prices, remaining physical entitlement, compatible units, server refund previews and tender caps. Use the T104 preview API and refresh the remaining entitlement on posting refusal. Show the owning bill and its remaining pieces for split returns.
 
 ### US3 and US8 — Offline compatibility
 
@@ -395,9 +395,9 @@ description: "Dependency-ordered implementation and acceptance tests for Station
 **Purpose** Produce the complete acceptance evidence and satisfy the heavy-tier delivery gates.
 
 - [ ] T152 Verify every changed multi-lock path against `docs/pospay/LOCK_ORDER.md` and update its verified-path inventory. Include catalogue writes, imports, PO receiving and cancellation, purchase returns, checkout, hold consumption, layaway completion, order fulfilment, sale voids, customer returns and restaurant settlement. Verify implicit FK locks and tracked writes. Compare each row of plan section 6.3, including implicit trigger writes, bulk pricing, estimates, work orders, supplier sources and offline replay. Record first tracked write and acquired parent order for each.
-- [ ] T153 Audit the acceptance evidence in `specs/018-units-of-measure/tasks.md` against `specs/018-units-of-measure/spec.md`. Verify all 414 numbered functional acceptance criteria, 65 story scenarios, 18 success criteria and 60 refusal pairs have independently identifiable tests or applicable documented checks. Inspect explicit tenant predicates, exact-money arithmetic and ui-sdk exceptions. Match negative AC IDs and variants to actual handler calls and state comparisons. Check T019 tenant clock/date evidence and T130 import and prop contracts for every migrated component.
+- [ ] T153 Audit the acceptance evidence in `specs/018-units-of-measure/tasks.md` against `specs/018-units-of-measure/spec.md`. Verify all 425 numbered functional acceptance criteria, 65 story scenarios, 18 success criteria and 61 refusal pairs have independently identifiable tests or applicable documented checks. Inspect explicit tenant predicates, exact-money arithmetic and ui-sdk exceptions. Match negative AC IDs and variants to actual handler calls and state comparisons. Check T019 tenant clock/date evidence and T130 import and prop contracts for every migrated component.
 - [ ] T154 Run focused Jest suites for `src/lib/uom/test-support/fixtures.ts` consumers, `src/lib/db/__tests__/units-of-measure-migration.pglite.test.ts`, `src/lib/db/__tests__/units-of-measure-rls.pglite.test.ts`, `src/lib/db/__tests__/units-of-measure-constraints.pglite.test.ts`, `src/lib/db/__tests__/schema-catalog.pglite.test.ts`, `src/lib/db/__tests__/app-user-grants.pglite.test.ts`, `src/lib/billing/__tests__/delete-tenant-fk-coverage.pglite.test.ts` and `src/components/uom/__tests__/ItemUnitsEditor.test.tsx`. Rehearse representative-volume migration and capture reconciliation through `scripts/reconcile-units-of-measure.ts`. Use plan section 9.3 budgets on PGlite: 10,000 items, 20,000 balances, 50,000 lines, 120 seconds per migration or replay, zero drift and at most three catalogue reads per pass for 1, 50 and 500 lines. Capture indexed plans and Jest discovery excluding the fixture helper.
-- [ ] T155 Run all six dedicated concurrency files under `src/lib/uom/__tests__/` using `npx jest --ci --runInBand --testPathPatterns="uom.*\.pg\.test\.ts$"` against verified disposable local PostgreSQL. Record separate outcomes for all ten race scenarios including both import races. Investigate every unexpected refusal, deadlock or timeout.
+- [ ] T155 Run all six dedicated concurrency files under `src/lib/uom/__tests__/` using `npx jest --ci --runInBand --testPathPatterns="uom.*\.pg\.test\.ts$"` against verified disposable local PostgreSQL. Record separate outcomes for all eleven race scenarios including both import races. Investigate every unexpected refusal, deadlock or timeout.
 - [ ] T156 Run `npx playwright test e2e/tests/critical/units-of-measure.spec.ts` and `npx playwright test e2e/tests/critical/units-of-measure-responsive.spec.ts`. Record every changed screen at 390, 820, 1024 and 1440 px in Arabic RTL and English LTR, including keyboard, touch, focus, 44 px targets, contained tables and `29 pieces / 9.550 KWD` equivalence. Record tenant-zone and clock assertions and verify the T130 wrapper matrix with Jest and TypeScript.
 - [ ] T157 Have the orchestrator run all four gates from `docs/pospay/PIPELINE.md` against the integrated revision. Require passing TypeScript, zero ESLint errors, valid migration numbering and passing Jest. Rerun any load-sensitive failure independently and document the result.
 - [ ] T158 Complete independent read-only review and heavy-tier debate under `docs/pospay/PIPELINE.md` and `.specify/memory/constitution.md`. Resolve surviving findings, add failing regressions before fixes and rerun T154–T157 after each applicable fix round. Respect the three-round local review limit.
@@ -564,34 +564,34 @@ For example, the intersection of `FR-025` and `AC-3` identifies `FR-025.AC-3`. E
 
 ### C. Purchasing and supplier quotations
 
-| Requirement | AC-1 | AC-2 | AC-3 | AC-4 | AC-5 |
-|---|---|---|---|---|---|
-| FR-022 | T048, T050 | T049 | T048, T016, T049, T050 | — | — |
-| FR-023 | T018 | T018 | T018 | — | — |
-| FR-024 | T048, T049 | T049 | T049, T016 | — | — |
-| FR-025 | T049 | T049 | T049, T016 | — | — |
-| FR-026 | T049 | T049 | T049, T016 | — | — |
-| FR-027 | T049 | T049 | T048 | — | — |
-| FR-028 | T050, T049, T099 | T050, T049, T099 | T050, T016 | — | — |
-| FR-029 | T098 | T098, T099 | T099 | T098, T016 | T098, T016 |
-| FR-030 | T048 | T048 | T048 | T048, T016 | — |
-| FR-031 | T050 | T050 | T020 | — | — |
+| Requirement | AC-1 | AC-2 | AC-3 | AC-4 | AC-5 | AC-6 | AC-7 |
+|---|---|---|---|---|---|---|---|
+| FR-022 | T048, T050 | T049 | T048, T016, T049, T050 | — | — | — | — |
+| FR-023 | T018 | T018 | T018 | — | — | — | — |
+| FR-024 | T048, T049 | T049 | T049, T016 | T047, T049, T018 | T049, T016 | — | — |
+| FR-025 | T049 | T049 | T049, T016 | — | — | — | — |
+| FR-026 | T049 | T049 | T049, T016 | — | — | — | — |
+| FR-027 | T049 | T049 | T048 | — | — | — | — |
+| FR-028 | T050, T049, T099 | T050, T049, T099 | T050, T016 | T050, T051, T018 | T050, T051, T016 | T050, T099 | T050, T016 |
+| FR-029 | T098 | T098, T099 | T099 | T098, T016 | T098, T016 | — | — |
+| FR-030 | T048 | T048 | T048 | T048, T016 | — | — | — |
+| FR-031 | T050 | T050 | T020 | — | — | — | — |
 
 ### D. Sales and POS
 
-| Requirement | AC-1 | AC-2 | AC-3 | AC-4 | AC-5 |
-|---|---|---|---|---|---|
-| FR-032 | T018 | T018 | T078, T016 | — | — |
-| FR-033 | T114 | T114 | T130 | — | — |
-| FR-034 | T077 | T077 | T078 | — | — |
-| FR-035 | T077 | T077 | T077 | — | — |
-| FR-036 | T081 | T081, T016 | T081 | T035, T016 | — |
-| FR-037 | T078 | T078 | T078, T016 | — | — |
-| FR-038 | T080 | T080, T012 | T080, T016 | T080, T016 | — |
-| FR-039 | T080 | T080, T016 | T080 | — | — |
-| FR-040 | T081 | T081, T016 | T081, T016 | T081, T120 | T079, T016 |
-| FR-041 | T079, T049, T050 | T079, T098, T099 | T079, T016, T049, T050, T098 | T079, T016, T049, T050, T098 | T079, T016, T049, T050, T098 |
-| FR-042 | T021 | T021 | T018 | — | — |
+| Requirement | AC-1 | AC-2 | AC-3 | AC-4 | AC-5 | AC-6 | AC-7 | AC-8 | AC-9 |
+|---|---|---|---|---|---|---|---|---|---|
+| FR-032 | T018 | T018 | T078, T016 | — | — | — | — | — | — |
+| FR-033 | T114 | T114 | T130 | — | — | — | — | — | — |
+| FR-034 | T077 | T077 | T078 | — | — | — | — | — | — |
+| FR-035 | T077 | T077 | T077 | — | — | — | — | — | — |
+| FR-036 | T081 | T081, T016 | T081 | T035, T016 | — | — | — | — | — |
+| FR-037 | T078 | T078 | T078, T016 | — | — | — | — | — | — |
+| FR-038 | T080 | T080, T012 | T080, T016 | T080, T016 | — | — | — | — | — |
+| FR-039 | T080 | T080, T016 | T080 | — | — | — | — | — | — |
+| FR-040 | T081 | T081, T016 | T081, T016 | T081, T120 | T079, T016 | T120, T018 | T120, T016 | T120, T016 | T120 |
+| FR-041 | T079, T049, T050 | T079, T098, T099 | T079, T016, T049, T050, T098 | T079, T016, T049, T050, T098 | T079, T016, T049, T050, T098 | — | — | — | — |
+| FR-042 | T021 | T021 | T018 | — | — | — | — | — | — |
 
 ### E. Held sales, layaways and sales orders
 
@@ -626,7 +626,7 @@ For example, the intersection of `FR-025` and `AC-3` identifies `FR-025.AC-3`. E
 | FR-059 | T050 | T035 | T078 | — | — |
 | FR-060 | T050 | T078 | T080 | — | — |
 | FR-061 | T012 | T012 | T012 | T078 | T035, T016 |
-| FR-062 | T050 | T047 | T099 | T047, T050, T016 | — |
+| FR-062 | T050 | T047, T050 | T099 | T047, T050, T016 | T047, T050 |
 | FR-063 | T047 | T050 | T047 | T048 | — |
 | FR-064 | T050 | T050 | T020 | — | — |
 | FR-065 | T078 | T120 | T119 | T080 | — |
@@ -728,11 +728,11 @@ Each column identifies the numbered scenario within the corresponding story. For
 |---|---|---|
 | SC-001 | Configure, purchase 48 pieces, sell five, close at 43 | T018, T050, T078 |
 | SC-002 | Commercial and physical consistency across document transitions | T048, T049, T050, T078, T098, T100, T101 |
-| SC-003 | One 96-piece receipt and one 24.000 KWD obligation | T049, T050 |
+| SC-003 | Receipt and invoice reconcile at 96 pieces and 24.000 KWD, then 240 and 60.000 KWD across both invoices | T049, T050, T051 |
 | SC-004 | 29-piece mixed sale under proportional and explicit pricing | T077, T078 |
 | SC-005 | Correct reservation, consumption and release exactly once | T063, T064, T065, T066, T101 |
-| SC-006 | Historical quantities and amounts restored on return or void | T098, T099, T100, T101 |
-| SC-007 | Partial refunds capped and reconciled to zero minor-unit difference | T097, T100, T102 |
+| SC-006 | Historical quantities and amounts restored on return or void | T098, T099, T100, T101, T120 |
+| SC-007 | Partial refunds capped and reconciled to zero minor-unit difference | T097, T100, T102, T120 |
 | SC-008 | Exact supplier comparison of 0.240 versus 0.250 KWD | T048, T020 |
 | SC-009 | Correct packaging resolution for every barcode fixture | T037, T112, T113, T114, T018 |
 | SC-010 | 0.350 kg sale charged once at 0.840 KWD | T012, T080 |
@@ -756,8 +756,8 @@ Each T016 cell requires a named case in this handler matrix. Use the linked crit
 | Criteria and scenarios | Handler and fixtures |
 |---|---|
 | FR-001–012, FR-036.AC-4, FR-061.AC-5, FR-106, US1 | Unit and mapping CRUD. Separate second base, wrong factor, removal and deactivation of sole base, excessive scale, incomplete replacement, each history lock, default and permission variant. Use checkout for prohibited sale selections and purchase entry for step violations. |
-| FR-013–021, FR-032, FR-036–041, FR-058, FR-068, US3 | Purchase creation for asserted base, step, sign and conversion overflow. Receipt for resulting overflow. Checkout for forged factors, mixed lines, shortages, rate, discount, modifier, measurement and serial cases. Resume a corrupt hold for snapshot failure. Test ordinary and split settlement for precision. |
-| FR-022–030, FR-062, FR-067, US2 | Each quotation, PO, receipt and purchase writer for prohibited contexts. PO receive for conflicting factors, repeated lines and mismatched totals, create-invoice for double stock, purchase POST for reconstructed value, quotation comparison for incompatible units, vehicle import for scope. |
+| FR-013–021, FR-032, FR-036–041, FR-058, FR-068, US3 | Purchase creation for asserted base, step, sign and conversion overflow. Receipt for resulting overflow. Checkout for forged factors, mixed lines, shortages, rate, discount, modifier, measurement and serial cases. Resume a corrupt hold for snapshot failure. Test ordinary and split settlement for precision. Use split issue for missing, fractional and non-conserving allocations, then preview and return for sibling and excess claims. |
+| FR-022–030, FR-062, FR-067, US2 | Each quotation, PO, receipt and purchase writer for prohibited contexts. PO receive for conflicting factors, repeated lines and mismatched totals, create-invoice for double stock, unreceived, rejected, duplicate and combined excess claims, wrong amount, missing or malformed key, changed retry payload and ambiguous historical sources, purchase POST for reconstructed value, quotation comparison for incompatible units, vehicle import for scope. |
 | FR-043–049, US5 | Hold write and resumed checkout, competing checkout, layaway completion and sales-order create-invoice. Inspect each original reservation and source separately. |
 | FR-029, FR-050–057, US4 | Customer and supplier return POST handlers for missing, foreign, unrelated and exhausted lines, inactive or incompatible selections, repeat quantities, amounts, tender, shift and GL cases. Repeat applicable validation on both previews. |
 | FR-070–076, US6 | Assignment PUT, lookup GET and POS POST. Separate collisions by source, inactive, ambiguous, unknown, inaccessible and explicitly forbidden warehouse cases. |
@@ -783,7 +783,7 @@ Each T016 cell requires a named case in this handler matrix. Use the linked crit
 | 400 | `UOM_QTY_INVALID`, `UOM_QTY_INCREMENT`, `UOM_QTY_NOT_REPRESENTABLE`, `UOM_QTY_NOT_DIVISIBLE`, `UOM_QTY_OVERFLOW` | T011, T017, T049, T050, T120 |
 | 400 | `UOM_FACTOR_MISMATCH`, `UOM_BASE_QTY_MISMATCH`, `UOM_SNAPSHOT_INVALID` | T013, T015, T049, T063, T078, T119 |
 | 400 | `INSUFFICIENT_STOCK` | T064, T065, T078, T082 |
-| 400 | `UOM_RECEIPT_OVER_QUANTITY`, `UOM_RECEIPT_MISMATCH`, `STOCK_ALREADY_UPDATED` | T049, T050, T051 |
+| 400 | `UOM_RECEIPT_OVER_QUANTITY`, `UOM_RECEIPT_MISMATCH`, `UOM_INVOICE_OVER_QUANTITY`, `STOCK_ALREADY_UPDATED` | T049, T050, T051 |
 | 400 | `UOM_FULFILMENT_OVER_QUANTITY` | T066 |
 | 400 | `UOM_ORIGINAL_LINE_REQUIRED`, `RETURN_LINE_NOT_IN_SALE`, `UOM_RETURN_LINE_MISMATCH` | T098, T100 |
 | 400 | `RETURN_ITEM_OVER_QUANTITY`, `RETURN_ITEM_ALREADY_RETURNED`, `SALE_FULLY_RETURNED`, `UOM_SUPPLIER_RETURN_OVER_QUANTITY` | T098, T100, T102 |
@@ -831,9 +831,20 @@ This milestone is an integration demonstration. Full Station 6.1 acceptance requ
 
 Preserve the existing inventory ledger, valuation policies, reservation timing, accounting policies and three-decimal physical inventory.
 
-Station 6.1 excludes inventory ledger reconstruction, cumulative valuation residual accounting, batches, variants, manufacturing, repacking, catch-weight packaging, inferred density, chained conversions, new hardware protocols, automatic waste deductions, historical stock rescaling and production cleanup.
+Station 6.1 excludes inventory ledger reconstruction, per-movement rounding journals (spec 025), batches, variants, manufacturing, repacking, catch-weight packaging, inferred density, chained conversions, new hardware protocols, automatic waste deductions, historical stock rescaling and production cleanup.
 
-Stations 6.2, 6.3 and 6.7 are independent future work.
+Stations 6.2, 6.3 and 6.7 are future work. Station 6.2 consumes the exact amounts and source quantities from 6.1.
+
+### Deferred Q7-B tests for station 6.2 (spec 025)
+
+T153 checks this handoff against the [movement contract](./spec.md#stock-rounding-differences--station-62-spec-025). These are future test cases in `src/lib/accounting/__tests__/stock-rounding.pglite.test.ts` under spec 025, outside the 6.1 checklist and coverage totals. Exercise real postings and both tenants.
+
+| Spec case | Test name | Required evidence |
+|---|---|---|
+| 025-AC-1 | `receiptAndReplay` | 24 pieces, 10.000 KWD payable, 10.008 inventory, 0.008 credit to 5910 once. |
+| 025-AC-2 | `issuesAndReversals` | 0.008 debit on full issue, exact inverse on return, cancellation and void. Test 1 + 23 issues and a supplier return against the saved basis. |
+| 025-AC-3 | `movementDirections` | Both adjustment signs, consumption, matching transfer legs, zero differences and no movement on receipt-backed billing. Include a rounded-down rate to reverse the difference sign. |
+| 025-AC-4 | `tenantAccountResolution` | Verify default 5910, unmapped fallback 5900, invalid or foreign mapping, neither account available, HTTP 400 `GL_ACCOUNTS_MISSING` and complete rollback. |
 
 ---
 
@@ -862,10 +873,10 @@ Stations 6.2, 6.3 and 6.7 are independent future work.
 | User stories | 8/8 |
 | Numbered story scenarios | 65/65 |
 | Functional requirements | 112/112 |
-| Numbered functional acceptance criteria | 414/414 |
+| Numbered functional acceptance criteria | 425/425 |
 | Success criteria | 18/18 |
-| Stable HTTP refusal pairs | 60/60 |
-| Required concurrency scenarios | 10/10 |
+| Stable HTTP refusal pairs | 61/61 |
+| Required concurrency scenarios | 11/11 |
 | Required viewport-direction combinations | 8/8 |
 
 **Format validation** Sequential checklist IDs, scoped `[P]` markers, story labels, repository-relative file paths and test-first ordering are included. Cross-cutting UI and reporting work is grouped by its consuming stories.
