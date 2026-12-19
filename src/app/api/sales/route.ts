@@ -2073,6 +2073,7 @@ export async function POST(request: NextRequest) {
           if (compareMoney(calculatedSubtotal, finalSubtotal, currency) !== 0) {
             return NextResponse.json({
               error: 'Cart total mismatch. Please refresh and try again.',
+              code: 'SALE_TOTAL_MISMATCH',
             }, { status: 400 })
           }
 
@@ -2172,7 +2173,7 @@ export async function POST(request: NextRequest) {
                 })),
               })
             }
-            return NextResponse.json({ error: 'Cart total mismatch. Please refresh and try again.' }, { status: 400 })
+            return NextResponse.json({ error: 'Cart total mismatch. Please refresh and try again.', code: 'SALE_TOTAL_MISMATCH' }, { status: 400 })
           }
           finalSubtotal = calculatedSubtotal
           finalTotal = moneyNumber(serverTotal, currency)

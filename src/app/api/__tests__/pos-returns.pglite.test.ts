@@ -1047,7 +1047,9 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     })
 
     expect(response.status).toBe(400)
-    expect((await response.json()).error).toBe('Cart total mismatch. Please refresh and try again.')
+    const refusalBody = await response.json()
+    expect(refusalBody.error).toBe('Cart total mismatch. Please refresh and try again.')
+    expect(refusalBody.code).toBe('SALE_TOTAL_MISMATCH')
     await expectNothingWritten()
   })
 

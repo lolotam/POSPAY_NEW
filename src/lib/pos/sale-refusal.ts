@@ -102,6 +102,7 @@ export type SaleRefusalKey =
   | 'posPage.failedToCompleteSale'
   | 'errors.refusalGeneric'
   | 'errors.splitTotalChanged'
+  | 'errors.saleTotalChanged'
   | `errors.deposit.${DepositErrorCode}`
 
 /**
@@ -172,6 +173,10 @@ export function saleRefusalAnswer(
   // The total of a split bill changed under the cashier: the cashier reviews
   // the cart and tries again with the new total.
   if (refusalCode === 'SPLIT_TOTAL_CHANGED') return { kind: 'key', key: 'errors.splitTotalChanged' }
+
+  // The cart total changed under the cashier: the cashier refreshes the cart
+  // and tries again.
+  if (refusalCode === 'SALE_TOTAL_MISMATCH') return { kind: 'key', key: 'errors.saleTotalChanged' }
 
   // Only a localized stock line wins over the catalogued message; raw server
   // English never does.

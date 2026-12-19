@@ -682,7 +682,9 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
   it('refuses a client total of 12.240 for KWD lines summing to 12.239 and writes nothing (F1)', async () => {
     const response = await postFilSale({ subtotal: 12.24, total: 12.24, amountPaid: 12.24 })
     expect(response.status).toBe(400)
-    expect((await response.json()).error).toBe('Cart total mismatch. Please refresh and try again.')
+    const refusalBody = await response.json()
+    expect(refusalBody.error).toBe('Cart total mismatch. Please refresh and try again.')
+    expect(refusalBody.code).toBe('SALE_TOTAL_MISMATCH')
     await expectNoSaleWrites()
   })
 
@@ -1165,7 +1167,9 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
   ])('refuses $scenario and writes nothing (F1)', async ({ overrides }) => {
     const response = await postFilSale(overrides)
     expect(response.status).toBe(400)
-    expect((await response.json()).error).toBe('Cart total mismatch. Please refresh and try again.')
+    const refusalBody = await response.json()
+    expect(refusalBody.error).toBe('Cart total mismatch. Please refresh and try again.')
+    expect(refusalBody.code).toBe('SALE_TOTAL_MISMATCH')
     await expectNoSaleWrites()
   })
 

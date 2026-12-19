@@ -164,6 +164,18 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
     expect(arPosCheckout.errors.splitTotalChanged).toBe('تغيّر الإجمالي. راجع السلة وحاول مرة أخرى.')
   })
 
+  it('tells the cashier to refresh the cart when the cart total changed', () => {
+    expect(saleRefusalAnswer(400, {
+      error: 'Cart total mismatch. Please refresh and try again.',
+      code: 'SALE_TOTAL_MISMATCH',
+    })).toEqual({
+      kind: 'key',
+      key: 'errors.saleTotalChanged',
+    })
+    expect(enPosCheckout.errors.saleTotalChanged).toBe('The cart total changed. Refresh the cart and try again.')
+    expect(arPosCheckout.errors.saleTotalChanged).toBe('تغيّر إجمالي السلة. حدّث السلة وحاول مرة أخرى.')
+  })
+
   it('answers a 409 with a refusal of the request, whatever its code is', () => {
     expect(classifyResponse(409, { body: { code: 'DEPOSIT_CHANGED' } })).toBe('rejected')
     expect(classifyResponse(409, { body: { code: 'SPLIT_TOTAL_CHANGED' } })).toBe('rejected')
