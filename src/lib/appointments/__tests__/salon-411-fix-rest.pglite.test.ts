@@ -463,7 +463,10 @@ describe('F4 (P1): one sale per appointment even without an applied deposit', ()
 })
 
 describe('F5 (P1): a Wamd refund refuses a phone that is not the customer mobile', () => {
-  it('refuses a destination that differs from the customer verified mobile', async () => {
+  it.each([
+    ['another number', '+96550000002'],
+    ["the salon's own Wamd number", '+96512345678'],
+  ])('refuses %s as the Wamd refund destination', async (_label, destination) => {
     const company = await seedCompany(true)
     const appointmentId = await seedAppointment(company, { day: '2099-01-02', status: 'scheduled' })
     await query("UPDATE customers SET phone='+96550000001', mobile_phone='+96550000001' WHERE id=$1", [company.customer])
@@ -474,7 +477,7 @@ describe('F5 (P1): a Wamd refund refuses a phone that is not the customer mobile
       WHERE deposit_id=$1 AND purpose='cancel'`, [depositId])).rows[0]
     const refundId = refundRow?.id as string
     const selected = await selectRefund(bookingRequest('POST', {
-      version: 1, method: 'wamd', amount: '2.000', destination: '+96550000002',
+      version: 1, method: 'wamd', amount: '2.000', destination,
     }, randomUUID()), refundCtx(appointmentId, refundId))
     const selectedBody = await selected.json() as { code?: string; error?: string }
     const instructionCount = (await query(`SELECT count(*)::int AS count FROM service_deposit_refund_instructions
@@ -547,54 +550,66 @@ describe('F6 (P1): a bank refund selected from account A confirms against A', ()
   }, 120000)
 })
 
-describe('F7 (P1): a deposit with an unpaid adjustment stays visible and decidable on no-show', () => {
-  it('lists the overdue visit and allows deciding on the free 3.000 after no_show', async () => {
-    const company = await seedCompany(true)
-    const appointmentId = await seedAppointment(company, { day: '2020-01-01', status: 'scheduled' })
-    const depositId = await seedDeposit(company, appointmentId, [{ amount: '5.000', posted: true }], '5.000')
-    await pglite.transaction(async tx => {
-      await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
-        branch_id,requested_by,approved_by,reason,state)
-        VALUES ($1,$2,$3,gen_random_uuid(),'adjustment','2.000','KWD',$4,$5,$5,'Approved partial refund','due')`,
-      [randomUUID(), company.tenantId, depositId, company.east, company.actor])
-      await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
-    })
+it('F7 (by design, round-6 e5): refund_due with a free remainder stays out of the no-show list until the last refund settles', async () => {
+  const company = await seedCompany(true)
+  const appointmentId = await seedAppointment(company, { day: '2020-01-01', status: 'scheduled' })
+  const depositId = await seedDeposit(company, appointmentId, [{ amount: '5.000', posted: true }], '5.000')
+  const intent = { action: 'decrease', amount: '2.000', expectedVersion: 1, reason: 'Approved partial refund' }
+  const issued = await approve(bookingRequest('POST', intent, randomUUID()), ctx(appointmentId))
+  expect(issued.status).toBe(201)
+  const { approvalId } = await issued.json()
+  const adjusted = await adjust(bookingRequest('POST', { ...intent, approvalId }, randomUUID()), ctx(appointmentId))
+  expect(adjusted.status).toBe(200)
 
-    const listingResponse = await attention(bookingRequest('GET', undefined, undefined,
-      { customerId: company.customer }))
-    const listingBody = await listingResponse.json() as {
-      rows: { id: string; status: string; state: string; amount: string }[]
+  const listedVisit = async () => {
+    const response = await attention(bookingRequest('GET', undefined, undefined, { customerId: company.customer }))
+    expect(response.status).toBe(200)
+    const { rows } = await response.json() as {
+      rows: { id: string; status: string; state: string; amount: string; canDecide: boolean;
+        version: number; depositVersion: number }[]
     }
-    const listed = listingBody.rows.find(row => row.id === appointmentId) ?? null
+    return rows.find(row => row.id === appointmentId)
+  }
 
-    const marked = await status(bookingRequest('POST', {
-      action: 'no_show', expectedVersion: 1,
-    }, randomUUID()), ctx(appointmentId))
-    const booking = (await query('SELECT version FROM service_appointments WHERE id=$1',
-      [appointmentId])).rows[0]
-    const deposit = (await query('SELECT version, state FROM service_deposits WHERE id=$1',
-      [depositId])).rows[0]
-    const decided = await disposition(bookingRequest('POST', {
-      method: 'refund', amount: '3.000',
-      expectedAppointmentVersion: booking?.version,
-      expectedDepositVersion: deposit?.version,
-    }, randomUUID()), ctx(appointmentId))
-    const decidedBody = await decided.json() as { code?: string; error?: string }
-    expect({
-      listingStatus: listingResponse.status,
-      listed: listed && { id: listed.id, status: listed.status, state: listed.state, amount: listed.amount },
-      markedStatus: marked.status,
-      dispositionStatus: decided.status,
-      dispositionCode: decidedBody.code ?? decidedBody.error ?? '',
-    }).toMatchObject({
-      listingStatus: 200,
-      listed: expect.objectContaining({ id: appointmentId, status: 'scheduled', state: 'refund_due',
-        amount: '5.000' }),
-      markedStatus: 200,
-      dispositionStatus: 200,
-    })
-  }, 120000)
-})
+  const pending = await withTenant(company.session, async tx => {
+    const [deposit] = await tx.select().from(serviceDeposits).where(eq(serviceDeposits.id, depositId))
+    const { reserved, free } = await readDepositLiability(tx, deposit)
+    return { state: deposit.state, reserved, free }
+  })
+  expect(pending).toEqual({ state: 'refund_due', reserved: BigInt(2000), free: BigInt(3000) })
+  expect(await listedVisit()).toBeUndefined()
+
+  const refundId = (await query(`SELECT id FROM service_deposit_refunds
+    WHERE deposit_id=$1 AND purpose='adjustment' AND state='due'`, [depositId])).rows[0].id as string
+  const payoutCtx = refundCtx(appointmentId, refundId)
+  const selected = await selectRefund(bookingRequest('POST', {
+    method: 'cash', amount: '2.000', version: 1,
+  }, randomUUID()), payoutCtx)
+  expect(selected.status).toBe(200)
+  expect(await listedVisit()).toBeUndefined()
+  const confirmed = await confirmRefund(bookingRequest('POST', {
+    version: 2, reference: 'f7-partial-cash', confirmed: true,
+    openingId: company.register.openingId, profileId: company.register.profileId,
+  }, randomUUID()), payoutCtx)
+  expect(confirmed.status).toBe(200)
+  expect(await confirmed.json()).toMatchObject({ id: refundId, state: 'confirmed' })
+
+  const overdue = await listedVisit()
+  expect(overdue).toMatchObject({ status: 'scheduled', state: 'held', amount: '3.000' })
+  const marked = await status(bookingRequest('POST', {
+    action: 'no_show', expectedVersion: overdue?.version,
+  }, randomUUID()), ctx(appointmentId))
+  expect(marked.status).toBe(200)
+
+  const missed = await listedVisit()
+  expect(missed).toMatchObject({ status: 'no_show', state: 'decision_due', amount: '3.000', canDecide: true })
+  const decided = await disposition(bookingRequest('POST', {
+    method: 'refund', amount: '3.000',
+    expectedAppointmentVersion: missed?.version,
+    expectedDepositVersion: missed?.depositVersion,
+  }, randomUUID()), ctx(appointmentId))
+  expect(decided.status).toBe(200)
+}, 120000)
 
 describe('F8 (P2): the booking deposit data exposes the remaining liability after a partial refund', () => {
   it('exposes remaining 2.000 after collecting 3.000 and settling a 1.000 adjustment refund', async () => {

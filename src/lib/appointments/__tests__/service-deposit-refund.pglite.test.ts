@@ -19,6 +19,7 @@ async function refundFixture(source: 'cash' | 'card' | 'knet' | 'wamd' | 'bank_t
   await seedBookingEvidence(pg.query.bind(pg), a, id)
   await pg.query('UPDATE items SET selling_price = 8 WHERE id = $1', [a.item])
   await pg.query("UPDATE tenants SET salon_wamd_mobile = '+96512345678' WHERE id=$1", [a.tenantId])
+  await pg.query("UPDATE customers SET mobile_phone='+96550000001' WHERE id=$1", [a.customer])
   await pg.query(`INSERT INTO modes_of_payment (tenant_id,name,type,method_key,default_account_id)
     VALUES ($1,'Card','bank','card',$2),($1,'KNET','bank','knet',$2)`, [a.tenantId, a.bank])
   login(a)
@@ -65,11 +66,13 @@ it.each([['cash', 'cash'], ['knet', 'wamd'], ['card', 'bank_transfer'], ['wamd',
   const { a, id, refundId } = await refundFixture(source)
   const params = Promise.resolve({ id, refundId })
   await pg.query("UPDATE users SET role = 'cashier' WHERE id = $1", [a.actor])
-  const destination = method === 'wamd' ? { destination: '+96512345678' }
+  const destination = method === 'wamd' ? { destination: '+96550000001' }
     : method === 'bank_transfer' ? { destination: 'GB82WEST12345698765432' } : {}
   const claim = await select(request('POST', { method, amount: '2', version: 1, ...destination }, randomUUID()), { params })
   expect(claim.status).toBe(200)
-  expect(JSON.stringify(await claim.json())).not.toContain('12345678')
+  const response = JSON.stringify(await claim.json())
+  expect(response).not.toContain('12345678')
+  expect(response).not.toContain('50000001')
   const key = randomUUID()
   const payout = { version: 2, reference: 'payout-voucher', confirmed: true,
     ...(method === 'cash' ? { openingId: a.register.openingId, profileId: a.register.profileId } : {}) }
@@ -127,9 +130,9 @@ it('preserves uncertainty and replaces a claim only with nonpayment proof', asyn
   const { a, id, refundId } = await refundFixture()
   const params = Promise.resolve({ id, refundId })
   expect((await select(request('POST', { method: 'wamd', amount: '2.001', version: 1,
-    destination: '+96512345678' }, randomUUID()), { params })).status).toBe(422)
+    destination: '+96550000001' }, randomUUID()), { params })).status).toBe(422)
   expect((await select(request('POST', { method: 'wamd', amount: '2', version: 1,
-    destination: '+96512345678' }, randomUUID()), { params })).status).toBe(200)
+    destination: '+96550000001' }, randomUUID()), { params })).status).toBe(200)
   expect((await reconcile(request('POST', { version: 2, outcome: 'unknown', reference: 'bank investigating' },
     randomUUID()), { params })).status).toBe(200)
   expect((await reconcile(request('POST', { version: 3, outcome: 'unpaid', reference: 'bank confirmed no payout' },

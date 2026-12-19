@@ -139,8 +139,9 @@ export async function disposeNoShow(tx: TenantDb, session: TenantSessionContext,
     }
     const total = creditParts.reduce((sum, part) => sum + part.share, BigInt(0))
     if (total !== free) throw new Error('DEPOSIT_INVALID_BALANCE')
+    const creditEventId = randomUUID()
     const creditTransactionId = await convertDepositCredit(tx, {
-      tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId: randomUUID(),
+      tenantId, customerId: deposit.customerId, sourceId: deposit.id, actorId: access.actor.id, eventId: creditEventId,
       amount: fromMinor(total, deposit.currency), currency: deposit.currency,
       date: new Intl.DateTimeFormat('sv-SE', { timeZone: booking.timeZone }).format(now),
       allocations: creditParts.map(part => ({ accountId: part.accountId, amount: part.amount, posted: part.posted })),
@@ -150,10 +151,11 @@ export async function disposeNoShow(tx: TenantDb, session: TenantSessionContext,
     // money came from.
     let sequence = facts.at(-1)?.sequence ?? 0
     let balance = free
-    for (const part of creditParts) {
+    for (const [index, part] of creditParts.entries()) {
       const before = balance
       balance -= part.share
-      await appendDepositEvent(tx, { id: randomUUID(), tenantId, depositId: deposit.id, operationId: key,
+      await appendDepositEvent(tx, { id: index === 0 ? creditEventId : randomUUID(),
+        tenantId, depositId: deposit.id, operationId: key,
         kind: 'credit', sequence: ++sequence, amount: part.amount, currency: deposit.currency, branchId: booking.branchId,
         actorId: access.actor.id, actorKind: 'staff', approverId: access.actor.id, reason: 'No-show credit decision',
         sourceEventId: part.eventId, creditTransactionId,

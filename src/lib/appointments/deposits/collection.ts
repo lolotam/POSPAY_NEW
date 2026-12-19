@@ -9,7 +9,7 @@ import { readDepositBankMode } from '@/lib/accounting/modes-of-payment'
 import { bookingClock } from '../booking/create'
 import { bookingFailure, bookingSuccess, hasBookingConstraint, setBookingLockTimeout } from '../booking/http'
 import { lockBookingRows } from '../booking/transaction'
-import { depositMinor, quoteDepositLines } from './balance'
+import { depositBalance, depositMinor, quoteDepositLines } from './balance'
 import { readDepositFacts } from './liability'
 import { authorizeDepositBranches } from './access'
 import { appendDepositEvent } from './posting'
@@ -119,6 +119,7 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
   const history = deposit ? (await tx.select({
     id: serviceDepositEvents.id, kind: serviceDepositEvents.kind, branchId: serviceDepositEvents.branchId,
     fromBranchId: serviceDepositEvents.fromBranchId, toBranchId: serviceDepositEvents.toBranchId,
+    method: serviceDepositEvents.method,
     occurredAt: serviceDepositEvents.occurredAt, amount: serviceDepositEvents.amount,
   }).from(serviceDepositEvents).where(and(eq(serviceDepositEvents.tenantId, tenantId),
     eq(serviceDepositEvents.depositId, deposit.id))).orderBy(serviceDepositEvents.sequence)).filter(event =>
@@ -136,10 +137,18 @@ export async function readDeposit(tx: TenantDb, session: TenantSessionContext, s
     ? await listDepositOpenings(tx, tenantId, booking.branchId, collecting.actor.id) : []
   const adjustmentOpenings = canApprove && collecting && deposit?.collectingBranchId
     ? await listDepositOpenings(tx, tenantId, deposit.collectingBranchId, collecting.actor.id) : []
+  const balance = deposit && depositBalance({
+    collected: toMinor(deposit.collected, deposit.currency), applied: toMinor(deposit.applied, deposit.currency),
+    refunded: toMinor(deposit.refunded, deposit.currency), credited: toMinor(deposit.credited, deposit.currency),
+    refundReserved: toMinor(deposit.refundReserved, deposit.currency),
+  })
   return bookingSuccess({
     appointmentVersion: booking.version, branchId: booking.branchId,
-    deposit: deposit && { id: deposit.id, version: deposit.version, state: deposit.state, currency: deposit.currency,
+    deposit: deposit && balance && { id: deposit.id, version: deposit.version, state: deposit.state, currency: deposit.currency,
       quotedTotal: deposit.quotedTotal, agreedAmount: deposit.state === 'zero' ? fromMinor(BigInt(0), deposit.currency) : deposit.agreedAmount,
+      applied: deposit.applied, refunded: deposit.refunded, credited: deposit.credited,
+      reserved: deposit.refundReserved, remaining: fromMinor(balance.remaining, deposit.currency),
+      free: fromMinor(balance.free, deposit.currency),
       collected: deposit.collected, collectingBranchId: visibleBranch(collectingBranchId ?? null),
       earnedBranchId: visibleBranch(earnedBranchId ?? null) },
     history, canApprove, adjustmentOpenings, currency: info.currency,

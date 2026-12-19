@@ -70,6 +70,7 @@
     "title": "Service deposit",
     "quote": "Quoted price {amount} {currency}",
     "agreed": "Agreed deposit {amount} {currency}",
+    "remaining": "Remaining deposit {amount} {currency}",
     "loading": "Loading deposit…",
     "loadFailed": "Could not load the deposit.",
     "collected": "Deposit collected",

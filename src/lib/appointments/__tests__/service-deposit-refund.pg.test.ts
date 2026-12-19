@@ -90,7 +90,7 @@ run('manual deposit refund races', () => {
 
   const destinations = {
     bank_transfer: 'GB82WEST12345698765432',
-    wamd: '+96512345678',
+    wamd: '+96550000001',
   } as const
 
   async function applyRefund(client: PoolClient, f: Awaited<ReturnType<typeof seedPgRefundReceipts>>,
@@ -115,6 +115,7 @@ run('manual deposit refund races', () => {
   ] as const)('confirms a multi-receipt %s refund with a balanced ledger (Carbon round 6)', async (method, reference) => {
     await withDepositPgDatabase(url!, async pool => {
       const f = await seedPgRefundReceipts(pool, ['1.000', '2.000'])
+      await pool.query('UPDATE customers SET mobile_phone=$2 WHERE id=$1', [f.a.customer, destinations.wamd])
       const refundId = await seedPgRefundRequest(pool, f, '3.000')
       await inRefundPgSessions(pool, f.a.tenantId, async (a, _b, observer) => {
         const selected = await applyRefund(a, f, refundId, { action: 'selectRefund',

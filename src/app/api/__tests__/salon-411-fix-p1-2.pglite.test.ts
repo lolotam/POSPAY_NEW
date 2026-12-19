@@ -191,6 +191,8 @@ async function saleVoucher(tenantId: string, saleId: string, cashAccountId: stri
   [tenantId, saleId])).rows as { account_id: string; debit: string; credit: string }[]
   const cashDebit = rows.filter(row => row.account_id === cashAccountId)
     .reduce((sum, row) => sum + Number(row.debit), 0)
+  const cashCredits = rows.filter(row => row.account_id === cashAccountId && Number(row.credit) > 0)
+    .map(row => Number(row.credit))
   const receivableDebit = rows.filter(row => row.account_id === receivableAccountId)
     .reduce((sum, row) => sum + Number(row.debit), 0)
   const receivableCredit = rows.filter(row => row.account_id === receivableAccountId)
@@ -200,6 +202,8 @@ async function saleVoucher(tenantId: string, saleId: string, cashAccountId: stri
   return {
     voucherLines: rows.length,
     cashDebit,
+    cashCredits,
+    cashNet: cashDebit - cashCredits.reduce((sum, credit) => sum + credit, 0),
     receivableNet: receivableDebit - receivableCredit,
     balanced: totalDebit === totalCredit,
     totalDebit,
@@ -235,7 +239,9 @@ describe('F2: single-tender cash sale with change posts the net cash debit', () 
 
     const voucher = await saleVoucher(company.tenantId, saleId, company.cash, company.receivable)
     expect(voucher).toMatchObject({
-      cashDebit: 6,
+      cashDebit: 10,
+      cashCredits: [4],
+      cashNet: 6,
       receivableNet: 0,
       balanced: true,
     })
@@ -260,7 +266,9 @@ describe('F2: single-tender cash sale with change posts the net cash debit', () 
 
     const voucher = await saleVoucher(company.tenantId, saleId, company.cash, company.receivable)
     expect(voucher).toMatchObject({
-      cashDebit: 6,
+      cashDebit: 10,
+      cashCredits: [4],
+      cashNet: 6,
       receivableNet: 0,
       balanced: true,
     })
