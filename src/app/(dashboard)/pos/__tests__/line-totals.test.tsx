@@ -253,6 +253,29 @@ afterEach(() => {
 })
 
 describe('The totals of the register of the old POS (station 2.7d)', () => {
+  it('rounds the cash left after credit using the selected KWD step', async () => {
+    const customer = { id: 'customer-1', name: 'Customer' }
+    const defaultFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/customers?all=true') return { ok: true, json: async () => [customer] }
+      if (url === '/api/held-sales') {
+        return { ok: true, json: async () => [{ ...HELD_SALE, customerId: customer.id, customer }] }
+      }
+      if (url === '/api/customers/customer-1/credit') return { ok: true, json: async () => ({ balance: '0.500' }) }
+      return defaultFetch(url, init)
+    })
+
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>)
+    await user.click(await screen.findByRole('button', { name: /Held Sale/i }))
+    await user.click(await screen.findByRole('button', { name: /Recall/i }))
+    await user.click(screen.getByRole('button', { name: 'Pay' }))
+    await user.click(await screen.findByRole('button', { name: 'Use Credit' }))
+    const cash = screen.getByDisplayValue('0.674')
+    await user.click(screen.getByRole('button', { name: 'Round to 1 KWD' }))
+    expect(cash).toHaveValue(1)
+  })
+
   it('does not display an estimated tax from the tenant rate when tax lookup fails', async () => {
     taxContextState.value = null
     tenantTaxRate = '5'

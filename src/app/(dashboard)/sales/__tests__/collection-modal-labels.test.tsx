@@ -173,6 +173,17 @@ beforeEach(() => {
 })
 
 describe('Station 1.9c.ii: the window that collects a payment', () => {
+  it('rounds the dashboard cash balance after credit to the selected KWD step', async () => {
+    mockFetch(COMPANY_PAYMENTS)
+    fetchMock.mockResolvedValueOnce(answer(COMPANY_PAYMENTS)).mockResolvedValueOnce(answer({ balance: '7.000' }))
+    await openWindow(<DashboardSalesPage />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Use Credit' }))
+    const cash = screen.getByDisplayValue('13')
+    fireEvent.click(screen.getByRole('button', { name: 'Round to 5 KWD' }))
+    expect(cash).toHaveValue(15)
+  })
+
   it('labels the figure of a scoped person on the dashboard screen', async () => {
     mockFetch(SCOPED_PAYMENTS)
     await openWindow(<DashboardSalesPage />)
