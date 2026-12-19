@@ -7,6 +7,14 @@ import {
 } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
+import { ROLE_PERMISSIONS } from '@/lib/auth/roles'
+
+// The permission helpers import next/server, which the jsdom runtime has no
+// Request for.
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/c/test-shop/pos',
@@ -15,13 +23,16 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'test-shop' }),
 }))
 
+const mockSession = { role: 'manager', businessType: 'retail' }
+const mockDeniedPermissions = new Set<string>()
+
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
     data: {
       user: {
         id: 'user-1',
-        role: 'manager',
-        businessType: 'retail',
+        role: mockSession.role,
+        businessType: mockSession.businessType,
         tenantId: 'tenant-1',
         tenantSlug: 'test-shop',
       },
@@ -34,12 +45,10 @@ jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
 
-// The register reads the permissions of the person; this suite is about the
-// reads of the register, so the person may do everything.
-jest.mock('@/hooks/usePermission', () => ({
-  usePermission: () => true,
-  useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
-}))
+// The suite uses the real permission hooks: the server answer of
+// /api/role-permissions/effective is the one that decides what the person may
+// do, so a role and a company override are tested through the same path as
+// the register.
 jest.mock('@/hooks/useDebounce', () => ({ useDebouncedValue: (value: unknown) => value }))
 jest.mock('@/hooks/usePrint', () => ({ quickPrint: jest.fn() }))
 jest.mock('@/hooks/useCurrency', () => ({ useCurrency: () => ({ currency: 'KWD' }) }))
@@ -201,9 +210,13 @@ describe('POSPage company-only reads', () => {
       hold?: Promise<void>
       holdScope?: Promise<void>
       holdCostCenters?: Promise<void>
+      holdPermissions?: Promise<void>
       failAccounting?: boolean
       taxContextFails?: boolean
+      taxContextHasCostCenters?: boolean
       costCenters?: unknown
+      permissionsStatus?: number
+      permissionsFail?: boolean
     } = {},
   ): void {
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -215,9 +228,35 @@ describe('POSPage company-only reads', () => {
         if (options.holdScope) await options.holdScope
         return ok(scope)
       }
+      if (url === '/api/role-permissions/effective') {
+        // The effective grants are still on their way.
+        if (options.holdPermissions) await options.holdPermissions
+        if (options.permissionsFail) throw new Error('permissions unavailable')
+        if (options.permissionsStatus === 503) {
+          return {
+            ok: false,
+            status: 503,
+            json: async () => ({ error: 'Permissions are temporarily unavailable' }),
+          } as Response
+        }
+        const permissions: Record<string, boolean> = {}
+        for (const [permission, roles] of Object.entries(ROLE_PERMISSIONS)) {
+          permissions[permission] = mockSession.role === 'owner' || (roles as readonly string[]).includes(mockSession.role)
+        }
+        for (const denied of mockDeniedPermissions) permissions[denied] = false
+        return ok({
+          permissions,
+          allowedOrderTypes: ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+          canDispatchDelivery: true,
+        })
+      }
       if (url === '/api/sales/tax-context') {
         if (options.taxContextFails) throw new Error('tax context unavailable')
-        return ok({ templates: [], defaultTemplateId: null })
+        return ok({
+          templates: [],
+          defaultTemplateId: null,
+          hasCostCenters: options.taxContextHasCostCenters ?? false,
+        })
       }
       if (url.startsWith('/api/pos-opening-entries')) return ok({ shift: SHIFT })
       if (url.startsWith('/api/accounting/cost-centers')) {
@@ -240,19 +279,23 @@ describe('POSPage company-only reads', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockSession.role = 'manager'
+    mockSession.businessType = 'retail'
+    mockDeniedPermissions.clear()
     urls = []
     posts = []
     bodies = []
     __resetMyScopeCacheForTests()
+    __resetSharedReadsForTests()
   })
 
   afterEach(() => {
     global.fetch = originalFetch
   })
 
-  function renderPage() {
+  function renderPage(company: CompanyContext = COMPANY) {
     return renderWithIntl(
-      <CompanyContextProvider value={COMPANY}>
+      <CompanyContextProvider value={company}>
         <POSPage />
       </CompanyContextProvider>,
     )
@@ -282,6 +325,114 @@ describe('POSPage company-only reads', () => {
       expect(urls).toContain('/api/accounting/settings')
       expect(urls).toContain('/api/accounting/cost-centers?all=true')
     })
+  })
+
+  it('reads no accounting endpoint for a cashier and prices with the sales tax context', async () => {
+    mockSession.role = 'cashier'
+    mockFetch({ mode: 'company' })
+
+    renderPage()
+
+    expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+    await waitFor(() => expect(urls).toContain('/api/sales/tax-context'))
+    expect(urls).not.toContain('/api/accounting/tax-templates?all=true')
+    expect(urls).not.toContain('/api/accounting/settings')
+    expect(urls).not.toContain('/api/accounting/cost-centers?all=true')
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+  })
+
+  it('still reads the tax templates, the accounting settings and the cost centers for an owner', async () => {
+    mockSession.role = 'owner'
+    mockFetch({ mode: 'company' })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(urls).toContain('/api/accounting/tax-templates?all=true')
+      expect(urls).toContain('/api/accounting/settings')
+      expect(urls).toContain('/api/accounting/cost-centers?all=true')
+    })
+  })
+
+  it('refuses the accounting reads of a manager whose viewAccounting is taken away by the company', async () => {
+    // The company took viewAccounting from the manager: the default of the
+    // role may not open the accounting reads before the effective grants arrive.
+    mockSession.role = 'manager'
+    mockDeniedPermissions.add('viewAccounting')
+    mockFetch({ mode: 'company' })
+
+    renderPage()
+
+    expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+    await waitFor(() => expect(urls).toContain('/api/sales/tax-context'))
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+  })
+
+  it('starts no pricing or accounting read until the effective permissions resolve', async () => {
+    let releasePermissions!: () => void
+    const heldPermissions = new Promise<void>((resolve) => {
+      releasePermissions = resolve
+    })
+    mockFetch({ mode: 'company' }, { holdPermissions: heldPermissions })
+
+    renderPage()
+
+    expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+    await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+    await act(async () => {})
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+    expect(urls).not.toContain('/api/sales/tax-context')
+
+    releasePermissions()
+    await waitFor(() => {
+      expect(urls).toContain('/api/accounting/tax-templates?all=true')
+      expect(urls).toContain('/api/accounting/settings')
+      expect(urls).toContain('/api/accounting/cost-centers?all=true')
+    })
+  })
+
+  it('requires a cost center at checkout for a cashier when the tax context reports active cost centers', async () => {
+    mockSession.role = 'cashier'
+    mockFetch({ mode: 'company' }, { taxContextHasCostCenters: true })
+    const user = userEvent.setup({ delay: null })
+
+    renderPage()
+
+    await user.click(await screen.findByTestId('add-item'))
+    await waitFor(() =>
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+    )
+    expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+
+    await user.click(screen.getByTestId('force-complete'))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Cost Center is required. Please configure a Cost Center in your POS Profile settings.',
+      ),
+    )
+    expect(posts).not.toContain('/api/sales')
+  })
+
+  it('does not require a cost center when the accounting list has only inactive cost centers', async () => {
+    mockSession.role = 'manager'
+    mockFetch(
+      { mode: 'company' },
+      { costCenters: { data: [{ id: 'cc-1', name: 'Old branch', isGroup: false, isActive: false }] } },
+    )
+    const user = userEvent.setup({ delay: null })
+
+    renderPage()
+
+    await user.click(await screen.findByTestId('add-item'))
+    await waitFor(() =>
+      expect(screen.getByTestId('open-payment')).toHaveAttribute('data-payment-disabled', 'false'),
+    )
+
+    await user.click(screen.getByTestId('force-complete'))
+    await act(async () => {})
+    expect(toast.error).not.toHaveBeenCalledWith(
+      'Cost Center is required. Please configure a Cost Center in your POS Profile settings.',
+    )
   })
 
   describe('the payment waits for the accounting reads of a company person', () => {
@@ -454,6 +605,137 @@ describe('POSPage company-only reads', () => {
         ),
       )
       expect(posts).toEqual([])
+    })
+  })
+
+  describe('the kitchen reads follow the permission of the kitchen-orders route', () => {
+    const RESTAURANT_COMPANY: CompanyContext = { ...COMPANY, businessType: 'restaurant' }
+
+    function kitchenUrls(): string[] {
+      return urls.filter((url) => url.startsWith('/api/kitchen-orders'))
+    }
+
+    it('sends no kitchen-orders request for a sales_manager', async () => {
+      // The kitchen-orders route requires takeRestaurantOrders or
+      // manageRestaurantOrders; the sales manager holds neither, so the
+      // register must not start the read that the server would refuse.
+      mockSession.role = 'sales_manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'sales_manager' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(urls).toContain('/api/role-permissions/effective')
+        // The sales manager cannot collect payment in a restaurant, so it
+        // starts no tax-context read; the tenant and shift reads anchor the
+        // settled page instead.
+        expect(urls).toContain('/api/tenant')
+        expect(urls).toContain('/api/pos-opening-entries?current=true')
+      })
+      await act(async () => {})
+      expect(kitchenUrls()).toEqual([])
+    })
+
+    it.each(['manager', 'cashier'] as const)(
+      'still reads the kitchen orders for a %s who holds the permission',
+      async (role) => {
+        mockSession.role = role
+        mockSession.businessType = 'restaurant'
+        mockFetch({ mode: 'company' })
+
+        renderPage({ ...RESTAURANT_COMPANY, role })
+
+        expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+        await waitFor(() => {
+          expect(kitchenUrls()).toContain('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
+          expect(kitchenUrls()).toContain('/api/kitchen-orders?view=outputs')
+        })
+      },
+    )
+
+    it('sends no accounting or kitchen-orders read when the effective permissions answer 503', async () => {
+      // SEC-PERM-2: the map of the company is unavailable. The gate must fail
+      // closed instead of opening the reads on the static defaults of the role.
+      mockSession.role = 'manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { permissionsStatus: 503 })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'manager' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+      expect(kitchenUrls()).toEqual([])
+    })
+
+    it('sends no accounting or kitchen-orders read when the effective permissions fail', async () => {
+      mockSession.role = 'cashier'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { permissionsFail: true })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'cashier' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+      expect(kitchenUrls()).toEqual([])
+    })
+
+    it('reads no tax context and shows no payment notice for a waiter whose createSales is overridden off', async () => {
+      mockSession.role = 'waiter'
+      mockSession.businessType = 'restaurant'
+      mockDeniedPermissions.add('createSales')
+      mockFetch({ mode: 'company' })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'waiter' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(urls).not.toContain('/api/sales/tax-context')
+      expect(urls.filter((url) => url.startsWith('/api/accounting'))).toEqual([])
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry tax lookup' })).not.toBeInTheDocument()
+    })
+
+    it('still shows the payment notice for a cashier whose tax read fails', async () => {
+      mockSession.role = 'cashier'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { taxContextFails: true })
+
+      renderPage({ ...RESTAURANT_COMPANY, role: 'cashier' })
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      const retry = await screen.findByRole('button', { name: 'Retry tax lookup' })
+      expect(retry).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent('Tax details are unavailable')
+    })
+
+    it('starts no kitchen-orders read until the effective permissions resolve', async () => {
+      let releasePermissions!: () => void
+      const heldPermissions = new Promise<void>((resolve) => {
+        releasePermissions = resolve
+      })
+      mockSession.role = 'manager'
+      mockSession.businessType = 'restaurant'
+      mockFetch({ mode: 'company' }, { holdPermissions: heldPermissions })
+
+      renderPage(RESTAURANT_COMPANY)
+
+      expect(await screen.findByTestId('register-layout')).toBeInTheDocument()
+      await waitFor(() => expect(urls).toContain('/api/role-permissions/effective'))
+      await act(async () => {})
+      expect(kitchenUrls()).toEqual([])
+
+      releasePermissions()
+      await waitFor(() => {
+        expect(kitchenUrls()).toContain('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
+        expect(kitchenUrls()).toContain('/api/kitchen-orders?view=outputs')
+      })
     })
   })
 })

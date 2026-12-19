@@ -78,6 +78,7 @@ const mockAuthWithCompany = authWithCompany as jest.Mock
 
 const TENANT_A_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_B_ID = '22222222-2222-4222-8222-222222222222'
+const TENANT_C_ID = 'aaaaaaaa-3333-4333-8333-333333333333'
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
 const TEMPLATE_A_ID = '44444444-4444-4444-8444-444444444444'
 const COMPONENT_A_ID = '55555555-5555-4555-8555-555555555555'
@@ -177,6 +178,14 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
         currency: 'KWD',
         businessType: 'retail',
       },
+      {
+        id: TENANT_C_ID,
+        name: 'Tenant C',
+        slug: 'tenant-c',
+        email: 'c@example.com',
+        currency: 'KWD',
+        businessType: 'retail',
+      },
     ])
 
     // The template of every company: a value added tax that is not in the
@@ -221,6 +230,14 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
       defaultTaxTemplateId: TEMPLATE_A_ID,
       autoPostSales: false,
     })
+
+    // Tenant A has an active cost center; tenant B has only a group row;
+    // tenant C has only an inactive cost center.
+    await testDb.insert(schema.costCenters).values([
+      { tenantId: TENANT_A_ID, name: 'Main', isGroup: false, isActive: true },
+      { tenantId: TENANT_B_ID, name: 'Group', isGroup: true, isActive: true },
+      { tenantId: TENANT_C_ID, name: 'Old branch', isGroup: false, isActive: false },
+    ])
   }, 240_000)
 
   afterAll(async () => {
@@ -252,6 +269,8 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
     expect(body.templates[0].items[0].rate).toBe('5')
     expect(body.templates[0].items[0].includedInPrice).toBe(false)
     expect(body.defaultTemplateId).toBe(TEMPLATE_A_ID)
+    // The flag of the active cost center of the company, and no accounting data.
+    expect(body.hasCostCenters).toBe(true)
   })
 
   it('never answers the templates of another company', async () => {
@@ -267,6 +286,20 @@ describe('The tax context of the company (PGlite, review round 2, P1-1)', () => 
     expect(body.templates[0].id).toBe(TEMPLATE_B_ID)
     // The template of the other company never answers here.
     expect(JSON.stringify(body)).not.toContain(TEMPLATE_A_ID)
+    // A group row is not an active cost center.
+    expect(body.hasCostCenters).toBe(false)
+  })
+
+  it('reports no active cost center when the company has only an inactive one', async () => {
+    mockAuthWithCompany.mockResolvedValue(buildSession('cashier', TENANT_C_ID))
+
+    const response = await getTaxContext(
+      new NextRequest('http://localhost/api/sales/tax-context'),
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.hasCostCenters).toBe(false)
   })
 
   it('refuses a person who may not price a document', async () => {

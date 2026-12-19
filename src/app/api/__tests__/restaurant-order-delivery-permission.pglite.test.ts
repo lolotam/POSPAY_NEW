@@ -48,28 +48,100 @@ async function deliveryWaitingForItsDriver() {
   return { id, expectedUpdatedAt: rows[0].updated_at.toISOString() }
 }
 
-it('lets the station of the restaurant dispatch a delivery without taking the orders', async () => {
-  const order = await deliveryWaitingForItsDriver()
-  await overrides([
-    ['sales_manager', 'manageRestaurantOrders', true],
-    ['sales_manager', 'takeRestaurantOrders', false],
-  ])
-  await asRole('sales_manager')
-
-  const result = await PUT(
+function dispatch(order: { id: string; expectedUpdatedAt: string }, driverName = 'Driver') {
+  return PUT(
     request('restaurant-orders/' + order.id, 'PUT', {
       deliveryStatus: 'dispatched',
       expectedUpdatedAt: order.expectedUpdatedAt,
-      driverName: 'Driver',
+      driverName,
       driverPhone: '12345678',
     }),
     { params: Promise.resolve({ id: order.id }) },
   )
+}
+
+it('refuses the dispatch of a delivery to a role that is not allowed the delivery even when it manages the orders and takes the orders', async () => {
+  const order = await deliveryWaitingForItsDriver()
+  await overrides([
+    ['sales_manager', 'manageRestaurantOrders', true],
+    ['sales_manager', 'takeRestaurantOrders', true],
+  ])
+  await asRole('sales_manager')
+
+  const result = await dispatch(order)
+
+  expect(result.status).toBe(403)
+  expect(await result.json()).toMatchObject({ code: 'ORDER_TYPE_NOT_ALLOWED' })
+  const { rows } = await pg.query<{ delivery_status: string; driver_name: string | null }>(
+    'select delivery_status,driver_name from restaurant_orders where id=$1',
+    [order.id],
+  )
+  expect(rows[0].delivery_status).toBe('pending')
+  expect(rows[0].driver_name).toBeNull()
+})
+
+it('refuses the dispatch of a delivery to the waiter and leaves the row unchanged', async () => {
+  const order = await deliveryWaitingForItsDriver()
+  await overrides([])
+  await asRole('waiter')
+
+  const result = await dispatch(order)
+
+  expect(result.status).toBe(403)
+  expect(await result.json()).toMatchObject({ code: 'ORDER_TYPE_NOT_ALLOWED' })
+  const { rows } = await pg.query<{
+    delivery_status: string
+    driver_name: string | null
+    driver_phone: string | null
+    updated_at: Date
+  }>(
+    'select delivery_status,driver_name,driver_phone,updated_at from restaurant_orders where id=$1',
+    [order.id],
+  )
+  expect(rows[0].delivery_status).toBe('pending')
+  expect(rows[0].driver_name).toBeNull()
+  expect(rows[0].driver_phone).toBeNull()
+  expect(rows[0].updated_at.toISOString()).toBe(order.expectedUpdatedAt)
+})
+
+it('lets the chef dispatch a delivery when the company took takeRestaurantOrders from the kitchen station', async () => {
+  const order = await deliveryWaitingForItsDriver()
+  await overrides([
+    ['chef', 'manageRestaurantOrders', true],
+    ['chef', 'takeRestaurantOrders', false],
+  ])
+  await asRole('chef')
+
+  const result = await dispatch(order)
+
+  expect(result.status).toBe(200)
+  const accepted = await result.json()
+  expect(accepted.deliveryStatus).toBe('dispatched')
+  const { rows } = await pg.query<{ delivery_status: string; driver_name: string | null }>(
+    'select delivery_status,driver_name from restaurant_orders where id=$1',
+    [order.id],
+  )
+  expect(rows[0].delivery_status).toBe('dispatched')
+  expect(rows[0].driver_name).toBe('Driver')
+})
+
+it.each(['chef', 'manager', 'owner'])('lets the %s dispatch a delivery', async (role) => {
+  const order = await deliveryWaitingForItsDriver()
+  await overrides([])
+  await asRole(role)
+
+  const result = await dispatch(order)
 
   expect(result.status).toBe(200)
   const accepted = await result.json()
   expect(accepted.deliveryStatus).toBe('dispatched')
   expect(accepted.driverName).toBe('Driver')
+  const { rows } = await pg.query<{ delivery_status: string; driver_name: string | null }>(
+    'select delivery_status,driver_name from restaurant_orders where id=$1',
+    [order.id],
+  )
+  expect(rows[0].delivery_status).toBe('dispatched')
+  expect(rows[0].driver_name).toBe('Driver')
 })
 
 it('refuses every change that is not a dispatch to a role that never takes the orders', async () => {
