@@ -797,7 +797,6 @@ export default function SalesPage() {
         // The limits of the inputs are numbers, and they are the numbers of
         // the exact amounts above.
         const creditUsed = moneyNumber(creditUsedText, currencyCode)
-        const balanceDue = moneyNumber(balanceDueText, currencyCode)
         const remainingAfterCredit = moneyNumber(remainingAfterCreditText, currencyCode)
         const effectiveCashAmount = moneyNumber(effectiveCashAmountText, currencyCode)
         const totalPayment = moneyNumber(totalPaymentText, currencyCode)
@@ -1027,7 +1026,7 @@ export default function SalesPage() {
                       <button
                         key={step}
                         type="button"
-                        onClick={() => setPaymentData(prev => ({ ...prev, amount: roundUpToStep(balanceDue, step, currencyCode) }))}
+                        onClick={() => setPaymentData(prev => ({ ...prev, amount: roundUpToStep(remainingAfterCredit, step, currencyCode) }))}
                         className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
                       >
                         {t('salesList.roundUpTo', { amount: `${step} ${getCurrencySymbol(currencyCode, moneyLocale)}` })}

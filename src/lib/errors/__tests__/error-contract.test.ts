@@ -360,7 +360,7 @@ describe('the display adapter', () => {
       'Your shift is not open. Open a shift, then try again.',
     )
     expect(ar.codes.OPEN_SHIFT_REQUIRED).toBe(
-      'العملية دي تحتاج وردية مفتوحة. افتح وردية ثم حاول مرة أخرى.',
+      'هذه العملية تحتاج وردية مفتوحة. افتح وردية ثم حاول مرة أخرى.',
     )
     expect(ar.codes.SHIFT_NOT_OPEN).toBe(
       'ورديتك غير مفتوحة. افتح وردية ثم حاول مرة أخرى.',

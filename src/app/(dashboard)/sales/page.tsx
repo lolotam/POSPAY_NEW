@@ -2,7 +2,7 @@
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useMemo } from 'react'
-import { cashRoundSteps, compareMoney, moneyInputStep, roundUpToStep } from '@/lib/money'
+import { cashRoundSteps, compareMoney, getCurrencySymbol, moneyInputStep, roundUpToStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Search, ChevronDown, ChevronUp, Plus, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
@@ -817,10 +817,10 @@ export default function SalesPage() {
                       <button
                         key={step}
                         type="button"
-                        onClick={() => setPaymentData(prev => ({ ...prev, amount: roundUpToStep(balanceDue, step, currencyCode) }))}
+                        onClick={() => setPaymentData(prev => ({ ...prev, amount: roundUpToStep(remainingAfterCredit, step, currencyCode) }))}
                         className="px-3 py-1 text-sm bg-gray-100 rounded hover:bg-gray-200"
                       >
-                        Round to {step}
+                        Round to {step} {getCurrencySymbol(currencyCode, moneyLocale)}
                       </button>
                     ))}
                     <button

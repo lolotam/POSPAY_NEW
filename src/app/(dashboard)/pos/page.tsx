@@ -7,7 +7,7 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { cashRoundSteps, moneyInputStep, mulMoney, roundUpToStep, sumMoney } from '@/lib/money'
+import { cashRoundSteps, getCurrencySymbol, moneyInputStep, mulMoney, roundUpToStep, sumMoney } from '@/lib/money'
 import { amountTextOf, displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import {
   aggregateTaxBreakdownForCurrency,
@@ -2415,10 +2415,10 @@ export default function POSPage() {
                       <button
                         key={step}
                         type="button"
-                        onClick={() => setAmountPaid(roundUpToStep(total, step, currencyCode))}
+                        onClick={() => setAmountPaid(roundUpToStep(remainingAfterCredit, step, currencyCode))}
                         className="px-3 py-1 text-sm bg-gray-100 rounded hover:bg-gray-200"
                       >
-                        Round to {step}
+                        Round to {step} {getCurrencySymbol(currencyCode, moneyLocale)}
                       </button>
                     ))}
                     <button

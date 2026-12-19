@@ -7,27 +7,18 @@
  */
 
 import { currencyDecimals } from './currencies'
+import { moneyInputStep } from './format'
 import { fromMinor, toMinor } from './money'
 
 const ZERO = BigInt(0)
 const ONE = BigInt(1)
 
-/** The decimals below which a JS number carries the noise of its own representation. */
-const NOISE_DECIMALS = 12
-
 /**
- * The number with the float representation noise below the twelfth decimal
- * removed, so 0.1 + 0.2 reads as 0.3 before it reaches the money module.
- * An integer or a short decimal is returned unchanged.
+ * Rounds finite non-integers to 15 significant digits before conversion to
+ * minor units. Integers and non-finite values pass through unchanged.
  */
-function exactAmount(value: number): number {
+export function exactAmount(value: number): number {
   if (!Number.isFinite(value) || Number.isInteger(value)) return value
-
-  const text = String(value)
-  if (!text.includes('.')) return value
-
-  const fraction = text.split('.')[1] ?? ''
-  if (fraction.length <= NOISE_DECIMALS) return value
   return Number(value.toPrecision(15))
 }
 
@@ -42,23 +33,22 @@ export function cashRoundSteps(currencyCode: string): readonly [number, number] 
 }
 
 /**
- * The smallest multiple of `step` that is greater than or equal to `amount`,
- * returned as a money string at the currency's decimals ("13.000" for 12.345
- * KWD with step 1). An amount that is already a multiple returns itself and
- * zero returns "0.000" or "0.00" per currency. `step` must be positive and at
- * least one minor unit of the currency, otherwise a RangeError is thrown.
+ * Throws RangeError if the raw step is non-finite or below one minor unit.
+ * Applies exactAmount to both inputs, then rounds each to minor units with
+ * ties away from zero. Returns the smallest multiple of the rounded step
+ * at or above the rounded amount, formatted at the currency's precision.
  */
 export function roundUpToStep(amount: number, step: number, currencyCode: string): string {
   if (!Number.isFinite(step) || step <= 0) {
     throw new RangeError(`Invalid rounding step: ${String(step)}`)
   }
 
-  const minor = toMinor(exactAmount(amount), currencyCode)
-  const stepMinor = toMinor(exactAmount(step), currencyCode)
-  if (stepMinor <= ZERO) {
+  if (step < Number(moneyInputStep(currencyCode))) {
     throw new RangeError(`Rounding step is smaller than the minor unit of ${currencyCode}: ${String(step)}`)
   }
 
+  const minor = toMinor(exactAmount(amount), currencyCode)
+  const stepMinor = toMinor(exactAmount(step), currencyCode)
   let units = minor / stepMinor
   // BigInt division truncates toward zero: for a positive remainder the quotient
   // is the floor and needs one more step, while for a negative amount the
