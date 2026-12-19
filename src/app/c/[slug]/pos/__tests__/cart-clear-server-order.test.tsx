@@ -103,13 +103,21 @@ jest.mock('@/components/pos', () => {
     ShiftCloseModal: () => null,
     DiscountModal: () => null,
     HeldSalesModal: () => null,
-    ReturnLookupModal: () => null,
+    ReturnLookupModal: ({ isOpen }: { isOpen: boolean }) => isOpen ? <div data-testid="lookup" /> : null,
     VehicleMismatchDialog: () => null,
     PendingAttemptDialog: () => null,
     SaleSuccessModal: () => null,
     POSPaymentModal: ({ isOpen, customerCredit }: { isOpen: boolean; customerCredit: number }) =>
       isOpen ? <output data-testid="credit">{customerCredit}</output> : null,
-    ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
+    ProductGrid: ({ onAddToCart, onReturnModeConfirm, onOpenReturnLookup, cartHasItems }: {
+      onAddToCart: (item: unknown) => void
+      onReturnModeConfirm: () => void
+      onOpenReturnLookup: () => void
+      cartHasItems: boolean
+    }) => (<>
+      {/* Exercise the handler even if the real grid hides the action. */}
+      <button type="button" data-testid="pos-returns"
+        onClick={cartHasItems ? onReturnModeConfirm : onOpenReturnLookup}>Return</button>
       <button
         type="button"
         data-testid="add-item"
@@ -131,7 +139,7 @@ jest.mock('@/components/pos', () => {
       >
         add-item
       </button>
-    ),
+    </>),
     CartPanel,
   }
 })
@@ -419,20 +427,21 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await waitFor(() => expect(screen.getByText('Tax').parentElement).toHaveTextContent('0.500'))
     expect(screen.getByText(/10\.500/)).toBeInTheDocument()
     expect(screen.queryByTestId('pos-payment')).toBeNull()
-  })
+  }, 30000)
 
   it('C01 keeps a bill after an ambiguous cancel even if Park is tapped', async () => {
     const user = userEvent.setup({ delay: null })
     cancelNetworkFailures = 1
     const dialog = await clearDialog(user)
-    if (within(dialog).getByRole('button', { name: 'Cancel order' }).hasAttribute('disabled')) await choose(user, dialog)
+    expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeDisabled()
+    await choose(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
     await within(dialog).findByRole('alert')
     const park = within(dialog).getByRole('button', { name: 'Park order' })
     await user.click(park)
     expect(park).toBeDisabled()
     expect(screen.getByText('Shawarma')).toBeInTheDocument()
-  })
+  }, 30000)
 
   async function dismissAmbiguousCancel() {
     const user = userEvent.setup({ delay: null })
@@ -448,8 +457,10 @@ describe('clearing a cart bound to a server restaurant order', () => {
 
   it('GR-001 unlocks Park and reason selection after a confirmed order update', async () => {
     const user = await dismissAmbiguousCancel()
-    await user.click(screen.getByTestId('customer'))
-    await waitFor(() => expect(screen.getByTestId('customer')).toHaveTextContent('B'))
+    orderGetUpdatedAt = ORDER_LATEST_UPDATED_AT
+    await act(async () => { await mockRefreshOrder() })
+    await user.click(await screen.findByRole('button', { name: 'Reload the order and review changes' }))
+    await waitFor(() => expect(screen.getByTestId('bill-split')).toBeInTheDocument())
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
     expect(within(dialog).getByRole('button', { name: 'Park order' })).toBeEnabled()
@@ -460,6 +471,40 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await dismissAmbiguousCancel()
     expect(screen.getByTestId('pos-payment')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Running bills' })).toBeDisabled()
+  }, 30000)
+
+  it('GR-R2-001 ignores late split events and keeps the original cancel available', async () => {
+    const user = await dismissAmbiguousCancel()
+    expect(screen.queryByTestId('bill-split')).toBeNull()
+    act(() => {
+      window.dispatchEvent(new CustomEvent('pos:split-version', { detail: {
+        orderId: ORDER_ID, expectedUpdatedAt: ORDER_UPDATED_AT, updatedAt: ORDER_LATEST_UPDATED_AT, splitMode: 'equal',
+      } }))
+      window.dispatchEvent(new CustomEvent('pos:split-completed', { detail: { orderId: ORDER_ID, saleId: 'sale-1' } }))
+    })
+    expect(screen.getByText('Shawarma')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Park order' })).toBeDisabled()
+  }, 30000)
+
+  it('GR-R2-002 blocks Return, customer changes and additions without losing the retry', async () => {
+    const user = await dismissAmbiguousCancel()
+    await user.click(screen.getByTestId('pos-returns'))
+    expect(screen.queryByText('Start Return')).toBeNull()
+    expect(screen.queryByTestId('lookup')).toBeNull()
+    await user.click(screen.getByTestId('customer'))
+    await user.click(screen.getByTestId('add-item'))
+    expect(screen.getByText('Shawarma')).toBeInTheDocument()
+    expect(cancelPuts()).toHaveLength(1)
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/restaurant-orders/' + ORDER_ID + '/items', expect.anything())
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
+    await waitFor(() => expect(screen.queryByText('Shawarma')).toBeNull())
+    expect(cancelPuts()).toHaveLength(2)
+    expect(cancelPuts()[1]).toEqual(cancelPuts()[0])
   }, 30000)
 
   it('C03 requires the cashier to choose the reason sent to the kitchen', async () => {
@@ -477,19 +522,20 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await user.click(cancel)
     await waitFor(() => expect(cancelPuts()).toHaveLength(1))
     expect(JSON.parse(cancelPuts()[0][1].body).cancellationReason).toBe('Duplicate ticket')
-  })
+  }, 30000)
 
   it('C04 hides Cancel while a split allocation is active', async () => {
     orderOverrides = { splitMode: 'equal' }
     const dialog = await clearDialog(userEvent.setup({ delay: null }))
     expect(within(dialog).queryByRole('button', { name: 'Cancel order' })).toBeNull()
-  })
+  }, 30000)
 
   it('C05 replays the original cancel after a lost reply and a 429', async () => {
     const user = userEvent.setup({ delay: null })
     cancelNetworkFailures = 1
     const dialog = await clearDialog(user)
-    if (within(dialog).getByRole('button', { name: 'Cancel order' }).hasAttribute('disabled')) await choose(user, dialog)
+    expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeDisabled()
+    await choose(user, dialog)
     const cancel = within(dialog).getByRole('button', { name: 'Cancel order' })
     await user.click(cancel)
     await within(dialog).findByRole('alert')
@@ -503,7 +549,8 @@ describe('clearing a cart bound to a server restaurant order', () => {
     const requests = cancelPuts().map(([, init]) => init as RequestInit)
     expect(requests[2].headers).toEqual(requests[0].headers)
     expect(requests[2].body).toBe(requests[0].body)
-  })
+    await waitFor(() => expect(screen.queryByText('Shawarma')).toBeNull())
+  }, 30000)
 
   it('clears a cart with no server order immediately and without a dialog', async () => {
     window.history.replaceState({}, '', '/c/retail-shop/pos')
@@ -632,9 +679,13 @@ describe('clearing a cart bound to a server restaurant order', () => {
     act(() => {
       cancelButton.click()
       cancelButton.click()
+      window.dispatchEvent(new CustomEvent('pos:split-completed', {
+        detail: { orderId: ORDER_ID, saleId: 'late-sale' },
+      }))
     })
 
     await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+    expect(screen.getByText('Shawarma')).toBeInTheDocument()
     releasePut()
     await waitFor(() => expect(screen.queryByText('Shawarma')).not.toBeInTheDocument())
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

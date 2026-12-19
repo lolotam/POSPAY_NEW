@@ -604,7 +604,11 @@ describe('CartPanel layout (restaurant register)', () => {
   })
 
   it('GR-002 blocks bill navigation while cancellation is unresolved', () => {
-    renderRestaurantCart({ pendingCancelReason: 'Sold out', onRunningBills: jest.fn() })
+    renderRestaurantCart({
+      restaurantOrderId: 'order-1', orderType: 'dine_in', selectedTableId: 'table-1', canCollectPayment: true,
+      pendingCancelReason: 'Sold out', onRunningBills: jest.fn(),
+    })
+    expect(screen.queryByTestId('bill-split')).toBeNull()
     expect(screen.getByRole('button', { name: 'Running bills' })).toBeDisabled()
     expect(screen.queryByTestId('prepared-kitchen-register')).toBeNull()
   })

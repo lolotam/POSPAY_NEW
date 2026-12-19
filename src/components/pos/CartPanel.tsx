@@ -124,6 +124,7 @@ interface CartPanelProps {
   /** Cancels the bound server order through the existing API. */
   onCancelOrder?: (reason: string) => Promise<{ ok: boolean; error?: string }>
   pendingCancelReason?: string
+  cancelOutcomeUnknown?: boolean
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the performers of the lines of the cart.
@@ -215,6 +216,7 @@ export function CartPanel({
   onParkOrder,
   onCancelOrder,
   pendingCancelReason,
+  cancelOutcomeUnknown = pendingCancelReason !== undefined,
   staff = [],
   onEditInstructions,
   onUpdatePerformers,
@@ -474,6 +476,7 @@ export function CartPanel({
           the panel instead of cutting a part of it away. */}
       <div
         data-cart-region="header"
+        inert={cancelOutcomeUnknown}
         className={`px-5 py-4 border-b md:shrink-0 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}
       >
         <div className="flex items-center justify-between mb-3">
@@ -632,7 +635,7 @@ export function CartPanel({
             <TableSelector
               tables={tables}
               selectedTableId={selectedTableId || null}
-              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending || !!pendingCancelReason}
+              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending || cancelOutcomeUnknown}
               onOccupied={onRunningBills} onSelect={onTableSelect}
             />
           </div>
@@ -659,6 +662,7 @@ export function CartPanel({
           the rest of the panel instead of clipping the last line. */}
       <div
         data-cart-region="lines"
+        inert={cancelOutcomeUnknown}
         className="flex-none overflow-visible md:grow md:shrink-0 md:basis-auto md:min-h-[180px]"
       >
         {cart.length === 0 ? (
@@ -827,8 +831,8 @@ export function CartPanel({
       >
         <div data-cart-region="footer-secondary">
         {/* Held Sales Indicator */}
-        {!isReturnMode && canTakeOrders && onRunningBills && !pendingCancelReason && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
-        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending || !!pendingCancelReason} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
+        {!isReturnMode && canTakeOrders && onRunningBills && !cancelOutcomeUnknown && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
+        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending || cancelOutcomeUnknown} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}
@@ -895,7 +899,7 @@ export function CartPanel({
                 step={moneyInputStep(currencyCode)}
                 min={0}
                 key={`tip-${restaurantOrderId ?? 'local'}-${tipAmount}`}
-                disabled={tipSaving}
+                disabled={tipSaving || cancelOutcomeUnknown}
                 ref={tipInputRef}
                 defaultValue={tipAmount || 0}
                 aria-label={t('cart.tip')}
@@ -937,7 +941,7 @@ export function CartPanel({
             createSales from the role of the waiter never opens it (owner
             decision D1), because every action of the panel is refused by the
             server for him. */}
-        {!isReturnMode && !restaurantPending && restaurantOrderId && canCollectPayment &&
+        {!isReturnMode && !restaurantPending && !cancelOutcomeUnknown && restaurantOrderId && canCollectPayment &&
             (orderType === 'delivery' || (orderType === 'dine_in' && selectedTableId)) &&
             <BillSplitPanel key={restaurantOrderId} orderId={restaurantOrderId} currency={currencyCode}/>}
           {/* Send to Kitchen (Restaurant) */}
@@ -952,7 +956,7 @@ export function CartPanel({
             <div className="flex flex-wrap items-stretch gap-2">
               <KitchenButton type="button" aria-busy={restaurantPending}
                 onClick={onSendToKitchen}
-                disabled={!!restaurantReview || restaurantPending || !cart.length || !restaurantOrderId || (orderType === 'dine_in' && !selectedTableId)}
+                disabled={cancelOutcomeUnknown || !!restaurantReview || restaurantPending || !cart.length || !restaurantOrderId || (orderType === 'dine_in' && !selectedTableId)}
                 className="min-w-0 flex-1 min-h-[44px] xl:min-h-0 py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
               >
                 {t('cart.sendToKitchen')}
@@ -1022,7 +1026,7 @@ export function CartPanel({
               // the tip and opens the payment after the save resolves.
               if (hasUncommittedTip()) e.preventDefault()
             }}
-            disabled={restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
+            disabled={cancelOutcomeUnknown || restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-gradient-to-r from-pp-danger to-pp-danger'
@@ -1083,7 +1087,7 @@ export function CartPanel({
           <div className="flex flex-wrap justify-end gap-2 rounded-b border-t border-pp-border bg-pp-surface-2 px-4 py-3">
             <KitchenButton
               type="button"
-              disabled={clearOrderBusy || restaurantPending || !!pendingCancelReason}
+              disabled={clearOrderBusy || restaurantPending || cancelOutcomeUnknown}
               onClick={parkBoundOrder}
               className="min-h-[44px] min-w-[44px] rounded border border-pp-border bg-pp-surface px-3 py-1.5 text-sm text-pp-fg hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
             >

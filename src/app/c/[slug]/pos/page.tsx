@@ -21,6 +21,7 @@ import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrd
 import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
 import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react'
+import { CancelOutcomeContext } from '@/components/pos/BillSplitPanel'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
   isRepresentableQuantity,
@@ -734,6 +735,20 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const [tables, setTables] = useState<RestaurantTable[]>([])
   const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
   const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
+  // Store the attempt before sending. Events and async continuations need
+  // the same guard as the UI, even before React commits the next render.
+  const [cancelAttempt, renderCancelAttempt] = useState<{
+    orderId: string; expectedUpdatedAt: string; key: string; body: string; reason: string
+  } | null>(null)
+  const cancelAttemptRef = useRef(cancelAttempt)
+  const setCancelAttempt = useCallback((attempt: typeof cancelAttempt) => {
+    cancelAttemptRef.current = attempt
+    renderCancelAttempt(attempt)
+  }, [])
+  const cancelOutcomeUnknown = cancelAttempt !== null
+  const cancelOrderInFlightRef = useRef(false)
+  const cancelOutcomeUnknownNow = useCallback(() =>
+    cancelOrderInFlightRef.current || cancelAttemptRef.current !== null, [])
   useLayoutEffect(() => {
     paymentGeneration.current += 1
   }, [selectedCustomer?.id, canCollectPayment, canProcessReturns, restaurantOrderId, isReturnMode])
@@ -1348,6 +1363,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
    * another cashier is never sent (station 1.10, F2).
    */
   async function resendPendingAttempt(protectedSale = false) {
+    if (cancelOutcomeUnknownNow()) return
     if (!pendingAttempt || !userId) return
     const scope = { tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId }
     const stored = getPendingAttempt(scope)
@@ -1669,6 +1685,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function addToCart(item: Item) {
+    if (cancelOutcomeUnknownNow()) return
     if (requestedBill?.selection) return
     // The register of a restaurant writes the order of the restaurant: a
     // product the role of the person may not order is never added.
@@ -1709,6 +1726,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function addToCartWithWeight(item: Item, weight: number) {
+    if (cancelOutcomeUnknownNow()) return
     const weightedPriceText = computeWeightedLinePrice(item.sellingPrice, weight, currencyCode)
     const total = Number(weightedPriceText)
     setCart([...cart, {
@@ -1729,6 +1747,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function addToCartWithModifiers(modifiers: SelectedModifier[]) {
+    if (cancelOutcomeUnknownNow()) return
     if (!modifierPickerItem) return
     const item = modifierPickerItem
     const unitPrice = normalizeCartPrice(
@@ -1762,6 +1781,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function addToCartWithSerials(serialIds: string[]) {
+    if (cancelOutcomeUnknownNow()) return
     if (!serialPickerItem) return
     const item = serialPickerItem
     const price = normalizeCartPrice(item.sellingPrice, currencyCode)
@@ -2027,6 +2047,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function updateQuantity(cartLineId: string, delta: number) {
+    if (cancelOutcomeUnknownNow()) return
     const cartItem = cart.find(c => c.cartLineId === cartLineId)
     if (!cartItem) return
 
@@ -2105,6 +2126,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // Station 4.3: the people who serve a line of the cart. The line keeps
   // its place in the cart: only its performers change.
   function updatePerformers(cartLineId: string, performers: PerformerShare[]) {
+    if (cancelOutcomeUnknownNow()) return
     const line = cart.find(row => row.cartLineId === cartLineId)
     if (line?.restaurantOrderItemId) return void correctLine(line,{performers})
     setCart(cart.map(c =>
@@ -2113,6 +2135,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function removeFromCart(cartLineId: string) {
+    if (cancelOutcomeUnknownNow()) return
     const line = cart.find(row => row.cartLineId === cartLineId)
     if (line?.restaurantOrderItemId) return void correctLine(line,{quantity:0})
     const next = cart.filter(c => c.cartLineId !== cartLineId)
@@ -2122,6 +2145,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function updatePrice(cartLineId: string, newPrice: number) {
+    if (cancelOutcomeUnknownNow()) return
     if (isNaN(newPrice) || newPrice <= 0) {
       toast.error(t('posPage.priceMustBePositive'))
       return
@@ -2190,6 +2214,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function setQuantityDirectly(cartLineId: string, newQty: number) {
+    if (cancelOutcomeUnknownNow()) return
     const cartItem = cart.find(c => c.cartLineId === cartLineId)
     if (!cartItem) return
 
@@ -2234,6 +2259,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
 
   useEffect(() => {
     function onSplitVersion(event: Event) {
+      if (cancelOutcomeUnknownNow()) return
       const change = (event as CustomEvent<SplitVersionChange>).detail
       const previous = restaurantQueue.current()
       if (!restaurantQueue.acceptSplitVersion(change)) return
@@ -2243,13 +2269,13 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     }
     window.addEventListener('pos:split-version', onSplitVersion)
     return () => window.removeEventListener('pos:split-version', onSplitVersion)
-  }, [restaurantQueue, refreshRestaurantVersion])
+  }, [restaurantQueue, refreshRestaurantVersion, cancelOutcomeUnknownNow])
 
   useEffect(() => {
     function onSplitCompleted(event: Event) {
       const { orderId, saleId } = (event as CustomEvent<{orderId:string;saleId:string}>).detail
       runPostSaleSteps({kind:'split-complete'},saleId)
-      if (orderId !== restaurantOrderId) return
+      if (orderId !== restaurantOrderId || cancelOutcomeUnknownNow()) return
       // The last invoice already released the table in the sale transaction.
       setLastSaleId(saleId)
       setShowPayment(false)
@@ -2260,12 +2286,12 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   })
 
   function clearCart() {
+    if (cancelOutcomeUnknownNow()) return
     setBookingCheckout(undefined)
     setExcessChoice(undefined)
     saleGeneration.current += 1
     const initial = createInitialSaleState(posProfile)
     cartRef.current = initial.cart
-    setCancelAttempt(null)
     setCart(initial.cart)
     setSelectedCustomer(initial.selectedCustomer)
     setSelectedVehicle(initial.selectedVehicle)
@@ -2325,6 +2351,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // ─── Restaurant Functions ───────────────────────────────────
 
   async function updateRestaurantHeader(fields: object, apply: () => void) {
+    if (cancelOutcomeUnknownNow()) return false
     if (!restaurantOrderId) {
       apply()
       return false
@@ -2345,6 +2372,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function selectCustomer(customer: Customer | null) {
+    if (cancelOutcomeUnknownNow()) return
     if (customer?.id !== selectedCustomer?.id) paymentGeneration.current += 1
     void updateRestaurantHeader({ customerId: customer?.id ?? null }, () => setSelectedCustomer(customer))
   }
@@ -2354,6 +2382,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     !currentBill.tableId && !currentBill.paid && !currentBill.saleId
 
   async function changeService(type: typeof orderType, tableId: string | null) {
+    if (cancelOutcomeUnknownNow()) return
     if (restaurantQueue.pending()) return
     setRestaurantError('')
     if (restaurantOrderId) {
@@ -2382,6 +2411,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   async function correctLine(line: CartItem, fields: {
     quantity?: number; affectedSentQuantity?: number; performers?: PerformerShare[]; unitPrice?: string
   }, cancellationReason?: string) {
+    if (cancelOutcomeUnknownNow()) return
     if (!line.restaurantOrderItemId || restaurantQueue.pending()) return
     if (!cancellationReason && ((fields.quantity ?? line.quantity) < (line.sentQuantity ?? 0) || fields.affectedSentQuantity)) {
       setWithdrawal({line, fields})
@@ -2419,6 +2449,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   async function saveRestaurantLine(draft: CartItem) {
+    if (cancelOutcomeUnknownNow()) return
     if (requestedBill?.selection) return
     // The order of the restaurant is written by the people who may take
     // orders: the route of the order refuses the others.
@@ -2450,6 +2481,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   async function handleSendToKitchen() {
+    if (cancelOutcomeUnknownNow()) return
     if (!restaurantOrderId || !cart.length || restaurantQueue.pending()) return
     setRestaurantPending(true)
     setRestaurantError('')
@@ -2740,6 +2772,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // ─── Return Functions ─────────────────────────────────────────
 
   async function loadSaleForReturn(sale: SaleForReturn) {
+    if (cancelOutcomeUnknownNow()) return
     // Station QA (fix round 3, P2-5): the cart of the return replaces the
     // cart of the cashier only when the whole return could be built. Nothing
     // of the screen is touched before that: a failed lookup leaves the cart
@@ -3007,6 +3040,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     // the cart of the cashier, the customer of the invoice becomes the
     // customer of the return, and the screen becomes a return.
     // D1: the return cart replaces the cart of the hold, so the hold is dropped.
+    if (cancelOutcomeUnknownNow()) return
     clearRecalledHold()
     setCart(returnItems)
     setIsReturnMode(true)
@@ -3032,6 +3066,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function cancelReturnMode() {
+    if (cancelOutcomeUnknownNow()) return
     setIsReturnMode(false)
     setRefundMethod('cash')
     setReturnAgainstSale(null)
@@ -3083,6 +3118,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // ─── Vehicle Mismatch Handlers ────────────────────────────────
 
   function handleVehicleSelect(vehicleId: string) {
+    if (cancelOutcomeUnknownNow()) return
     const vehicle = vehicles.find(v => v.id === vehicleId)
     if (!vehicle) {
       setSelectedVehicle(null)
@@ -3235,13 +3271,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   } | null>(null)
   const requestedOrder = useRef(false)
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
-  const cancelOrderInFlightRef = useRef(false)
-  const [cancelAttempt, setCancelAttempt] = useState<{
-    orderId: string; expectedUpdatedAt: string; key: string; body: string; reason: string
-  } | null>(null)
   const pendingCancel = cancelAttempt && cancelAttempt.orderId === restaurantOrderId &&
     cancelAttempt.expectedUpdatedAt === confirmedBill?.updatedAt ? cancelAttempt : null
-  const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending || !!pendingCancel ||
+  const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending || cancelOutcomeUnknown ||
     restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
 
   // The payment waits for a restaurant command that is still on its way. The
@@ -3251,7 +3283,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // closed on the tap that saved the tip. The live flags of the queue answer
   // at the moment of the call, so the guard is evaluated again in the handlers.
   const paymentBlockedForBill = () => {
-    if (pendingCancel) return true
+    if (cancelOutcomeUnknown) return true
     if (permissionsPending || !(isReturnMode ? canProcessReturns : canCollectPayment)) return true
     const reviewNeeded = !!restaurantVersion && restaurantVersion.bill === restaurantQueue.current() &&
       restaurantVersion.latest !== restaurantVersion.bill.updatedAt
@@ -3264,7 +3296,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const paymentBlocked = paymentBlockedForBill()
   const paymentGuardRef = useRef(paymentBlockedForBill)
   useLayoutEffect(() => { paymentGuardRef.current = paymentBlockedForBill })
-  const paymentBlockedNow = () => cancelOrderInFlightRef.current || paymentGuardRef.current()
+  const paymentBlockedNow = () => cancelOutcomeUnknownNow() || paymentGuardRef.current()
   const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, needsRestaurantReview)
   const orderHasSent = !!confirmedBill && (
     confirmedBill.hasSent === true ||
@@ -3291,7 +3323,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function selectOpenOrder(order: OpenRegisterOrder) {
-    if (!activeBranchId || registerBusy || cancelOrderInFlightRef.current || cart.length || restaurantOrderId || isReturnMode || !userId) return
+    if (!activeBranchId || registerBusy || cancelOutcomeUnknownNow() || cart.length || restaurantOrderId || isReturnMode || !userId) return
     if (hasPendingOrderAttempt(order.id)) {
       toast.error(t('openOrders.pendingCommand'))
       return
@@ -3303,7 +3335,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function parkOpenOrder(): boolean {
-    if (!canParkOpenOrder || !restaurantOrderId || pendingCancel || cancelOrderInFlightRef.current) return false
+    if (!canParkOpenOrder || !restaurantOrderId || cancelOutcomeUnknownNow()) return false
     if (registerBusy || restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
         hasPendingOrderAttempt(restaurantOrderId)) {
       toast.error(t('openOrders.pendingCommand'))
@@ -3319,7 +3351,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // that order open (park) or cancels it on the server. Returns false when
   // the order may not be parked or cleared now, so the dialog stays open.
   function parkServerOrder(): boolean {
-    if (pendingCancel || cancelOrderInFlightRef.current) return false
+    if (cancelOutcomeUnknownNow()) return false
     if (canParkOpenOrder) return parkOpenOrder()
     if (restaurantOrderId && (
       restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
@@ -3339,7 +3371,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     if (!canCancelOrder || !restaurantOrderId || !reason.trim() || restaurantQueue.current()?.splitMode) {
       return { ok: false, error: kitchenText('cancelOrderFailed') }
     }
-    if (cancelOrderInFlightRef.current) {
+    if (cancelOrderInFlightRef.current || processing || showPayment || requestedBill || restaurantPending) {
       return { ok: false, error: t('openOrders.pendingCommand') }
     }
     if (restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() ||
@@ -3351,9 +3383,16 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     // One key and one body per (order, version): a retry after a lost response
     // replays the same cancel command with the body of the first attempt, so
     // the server never receives the same key with a different reason.
-    const reusable = pendingCancel?.expectedUpdatedAt === expectedUpdatedAt ? pendingCancel : null
+    const reusable = cancelAttemptRef.current
+    if (reusable && (reusable.orderId !== restaurantOrderId || reusable.expectedUpdatedAt !== expectedUpdatedAt)) {
+      return { ok: false, error: kitchenText('cancelOrderConflict') }
+    }
     const idempotencyKey = reusable?.key ?? crypto.randomUUID()
     cancelOrderInFlightRef.current = true
+    paymentGeneration.current += 1
+    setPicker(null)
+    setReturnModeConfirm(false)
+    setShowReturnLookupModal(false)
     setRestaurantPending(true)
     try {
       const requestBody = reusable?.body ?? JSON.stringify({
@@ -3373,9 +3412,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       })
       if (!res.ok) {
         // A rate limit, timeout or authentication challenge can precede replay.
-        if ([400, 403, 404, 409, 422].includes(res.status)) setCancelAttempt(null)
         if (res.status === 409) void refreshRestaurantVersion()
         const body = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null
+        if ([400, 403, 404, 409, 422].includes(res.status)) setCancelAttempt(null)
         const code = typeof body?.code === 'string' ? body.code : null
         let error: string | null = null
         if (code === 'INSUFFICIENT_PERMISSIONS') error = kitchenText('cancelOrderPermissionDenied')
@@ -3421,6 +3460,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     if(!config.enableKitchenSend || (!requestedBill && (requestedOrder.current || cart.length || restaurantOrderId)) || restaurantQueue.pending()) return
     const id=requestedBill?.id ?? new URLSearchParams(window.location.search).get('restaurantOrderId')
     if(!userId || !id)return
+    if (cancelOutcomeUnknownNow() && (id !== restaurantOrderId || requestedBill?.selection || cancelOrderInFlightRef.current)) return
     const controller=new AbortController()
     setRestaurantPending(true)
     const selection = requestedBill?.selection
@@ -3439,7 +3479,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         if (response.status === 409 && result.code === 'CONFLICT') throw new Error('CONFLICT')
         if (!response.ok || result.id !== id || !result.updatedAt) throw new Error('Order unavailable')
         version = result.updatedAt
-      } else {
+      } else if (!cancelOutcomeUnknownNow()) {
         await restaurantQueue.resume(id)
       }
       return fetch(path, { signal: controller.signal })
@@ -3459,9 +3499,12 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           modifiers:line.modifiers?.map(m=>({...m,groupId:'',groupName:'',price:moneyNumber(m.price,currencyCode)})),
           total:moneyNumber(mulMoney(line.unitPrice,String(line.quantity),currencyCode),currencyCode)},line)
       })
+      // Review may only reconcile this same bill with a newer server version.
+      const attempt = cancelAttemptRef.current
+      if (attempt && (cancelOrderInFlightRef.current || id !== attempt.orderId ||
+          !(Date.parse(order.updatedAt) > Date.parse(attempt.expectedUpdatedAt)))) return
       restaurantQueue.hydrate(order)
-      setCancelAttempt(attempt =>
-        attempt?.orderId === id && attempt.expectedUpdatedAt === order.updatedAt ? attempt : null)
+      if (attempt) setCancelAttempt(null)
       setReviewOpen(false)
       setTenders([])
       setSaleDiscount({type:order.discountType??"percentage",value:Number(order.discountValue??0),reason:order.discountReason??""})
@@ -3480,7 +3523,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     })
       .finally(()=>{if(!controller.signal.aborted){setRequestedBill(null);setRestaurantPending(false)}})
     return ()=>controller.abort()
-  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId])
+  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId,cancelOutcomeUnknownNow,setCancelAttempt])
 
   const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
   const confirmedPayable = confirmedBill?.total == null ? undefined :
@@ -4431,6 +4474,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   return (
     // The product shell's focus mode gives the register the full height below
     // its top bar; the legacy layout keeps its own height and gutter offset.
+    <CancelOutcomeContext.Provider value={cancelOutcomeUnknownNow}>
     <div
       className={
         POSPAY_PHASE2_ENABLED
@@ -4450,8 +4494,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             of his tables and of his cars without a connection. The money of
             the register stays with the people who may collect it, so the
             controls of the cart ask the permission of the collection. */}
-        {company.businessType==="restaurant" && userId && canTakeRestaurantOrders && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
-          tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
+        {!cancelOutcomeUnknown && company.businessType==="restaurant" && userId && canTakeRestaurantOrders && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
+          tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={row => { if (!cancelOutcomeUnknownNow()) onPrepared(row) }}/>}
         {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
         {config.enableKitchenSend && activeBranchId && canTakeRestaurantOrders && <div className="flex shrink-0 flex-wrap gap-2 px-2 py-1">
           <OpenOrdersDialog key={activeBranchId} branchId={activeBranchId}
@@ -4471,7 +4515,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
               <CashierAutoPrint mobileAlert={mobilePrintAlert} tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
             </div>}
             <ProductGrid
-              canProcessReturns={canProcessReturns}
+              canProcessReturns={canProcessReturns && !cancelOutcomeUnknown}
               items={items}
               categories={categories}
               search={search}
@@ -4485,10 +4529,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
               activeShift={activeShift}
               posWarehouseName={posWarehouse?.name || null}
               onOpenShift={() => setShowShiftOpenModal(true)}
-              onCloseShift={() => setShowShiftCloseModal(true)}
-              onOpenReturnLookup={() => setShowReturnLookupModal(true)}
+              onCloseShift={() => !cancelOutcomeUnknownNow() && setShowShiftCloseModal(true)}
+              onOpenReturnLookup={() => !cancelOutcomeUnknownNow() && setShowReturnLookupModal(true)}
               cartHasItems={cart.length > 0}
-              onReturnModeConfirm={() => setReturnModeConfirm(true)}
+              onReturnModeConfirm={() => !cancelOutcomeUnknownNow() && setReturnModeConfirm(true)}
               config={config}
               businessType={company.businessType}
             />
@@ -4515,6 +4559,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             onRemoveFromCart={removeFromCart}
             onUpdatePrice={updatePrice}
             onSplitShare={(lineId,divisor)=>{
+              if (cancelOutcomeUnknownNow()) return
               const basis=returnSale?.splitRefundBasis
               if(!basis)return
               setCart(previous=>previous.map(item=>{
@@ -4552,7 +4597,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
                 </BillButton>
               </div>
             )}
-            allowDiscount={allowDiscount}
+            allowDiscount={allowDiscount && !cancelOutcomeUnknown}
             onShowDiscount={() => setShowDiscountModal(true)}
             loyaltyProgram={loyaltyProgram}
             orderType={orderType}
@@ -4563,7 +4608,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             canProcessReturns={canProcessReturns}
             tables={tables}
             selectedTableId={selectedTableId}
-            onRunningBills={config.enableKitchenSend&&canTakeRestaurantOrders?tableId=>setPicker({tableId}):undefined}
+            onRunningBills={config.enableKitchenSend&&canTakeRestaurantOrders?tableId=>!cancelOutcomeUnknownNow() && setPicker({tableId}):undefined}
             onTableSelect={config.showTableSelector && isCompanyScope && canTakeRestaurantOrders ? handleTableSelect : undefined}
             tipAmount={tipAmount}
             onTipChange={config.enableTips ? tip=>{
@@ -4574,6 +4619,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             restaurantOrderId={restaurantOrderId}
             canCancelOrder={canCancelOrder}
             onParkOrder={parkServerOrder}
+            cancelOutcomeUnknown={cancelOutcomeUnknown}
             pendingCancelReason={pendingCancel?.reason}
             onCancelOrder={cancelRestaurantOrder}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
@@ -4599,23 +4645,23 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       />
       </RegisterFrame>
 
-      {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId}
+      {!cancelOutcomeUnknown && picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId}
         maySplit={(orderType)=>canTakeRestaurantOrders&&canCreateSales&&(orderTypesOfRole as readonly string[]).includes(orderType)} onClose={()=>setPicker(null)}
         onSelect={(id,paid)=>{
-          if(pendingCancel || cancelOrderInFlightRef.current)return
+          if(cancelOutcomeUnknownNow())return
           if(restaurantPending || restaurantQueue.pending() || restaurantQueue.disputed() || restaurantQueue.reviewDraft())return
           if(paid){setPicker(null);setRecovery(id);return}
           if(cart.length && (!restaurantOrderId || !window.confirm(t('switchBill'))))return
           setPicker(null);setRequestedBill({ id })
         }}/>}
-      {recovery && <OrderDetailDrawer orderId={recovery} isOpen onClose={()=>setRecovery(null)} onOrderUpdated={fetchTables}/>}
+      {!cancelOutcomeUnknown && recovery && <OrderDetailDrawer orderId={recovery} isOpen onClose={()=>setRecovery(null)} onOrderUpdated={fetchTables}/>}
       {restaurantQueue.reviewDraft() && <>
         <PendingAttemptDialog isOpen={reviewOpen} processing={restaurantPending}
           message={t('reapplyWarning')} resendLabel={t('reapply')}
           onClose={()=>setReviewOpen(false)}
           onDiscard={()=>{restaurantQueue.discardDraft();setReviewOpen(false);setRestaurantError('')}}
           onResend={async()=>{
-            if(restaurantPending||restaurantQueue.pending())return
+            if(cancelOutcomeUnknownNow()||restaurantPending||restaurantQueue.pending())return
             setRestaurantPending(true)
             try {
               const accepted=await restaurantQueue.reapply()
@@ -4632,10 +4678,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           <DepositExcess amount={depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).excess}
             currency={currencyCode} methods={depositExcessMethods()} choose={setExcessChoice}
             selected={depositForTotal(computePayableTotalText(config.enableTips ? tipAmount : 0)).needsChoice ? undefined : excessChoice?.method} />}
-        splitOrderId={confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
+        splitOrderId={!cancelOutcomeUnknown && confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
-        isOpen={showPayment}
+        isOpen={!cancelOutcomeUnknown && showPayment}
         onClose={() => { setExcessChoice(undefined); setShowPayment(false) }}
         onCompleteSale={completeSale}
         isReturnMode={isReturnMode}
@@ -4695,10 +4741,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       />
 
       <ReturnLookupModal
-        isOpen={showReturnLookupModal}
+        isOpen={!cancelOutcomeUnknown && showReturnLookupModal}
         onClose={() => { setShowReturnLookupModal(false); setReturnSearchQuery(''); setReturnSearchResults([]) }}
         onLoadSaleForReturn={loadSaleForReturn}
-        onManualReturnMode={() => { clearCart(); setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); setRefundableTenders([]); setRefundSplit([]); setRefundSplitEdited(false); setReturnSearchQuery(''); setReturnSearchResults([]); toast.info(t('posPage.manualReturnMode')) }}
+        onManualReturnMode={() => { if (cancelOutcomeUnknownNow()) return; clearCart(); setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); setRefundableTenders([]); setRefundSplit([]); setRefundSplitEdited(false); setReturnSearchQuery(''); setReturnSearchResults([]); toast.info(t('posPage.manualReturnMode')) }}
         returnSearchQuery={returnSearchQuery}
         setReturnSearchQuery={setReturnSearchQuery}
         returnSearchResults={returnSearchResults}
@@ -4716,6 +4762,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           setPendingVehicle(null)
         }}
         onUseVehicleOwner={() => {
+          if (cancelOutcomeUnknownNow()) return
           if (mismatchInfo) {
             const owner = customers.find(c => c.id === mismatchInfo.vehicleOwnerId)
             setSelectedCustomer(owner || null)
@@ -4747,6 +4794,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         onClose={() => setShowVehicleModal(false)}
         onCreated={(vehicle) => {
           fetchVehicles()
+          if (cancelOutcomeUnknownNow()) return
           setSelectedVehicle(vehicle as Vehicle)
           if (vehicle.customerId) setSelectedCustomer(customers.find(c => c.id === vehicle.customerId) || null)
         }}
@@ -4759,7 +4807,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
 
       {/* Sale Success Modal */}
       <SaleSuccessModal
-        lastSale={lastSale}
+        lastSale={cancelOutcomeUnknown ? null : lastSale}
         lastSaleId={lastSaleId}
         onDismiss={() => { setLastSale(null); setLastSaleId(null) }}
         onPrintReceipt={printReceiptForSale}
@@ -4768,14 +4816,14 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
 
       {/* The recovery window only hides itself: the stored attempt survives a close and is
           dropped by the explicit discard, after its own confirmation (station 1.10, F2). */}
-      {recoveryOpen && pendingAttempt && protectedTerminalCheckout(pendingAttempt) && (
+      {!cancelOutcomeUnknown && recoveryOpen && pendingAttempt && protectedTerminalCheckout(pendingAttempt) && (
         <TerminalAttemptDialog key={pendingAttempt.key} attemptKey={pendingAttempt.key}
           checkout={pendingAttempt} currency={currencyCode} processing={processing}
           onClose={() => setRecoveryOpen(false)} onFinish={() => resendPendingAttempt(true)}
           onRelease={discardPendingAttempt} />
       )}
       <PendingAttemptDialog
-        isOpen={recoveryOpen && pendingAttempt !== null && !protectedTerminalCheckout(pendingAttempt)}
+        isOpen={!cancelOutcomeUnknown && recoveryOpen && pendingAttempt !== null && !protectedTerminalCheckout(pendingAttempt)}
         onClose={() => setRecoveryOpen(false)}
         onResend={() => resendPendingAttempt()}
         onDiscard={pendingAttempt && restaurantPayment(pendingAttempt) ? undefined : requestDiscardPendingAttempt}
@@ -4834,9 +4882,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       />
 
       <ConfirmModal
-        isOpen={returnModeConfirm}
+        isOpen={!cancelOutcomeUnknown && returnModeConfirm}
         onClose={() => setReturnModeConfirm(false)}
         onConfirm={() => {
+          if (cancelOutcomeUnknownNow()) return
           clearCart()
           setShowReturnLookupModal(true)
           setReturnModeConfirm(false)
@@ -4865,7 +4914,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       />
 
       <ShiftCloseModal
-        isOpen={showShiftCloseModal}
+        isOpen={!cancelOutcomeUnknown && showShiftCloseModal}
         shift={activeShift}
         onClose={() => setShowShiftCloseModal(false)}
         onShiftClosed={(closedShiftId) => {
@@ -4874,7 +4923,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           // the shift of a colleague keeps their own shift and their cart.
           if (activeShift && closedShiftId === activeShift.id) {
             setActiveShift(null)
-            if (cart.length > 0) {
+            if (cart.length > 0 && !cancelOutcomeUnknownNow()) {
               toast.warning(t('posPage.shiftClosedCartCleared'))
               clearCart()
             }
@@ -4930,5 +4979,6 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         onConfirm={addToCartWithModifiers}
       />
     </div>
+    </CancelOutcomeContext.Provider>
   )
 }

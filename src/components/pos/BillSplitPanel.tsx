@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogClose } from '@ui-sdk/react/dialog'
@@ -29,10 +29,14 @@ type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;
 const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
 const primary=control+' bg-pp-primary text-white'
 
+// Shared by the cart, payment, running bills and order detail portals.
+export const CancelOutcomeContext = createContext<() => boolean>(() => false)
+
 export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedemptionPoints}:{
   orderId:string;currency:string;orders?:boolean;invoiceId?:string;
   /** The minimum of the loyalty program, when the screen knows it. */
   minRedemptionPoints?:number}){
+  const cancelOutcomeUnknown = useContext(CancelOutcomeContext)
   const t=useTranslations('pos.billSplit')
   const checkoutErrors=useTranslations('posCheckout')
   const deliveryFeeLabel = useTranslations('pos.cart')('deliveryFee')
@@ -99,7 +103,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
   },[open,refresh])
   useRealtimeData(refresh,{entityType:['restaurant-order','sale'],enabled:open,reconcile:true,refreshOnMount:false})
   async function write(path:string,data:object,previewOnly=false,attemptKey?:string){
-    if(!bill||saving.current||busy)return
+    if(cancelOutcomeUnknown()||!bill||saving.current||busy)return
     if(!navigator.onLine){setError('offline');fail(true);return}
     setError('failed')
     const scope={kind:'sale' as const,tenantId:bill.tenantId,userId:bill.splitActor,billId:'split:'+orderId}
@@ -195,7 +199,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
   const proposal=edit==='merge_unpaid'?{}:draft
   const version={expectedUpdatedAt:bill?.updatedAt}
   return <>
-    <Button type="button" className={control} data-testid="bill-split" onClick={()=>{show(true);latest.current='';setBill(undefined);setOutcome(undefined);setRecovering(false);setPreview(undefined);void refresh()}}>{t('title')}</Button>
+    <Button type="button" className={control} data-testid="bill-split" onClick={()=>{if(cancelOutcomeUnknown())return;show(true);latest.current='';setBill(undefined);setOutcome(undefined);setRecovering(false);setPreview(undefined);void refresh()}}>{t('title')}</Button>
     <Dialog open={open} modal onOpenChange={show}>
       <DialogBackdrop className="fixed inset-0 z-[90] bg-[var(--pp-overlay)]"/>
       <DialogContent data-testid="split-panel" dir={locale==='ar'?'rtl':'ltr'}
