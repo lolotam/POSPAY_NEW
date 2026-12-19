@@ -922,7 +922,9 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     await testDb.update(schema.customers).set({ taxExempt: true }).where(eq(schema.customers.id, CUSTOMER_ID))
     const response = await postFilSale({ customerId: CUSTOMER_ID, tax: 50 })
     expect(response.status).toBe(400)
-    expect((await response.json()).error).toBe('Tax calculation mismatch. Please refresh and try again.')
+    const body = await response.json()
+    expect(body.error).toBe('Tax calculation mismatch. Please refresh and try again.')
+    expect(body.code).toBe('TAX_TOTAL_MISMATCH')
     await expectNoSaleWrites()
   })
 

@@ -136,6 +136,34 @@ it('sells one free serial unit and leaves the transfer able to dispatch the rema
     .toEqual([{ warehouse_id: destination }])
 }, 120000)
 
+it('refuses a sale whose serial count does not match the quantity with the SERIAL_MISMATCH code', async () => {
+  const { db, f, rows, tenantId, warehouseId, item, sale, t7 } = await scenario(true, 1)
+  const [serial] = await db.insert(itemSerialNumbers).values({
+    tenantId, warehouseId, itemId: item.id, serialNumber: crypto.randomUUID(),
+  }).returning()
+  const writes = () => rows(`select
+    (select count(*) from sales where tenant_id=$1) as sales,
+    (select count(*) from sale_items where tenant_id=$1) as lines,
+    (select status from item_serial_numbers where id=$2) as serial`, [tenantId, serial.id])
+  const before = await writes()
+  const refused = await sale({
+    restaurantOrderId: t7.order.id, expectedUpdatedAt: t7.order.updatedAt.toISOString(), orderType: 'dine_in',
+    warehouseId, posOpeningEntryId: f.openings[0].id,
+    subtotal: '1.000', total: '1.000', paymentMethod: 'cash', amountPaid: '1.000',
+    cartItems: [{
+      restaurantOrderItemId: t7.sources[0].id, itemId: item.id,
+      name: item.name, quantity: 1, unitPrice: '1.000', total: '1.000',
+      serialNumberIds: [serial.id, crypto.randomUUID()],
+    }],
+  })
+  expect(refused.status).toBe(400)
+  expect(await refused.json()).toMatchObject({
+    error: `${item.name} requires 1 serial number(s), but 2 provided`,
+    code: 'SERIAL_MISMATCH',
+  })
+  expect(await writes()).toEqual(before)
+}, 120000)
+
 it('keeps the existing POS stock rule for a non-serial item', async () => {
   const { rows, item, warehouseId, stock, checkout } = await scenario(false, 1)
   await rows('update warehouse_stock set reserved_stock=1 where item_id=$1 and warehouse_id=$2', [item.id, warehouseId])

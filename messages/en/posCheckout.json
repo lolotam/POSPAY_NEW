@@ -564,6 +564,9 @@
     "refusalGeneric": "The server refused this payment. Check the last sale and try again.",
     "splitTotalChanged": "The total changed. Review the cart and try again.",
     "saleTotalChanged": "The cart total changed. Refresh the cart and try again.",
+    "taxTotalChanged": "The tax of the cart changed. Refresh the cart and try again.",
+    "creditApprovalChanged": "The credit approval for this customer changed. Ask for approval again.",
+    "serialCountMismatch": "The number of serial numbers does not match the quantity. Check the serial numbers and try again.",
     "deposit": {
       "DEPOSIT_CHECKOUT_CHANGED": "The deposit changed. Review the cart and try again.",
       "DEPOSIT_CHECKOUT_BALANCE": "The deposit changed. Review the cart and try again.",

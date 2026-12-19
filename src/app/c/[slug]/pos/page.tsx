@@ -57,7 +57,7 @@ import {
   PendingAttemptDialog,
 } from '@/components/pos'
 import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
-import { reloadsBookingDepositDraft, saleRefusalAnswer } from '@/lib/pos/sale-refusal'
+import { hasSaleRefusalMessage, reloadsBookingDepositDraft, saleRefusalAnswer } from '@/lib/pos/sale-refusal'
 import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal, namedPaymentRefusal } from '@/lib/pos/payment-refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
@@ -1427,8 +1427,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         // carries no bank account: the cashier fixes it in the settings.
         const knetBankAccount = isKnetBankAccountRefusal(result.json)
         const depositAnswer = saleRefusalAnswer(result.status, result.json)
-        const depositRefusal = depositAnswer.kind === 'key' &&
-          (depositAnswer.key.startsWith('errors.deposit.') || depositAnswer.key === 'errors.splitTotalChanged' || depositAnswer.key === 'errors.saleTotalChanged')
+        const depositRefusal = depositAnswer.kind === 'key' && hasSaleRefusalMessage(depositAnswer.key)
           ? t(depositAnswer.key) : null
         toast.error(knetBankAccount ? t('errors.knetBankAccountMissing') :
           depositRefusal ||
