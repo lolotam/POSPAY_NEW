@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { accountingSettings, customers, gatewayTransactions, serviceDepositRefundInstructions,
   serviceDepositRefunds, serviceDeposits, tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+import { lockGLAccounts } from '@/lib/accounting/gl'
 import { readDepositBankMode } from '@/lib/accounting/modes-of-payment'
 import { visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { fromMinor, toMinor } from '@/lib/money/money'
@@ -402,6 +403,15 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
       providerRef: gatewayTransactions.providerRef, orderRef: gatewayTransactions.orderRef,
     }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
       eq(gatewayTransactions.depositId, deposit.id), eq(gatewayTransactions.id, gatewaySource.gatewayTransactionId))) : []
+    // Station 4.11 (Carbon round 6, finding 3): the payout is written as ONE
+    // voucher per receipt that funds it, so the accounts of the ledger are
+    // taken ONCE, before the first voucher, in the order of their identifier
+    // (docs/pospay/LOCK_ORDER.md, slot 13). A voucher per receipt took the
+    // accounts in the order of the RECEIPTS, and met a writer that took them
+    // in the order of their identifiers in the opposite order (40P01).
+    await lockGLAccounts(tx, tenantId, [account, ...funding
+      .filter(part => part.event.postingState === 'posted')
+      .map(part => part.event.advanceAccountId)])
     // Station 4.11 (Carbon round 5, finding 2): the payout is written as ONE
     // event per receipt that funds it, and every event names the receipt its
     // money came from. The ledger of the deposit then replays exactly: the

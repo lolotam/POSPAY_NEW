@@ -880,6 +880,41 @@ async function exactRowsOf<T>(tx: TenantDb, query: SQL): Promise<T[]> {
 }
 
 /**
+ * Takes the accounts of the ledger a later voucher of the transaction writes,
+ * in ONE statement ordered by their identifier (docs/pospay/LOCK_ORDER.md,
+ * slot 13).
+ *
+ * A transaction that writes several vouchers over overlapping sets of accounts
+ * (the payout of a deposit funded by several receipts) calls this once before
+ * the first voucher: every account of the transaction is then taken in the
+ * order of its identifier, and no later voucher takes an account lower than
+ * one the transaction already holds (40P01).
+ *
+ * @param tx - The tenant transaction of the caller
+ * @param tenantId - The company of the accounts
+ * @param accountIds - The accounts the vouchers of the transaction write
+ */
+export async function lockGLAccounts(
+  tx: TenantDb,
+  tenantId: string,
+  accountIds: readonly (string | null | undefined)[],
+): Promise<void> {
+  const ids = [...new Set(accountIds.filter((id): id is string => Boolean(id)))].sort()
+  if (ids.length === 0) return
+  const identifiers = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)
+  await exactRowsOf<{ id: string }>(
+    tx,
+    sql`
+      SELECT id
+        FROM chart_of_accounts
+       WHERE tenant_id = ${tenantId}::uuid AND id IN (${identifiers})
+         ORDER BY id
+         FOR NO KEY UPDATE
+    `,
+  )
+}
+
+/**
  * Writes one balanced voucher of exact decimal legs inside the transaction of the
  * caller, and returns the identifiers of the rows it wrote.
  *

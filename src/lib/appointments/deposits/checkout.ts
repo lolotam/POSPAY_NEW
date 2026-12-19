@@ -6,7 +6,7 @@ import { accountingSettings, gatewayTransactions, sales, serviceAppointmentLines
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import { resolveBankAccountId } from '@/lib/accounting/modes-of-payment'
-import { planGLPosting } from '@/lib/accounting/gl'
+import { lockGLAccounts, planGLPosting } from '@/lib/accounting/gl'
 import { fromMinor, toMinor } from '@/lib/money/money'
 import { lockSaleForPayment } from '@/lib/payments/gateways/sale-lock'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
@@ -291,6 +291,13 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
       const [instruction] = await tx.insert(serviceDepositRefundInstructions).values({
         tenantId, depositId: deposit.id, refundId: refund.id, branchId: collecting, selectedBy: input.actorId, method: 'cash',
       }).returning({ id: serviceDepositRefundInstructions.id })
+      // Station 4.11 (Carbon round 6, finding 3): the payout of the excess
+      // is written as ONE voucher per receipt that funds it, so the accounts
+      // of the ledger are taken ONCE, before the first voucher, in the order
+      // of their identifier (docs/pospay/LOCK_ORDER.md, slot 13).
+      await lockGLAccounts(tx, tenantId, [account, ...excessAllocations
+        .filter(part => part.posted)
+        .map(part => part.accountId)])
       // Station 4.11 (Carbon round 5, finding 2): the payout of the excess
       // is written as ONE event per receipt that funds it, and every event
       // names the receipt its money came from. The ledger of the deposit
