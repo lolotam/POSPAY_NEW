@@ -427,7 +427,13 @@
     "staffForNewLinesPlaceholder": "Not assigned",
     "staffForNewLinesNone": "Not assigned",
     "quantityLabel": "Quantity of {name}",
-    "unitPriceLabel": "Unit price of {name}"
+    "unitPriceLabel": "Unit price of {name}",
+    "clearOrderTitle": "Keep or cancel this order?",
+    "clearOrderDescription": "This cart belongs to an open restaurant order. Park keeps the order open and clears the cart. Cancel order cancels it on the server and frees its table.",
+    "clearOrderPark": "Park order",
+    "clearOrderCancel": "Cancel order",
+    "cancelOrderFailed": "Could not cancel the order",
+    "orderCancelled": "Order cancelled"
   },
   "orderType": {
     "dineIn": "Dine In",

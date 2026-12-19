@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -421,5 +422,71 @@ describe('manual entry of a POS return without an invoice (owner decision)', () 
     await user.click(screen.getByRole('button', { name: 'Increase quantity' }))
 
     await waitFor(() => expect(screen.queryByText('Returnable Item')).not.toBeInTheDocument())
+  }, 30000)
+
+  it('shows the negative sign of a manual-return line and keeps a typed positive count negative in the box', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={RETAIL_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    await user.click(await screen.findByTestId('pos-returns'))
+    await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+    await user.click(screen.getByTestId('add-item'))
+    expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+
+    const quantityInput = () =>
+      screen.getByRole('spinbutton', {
+        name: 'Quantity of Returnable Item',
+      }) as HTMLInputElement
+
+    // The initial line is stored negative and the box shows the same sign.
+    expect(quantityInput().value).toBe('-1')
+
+    // Typing the positive count 1 keeps the stored quantity at -1 and the
+    // field is redrawn with the negative sign instead of showing "1".
+    await user.clear(quantityInput())
+    await user.type(quantityInput(), '1')
+    fireEvent.blur(quantityInput())
+    await waitFor(() => expect(quantityInput().value).toBe('-1'))
+
+    // A positive count is still stored negative: 2 becomes -2.
+    await user.clear(quantityInput())
+    await user.type(quantityInput(), '2')
+    fireEvent.blur(quantityInput())
+    await waitFor(() => expect(quantityInput().value).toBe('-2'))
+  }, 30000)
+
+  it('adds a manual-return line with one success toast and no React render warning under StrictMode', async () => {
+    const user = userEvent.setup({ delay: null })
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      renderWithIntl(
+        <React.StrictMode>
+          <CompanyContextProvider value={RETAIL_COMPANY}>
+            <POSPage />
+          </CompanyContextProvider>
+        </React.StrictMode>,
+        { locale: 'en' },
+      )
+
+      await user.click(await screen.findByTestId('pos-returns'))
+      await user.click(await screen.findByRole('button', { name: 'manual-entry' }))
+      await user.click(screen.getByTestId('add-item'))
+
+      expect(await screen.findByText('Returnable Item')).toBeInTheDocument()
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Returnable Item added for return'),
+      )
+      expect(toast.success).toHaveBeenCalledTimes(1)
+      const logs = errorSpy.mock.calls.flat().map((value) => String(value)).join('\n')
+      expect(logs).not.toContain('Cannot update a component')
+      expect(logs).not.toContain('while rendering a different component')
+    } finally {
+      errorSpy.mockRestore()
+    }
   }, 30000)
 })

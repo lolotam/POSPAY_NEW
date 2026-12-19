@@ -4,7 +4,7 @@ import {BillSplitPanel} from './BillSplitPanel'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check } from 'lucide-react'
+import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check, X } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -23,7 +23,8 @@ import { PerformerPicker } from './PerformerPicker'
 import { DeliveryOrderFields, parseDeliveryFee, type DeliveryOrderDraft } from './DeliveryOrderFields'
 import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
 import { Button as KitchenButton } from '@ui-sdk/react/button'
-import { useTranslations } from 'next-intl'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
+import { useLocale, useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -115,6 +116,12 @@ interface CartPanelProps {
   restaurantPending?: boolean
   restaurantError?: string
   restaurantReview?: {label:string;onReview:()=>void}
+  /** False when the role certainly may not cancel the bound order (sent order, no manage permission). */
+  canCancelOrder?: boolean
+  /** Keeps the bound server order open and clears the cart. */
+  onParkOrder?: () => void
+  /** Cancels the bound server order through the existing API. */
+  onCancelOrder?: () => Promise<{ ok: boolean; error?: string }>
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the performers of the lines of the cart.
@@ -184,6 +191,9 @@ export function CartPanel({
   restaurantPending = false,
   restaurantError,
   restaurantReview,
+  canCancelOrder = true,
+  onParkOrder,
+  onCancelOrder,
   staff = [],
   onEditInstructions,
   onUpdatePerformers,
@@ -191,8 +201,16 @@ export function CartPanel({
   onDefaultStaffChange,
 }: CartPanelProps) {
   const t = useTranslations('pos')
+  const ui = useTranslations('ui')
+  const locale = useLocale()
   const { currency: currencyCode } = useCurrency()
   const [deliveryDraft, setDeliveryDraft] = useState<{id:string; value:DeliveryOrderDraft}>()
+  const [clearOrderDialog, setClearOrderDialog] = useState(false)
+  const [clearOrderBusy, setClearOrderBusy] = useState(false)
+  const [clearOrderError, setClearOrderError] = useState('')
+  // A blur remounts the quantity field, so a typed positive count of a return
+  // line is redrawn with the negative sign of the stored quantity.
+  const [quantityFieldRevision, setQuantityFieldRevision] = useState(0)
   const activeDeliveryDraft = orderType === 'delivery' && deliveryBill &&
     deliveryDraft?.id === deliveryBill.id ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
@@ -350,6 +368,41 @@ export function CartPanel({
       await Promise.resolve(onOpenPaymentRef.current())
     } finally {
       tipPayInFlightRef.current = false
+    }
+  }
+
+  function requestClearCart() {
+    if (!restaurantOrderId) {
+      onClearCart()
+      return
+    }
+    setClearOrderError('')
+    setClearOrderDialog(true)
+  }
+
+  function parkBoundOrder() {
+    setClearOrderDialog(false)
+    setClearOrderError('')
+    if (onParkOrder) onParkOrder()
+    else onClearCart()
+  }
+
+  async function cancelBoundOrder() {
+    if (!onCancelOrder || clearOrderBusy) return
+    setClearOrderBusy(true)
+    setClearOrderError('')
+    try {
+      const result = await onCancelOrder()
+      if (result.ok) {
+        setClearOrderDialog(false)
+        onClearCart()
+      } else {
+        setClearOrderError(result.error || t('cart.cancelOrderFailed'))
+      }
+    } catch {
+      setClearOrderError(t('cart.cancelOrderFailed'))
+    } finally {
+      setClearOrderBusy(false)
     }
   }
 
@@ -645,7 +698,7 @@ export function CartPanel({
                       type="number"
                       size="sm"
                       step="0.001"
-                      key={`qty-${item.cartLineId}-${item.quantity}`}
+                      key={`qty-${item.cartLineId}-${item.quantity}-${quantityFieldRevision}`}
                       defaultValue={item.quantity}
                       aria-label={t('cart.quantityLabel', { name: item.name })}
                       onBlur={(e) => {
@@ -658,6 +711,9 @@ export function CartPanel({
                         const newQty = text === '' ? 0 : Number(text)
                         if (!Number.isFinite(newQty)) return
                         if (newQty !== item.quantity) onSetQuantityDirectly(item.cartLineId, newQty)
+                        // Remount the uncontrolled field from the stored signed
+                        // quantity: typing "1" for a stored -1 must read "-1".
+                        setQuantityFieldRevision(value => value + 1)
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                       className="w-14 text-center font-bold !border-0 !ring-0 !shadow-none xl:!h-7"
@@ -871,7 +927,7 @@ export function CartPanel({
 
         <div className="grid grid-cols-3 gap-3 mt-3 [&>button]:min-h-[44px]">
           <KitchenButton
-            onClick={onClearCart}
+            onClick={requestClearCart}
             disabled={restaurantPending || cart.length === 0}
             className="py-3.5 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
@@ -917,6 +973,57 @@ export function CartPanel({
           )}
         </div>
       </div>
+
+      <Dialog
+        open={clearOrderDialog}
+        modal
+        onOpenChange={(nextOpen) => {
+          if (clearOrderBusy) return
+          if (!nextOpen) setClearOrderError('')
+          setClearOrderDialog(nextOpen)
+        }}
+      >
+        <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)] transition-opacity" />
+        <DialogContent
+          dir={locale === 'ar' ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-50 m-auto h-fit max-h-[90dvh] w-[calc(100%-2rem)] max-w-md gap-0 overflow-y-auto rounded border-0 bg-pp-surface p-0 text-pp-fg shadow-pp-lg"
+        >
+          <div className="flex items-center justify-between border-b border-pp-border px-4 py-3">
+            <DialogTitle className="m-0 text-base font-semibold text-pp-fg">{t('cart.clearOrderTitle')}</DialogTitle>
+            <DialogClose
+              aria-label={ui('dialog.closeDialog')}
+              disabled={clearOrderBusy}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border-0 bg-transparent p-1 text-pp-fg-muted transition-colors hover:bg-pp-surface-2 hover:text-pp-fg disabled:opacity-50"
+            >
+              <X size={18} aria-hidden="true" />
+            </DialogClose>
+          </div>
+          <div className="space-y-3 px-4 py-3">
+            <DialogDescription className="m-0 text-sm text-pp-fg-soft">{t('cart.clearOrderDescription')}</DialogDescription>
+            {clearOrderError && <p role="alert" className="m-0 text-sm text-pp-danger">{clearOrderError}</p>}
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 rounded-b border-t border-pp-border bg-pp-surface-2 px-4 py-3">
+            <KitchenButton
+              type="button"
+              disabled={clearOrderBusy || restaurantPending}
+              onClick={parkBoundOrder}
+              className="min-h-[44px] min-w-[44px] rounded border border-pp-border bg-pp-surface px-3 py-1.5 text-sm text-pp-fg hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
+            >
+              {t('cart.clearOrderPark')}
+            </KitchenButton>
+            {canCancelOrder !== false && onCancelOrder && (
+              <KitchenButton
+                type="button"
+                disabled={clearOrderBusy || restaurantPending}
+                onClick={() => { void cancelBoundOrder() }}
+                className="min-h-[44px] min-w-[44px] rounded border border-pp-danger bg-pp-danger-soft px-3 py-1.5 text-sm text-pp-danger hover:bg-pp-danger-soft transition-colors disabled:opacity-50"
+              >
+                {t('cart.clearOrderCancel')}
+              </KitchenButton>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
