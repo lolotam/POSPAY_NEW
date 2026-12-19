@@ -2088,7 +2088,7 @@ export async function POST(request: NextRequest) {
           // the tax of that line even when the screen sent only the tax of
           // the document (review round 2, P1-2).
           if (customer?.taxExempt === true && compareMoney(finalTax, '0', currency) !== 0) {
-            return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.' }, { status: 400 })
+            return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.', code: 'TAX_TOTAL_MISMATCH' }, { status: 400 })
           }
           const netLineTotals = expandedCartItems.map((line) => line.total)
           const taxableLineTotals = restaurant ? restaurant.ordered.map(row => row.taxable) : compareMoney(finalDiscount, '0', currency) > 0
@@ -2115,7 +2115,7 @@ export async function POST(request: NextRequest) {
               expandedCartItems.map((line) => cartItems[line.cartIndex]?.taxBreakdown),
             )
             if (!legacy || compareMoney(sumMoney(legacy.taxBreakdown.map((part) => part.amount), currency), finalTax, currency) !== 0) {
-              return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.' }, { status: 400 })
+              return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.', code: 'TAX_TOTAL_MISMATCH' }, { status: 400 })
             }
             perItemTax = legacy.perItemTax
             storedBreakdown = legacy.taxBreakdown
@@ -2767,7 +2767,7 @@ export async function POST(request: NextRequest) {
                       tenantId: session.user.tenantId, actorId: binding.reviewerId ?? userId,
                       credit: binding.credit, customerId, amount: onAccountTotalText, currency,
                     })) {
-                  return { errorResponse: NextResponse.json({ error: 'CREDIT_MISMATCH' }, { status: 409 }) }
+                  return { errorResponse: NextResponse.json({ error: 'CREDIT_MISMATCH', code: 'CREDIT_MISMATCH' }, { status: 409 }) }
                 }
               } else if (customerId && createsReceivable && lockedCustomerRow) {
                 if (!await creditCapacity(tx as unknown as TenantDb, {
@@ -5830,7 +5830,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (message.startsWith('SERIAL_MISMATCH:')) {
-      return NextResponse.json({ error: message.replace('SERIAL_MISMATCH:', '') }, { status: 400 })
+      return NextResponse.json({ error: message.replace('SERIAL_MISMATCH:', ''), code: 'SERIAL_MISMATCH' }, { status: 400 })
     }
 
     // Gift card errors

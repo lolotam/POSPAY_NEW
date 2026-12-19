@@ -103,7 +103,33 @@ export type SaleRefusalKey =
   | 'errors.refusalGeneric'
   | 'errors.splitTotalChanged'
   | 'errors.saleTotalChanged'
+  | 'errors.taxTotalChanged'
+  | 'errors.creditApprovalChanged'
+  | 'errors.serialCountMismatch'
   | `errors.deposit.${DepositErrorCode}`
+
+/**
+ * The refusal keys, other than the deposit keys, that the resend path of the
+ * register shows in the words of the screen instead of a catalogued or stock
+ * sentence: the split total, the cart total, the tax of the cart, the credit
+ * approval or the serial count changed.
+ */
+const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<SaleRefusalKey>([
+  'errors.splitTotalChanged',
+  'errors.saleTotalChanged',
+  'errors.taxTotalChanged',
+  'errors.creditApprovalChanged',
+  'errors.serialCountMismatch',
+])
+
+/**
+ * Whether the resend path shows the sentence of this key: every deposit key
+ * and the keys of SALE_REFUSAL_MESSAGE_KEYS. The generic and failure keys are
+ * not, so a catalogued or stock sentence can still win over them.
+ */
+export function hasSaleRefusalMessage(key: SaleRefusalKey): boolean {
+  return key.startsWith('errors.deposit.') || SALE_REFUSAL_MESSAGE_KEYS.has(key)
+}
 
 /**
  * The answer of the screen of the point of sale to a refused sale: either a
@@ -177,6 +203,13 @@ export function saleRefusalAnswer(
   // The cart total changed under the cashier: the cashier refreshes the cart
   // and tries again.
   if (refusalCode === 'SALE_TOTAL_MISMATCH') return { kind: 'key', key: 'errors.saleTotalChanged' }
+
+  // The tax of the cart changed under the cashier, the credit approval of the
+  // customer is no longer usable, or the serial numbers do not match the
+  // quantity: the cashier fixes the cart and tries again.
+  if (refusalCode === 'TAX_TOTAL_MISMATCH') return { kind: 'key', key: 'errors.taxTotalChanged' }
+  if (refusalCode === 'CREDIT_MISMATCH') return { kind: 'key', key: 'errors.creditApprovalChanged' }
+  if (refusalCode === 'SERIAL_MISMATCH') return { kind: 'key', key: 'errors.serialCountMismatch' }
 
   // Only a localized stock line wins over the catalogued message; raw server
   // English never does.

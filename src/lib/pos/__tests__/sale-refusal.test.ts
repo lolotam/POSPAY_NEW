@@ -3,6 +3,7 @@ import {
   DEPOSIT_DRAFT_RELOAD_CODES,
   DEPOSIT_ERROR_CODES,
   depositRefusalMessageKey,
+  hasSaleRefusalMessage,
   readDepositErrorCode,
   reloadsBookingDepositDraft,
   saleRefusalAnswer,
@@ -164,16 +165,42 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
     expect(arPosCheckout.errors.splitTotalChanged).toBe('تغيّر الإجمالي. راجع السلة وحاول مرة أخرى.')
   })
 
-  it('tells the cashier to refresh the cart when the cart total changed', () => {
-    expect(saleRefusalAnswer(400, {
-      error: 'Cart total mismatch. Please refresh and try again.',
-      code: 'SALE_TOTAL_MISMATCH',
-    })).toEqual({
+  it.each([
+    [
+      'SALE_TOTAL_MISMATCH',
+      400,
+      'saleTotalChanged',
+      'The cart total changed. Refresh the cart and try again.',
+      'تغيّر إجمالي السلة. حدّث السلة وحاول مرة أخرى.',
+    ],
+    [
+      'TAX_TOTAL_MISMATCH',
+      400,
+      'taxTotalChanged',
+      'The tax of the cart changed. Refresh the cart and try again.',
+      'تغيّرت ضريبة السلة. حدّث السلة وحاول مرة أخرى.',
+    ],
+    [
+      'CREDIT_MISMATCH',
+      409,
+      'creditApprovalChanged',
+      'The credit approval for this customer changed. Ask for approval again.',
+      'تغيّرت موافقة الآجل لهذا العميل. اطلب الموافقة مرة أخرى.',
+    ],
+    [
+      'SERIAL_MISMATCH',
+      400,
+      'serialCountMismatch',
+      'The number of serial numbers does not match the quantity. Check the serial numbers and try again.',
+      'عدد الأرقام التسلسلية لا يطابق الكمية. راجع الأرقام التسلسلية وحاول مرة أخرى.',
+    ],
+  ] as const)('tells the cashier to fix the cart for refusal %s', (code, status, messageKey, en, ar) => {
+    expect(saleRefusalAnswer(status, { error: 'Refused by the server', code })).toEqual({
       kind: 'key',
-      key: 'errors.saleTotalChanged',
+      key: `errors.${messageKey}`,
     })
-    expect(enPosCheckout.errors.saleTotalChanged).toBe('The cart total changed. Refresh the cart and try again.')
-    expect(arPosCheckout.errors.saleTotalChanged).toBe('تغيّر إجمالي السلة. حدّث السلة وحاول مرة أخرى.')
+    expect(enPosCheckout.errors[messageKey]).toBe(en)
+    expect(arPosCheckout.errors[messageKey]).toBe(ar)
   })
 
   it('answers a 409 with a refusal of the request, whatever its code is', () => {
@@ -188,5 +215,27 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
       kind: 'key',
       key: 'errors.refusalGeneric',
     })
+  })
+})
+
+describe('the refusal keys the resend path of the register shows', () => {
+  it.each([
+    'errors.splitTotalChanged',
+    'errors.saleTotalChanged',
+    'errors.taxTotalChanged',
+    'errors.creditApprovalChanged',
+    'errors.serialCountMismatch',
+    'errors.deposit.DEPOSIT_CHECKOUT_CHANGED',
+  ] as const)('shows %s', key => {
+    expect(hasSaleRefusalMessage(key)).toBe(true)
+  })
+
+  it.each([
+    'errors.refusalGeneric',
+    'posPage.failedToCompleteSale',
+    'errors.knetBankAccountMissing',
+    'posPage.holdChangedBeforePaying',
+  ] as const)('leaves %s to the catalogued or stock sentence', key => {
+    expect(hasSaleRefusalMessage(key)).toBe(false)
   })
 })

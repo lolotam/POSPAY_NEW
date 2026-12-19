@@ -395,6 +395,24 @@ it('consumes a restored credit sale once through open conflict approval and reco
   }finally{await pg.close()}
 },90000)
 
+it('returns CREDIT_MISMATCH from settlement when the reserved allocation cannot be consumed',async()=>{
+  const f=await commands()
+  const {pg,scope:{tenantId}}=f
+  try{
+    const {order,allocation,restoreBuyer,params,decision}=await creditReview(f,'conflict')
+    const allocationId=allocation.allocations[0].allocationId
+    await restoreBuyer()
+    // The allowance is already spent, so consuming this sale would overdraw it.
+    await pg.query('update pos_offline_credit_allocations set consumed_amount=assigned_amount where tenant_id=$1 and id=$2',
+      [tenantId,allocationId])
+    const response=await call(approve,decision,params)
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({error:'CREDIT_MISMATCH',code:'CREDIT_MISMATCH'})
+    expect((await pg.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',
+      [tenantId,order.id])).rows).toEqual([])
+  }finally{await pg.close()}
+},90000)
+
 it.each(['conflict','missing-parent'] as const)('offers only rejection before and after closing for %s with rejected or missing parent',async kind=>{
   const f=await commands()
   const {pg,scope:{tenantId,branchId,openingId}}=f
