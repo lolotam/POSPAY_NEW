@@ -255,7 +255,7 @@ export function CartPanel({
   ]) : ''
   useEffect(() => {
     setDeliveryDraft(undefined)
-  }, [restaurantOrderId, deliveryVersion])
+  }, [restaurantOrderId, orderType, deliveryVersion])
 
   // A cart that loses its server order closes the dialog that belonged to it.
   useEffect(() => {
@@ -264,7 +264,7 @@ export function CartPanel({
       setClearOrderError('')
     }
   }, [restaurantOrderId])
-  const activeDeliveryDraft = orderType === 'delivery' && deliveryDraft?.version === deliveryVersion
+  const activeDeliveryDraft = orderType === 'delivery' && deliveryBill && deliveryDraft?.version === deliveryVersion
     ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
   const moneyLocale = useMoneyLocale()
