@@ -97,6 +97,9 @@ export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
   // Selling: the sales of the company, the point of sale and its customers.
   createSales: 'selling',
   manageServiceAppointments: 'selling',
+  collectServiceDeposits: 'selling',
+  payServiceDepositRefunds: 'selling',
+  approveServiceDepositExceptions: 'selling',
   manageSales: 'selling',
   voidSales: 'selling',
   processReturns: 'selling',

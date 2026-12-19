@@ -5,10 +5,11 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
-import { posClosingEntries, posClosingReconciliation, sales } from '@/lib/db/schema'
-import { and, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm'
+import { branches, gatewayTransactions, posClosingEntries, posClosingReconciliation, sales, serviceDepositEvents, serviceDeposits,
+  serviceDepositRefunds } from '@/lib/db/schema'
+import { and, desc, eq, gt, gte, inArray, lt, lte, ne, sql, sum } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
-import { scopeOf } from '@/lib/branches/scope'
+import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
@@ -79,6 +80,71 @@ export async function GET(request: NextRequest) {
       )
       // Include the whole final millisecond of this day at PostgreSQL precision.
       const nextDayStart = new Date(dayEnd.getTime() + 1)
+      const depositReceipts = await db.select({
+        method: serviceDepositEvents.method, currency: serviceDepositEvents.currency,
+        amount: sum(serviceDepositEvents.amount),
+      }).from(serviceDepositEvents).where(and(
+        eq(serviceDepositEvents.tenantId, session.user.tenantId),
+        inArray(serviceDepositEvents.kind, ['collect', 'adjust_in']),
+        gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
+        branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
+      )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
+      const depositRefunds = await db.select({
+        method: serviceDepositEvents.method, currency: serviceDepositEvents.currency,
+        amount: sum(serviceDepositEvents.amount),
+      }).from(serviceDepositEvents).where(and(
+        eq(serviceDepositEvents.tenantId, session.user.tenantId), eq(serviceDepositEvents.kind, 'refund'),
+        gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
+        branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
+      )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
+      const tenantId = session.user.tenantId
+      const depositProviderReviews = await db.select({
+        branchId: gatewayTransactions.depositBranchId, provider: gatewayTransactions.provider,
+        count: sql<number>`count(*)::int`,
+      }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
+        sql`${gatewayTransactions.depositId} IS NOT NULL`, eq(gatewayTransactions.reviewRequired, true),
+        lt(gatewayTransactions.reviewFlaggedAt, nextDayStart),
+        branch.branchIds ? inArray(gatewayTransactions.depositBranchId, branch.branchIds) : undefined,
+      )).groupBy(gatewayTransactions.depositBranchId, gatewayTransactions.provider)
+      const branchNames = new Map((await db.select({ id: branches.id, name: branches.name }).from(branches)
+        .where(and(eq(branches.tenantId, tenantId), branchFilter(scopeOf(session), branches.id))))
+        .map(row => [row.id, row.name]))
+      const movementRows = await db.select({
+        id: serviceDepositEvents.id, kind: serviceDepositEvents.kind, method: serviceDepositEvents.method,
+        amount: serviceDepositEvents.amount, currency: serviceDepositEvents.currency, occurredAt: serviceDepositEvents.occurredAt,
+        collectingBranchId: serviceDeposits.collectingBranchId, earnedBranchId: serviceDeposits.earnedBranchId,
+        reference: sql<string | null>`CASE
+          WHEN length(coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference})) > 4
+            THEN '••••' || right(coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference}), 4)
+          WHEN coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference}) IS NOT NULL THEN '••••'
+        END`,
+      }).from(serviceDepositEvents).innerJoin(serviceDeposits, and(eq(serviceDeposits.tenantId, tenantId),
+        eq(serviceDeposits.id, serviceDepositEvents.depositId))).where(and(
+        eq(serviceDepositEvents.tenantId, tenantId), inArray(serviceDepositEvents.kind,
+          ['collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit']),
+        gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
+        branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
+      )).orderBy(desc(serviceDepositEvents.occurredAt), desc(serviceDepositEvents.id)).limit(100)
+      const depositMovements = movementRows.map(({ collectingBranchId, earnedBranchId, ...row }) => ({
+        ...row, collectedBy: branchNames.get(collectingBranchId ?? '') ?? null,
+        earnedBy: branchNames.get(earnedBranchId ?? '') ?? null,
+      }))
+      const depositRefundsDue = await db.select({
+        branchId: serviceDepositRefunds.branchId, currency: serviceDepositRefunds.currency, amount: sum(serviceDepositRefunds.amount),
+      }).from(serviceDepositRefunds).where(and(
+        eq(serviceDepositRefunds.tenantId, tenantId), eq(serviceDepositRefunds.state, 'due'),
+        lt(serviceDepositRefunds.createdAt, nextDayStart),
+        branch.branchIds ? inArray(serviceDepositRefunds.branchId, branch.branchIds) : undefined,
+        sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_events payout
+          WHERE payout.tenant_id = ${serviceDepositRefunds.tenantId} AND payout.refund_id = ${serviceDepositRefunds.id}
+          AND payout.kind = 'refund' AND payout.occurred_at < ${nextDayStart.toISOString()}::timestamptz)`,
+        // A request that was CONFIRMED as the store credit of the customer is
+        // settled: the money never left the drawer, and the request is not a
+        // payout that waits for the till any more.
+        sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_refund_instructions instruction
+          WHERE instruction.tenant_id = ${serviceDepositRefunds.tenantId} AND instruction.refund_id = ${serviceDepositRefunds.id}
+          AND instruction.state IN ('rejected', 'confirmed') AND instruction.updated_at < ${nextDayStart.toISOString()}::timestamptz)`,
+      )).groupBy(serviceDepositRefunds.branchId, serviceDepositRefunds.currency)
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(
@@ -244,6 +310,13 @@ export async function GET(request: NextRequest) {
           totalVariance,
           ...(deliveryActivity.length > 0 && { deliveryFees }),
         },
+        depositReceipts,
+        depositRefunds,
+        depositProviderReviews: depositProviderReviews.map(row => ({
+          ...row, branch: row.branchId ? branchNames.get(row.branchId) ?? null : null,
+        })),
+        depositMovements,
+        depositRefundsDue: depositRefundsDue.map(row => ({ ...row, branch: branchNames.get(row.branchId) ?? null })),
         paymentMethodBreakdown: Object.entries(paymentMethodTotals).map(([method, totals]) => ({
           paymentMethod: method,
           ...totals,

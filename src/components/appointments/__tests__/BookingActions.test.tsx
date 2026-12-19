@@ -6,6 +6,8 @@ import { ServiceBufferEditor } from '../ServiceBufferEditor'
 import { reply } from '@/components/attendance/test-support'
 
 jest.mock('@/hooks/useWebSocket', () => ({ useDataChange: jest.fn() }))
+jest.mock('../DepositRefund', () => ({ DepositRefund: () => null }))
+jest.mock('../DepositAuthority', () => ({ DepositAuthority: () => null }))
 
 beforeAll(() => {
   if (typeof CSS.supports !== 'function') Object.defineProperty(CSS, 'supports', { value: () => false, configurable: true })
@@ -65,6 +67,29 @@ it.each([
   expect(JSON.parse(calls.mock.calls[2][1].body)).toEqual({ action: 'cancel', expectedVersion: 3, reason: 'Staff changed' })
   expect(calls.mock.calls[2][1].headers['Idempotency-Key']).toEqual(expect.any(String))
   await waitFor(() => expect(refreshed).toHaveBeenCalledTimes(1))
+})
+
+/**
+ * Station 4.11 (Carbon round 4, finding 9): the card of the deposit is a card
+ * of its own. When it fails to read the deposit, it shows its failure as a
+ * polite line of the card, and the alert of the panel stays for the actions
+ * of the appointment.
+ */
+it('keeps the alert of the panel for the actions of the appointment when the card of the deposit fails', async () => {
+  const calls = jest.fn().mockImplementation(async (url: string) =>
+    String(url).includes('/deposit')
+      ? reply({ error: 'Forbidden' }, 403)
+      : reply({ ...visit, actions: ['cancel'], canSeeDeposit: true }))
+  global.fetch = calls
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <BookingActions id={visit.id} branches={branches} refresh={0} close={jest.fn()} changed={jest.fn()} />
+  </NextIntlClientProvider>)
+
+  // The card reads the deposit of the appointment and fails.
+  expect(await screen.findByText(en.deposit.loadFailed)).toBeInTheDocument()
+  // The failure of the card is not an alert: the alert of the panel belongs to
+  // the actions of the appointment.
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('sends one cancellation on two rapid clicks and keeps the dialog open on a version conflict', async () => {

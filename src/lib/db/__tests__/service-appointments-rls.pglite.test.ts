@@ -1,8 +1,9 @@
 /** @jest-environment node */
-import { createMigratedPglite, applyJournaledMigration, applyPendingMigrations } from '../test-support/replay-migrations'
+import { createMigratedPglite, applyJournaledMigration } from '../test-support/replay-migrations'
 import { reserveFixture, seedBookingCompany, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 
 const predecessor = '0177_sales_delivery_fee_charged'
+const migration = '0178_service_appointments'
 const tables = ['service_appointments', 'service_appointment_lines', 'service_appointment_events', 'service_booking_buffers']
 
 it('preserves existing ACLs and forces tenant RLS with least-privilege column grants', async () => {
@@ -15,8 +16,7 @@ it('preserves existing ACLs and forces tenant RLS with least-privilege column gr
       ORDER BY n.nspname, c.relname, a.attname`
     const before = await db.query(acl, [tables])
     // Only the appointments migration: later migrations may legitimately add columns elsewhere.
-    await applyPendingMigrations(db, predecessor,
-      (tx, tag) => tag === '0178_service_appointments' ? applyJournaledMigration(tx, tag) : Promise.resolve())
+    await db.transaction(tx => applyJournaledMigration(tx, migration))
     expect((await db.query(acl, [tables])).rows).toEqual(before.rows)
     const { rows } = await db.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
@@ -43,7 +43,7 @@ it('preserves existing ACLs and forces tenant RLS with least-privilege column gr
 }, 60_000)
 
 it('enforces tenant scope, tenant references, finite bounds and overlap under app_user', async () => {
-  const db = await createMigratedPglite()
+  const db = await createMigratedPglite({ until: migration })
   try {
     const query = db.query.bind(db)
     const a = await seedBookingCompany(query)

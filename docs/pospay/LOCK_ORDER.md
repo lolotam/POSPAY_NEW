@@ -14,8 +14,10 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
 2. The POS branch-bills advisory lock — `pg_advisory_xact_lock('pos_open_table_bills', …)`,
    one per branch, taken in the order of the branch ids
    (`src/lib/pos/open-table-bills.ts:117`).
-3. The salon service-deposit advisory lock, keyed by (tenant, appointment) (salon 4.11; its
-   apply-at-checkout step takes it here).
+3. Booking/staff advisory keys (sorted by staff id), then the waitlist queue lock (per tenant), then the salon service-deposit advisory key,
+   keyed by (tenant, appointment), even when no deposit exists. Waitlist promotion holds both keys; its normal booking writer reacquires only the already-held staff key. Queue-only join, withdraw and message operations skip the staff and deposit keys. The row of the deposit
+   (`service_deposits`) is locked with that key, right after the appointment: a return that a
+   deposit funded and a payout of a deposit take it in the same order.
 4. `restaurant_orders`, `sales_orders` — the order a table bill or a sales order belongs to.
 5. `work_orders`.
 6. `sales` — the invoice a request voids, pays, returns or cancels.
@@ -73,6 +75,25 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   it does not exist, or it is outside the scope of the person), or that is not the
   work order of the original invoice, is refused with a 400 before the counter and
   before the insert.
+- **The deposit of the returned invoice before the invoice and the customer.** A return of an
+  invoice that a deposit funded takes the key of the deposit (slot 3) and then the row of the
+  deposit, BEFORE the invoice (slot 6) and the customer (slot 8)
+  (`src/app/api/sales/route.ts:2771`, then `:2780`). The payout of a deposit takes the same key
+  and then the row of the deposit, and only then the customer
+  (`src/lib/appointments/deposits/refunds.ts`, `src/lib/appointments/deposits/credit.ts`). The
+  return used to reach the row of the deposit at the very end of the transaction, without the key
+  and without the version of the row it wrote: the two paths met on the two rows in the opposite
+  order (`40P01`). The row is now written with the version it was read with, so a return that
+  meets a concurrent change of the deposit never writes over it (proof
+  `src/lib/appointments/__tests__/service-deposit-lock-order.test.ts`).
+- **The row of the customer FOR UPDATE when the money of a deposit may become the credit of the
+  customer.** The payout of a deposit took the row of the customer FOR SHARE and raised it to
+  FOR UPDATE later, inside the write of the credit: two writers of the same customer took the
+  two rows in the opposite order and met with `40P01`. The row is now taken FOR UPDATE from the
+  start when the operation may convert the money of the deposit, and FOR SHARE otherwise
+  (`src/lib/appointments/deposits/customer-lock.ts`, used by
+  `src/lib/appointments/deposits/refunds.ts`). The order of the slots never changes: the key of
+  the deposit (slot 3) and the row of the deposit come before the customer (slot 8).
 - **The stock rows of a void, before any insert.** The void of an invoice takes
   every row of the stock it is going to write in one pass before its first insert:
   the `items` rows by identifier (`FOR KEY SHARE`: the lock its inserts take anyway, so a stock
@@ -97,15 +118,15 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
 
 | Path | Order it takes |
 |---|---|
-| `POST /api/sales` | shift `sales/route.ts:1103` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1136` (a return, FOR UPDATE) → branch bills `:1616`, `:1624` → work_order `:2226` (invoice of a work order) → work_order `:2554` (key share, the work order of the invoice a return answers) → sale `:2566` (return origin) → customers `:2373` → gift_cards `:3312` → counter `:3437` → insert `:3445` → stock `:3756` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:4591` `postSaleVoucherToGL`, `:4627` `postSaleToGL`) |
+| `POST /api/sales` | shift `sales/route.ts:1103` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1136` (a return, FOR UPDATE) → branch bills `:1616`, `:1624` → deposit key (`lockAppointmentDeposit`, a return whose invoice a deposit funded) → the row of the deposit (FOR UPDATE) → work_order `:2226` (invoice of a work order) → work_order `:2554` (key share, the work order of the invoice a return answers) → sale `:2566` (return origin) → customers `:2373` → gift_cards `:3312` → counter `:3437` → insert `:3445` → stock `:3756` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:4591` `postSaleVoucherToGL`, `:4627` `postSaleToGL`) |
 | `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:846` → restaurant_orders `:858` → sales_orders `:873` → sale `:884` → customers `:894` → gift_cards `:976` → items `:746` → stock `:757` (both in `lockVoidStockRows`, called at `:1089`; the loops re-lock the stock at `:1121`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/[id]/route.ts:1351` `planGLReversals`, `:1366` `postVoidToGL`) |
 | `POST /api/sales/[id]/payments` | shift `branches/operations.ts:750` → branch bills `payments/route.ts:628` → sale `:652` → customers `:891` |
 | `lockInvoiceExposure` | sale `customers/credit-limit.ts:170` → customers `:173` |
 | `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:490` → work_order `:499` → sale `tenant-references.ts:567` → users `:578` → customers `:589` → sale again `commissions/cancellation.ts:64` → payments `:134` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:1043` → accounts of the ledger `gl.ts:438`, `:610` (reached from `work-orders/[id]/route.ts:1117`, `:1121`) |
 | `POST /api/work-orders/[id]/invoice` | shift `invoice/route.ts:112` (`findOpenShiftOfCashier`, FOR UPDATE) → branch bills `:119` (`lockBranchTableBills`) → work_order `:136` → customers `:250` (`lockReferences`) → counter `:617` → items `:633` → stock `:767` (`warehouse_stock` FOR UPDATE) → accounts of the ledger `gl.ts:438`, `:610` (reached from `invoice/route.ts:922` `postSaleToGL`, `:941` `postWorkOrderInvoiceWipToGL`) |
 | `loadSimpleKinds` | estimates `tenant-references.ts:522` → work_order `:547` → sale `:567` → users `:578` → customers `:589` → vehicle `:600` → costCenter `:611` → serviceType `:622` → item `:633` → insuranceCompany `:644` → estimateTemplate `:682` → warehouse `:700` → branch `:711` → appointment `:729` |
-| Booking create | booking key `booking/transaction.ts:20` → users `:8` → customers `booking/create.ts:122` |
-| Booking change | booking key `booking/transaction.ts:20` → users `:8` (no customer lock) |
+| Booking create | booking/staff key `booking/transaction.ts:24` → deposit key `booking/transaction.ts:26` → users `:8` → customers `booking/create.ts:122` |
+| Booking change | booking/staff key `booking/transaction.ts:24` → deposit key `booking/transaction.ts:26` → users `:8` (no customer lock) |
 | Layaway complete | layaway `layaways/[id]/complete/route.ts:100` → customers `:507` → counter `:518` → warehouse_stock `:603` → accounts of the ledger `gl.ts:438`, `:610` (`postSaleToGL` from `layaways/[id]/complete/route.ts:680`) |
 | Gift card redeem | sale `gift-cards/[id]/redeem/route.ts:149` (key share) → gift_cards `:162` |
 | Shift close | shift `pos-opening-entries/[id]/close/route.ts:145` → branch bills `:169` → users `:227` |

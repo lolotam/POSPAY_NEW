@@ -7,6 +7,7 @@ import {
   payments,
   refunds,
   sales,
+  serviceDepositEvents,
 } from '@/lib/db/schema'
 import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
@@ -37,6 +38,7 @@ type DbLike = any
 export interface SalePaymentAllocations {
   /** The payments of the sale that were not voided. */
   directPaid: string
+  appointmentAdvance?: string
   /** The payment entries that were allocated to the sale. */
   peAllocated: string
   /** The journal entries that were reconciled with the sale. */
@@ -391,6 +393,22 @@ export function notLegacyHeaderPinRow(): SQL | undefined {
   )
 }
 
+/**
+ * The part of the deposit of an appointment that a return gave back.
+ *
+ * Station 4.11 (Carbon round 5, finding 1): the share of a return that the
+ * deposit of the appointment paid for is written as an 'unapply' event whose
+ * operation is the return itself. The share is money of the customer that is
+ * owed to them, so it is NOT the receivable of the sale: it is subtracted
+ * from what the return took down of the receivable.
+ */
+interface SaleDepositReturnShare {
+  /** The return the share was given back by. */
+  returnId: string
+  /** The money of the deposit the return gave back. */
+  amount: string
+}
+
 /** Everything the money of one sale is computed from. */
 interface SalePaymentSource {
   header: SaleHeaderRow | null
@@ -398,6 +416,51 @@ interface SalePaymentSource {
   peRefs: SaleAllocationRef[]
   jeRefs: SaleAllocationRef[]
   returns: SaleReturnRow[]
+  /** The part of the deposit of an appointment every return gave back. */
+  depositReturns: SaleDepositReturnShare[]
+}
+
+/**
+ * The part of the deposit of an appointment that the returns gave back.
+ *
+ * The events of the deposit are read by the ids of the returns: the share of
+ * a return is written as an 'unapply' event whose operation is the return
+ * (station 4.11). The scope is the scope of the payments: the advance of the
+ * appointment and the share the returns gave back are read the same way, so
+ * the money that was counted and the money that is subtracted always belong
+ * to the same reading.
+ *
+ * @param db - The database of the company
+ * @param tenantId - The company of the sale
+ * @param returnIds - The returns that were posted against the sale
+ * @param scope - The scope of the reading
+ * @param asOfEnd - The end of the day of the reading, when it is about a day
+ */
+async function readDepositReturnShares(
+  db: DbLike,
+  tenantId: string,
+  returnIds: readonly string[],
+  scope: BranchScope,
+  asOfEnd: string | null,
+): Promise<SaleDepositReturnShare[]> {
+  if (!returnIds.length) return []
+  return db
+    .select({
+      returnId: serviceDepositEvents.operationId,
+      amount: serviceDepositEvents.amount,
+    })
+    .from(serviceDepositEvents)
+    .where(and(
+      eq(serviceDepositEvents.tenantId, tenantId),
+      eq(serviceDepositEvents.kind, 'unapply'),
+      // The ids travel as ONE 'uuid[]' parameter and not as one parameter per
+      // id: a statement binds at most 65,535 parameters.
+      sql`${serviceDepositEvents.operationId} = ANY(${sql.param([...returnIds])}::uuid[])`,
+      branchFilter(scope, serviceDepositEvents.branchId),
+      asOfEnd
+        ? sql`${serviceDepositEvents.occurredAt} < ${asOfEnd}::timestamp AT TIME ZONE 'UTC'`
+        : undefined,
+    ))
 }
 
 /**
@@ -557,11 +620,30 @@ export async function readSalePaymentAllocations(
         .where(eq(sales.id, saleId))
     : []
 
-  return computeSalePaymentAllocations(
+  const [advance] = await db.select({ amount: sql<string>`coalesce(sum(${serviceDepositEvents.amount}), 0)` })
+    .from(serviceDepositEvents).where(and(eq(serviceDepositEvents.tenantId, tenantId),
+      eq(serviceDepositEvents.saleId, saleId), eq(serviceDepositEvents.kind, 'apply'),
+      branchFilter(paymentsScope, serviceDepositEvents.branchId),
+      asOfEnd ? sql`${serviceDepositEvents.occurredAt} < ${asOfEnd}::timestamp AT TIME ZONE 'UTC'` : undefined))
+  const appointmentAdvance = moneyText(advance?.amount ?? '0', currency)
+  // Station 4.11 (Carbon round 5, finding 1): the part of the deposit that
+  // the returns gave back. The share of a return is money of the customer
+  // that is owed to them, so it is NOT part of what the return took down of
+  // the receivable of the sale: it is subtracted from it. Without it, every
+  // fil of the deposit is counted twice: once as the advance of the sale and
+  // once as the receivable the returns already took down.
+  const depositReturns = await readDepositReturnShares(
+    db,
+    tenantId,
+    returnRows.map((row: SaleReturnRow) => row.returnId),
+    paymentsScope,
+    asOfEnd,
+  )
+  const allocation = computeSalePaymentAllocations(
     {
       header: headerRow
         ? {
-            paidAmount: headerRow.paidAmount ?? null,
+            paidAmount: headerRow.paidAmount == null ? null : subMoney(headerRow.paidAmount, appointmentAdvance, currency),
             status: headerRow.status ?? null,
             voidedAt: headerRow.voidedAt ?? null,
             createdAt: headerRow.createdAt ?? null,
@@ -598,11 +680,16 @@ export async function readSalePaymentAllocations(
         method: row.method ?? null,
         amount: row.amount === null || row.amount === undefined ? null : String(row.amount),
       })),
+      depositReturns: depositReturns.map(row => ({
+        returnId: String(row.returnId),
+        amount: String(row.amount),
+      })),
     },
     currency,
     asOfDate,
     asOfEnd,
   )
+  return { ...allocation, appointmentAdvance }
 }
 
 /**
@@ -708,7 +795,7 @@ export async function readSalePaymentAllocationsBatch(
             : [ne(sales.status, 'void')]),
         ))
 
-  const [paymentRows, peRows, jeRows, returnRows] = await Promise.all([
+  const [paymentRows, peRows, jeRows, returnRows, advanceRows] = await Promise.all([
     db
       .select({
         saleId: payments.saleId,
@@ -776,13 +863,58 @@ export async function readSalePaymentAllocationsBatch(
         ),
       ),
     returnsRead,
+    // Station 4.11 (Carbon round 5, finding 1): the money of the deposit of an
+    // appointment that funded the sales of the batch. The reading of many
+    // sales read the money of the deposit of every one of them, the way the
+    // reading of one sale does.
+    db
+      .select({
+        saleId: serviceDepositEvents.saleId,
+        amount: serviceDepositEvents.amount,
+      })
+      .from(serviceDepositEvents)
+      .where(and(
+        eq(serviceDepositEvents.tenantId, tenantId),
+        eq(serviceDepositEvents.kind, 'apply'),
+        anySaleId(serviceDepositEvents.saleId, saleIds),
+        branchFilter(scope, serviceDepositEvents.branchId),
+        asOfEnd
+          ? sql`${serviceDepositEvents.occurredAt} < ${asOfEnd}::timestamp AT TIME ZONE 'UTC'`
+          : undefined,
+      )),
   ])
+
+  // The advance of every sale of the batch: the money of the deposit of an
+  // appointment that the sale took. The header of the sale carries it, so it
+  // is taken off the header before the header is read: the money of the
+  // deposit is counted once, as the advance of the sale.
+  const advanceBySale = new Map<string, string>()
+  for (const row of advanceRows as { saleId: string | null; amount: string }[]) {
+    if (!row.saleId) continue
+    advanceBySale.set(
+      row.saleId,
+      addMoney(advanceBySale.get(row.saleId) ?? roundMoney('0', currency), String(row.amount), currency),
+    )
+  }
+
+  // Station 4.11 (Carbon round 5, finding 1): the part of the deposit that
+  // the returns gave back.
+  const depositReturns = await readDepositReturnShares(
+    db,
+    tenantId,
+    returnRows.map((row: { returnId: string }) => row.returnId),
+    scope,
+    asOfEnd,
+  )
 
   const sources = new Map<string, SalePaymentSource>()
   for (const row of saleRows) {
+    const advance = advanceBySale.get(row.id)
     sources.set(row.id, {
       header: {
-        paidAmount: row.paidAmount ?? null,
+        paidAmount: advance !== undefined && row.paidAmount != null
+          ? subMoney(row.paidAmount, moneyText(advance, currency), currency)
+          : (row.paidAmount ?? null),
         status: row.status ?? null,
         voidedAt: row.voidedAt ?? null,
         createdAt: row.createdAt ?? null,
@@ -791,6 +923,7 @@ export async function readSalePaymentAllocationsBatch(
       peRefs: [],
       jeRefs: [],
       returns: [],
+      depositReturns: [],
     })
   }
   for (const row of paymentRows) {
@@ -842,8 +975,29 @@ export async function readSalePaymentAllocationsBatch(
     })
   }
 
+  // Station 4.11 (Carbon round 5, finding 1): the share of the deposit that
+  // every return gave back belongs to the sale the return was posted
+  // against: it is subtracted from what that return took down of the
+  // receivable of the sale.
+  const saleOfReturn = new Map<string, string>()
+  for (const row of returnRows) {
+    if (!row.saleId) continue
+    saleOfReturn.set(String(row.returnId), row.saleId)
+  }
+  for (const row of depositReturns) {
+    const saleId = saleOfReturn.get(String(row.returnId))
+    if (!saleId) continue
+    const source = sources.get(saleId)
+    if (!source) continue
+    source.depositReturns.push({ returnId: String(row.returnId), amount: String(row.amount) })
+  }
+
   for (const [saleId, source] of sources) {
-    result.set(saleId, computeSalePaymentAllocations(source, currency, asOfDate, asOfEnd))
+    const allocation = computeSalePaymentAllocations(source, currency, asOfDate, asOfEnd)
+    const advance = advanceBySale.get(saleId)
+    result.set(saleId, advance === undefined
+      ? allocation
+      : { ...allocation, appointmentAdvance: moneyText(advance, currency) })
   }
   return result
 }
@@ -866,13 +1020,27 @@ function computeSalePaymentAllocations(
     compareMoney(value, zero, currency) < 0 ? subMoney(zero, value, currency) : roundMoney(value, currency)
 
   // One entry per return: the amount of the return, the money that was paid
-  // back and the part that went to the store credit of the customer.
-  const byReturn = new Map<string, { total: string; money: string; credit: string }>()
+  // back, the part that went to the store credit of the customer and the part
+  // that the deposit of the appointment gave back.
+  //
+  // Station 4.11 (Carbon round 5, finding 1): the share of the deposit is
+  // money of the customer that is owed to them, so it is not the receivable
+  // of the sale: the return took it down of the receivable, and it is
+  // subtracted from what the return took down.
+  const depositByReturn = new Map<string, string>()
+  for (const row of source.depositReturns) {
+    depositByReturn.set(
+      row.returnId,
+      addMoney(depositByReturn.get(row.returnId) ?? zero, row.amount, currency),
+    )
+  }
+  const byReturn = new Map<string, { total: string; money: string; credit: string; deposit: string }>()
   for (const row of source.returns) {
     const entry = byReturn.get(row.returnId) ?? {
       total: absMoney(String(row.returnTotal)),
       money: zero,
       credit: zero,
+      deposit: zero,
     }
     if (row.method && row.amount) {
       const amount = absMoney(String(row.amount))
@@ -882,17 +1050,19 @@ function computeSalePaymentAllocations(
         entry.credit = addMoney(entry.credit, amount, currency)
       }
     }
+    entry.deposit = depositByReturn.get(row.returnId) ?? zero
     byReturn.set(row.returnId, entry)
   }
 
   // What the returns took down of the receivable: the amount of the return
-  // without the money that was paid back and without the part that went to
-  // the store credit of the customer.
+  // without the money that was paid back, without the part that went to the
+  // store credit of the customer and without the part that the deposit of the
+  // appointment gave back.
   const returnReceivableReduced = sumMoney(
     [...byReturn.values()].map((entry) => {
       const reduced = subMoney(
         entry.total,
-        addMoney(entry.money, entry.credit, currency),
+        addMoney(addMoney(entry.money, entry.credit, currency), entry.deposit, currency),
         currency,
       )
       return compareMoney(reduced, zero, currency) > 0 ? reduced : zero
@@ -1020,6 +1190,7 @@ export function saleOutstanding(
   const totalPaid = sumMoney(
     [
       allocations.directPaid,
+      allocations.appointmentAdvance ?? '0',
       allocations.peAllocated,
       allocations.jeAllocated,
       // The money of a sale that carries no payment row is on its header
@@ -1035,6 +1206,7 @@ export function saleOutstanding(
   const settled = sumMoney(
     [
       allocations.directPaid,
+      allocations.appointmentAdvance ?? '0',
       allocations.peAllocated,
       allocations.jeAllocated,
       allocations.legacyHeaderPaid,

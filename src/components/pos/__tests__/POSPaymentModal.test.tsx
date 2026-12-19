@@ -80,6 +80,16 @@ const LOYALTY_CUSTOMER: Customer = {
   loyaltyTier: 'bronze',
 }
 
+it('disables completion when a fully covered bill still needs an excess choice', async () => {
+  const { onCompleteSale } = renderPaymentModal({ initialAmountPaid: '0', overrides: {
+    total: 8, appliedDeposit: '8.000', needsExcessChoice: true,
+  } })
+  const complete = await screen.findByTestId('pos-submit')
+  expect(complete).toBeDisabled()
+  await userEvent.click(complete)
+  expect(onCompleteSale).not.toHaveBeenCalled()
+})
+
 interface HarnessProps {
   initialAmountPaid?: string
   initialPaymentMethod?: string

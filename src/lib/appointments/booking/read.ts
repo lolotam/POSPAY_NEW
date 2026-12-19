@@ -16,6 +16,11 @@ import { bookableService } from './services'
 import { bookingDayBounds, bookingLocalDate, bookingTimes } from './time'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import type { Identity } from '@/lib/attendance/access'
+import { serviceDeposits } from '@/lib/db/schema'
+import { authorizeDepositBranches } from '../deposits/access'
+import { readDepositLiability } from '../deposits/liability'
+import { fromMinor, toMinor } from '@/lib/money/money'
+import type { ExcessMethod } from '../deposits/checkout-plan'
 
 type Booking = typeof bookings.$inferSelect
 export type BookingAccess = typeof authorizeBooking
@@ -64,9 +69,50 @@ export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionCo
     .where(and(eq(lines.tenantId, tenantId), eq(lines.appointmentId, id))).orderBy(lines.position)
   const ids = [...new Set(snapshots.map(line => line.itemId))]
   if (!ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
-  const active = await tx.select({ id: items.id }).from(items).where(and(bookableService(tenantId), inArray(items.id, ids)))
+  const active = await tx.select({ id: items.id, price: items.sellingPrice }).from(items)
+    .where(and(bookableService(tenantId), inArray(items.id, ids)))
   if (active.length !== ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
-  return bookingSuccess({ customerId: customer.id, lines: snapshots.map(line => ({ ...line,
+  const [deposit] = await tx.select().from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, tenantId),
+    eq(serviceDeposits.appointmentId, id)))
+  // A deposit that was already applied to a sale is never applied to another
+  // one: the appointment that carries it was sold once, and the money of the
+  // deposit was spent on that sale. The draft of a second invoice is refused.
+  if (deposit?.saleId) return bookingFailure('DEPOSIT_CHECKOUT_CHANGED', 409)
+  const [tenant] = await tx.select({ country: tenants.country, currency: tenants.currency })
+    .from(tenants).where(eq(tenants.id, tenantId))
+  const currency = deposit?.currency ?? tenant?.currency ?? 'KWD'
+  // The money the deposit still holds: the refunds that were already paid out
+  // and the ones that are already promised come out of it first.
+  const liability = deposit ? await readDepositLiability(tx, deposit) : null
+  const available = liability?.free ?? BigInt(0)
+  const prices = new Map(active.map(item => [item.id, toMinor(item.price ?? '0', currency)]))
+  const price = snapshots.reduce((sum, line) => sum + (prices.get(line.itemId) ?? BigInt(0)), BigInt(0))
+  // Station 4.11 (Carbon round 4, finding 6): the receipts of the deposit,
+  // with the money that may still be spent. The screen of the point of sale
+  // computes the ways the excess may leave the salon with them, over the
+  // money the bill REALLY took: a discount or a redemption of points leaves
+  // an excess that the price of the catalogue never showed.
+  const sources = (liability?.sources ?? []).map(source => ({
+    method: source.event.method,
+    spendable: fromMinor(source.spendable, currency),
+  }))
+  // The ways the company may pay an excess out. The person may only do it
+  // where the money may really leave the salon.
+  const companyAllowed: ExcessMethod[] = ['cash', 'credit', 'bank_transfer']
+  if (deposit?.currency === 'KWD' && tenant?.country === 'KW' && tenant.currency === 'KWD') companyAllowed.push('wamd')
+  const payoutAllowed = !!(deposit && ['held', 'refund_due'].includes(deposit.state)
+    && await authorizeDepositBranches(tx, session, 'payout', [branchId]))
+  const choices: ExcessMethod[] = payoutAllowed ? companyAllowed : []
+  // Station 4.11 (Carbon round 4, finding 9): the branch that collected the
+  // deposit is only NAMED when it is inside the scope of the person.
+  const collecting = deposit?.collectingBranchId ?? null
+  const collectingView = collecting ? await authorizeDepositBranches(tx, session, 'view', [collecting]) : null
+  return bookingSuccess({ appointment: { id, version, depositVersion: deposit?.version ?? null },
+    deposit: { available: fromMinor(available, currency), choices, payoutAllowed, sources,
+      collectingBranchId: collectingView ? collecting : null,
+      due: fromMinor(price > available ? price - available : BigInt(0), currency),
+      excess: fromMinor(available > price ? available - price : BigInt(0), currency) },
+    customerId: customer.id, lines: snapshots.map(line => ({ ...line,
     performers: [{ userId: target.staffUserId, shareBps: 10000 }],
   })) })
 }
@@ -106,6 +152,7 @@ function needsResolution(row: Booking, eligible: boolean) {
 export function bookingActions(row: Booking, now: Date, eligible: boolean) {
   const actions: string[] = []
   if (now < row.startsAt && (row.status === 'scheduled' || row.status === 'confirmed')) actions.push('move', 'cancel')
+  if (now > row.startsAt && (row.status === 'scheduled' || row.status === 'confirmed')) actions.push('no_show')
   if (!eligible) return actions
   if (row.status === 'scheduled' && now < row.blockedUntil) actions.push('confirm')
   if (row.status === 'confirmed') actions.push('arrive')
@@ -223,9 +270,31 @@ export async function readBookingDetail(tx: TenantDb, session: TenantSessionCont
       if (zone) destinations.push({ ...branch, timeZone: zone.branchZone, today: bookingLocalDate(now, zone.branchZone) })
     }
   }
+  // The branch that collected the deposit of the appointment, and whether
+  // the person may collect a deposit at all: the screen of the details
+  // offers the collection and the payment link of the deposit only where the
+  // money may really be taken (station 4.11).
+  const [deposit] = await tx.select({ collectingBranchId: serviceDeposits.collectingBranchId })
+    .from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, tenantId),
+      eq(serviceDeposits.appointmentId, id)))
+  const collecting = deposit?.collectingBranchId ?? target.branchId
+  const canCollect = !!(await authorizeDepositBranches(tx, session, 'collect', [collecting]))
+  // Station 4.11 (Carbon round 4, finding 9): the branch that collected the
+  // deposit is only NAMED when it is inside the scope of the person. A branch
+  // outside the scope is never sent to the screen: the request for the
+  // refunds of that branch would be refused anyway, and the name of a branch
+  // the person may not see is a leak of the company.
+  const collectingView = await authorizeDepositBranches(tx, session, 'view', [collecting])
+  const collectingBranchId = collectingView ? collecting : null
+  // Station 4.11 (Carbon round 4, finding 9): the card of the deposit is shown
+  // to the people who may view the appointment or schedule it. The tools of the
+  // collection stay inside the card: they are the ones the answer of
+  // GET /[id]/deposit offers (canAgree and methods).
+  const canSeeDeposit = !!(await authorizeDepositBranches(tx, session, 'view', [target.branchId]))
+    || !!(await authorizeDepositBranches(tx, session, 'schedule', [target.branchId]))
   return bookingSuccess({ ...publicBooking(target), lines: snapshots, needsResolution: needsResolution(target, eligible),
     canPreparePos: posState(target.status) && eligible && await supportsBookingPosDraft(tx, tenantId) && await canSell(tx, access.actor),
-    actions, destinations, events: history.slice(0, 50),
+    actions, destinations, events: history.slice(0, 50), collectingBranchId, canCollect, canSeeDeposit,
     nextCursor: history.length > 50 ? nextCursor(binding, history[49].version) : null })
 }
 

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
@@ -63,7 +64,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { POST as createSale, GET as listSales } from '@/app/api/sales/route'
-import { GET as getSaleById } from '@/app/api/sales/[id]/route'
+import { GET as getSaleById, PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createHeldSale } from '@/app/api/held-sales/route'
 import { GET as getHeldSale, PUT as updateHeldSale } from '@/app/api/held-sales/[id]/route'
 
@@ -168,6 +169,18 @@ async function seedCleanState() {
     await tx.delete(schema.payments)
     await tx.delete(schema.saleItemPerformers)
     await tx.delete(schema.saleItems)
+    // The deposits of the company name the invoice they were applied on, and
+    // their events name it too: they are emptied before the invoices, so a
+    // deposit of an earlier test never keeps an invoice of the ledger.
+    await tx.delete(schema.serviceDepositRefundInstructions)
+    await tx.delete(schema.serviceDepositRefunds)
+    await tx.delete(schema.serviceDepositEvents)
+    // The link of a payment names the deposit it funds and the event of the
+    // collection names the link: the links go when the events are gone and
+    // before the deposits, so a link of an earlier test never keeps a
+    // deposit of the ledger.
+    await tx.delete(schema.gatewayTransactions)
+    await tx.delete(schema.serviceDeposits)
     await tx.delete(schema.sales)
     await tx.delete(schema.heldSales)
     await tx.delete(schema.documentCounters)
@@ -1277,5 +1290,445 @@ describe('POST /api/sales and held-sales performers (station 4.3, PGlite)', () =
         reason: 'NOT_ALLOWED',
       })
     })
+  })
+
+  it('books the share of a deposit that was never booked on the account it came in through', async () => {
+    // The ledger of the company: the switch of the posting starts OFF.
+    const fiscalYear = randomUUID()
+    const accounts = {
+      receivable: randomUUID(), income: randomUUID(), cash: randomUUID(), advance: randomUUID(),
+    }
+    await pglite.transaction(async tx => {
+      await tx.query(`INSERT INTO fiscal_years (id,tenant_id,name,start_date,end_date,is_closed)
+        VALUES ($1,$2,'2020-2035','2020-01-01','2035-12-31',false)`, [fiscalYear, TENANT_ID])
+      await tx.query(`INSERT INTO chart_of_accounts (id,tenant_id,account_number,name,root_type,account_type,currency)
+        VALUES ($1,$4,'1100','Accounts Receivable','asset','receivable','KWD'),
+          ($2,$4,'4100','Sales Revenue','income','income_account','KWD'),
+          ($3,$4,'1200','Cash','asset','cash','KWD'),
+          ($5,$4,'2300','Customer Advances','liability','current_liability','KWD')`,
+      [accounts.receivable, accounts.income, accounts.cash, TENANT_ID, accounts.advance])
+      await tx.query(`INSERT INTO accounting_settings (tenant_id,default_receivable_account_id,default_income_account_id,
+        default_cash_account_id,default_advance_received_account_id,current_fiscal_year_id,auto_post_sales)
+        VALUES ($1,$2,$3,$4,$5,$6,false)
+        ON CONFLICT (tenant_id) DO UPDATE SET default_receivable_account_id=$2, default_income_account_id=$3,
+          default_cash_account_id=$4, default_advance_received_account_id=$5, current_fiscal_year_id=$6,
+          auto_post_sales=false`,
+      [TENANT_ID, accounts.receivable, accounts.income, accounts.cash, accounts.advance, fiscalYear])
+      await tx.query('UPDATE items SET tax_template_id = NULL WHERE id = $1', [SERVICE_ITEM_ID])
+    })
+    const appointmentId = randomUUID()
+    const depositId = randomUUID()
+    await pglite.transaction(async tx => {
+      await tx.query(`INSERT INTO service_appointments (id,tenant_id,branch_id,staff_user_id,customer_id,created_by,
+        scheduled_date,scheduled_time,time_zone,offset_minutes,starts_at,blocked_until,duration_minutes,buffer_minutes,status)
+        VALUES ($1,$2,$3,$4,$5,$4,'2099-01-02','09:00','UTC',0,'2099-01-02 09:00+00','2099-01-02 09:30+00',30,0,'arrived')`,
+      [appointmentId, TENANT_ID, BRANCH_A, USER_OWNER, CUSTOMER_ID])
+      await tx.query(`INSERT INTO service_appointment_lines (tenant_id,appointment_id,item_id,position,service_name,
+        duration_minutes,buffer_minutes) VALUES ($1,$2,$3,1,'Blowout',30,0)`,
+      [TENANT_ID, appointmentId, SERVICE_ITEM_ID])
+      await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,
+        quoted_total,agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',10,8,'KWD','awaiting',$5)`,
+      [depositId, TENANT_ID, appointmentId, CUSTOMER_ID, USER_OWNER])
+      // The collection happens while the company books nothing: the money of
+      // the customer is never booked, so it is never booked backwards either.
+      await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,method,tender_account_id,pos_opening_entry_id,posting_state,occurred_at)
+        VALUES ($1,$2,1,gen_random_uuid(),'collect',8,'KWD',$3,$4,'staff','cash',$5,$6,'disabled',now())`,
+      [TENANT_ID, depositId, BRANCH_A, USER_OWNER, accounts.cash, CASHIER_SHIFT_ID])
+      await tx.query("UPDATE service_deposits SET state='held',collected=8,collecting_branch_id=$2 WHERE id=$1",
+        [depositId, BRANCH_A])
+    })
+    try {
+      // The company turns its accounting on after the deposit was collected.
+      await pglite.query('UPDATE accounting_settings SET auto_post_sales = true WHERE tenant_id = $1', [TENANT_ID])
+      const appointment = { id: appointmentId, version: 1, depositVersion: 1 }
+      const input = salePayload({ subtotal: 8, total: 8, tax: 0, amountPaid: 0, posOpeningEntryId: CASHIER_SHIFT_ID,
+        appointment, cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 1, unitPrice: 10, discount: 2,
+          performers: [{ userId: USER_OWNER, shareBps: 10000 }] }] })
+      const sold = await createSale(makeRequest('http://localhost/api/sales', 'POST', input,
+        { 'Idempotency-Key': randomUUID() }))
+      const sale = await sold.json()
+      expect({ status: sold.status }).toEqual({ status: 200 })
+      // The money of the deposit was never booked: it is booked now as the
+      // money that came in, on the account it came in through (the drawer of
+      // the salon). The revenue and the tax of the sale are credited as they
+      // are, and the voucher is balanced. The liability of the customer
+      // advances is never debited without an earlier credit.
+      expect((await pglite.query(`SELECT coa.account_number AS account, g.debit::text AS debit, g.credit::text AS credit
+        FROM gl_entries g JOIN chart_of_accounts coa ON coa.id = g.account_id
+        WHERE g.tenant_id = $1 AND g.voucher_type = 'sale' AND g.voucher_id = $2
+        ORDER BY g.debit DESC, g.credit ASC, coa.account_number`, [TENANT_ID, sale.id])).rows).toEqual([
+        { account: '1100', debit: '8.000', credit: '0.000' },
+        { account: '1200', debit: '8.000', credit: '0.000' },
+        { account: '1100', debit: '0.000', credit: '8.000' },
+        { account: '4100', debit: '0.000', credit: '8.000' },
+      ])
+      expect((await pglite.query('SELECT count(*)::int AS count FROM gl_entries WHERE account_id = $1',
+        [accounts.advance])).rows).toEqual([{ count: 0 }])
+    } finally {
+      await pglite.query('UPDATE accounting_settings SET auto_post_sales = false WHERE tenant_id = $1', [TENANT_ID])
+    }
+  })
+
+  it('books the share of a receipt that was booked on the advance and the share of a receipt that was never booked on the collection account', async () => {
+    // The ledger of the company: the first receipt of the deposit was booked,
+    // the second one was never booked.
+    const fiscalYear = randomUUID()
+    const accounts = {
+      receivable: randomUUID(), income: randomUUID(), cash: randomUUID(), advance: randomUUID(),
+    }
+    await pglite.transaction(async tx => {
+      await tx.query(`INSERT INTO fiscal_years (id,tenant_id,name,start_date,end_date,is_closed)
+        VALUES ($1,$2,'2020-2035','2020-01-01','2035-12-31',false)`, [fiscalYear, TENANT_ID])
+      await tx.query(`INSERT INTO chart_of_accounts (id,tenant_id,account_number,name,root_type,account_type,currency)
+        VALUES ($1,$4,'1100','Accounts Receivable','asset','receivable','KWD'),
+          ($2,$4,'4100','Sales Revenue','income','income_account','KWD'),
+          ($3,$4,'1200','Cash','asset','cash','KWD'),
+          ($5,$4,'2300','Customer Advances','liability','current_liability','KWD')`,
+      [accounts.receivable, accounts.income, accounts.cash, TENANT_ID, accounts.advance])
+      await tx.query(`INSERT INTO accounting_settings (tenant_id,default_receivable_account_id,default_income_account_id,
+        default_cash_account_id,default_advance_received_account_id,current_fiscal_year_id,auto_post_sales)
+        VALUES ($1,$2,$3,$4,$5,$6,true)
+        ON CONFLICT (tenant_id) DO UPDATE SET default_receivable_account_id=$2, default_income_account_id=$3,
+          default_cash_account_id=$4, default_advance_received_account_id=$5, current_fiscal_year_id=$6,
+          auto_post_sales=true`,
+      [TENANT_ID, accounts.receivable, accounts.income, accounts.cash, accounts.advance, fiscalYear])
+      await tx.query('UPDATE items SET tax_template_id = NULL WHERE id = $1', [SERVICE_ITEM_ID])
+    })
+    const appointmentId = randomUUID()
+    const depositId = randomUUID()
+    const collectId = randomUUID()
+    const approveId = randomUUID()
+    await pglite.transaction(async tx => {
+      await tx.query(`INSERT INTO service_appointments (id,tenant_id,branch_id,staff_user_id,customer_id,created_by,
+        scheduled_date,scheduled_time,time_zone,offset_minutes,starts_at,blocked_until,duration_minutes,buffer_minutes,status)
+        VALUES ($1,$2,$3,$4,$5,$4,'2099-01-03','09:00','UTC',0,'2099-01-03 09:00+00','2099-01-03 09:30+00',30,0,'arrived')`,
+      [appointmentId, TENANT_ID, BRANCH_A, USER_OWNER, CUSTOMER_ID])
+      await tx.query(`INSERT INTO service_appointment_lines (tenant_id,appointment_id,item_id,position,service_name,
+        duration_minutes,buffer_minutes) VALUES ($1,$2,$3,1,'Blowout',30,0)`,
+      [TENANT_ID, appointmentId, SERVICE_ITEM_ID])
+      await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,
+        quoted_total,agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',10,8,'KWD','awaiting',$5)`,
+      [depositId, TENANT_ID, appointmentId, CUSTOMER_ID, USER_OWNER])
+      // The first receipt of the deposit: the company books its sales, so the
+      // money of the drawer was booked (Dr Cash / Cr Customer Advances).
+      await tx.query(`INSERT INTO service_deposit_events (id,tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,method,tender_account_id,pos_opening_entry_id,advance_account_id,posting_state,occurred_at)
+        VALUES ($1,$2,$3,1,gen_random_uuid(),'collect',5,'KWD',$4,$5,'staff','cash',$6,$7,$8,'posted',now())`,
+      [collectId, TENANT_ID, depositId, BRANCH_A, USER_OWNER, accounts.cash, CASHIER_SHIFT_ID, accounts.advance])
+      await tx.query(`INSERT INTO gl_entries (tenant_id,posting_date,account_id,debit,credit,voucher_type,voucher_id,remarks)
+        VALUES ($1,current_date,$2,5,0,'service_deposit',$3,'Deposit collected'),
+          ($1,current_date,$4,0,5,'service_deposit',$3,'Deposit collected')`,
+      [TENANT_ID, accounts.cash, collectId, accounts.advance])
+      // The second receipt of the deposit: the owner turned the posting off
+      // before it was collected, so its money was never booked.
+      await tx.query(`INSERT INTO service_deposit_events (id,tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,posting_state,approver_id,reason,approval_evidence,occurred_at)
+        VALUES ($1,$2,$3,2,gen_random_uuid(),'approve',0,'KWD',$4,$5,'staff','not_applicable',$5,'Approved increase','{}'::jsonb,now())`,
+      [approveId, TENANT_ID, depositId, BRANCH_A, USER_OWNER])
+      await tx.query(`INSERT INTO service_deposit_events (id,tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,method,tender_account_id,pos_opening_entry_id,advance_account_id,posting_state,
+        source_event_id,approver_id,reason,occurred_at)
+        VALUES ($1,$2,$3,3,gen_random_uuid(),'adjust_in',3,'KWD',$4,$5,'staff','cash',$6,$7,$8,'disabled',
+          $9,$5,'Approved increase',now())`,
+      [randomUUID(), TENANT_ID, depositId, BRANCH_A, USER_OWNER, accounts.cash, CASHIER_SHIFT_ID, accounts.advance, approveId])
+      await tx.query("UPDATE service_deposits SET state='held',collected=8,collecting_branch_id=$2 WHERE id=$1",
+        [depositId, BRANCH_A])
+    })
+    try {
+      const appointment = { id: appointmentId, version: 1, depositVersion: 1 }
+      const input = salePayload({ subtotal: 8, total: 8, tax: 0, amountPaid: 0, posOpeningEntryId: CASHIER_SHIFT_ID,
+        appointment, cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 1, unitPrice: 10, discount: 2,
+          performers: [{ userId: USER_OWNER, shareBps: 10000 }] }] })
+      const sold = await createSale(makeRequest('http://localhost/api/sales', 'POST', input,
+        { 'Idempotency-Key': randomUUID() }))
+      const sale = await sold.json()
+      expect({ status: sold.status }).toEqual({ status: 200 })
+      // The share of the receipt that was booked settles the advance of the
+      // customer; the share of the receipt that was never booked settles the
+      // account the money came in through. The revenue is credited as usual.
+      expect((await pglite.query(`SELECT coa.account_number AS account, g.debit::text AS debit, g.credit::text AS credit
+        FROM gl_entries g JOIN chart_of_accounts coa ON coa.id = g.account_id
+        WHERE g.tenant_id = $1 AND g.voucher_type = 'sale' AND g.voucher_id = $2
+        ORDER BY g.debit DESC, g.credit ASC, coa.account_number`, [TENANT_ID, sale.id])).rows).toEqual([
+        { account: '1100', debit: '8.000', credit: '0.000' },
+        { account: '2300', debit: '5.000', credit: '0.000' },
+        { account: '1200', debit: '3.000', credit: '0.000' },
+        { account: '1100', debit: '0.000', credit: '8.000' },
+        { account: '4100', debit: '0.000', credit: '8.000' },
+      ])
+      // The advance of the customer is debited exactly as much as it was
+      // credited: the debit of the sale has the credit of the collection
+      // before it.
+      expect((await pglite.query(`SELECT COALESCE(SUM(debit),0)::text AS debit, COALESCE(SUM(credit),0)::text AS credit
+        FROM gl_entries WHERE account_id = $1`, [accounts.advance])).rows).toEqual([
+        { debit: '5.000', credit: '5.000' },
+      ])
+    } finally {
+      await pglite.query('UPDATE accounting_settings SET auto_post_sales = false WHERE tenant_id = $1', [TENANT_ID])
+    }
+  })
+
+  it('never opens a third refund request when the same excess is sent again with the same key', async () => {
+    const appointmentId = randomUUID()
+    const depositId = randomUUID()
+    const gatewayId = randomUUID()
+    await pglite.transaction(async tx => {
+      await tx.query(`INSERT INTO service_appointments (id,tenant_id,branch_id,staff_user_id,customer_id,created_by,
+        scheduled_date,scheduled_time,time_zone,offset_minutes,starts_at,blocked_until,duration_minutes,buffer_minutes,status)
+        VALUES ($1,$2,$3,$4,$5,$4,'2099-01-05','09:00','UTC',0,'2099-01-05 09:00+00','2099-01-05 09:30+00',30,0,'arrived')`,
+      [appointmentId, TENANT_ID, BRANCH_A, USER_OWNER, CUSTOMER_ID])
+      await tx.query(`INSERT INTO service_appointment_lines (tenant_id,appointment_id,item_id,position,service_name,
+        duration_minutes,buffer_minutes) VALUES ($1,$2,$3,1,'Blowout',30,0)`,
+      [TENANT_ID, appointmentId, SERVICE_ITEM_ID])
+      await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,
+        quoted_total,agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',10,8,'KWD','awaiting',$5)`,
+      [depositId, TENANT_ID, appointmentId, CUSTOMER_ID, USER_OWNER])
+      // The deposit was collected through a payment link: the money of the
+      // receipt is the money of the bank, so the salon may pay an excess back
+      // to the bank.
+      await tx.query(`INSERT INTO gateway_transactions (id,tenant_id,owner_scope,provider,connection_id,order_ref,
+        amount,currency,period_months,deposit_id,deposit_branch_id,deposit_expires_at,status,provider_transaction_id,succeeded_at)
+        VALUES ($1::uuid,$2,'tenant','tap','fixture',$1::uuid::text,8,'KWD',NULL,$3,$4,
+        now()+interval '1 hour','success',$1::uuid::text,now())`, [gatewayId, TENANT_ID, depositId, BRANCH_A])
+      await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,method,gateway_transaction_id,posting_state,occurred_at)
+        VALUES ($1,$2,1,gen_random_uuid(),'collect',8,'KWD',$3,$4,'staff','online',$5,'disabled',now())`,
+      [TENANT_ID, depositId, BRANCH_A, USER_OWNER, gatewayId])
+      await tx.query("UPDATE service_deposits SET state='held',collected=8,collecting_branch_id=$2 WHERE id=$1",
+        [depositId, BRANCH_A])
+      // The manager approved a refund of 4.000 that waits for its payout: the
+      // deposit waits for a refund before the customer even arrives.
+      await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
+        branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,$4,'adjustment','4.000','KWD',$5,$6,$6,
+        'Approved partial refund','due')`, [randomUUID(), TENANT_ID, depositId, randomUUID(), BRANCH_A, USER_OWNER])
+      await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
+    })
+    const appointment = { id: appointmentId, version: 1, depositVersion: 1 }
+    const input = salePayload({ subtotal: 2, total: 2, tax: 0, amountPaid: 0, posOpeningEntryId: CASHIER_SHIFT_ID,
+      appointment, cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 1, unitPrice: 10, discount: 8,
+        performers: [{ userId: USER_OWNER, shareBps: 10000 }] }] })
+    // The excess of the sale is never deferred: the till has to choose how the
+    // money leaves the salon. The attempt that carries no choice is refused,
+    // and it leaves nothing behind.
+    // Station 4.11 (Carbon round 4, finding 7): the refusal of the deposit of
+    // the sale is mapped by the shared helper: the missing choice of the
+    // cashier is an unprocessable answer (422), never a conflict (409).
+    const unchosen = await createSale(makeRequest('http://localhost/api/sales', 'POST', input,
+      { 'Idempotency-Key': randomUUID() }))
+    expect({ status: unchosen.status, body: await unchosen.json() }).toMatchObject({
+      status: 422, body: { code: 'DEPOSIT_EXCESS_REQUIRED' },
+    })
+    expect((await pglite.query('SELECT count(*)::int AS count FROM service_deposit_refunds WHERE deposit_id=$1',
+      [depositId])).rows).toEqual([{ count: 1 }])
+    expect((await pglite.query('SELECT count(*)::int AS count FROM sales WHERE tenant_id=$1', [TENANT_ID])).rows)
+      .toEqual([{ count: 0 }])
+    // The cashier chooses: the excess of 2.000 is paid back to the bank, the
+    // way the receipt that funds it came in.
+    const key = randomUUID()
+    const send = () => createSale(makeRequest('http://localhost/api/sales', 'POST',
+      { ...input, appointment: { ...appointment, excess: { method: 'bank_transfer', amount: '2.000' } } },
+      { 'Idempotency-Key': key }))
+    const sold = await send()
+    const sale = await sold.json()
+    expect({ status: sold.status }).toEqual({ status: 200 })
+    // The excess of the sale joins the refund that was already open: the money
+    // the salon still owes is the sum of the two open requests.
+    expect(sale.depositRefundDue).toBe(true)
+    expect(sale.depositRefundAmount).toBe('6.000')
+    expect((await pglite.query(`SELECT purpose, amount, state FROM service_deposit_refunds WHERE deposit_id=$1
+      ORDER BY purpose`, [depositId])).rows).toEqual([
+      { purpose: 'adjustment', amount: '4.000', state: 'due' },
+      { purpose: 'excess', amount: '2.000', state: 'due' },
+    ])
+    // The same key again: the sale is replayed and no third request is opened.
+    const again = await send()
+    const replay = await again.json()
+    expect({ status: again.status, id: replay.id }).toEqual({ status: 200, id: sale.id })
+    expect((await pglite.query('SELECT count(*)::int AS count FROM service_deposit_refunds WHERE deposit_id=$1',
+      [depositId])).rows).toEqual([{ count: 2 }])
+  })
+
+  it('refuses an unchosen excess through POST, then preserves full commission and returns the settled invoice once', async () => {
+    const [before] = (await pglite.query<{ balance: string }>('SELECT balance FROM customers WHERE id=$1', [CUSTOMER_ID])).rows
+    const appointmentId = randomUUID()
+    const depositId = randomUUID()
+    const taxTemplate = randomUUID()
+    await pglite.transaction(async tx => {
+      await tx.query("INSERT INTO tax_templates (id,tenant_id,name) VALUES ($1,$2,'VAT')", [taxTemplate,TENANT_ID])
+      await tx.query(`INSERT INTO tax_template_items (tenant_id,tax_template_id,tax_name,rate,included_in_price)
+        VALUES ($1,$2,'VAT',5,false)`, [TENANT_ID,taxTemplate])
+      await tx.query('UPDATE items SET tax_template_id=$2 WHERE id=$1', [SERVICE_ITEM_ID,taxTemplate])
+      await tx.query(`INSERT INTO service_appointments (id,tenant_id,branch_id,staff_user_id,customer_id,created_by,
+        scheduled_date,scheduled_time,time_zone,offset_minutes,starts_at,blocked_until,duration_minutes,buffer_minutes,status)
+        VALUES ($1,$2,$3,$4,$5,$4,'2099-01-04','09:00','UTC',0,'2099-01-04 09:00+00','2099-01-04 09:30+00',30,0,'arrived')`,
+      [appointmentId, TENANT_ID, BRANCH_A, USER_OWNER, CUSTOMER_ID])
+      await tx.query(`INSERT INTO service_appointment_lines
+        (tenant_id,appointment_id,item_id,position,service_name,duration_minutes,buffer_minutes)
+        VALUES ($1,$2,$3,1,'Blowout',30,0)`, [TENANT_ID, appointmentId, SERVICE_ITEM_ID])
+      await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,
+        quoted_total,agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',10,9,'KWD','awaiting',$5)`,
+      [depositId, TENANT_ID, appointmentId, CUSTOMER_ID, USER_OWNER])
+      await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,method,pos_opening_entry_id,posting_state,occurred_at)
+        VALUES ($1,$2,1,gen_random_uuid(),'collect',9,'KWD',$3,$4,'staff','cash',$5,'disabled',now())`,
+      [TENANT_ID, depositId, BRANCH_A, USER_OWNER, CASHIER_SHIFT_ID])
+      await tx.query("UPDATE service_deposits SET state='held',collected=9,collecting_branch_id=$2 WHERE id=$1",
+        [depositId, BRANCH_A])
+    })
+    const appointment = { id: appointmentId, version: 1, depositVersion: 1 }
+    const input = salePayload({ subtotal: 8, total: 8.4, tax: 0.4, amountPaid: 0, posOpeningEntryId: CASHIER_SHIFT_ID,
+      appointment, cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 1, unitPrice: 10, discount: 2,
+        performers: [{ userId: USER_OWNER, shareBps: 10000 }] }] })
+    const send = (body: object) => createSale(makeRequest('http://localhost/api/sales', 'POST', body,
+      { 'Idempotency-Key': randomUUID() }))
+    const missing = await send(input)
+    // Station 4.11 (Carbon round 4, finding 7): the missing choice of the
+    // cashier is an unprocessable answer (422), never a conflict (409).
+    expect({ status: missing.status, body: await missing.json() }).toMatchObject({
+      status: 422, body: { code: 'DEPOSIT_EXCESS_REQUIRED' },
+    })
+    const sold = await send({ ...input, appointment: { ...appointment, excess: { method: 'credit', amount: '0.600' } } })
+    const sale = await sold.json()
+    expect({ status: sold.status, sale }).toMatchObject({ status: 200,
+      sale: { appointmentAdvance: '8.400', taxAmount: '0.400' } })
+    const [earn] = (await pglite.query('SELECT base_delta,commission_amount FROM salon_commission_entries WHERE event_sale_id=$1',
+      [sale.id])).rows
+    expect(earn).toEqual({ base_delta: '8.000', commission_amount: '0.800' })
+    const voided = await voidSale(makeRequest(`http://localhost/api/sales/${sale.id}`, 'PUT', {}),
+      { params: Promise.resolve({ id: sale.id }) })
+    expect(await voided.json()).toMatchObject({ code: 'DEPOSIT_SALE_REQUIRES_RETURN' })
+    const [line] = (await pglite.query<{ id: string }>('SELECT id FROM sale_items WHERE sale_id=$1', [sale.id])).rows
+    const returnInput = { customerId: CUSTOMER_ID, warehouseId: WH_A, isReturn: true, returnAgainst: sale.id,
+      refundMethod: 'credit', refundAmount: 8.4, subtotal: -8, discount: 0, tax: 0.4, total: -8.4,
+      cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: -1, unitPrice: 10,
+        discount: 2, originalSaleItemId: line.id }] }
+    const returned = await send(returnInput)
+    expect({ status: returned.status, body: await returned.json() }).toMatchObject({ status: 200 })
+    const repeatedReturn = await send(returnInput)
+    expect(repeatedReturn.status).toBeGreaterThanOrEqual(400)
+    // Station 4.11: the money of the deposit goes back to the deposit and
+    // waits there for the choice of the staff: the return never credits it to
+    // the customer (FR-029). The credit of the customer only carries the
+    // 0.600 of the excess of the checkout.
+    expect((await pglite.query('SELECT (balance-$2::numeric)::text AS delta FROM customers WHERE id=$1',
+      [CUSTOMER_ID, before.balance])).rows).toEqual([{ delta: '0.600' }])
+    // The sale was paid with the deposit: when it is returned, the money of the
+    // deposit goes back to the deposit (owner decision of 2026-12-18), and the
+    // salon decides afterwards how it is paid out.
+    expect((await pglite.query(`SELECT kind,count(*)::int AS count FROM service_deposit_events
+      WHERE deposit_id=$1 GROUP BY kind ORDER BY kind`, [depositId])).rows).toEqual([
+      { kind: 'apply', count: 1 }, { kind: 'collect', count: 1 }, { kind: 'credit', count: 1 },
+      { kind: 'unapply', count: 1 },
+    ])
+    // The deposit waits in 'refund_due' with one open request of purpose
+    // 'return': the money of the deposit is owed to the customer again, and the
+    // drawer never paid it.
+    expect((await pglite.query('SELECT state, applied, refund_reserved FROM service_deposits WHERE id=$1',
+      [depositId])).rows).toEqual([{ state: 'refund_due', applied: '0.000', refund_reserved: '8.400' }])
+    expect((await pglite.query(`SELECT purpose, amount, state FROM service_deposit_refunds WHERE deposit_id=$1
+      ORDER BY purpose`, [depositId])).rows).toEqual([
+      { purpose: 'return', amount: '8.400', state: 'due' },
+    ])
+  })
+
+  // Station 4.11: the money of a deposit is money of the customer. A return
+  // gives the deposit share back to the deposit, where it waits for the
+  // choice of the staff, and only the part of the return that no deposit
+  // funded follows the path of station 3.4. The money of the customer is
+  // therefore counted exactly once: what the salon still holds for them.
+  it.each([
+    { label: 'a sale paid by the deposit alone', day: '2099-01-06', deposit: '8.000', cash: '0.000', credit: '0.000',
+      paid: '8.000', creditDelta: '0.000', refundedNow: 0, depositBack: 8 },
+    { label: 'a sale paid by the deposit and cash on top', day: '2099-01-07', deposit: '6.000', cash: '2.000',
+      credit: '0.000', paid: '8.000', creditDelta: '2.000', refundedNow: 2, depositBack: 6 },
+    { label: 'a sale paid by the deposit and the store credit of the customer on top', day: '2099-01-08',
+      deposit: '6.000', cash: '0.000', credit: '2.000', paid: '6.000', creditDelta: '0.000', refundedNow: 2, depositBack: 6 },
+  ])('gives the customer back exactly the money of $label', async ({ day, deposit, cash, credit, paid, creditDelta,
+    refundedNow, depositBack }) => {
+    const appointmentId = randomUUID()
+    const depositId = randomUUID()
+    await pglite.query('UPDATE items SET tax_template_id = NULL WHERE id = $1', [SERVICE_ITEM_ID])
+    await pglite.transaction(async tx => {
+      await tx.query(`INSERT INTO service_appointments (id,tenant_id,branch_id,staff_user_id,customer_id,created_by,
+        scheduled_date,scheduled_time,time_zone,offset_minutes,starts_at,blocked_until,duration_minutes,buffer_minutes,status)
+        VALUES ($1,$2,$3,$4,$5,$4,$6::date,'09:00','UTC',0,($6::text || ' 09:00+00')::timestamptz,($6::text || ' 09:30+00')::timestamptz,30,0,'arrived')`,
+      [appointmentId, TENANT_ID, BRANCH_A, USER_OWNER, CUSTOMER_ID, day])
+      await tx.query(`INSERT INTO service_appointment_lines (tenant_id,appointment_id,item_id,position,service_name,
+        duration_minutes,buffer_minutes) VALUES ($1,$2,$3,1,'Blowout',30,0)`,
+      [TENANT_ID, appointmentId, SERVICE_ITEM_ID])
+      await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,
+        quoted_total,agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',10,$5,'KWD','awaiting',$6)`,
+      [depositId, TENANT_ID, appointmentId, CUSTOMER_ID, deposit, USER_OWNER])
+      await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
+        branch_id,actor_id,actor_kind,method,pos_opening_entry_id,posting_state,occurred_at)
+        VALUES ($1,$2,1,gen_random_uuid(),'collect',$3,'KWD',$4,$5,'staff','cash',$6,'disabled',now())`,
+      [TENANT_ID, depositId, deposit, BRANCH_A, USER_OWNER, CASHIER_SHIFT_ID])
+      await tx.query("UPDATE service_deposits SET state='held',collected=$3,collecting_branch_id=$2 WHERE id=$1",
+      [depositId, BRANCH_A, deposit])
+    })
+    // The store credit the customer spends on the sale is their own money: it
+    // starts and ends in their balance, so it is not money the salon took from
+    // outside. The balance of the customer starts empty, so the claim of the
+    // customer after the return is read without anything of an earlier test.
+    await pglite.query('UPDATE customers SET balance=$2 WHERE id=$1', [CUSTOMER_ID, credit])
+    const [before] = (await pglite.query<{ balance: string }>('SELECT balance FROM customers WHERE id=$1',
+      [CUSTOMER_ID])).rows
+    const appointment = { id: appointmentId, version: 1, depositVersion: 1 }
+    const input = salePayload({ subtotal: 8, total: 8, tax: 0, amountPaid: Number(cash), creditAmount: Number(credit),
+      posOpeningEntryId: CASHIER_SHIFT_ID, appointment,
+      cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: 1, unitPrice: 10, discount: 2,
+        performers: [{ userId: USER_OWNER, shareBps: 10000 }] }] })
+    const sold = await createSale(makeRequest('http://localhost/api/sales', 'POST', input,
+      { 'Idempotency-Key': randomUUID() }))
+    const sale = await sold.json()
+    expect({ status: sold.status }).toEqual({ status: 200 })
+    // The deposit pays the bill first: the rest of it is what the customer
+    // pays in cash or with the store credit of the salon.
+    expect(sale.appointmentAdvance).toBe(deposit)
+    const [line] = (await pglite.query<{ id: string }>('SELECT id FROM sale_items WHERE sale_id=$1', [sale.id])).rows
+    const returnInput = { customerId: CUSTOMER_ID, warehouseId: WH_A, isReturn: true, returnAgainst: sale.id,
+      refundMethod: 'credit', refundAmount: 8, subtotal: -8, discount: 0, tax: 0, total: -8,
+      cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: -1, unitPrice: 10, discount: 2,
+        originalSaleItemId: line.id }] }
+    const returned = await createSale(makeRequest('http://localhost/api/sales', 'POST', returnInput,
+      { 'Idempotency-Key': randomUUID() }))
+    const returnSale = await returned.json()
+    expect({ status: returned.status }).toEqual({ status: 200 })
+    // The answer of the return tells the cashier what is paid back now and
+    // what went back to the deposit: the two never overlap.
+    expect({ refundAmount: returnSale.refundAmount, depositReturned: returnSale.depositReturned })
+      .toEqual({ refundAmount: refundedNow, depositReturned: depositBack })
+    // The claim of the customer: the credit they hold, the money of the
+    // deposit that is free, and the money of the deposit that an open request
+    // has already claimed.
+    const [claim] = (await pglite.query<{
+      credit_delta: string; remaining: string; free: string; reserved: string; state: string
+      total_claim: string; claim: string
+    }>(`SELECT
+      (c.balance - $2::numeric)::text AS credit_delta,
+      (d.collected - d.applied - d.refunded - d.credited)::text AS remaining,
+      (d.collected - d.applied - d.refunded - d.credited - d.refund_reserved)::text AS free,
+      d.refund_reserved::text AS reserved, d.state,
+      (c.balance + (d.collected - d.applied - d.refunded - d.credited))::text AS total_claim,
+      ((c.balance - $2::numeric) + (d.collected - d.applied - d.refunded - d.credited - d.refund_reserved)
+        + d.refund_reserved)::text AS claim
+      FROM customers c JOIN service_deposits d ON d.id = $3 WHERE c.id = $1`,
+    [CUSTOMER_ID, before.balance, depositId])).rows
+    // The money of the deposit waits in the deposit for the choice of the
+    // staff: it is free money of nobody and it is claimed by the request of
+    // the return.
+    expect({ remaining: claim.remaining, free: claim.free, reserved: claim.reserved, state: claim.state })
+      .toEqual({ remaining: deposit, free: '0.000', reserved: deposit, state: 'refund_due' })
+    expect((await pglite.query(`SELECT purpose, amount, state FROM service_deposit_refunds WHERE deposit_id=$1`,
+      [depositId])).rows).toEqual([{ purpose: 'return', amount: deposit, state: 'due' }])
+    // No money left the drawer for the deposit share.
+    expect((await pglite.query(`SELECT count(*)::int AS count FROM service_deposit_events
+      WHERE deposit_id=$1 AND kind='refund'`, [depositId])).rows).toEqual([{ count: 0 }])
+    // The money the salon took from the customer is the money it still holds
+    // for them, counted exactly once.
+    expect(claim.credit_delta).toBe(creditDelta)
+    expect(claim.claim).toBe(paid)
+    expect(claim.total_claim).toBe('8.000')
   })
 })

@@ -502,6 +502,7 @@ class TapGateway implements PaymentGateway {
       handled: parsed.handled,
       orderRef: parsed.orderRef,
       providerRef: parsed.providerRef,
+      paymentStatus: parsed.kind === 'payment' ? mapTapStatus(status) : undefined,
       amount: amount === '' ? null : amount,
       currency,
       // A refund of Tap carries the status of the refund and its amount in the
@@ -568,6 +569,7 @@ class TapGateway implements PaymentGateway {
       currency: currency ?? null,
       baseCurrency,
       providerRef: textValue(valueAtPath(payload, 'id')) ?? reference,
+      providerTransactionId: status === 'paid' ? textValue(valueAtPath(payload, 'id')) ?? undefined : undefined,
       orderRef: textValue(valueAtPath(payload, 'reference.order')) ?? '',
       amount,
       paidAt: readTapPaidAt(payload),

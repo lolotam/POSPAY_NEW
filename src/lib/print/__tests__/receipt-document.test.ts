@@ -48,6 +48,15 @@ test('a restaurant receipt prints public numbers and never internal references',
   expect(result.html+result.title).not.toMatch(internal)
 })
 
+test('the receipt prints the deposit refund that still waits for its payout',()=>{
+  const {html}=receiptDocument({invoiceNo:'INV',createdAt:'2026-12-11T10:00:00Z',total:'2.000',subtotal:'2.000',
+    taxAmount:'0',discountAmount:'0',items:[],appointmentAdvance:'2.000',depositRefundAmount:'6.000'},
+    {locale:'en',copy:true,fallbackCurrency:'KWD',t:key=>key,formatting:createPrintFormatting(capturePrintContext())},new Map())
+  expect(html).toContain('receipt.appointmentAdvance')
+  expect(html).toContain('receipt.depositRefundPending')
+  expect(html).toContain('6.000')
+})
+
 test('receipt title and lines omit internal placeholders for public numbers',()=>{
   const result=receiptDocument({invoiceNo:batchId,restaurantOrderNo:noticeId,
     createdAt:'2026-12-11T10:00:00Z',total:'0',subtotal:'0',taxAmount:'0',discountAmount:'0',items:[]},

@@ -9,16 +9,21 @@ export async function lockBookingUsers(tx: TenantDb, tenantId: string, userIds: 
   return locked.length === ids.length ? new Set(locked.map(row => row.id)) : null
 }
 
+export async function lockBookingStaffKey(tx: TenantDb, tenantId: string, staffId: string) {
+  const key = `service-booking-staff:${tenantId.toLowerCase()}:${staffId.toLowerCase()}`
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`)
+}
+
 export async function lockBookingRows(tx: TenantDb, tenantId: string, hint: {
   actorId: string; requestedStaffId?: string; appointment?: { id: string; staffUserId: string }; branchIds: string[]
-}) {
+}, beforeUserLocks?: () => Promise<void>) {
   const staffIds = [...new Set([hint.requestedStaffId, hint.appointment?.staffUserId]
     .flatMap(id => id ? [id.toLowerCase()] : []))].sort()
   // Acquire staff keys before user rows so other booking writers wait on the same resource.
   for (const staffId of staffIds) {
-    const key = `service-booking-staff:${tenantId.toLowerCase()}:${staffId}`
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`)
+    await lockBookingStaffKey(tx, tenantId, staffId)
   }
+  await beforeUserLocks?.()
   const lockedUsers = await lockBookingUsers(tx, tenantId, [hint.actorId, ...staffIds])
   if (!lockedUsers) return null
 
@@ -50,7 +55,7 @@ export async function lockBookingRows(tx: TenantDb, tenantId: string, hint: {
 type Interval = { staffUserId: string; startsAt: Date; blockedUntil: Date; workingMonths: readonly string[] }
 export type BookingClosePolicy = (tx: TenantDb, input: {
   tenantId: string
-  action: 'create' | 'move' | 'confirm' | 'arrive' | 'complete' | 'cancel'
+  action: 'create' | 'move' | 'confirm' | 'arrive' | 'complete' | 'cancel' | 'no_show'
   original?: Interval
   proposed?: Interval
 }) => Promise<boolean>

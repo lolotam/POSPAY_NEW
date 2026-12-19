@@ -63,6 +63,11 @@ const NON_STORAGE_COLUMNS: Record<string, string> = {
   'module_access.module_key': 'the key of the module of the screen',
   'role_permission_overrides.permission_key': 'the key of the permission',
   'settings.key': 'the key of a setting of the company',
+  // The keys of the waitlist and of the delivery of a message: they identify
+  // a person (a customer id, or the digest of a phone number or of an
+  // address), never an object of the bucket.
+  'service_waitlist_entries.identity_key': 'the key of the waiting person (a customer id, or the digest of a phone number or of an address)',
+  'service_deposit_work.recipient_key': 'the digest of the address of the message, never the key of an object',
   // The key of the translated message of a reminder: it names the wording of
   // the message, never an object of the bucket.
   'staff_document_reminders.message_key': 'the key of the translated message, not the key of an object',

@@ -100,10 +100,16 @@ describe('Station 1.9c.ii (review round 3, P1): the ids of a batch read are one 
     // The reader answered every invoice it was handed.
     expect(allocations.size).toBe(SALE_COUNT)
 
-    // The four queries of the batch (the payments, the returns, the payment
-    // entries and the journal entries) bind the ids as one uuid[] parameter,
-    // so the parameters of a statement never grow with the invoices.
-    expect(statements).toHaveLength(4)
+    // The FIVE queries of the batch (the payments, the returns, the payment
+    // entries, the journal entries and the events of the deposit that
+    // funded the sales) bind the ids as one uuid[] parameter, so the
+    // parameters of a statement never grow with the invoices.
+    //
+    // Station 4.11 (Carbon round 5, finding 1): the reading of many sales
+    // reads the money of the deposit of every one of them, the way the
+    // reading of one sale does. The events that the returns of the batch
+    // gave back are read only when the batch has returns.
+    expect(statements).toHaveLength(5)
     for (const statement of statements) {
       expect(statement.text).toMatch(/ANY\(\$\d+::uuid\[\]\)/)
       expect(statement.params.length).toBeLessThanOrEqual(8)

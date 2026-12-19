@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { posPaymentAttempts } from '@/lib/db/schema'
 import { AbortWrite } from '@/lib/idempotency'
-import { compareMoneyExact } from '@/lib/money'
+import { compareMoneyExact, subMoney } from '@/lib/money'
 import { physical, protectionFields, terminalState, type Evidence, type Resolution } from './terminal-attempt-core'
 
 export const posSaleProtection = z.object({
@@ -65,14 +65,23 @@ export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
  * be paid on two terminals.
  */
 export function verifyPaymentAttempt(row: AttemptRow, sale: {
+  /** The full invoice total of the sale, before the deposit is applied. */
   total: string
+  /** The deposit of the appointment that the sale applies. */
+  depositApplied: string
   credit: string
   currency: string
   points: number
   legs: readonly { method: string; amount: string | number; giftCardId?: string | null; reference?: string | null }[]
 }) {
   const { terms, results } = paymentAttemptView(row, false)
-  if (sale.currency !== row.currency || compareMoneyExact(sale.total, row.amount) !== 0 ||
+  // The attempt protects the money that is due after the deposit, and the
+  // deposit of the sale is part of its terms: the invoice total of the sale
+  // (validated apart by the route) is not the amount the terminal charged.
+  const termsDeposit = terms.depositApplied ?? '0'
+  const due = subMoney(sale.total, sale.depositApplied, sale.currency)
+  if (sale.currency !== row.currency || compareMoneyExact(sale.depositApplied, termsDeposit) !== 0 ||
+    compareMoneyExact(due, row.amount) !== 0 ||
     compareMoneyExact(sale.credit, terms.creditAmount) !== 0 || sale.points !== terms.loyaltyPointsRedeemed ||
     sale.legs.length !== terms.payments.length || terminalState(terms.payments, results, row.currency) !== 'approved' ||
     sale.legs.some((leg, index) => {

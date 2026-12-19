@@ -1,4 +1,10 @@
 {
+  "salonWamd": {
+    "title": "Salon Wamd mobile",
+    "save": "Save Wamd mobile",
+    "changed": "The salon Wamd mobile changed. Verify the new number before sharing payment instructions.",
+    "saved": "Wamd mobile saved."
+  },
   "offlineIdle": {
     "customerCap": "Customer credit cap",
     "deviceCap": "Shared device credit cap",
@@ -821,6 +827,9 @@
       "manageCustomerCredit": "Manage Customer Credit",
       "manageAppointments": "Manage Appointments",
       "manageServiceAppointments": "Manage Service Appointments",
+      "collectServiceDeposits": "Collect Service Deposits",
+      "payServiceDepositRefunds": "Pay Service Deposit Refunds",
+      "approveServiceDepositExceptions": "Approve Service Deposit Exceptions",
       "manageRestaurantOrders": "Manage Restaurant Orders",
       "takeRestaurantOrders": "Take Restaurant Orders",
       "manageTables": "Manage Tables",

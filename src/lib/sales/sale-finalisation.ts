@@ -621,6 +621,13 @@ export async function postSaleVoucherToGL(input: {
   tenderPlan: TenderPlan
   costOfGoodsSold: MoneyInput
   creditAmount?: MoneyInput
+  creditAllocations?: { accountId: string; amount: MoneyInput }[]
+  /**
+   * The part of a refund that was paid for with the deposit of an appointment
+   * (station 4.11): the money of a deposit goes back to the liability of the
+   * customer, never to the drawer of the till.
+   */
+  refundAllocations?: { accountId: string; amount: MoneyInput }[]
   giftCardItemAmount?: MoneyInput
   deliveryFee?: MoneyInput
   customerId?: string | null
@@ -651,6 +658,8 @@ export async function postSaleVoucherToGL(input: {
     total,
     amountPaid: tenderPlan.netMoneyReceived,
     creditAmount: input.creditAmount ?? '0',
+    creditAllocations: input.creditAllocations,
+    refundAllocations: input.refundAllocations,
     overpaymentCredit: undefined,
     costOfGoodsSold: moneyText(input.costOfGoodsSold, currency),
     paymentMethod: tenderPlan.largestMethod,

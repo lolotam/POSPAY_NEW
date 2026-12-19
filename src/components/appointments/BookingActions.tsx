@@ -11,15 +11,23 @@ import { button, primary } from '@/components/attendance/presentation'
 import { useFormatting } from '@/hooks/useFormatting'
 import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError, type AppointmentBranch } from './booking-ui'
 import { BookingDialog, BookingEditor, type BookingLine } from './BookingEditor'
+import { DepositRefund } from './DepositRefund'
+import { DepositCollection } from './DepositCollection'
+import { DepositAuthority } from './DepositAuthority'
 import { invalidateServiceAppointmentNavigation } from './navigation'
 import { usePendingBookingWrite } from './pending-write'
 import type { BookingStatus } from './ServiceAppointments'
 
-type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete'
+type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete' | 'no_show'
 type History = { version: number; status: BookingStatus; startsAt: string; blockedUntil: string; reason: string | null }
 type Detail = { id: string; version: number; branchId: string; staffUserId: string; startsAt: string; blockedUntil: string;
   scheduledDate: string; needsResolution: boolean; actions: Action[]; lines: BookingLine[]; events: History[]; nextCursor: string | null;
-  destinations?: (AppointmentBranch & { nameAr: string | null })[]; canPreparePos?: boolean }
+  destinations?: (AppointmentBranch & { nameAr: string | null })[]; canPreparePos?: boolean;
+  /** The branch that collected the deposit of the appointment. */
+  collectingBranchId?: string | null; /** The person may collect a deposit at that branch. */
+  canCollect?: boolean
+  /** The person may see the card of the deposit (they may view or schedule the appointment). */
+  canSeeDeposit?: boolean }
 type StatusBody = { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string }
 
 export function BookingActions({ id, branches, refresh, close, changed }: {
@@ -113,6 +121,20 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     {!detail && (readError ? <Button className={button} onClick={() => setRetry(retry + 1)}>{t('retry')}</Button> : <p role="status">{t('loading')}</p>)}
     {pending && <Button className={primary} disabled={busy} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
     {detail && <>
+      <DepositAuthority appointmentId={id} branches={branches} refresh={refresh} />
+      {/* Station 4.11 (Carbon round 4, finding 9): the card of the deposit is
+          shown to the people who may view the appointment or schedule it. The
+          tools of the collection stay inside the card: they are the ones the
+          answer of GET /[id]/deposit offers (canAgree and methods).
+
+          The card is only offered to the people the server named: the card
+          reads the deposit on its own, so a card that the server did not
+          offer would read a deposit nobody may see and would take the alert
+          of the panel away from the actions of the appointment. */}
+      {(detail.canSeeDeposit === true || detail.canCollect === true) &&
+        <DepositCollection appointmentId={id} refresh={refresh} />}
+      <DepositRefund key={detail.collectingBranchId ?? detail.branchId}
+        branchId={detail.collectingBranchId ?? detail.branchId} appointmentId={id} refresh={refresh} />
       {detail.needsResolution && <div className="grid gap-1" role="status">
         <p>{t(detail.actions.includes('move') ? 'resolutionBefore' : 'resolutionAfter')}</p>
         <p>{t('ordinarySale')}</p>

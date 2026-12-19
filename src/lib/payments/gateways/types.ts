@@ -178,6 +178,8 @@ export interface GatewayCheckoutRequest {
 
 /** The provider's answer to a checkout request. */
 export interface GatewayCheckout {
+  /** Earlier expiry when the provider includes one in its response. */
+  expiresAt?: Date | null
   /**
    * The provider's own id for the payment (the invoice id for MyFatoorah).
    *
@@ -239,6 +241,10 @@ export interface GatewayEventPeek {
  * provider again, server to server, and never taken from the body of the webhook.
  */
 export interface GatewayVerifiedEvent extends GatewayEventPeek {
+  /** Normalized payment status from the signed payment object, when available. */
+  paymentStatus?: GatewayStatus
+  /** The successful payment ID when the notification signs it separately from the invoice or session. */
+  providerTransactionId?: string | null
   /**
    * Whether the event carries a payment of ours.
    *
@@ -303,6 +309,8 @@ export type GatewayStatusKey = 'providerRef' | 'orderRef' | 'sessionRef'
 /** The status of a payment, read from the provider. */
 export interface GatewayStatusResult {
   status: GatewayStatus
+  /** ID of the successful payment returned by the inquiry, independent of an invoice or session ID. */
+  providerTransactionId?: string
   /**
    * The status the provider reported, in its own words.
    *

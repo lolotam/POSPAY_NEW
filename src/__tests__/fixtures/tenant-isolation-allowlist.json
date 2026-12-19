@@ -166,7 +166,8 @@
     "src/lib/staff-documents/scheduler-runtime.ts": "the scheduler of the staff file enumerates the identifiers of the companies and reads the two reserved progress records of the platform; every company is visited in its own tenant context, so no row of a company is read in the context of another one",
     "src/lib/setup/transaction-safety.ts": "unreviewed",
     "src/lib/utils/activity-log.ts": "unreviewed",
-    "src/lib/utils/file-cleanup.ts": "unreviewed"
+    "src/lib/utils/file-cleanup.ts": "unreviewed",
+    "src/lib/appointments/test-support/service-deposit-postgres.ts": "the harness of the deposit interleaves builds throwaway databases on a local test_ target only (validateDepositPgTarget refuses every other target); it owns its own pool and never reads a row of a company"
   },
   "withoutTenantCallers": {
     "src/app/api/users/invites/[id]/resend/route.ts": "one privileged transaction reads the ACTIVE row of the caller, checks the grant and extends staff_invites: app_user holds no UPDATE on that platform table (migration 0138), so the write cannot run inside withTenant; the actor row, the branch scope of that row and the tenant name are filtered on the tenant of the session",
@@ -178,6 +179,7 @@
     "src/lib/auth/resolve-user.ts": "reads accounts/account_tenants (no RLS) before creating the user with withTenant",
     "src/lib/auth/sync-account-password.ts": "one transaction updates accounts and every users row keyed on users.accountId = that account (owner decision: account password and its company copies change all or nothing; AC6)",
     "src/lib/payments/gateways/db-connection-source.ts": "reads the payment connection of a company with the privileged login (superuser or BYPASSRLS) to decrypt the credentials a webhook is verified with; the privilege of the login is checked before the read, so a login without it fails loudly instead of reading no row",
-    "src/lib/payments/tenant-connectors/connected-count.ts": "counts the companies that have a payment connection for the admin view; a privileged read of a number, no secret is decrypted"
+    "src/lib/payments/tenant-connectors/connected-count.ts": "counts the companies that have a payment connection for the admin view; a privileged read of a number, no secret is decrypted",
+    "src/lib/appointments/deposits/work.ts": "the sweeper of the deposit work lists the companies that have due work without a tenant context, and then visits every one of them in its own tenant context (systemTenant), so no row of a company is read in the context of another one"
   }
 }

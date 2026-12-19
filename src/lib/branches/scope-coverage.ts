@@ -221,6 +221,13 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The signed webhook of the provider carries no person: the payment of the
   // customer is applied by the system, and it sees every branch of the company.
   'src/lib/payments/gateways/tenant-sale-payment.ts',
+  // The signed webhook of the provider of a deposit carries no person either:
+  // the capture of the money of a deposit is applied by the system, and it
+  // sees every branch of the company.
+  'src/lib/payments/gateways/tenant-deposit-payment.ts',
+  // The sweeper of the deposit work has no session of a person: it visits
+  // every company in its own tenant context, so it sees every branch of it.
+  'src/lib/appointments/deposits/work.ts',
   // The resolution of the person of a session may run without a tenant user.
   'src/lib/auth/index.ts',
   'src/lib/auth/resolve-user.ts',
@@ -348,6 +355,17 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   '@/lib/appointments/booking/read',
   '@/lib/appointments/booking/create',
+  // Station 4.11: the deposit and the waitlist modules take the scope of the
+  // request from the route (B5) and check the branch of the stamped parent.
+  '@/lib/appointments/deposits/collection',
+  '@/lib/appointments/deposits/exception-http',
+  '@/lib/appointments/deposits/exceptions',
+  '@/lib/appointments/deposits/link-http',
+  '@/lib/appointments/deposits/noshow',
+  '@/lib/appointments/deposits/payment-link',
+  '@/lib/appointments/deposits/refund-http',
+  '@/lib/appointments/deposits/refunds',
+  '@/lib/appointments/waitlist',
   '@/lib/leave/access',
   '@/lib/leave/decisions',
   '@/lib/leave/overtime',
@@ -444,6 +462,34 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/service-appointments/[id]/pos-draft/route.ts#GET': { d: 'F' },
   'src/app/api/service-appointments/[id]/move/route.ts#POST': { d: 'B' },
   'src/app/api/service-appointments/[id]/status/route.ts#POST': { d: 'B' },
+  // Station 4.11 (salon 4.11): the deposit and the waitlist handlers take the
+  // scope of the request from the route (B5) and the library checks the branch
+  // of the stamped parent of the row before it reads or writes it.
+  'src/app/api/service-appointments/[id]/deposit/route.ts#GET': { d: 'D' },
+  'src/app/api/service-appointments/[id]/deposit/route.ts#PUT': { d: 'B' },
+  'src/app/api/service-appointments/[id]/deposit/collect/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/deposit/disposition/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/deposit/adjust/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/deposit/approval/route.ts#POST': { d: 'B' },
+  // The link and the refund are child rows of the deposit, and the deposit is
+  // a child row of the appointment: the parent carries the branch (P).
+  'src/app/api/service-appointments/[id]/deposit/payment-link/route.ts#GET': { d: 'D' },
+  'src/app/api/service-appointments/[id]/deposit/payment-link/route.ts#POST': { d: 'P' },
+  'src/app/api/service-appointments/[id]/deposit/payment-link/[attemptId]/cancel/route.ts#POST': { d: 'P' },
+  'src/app/api/service-appointments/[id]/deposit/payment-link/[attemptId]/send/route.ts#POST': { d: 'P' },
+  'src/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route.ts#GET': { d: 'P' },
+  'src/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route.ts#POST': { d: 'P' },
+  'src/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route.ts#POST': { d: 'P' },
+  'src/app/api/service-appointments/[id]/deposit/refunds/[refundId]/reconcile/route.ts#POST': { d: 'P' },
+  'src/app/api/service-appointments/attention/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/deposit-refunds/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/waitlist/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/waitlist/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/waitlist/route.ts#PUT': { d: 'B' },
+  'src/app/api/service-appointments/waitlist/matches/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/waitlist/[entryId]/message/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/waitlist/[entryId]/promote/route.ts#POST': { d: 'B' },
+
   'src/app/api/service-appointments/buffers/[itemId]/route.ts#GET': { d: 'C' },
   'src/app/api/service-appointments/buffers/[itemId]/route.ts#PUT': { d: 'C' },
   'src/app/api/service-appointments/options/route.ts#GET': { d: 'F' },

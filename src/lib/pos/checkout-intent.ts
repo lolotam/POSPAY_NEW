@@ -339,12 +339,29 @@ function settleIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
 }
 
 /**
+ * The codes of a 422 that the screen treats as the conflict of the key.
+ *
+ * In this client a conflict keeps the earlier attempt and blocks the next
+ * payment until the cashier reviews it: it is the answer to a key that was
+ * used with a different request, and nothing else. Every other coded 422 is a
+ * refusal of the request: the server wrote nothing, the attempt is cleared and
+ * the code's own sentence is shown, as a 409 already is (Carbon round 5, #3).
+ * IDEMPOTENCY_CONFLICT and a 422 without a code are handled before this list.
+ */
+export const CONFLICT_422_CODES: ReadonlySet<string> = new Set([
+  // The split terminal answers a key reused with other terms with this code.
+  'SPLIT_TERMS',
+])
+
+/**
  * How the caller must react to a response status.
  * - 2xx with a readable body that carries the id of the sale: `done`;
  * - 2xx whose body could not be read, or that carries no sale id: `retry-same` (the write
  *   may have committed, so the attempt stays pending);
  * - no response at all (network error), 5xx, 503, 401 and 403: `retry-same`;
- * - 422: `conflict` (the key was used with a different request);
+ * - 422: `conflict` when the key was used with a different request (no code,
+ *   IDEMPOTENCY_CONFLICT or a code of CONFLICT_422_CODES); `rejected` for every
+ *   other code (the server wrote nothing; the code's own sentence is shown);
  * - any other 4xx: `rejected` (the server certainly did not execute the request).
  *
  * `options.body` is the parsed body of the response. When it is given, a 2xx is only a
@@ -362,7 +379,12 @@ export function classifyResponse(
     if (options && !hasSaleId(options.body)) return 'retry-same'
     return 'done'
   }
-  if (status === 422) return 'conflict'
+  // A 422 is the conflict of the key when the key was used with another request,
+  // and the conflict of the cart when the world moved under it. Every other
+  // 422 is a refusal of the request: the server certainly wrote nothing, and
+  // the cashier has to fix the request (station 4.11: the excess of the
+  // deposit has to be chosen).
+  if (status === 422) return classifyUnprocessable(options?.body)
   // The session expired (401) or the request was refused (403): the server answers
   // before it looks at the idempotency key, so the outcome of the write is unknown.
   // The attempt stays pending and is resumed with the same key after the cashier
@@ -370,6 +392,27 @@ export function classifyResponse(
   if (status === 401 || status === 403) return 'retry-same'
   if (status === 503 || status >= 500) return 'retry-same'
   if (status >= 400) return 'rejected'
+  return 'rejected'
+}
+
+/**
+ * The outcome of a 422 for the caller.
+ *
+ * - a 422 without a code is the conflict of the key of the write (the write of
+ *   the key answers with a sentence of the server and not with a code);
+ * - the coded form of the conflict of the key is a conflict as well;
+ * - a code of CONFLICT_422_CODES means the world moved under the cart, so the
+ *   cart has to be read again before the sale is written;
+ * - every other code is a refusal of the request: the cashier has to fix it.
+ *
+ * @param body - The parsed body of the answer of the server
+ */
+function classifyUnprocessable(body: unknown): CheckoutOutcome {
+  if (!body || typeof body !== 'object') return 'conflict'
+  const code = (body as { code?: unknown }).code
+  if (typeof code !== 'string' || !code) return 'conflict'
+  if (code === 'IDEMPOTENCY_CONFLICT') return 'conflict'
+  if (CONFLICT_422_CODES.has(code)) return 'conflict'
   return 'rejected'
 }
 

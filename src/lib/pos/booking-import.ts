@@ -2,6 +2,12 @@ import type { CartItem, Customer, Item } from '@/components/pos/types'
 import type { BookingPosDraft } from '@/components/pos/BookingDraft'
 import { createInitialSaleState, type SaleState } from '@/lib/pos/sale-state'
 import { normalizeCartPrice } from '@/lib/pos/cart-money'
+import { compareMoney, subMoney } from '@/lib/money'
+
+export function bookingDepositAmounts(payable: string, available: string, currency: string) {
+  const applied = compareMoney(payable, available, currency) < 0 ? payable : available
+  return { applied, excess: subMoney(available, applied, currency), due: subMoney(payable, applied, currency) }
+}
 
 type DraftItem = Item & { isActive?: boolean }
 

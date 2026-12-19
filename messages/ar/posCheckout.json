@@ -139,7 +139,9 @@
       "credit": "ائتمان",
       "gift_card": "بطاقة هدايا",
       "mobile_payment": "دفع عبر الجوال",
-      "knet": "كي نت"
+      "knet": "كي نت",
+      "online": "دفع عبر الإنترنت",
+      "wamd": "وامد"
     },
     "receipt": {
       "cash": "نقداً",
@@ -199,6 +201,7 @@
     "refundMoneyPart": "المدفوع نقدًا",
     "refundReceivablePart": "يُنقص من المبلغ المستحق على العميل",
     "refundStoreCreditPart": "يُضاف إلى رصيد العميل",
+    "depositRefundPart": "عاد إلى العربون",
     "refundSplitMismatch": "التوزيع لا يضيف إلى المبلغ المدفوع نقدًا",
     "refundSplitOverCap": "حصة من التوزيع أكبر من المتبقي من طريقة الدفع",
     "refundCashExceedsDrawer": "مبلغ الاسترداد النقدي ({amount}) أكبر من النقد الموجود في الدرج ({available})"
@@ -291,6 +294,7 @@
     "returnComplete": "تم الاسترجاع!",
     "invoiceNumber": "رقم الفاتورة",
     "refundAmount": "مبلغ الاسترداد",
+    "depositReturned": "{amount} عاد إلى الوديعة",
     "total": "الإجمالي",
     "printReceipt": "طباعة الإيصال",
     "continue": "متابعة",
@@ -318,6 +322,8 @@
     }
   },
   "posPage": {
+    "depositRefundPending": "رد فائض العربون بانتظار الصرف في فرع التحصيل.",
+    "depositRefundPendingAmount": "استرداد عربون بمبلغ {amount} {currency} بانتظار الصرف في فرع التحصيل.",
     "loadingPos": "جارٍ تحميل نقطة البيع...",
     "startShiftTitle": "ابدأ ورديتك",
     "startShiftHint": "افتح وردية لبدء إجراء المبيعات",
@@ -547,6 +553,8 @@
     "taxInclusiveLabel": "الضريبة (شاملة):",
     "totalLabel": "الإجمالي:",
     "servedBy": "المنفّذ:",
+    "appointmentAdvance": "عربون الموعد المطبّق",
+    "depositRefundPending": "استرداد العربون ما زال بانتظار الصرف",
     "refundTotalLabel": "المسترد:"
   },
   "errors": {
@@ -554,6 +562,34 @@
     "shiftNotOpen": "أُغلقت هذه الوردية. افتح وردية للمتابعة.",
     "shiftRefusalGeneric": "تم رفض الدفع بسبب الوردية. افتح وردية وحاول مرة أخرى.",
     "refusalGeneric": "رفض الخادم هذه العملية. راجع آخر فاتورة وحاول مرة أخرى.",
+    "splitTotalChanged": "تغيّر الإجمالي. راجع السلة وحاول مرة أخرى.",
+    "deposit": {
+      "DEPOSIT_CHECKOUT_CHANGED": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_CHECKOUT_BALANCE": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_CHECKOUT_LINES": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_AMOUNT_CHANGED": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_WAMD_CHANGED": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_CHANGED": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_REFUND_CHANGED": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_EXCESS_REQUIRED": "اختر طريقة إعادة الفائض.",
+      "DEPOSIT_EXCESS_CHANGED": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_EXCESS_METHOD": "يُرَد الفائض بالطريقة المسجَّلة مسبقًا.",
+      "DEPOSIT_REMAINING_CAP": "المبلغ يتجاوز المتبقي من العربون.",
+      "DEPOSIT_DRAWER_SHORT": "نقدة درج الفرع المحصِّل غير كافية.",
+      "DEPOSIT_PROVIDER_REVIEW": "عالج مراجعة مزوّد الدفع أولًا.",
+      "DEPOSIT_TENDER_UNAVAILABLE": "طريقة الدفع هذه بلا حساب مؤهَّل.",
+      "DEPOSIT_GL_ACCOUNTS_MISSING": "إعدادات المحاسبة تنقصها حسابات العربون.",
+      "DEPOSIT_GL_ACCOUNTS_INVALID": "حسابات العربون لا تطابق الفاتورة.",
+      "DEPOSIT_REFUND_SOURCE_UNAVAILABLE": "تغيّر العربون. راجع السلة وحاول مرة أخرى.",
+      "DEPOSIT_SHIFT_REQUIRED": "افتح وردية الصندوق في هذا الفرع أولًا.",
+      "DEPOSIT_INVALID_AMOUNT": "أدخل مبلغًا صالحًا لهذه العملة.",
+      "DEPOSIT_QUOTE_CAP": "لا يمكن أن يتجاوز العربون السعر المقتبس.",
+      "DEPOSIT_ILLEGAL_STATE": "حالة العربون لا تسمح بهذا الإجراء.",
+      "DEPOSIT_INVALID_BALANCE": "رصيد العربون غير صالح.",
+      "DEPOSIT_CURRENCY_UNSUPPORTED": "عملة العربون غير مدعومة.",
+      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "حدث العربون بلا مستند محاسبي.",
+      "DEPOSIT_TIP_NOT_ALLOWED": "فاتورة الموعد لا تحمل إكرامية. أزل الإكرامية وادفع مرة أخرى."
+    },
     "knetBankAccountMissing": "طريقة الدفع KNET غير مرتبطة بحساب بنكي، لذلك لا يمكن ترحيل دفعة KNET. اذهب إلى الإعدادات واربط حساباً بنكياً بطريقة الدفع KNET ثم أعد المحاولة."
   },
   "performers": {

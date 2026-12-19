@@ -10,7 +10,9 @@ import { useMyScope } from '@/hooks/useMyScope'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { button } from '@/components/attendance/presentation'
 import { BookingDialog, BookingEditor } from './BookingEditor'
+import { ServiceWaitlist } from './ServiceWaitlist'
 import { BookingActions } from './BookingActions'
+import { DepositRefund } from './DepositRefund'
 import { usePendingBookingWrite } from './pending-write'
 import { bookingApi, bookingRequest, BookingDate, BookingPicker, BookingSelect, useBookingError, type AppointmentBranch } from './booking-ui'
 
@@ -147,6 +149,8 @@ export function ServiceAppointments({ branches }: { branches: AppointmentBranch[
     </div>
     {day && <Agenda key={[branchId, day, staff].join('/')} branch={branch} day={day} staff={staff} refresh={refresh}
       branches={branches} saved={refreshAgenda} open={row => open(row.id)} />}
+    {day && <ServiceWaitlist key={branchId+day} branchId={branchId} day={day} staffId={staff} refresh={refresh} />}
+    {!id && <DepositRefund key={branchId} branchId={branchId} refresh={refresh} />}
     {id && <BookingActions key={id} id={id} branches={branches} refresh={refresh}
       close={() => open('')} changed={destination => {
         refreshAgenda()

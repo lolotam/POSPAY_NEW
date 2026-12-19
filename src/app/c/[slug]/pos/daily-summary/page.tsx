@@ -55,6 +55,12 @@ interface DailySummaryData extends VoidTotals {
     deliveryFees?: string
   }
   paymentMethodBreakdown: ReconciliationItem[]
+  depositMovements?: { id: string; kind: string; method: string | null; amount: string; currency: string; occurredAt: string;
+    collectedBy: string | null; earnedBy: string | null; reference: string | null }[]
+  depositRefundsDue?: { branchId: string; branch: string | null; currency: string; amount: string | null }[]
+  depositReceipts?: { method: string | null; currency: string; amount: string | null }[]
+  depositRefunds?: { method: string | null; currency: string; amount: string | null }[]
+  depositProviderReviews?: { branchId: string | null; branch: string | null; provider: string; count: number }[]
   shifts: ShiftSummary[]
 }
 
@@ -66,6 +72,8 @@ const DAILY_PAYMENT_METHODS = [
   'credit',
   'gift_card',
   'mobile_payment',
+  'wamd',
+  'online',
 ] as const
 
 /** The statuses of a closed shift; the summary knows these three. */
@@ -80,6 +88,7 @@ export default function DailySummaryPage() {
   const { branchId } = useSelectedBranch(company?.tenantId)
 
   const t = useTranslations('posCheckout')
+  const depositText = useTranslations('serviceAppointments')
   // The breadcrumb of the module carries the word of the navigation, so it is
   // never an English literal inside an Arabic screen.
   const tNav = useTranslations('nav')
@@ -343,6 +352,39 @@ export default function DailySummaryPage() {
 
         {visibleData && <SentItemVoids data={visibleData} currency={currency} symbol="code"/>}
         <LateSales entries={visibleData?.lateSales}/>
+        {!!(visibleData?.depositMovements?.length || visibleData?.depositRefundsDue?.length ||
+            visibleData?.depositProviderReviews?.length) &&
+          <section className="grid gap-2 rounded border border-pp-border p-4">
+            <h2 className="font-semibold">{depositText('authority.movements')}</h2>
+            {visibleData?.depositReceipts?.filter(row => row.method === 'online').map(row => <p key={row.currency}>
+              {depositText('depositLink.gross', { amount: displayMoney(row.amount ?? '0', row.currency,
+                { symbol: 'code', locale: moneyLocale }) })}
+            </p>)}
+            {visibleData?.depositRefunds?.map(row => <p key={row.method + row.currency}>
+              {depositText('depositLink.payouts', { amount: displayMoney(row.amount ?? '0', row.currency,
+                { symbol: 'code', locale: moneyLocale }) })}{row.method && ` · ${methodLabel(row.method)}`}
+            </p>)}
+            {visibleData?.depositProviderReviews?.map(row => <p key={row.branchId + row.provider}>
+              {row.branch && `${row.branch} · `}{row.provider} · {depositText('depositLink.reviewCount', { count: row.count })}
+            </p>)}
+            {visibleData?.depositRefundsDue?.map(row => <p key={row.branchId + row.currency}>
+              {row.branch && `${row.branch} · `}{depositText('refund.amount', { amount: displayMoney(row.amount ?? '0',
+                row.currency, { locale: moneyLocale }), currency: row.currency })}
+            </p>)}
+            {visibleData?.depositMovements?.map(row => <div key={row.id} className="flex flex-wrap gap-x-4 gap-y-1">
+              <time dateTime={row.occurredAt}>{formatting.formatDateTime(row.occurredAt)}</time>
+              <span>{depositText(row.kind === 'refund' ? 'authority.refund'
+                : row.kind === 'apply' ? 'authority.applied'
+                : row.kind === 'unapply' ? 'authority.unapplied'
+                : row.kind === 'credit' ? 'authority.credited'
+                : 'deposit.collected')}</span>
+              <span>{displayMoney(row.amount, row.currency, { symbol: 'code', locale: moneyLocale })}</span>
+              {row.method && <span>{methodLabel(row.method)}</span>}
+              {row.collectedBy && <span>{depositText('authority.collected', { branch: row.collectedBy })}</span>}
+              {row.earnedBy && <span>{depositText('authority.earned', { branch: row.earnedBy })}</span>}
+              {row.reference && <bdi>{row.reference}</bdi>}
+            </div>)}
+          </section>}
         {/* Summary Cards */}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">

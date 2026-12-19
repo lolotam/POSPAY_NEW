@@ -1,5 +1,10 @@
 import { attemptWhere, paymentAttemptView, refuseAttempt, verifyPaymentAttempt } from '@/lib/pos/payment-attempts'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
+import { randomUUID } from 'node:crypto'
+import { finishDepositCheckout, planDepositCheckoutPosting, prepareDepositCheckout } from '@/lib/appointments/deposits/checkout'
+import { depositCollectionAccount } from '@/lib/appointments/deposits/posting'
+import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import { hasReservedSerialConflict } from '@/lib/inventory/serial-numbers'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import {settlementContext} from '@/lib/pos/offline/settlement'
@@ -19,7 +24,7 @@ import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -27,7 +32,12 @@ import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { fromMinor } from '@/lib/money/money'
+import { depositReturnLegs, readDepositReturnShare, restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
+import { depositRouteRefusal } from '@/lib/appointments/deposits/route-error'
+import { depositPriorReturnedTotal as sumPriorReturnedTotals } from '@/lib/appointments/deposits/return-share'
+import { lockAppointmentDeposit } from '@/lib/appointments/deposits/transaction'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
@@ -1104,6 +1114,12 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
             }
         }
+
+        // The timeout of the lock of the booking: a sale that books an
+        // appointment waits for the lock of the appointment instead of
+        // failing at once.
+        if (parsed.data.appointment) await setBookingLockTimeout(db)
+
         // Station 3.4 (attempt-backed sales): the attempt is read BEFORE the
         // idempotency key is reserved, and the person who may settle it is
         // checked before the key is read at all.
@@ -1142,6 +1158,7 @@ export async function POST(request: NextRequest) {
               eq(users.tenantId, session.user.tenantId),
             )).limit(1)
           : []
+        // The membership of the actor (K2): a replay must come from the same membership.
         const membership = idempotencyKey
           ? await resolveMembership(
               db,
@@ -1297,6 +1314,20 @@ export async function POST(request: NextRequest) {
           const saleActorId = attemptKey ? attemptPreview!.actor : userId
 
           const reviewed=decision?await reviewedShift(db,session.user.tenantId,request):undefined
+          if (parsed.data.appointment) {
+            if (isReturn || workOrderId || restaurantOrderId || binding || !idempotencyKey) {
+              return NextResponse.json({ code: 'DEPOSIT_CHECKOUT_CHANGED' }, { status: 409 })
+            }
+            // Station 4.11 (Carbon round 5, finding 7): the money of the
+            // deposit of an appointment is the money of the SERVICE, never
+            // the money of a tip. A tip that the deposit funded would stay
+            // in the deposit for ever: the return of the goods gives the
+            // money of the service back, never the money of the tip. The
+            // invoice of an appointment carries no tip at all.
+            if (compareMoney(moneyText(tipAmount ?? 0, currency), '0', currency) > 0) {
+              return NextResponse.json({ code: 'DEPOSIT_TIP_NOT_ALLOWED' }, { status: 422 })
+            }
+          }
           let effectiveShiftId: string | null = reviewed?.openingId ?? posOpeningEntryId ?? null
           if (!effectiveShiftId && !decision) {
             // The search takes the lock of the shift FOR UPDATE (fix round 3,
@@ -2310,6 +2341,17 @@ export async function POST(request: NextRequest) {
           // Calculate payment amounts using final totals
           const totalAmount = finalTotal
           const creditUsed = moneyNumber(creditAmount || 0, currency)
+          const appointment = parsed.data.appointment
+          const appointmentSaleId = appointment ? randomUUID() : undefined
+          const checkout = appointment && appointmentSaleId ? await prepareDepositCheckout(db, session, scopeOf(session), {
+            appointment, saleId: appointmentSaleId, actorId: userId, branchId: operationBranchId,
+            customerId, currency, bill: moneyText(totalAmount, currency), lines: expandedCartItems,
+          }) : null
+          const appliedDeposit = checkout?.amount ?? '0'
+          const tenderTotal = subMoney(totalAmount, appliedDeposit, currency)
+          if (checkout && compareMoney(creditUsed, tenderTotal, currency) > 0) {
+            return NextResponse.json({ code: 'DEPOSIT_CHECKOUT_BALANCE' }, { status: 409 })
+          }
 
           // Station 3.4: the plan of the list of tenders. The server decides
           // what every tender is, how much cash was handed over and how much
@@ -2331,7 +2373,7 @@ export async function POST(request: NextRequest) {
 
             const tenderInput = {
               tenders: bodyPayments!,
-              total: moneyText(totalAmount, currency),
+              total: moneyText(tenderTotal, currency),
               creditUsed: moneyText(creditUsed, currency),
               currency,
             }
@@ -2370,15 +2412,17 @@ export async function POST(request: NextRequest) {
           const cashCardAmount = tenderPlan
             ? moneyNumber(tenderPlan.moneyTotal, currency)
             : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
-          const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
+          // The deposit of the appointment is money of the customer that was
+          // collected before the sale: it is part of what was paid.
+          const totalPaid = moneyNumber(addMoney(addMoney(cashCardAmount, creditUsed, currency), appliedDeposit, currency), currency)
           const protectedTenders = paymentAttempt && verifyPaymentAttempt(paymentAttempt, {
-            total: moneyText(totalAmount, currency), credit: moneyText(creditUsed, currency), currency,
+            total: moneyText(totalAmount, currency), depositApplied: moneyText(appliedDeposit, currency),
+            credit: moneyText(creditUsed, currency), currency,
             points: loyaltyPointsRedeemed ?? 0,
             legs: tenderPlan?.tenders ?? [{
               method: effectivePaymentMethod, amount: moneyText(cashCardAmount, currency), giftCardId,
             }],
           })
-
           // A return never produces a customer overpayment, and a sale with a
           // list of tenders does not either: the excess of the tenders is the
           // change, and the change is never credited to a customer.
@@ -2508,6 +2552,7 @@ export async function POST(request: NextRequest) {
             | {
                 sale: typeof sales.$inferSelect & { generatedGiftCards: { cardNumber: string; balance: number }[] }
                 refundAmount: number
+                depositReturned: number
                 originalSaleTotal: number
                 affectedItemIds: string[]
               }
@@ -2659,6 +2704,7 @@ export async function POST(request: NextRequest) {
             // request only locks it for key share (the foreign key of the sale needs that).
             const customerRowChanges =
               creditUsed > 0 ||
+              appointment?.excess?.method === 'credit' ||
               (overpayment > 0 && addOverpaymentToCredit) ||
               (loyaltyPointsRedeemed ?? 0) > 0 ||
               // Earning loyalty points writes the row of the customer, so the lock must
@@ -2795,6 +2841,11 @@ export async function POST(request: NextRequest) {
             let allOriginalLinesReturned = false
             let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null;
               deliveryFeeCharged?: string | null }[] = []
+            // Station 4.11 (Carbon round 4, finding 1): the total of the returns
+            // that were already posted against the sale. The share of a return
+            // that goes back to the deposit is a share of the goods that came
+            // back SO FAR, never a share of the goods of this return alone.
+            let priorReturnedTotalText = '0'
             // Station 3.4 (loyalty returns): a sale that was paid partly with
             // points is refunded in the proportion of the GOODS that come back,
             // and not in the proportion of the money that was left once the
@@ -2836,12 +2887,47 @@ export async function POST(request: NextRequest) {
             // Station 3.4 (decision D4): the plan of the return, once the
             // amount of the return is known.
             let returnPlan: ReturnRefundPlan | null = null
+            // The share of the return that the deposit of the appointment paid
+            // for (station 4.11).
+            let depositReturn: Awaited<ReturnType<typeof readDepositReturnShare>> | null = null
+            // The share of the return that a deposit funded: it goes back to the
+            // deposit, where it waits for the choice of the staff, so it never
+            // follows the path of the return (station 4.11).
+            let depositShareText = roundMoney('0', currency)
             // The total of the original sale: it says whether the sale was
             // paid in money or put on the account of the customer.
             let returnSaleTotalText = roundMoney('0', currency)
 
             let returnInstant: string | undefined
             let preparedReturn: Awaited<ReturnType<typeof prepareSalonReturnReversals>> | undefined
+
+            // LOCK-RETURN-DEPOSIT (station 4.11): the deposit of the invoice
+            // that is returned is taken in the order of
+            // docs/pospay/LOCK_ORDER.md: the appointment/deposit key (slot 3)
+            // BEFORE the invoice (slot 6) and the customer (slot 8). The payout
+            // of a deposit takes the same key and then the row of the deposit,
+            // so a return that held the customer and asked for the deposit at
+            // the end of the transaction met it on the two rows in the opposite
+            // order (40P01). The row of the deposit is locked here as well, so
+            // the money of the deposit is read and written under its own lock.
+            if (isReturn && returnAgainst) {
+              const [depositHint] = await tx.select({ appointmentId: serviceDeposits.appointmentId })
+                .from(serviceDeposits).where(and(eq(serviceDeposits.tenantId, session.user.tenantId),
+                  eq(serviceDeposits.saleId, returnAgainst)))
+              if (depositHint) {
+                try {
+                  await lockAppointmentDeposit(tx as unknown as TenantDb, session.user.tenantId,
+                    depositHint.appointmentId)
+                } catch {
+                  return { errorResponse: NextResponse.json(
+                    { error: 'The deposit of the invoice changed. Please refresh and try again.',
+                      code: 'DEPOSIT_CHANGED' }, { status: 409 }) }
+                }
+                await tx.select().from(serviceDeposits).where(and(
+                  eq(serviceDeposits.tenantId, session.user.tenantId),
+                  eq(serviceDeposits.saleId, returnAgainst))).for('update')
+              }
+            }
 
             if (isReturn && !returnAgainst) {
               // The manual return of the POS (owner decision): the cashier adds
@@ -3102,6 +3188,8 @@ export async function POST(request: NextRequest) {
                 )))
               originalLoyaltySaleTotal = originalSale.total
               priorLoyaltyReturns = existingReturns
+              priorReturnedTotalText = fromMinor(
+                sumPriorReturnedTotals(existingReturns.map(row => row.total), currency), currency)
 
               // The points the original sale redeemed. A sale that redeemed
               // none keeps every rule of the return it had before.
@@ -3440,7 +3528,7 @@ export async function POST(request: NextRequest) {
                     : (originalSale.paymentMethod ?? undefined),
                   headerPaidAmount: layawaySubstitution.unverified
                     ? undefined
-                    : moneyText(originalSale.paidAmount, currency),
+                    : subMoney(originalSale.paidAmount, allocations.appointmentAdvance ?? '0', currency),
                   // The money of the sale that was paid before the tenders
                   // existed: it is a tender of the sale like any other, and a
                   // return may pay it back (station 3.4, fix round 7).
@@ -3485,6 +3573,9 @@ export async function POST(request: NextRequest) {
                     // The money of the sale that was paid before the
                     // tenders existed: it is a tender of the sale.
                     legacyHeaderPaid: allocations.legacyHeaderPaid,
+                    // The money of the deposit of an appointment that settled
+                    // the sale: it is never a tender of the sale.
+                    appointmentAdvance: allocations.appointmentAdvance ?? '0',
                     receivableOutstanding: saleOutstanding(
                       moneyText(originalSale.total, currency),
                       allocations,
@@ -3532,9 +3623,12 @@ export async function POST(request: NextRequest) {
                 headerPaymentMethod: tendersUnverified
                   ? undefined
                   : (originalSale.paymentMethod ?? undefined),
+                // The money of the deposit of an appointment is never a tender
+                // of the sale: it is paid back to the customer advance, never
+                // out of the drawer of the till.
                 headerPaidAmount: tendersUnverified
                   ? undefined
-                  : moneyText(originalSale.paidAmount, currency),
+                  : subMoney(originalSale.paidAmount, refundBasis.appointmentAdvance, currency),
                 // The money of the sale that was paid before the tenders
                 // existed.
                 legacyHeaderAmount: refundBasis.legacyHeaderPaid,
@@ -3730,9 +3824,28 @@ export async function POST(request: NextRequest) {
               // still refundable over the tenders of the sale; the rest
               // reduces what the customer still owes, and what is left of it
               // goes to the store credit of the customer.
+              // Station 4.11: the money of a deposit is money of the customer.
+              // The part of the return that the deposit of the appointment
+              // paid for is never paid out of the drawer: it goes back to the
+              // liability of the customer, and the salon decides afterwards
+              // how it is paid out.
+              depositReturn = await readDepositReturnShare(tx, session.user.tenantId, returnAgainst, {
+                returnTotal: returnTotalText,
+                saleTotal: moneyText(originalSale.total, currency),
+                currency,
+                // The last return of the sale takes the exact money that is left
+                // of the deposit: the rounding of the shares never leaves a fil
+                // of the deposit behind.
+                allOriginalLinesReturned,
+                // The goods that came back so far: the returns that were
+                // already posted against the sale are part of the proportion
+                // of the deposit that this return takes.
+                priorReturnedTotal: priorReturnedTotalText,
+              })
+              depositShareText = fromMinor(depositReturn.share, currency)
               const planned = computeReturnRefundPlan({
                 ...basis,
-                returnTotal: returnTotalText,
+                returnTotal: subMoney(returnTotalText, depositShareText, currency),
                 currency,
               })
 
@@ -3762,9 +3875,7 @@ export async function POST(request: NextRequest) {
             }
 
             // Gift card redemption: the card is locked and checked before the
-            // counter (station 1.10, D2), so the lock order of this route is
-            // customer -> gift card -> counter -> the insert of the sale ->
-            // the usage row. The redeem route takes the lock of the card
+            // counter, as required by docs/pospay/LOCK_ORDER.md. The redeem route takes the lock of the card
             // before it writes its transaction, so a POS sale and a
             // redemption of the same card cannot deadlock. The balance of
             // the card is written below, where the sale exists.
@@ -3952,11 +4063,16 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            // The invoice/return number comes from the per-tenant counter. It is taken right
-            // before the insert, so a check that returns an error never burns a number.
-            // Lock order (station 1.10, F5/F6/F7): document -> work order / restaurant
-            // order / original sale -> customer -> gift card -> counter -> insert -> hold -> usage.
+            // Follow docs/pospay/LOCK_ORDER.md: reserve the document number before locking inventory.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
+            const lockedItemIds = [...new Set(txCartItems.flatMap(line => line.itemId ? [line.itemId] : []))].sort()
+            if (lockedItemIds.length) {
+              await tx.select({ id: items.id }).from(items).where(and(eq(items.tenantId, session.user.tenantId),
+                inArray(items.id, lockedItemIds))).orderBy(items.id).for('update')
+              await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(
+                eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
+                inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
+            }
 
             if(restaurant && part && (part.first || part.last)){
               const batch=await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic,
@@ -3965,6 +4081,7 @@ export async function POST(request: NextRequest) {
             }
             // Create sale
             const saleResult = await tx.insert(sales).values(salesInsert({
+              id: appointmentSaleId,
               tenantId: session.user.tenantId,
               // The invoice belongs to the person who owns the shift of the
               // sale: the cashier who protected the attempt, also when a
@@ -4359,7 +4476,7 @@ export async function POST(request: NextRequest) {
               return leg && (leg.method==='card'||leg.method==='knet') ?
                 {...row,terminalId:leg.terminalId,terminalBusinessDate:leg.businessDate}:row
             }),
-            invoiceTotal: invoiceTotalText,
+            invoiceTotal: subMoney(invoiceTotalText, appliedDeposit, currency),
             change: saleChangeText,
             appliedCredit: moneyText(creditUsed, currency),
             shiftId: effectiveShiftId ?? null,
@@ -4530,10 +4647,17 @@ export async function POST(request: NextRequest) {
             // sale: the debt of the customer is never turned into spendable
             // money. The screen of the return runs the same function over the
             // same plan, so the two never disagree.
+            // Station 4.11: the share of the return that a deposit funded is
+            // money of the customer that waits in the deposit: it never
+            // reaches the drawer and it never becomes store credit before the
+            // staff choose it. Only the rest of the return follows the path of
+            // station 3.4, so the money of the deposit is never counted twice.
+            const depositFreeText = subMoney(txRefundAmountText, depositShareText, currency)
+            const refundPathTotalText = compareMoney(depositFreeText, '0', currency) > 0 ? depositFreeText : zeroText
             const storeCreditPlan = effectiveRefundMethod === 'credit' && returnPlan
               ? computeStoreCreditRefundPlan({
                   plan: returnPlan,
-                  returnTotal: txRefundAmountText,
+                  returnTotal: refundPathTotalText,
                   saleTotal: returnSaleTotalText,
                   currency,
                 })
@@ -4578,7 +4702,7 @@ export async function POST(request: NextRequest) {
                 // that was really paid, and the unpaid part of the return
                 // reduces the receivable of the customer.
                 shares = storeCreditPlan?.classic
-                  ? [{ method: 'credit', amount: txRefundAmountText }]
+                  ? [{ method: 'credit', amount: refundPathTotalText }]
                   : []
               } else if (requestedShares) {
                 const checked = validateRefundSplit({
@@ -5206,6 +5330,70 @@ export async function POST(request: NextRequest) {
               // never taken off the amount of the gift card items: the money
               // of the gift card items is paid by the tenders of the sale,
               // and the liability of the gift cards is what the sale creates.
+              const saleCreditAmount = addMoney(creditUsed, appliedDeposit, currency)
+              let creditAllocations: { accountId: string; amount: string }[] | undefined
+              // The accounts of the money of the deposit that the sale applies
+              // are part of the plan of the locks of the transaction.
+              const depositAccounts: string[] = []
+              if (checkout?.allocations.length) {
+                const settings = await readCustomerAdvancesAccount(tx, session.user.tenantId)
+                if (settings?.autoPostSales) {
+                  creditAllocations = []
+                  for (const { event, amount } of checkout.allocations) {
+                    if (event.postingState === 'posted') {
+                      // The money of a collection that WAS booked is the money
+                      // of the liability of the customer: only the share of the
+                      // receipts that were booked is debited on the account of
+                      // the advance, and that account is never debited without
+                      // the credit that booked it.
+                      if (!event.advanceAccountId) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+                      creditAllocations.push({ accountId: event.advanceAccountId, amount })
+                      depositAccounts.push(event.advanceAccountId)
+                      continue
+                    }
+                    // The money of a collection that was never booked is booked
+                    // as the money that came in, on the account it came in
+                    // through: no liability is invented for a collection that
+                    // never had one. The drawer carries the money of the
+                    // drawer, and the bank carries the money of the bank.
+                    const tender = await depositCollectionAccount(tx, session.user.tenantId, currency,
+                      event.method, event.tenderAccountId)
+                    if (!tender) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+                    creditAllocations.push({ accountId: tender, amount })
+                    depositAccounts.push(tender)
+                  }
+                  if (creditUsed > 0) {
+                    if (!settings.advanceAccountId) throw new Error('DEPOSIT_GL_ACCOUNTS_MISSING')
+                    creditAllocations.push({ accountId: settings.advanceAccountId, amount: moneyText(creditUsed, currency) })
+                    depositAccounts.push(settings.advanceAccountId)
+                  }
+                }
+              }
+              // The accounts the checkout of the deposit writes are taken with
+              // the accounts of the voucher of the sale: every account of the
+              // ledger is then locked once, in the order of its identifier
+              // (docs/pospay/LOCK_ORDER.md).
+              if (checkout) {
+                await planDepositCheckoutPosting(tx, session.user.tenantId, checkout, appointment?.excess?.method,
+                  currency, depositAccounts)
+              }
+              // Station 4.11: the money of the deposit of the appointment goes
+              // back to the deposit when the sale it paid for is returned.
+              // The customer is owed it, and the salon decides afterwards how
+              // it is paid out: the money of a deposit never leaves the drawer
+              // of the till.
+              const depositRefundLegs = isReturn && depositReturn?.allocations.length
+                ? await depositReturnLegs(tx as unknown as TenantDb, session.user.tenantId, currency,
+                  depositReturn.allocations)
+                : []
+              const returnBranch = newSale.branchId ?? depositReturn?.deposit?.collectingBranchId ?? null
+              if (isReturn && depositReturn?.deposit && returnBranch && depositReturn.allocations.length) {
+                await restoreDepositOnReturn(tx, {
+                  tenantId: session.user.tenantId, deposit: depositReturn.deposit,
+                  allocations: depositReturn.allocations, saleId: newSale.id, branchId: returnBranch,
+                  actorId: userId, now: new Date(), currency,
+                })
+              }
               if (tenderPlan) {
                 await postSaleVoucherToGL({
                   splitInvoice:Boolean(part||returnPart),
@@ -5222,7 +5410,9 @@ export async function POST(request: NextRequest) {
                   },
                   tenderPlan,
                   costOfGoodsSold: totalCOGS,
-                  creditAmount: creditUsed,
+                  creditAmount: saleCreditAmount,
+                  creditAllocations,
+                  refundAllocations: depositRefundLegs,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee,
                   customerId: customerId || null,
@@ -5255,7 +5445,8 @@ export async function POST(request: NextRequest) {
                   deliveryFee,
                   deliveryFeeReturnAgainst,
                   amountPaid: glAmountPaid,
-                  creditAmount: creditUsed,
+                  creditAmount: saleCreditAmount,
+                  creditAllocations,
                   overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
                     ? overpaymentCredited
                     : undefined,
@@ -5272,6 +5463,7 @@ export async function POST(request: NextRequest) {
                         amount: moneyNumber(share.amount, currency),
                       }))
                     : undefined,
+                  refundAllocations: depositRefundLegs,
                   // Station 3.4 (decision D4): the part of the return that is
                   // not money: the part that reduces what the customer still
                   // owes and the part that goes to the store credit of the
@@ -5386,7 +5578,14 @@ export async function POST(request: NextRequest) {
               // The row that was really written: a return writes its method
               // again once the money that was paid back is known.
               sale: { ...saleRow, generatedGiftCards },
-              refundAmount: moneyNumber(txRefundAmountText, currency),
+              // The money that is paid back now: the share of the return that
+              // a deposit funded goes back to the deposit and waits there for
+              // the choice of the staff, so it is never paid out of the drawer
+              // (station 4.11).
+              refundAmount: moneyNumber(refundPathTotalText, currency),
+              // The share of the return that went back to the deposit: the
+              // cashier sees it, so nobody pays it twice.
+              depositReturned: moneyNumber(depositShareText, currency),
               originalSaleTotal: txOriginalSaleTotal,
               affectedItemIds: [...new Set(txCartItems.map((i) => i.itemId).filter(Boolean))],
             }
@@ -5425,7 +5624,12 @@ export async function POST(request: NextRequest) {
 
           // The anomaly and the audit checks run after the commit: they read a sale that
           // is really written, and a replay runs none of them.
+          const depositResult = checkout && appointmentSaleId ? await finishDepositCheckout(db, checkout, session, scopeOf(session), {
+            saleId: appointmentSaleId, actorId: userId, openingId: effectiveShiftId,
+            method: appointment?.excess?.method, usedStoreCredit: creditUsed > 0,
+          }) : undefined
           afterCommit.effect = () => {
+            depositResult?.publish()
             // AI: Anomaly detection (fire-and-forget)
             if (!isReturn) {
               checkSaleAnomalies(COMPANY_SCOPE, session.user.tenantId, {
@@ -5497,10 +5701,21 @@ export async function POST(request: NextRequest) {
             }
 
           }
-          return NextResponse.json(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
+          // Station 4.11: the money the return paid back now, and the share
+          // that went back to the deposit of the booking. The cashier sees
+          // both numbers, so nobody pays the same money twice.
+          const returnFields = isReturn
+            ? { refundAmount: txResult.refundAmount, depositReturned: txResult.depositReturned }
+            : {}
+          return NextResponse.json({ ...returnFields, ...(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
             partCount:part.count,allocatedTotal:part.total,remainingTotal:sumMoney(part.remaining,currency),
             ...splitSettlementResult(result.id, part.remaining),completionRequired:false,automaticBatchId} :
-            restaurant ? {...result,restaurantOrderUpdatedAt} : result)
+            restaurant ? {...result,restaurantOrderUpdatedAt} : checkout ? { ...result, appointmentAdvance: checkout.amount,
+              depositRefundDue: depositResult?.refundDue === true,
+              // The money the salon still owes on the deposit of this sale: every
+              // open request of it, the one that was already open and the one of
+              // the excess of the sale.
+              depositRefundAmount: depositResult?.refundAmount } : result) })
         }, {
           operationBranch: () => operationBranchId,
           scope: scopeOf(session),
@@ -5563,6 +5778,15 @@ export async function POST(request: NextRequest) {
       logGLRefusal('api/sales', error, requestTenantId)
       return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
     }
+
+    // Station 4.11 (Carbon round 4, finding 7): the refusals of the writes of
+    // the deposit are mapped by the shared helper: a conflict of the deposit
+    // is a 409, and a refusal of the accounts, of the input or of the policy
+    // is a 422. The refusal of the database (P4012, P4017 and the constraint
+    // of the money of the deposit) is wrapped by the driver, and the helper
+    // reads it through the chain of the causes.
+    const depositRefusal = depositRouteRefusal(error)
+    if (depositRefusal) return depositRefusal
 
     logError('api/sales', error, { method: 'POST', path: '/api/sales' })
     const message = error instanceof Error ? error.message : ''

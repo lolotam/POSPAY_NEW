@@ -62,6 +62,9 @@ interface POSPaymentModalProps {
   isOpen: boolean
   onClose: () => void
   onCompleteSale: () => void
+  appliedDeposit?: string
+  excessControl?: React.ReactNode
+  needsExcessChoice?: boolean
 
   isReturnMode: boolean
   total: number
@@ -107,6 +110,12 @@ interface POSPaymentModalProps {
    * (station 3.4, decision D4).
    */
   refundStoreCreditTotal?: string
+  /**
+   * The part of the return that goes back to the deposit of the appointment
+   * (station 4.11). The money of a deposit is money of the customer: it never
+   * leaves the drawer of the till.
+   */
+  depositRefundTotal?: string
   refundMethod: string
   setRefundMethod: (method: string) => void
   amountPaid: string
@@ -182,6 +191,9 @@ export function POSPaymentModal({
   isOpen,
   onClose,
   onCompleteSale,
+  appliedDeposit = '0',
+  excessControl,
+  needsExcessChoice,
   isReturnMode,
   total,
   loyaltyRedeemValue,
@@ -197,6 +209,7 @@ export function POSPaymentModal({
   refundMoneyTotal,
   refundReceivableTotal,
   refundStoreCreditTotal,
+  depositRefundTotal,
   refundMethod,
   setRefundMethod,
   amountPaid,
@@ -244,7 +257,8 @@ export function POSPaymentModal({
         toAmountText(tipAmount || 0),
         currencyCode,
       )
-  const payableTotalText = compareMoney(rawPayableText, zeroText, currencyCode) < 0 ? zeroText : rawPayableText
+  const afterDepositText = subMoney(rawPayableText, appliedDeposit, currencyCode)
+  const payableTotalText = compareMoney(afterDepositText, zeroText, currencyCode) < 0 ? zeroText : afterDepositText
   const creditUsedText = parseInputMoneyText(creditAmount, currencyCode)
   const rawRemainingAfterCredit = subMoney(payableTotalText, creditUsedText, currencyCode)
   const remainingAfterCreditText = compareMoney(rawRemainingAfterCredit, zeroText, currencyCode) < 0
@@ -339,6 +353,8 @@ export function POSPaymentModal({
     : zeroText
   const refundReceivableText = refundReceivableTotal ?? zeroText
   const refundStoreCreditText = refundStoreCreditTotal ?? zeroText
+  // The part of the return that goes back to the deposit of the appointment.
+  const depositRefundText = depositRefundTotal ?? zeroText
   const refundSplitValid =
     !refundSplitOverCap &&
     compareMoney(refundSplitTotalText, refundMoneyText, currencyCode) === 0
@@ -659,6 +675,9 @@ export function POSPaymentModal({
           processing ||
           // A redemption the server would refuse never leaves the screen.
           (!isReturnMode && !!redemptionIssue) ||
+          // The excess of a deposit that covers the whole bill is chosen
+          // before the sale is confirmed.
+          needsExcessChoice ||
           (isReturnMode && refundMethod === 'credit' && !selectedCustomer) ||
           (!isReturnMode && hasOnAccountTender && !selectedCustomer) ||
           (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) ||
@@ -737,7 +756,8 @@ export function POSPaymentModal({
           )}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm text-pp-fg-soft">
-      <div className="space-y-5">
+      <div className="min-w-0 space-y-5">
+        {excessControl && <div className="min-w-0 max-w-full">{excessControl}</div>}
         <OfflineStatus locale={registerLocale}/>
         <a href="/pos/register" className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs">{t('queueAccess')}</a>
         {/* Customer name */}
@@ -791,6 +811,14 @@ export function POSPaymentModal({
                 <span className="text-sm text-pp-fg-soft">{t('payment.refundStoreCreditPart')}</span>
                 <span className="text-sm font-semibold text-pp-fg">
                   {displayMoney(refundStoreCreditText, currencyCode, { symbol: true, locale: moneyLocale })}
+                </span>
+              </div>
+            )}
+            {compareMoney(depositRefundText, zeroText, currencyCode) > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-pp-fg-soft">{t('payment.depositRefundPart')}</span>
+                <span className="text-sm font-semibold text-pp-fg">
+                  {displayMoney(depositRefundText, currencyCode, { symbol: true, locale: moneyLocale })}
                 </span>
               </div>
             )}
@@ -943,7 +971,7 @@ export function POSPaymentModal({
                       const newTotalText = compareMoney(newTotalRaw, '0', currencyCode) < 0
                         ? roundMoney('0', currencyCode)
                         : newTotalRaw
-                      const remainingRaw = subMoney(newTotalText, creditUsedText, currencyCode)
+                      const remainingRaw = subMoney(subMoney(newTotalText, appliedDeposit, currencyCode), creditUsedText, currencyCode)
                       setAmountPaid(compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw)
                     }}
                     className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
@@ -985,7 +1013,14 @@ export function POSPaymentModal({
                       const clearedText = compareMoney(clearedRaw, '0', currencyCode) < 0
                         ? roundMoney('0', currencyCode)
                         : clearedRaw
-                      setAmountPaid(clearedText)
+                      // The money of the deposit of the appointment and the store
+                      // credit of the customer are not paid at the till: what is
+                      // still due is what is left of the total once both are
+                      // taken off it, exactly like the button that applies the
+                      // points.
+                      const remainingRaw = subMoney(
+                        subMoney(clearedText, appliedDeposit, currencyCode), creditUsedText, currencyCode)
+                      setAmountPaid(compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw)
                     }}
                     className="min-w-[44px] min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >

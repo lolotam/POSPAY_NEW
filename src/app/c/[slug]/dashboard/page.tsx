@@ -8,6 +8,7 @@ import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { NoShowAttention } from '@/components/appointments/NoShowAttention'
 import { WorkspaceRenderer } from '@/components/workspace/WorkspaceRenderer'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { useRealtimeData } from '@/hooks'
@@ -206,6 +207,7 @@ export default function DashboardPage() {
       )}
       {isCompany && (
         <ErrorBoundary>
+          <NoShowAttention />
           <WorkspaceRenderer workspaceKey="dashboard" />
         </ErrorBoundary>
       )}

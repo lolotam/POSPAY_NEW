@@ -18,7 +18,14 @@ it('returns ordered repeats and one performer per line without writing financial
     (select count(*) from service_appointment_events) as events`)).rows
   const before = await snapshot()
   const line = { itemId: a.item, performers: [{ userId: a.staff, shareBps: 10000 }] }
-  expect(await result(await pos(), 200)).toEqual({ customerId: a.customer, lines: [line, line] })
+  // Station 4.11 (Carbon round 4, finding 6): the draft of the point of sale
+  // carries the receipts of the deposit (their method and the money that may
+  // still be spent) and the right of the person to pay the excess out: the
+  // screen computes the ways the excess may leave the salon with them.
+  const deposit = { available: '0.000', choices: [], payoutAllowed: false, sources: [],
+    collectingBranchId: null, due: '0.000', excess: '0.000' }
+  expect(await result(await pos(), 200)).toEqual({ appointment: { id, version: 1, depositVersion: null },
+    deposit, customerId: a.customer, lines: [line, line] })
   await pg.query("update tenants set business_type='restaurant' where id=$1", [a.tenantId])
   expect(await result(await pos(), 409)).toEqual({ code: 'POS_DRAFT_UNAVAILABLE' })
   expect(await result(await detail(request(), { params: Promise.resolve({ id }) }), 200)).toMatchObject({ canPreparePos: false })
@@ -30,7 +37,8 @@ it('returns ordered repeats and one performer per line without writing financial
   login()
   await pg.query("update service_appointments set status='completed', version=2 where id=$1", [id])
   await result(await pos(), 409)
-  expect(await result(await pos('2'), 200)).toEqual({ customerId: a.customer, lines: [line, line] })
+  expect(await result(await pos('2'), 200)).toEqual({ appointment: { id, version: 2, depositVersion: null },
+    deposit, customerId: a.customer, lines: [line, line] })
   await pg.query("insert into role_permission_overrides (tenant_id,role,permission_key,is_granted) values ($1,'manager','createSales',false)", [a.tenantId])
   await result(await pos('2'), 403)
   await pg.query("delete from role_permission_overrides where tenant_id=$1 and permission_key='createSales'", [a.tenantId])

@@ -115,7 +115,10 @@ const refundTenderSchema = z.object({
   amount: currencyAmountSchema,
 })
 
+import { appointmentCheckoutSchema } from '@/lib/appointments/deposits/checkout-plan'
+
 const genericSaleSchema = z.object({
+  appointment: appointmentCheckoutSchema.optional(),
   customerId: optionalUuid,
   vehicleId: optionalUuid,
   customerName: z.string().max(255).optional(),

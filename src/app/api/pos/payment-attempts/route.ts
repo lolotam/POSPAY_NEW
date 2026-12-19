@@ -9,7 +9,7 @@ import { customers, posOpeningEntries, posPaymentAttempts, users } from '@/lib/d
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { withAuthTenantTransaction } from '@/lib/db/with-auth-tenant'
 import { AbortWrite, hashRequest } from '@/lib/idempotency'
-import { compareMoney, compareMoneyExact, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { priceRedemption } from '@/lib/sales/loyalty-redemption'
 import { planTenders } from '@/lib/sales/tenders'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
         const currency = await getTenantCurrency(db, tenantId)
         if (input.currency !== currency || !input.payments.some(physical) ||
           input.payments.some(leg => physical(leg) && (!leg.terminalId || !leg.businessDate)) ||
-          [input.total, input.creditAmount, ...input.payments.map(leg => leg.amount)].some(amount => {
+          [input.total, input.depositApplied, input.creditAmount, ...input.payments.map(leg => leg.amount)].some(amount => {
             const parsed = parseMoneyInput(amount, currency)
             return !parsed.ok || compareMoneyExact(parsed.value, amount) !== 0
           }) || compareMoneyExact(input.total, '0') <= 0 ||
@@ -109,10 +109,11 @@ export async function POST(request: Request) {
           if (!member) refuseAttempt('LOYALTY_CUSTOMER_INVALID', 400, 'Invalid customer')
           // The cart of the sale is not known yet, so the pre-tip payable of
           // the cart is not known either: the terms carry what the sale
-          // collects. The points are priced against the amount the sale
-          // collects before the tip, the way POST /api/sales prices them
+          // collects after the deposit, and the deposit applied to the sale
+          // is the rest of the invoice. The points are priced against the
+          // invoice before the tip, the way POST /api/sales prices them
           // against the pre-tip payable of the cart.
-          const preTipPayable = subMoney(input.total, input.tipAmount, currency)
+          const preTipPayable = subMoney(addMoney(input.total, input.depositApplied, currency), input.tipAmount, currency)
           const redemption = await priceRedemption(db, tenantId, member, input.loyaltyPointsRedeemed, currency, preTipPayable)
           if (redemption && 'error' in redemption) {
             // The cap of the sale: the points may never be worth more than

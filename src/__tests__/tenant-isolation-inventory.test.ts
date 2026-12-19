@@ -1,12 +1,20 @@
 /** @jest-environment node */
 import fs from 'fs'
 import path from 'path'
+import { DELEGATED_ROUTE_FACTORIES } from '@/lib/api/delegated-route-factories'
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const SRC_DIR = path.join(REPO_ROOT, 'src')
 const FIXTURE_PATH = path.join(__dirname, 'fixtures', 'tenant-isolation-allowlist.json')
 
-const WRAPPER_RE = /\b(with(Auth)?Tenant(Transaction)?|createAttachmentHandler)\s*[(<]/
+// The wrappers that open the authenticated tenant transaction of the session.
+// The attachment handler and the three handlers of a deposit build their route
+// handler in a library, so the transaction opens there and not in the route.
+// The delegated factories are the same list the handler enumeration reads, so
+// a factory that is added there is a wrapper here too.
+const WRAPPER_RE = new RegExp(
+  `\\b(with(Auth)?Tenant(Transaction)?|createAttachmentHandler|${DELEGATED_ROUTE_FACTORIES.join('|')})\\s*[(<]`
+)
 const RAW_DB_RE =
   /import\s*\{[^}]*\bdb\b[^}]*\}\s*from\s*['"]@\/lib\/db['"]|\b(getSharedPool|getDb)\s*\(|\bnew\s+Pool\s*\(/
 const WITHOUT_RE = /\bwithoutTenant\s*\(/

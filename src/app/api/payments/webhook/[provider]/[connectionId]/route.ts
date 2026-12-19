@@ -122,6 +122,7 @@ export async function POST(
     const outcome = await handleGatewayWebhook(dbConnectionSource, rawBody, request.headers, {
       provider,
       ownerScope: 'tenant',
+      tenantId: row.tenantId,
       // The route serves the two environments of one connection of one
       // company: a row of another company is not even read.
       connectionIds: [

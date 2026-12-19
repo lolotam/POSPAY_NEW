@@ -151,6 +151,24 @@ it('refuses a redemption without a customer before the terminal is charged', asy
     .toEqual([])
 })
 
+it('protects the amount due after a deposit in a split tender and records the deposit applied', async () => {
+  const { rows, protection } = scenario()
+  const attemptKey = crypto.randomUUID()
+  const due = { ...protection, attemptKey, total: '0.500', depositApplied: '0.750',
+    payments: [{ method: 'cash', amount: '0.200' }, { method: 'card', amount: '0.300', ...identity }] }
+  const response = await command(due)
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({
+    state: 'pending', created: true,
+    terms: { total: '0.500', depositApplied: '0.750' },
+  })
+  expect(await rows("select amount, terms->>'depositApplied' as deposit from pos_payment_attempts where attempt_key=$1", [attemptKey]))
+    .toEqual([{ amount: '0.500', deposit: '0.750' }])
+  // The deposit is money at the decimals of the currency, like the total.
+  const invalid = { ...due, attemptKey: crypto.randomUUID(), depositApplied: '0.7500' }
+  expect((await command(invalid)).status).toBe(400)
+})
+
 it('writes the reference of the terminal, not the one the cashier typed', async () => {
   const { rows, sale, checkout, protection, evidence, reference } = scenario()
   expect((await command(protection)).status).toBe(200)

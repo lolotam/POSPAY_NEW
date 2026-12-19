@@ -1,4 +1,10 @@
 import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
+import { lockDepositCheckoutSale } from '@/lib/appointments/deposits/checkout'
+import { readSaleOpenRefundTotal } from '@/lib/appointments/deposits/liability'
+import { readSaleDepositApplied, readSaleDepositReturnBasis } from '@/lib/appointments/deposits/return'
+import { depositPriorReturnedTotal as sumPriorReturnedTotals } from '@/lib/appointments/deposits/return-share'
+import { setBookingLockTimeout } from '@/lib/appointments/booking/http'
+import { serviceDeposits } from '@/lib/db/schema'
 import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import {replaceVoidedSplitPart} from '@/lib/pos/restaurant-bill-void-split'
 import {SplitError} from '@/lib/pos/restaurant-bill-split'
@@ -11,7 +17,7 @@ import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-or
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, DEFAULT_CURRENCY_CODE, fromMinor, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
@@ -224,6 +230,20 @@ export async function GET(
         payments:receiptPayments.filter(row=>!isLegacyHeaderPinRow(row))
           .map(({id,amount,method})=>({id,amount,method})),
       }
+      // The money the salon still owes on the deposit of this sale: EVERY open
+      // request of it. The receipt of the customer carries that money.
+      const depositRefundAmount = await readSaleOpenRefundTotal(db, tenantId, sale.id)
+      // Station 4.11: the money of the deposit of the appointment that the sale
+      // still holds. The screen of the return plans the return with it, the
+      // way the server plans it: the share of the return that goes back to the
+      // deposit is never more than the money the deposit still holds.
+      const depositApplied = await readSaleDepositApplied(db, tenantId, sale.id)
+      // Station 4.11 (Carbon round 4, finding 1): the screen of the return
+      // plans the share of the return the way the server plans it, and the
+      // share is a share of the goods that came back SO FAR: the screen needs
+      // the money the deposit applied before the returns took it back, and the
+      // total of the returns that were already posted against the sale.
+      const depositReturnBasis = await readSaleDepositReturnBasis(db, tenantId, sale.id, currency)
 
       // Filter payment data to only include safe fields. The amount of a
       // receipt is written at the decimals of the currency, so the answer
@@ -399,7 +419,7 @@ export async function GET(
           : (sale.paymentMethod ?? undefined),
         headerPaidAmount: layawaySubstitution.unverified
           ? undefined
-          : moneyText(sale.paidAmount, currency),
+          : subMoney(sale.paidAmount, allocations.appointmentAdvance ?? '0', currency),
         // The money of the sale that was paid before the tenders existed: it
         // is a tender of the sale like any other, and a return may pay it
         // back (station 3.4, fix round 7).
@@ -452,9 +472,12 @@ export async function GET(
         headerPaymentMethod: layawaySubstitution.unverified
           ? undefined
           : (sale.paymentMethod ?? undefined),
+        // The money of the deposit of an appointment is never a tender of
+        // the sale: it is paid back to the customer advance, never out of the
+        // drawer of the till.
         headerPaidAmount: layawaySubstitution.unverified
           ? undefined
-          : moneyText(sale.paidAmount, currency),
+          : subMoney(sale.paidAmount, allocations.appointmentAdvance ?? '0', currency),
         // The money of the sale that was paid before the tenders existed.
         legacyHeaderAmount: allocations.legacyHeaderPaid,
       }
@@ -478,6 +501,13 @@ export async function GET(
           }
         }
       }
+
+      // Station 4.11 (Carbon round 4, finding 1): the total of the returns
+      // that were already posted against the sale. The share of a return is a
+      // share of the goods that came back SO FAR, so the screen of the return
+      // needs this total, the way the server needs it.
+      const depositPriorReturnedTotal = fromMinor(
+        sumPriorReturnedTotals(earlierReturns.map(row => row.total), currency), currency)
 
       // Station 4.3: the performers of a line are answered as the person
       // and their share. The rows of the table (the tenant, the line and the
@@ -564,6 +594,15 @@ export async function GET(
       if (scope.mode === 'company') {
         return NextResponse.json({
           ...sale,
+          appointmentAdvance: allocations.appointmentAdvance,
+          depositRefundAmount,
+          depositApplied,
+          // Station 4.11: the basis of the share of the return that goes back
+          // to the deposit: the money the deposit applied before the returns
+          // took it back, and the total of the returns that were already
+          // posted against the sale.
+          depositReturnBasis,
+          depositPriorReturnedTotal,
           ...receiptDeliveryFees,
           splitRefundBasis,
           receipt,
@@ -661,6 +700,11 @@ export async function GET(
 
       return NextResponse.json({
         ...saleWithoutHeader,
+        appointmentAdvance: inScopeAllocations.appointmentAdvance,
+        depositRefundAmount,
+        depositApplied,
+        depositReturnBasis,
+        depositPriorReturnedTotal,
         ...receiptDeliveryFees,
         splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,
@@ -791,6 +835,7 @@ export async function PUT(
     const result = await withTenant(session, async (db) => {
       // Use transaction for atomic operations
       return db.transaction(async (tx) => {
+        await setBookingLockTimeout(tx)
         // The currency of the tenant decides the decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
 
@@ -875,6 +920,7 @@ export async function PUT(
               .for('update')
           : []
 
+        await lockDepositCheckoutSale(tx, session.user.tenantId, id)
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
           .select()
@@ -905,6 +951,9 @@ export async function PUT(
         }
 
         requireBranchAccess(scopeOf(session), sale.branchId)
+        const [deposit] = await tx.select({ id: serviceDeposits.id }).from(serviceDeposits)
+          .where(and(eq(serviceDeposits.tenantId, session.user.tenantId), eq(serviceDeposits.saleId, sale.id)))
+        if (deposit) throw new Error('DEPOSIT_SALE_REQUIRES_RETURN')
 
         // Station 1.8: the movements of the void carry the branch of the
         // invoice they undo. Every invoice carries that branch after the
@@ -1572,6 +1621,9 @@ export async function PUT(
       )
     }
     if(message==='SPLIT_VOID')return NextResponse.json({error:'SPLIT_VOID'},{status:409})
+    if (message === 'DEPOSIT_SALE_REQUIRES_RETURN') {
+      return NextResponse.json({ code: message, error: 'Use a return for an invoice funded by a booking deposit.' }, { status: 409 })
+    }
     if (message === 'ALREADY_VOIDED') {
       return errorResponse(
         request,

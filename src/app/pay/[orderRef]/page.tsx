@@ -49,6 +49,9 @@ async function readPublicPayment(orderRef: string): Promise<PublicPayment> {
       amount: gatewayTransactions.amount,
       currency: gatewayTransactions.currency,
       status: gatewayTransactions.status,
+      depositId: gatewayTransactions.depositId,
+      depositExpiresAt: gatewayTransactions.depositExpiresAt,
+      reviewRequired: gatewayTransactions.reviewRequired,
       companyName: tenants.name,
     })
     .from(gatewayTransactions)
@@ -72,7 +75,8 @@ async function readPublicPayment(orderRef: string): Promise<PublicPayment> {
   const state: PublicPaymentState =
     row.status === 'success'
       ? 'received'
-      : row.status === 'pending' ||
+      : (row.depositId && row.reviewRequired) || (row.status === 'pending' &&
+          (!row.depositExpiresAt || row.depositExpiresAt.getTime() > Date.now())) ||
           row.status === 'needs_review' ||
           row.status === 'duplicate'
         ? 'processing'

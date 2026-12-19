@@ -15,6 +15,7 @@ import { rateLimitedDeliveryFailure } from '../delivery'
 export async function sendSmsWithLogging(
   request: SendSmsRequest,
   tenant: TenantContext,
+  { redact = false }: { redact?: boolean } = {},
 ): Promise<SendSmsResult & { logId?: string }> {
   const { to, message, userId, templateId, defaultCountry, ...metadata } = request
   const tenantId = tenantIdOf(tenant)
@@ -52,6 +53,7 @@ export async function sendSmsWithLogging(
       }
     }
   } catch (e) {
+    if (redact) return { success: false, issue: { code: 'DELIVERY_FAILED' } }
     console.error('Rate limit check failed, continuing:', e)
   }
 
@@ -67,9 +69,9 @@ export async function sendSmsWithLogging(
         recipientType: metadata.recipientType || 'manual',
         recipientId: metadata.recipientId,
         recipientName: metadata.recipientName,
-        recipientContact: to,
+        recipientContact: redact ? '[redacted]' : to,
         templateId: templateId || null,
-        content: message,
+        content: redact ? '[redacted]' : message,
         entityType: metadata.entityType,
         entityId: metadata.entityId,
         entityReference: metadata.entityReference,
@@ -95,8 +97,8 @@ export async function sendSmsWithLogging(
         .set({
           status: result.success ? 'sent' : 'failed',
           providerMessageId: result.messageId,
-          providerResponse: result.providerResponse,
-          errorMessage: result.errorMessage,
+          providerResponse: redact ? undefined : result.providerResponse,
+          errorMessage: redact ? result.issue?.code : result.errorMessage,
           cost: result.cost?.toString(),
           segments: result.segments,
           sentAt: result.success ? new Date() : null,

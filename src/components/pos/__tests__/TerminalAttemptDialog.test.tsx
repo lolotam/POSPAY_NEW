@@ -298,6 +298,36 @@ it('sends the request of the sale with the protection', async () => {
   expect(protection.sale).toEqual({ ...(checkout.body as object), attemptKey })
 })
 
+it('protects the amount due after the deposit while keeping the sale total full', async () => {
+  const depositSale: CheckoutAttempt = {
+    ...checkout,
+    body: {
+      ...(checkout.body as object),
+      total: '10.000',
+      depositApplied: '5.000',
+      payments: [{ method: 'cash', amount: '2.000' }, { method: 'card', amount: '3.000' }],
+    },
+  }
+  const fetchMock = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...row, created: true }) })
+  global.fetch = fetchMock
+  renderWithIntl(<TerminalAttemptDialog attemptKey={attemptKey} checkout={depositSale}
+    currency="KWD" onClose={jest.fn()} />, { locale: 'en' })
+
+  const terminal = await screen.findByLabelText('Terminal ID')
+  fireEvent.change(terminal, { target: { value: 'P1' } })
+  fireEvent.change(screen.getByLabelText('Business date'), { target: { value: '2026-12-18' } })
+  fireEvent.click(screen.getByRole('button', { name: /prepare/i }))
+
+  await waitFor(() => expect(fetchMock.mock.calls[1]).toBeDefined())
+  const protection = JSON.parse(fetchMock.mock.calls[1][1].body)
+  // The tenders collect 5.000, the due after the 5.000 deposit.
+  expect(protection).toMatchObject({ total: '5.000', depositApplied: '5.000' })
+  // The snapshot of the sale keeps the full invoice total.
+  expect(protection.sale).toMatchObject({ total: '10.000', depositApplied: '5.000' })
+})
+
 it('sends the terminal of every leg that is paid with one', async () => {
   const twoLegs: CheckoutAttempt = {
     ...checkout,

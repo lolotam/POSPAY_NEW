@@ -13,7 +13,8 @@
  * row that is already there.
  */
 
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
 import { isKnet, KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
@@ -42,6 +43,46 @@ export { KNET_METHOD_KEY }
 
 /** The name the mode of payment carries in the interface of the company. */
 export const KNET_MODE_NAME = 'KNET'
+
+const depositBankNames = { wamd: 'wamd', bank_transfer: 'bank transfer', knet: 'knet', card: 'credit card' } as const
+
+export async function provisionSalonWamdMode(tx: TenantDb, tenantId: string, bankAccountId: string | null) {
+  const [existing] = await tx.select({ id: modesOfPayment.id }).from(modesOfPayment).where(and(
+    eq(modesOfPayment.tenantId, tenantId), or(eq(modesOfPayment.methodKey, 'wamd'),
+      and(isNull(modesOfPayment.methodKey), sql`lower(btrim(${modesOfPayment.name})) = 'wamd'`)),
+  )).limit(1)
+  if (!existing) await tx.insert(modesOfPayment).values({
+    tenantId, name: 'Wamd', methodKey: 'wamd', type: 'bank',
+    defaultAccountId: await readBankAccountId(tx, tenantId, bankAccountId), sortOrder: 6,
+  }).onConflictDoNothing()
+}
+
+/**
+ * The bank account of the mode of payment of a deposit.
+ *
+ * The money of a deposit lands on an account of its OWN currency: an account
+ * of another currency never carries it (station 4.11, Carbon round 4,
+ * finding 8). The currency is therefore read with the mode, and a request
+ * that reserved an account of another currency may never be confirmed.
+ *
+ * @param tx - The transaction of the company
+ * @param tenantId - The company of the mode of payment
+ * @param method - The mode of payment of the deposit
+ * @param lock - The row is read FOR SHARE (it is a mapping of the company)
+ * @param currency - The currency of the money of the deposit
+ */
+export async function readDepositBankMode(
+  tx: TenantDb, tenantId: string, method: keyof typeof depositBankNames, lock = false, currency?: string,
+) {
+  const query = tx.select().from(modesOfPayment).where(and(eq(modesOfPayment.tenantId, tenantId),
+    or(eq(modesOfPayment.methodKey, method), and(isNull(modesOfPayment.methodKey),
+      sql`lower(btrim(${modesOfPayment.name})) = ${depositBankNames[method]}`))))
+  const modes = lock ? await query.for('share') : await query
+  const keyed = modes.find(mode => mode.methodKey === method)
+  const mode = keyed ?? (modes.length === 1 ? modes[0] : null)
+  return mode?.isEnabled && mode.type === 'bank'
+    ? readBankAccountId(tx, tenantId, mode.defaultAccountId, currency) : null
+}
 
 /**
  * The characters the normalisation of the helper of the method of payment
@@ -75,6 +116,7 @@ export async function readBankAccountId(
   db: DbOrTx,
   tenantId: string,
   accountId: string | null | undefined,
+  currency?: string,
 ): Promise<string | null> {
   if (!accountId) return null
 
@@ -84,6 +126,7 @@ export async function readBankAccountId(
       accountType: chartOfAccounts.accountType,
       isActive: chartOfAccounts.isActive,
       isGroup: chartOfAccounts.isGroup,
+      currency: chartOfAccounts.currency,
     })
     .from(chartOfAccounts)
     .where(and(
@@ -95,6 +138,9 @@ export async function readBankAccountId(
   if (!account) return null
   if (account.accountType !== 'bank') return null
   if (!account.isActive || account.isGroup) return null
+  // The money of a deposit lands on an account of its own currency: an account
+  // of another currency never carries it.
+  if (currency && account.currency !== currency) return null
 
   return account.id
 }
@@ -138,7 +184,7 @@ export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promi
  * of a KNET amount is money of the bank, so a row that points at another kind
  * of account is not a candidate.
  */
-async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
+export async function resolveBankAccountId(db: DbOrTx, tenantId: string, currency?: string): Promise<string | null> {
   const methodKey = 'bank_transfer'
   const [bankMode] = await db
     .select({ defaultAccountId: modesOfPayment.defaultAccountId })
@@ -154,7 +200,7 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
     .orderBy(sql`(${modesOfPayment.methodKey} = ${methodKey}) desc`, asc(modesOfPayment.id))
     .limit(1)
 
-  const bankModeAccountId = await readBankAccountId(db, tenantId, bankMode?.defaultAccountId)
+  const bankModeAccountId = await readBankAccountId(db, tenantId, bankMode?.defaultAccountId, currency)
   if (bankModeAccountId) return bankModeAccountId
 
   const [settings] = await db
@@ -163,10 +209,10 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
     .where(eq(accountingSettings.tenantId, tenantId))
     .limit(1)
 
-  const settingsAccountId = await readBankAccountId(db, tenantId, settings?.bankAccountId)
+  const settingsAccountId = await readBankAccountId(db, tenantId, settings?.bankAccountId, currency)
   if (settingsAccountId) return settingsAccountId
 
-  return findAnyBankAccountId(db, tenantId)
+  return findAnyBankAccountId(db, tenantId, currency)
 }
 
 /**
@@ -185,7 +231,7 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
  * @param tenantId - The company whose bank account is looked for
  * @returns The identifier of a bank account of the company, or null
  */
-export async function findAnyBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
+export async function findAnyBankAccountId(db: DbOrTx, tenantId: string, currency?: string): Promise<string | null> {
   const [bankAccount] = await db
     .select({ id: chartOfAccounts.id })
     .from(chartOfAccounts)
@@ -194,6 +240,7 @@ export async function findAnyBankAccountId(db: DbOrTx, tenantId: string): Promis
       eq(chartOfAccounts.accountType, 'bank'),
       eq(chartOfAccounts.isActive, true),
       eq(chartOfAccounts.isGroup, false),
+      currency ? eq(chartOfAccounts.currency, currency) : undefined,
     ))
     .orderBy(asc(chartOfAccounts.accountNumber), asc(chartOfAccounts.id))
     .limit(1)

@@ -139,7 +139,9 @@
       "credit": "Credit",
       "gift_card": "Gift Card",
       "mobile_payment": "Mobile Payment",
-      "knet": "KNET"
+      "knet": "KNET",
+      "online": "Online Payment",
+      "wamd": "Wamd"
     },
     "receipt": {
       "cash": "Cash",
@@ -199,6 +201,7 @@
     "refundMoneyPart": "Paid back in money",
     "refundReceivablePart": "Reduces what the customer owes",
     "refundStoreCreditPart": "Goes to the store credit of the customer",
+    "depositRefundPart": "Returned to the deposit",
     "refundSplitMismatch": "The split does not add up to the amount that is paid back",
     "refundSplitOverCap": "A share of the split is more than what is left of its payment method",
     "refundCashExceedsDrawer": "The cash refund ({amount}) is more than the cash in the drawer ({available})"
@@ -291,6 +294,7 @@
     "returnComplete": "Return Complete!",
     "invoiceNumber": "Invoice Number",
     "refundAmount": "Refund Amount",
+    "depositReturned": "{amount} returned to the deposit",
     "total": "Total",
     "printReceipt": "Print Receipt",
     "continue": "Continue",
@@ -318,6 +322,8 @@
     }
   },
   "posPage": {
+    "depositRefundPending": "The excess refund is pending at the collecting branch.",
+    "depositRefundPendingAmount": "A deposit refund of {amount} {currency} is pending at the collecting branch.",
     "loadingPos": "Loading POS...",
     "startShiftTitle": "Start Your Shift",
     "startShiftHint": "Open a shift to start making sales",
@@ -547,6 +553,8 @@
     "taxInclusiveLabel": "Tax (incl.):",
     "totalLabel": "TOTAL:",
     "servedBy": "Served by",
+    "appointmentAdvance": "Appointment deposit applied",
+    "depositRefundPending": "Deposit refund still pending",
     "refundTotalLabel": "REFUND:"
   },
   "errors": {
@@ -554,6 +562,34 @@
     "shiftNotOpen": "This shift has closed. Open a shift to continue.",
     "shiftRefusalGeneric": "The payment was refused because of the shift. Open a shift and try again.",
     "refusalGeneric": "The server refused this payment. Check the last sale and try again.",
+    "splitTotalChanged": "The total changed. Review the cart and try again.",
+    "deposit": {
+      "DEPOSIT_CHECKOUT_CHANGED": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_CHECKOUT_BALANCE": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_CHECKOUT_LINES": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_AMOUNT_CHANGED": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_WAMD_CHANGED": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_CHANGED": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_REFUND_CHANGED": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_EXCESS_REQUIRED": "Choose how the excess of the deposit is returned.",
+      "DEPOSIT_EXCESS_CHANGED": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_EXCESS_METHOD": "The excess is returned with the method already recorded.",
+      "DEPOSIT_REMAINING_CAP": "The amount exceeds the remaining deposit.",
+      "DEPOSIT_DRAWER_SHORT": "The drawer of the collecting branch is short of cash.",
+      "DEPOSIT_PROVIDER_REVIEW": "Resolve the payment provider review first.",
+      "DEPOSIT_TENDER_UNAVAILABLE": "This payment method has no eligible account.",
+      "DEPOSIT_GL_ACCOUNTS_MISSING": "The accounting settings lack the accounts of the deposit.",
+      "DEPOSIT_GL_ACCOUNTS_INVALID": "The accounts of the deposit do not match the sale.",
+      "DEPOSIT_REFUND_SOURCE_UNAVAILABLE": "The deposit changed. Review the cart and try again.",
+      "DEPOSIT_SHIFT_REQUIRED": "Open your register shift in this branch first.",
+      "DEPOSIT_INVALID_AMOUNT": "Enter a valid amount for this currency.",
+      "DEPOSIT_QUOTE_CAP": "The deposit cannot exceed the quoted price.",
+      "DEPOSIT_ILLEGAL_STATE": "The state of the deposit does not allow this.",
+      "DEPOSIT_INVALID_BALANCE": "The balance of the deposit is not valid.",
+      "DEPOSIT_CURRENCY_UNSUPPORTED": "The currency of the deposit is not supported.",
+      "DEPOSIT_POSTING_EVIDENCE_REQUIRED": "The deposit event carries no accounting evidence.",
+      "DEPOSIT_TIP_NOT_ALLOWED": "An appointment invoice carries no tip. Remove the tip and pay again."
+    },
     "knetBankAccountMissing": "The KNET mode of payment has no bank account linked to it, so a KNET payment cannot be posted. Go to Settings, link a bank account to the KNET mode of payment, then try again."
   },
   "performers": {

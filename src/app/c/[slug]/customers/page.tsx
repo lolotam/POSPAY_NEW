@@ -1,5 +1,6 @@
 'use client'
 
+import { NoShowAttention } from '@/components/appointments/NoShowAttention'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -409,6 +410,7 @@ export default function CustomersPage() {
             <div>
               <div className="flex items-center gap-3">
                 <h2 className="text-lg font-semibold text-pp-fg">{selectedCustomer.name}</h2>
+                <NoShowAttention key={selectedCustomer.id} customerId={selectedCustomer.id} />
                 <LabelBadge color={customerTypeColors[selectedCustomer.customerType || 'retail']}>
                   {customerTypeLabel(selectedCustomer.customerType)}
                 </LabelBadge>
