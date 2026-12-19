@@ -43,8 +43,9 @@ export function computePosTotal(
   afterDiscount: MoneyInput,
   breakdown: ReadonlyArray<{ amount: MoneyInput; includedInPrice: boolean }>,
   currency: string,
+  service: MoneyInput = '0',
 ): string {
-  return addMoney(toAmountText(afterDiscount), computePosExclusiveTax(breakdown, currency), currency)
+  return addMoney(addMoney(toAmountText(afterDiscount), computePosExclusiveTax(breakdown, currency), currency), toAmountText(service), currency)
 }
 
 /**

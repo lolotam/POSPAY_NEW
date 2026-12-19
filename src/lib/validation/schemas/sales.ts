@@ -159,6 +159,8 @@ const genericSaleSchema = z.object({
   workOrderId: optionalUuid,
   restaurantOrderId: optionalUuid,
   tipAmount: z.coerce.number().min(0).optional(),
+  // A generic sale may never establish a service charge; it is parsed only so the route can refuse a forged positive value.
+  serviceAmount: z.string().regex(/^\d{1,11}(?:\.\d{1,3})?$/).optional(),
   giftCardId: optionalUuid,
   // K4: the POS sends the id of the hold it recalls. The hold is consumed by this
   // sale, inside the same transaction, so the field is part of the request hash.
@@ -224,6 +226,9 @@ const restaurantEvidence = z.object({
   restaurantOrderId: z.string().uuid(),
   subtotal:exactAmount,discount:exactAmount.optional(),tax:exactAmount.optional(),total:exactAmount,
   tipAmount:exactAmount.optional(),amountPaid:exactAmount.optional(),creditAmount:exactAmount.optional(),
+  serviceAmount:exactAmount.optional(),serviceBase:exactAmount.optional(),serviceRateBps:z.number().int().min(0).max(10000).optional(),
+  servicePolicyRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),serviceRemovalId:z.string().uuid().optional(),
+  serviceRemovalActionId:z.string().uuid().optional(),
   cartItems:z.array(z.object({
     restaurantOrderItemId:z.string().uuid(),unitPrice:exactAmount,total:exactAmount,
     restaurantBillPartLineId:z.string().uuid().optional(),

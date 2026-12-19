@@ -8,6 +8,8 @@
     "discount": "Discount",
     "tax": "Tax",
     "tip": "Tip",
+    "service": "Service charge",
+    "serviceRemoved": "Service charge removed",
     "total": "Total",
     "cash": "Cash received",
     "change": "Change"
@@ -73,6 +75,8 @@
     "discount": "Discount",
     "subtotal": "Subtotal",
     "tax": "Tax",
+    "serviceCharge": "Service charge ({rate})",
+    "serviceChargeGeneric": "Service charge",
     "total": "Total",
     "payment": "Payment",
     "paymentDetails": "Payment Details",

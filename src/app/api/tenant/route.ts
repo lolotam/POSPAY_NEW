@@ -13,6 +13,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { localUser } from '@/lib/attendance/access'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { logActivityTx } from '@/lib/utils/activity-log'
+import { operationalServicePolicy } from '@/lib/pos/restaurant-service-charge'
 
 const salonWamdSetting = 'salon-wamd-setting'
 
@@ -42,6 +43,9 @@ export async function GET() {
           phone: true,
           address: true,
           email: true,
+          serviceChargeEnabled: true,
+          serviceChargeRateBps: true,
+          serviceChargeRevision: true,
         },
       })
 
@@ -52,7 +56,19 @@ export async function GET() {
       const [notice] = session.user.role === 'owner' ? await db.select({ changedAt: activityLogs.createdAt })
         .from(activityLogs).where(and(eq(activityLogs.tenantId, tenant.id), eq(activityLogs.entityType, salonWamdSetting)))
         .orderBy(desc(activityLogs.createdAt)).limit(1) : []
-      return NextResponse.json({ ...tenant, salonWamdChangedAt: notice?.changedAt ?? null }, {
+      // Station 5.2: the operational service policy travels with the POS
+      // initialization projection. It is read-only evidence for pricing; the
+      // configuration stays behind the settings permission matrix.
+      const { serviceChargeEnabled, serviceChargeRateBps, serviceChargeRevision, ...tenantInfo } = tenant
+      return NextResponse.json({
+        ...tenantInfo,
+        serviceCharge: operationalServicePolicy({
+          enabled: serviceChargeEnabled,
+          rateBps: serviceChargeRateBps,
+          revision: serviceChargeRevision,
+        }),
+        salonWamdChangedAt: notice?.changedAt ?? null,
+      }, {
         headers: { 'Cache-Control': 'private, no-store' },
       })
     })

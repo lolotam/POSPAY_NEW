@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
         credit: glEntries.credit,
         remarks: glEntries.remarks,
         partyType: glEntries.partyType,
+        lineKind: glEntries.lineKind,
       })
         .from(glEntries)
         .where(and(
@@ -128,6 +129,7 @@ export async function GET(request: NextRequest) {
           balance: moneyNumber(runningBalance, currency),
           remarks: entry.remarks || '',
           partyType: entry.partyType || '',
+          lineKind: entry.lineKind || '',
         }
       })
 

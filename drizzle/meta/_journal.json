@@ -1296,6 +1296,13 @@
       "when": 1797671665395,
       "tag": "0184_uom_legacy_lines_unguarded",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797700963176,
+      "tag": "0185_restaurant_service_charge",
+      "breakpoints": true
     }
   ]
 }

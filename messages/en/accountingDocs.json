@@ -625,6 +625,11 @@
     "voucherTypeColumn": "Voucher Type",
     "voucherNoColumn": "Voucher #",
     "remarksColumn": "Remarks",
+    "classificationColumn": "Classification",
+    "lineKinds": {
+      "goods": "Goods",
+      "serviceCharge": "Service income"
+    },
     "noMatch": "No entries match your search or filters",
     "empty": "No general ledger entries yet."
   }

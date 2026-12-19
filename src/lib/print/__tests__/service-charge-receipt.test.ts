@@ -1,0 +1,97 @@
+import { receiptDocument } from '../saved-receipt'
+import { capturePrintContext, createPrintFormatting } from '../print-context'
+import { serviceChargePresentation } from '@/lib/sales/presentation-total'
+
+type ReceiptSale = Parameters<typeof receiptDocument>[0]
+type ReceiptOptions = Parameters<typeof receiptDocument>[1]
+
+const FORMATTING = () => createPrintFormatting(capturePrintContext({ locale: 'en', currency: 'KWD' }))
+
+const ITEMS = [
+  { id: 'line-1', itemName: 'Hummus', quantity: '1', unitPrice: '10.000', discount: '0', total: '10.000' },
+  {
+    id: 'line-svc', itemName: 'Service charge', quantity: '-1', unitPrice: '1.000',
+    discount: '0', total: '-1.000', lineKind: 'service_charge',
+  },
+]
+
+function chargedSale(overrides: Partial<ReceiptSale> = {}): ReceiptSale {
+  return {
+    invoiceNo: 'INV-SVC',
+    createdAt: '2026-12-11T10:00:00Z',
+    serviceAmount: '1.000',
+    serviceRateBps: 1000,
+    subtotal: '10.000',
+    taxAmount: '0.000',
+    discountAmount: '0',
+    total: '11.000',
+    items: ITEMS,
+    ...overrides,
+  }
+}
+
+function receipt(sale: ReceiptSale, options: Partial<ReceiptOptions> = {}) {
+  return receiptDocument(sale, {
+    locale: 'en',
+    copy: false,
+    fallbackCurrency: 'KWD',
+    t: (key, values) => (values ? key + JSON.stringify(values) : key),
+    formatting: FORMATTING(),
+    ...options,
+  }, new Map())
+}
+
+test('prints one financial service row and never a dedicated service product row', () => {
+  const { html } = receipt(chargedSale())
+  expect(html.split('service.serviceCharge{"rate":"10%"}')).toHaveLength(2)
+  expect(html).not.toContain('Service charge')
+  expect(html).toContain('Hummus')
+  expect(html).toContain('10.000')
+  expect(html).toContain('1.000')
+})
+
+test('hides the service row of an invoice without stored service', () => {
+  const zero = receipt(chargedSale({ serviceAmount: '0.000', serviceRateBps: null, items: [ITEMS[0]] }))
+  expect(zero.html).not.toContain('service.serviceCharge')
+  const absent = receipt(chargedSale({ serviceAmount: null, serviceRateBps: null, items: [ITEMS[0]] }))
+  expect(absent.html).not.toContain('service.serviceCharge')
+})
+
+test('marks a reprint as a copy and keeps a fresh receipt unmarked', () => {
+  expect(receipt(chargedSale(), { copy: true }).html).toContain('printCopy.mark')
+  expect(receipt(chargedSale(), { copy: false }).html).not.toContain('printCopy.mark')
+})
+
+test('presents the reversed service of a return with the refund sign (AC-038)', () => {
+  const formatting = FORMATTING()
+  const reversed = serviceChargePresentation('0.400', 1000, true, 'KWD')
+  expect(reversed?.amount).toBe('-0.400')
+  const { html } = receipt(chargedSale({
+    isReturn: true,
+    serviceAmount: '0.400',
+    subtotal: '4.000',
+    total: '4.400',
+    items: [ITEMS[0]],
+  }), { formatting })
+  expect(html).toContain(formatting.formatMoney('-0.400', { symbol: false }))
+  expect(html).toContain(formatting.formatMoney('-4.400', { symbol: false }))
+})
+
+test('keeps the internal removal reason and the accounting exception off the guest document', () => {
+  const { html, title } = receipt(chargedSale({ discountReason: 'Guest complaint' }), { copy: true })
+  expect(html + title).not.toContain('SERVICE_CHARGE_ORIGINAL_POSTING_MISSING')
+  expect(html + title).not.toContain('Guest complaint')
+  expect(html + title).not.toContain('servicePostingException')
+  expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+})
+
+test('keeps the Arabic receipt on one financial service row with the translated label', () => {
+  const { html } = receipt(chargedSale(), {
+    locale: 'ar',
+    formatting: createPrintFormatting(capturePrintContext({ locale: 'ar', currency: 'KWD' })),
+    t: (key, values) => (values ? 'رسوم الخدمة (10%)' : key),
+  })
+  expect(html).toContain('رسوم الخدمة (10%)')
+  expect(html.split('رسوم الخدمة (10%)')).toHaveLength(2)
+  expect(html).not.toContain('Service charge')
+})

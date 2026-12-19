@@ -512,16 +512,21 @@ export async function GET(
       // Station 4.3: the performers of a line are answered as the person
       // and their share. The rows of the table (the tenant, the line and the
       // moment) stay in the database.
-      const publicItems = (sale.items ?? []).map((item) => ({
-        ...item,
-        restaurantAllocatedCost:undefined,
-        performers: publicPerformers(item.performers),
-        // The serial numbers of this line that are still sold, and so can
-        // still be returned: the ones that are not on an earlier return.
-        returnableSerialNumberIds: ((item.serialNumberIds as string[] | null) ?? []).filter(
-          (serialId) => !returnedSerialIds.has(serialId),
-        ),
-      }))
+      // Station 5.2: the dedicated service_charge line is a financial
+      // classification and not merchandise: it is not answered as an ordinary
+      // product line. Its header fields travel on the sale itself.
+      const publicItems = (sale.items ?? [])
+        .filter((item) => item.lineKind !== 'service_charge')
+        .map((item) => ({
+          ...item,
+          restaurantAllocatedCost:undefined,
+          performers: publicPerformers(item.performers),
+          // The serial numbers of this line that are still sold, and so can
+          // still be returned: the ones that are not on an earlier return.
+          returnableSerialNumberIds: ((item.serialNumberIds as string[] | null) ?? []).filter(
+            (serialId) => !returnedSerialIds.has(serialId),
+          ),
+        }))
 
       // Station 3.4 (decision D4): the returns that were already posted
       // against this sale, with their lines. The screen of the return
@@ -531,6 +536,9 @@ export async function GET(
         id: returned.id,
         ...(sale.restaurantBillPartId&&returned.branchId===sale.branchId?{invoiceNo:returned.invoiceNo}:{}),
         total: returned.total,
+        // Station 5.2: the effective service reversal of this return, in the
+        // space of the proportion of the points and of the split return.
+        serviceAmount: returned.serviceAmount,
         // Station 3.4 (loyalty returns): the subtotal of the return is the
         // value of the goods that came back, and the screen of the return
         // needs it to run the same proportion of the money the server runs.
@@ -540,7 +548,9 @@ export async function GET(
         // in the price is part of the lines the screen reads the proportion
         // on, exactly as the server reads it.
         taxBreakdown: returned.taxBreakdown,
-        items: (returned.items || []).map((item) => ({
+        items: (returned.items || [])
+          .filter((item) => item.lineKind !== 'service_charge')
+          .map((item) => ({
           itemId: item.itemId,
           itemName: item.itemName,
           unitPrice: item.unitPrice,
@@ -549,6 +559,8 @@ export async function GET(
           discount: item.discount,
           taxAmount: item.taxAmount,
           taxBreakdown: item.taxBreakdown,
+          // Station 5.2: classification of the return line.
+          lineKind: item.lineKind,
           // Station 4.3: the id of the line and the line of the original
           // sale it comes from. The screen of the return matches the lines
           // on them, the way the server does.
@@ -578,17 +590,22 @@ export async function GET(
 
       const splitRefundBasis=sale.restaurantBillPartId&&!sale.isReturn ? {
         invoice:{total:sale.total,restaurantLoyaltyReduction:sale.restaurantLoyaltyReduction,restaurantAllocatedTotal:sale.restaurantAllocatedTotal,
-          restaurantAllocatedTip:sale.restaurantAllocatedTip,restaurantReceiptEvidence:sale.restaurantReceiptEvidence},
-        items:publicItems.map(i=>({id:i.id,restaurantBillPartLineId:i.restaurantBillPartLineId,quantity:i.quantity,
-          serialNumberIds:i.serialNumberIds,itemId:i.itemId,itemName:i.itemName,unitPrice:i.unitPrice,taxTemplateId:i.taxTemplateId})),
-        history:earlierReturns.flatMap(r=>r.items.map(i=>({originalSaleItemId:i.originalSaleItemId,
+          restaurantAllocatedTip:sale.restaurantAllocatedTip,restaurantAddedTip:sale.restaurantAddedTip,
+          serviceAmount:sale.serviceAmount,serviceBase:sale.serviceBase,serviceRateBps:sale.serviceRateBps,
+          servicePolicyRevision:sale.servicePolicyRevision,serviceRemovalId:sale.serviceRemovalId,
+          restaurantReceiptEvidence:sale.restaurantReceiptEvidence},
+        items:(sale.items??[]).map(i=>({id:i.id,restaurantBillPartLineId:i.restaurantBillPartLineId,quantity:i.quantity,
+          serialNumberIds:i.serialNumberIds,itemId:i.itemId,itemName:i.itemName,unitPrice:i.unitPrice,taxTemplateId:i.taxTemplateId,
+          total:i.total,lineKind:i.lineKind,serviceEligibleBase:i.serviceEligibleBase})),
+        history:earlierReturns.flatMap(r=>r.items.filter(i=>i.lineKind!=='service_charge').map(i=>({originalSaleItemId:i.originalSaleItemId,
+          lineKind:i.lineKind,
           restaurantReturnQuantityNumerator:i.restaurantReturnQuantityNumerator,
           restaurantReturnQuantityDenominator:i.restaurantReturnQuantityDenominator}))),
         allocations:(await db.select().from(restaurantBillPartLines).where(and(
           eq(restaurantBillPartLines.tenantId,session.user.tenantId),eq(restaurantBillPartLines.branchId,sale.branchId),
           eq(restaurantBillPartLines.partId,sale.restaurantBillPartId)))).map(l=>({id:l.id,quantityNumerator:l.quantityNumerator,
             quantityDenominator:l.quantityDenominator,total:l.total,taxAmount:l.taxAmount,discountAmount:l.discountAmount,
-            taxBreakdown:l.taxBreakdown,allocatedCost:null})),
+            taxBreakdown:l.taxBreakdown,allocatedCost:null,serviceEligibleBase:l.serviceEligibleBase})),
       }:undefined
       // A company person reads the answer of today, unchanged.
       if (scope.mode === 'company') {

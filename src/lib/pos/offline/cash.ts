@@ -1,12 +1,15 @@
 import {addMoney,allocateDiscount,compareMoneyExact,fromMinor,mulMoney,percentOf,subMoney,sumMoney,toMinor,isSupportedCurrency} from '@/lib/money'
 import {calculateItemTaxForCurrency} from '@/lib/utils/tax-template'
 import type {LocalBill} from './queue'
+import type {OfflineServicePolicy} from './service-evidence'
+import {calculateServiceCharge,formatServicePercentage} from '@/lib/pos/restaurant-service-charge'
 
 export type CashRules={
  currency:string,menu:{id:string,price:string,taxTemplateId?:string|null}[],
  taxes:{id:string,name:string,rate:string,included:boolean}[],links:{itemId:string,id:string,price:string}[],
  allowDiscountChange?:boolean,maxDiscountPercent?:string,
- cashTendered:string,discount?:string,tipAmount?:string,allowTip?:boolean,taxExempt?:boolean
+ cashTendered:string,discount?:string,tipAmount?:string,allowTip?:boolean,taxExempt?:boolean,
+ service?:OfflineServicePolicy|null
 }
 export function exactCash(text:unknown,currency:string){
  if(!isSupportedCurrency(currency)||typeof text!=='string'||!/^\d{1,11}(?:\.\d{1,3})?$/.test(text))throw Error('Invalid cash')
@@ -21,6 +24,7 @@ export function requiresOnlineDeliverySettlement({orderType,deliveryFee}:Pick<Lo
 }
 
 export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
+ if(bill.splitMode)throw Error('SPLIT_ALLOCATION_ACTIVE')
  if(requiresOnlineDeliverySettlement(bill))throw Error('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
  const {currency}=rules
  const exact=(text:string)=>exactCash(text,currency)
@@ -48,19 +52,48 @@ export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
  const shares=allocateDiscount(totals,discount,currency)
  const taxes=entries.map((e,i)=>calculateItemTaxForCurrency(subMoney(e.row.total,shares[i],currency),currency,e.template,!!rules.taxExempt,'exact'))
  const tax=sumMoney(taxes.map(t=>t.totalTax),currency)
- const amount=addMoney(sumMoney(taxes.map(t=>t.totalAmount),currency),tipAmount,currency)
+ const policy=rules.service
+ const tracked=bill.serviceState!==undefined||bill.serviceRateBps!==undefined
+ if(policy===null)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ if(bill.serviceState==='removal_conflict')throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ if(tracked&&(!policy||policy.version!==1))throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ const removed=bill.serviceState==='removed'||bill.serviceState==='pending_removal'
+ if(tracked){
+   const serviceCurrency=bill.serviceCurrency??policy?.currency??currency
+   if(serviceCurrency!==currency)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ }
+ const rateBps=tracked?(bill.serviceRateBps??policy?.rateBps??0):0
+ const policyRevision=tracked?(bill.servicePolicyRevision??(policy?String(policy.revision):null)):null
+ const calculation=tracked?calculateServiceCharge({
+   lines:entries.map((e,i)=>({gross:totals[i],discountShare:shares[i],taxBreakdown:taxes[i].breakdown,giftCard:false})),
+   rateBps,eligible:bill.orderType==='dine_in'&&policy?.eligible===true,removed,currency,
+ }):null
+ const serviceAmount=calculation?.amount??exact('0')
+ const serviceBase=calculation?.base??exact('0')
+ const amount=addMoney(addMoney(sumMoney(taxes.map(t=>t.totalAmount),currency),tipAmount,currency),serviceAmount,currency)
  if(toMinor(amount,currency)<=BigInt(0))throw Error('Invalid total')
+ const service=tracked?{
+   amount:serviceAmount,base:serviceBase,rateBps,percentage:formatServicePercentage(rateBps),
+   policyRevision,currency,removed,state:bill.serviceState??'applied',
+   ...(bill.serviceState==='removed'&&bill.serviceRemovalId?{removalId:bill.serviceRemovalId}:{}),
+   ...(bill.serviceState==='pending_removal'&&bill.serviceRemoval?.actionId?{pendingRemovalActionId:bill.serviceRemoval.actionId}:{}),
+ }:undefined
  return {currency,amount,request:{subtotal,tax,total:amount,tipAmount,discount,
     discountType:bill.discountType??undefined,discountReason:bill.discountReason??undefined,
     orderType:bill.orderType,restaurantOrderId:bill.restaurantOrderId,expectedUpdatedAt:bill.confirmedVersion,
-    cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax}))}}
+    ...(tracked?{serviceAmount,serviceBase,serviceRateBps:rateBps,
+      ...(policyRevision!==null?{servicePolicyRevision:policyRevision}:{}),
+      ...(bill.serviceState==='removed'&&bill.serviceRemovalId?{serviceRemovalId:bill.serviceRemovalId}:{}),
+      ...(bill.serviceState==='pending_removal'&&bill.serviceRemoval?.actionId?{serviceRemovalActionId:bill.serviceRemoval.actionId}:{}),
+    }:{}),
+    cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax}))},...(service?{service}:{})}
 }
 
 export function quoteCash(bill:LocalBill,rules:CashRules){
- const {currency,amount,request}=quoteBill(bill,rules)
+ const {currency,amount,request,service}=quoteBill(bill,rules)
  const cashTendered=exactCash(rules.cashTendered,currency),change=subMoney(cashTendered,amount,currency)
  if(toMinor(change,currency)<BigInt(0))throw Error('Cash insufficient')
- return {currency,amount,cashRetained:amount,cashTendered,change,request:{...request,payments:[{method:'cash',amount:cashTendered}]}}
+ return {currency,amount,cashRetained:amount,cashTendered,change,request:{...request,payments:[{method:'cash',amount:cashTendered}]},...(service?{service}:{})}
 }
 
 export function billDiscount(bill:LocalBill,subtotal:string,rules:Pick<CashRules,'currency'|'discount'|'allowDiscountChange'|'maxDiscountPercent'>){

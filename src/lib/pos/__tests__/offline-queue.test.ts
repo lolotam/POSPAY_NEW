@@ -53,11 +53,11 @@ it.each([false,true])('uploads every accepted sequence through cash review after
    const report=await accept(db,context,{...sent,batches:[batch]},'kitchen.handoff',{batchId:batch.batchId,...batch.history[1]})
    const cash=await prepareCash(db,context,report,{request:{cartItems:[],payments:[{method:'cash',amount:'5.000'}],total:'4.750'},
      currency:'KWD',cashTendered:'5.000',change:'0.250',cashRetained:'4.750',amount:'4.750'})
-   await confirmCash(db,context,cash.tail)
+   await confirmCash(db,context,cash.tail!)
    const accepted=(await restore(db,context)).actions
    await run()
    expect(uploaded.map(a=>a.actionId)).toEqual([order.tail])
-   results.set(order.tail,{actionId:order.tail,outcome:'resolved'})
+   results.set(order.tail!,{actionId:order.tail!,outcome:'resolved'})
    await run() // Refresh the rejected order.
    await run() // Upload the line (if present) and send.
    expect(uploaded.at(-1)?.actionId).toBe(sent.tail)

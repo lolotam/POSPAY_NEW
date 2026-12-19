@@ -43,6 +43,12 @@ interface Pagination {
   totalPages: number
 }
 
+function activityText(value: unknown): string | null {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number') return String(value)
+  return null
+}
+
 const actionColors: Record<string, string> = {
   create: 'bg-pp-success-soft text-pp-success',
   update: 'bg-pp-info-soft text-pp-info',
@@ -377,6 +383,117 @@ export default function ActivityLogPage() {
                     {log.description && (
                       <p className="mt-1 text-sm text-pp-fg-soft">{log.description}</p>
                     )}
+                    {(() => {
+                      const meta = log.metadata
+                      if (meta && meta.event === 'service_charge_original_posting_missing') {
+                        const originalInvoice = activityText(meta.originalInvoiceNumber) ?? ''
+                        const originalService = activityText(meta.originalServiceAmount) ?? ''
+                        const refundedService = activityText(meta.refundedServiceAmount) ?? ''
+                        const currency = activityText(meta.currency) ?? ''
+                        const evidenceStatus = activityText(meta.evidenceStatus)
+                        const postingBasis = activityText(meta.postingBasis)
+                        const marker = activityText(meta.marker) ?? ''
+                        const evidenceKey = evidenceStatus === 'unusable'
+                          ? 'activityLog.serviceChargePostingException.evidenceStatuses.unusable'
+                          : 'activityLog.serviceChargePostingException.evidenceStatuses.missing'
+                        const basisKey = postingBasis === 'posting_disabled'
+                          ? 'activityLog.serviceChargePostingException.postingBases.postingDisabled'
+                          : postingBasis === 'original_posting'
+                            ? 'activityLog.serviceChargePostingException.postingBases.originalPosting'
+                            : 'activityLog.serviceChargePostingException.postingBases.currentIncomeMapping'
+                        const translate = (key: string) => t(key as Parameters<typeof t>[0])
+                        return (
+                          <div
+                            data-testid="service-charge-posting-exception-activity"
+                            className="mt-2 space-y-1 rounded border border-pp-border bg-pp-surface-2 p-2 text-xs text-pp-fg-soft"
+                          >
+                            <p className="font-medium text-pp-fg">
+                              {translate('activityLog.serviceChargePostingException.title')}
+                            </p>
+                            {originalInvoice && (
+                              <p>
+                                {translate('activityLog.serviceChargePostingException.originalInvoice')}:{' '}
+                                <bdi dir="ltr">{originalInvoice}</bdi>
+                              </p>
+                            )}
+                            {originalService && (
+                              <p>
+                                {translate('activityLog.serviceChargePostingException.originalService')}:{' '}
+                                <bdi dir="ltr">{originalService} {currency}</bdi>
+                              </p>
+                            )}
+                            {refundedService && (
+                              <p>
+                                {translate('activityLog.serviceChargePostingException.refundedService')}:{' '}
+                                <bdi dir="ltr">{refundedService} {currency}</bdi>
+                              </p>
+                            )}
+                            {evidenceStatus && (
+                              <p>
+                                {translate('activityLog.serviceChargePostingException.evidenceStatus')}:{' '}
+                                {translate(evidenceKey)}
+                              </p>
+                            )}
+                            {postingBasis && (
+                              <p>
+                                {translate('activityLog.serviceChargePostingException.postingBasis')}:{' '}
+                                {translate(basisKey)}
+                              </p>
+                            )}
+                            {marker && (
+                              <p>
+                                {translate('activityLog.serviceChargePostingException.marker')}:{' '}
+                                <bdi dir="ltr">{marker}</bdi>
+                              </p>
+                            )}
+                          </div>
+                        )
+                      }
+                      if (!meta || (meta.event !== 'service_charge_removed' && meta.event !== 'service_charge_removal_rejected')) return null
+                      const rejected = meta.event === 'service_charge_removal_rejected'
+                      const amount = activityText(meta.removedAmount) ?? activityText(meta.attemptedAmount) ?? ''
+                      const currency = activityText(meta.currency) ?? ''
+                      const reason = activityText(meta.reason) ?? ''
+                      const before = activityText(meta.beforeTotal) ?? ''
+                      const after = activityText(meta.afterTotal) ?? ''
+                      const reasonCode = activityText(meta.reasonCode)
+                      const offline = meta.origin === 'offline'
+                      const actionId = activityText(meta.offlineActionId)
+                      const deviceId = activityText(meta.deviceId)
+                      const capturedAt = activityText(meta.capturedAt)
+                      return (
+                        <div
+                          data-testid={rejected ? 'service-charge-removal-rejected-activity' : 'service-charge-removal-activity'}
+                          className="mt-2 space-y-1 rounded border border-pp-border bg-pp-surface-2 p-2 text-xs text-pp-fg-soft"
+                        >
+                          <p className="font-medium text-pp-fg">
+                            {t(rejected ? 'activityLog.serviceChargeRemoval.rejectedTitle' : 'activityLog.serviceChargeRemoval.title')}
+                          </p>
+                          {amount && (
+                            <p>
+                              {t('activityLog.serviceChargeRemoval.amount')}:{' '}
+                              <bdi dir="ltr">{amount} {currency}</bdi>
+                            </p>
+                          )}
+                          {reason && <p>{t('activityLog.serviceChargeRemoval.reason')}: {reason}</p>}
+                          {reasonCode && <p>{t('activityLog.serviceChargeRemoval.reasonCode')}: <bdi dir="ltr">{reasonCode}</bdi></p>}
+                          {!rejected && before && after && (
+                            <p>
+                              {t('activityLog.serviceChargeRemoval.before')}: <bdi dir="ltr">{before}</bdi>{' '}
+                              — {t('activityLog.serviceChargeRemoval.after')}: <bdi dir="ltr">{after}</bdi>
+                            </p>
+                          )}
+                          {offline && (
+                            <p data-testid="service-charge-removal-offline">
+                              {t('activityLog.serviceChargeRemoval.offline')}
+                              {actionId && <> — {t('activityLog.serviceChargeRemoval.actionId')}: <bdi dir="ltr">{actionId}</bdi></>}
+                              {deviceId && <> — {t('activityLog.serviceChargeRemoval.device')}: <bdi dir="ltr">{deviceId}</bdi></>}
+                              {capturedAt && <> — {t('activityLog.serviceChargeRemoval.capturedAt')}: <bdi dir="ltr">{capturedAt}</bdi></>}
+                            </p>
+                          )}
+                        </div>
+                      )
+                    })()}
                     <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
                       {log.user && (
                         <span className="flex items-center gap-1">

@@ -30,6 +30,15 @@ export interface ConfirmedBill {
   deliveryPhone?: string | null
   deliveryNotes?: string | null
   deliveryFee?: string
+  // Station 5.2: the accepted service snapshot and removal evidence.
+  servicePolicyRevision?: number | null
+  serviceRateBps?: number | null
+  serviceBase?: string | null
+  serviceAmount?: string | null
+  serviceCurrency?: string | null
+  serviceRemovedAt?: string | null
+  serviceRemovedAmount?: string | null
+  serviceRemovalId?: string | null
 }
 
 export type SplitVersionChange = {

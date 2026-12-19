@@ -297,6 +297,39 @@ export async function GET(request: NextRequest) {
         currency,
       )
 
+      // Station 5.2: service gross and reversed in the shifts that are being
+      // summarised, read once per invoice from its stored header.
+      const serviceActivity = closingEntries.length ? await db.selectDistinct({
+        id: sales.id,
+        isReturn: sales.isReturn,
+        serviceAmount: sales.serviceAmount,
+      }).from(sales).innerJoin(posClosingEntries, and(
+        eq(sales.tenantId, posClosingEntries.tenantId),
+        eq(sales.branchId, posClosingEntries.branchId),
+        eq(sales.posOpeningEntryId, posClosingEntries.openingEntryId),
+        lte(sales.createdAt, posClosingEntries.closingTime),
+      )).where(and(
+        eq(sales.tenantId, session.user.tenantId),
+        inArray(posClosingEntries.id, closingEntries.map(entry => entry.id)),
+        ne(posClosingEntries.status, 'cancelled'),
+        ne(sales.status, 'void'),
+        gt(sales.serviceAmount, '0'),
+      )) : []
+      let serviceGross = '0'
+      let serviceReversed = '0'
+      for (const activity of serviceActivity) {
+        // The column is nullable on the sales that never carried a service
+        // charge: a null carries no money, and the filter above has already
+        // excluded it, so the money helpers only ever receive a number.
+        if (activity.serviceAmount === null) continue
+        if (activity.isReturn) {
+          serviceReversed = addMoney(serviceReversed, activity.serviceAmount, currency)
+        } else {
+          serviceGross = addMoney(serviceGross, activity.serviceAmount, currency)
+        }
+      }
+      const serviceNet = subMoney(serviceGross, serviceReversed, currency)
+
       const body = {
         lateSales: await lateSales(db,session,closingEntries.map(entry=>entry.id)),
         ...await restaurantVoidSummary(db,session.user.tenantId,currency,{from:dayStart,untilExclusive:nextDayStart,branchIds:branch.branchIds}),
@@ -308,6 +341,9 @@ export async function GET(request: NextRequest) {
           netSales,
           totalTransactions,
           totalVariance,
+          serviceGross,
+          serviceReversed,
+          serviceNet,
           ...(deliveryActivity.length > 0 && { deliveryFees }),
         },
         depositReceipts,

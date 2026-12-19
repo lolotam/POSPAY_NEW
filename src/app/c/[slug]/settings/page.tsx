@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { OfflineIdleSettings } from '@/components/pos/OfflineIdleSettings'
+import { ServiceChargeSettings } from '@/components/settings/ServiceChargeSettings'
+import { usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
@@ -96,6 +98,8 @@ export default function SettingsPage() {
   // failed (station 1.9c, part C, R-C3).
   const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
+  const canManageServiceCharge = useResolvedPermission('manageSettings')
+  const permissionsPending = usePermissionsPending()
   const [settingsSearch, setSettingsSearch] = useState('')
   const [wamd, setWamd] = useState<{ eligible: boolean; mobile: string; changed: boolean }>()
   const mayEditWamd = isCompanyScope && (session?.user?.role === 'owner' || session?.user?.role === 'system_manager')
@@ -448,6 +452,12 @@ export default function SettingsPage() {
             hasPermission(session.user.role, 'manageCustomerCredit', session.user.tenantId, session.user.customRoleId)) && (
             <SectionCard title={t('offlineIdle.policy')} icon={<ShieldCheck size={16} />}>
               <OfflineIdleSettings key={tenantSlug} />
+            </SectionCard>
+          )}
+          {session?.user.businessType === 'restaurant' && isCompanyScope &&
+            canManageServiceCharge && !permissionsPending && (
+            <SectionCard title={t('serviceCharge.title')} icon={<DollarSign size={16} />}>
+              <ServiceChargeSettings />
             </SectionCard>
           )}
           {session?.user.businessType === 'restaurant' && ['owner','manager'].includes(session.user.role) &&

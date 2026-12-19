@@ -47,7 +47,7 @@ it('excludes a voided delivery part from the amount still unissued', async () =>
   const originalFetch = global.fetch
   const originalCss = global.CSS
   global.CSS = { ...originalCss, supports: () => false } as typeof CSS
-  const part = { subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.000', tipAmount: '0.000', taxBreakdown: [], lines: [] }
+  const part = { subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.000', tipAmount: '0.000', serviceAmount: '0.000', taxBreakdown: [], lines: [] }
   const bill = { ...giftCardBill, orderType: 'delivery', tableId: null, split: buildSavedSplit([
     { ...part, id: 'void', partNo: 1, total: '2.500', saleId: 'invoice', invoiceTotal: '2.500', voided: true },
     { ...part, id: 'unissued', partNo: 2, total: '3.000' },
@@ -125,12 +125,12 @@ it.each(['ar', 'en'] as const)('shows exclusive-only tax on a saved split part i
   global.CSS = { ...originalCss, supports: () => false } as typeof CSS
   const bill = { ...giftCardBill, split: buildSavedSplit([{
     id: 'part', partNo: 1, subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.500',
-    tipAmount: '0.000', total: '3.000',
+    tipAmount: '0.000', serviceAmount: '0.000', total: '3.000',
     taxBreakdown: [{ taxName: 'VAT', rate: 20, accountId: null, includedInPrice: false, amount: '0.500' }],
     lines: [{
       id: 'share', restaurantOrderItemId: 'burger-line', grossAmount: '2.500',
       quantityNumerator: '1', quantityDenominator: '1', postingQuantity: '1.000',
-      discountAmount: '0.000', taxAmount: '0.500', total: '3.000',
+      discountAmount: '0.000', taxAmount: '0.500', total: '3.000', serviceEligibleBase: '2.500',
     }],
   }]) }
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => bill })) as unknown as typeof fetch
@@ -153,9 +153,11 @@ it.each(['ar','en'] as const)('confirms a zero invoice with saved components and
   const labels=locale==='ar'?arPos.billSplit:enPos.billSplit
   const bill={...giftCardBill,split:buildSavedSplit([
     {id:'part',partNo:1,subtotal:'1.200',discountAmount:'1.100',taxAmount:'0.025',tipAmount:'0.000',
+      serviceAmount:'0.000',
       total:'0.100',taxBreakdown:[{taxName:'VAT',rate:33.33,accountId:null,includedInPrice:true,amount:'0.025'}],
       lines:[{id:'share',restaurantOrderItemId:'burger-line',grossAmount:'1.200',
-        quantityNumerator:'1',quantityDenominator:'1',postingQuantity:'1.000',discountAmount:'1.100',taxAmount:'0.025',total:'0.100'}]},
+        quantityNumerator:'1',quantityDenominator:'1',postingQuantity:'1.000',discountAmount:'1.100',taxAmount:'0.025',total:'0.100',
+        serviceEligibleBase:'0.075'}]},
   ], { rate: '1.00', factor: '0.0100' })}
   const fetchMock=jest.fn(async (_url:string,options?:RequestInit)=>({
     ok:true,json:async()=>options?.method?{id:'sale',unsettledPartCount:0}:bill,
@@ -196,7 +198,7 @@ it.each(['ar','en'] as const)('refuses a split payment whose points are worth mo
     customerId: 'customer-1',
     split: buildSavedSplit([{
       id: 'part', partNo: 1, subtotal: '3.000', discountAmount: '0.000', taxAmount: '0.000',
-      tipAmount: '0.500', total: '3.000', taxBreakdown: [], lines: [],
+      tipAmount: '0.500', serviceAmount: '0.000', total: '3.000', taxBreakdown: [], lines: [],
     }], { rate: '1.00', factor: '0.0100' }),
   }
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => bill })) as unknown as typeof fetch

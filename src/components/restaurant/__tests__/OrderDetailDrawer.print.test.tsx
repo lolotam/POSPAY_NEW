@@ -23,6 +23,8 @@ jest.mock('@/hooks/useRealtimeData',()=>({useRealtimeData:()=>({})}))
 // The drawer reads the permissions of the person; this suite is about the printed documents, so the person may do everything.
 jest.mock('@/hooks/usePermission',()=>({
   usePermission:()=>true,
+  useResolvedPermission:()=>true,
+  usePermissionsPending:()=>false,
   useAllowedOrderTypes:()=>['dine_in','takeaway','delivery','drive_through'],
 }))
 jest.mock('@/components/ui/modal',()=>({Drawer:({children,footer}:{children:React.ReactNode,footer:React.ReactNode})=><>{children}{footer}</>}))

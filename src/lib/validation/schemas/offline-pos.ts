@@ -40,6 +40,7 @@ export const readyRequest=downloadRequest.extend({manifest:z.string().min(1).max
 export const gapRequest=z.object({gapId:uuid,decisionId:uuid,decision:z.enum(['retire','restore']),reason:z.string().trim().min(1).max(500),
   evidence:z.string().trim().min(1).max(2000),proof:proof.optional(),counters:counters.optional()}).strict()
 import {preparedLine} from './restaurant'
+import {offlineServiceRemoveBody} from './service-charge'
 const header=z.object({orderType:z.enum(orderTypeValues),customerId:uuid.nullish(),tableId:uuid.nullish(),
   deliveryAddress:z.string().max(500).nullish(),deliveryPhone:z.string().max(20).nullish(),deliveryNotes:z.string().max(1000).nullish()}).strict()
 const handoffState=z.enum(['unspecified','handed','not_handed','uncertain'])
@@ -60,6 +61,7 @@ export const preparedBody=z.discriminatedUnion('operation',[
  z.object({operation:z.literal('line.add'),body:preparedLine}),
  z.object({operation:z.literal('line.update'),body:z.object({id:uuid,quantity:z.number().int().positive().max(2147483647)}).strict()}),
  z.object({operation:z.literal('line.remove'),body:z.object({id:uuid}).strict()}),
+ z.object({operation:z.literal('service.remove'),body:offlineServiceRemoveBody}),
 ])
 
 const sequence=z.string().regex(/^[1-9]\d{0,15}$/).refine(s=>Number.isSafeInteger(Number(s)))
@@ -90,6 +92,8 @@ const terminalCheckout = z.object({
   orderType:header.shape.orderType,warehouseId:uuid,posOpeningEntryId:uuid,
   total:cashAmount,subtotal:cashAmount,discount:cashAmount,tax:cashAmount,tipAmount:cashAmount,
   discountType:discountTypeSchema.optional(),discountReason:z.string().max(500).optional(),
+  serviceAmount:cashAmount.optional(),serviceBase:cashAmount.optional(),serviceRateBps:z.number().int().min(0).max(10000).optional(),
+  servicePolicyRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),serviceRemovalId:uuid.optional(),serviceRemovalActionId:uuid.optional(),
   payments:z.array(z.never()).max(0),
   cartItems:z.array(z.object({
     restaurantOrderItemId:uuid,itemId:uuid,name:z.string().max(500),quantity:z.number().int().positive(),
@@ -114,7 +118,7 @@ export const commandSchema=z.object({
  scope:z.object({tenantId:uuid,branchId:uuid,deviceId:uuid,activityId:uuid,posProfileId:uuid,openingId:uuid,
    userId:uuid,membershipId:uuid.nullable(),warehouseId:uuid}).strict(),
  grantId:uuid,snapshotId:uuid,clientOrderId:uuid,restaurantOrderId:uuid.optional(),
- operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','payment.verify','order.complete']),origin:z.enum(['online','offline']),
+ operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','payment.verify','order.complete','service.remove']),origin:z.enum(['online','offline']),
  dependsOn:z.array(uuid).max(50),baseVersion:z.string().datetime().optional(),capturedAt:z.string().datetime(),
  capture:captureProof.optional(),
  collection:z.object({receivedAt:z.string().datetime(),signature:encoded.length(86)}).strict().optional(),frozen:frozenBatch.optional(),body:z.record(z.string(),z.unknown()),evidence:z.object({manifest:z.string(),prices:z.string()}).strict(),

@@ -53,6 +53,9 @@ interface DailySummaryData extends VoidTotals {
     totalTransactions: number
     totalVariance: string
     deliveryFees?: string
+    serviceGross?: string
+    serviceReversed?: string
+    serviceNet?: string
   }
   paymentMethodBreakdown: ReconciliationItem[]
   depositMovements?: { id: string; kind: string; method: string | null; amount: string; currency: string; occurredAt: string;
@@ -410,6 +413,18 @@ export default function DailySummaryPage() {
               </div>
               <p className="text-xl font-bold text-pp-success">
                 {displayMoney(summary.netSales, currency, { symbol: 'code', locale: moneyLocale })}
+                {summary.serviceNet !== undefined && (
+                  <span className="block text-sm font-normal">
+                    {t('dailySummary.netServiceCharge')} <bdi>{displayMoney(summary.serviceNet, currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                  </span>
+                )}
+                {summary.serviceGross !== undefined && (
+                  <span className="block text-sm font-normal">
+                    {t('dailySummary.serviceGross')} <bdi>{displayMoney(summary.serviceGross, currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                    {' · '}
+                    {t('dailySummary.serviceReversed')} <bdi>{displayMoney(summary.serviceReversed ?? '0', currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                  </span>
+                )}
                 {summary.deliveryFees !== undefined && (
                   <span className="block text-sm font-normal">
                     {t('dailySummary.netDeliveryFees')} <bdi>{displayMoney(summary.deliveryFees, currency, { symbol: 'code', locale: moneyLocale })}</bdi>

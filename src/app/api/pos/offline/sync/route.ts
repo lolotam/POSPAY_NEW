@@ -44,7 +44,7 @@ export async function POST(request:Request){
          (i>0&&Number(actions[i-1].deviceSequence)>=Number(a.deviceSequence))))return fail(409)
      }
      if(session!==c.sessionDigest)return fail()
-     const {row,replayed}=await replay(c,action)
+     const {row,replayed}=await replay(c,action,false,'sync')
      return NextResponse.json(outcome(row,replayed))
    })
    if(!res.ok)return res

@@ -17,14 +17,15 @@ import { redemptionRefusal, splitDue } from './split-payment'
 import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
-type Share={id?:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
-type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;total:string;
+type Share={id?:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;serviceEligibleBase?:string|null;taxBreakdown?:{included:boolean;amount:string}[]}
+type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;serviceAmount?:string|null;total:string;
   lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;voided?:boolean;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
 type Pending={canResolve:boolean;canFinish:boolean;attemptKey:string;state:string;revision:number;intentDigest:string;results:Record<number,{reference:string;actualAmount:string;outcome:string}>;
   terms:{currency:string;saleId?:string;restaurantBillPartId?:string;payments:Leg[];creditAmount:string;posOpeningEntryId?:string;
-    total:string;additionalTipAmount:string;loyaltyPointsRedeemed:number}}
-type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string|null;deliveryFee?:string;customerId?:string;items:Source[];total:string;
+    total:string;additionalTipAmount:string;loyaltyPointsRedeemed:number;serviceAmount?:string;serviceBase?:string;
+    serviceRateBps?:number;servicePolicyRevision?:string;serviceRemovalId?:string}}
+type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string|null;deliveryFee?:string;customerId?:string;items:Source[];total:string;servicePolicyRevision?:number|null;serviceRateBps?:number|null;serviceBase?:string|null;serviceAmount?:string|null;serviceCurrency?:string|null;serviceRemovalId?:string|null;
   split?:{canRedistribute?:boolean;currency:string;pending?:Pending;parts:Part[];allocationDigest:string;factor?:string;rate:string;protected:boolean}}
 const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
 const primary=control+' bg-pp-primary text-white'
@@ -276,6 +277,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
                 {compareMoney(includedTax,'0',currency)>0&&<> · {t('taxIncluded')} <bdi>{includedTax}</bdi></>}
                 {compareMoney(exclusiveTax,'0',currency)>0&&<> · {t('taxExclusive')} <bdi>{exclusiveTax}</bdi></>}
                 {' · '}{t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
+              {p.serviceAmount!=null&&<p data-testid="split-service">{t('service')} <bdi>{p.serviceAmount} {currency}</bdi></p>}
               {p.saleId&&<p>{t('addedTip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
               {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
                 {p.voided ? <p>{voidedLabel}</p> : <p>{t('balance')} <bdi>{p.outstanding}</bdi></p>}</>}
@@ -309,6 +311,7 @@ function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
   const [tip,setTip]=useState('')
   const [points,setPoints]=useState('')
   const split=bill.split!
+  const service=partServiceFields(bill,part,currency)
   const extra=parseMoneyInput(tip||'0',currency)
   const redeemedPoints=Number(points)||0
   // The redemption is priced before the request, exactly as the server prices it
@@ -343,7 +346,7 @@ function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
       ...(part.saleId?{operation:'later_collection',saleId:part.saleId,expectedOutstanding:part.outstanding}:
         {operation:orders&&bill.status==='closed'?'orders_settlement':'pos_settlement',restaurantBillPartId:part.id,allocatedTotal:part.total,expectedUpdatedAt:bill.updatedAt}),
       total:part.saleId?paid.value:due,additionalTipAmount:extra.value,loyaltyPointsRedeemed:Number(points),
-      creditAmount:advance.value,payments:legs})
+      creditAmount:advance.value,payments:legs,...service})
     if(part.saleId)return write('/api/sales/'+part.saleId+'/payments',{amount:paid.value,creditAmount:advance.value,
       method:compareMoney(paid.value,'0',currency)>0?method:undefined,expectedOutstanding:part.outstanding})
     const cartItems=part.lines.map(l=>{
@@ -355,7 +358,7 @@ function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
     return write('/api/sales',{restaurantOrderId:bill.id,expectedUpdatedAt:bill.updatedAt,orderType:bill.orderType,
       allocationDigest:split.allocationDigest,restaurantBillPartId:part.id,cartItems,customerId:bill.customerId??undefined,
       subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,total:due,confirmZero:zeroInvoice||undefined,loyaltyPointsRedeemed:Number(points)||undefined,
-      tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:legs.length?legs:undefined})
+      tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:legs.length?legs:undefined,...service})
   }
   return <div className="flex flex-wrap items-center gap-2">
     {!zeroInvoice&&<>
@@ -416,7 +419,8 @@ function TerminalRecovery({bill,pending,write}:{bill:Bill;pending:Pending;
       orderType:bill.orderType,allocationDigest:bill.split!.allocationDigest,restaurantBillPartId:part.id,cartItems,
       customerId:bill.customerId??undefined,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,
       total:terms.total,loyaltyPointsRedeemed:terms.loyaltyPointsRedeemed,tipAmount:part.tipAmount,
-      additionalTipAmount:terms.additionalTipAmount,creditAmount:terms.creditAmount,posOpeningEntryId:terms.posOpeningEntryId,payments},false,attemptKey)
+      additionalTipAmount:terms.additionalTipAmount,creditAmount:terms.creditAmount,posOpeningEntryId:terms.posOpeningEntryId,payments,
+      ...partServiceFields(bill,part,bill.split!.currency)},false,attemptKey)
   }
   return <section className="flex flex-wrap gap-2 rounded-lg border p-3">
     <p className="w-full"><bdi>{leg.terminalId} · {t(leg.method)} · {leg.amount} {bill.split!.currency}</bdi></p>
@@ -428,4 +432,20 @@ function TerminalRecovery({bill,pending,write}:{bill:Bill;pending:Pending;
         disabled={!reference.trim()} onClick={()=>{void record(outcome);setReference('')}}>{t(outcome)}</Button>)}
     </>}
   </section>
+}
+
+// The accepted service evidence of a part, shaped for the sale body and the
+// protected payment terms. Legacy parts (null service) send none of it.
+function partServiceFields(bill:Bill,part:Part,currency:string){
+  if(bill.servicePolicyRevision==null||bill.serviceRateBps==null||bill.serviceBase==null||
+    bill.serviceAmount==null||bill.serviceCurrency==null||part.serviceAmount==null)return {}
+  const fields:Record<string,string|number>={
+    serviceAmount:part.serviceAmount,serviceRateBps:Number(bill.serviceRateBps),
+    servicePolicyRevision:String(bill.servicePolicyRevision),
+    ...(bill.serviceRemovalId?{serviceRemovalId:bill.serviceRemovalId}:{}),
+  }
+  if(part.lines.length>0&&part.lines.every(line=>line.serviceEligibleBase!=null)){
+    fields.serviceBase=sumMoney(part.lines.map(line=>line.serviceEligibleBase as string),currency)
+  }
+  return fields
 }

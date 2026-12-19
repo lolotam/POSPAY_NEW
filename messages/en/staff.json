@@ -1214,6 +1214,37 @@
       "sms_settings": "SMS Settings",
       "email_settings": "Email Settings"
     },
+    "serviceChargePostingException": {
+      "title": "Service posting exception",
+      "originalInvoice": "Original invoice",
+      "originalService": "Original service",
+      "refundedService": "Reverted service",
+      "evidenceStatus": "Evidence status",
+      "postingBasis": "Posting basis",
+      "marker": "Marker",
+      "evidenceStatuses": {
+        "missing": "Original posting missing",
+        "unusable": "Original posting unusable"
+      },
+      "postingBases": {
+        "originalPosting": "Original posting",
+        "currentIncomeMapping": "Current income account",
+        "postingDisabled": "Automatic posting disabled"
+      }
+    },
+    "serviceChargeRemoval": {
+      "title": "Service charge removed",
+      "rejectedTitle": "Service charge removal rejected",
+      "amount": "Amount",
+      "reason": "Reason",
+      "reasonCode": "Refusal code",
+      "before": "Before",
+      "after": "After",
+      "offline": "Offline removal",
+      "actionId": "Register action",
+      "device": "Device",
+      "capturedAt": "Captured at"
+    },
     "showing": "Showing {from} to {to} of {total} {count, plural, one {entry} other {entries}}",
     "pageOf": "Page {page} of {total}",
     "previousPage": "Previous page",

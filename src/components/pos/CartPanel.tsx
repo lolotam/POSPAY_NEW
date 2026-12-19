@@ -22,6 +22,7 @@ import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
 import { DeliveryOrderFields, parseDeliveryFee, type DeliveryOrderDraft } from './DeliveryOrderFields'
 import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 import { Button as KitchenButton } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { useLocale, useTranslations } from 'next-intl'
@@ -222,6 +223,7 @@ export function CartPanel({
     deliveryDraft?.id === deliveryBill.id ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
   const moneyLocale = useMoneyLocale()
+  const restaurantServiceCharge = serviceChargeView(deliveryBill, currencyCode)
   // Station 2.7d: the weights and the money of the cart are written through
   // the shared formatting layer, so the grouping and the digits of the text
   // are the ones of the language of the screen.
@@ -840,6 +842,8 @@ export function CartPanel({
               <span>{displayMoney(tax, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
           )}
+          {/* Station 5.2: the accepted service charge of the bill. */}
+          <ServiceChargeRow view={restaurantServiceCharge} className="text-pp-fg-soft" />
           {/* Tip Row (Restaurant) */}
           {config.enableTips && !isReturnMode && onTipChange && (
             <div className="flex justify-between items-center text-pp-fg-soft">

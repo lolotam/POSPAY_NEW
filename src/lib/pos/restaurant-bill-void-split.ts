@@ -26,6 +26,7 @@ import { restaurantBillPartLines, restaurantBillParts, restaurantOrders, sales }
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import type { Bill } from './restaurant-bill'
 import { allocateDeliveryFee, SplitError } from './restaurant-bill-split'
+import { hasServiceSnapshot } from './restaurant-service-charge'
 import {
   insertSplitParts, replacementPartId, splitAllocationDigest, type SplitPartPayload,
 } from './restaurant-bill-split-apply'
@@ -118,13 +119,14 @@ export async function replaceVoidedSplitPart(
   const replacement: SplitPartPayload = {
     id, partNo: 0, mode: 'remaining',
     subtotal: voided.subtotal, discountAmount: voided.discountAmount, taxAmount: voided.taxAmount,
-    tipAmount: voided.tipAmount, deliveryFee: allocation.deliveryFee, total: allocation.total,
-    allocatedTotal: allocation.total,
+    tipAmount: voided.tipAmount, deliveryFee: allocation.deliveryFee, serviceAmount: voided.serviceAmount,
+    total: allocation.total, allocatedTotal: allocation.total,
     lines: lines.map(line => ({
       restaurantOrderItemId: line.restaurantOrderItemId, quantityNumerator: line.quantityNumerator,
       quantityDenominator: line.quantityDenominator, postingQuantity: line.postingQuantity,
       grossAmount: line.grossAmount, discountAmount: line.discountAmount, taxAmount: line.taxAmount,
       taxBreakdown: line.taxBreakdown, total: line.total, allocatedCost: line.allocatedCost,
+      serviceEligibleBase: line.serviceEligibleBase,
     })),
   }
   // The number of the voided part stays with it, so the replacement takes the
@@ -167,6 +169,7 @@ async function writeReplacementDigest(db: TenantDb, input: {
     eq(restaurantBillPartLines.tenantId, tenantId), eq(restaurantBillPartLines.branchId, branchId),
     eq(restaurantBillPartLines.orderId, order.id),
   )).orderBy(restaurantBillPartLines.id)
+  const tracked = hasServiceSnapshot(order)
   const digest = splitAllocationDigest({
     tenantId, branchId, orderId: order.id, operation: 'confirmed', version, edit: 'void-replacement',
     previousDigest: order.splitAllocationDigest, tableId: order.tableId, customerId: order.customerId,
@@ -178,21 +181,34 @@ async function writeReplacementDigest(db: TenantDb, input: {
       quantityNumerator: line.quantityNumerator, quantityDenominator: line.quantityDenominator,
       postingQuantity: line.postingQuantity, grossAmount: line.grossAmount,
       discountAmount: line.discountAmount, taxAmount: line.taxAmount, total: line.total,
+      ...(line.serviceEligibleBase != null ? { serviceEligibleBase: line.serviceEligibleBase } : {}),
     })),
     header: {
       subtotal: order.subtotal, discountAmount: order.discountAmount, taxAmount: order.taxAmount,
       total: order.total, tipAmount: order.tipAmount,
+      ...(tracked ? {
+        servicePolicyRevision: order.servicePolicyRevision, serviceRateBps: order.serviceRateBps,
+        serviceBase: order.serviceBase, serviceAmount: order.serviceAmount, serviceCurrency: order.serviceCurrency,
+      } : {}),
     },
+    ...(tracked ? { service: {
+      policyRevision: order.servicePolicyRevision, rateBps: order.serviceRateBps,
+      base: order.serviceBase, amount: order.serviceAmount, currency: order.serviceCurrency,
+      removed: order.serviceRemovedAt !== null && order.serviceRemovalId !== null,
+      removalId: order.serviceRemovalId,
+    } } : {}),
     tip: order.tipAmount,
     parts: storedParts.map(part => ({
       partNo: part.partNo, mode: part.mode, subtotal: part.subtotal, discountAmount: part.discountAmount,
-      taxAmount: part.taxAmount, tipAmount: part.tipAmount, deliveryFee: part.deliveryFee, total: part.total,
+      taxAmount: part.taxAmount, tipAmount: part.tipAmount, deliveryFee: part.deliveryFee,
+      ...(part.serviceAmount != null ? { serviceAmount: part.serviceAmount } : {}), total: part.total,
       allocatedTotal: part.total,
       lines: storedLines.filter(line => line.partId === part.id).map(line => ({
         restaurantOrderItemId: line.restaurantOrderItemId, quantityNumerator: line.quantityNumerator,
         quantityDenominator: line.quantityDenominator, postingQuantity: line.postingQuantity,
         grossAmount: line.grossAmount, discountAmount: line.discountAmount, taxAmount: line.taxAmount,
         total: line.total, allocatedCost: line.allocatedCost, taxBreakdown: line.taxBreakdown,
+        ...(line.serviceEligibleBase != null ? { serviceEligibleBase: line.serviceEligibleBase } : {}),
       })),
     })),
     discountType: order.discountType, discountValue: order.discountValue, discountReason: order.discountReason,

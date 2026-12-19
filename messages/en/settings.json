@@ -5,6 +5,21 @@
     "changed": "The salon Wamd mobile changed. Verify the new number before sharing payment instructions.",
     "saved": "Wamd mobile saved."
   },
+  "serviceCharge": {
+    "title": "Restaurant service charge",
+    "description": "One restaurant-wide service charge that applies to dine-in orders only.",
+    "enabledLabel": "Enable service charge",
+    "enabledHint": "Disabled by default. Applies to new orders when they are first saved.",
+    "percentageLabel": "Service percentage",
+    "percentageHint": "Greater than 0 and at most 100, with up to two decimals (for example 12.50).",
+    "save": "Save service charge",
+    "saving": "Saving...",
+    "saved": "Service charge policy saved.",
+    "failed": "Could not load or save. Try again.",
+    "stale": "Settings changed. Reload the page before saving.",
+    "invalid": "Enter a valid percentage greater than 0 and at most 100 with up to two decimals.",
+    "forbidden": "You do not hold the settings permission."
+  },
   "offlineIdle": {
     "customerCap": "Customer credit cap",
     "deviceCap": "Shared device credit cap",
@@ -833,6 +848,7 @@
       "manageRestaurantOrders": "Manage Restaurant Orders",
       "takeRestaurantOrders": "Take Restaurant Orders",
       "manageTables": "Manage Tables",
+      "removeServiceCharge": "Remove Service Charge",
       "manageInsuranceEstimates": "Manage Insurance Estimates",
       "manageInsuranceCompanies": "Manage Insurance Companies",
       "manageFiles": "Manage Files",
