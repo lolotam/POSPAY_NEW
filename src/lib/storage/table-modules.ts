@@ -34,6 +34,8 @@ export const TABLE_MODULES: Record<string, ModuleInfo> = {
     color: '#f59e0b',
     tables: {
       items: { label: 'Items', bytesPerRow: 600 },
+      units_of_measure: { label: 'Units of Measure', bytesPerRow: 250 },
+      item_units: { label: 'Item Units', bytesPerRow: 250 },
       categories: { label: 'Categories', bytesPerRow: 200 },
       warehouses: { label: 'Warehouses', bytesPerRow: 250 },
       user_warehouses: { label: 'User Warehouses', bytesPerRow: 100 },

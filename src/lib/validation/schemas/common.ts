@@ -28,6 +28,15 @@ export const optionalUuid = z.union([
   z.string().uuid(),
 ]).nullish()
 
+/** Raw identifier state, used where an explicit null or blank differs from an omitted key. */
+export const identifierInputSchema = z.union([
+  z.undefined().transform(() => ({ kind: 'omitted' as const })),
+  z.null().transform(() => ({ kind: 'null' as const })),
+  z.literal('').transform(() => ({ kind: 'blank' as const })),
+  z.string().uuid().transform((value) => ({ kind: 'valid' as const, value })),
+  z.string().transform(() => ({ kind: 'malformed' as const })),
+])
+
 /**
  * The optional branch filter of a report route: the id of a branch of the
  * tenant, or "all" for every branch. An absent parameter means every branch,

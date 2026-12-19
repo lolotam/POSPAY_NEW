@@ -27,7 +27,12 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
 10. The document-number counter advisory lock — `nextCounterNumber`
    (`src/lib/db/document-number.ts:278`), whose lock is taken in `incrementCounter`
    (`src/lib/db/document-number.ts:226`).
-11. `items` / `warehouse_stock`.
+10a. Units of measure namespace advisory keys — sorted tenant namespace keys for barcode, PLU,
+   item match, auto-created lookup, unit-code and serial uniqueness, including absent keys.
+11a. `items` — all affected rows, sorted by identifier.
+11b. Referenced `units_of_measure` and `item_units` — sorted by identifier.
+11c. `warehouse_stock` — sorted by item and warehouse.
+11d. Applicable serial rows — sorted by identifier.
 12. `tenant_usage` — the row the `track_storage` trigger (AFTER INSERT OR DELETE) updates on
     every insert into a tracked table. The inserts into those tables therefore go after the
     stock locks and before the accounts of the ledger.
@@ -36,6 +41,8 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
     in `createGLEntries`), and the `fiscal_years` rows `FOR KEY SHARE`
     (`src/lib/accounting/gl.ts:403`) that precede them inside the same plan. Then the
     writes themselves.
+
+Station 6.1 adds the positions 10a and 11a–11d as subpositions of the existing order; they do not move the established shift, order, invoice, customer, counter, stock or ledger anchors. A whole request locks items first (`FOR UPDATE`), then vocabulary and mappings, then warehouse stock, then serials. Deferred base-integrity triggers verify the locked final state and take no later locks.
 
 Every series of documents has a counter key of its own — `'INV'` and `'RTN'` for the
 invoices and the returns, `'WO'` for the work orders — so two requests that number
