@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -471,6 +471,29 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await dismissAmbiguousCancel()
     expect(screen.getByTestId('pos-payment')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Running bills' })).toBeDisabled()
+  }, 30000)
+
+  it.each([409, 404])('unlocks the register when the retried cancel gets a final %i after an ambiguous outcome', async status => {
+    const user = await dismissAmbiguousCancel()
+    expect(screen.getByTestId('pos-payment')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    const retry = within(dialog).getByRole('button', { name: 'Cancel order' })
+    expect(retry).toBeEnabled()
+    cancelFailure = { status, body: { code: status === 409 ? 'CONFLICT' : 'NOT_FOUND' } }
+    await user.click(retry)
+    await within(dialog).findByRole('alert')
+    await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Running bills' })).toBeEnabled())
+  }, 30000)
+
+  it('starts without the in-memory cancel attempt after a reload and keeps the server bill', async () => {
+    await dismissAmbiguousCancel()
+    expect(screen.getByTestId('pos-payment')).toBeDisabled()
+    cleanup()
+    await renderBoundOrder()
+    expect(screen.getByText('Shawarma')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Running bills' })).toBeEnabled())
   }, 30000)
 
   it('GR-R2-001 ignores late split events and keeps the original cancel available', async () => {
