@@ -487,3 +487,346 @@ describe('migration ownership preflight (UOM_PREFLIGHT_FAILED)', () => {
     }, { reason: 'item_tenant_mismatch', ids: [] })
   })
 })
+
+describe('migration reviewer regressions: legacy duplicates, labels, counters, recipes and deferred timing', () => {
+  let pg: PGlite
+  let a: UomTenantFixture
+  let itemDupBarcode: string
+  let itemDupCross: string
+  let itemDupPlu1: string
+  let itemDupPlu2: string
+  let itemBox: string
+  let itemSind: string
+  let itemAlba: string
+  let recipeItem: string
+  let recipePcsItem: string
+  let recipeId: string
+  let recipeIngredientId: string
+  let recipeUnresolvedId: string
+  let recipeItemChangeId: string
+  let poId: string
+  let baseRecipeMappingId: string
+
+  beforeAll(async () => {
+    pg = await createMigratedPglite({ until: '0182_service_deposits' })
+    a = await createUomTenant(pg, 'uom-legacy-regressions')
+    itemDupBarcode = await createLegacyItem(pg, a.tenantId, {
+      name: 'Legacy Barcode Owner', unit: null, barcode: 'LEG-DUP-1', pluCode: 'PLU-A',
+    })
+    itemDupCross = await createLegacyItem(pg, a.tenantId, {
+      name: 'Legacy Cross Owner', unit: '', barcode: 'LEG-OTHER-2', pluCode: 'LEG-DUP-1',
+    })
+    itemDupPlu1 = await createLegacyItem(pg, a.tenantId, {
+      name: 'Legacy PLU One', unit: '   ', pluCode: 'LEG-PLU-9',
+    })
+    itemDupPlu2 = await createLegacyItem(pg, a.tenantId, {
+      name: 'Legacy PLU Two', unit: null, pluCode: 'LEG-PLU-9',
+    })
+    itemBox = await createLegacyItem(pg, a.tenantId, { name: 'English Box', unit: 'box' })
+    itemSind = await createLegacyItem(pg, a.tenantId, { name: 'Arabic Box', unit: 'صندوق' })
+    itemAlba = await createLegacyItem(pg, a.tenantId, { name: 'Arabic Tin', unit: ARABIC_BOX_LABEL })
+    recipeItem = await createLegacyItem(pg, a.tenantId, { name: 'Recipe Kg', unit: 'kg' })
+    recipePcsItem = await createLegacyItem(pg, a.tenantId, { name: 'Recipe Pcs', unit: 'pcs' })
+    recipeId = (await pg.query<{ id: string }>(
+      "INSERT INTO recipes (tenant_id, name, item_id) VALUES ($1, 'Migration Recipe', $2) RETURNING id",
+      [a.tenantId, recipeItem],
+    )).rows[0].id
+    recipeIngredientId = (await pg.query<{ id: string }>(
+      `INSERT INTO recipe_ingredients (tenant_id, recipe_id, ingredient_item_id, quantity, unit)
+       VALUES ($1, $2, $3, 2.5000, 'kg') RETURNING id`,
+      [a.tenantId, recipeId, recipeItem],
+    )).rows[0].id
+    recipeUnresolvedId = (await pg.query<{ id: string }>(
+      `INSERT INTO recipe_ingredients (tenant_id, recipe_id, ingredient_item_id, quantity, unit)
+       VALUES ($1, $2, $3, 1.0000, 'litre') RETURNING id`,
+      [a.tenantId, recipeId, recipeItem],
+    )).rows[0].id
+    recipeItemChangeId = (await pg.query<{ id: string }>(
+      `INSERT INTO recipe_ingredients (tenant_id, recipe_id, ingredient_item_id, quantity, unit)
+       VALUES ($1, $2, $3, 1.0000, 'kg') RETURNING id`,
+      [a.tenantId, recipeId, recipeItem],
+    )).rows[0].id
+    await migrate(pg)
+    await pg.query(`CREATE TABLE uom_deferred_probe (
+      id serial PRIMARY KEY,
+      probe integer,
+      CONSTRAINT uom_deferred_probe_uq UNIQUE (probe) DEFERRABLE INITIALLY IMMEDIATE
+    )`)
+    await pg.query('INSERT INTO uom_deferred_probe (probe) VALUES (1)')
+    poId = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_orders (tenant_id, order_no, supplier_id, warehouse_id, branch_id)
+       VALUES ($1, 'PO-REG-1', $2, $3, $4) RETURNING id`,
+      [a.tenantId, a.supplierId, a.warehouseId, a.branchId],
+    )).rows[0].id
+    baseRecipeMappingId = (await pg.query<{ id: string }>(
+      `SELECT id FROM item_units WHERE tenant_id = $1 AND item_id = $2 AND is_base`,
+      [a.tenantId, recipeItem],
+    )).rows[0].id
+  }, 240000)
+
+  afterAll(async () => {
+    if (pg) await pg.close()
+  })
+
+  it('migrates legacy duplicate barcodes and PLUs and only rejects new or changed identifier claims', async () => {
+    expect(await tableCount(pg, 'item_units', a.tenantId)).toBeGreaterThanOrEqual(9)
+    // Unrelated updates on legacy ambiguous rows must still succeed after migration.
+    await pg.query('UPDATE items SET cost_price = cost_price + 0.100 WHERE id = $1', [itemDupBarcode])
+    await pg.query('UPDATE items SET cost_price = cost_price + 0.100 WHERE id = $1', [itemDupCross])
+    await pg.query('UPDATE items SET cost_price = cost_price + 0.100 WHERE id = $1', [itemDupPlu1])
+    await pg.query('UPDATE items SET cost_price = cost_price + 0.100 WHERE id = $1', [itemDupPlu2])
+
+    await pg.query("UPDATE items SET plu_code = 'PLU-NEW' WHERE id = $1", [itemDupCross])
+    await expect(pg.query("UPDATE items SET plu_code = 'LEG-DUP-1' WHERE id = $1", [itemDupCross]))
+      .rejects.toMatchObject({ code: '23505', message: expect.stringContaining('UOM_BARCODE_DUPLICATE') })
+    await expect(createLegacyItem(pg, a.tenantId, {
+      name: 'New Duplicate Claim', unit: 'pcs', pluCode: 'LEG-DUP-1',
+    })).rejects.toMatchObject({ code: '23505', message: expect.stringContaining('UOM_BARCODE_DUPLICATE') })
+    const stillLegacyLabels = await pg.query<{ unit: string }>(
+      'SELECT unit FROM items WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ORDER BY id',
+      [a.tenantId, [itemDupBarcode, itemDupCross, itemDupPlu1, itemDupPlu2]],
+    )
+    expect(stillLegacyLabels.rows.map((row) => row.unit)).toEqual(['pcs', 'pcs', 'pcs', 'pcs'])
+  })
+
+  it('preserves distinct Arabic packaging labels while reusing equivalent canonical codes', async () => {
+    const rows = (await pg.query<{
+      item_id: string
+      unit_code: string
+      name_en: string
+      name_ar: string
+      unit_id: string
+    }>(
+      `SELECT i.id AS item_id, u.code AS unit_code, u.name_en, u.name_ar, u.id AS unit_id
+       FROM items i
+       JOIN item_units m ON m.tenant_id = i.tenant_id AND m.item_id = i.id AND m.is_base
+       JOIN units_of_measure u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+       WHERE i.tenant_id = $1 AND i.id = ANY($2::uuid[])`,
+      [a.tenantId, [itemBox, itemSind, itemAlba]],
+    )).rows
+    const byItem = new Map(rows.map((row) => [row.item_id, row]))
+    const box = byItem.get(itemBox)
+    const sind = byItem.get(itemSind)
+    const alba = byItem.get(itemAlba)
+    expect(alba?.name_ar).toBe(ARABIC_BOX_LABEL)
+    expect(sind?.name_ar).toBe('صندوق')
+    expect(alba?.unit_id).not.toBe(sind?.unit_id)
+    expect(box?.unit_code).toBe('box')
+    const labels = await pg.query<{ name_ar: string }>(
+      'SELECT name_ar FROM units_of_measure WHERE tenant_id = $1 ORDER BY name_ar',
+      [a.tenantId],
+    )
+    expect(labels.rows.map((row) => row.name_ar)).toEqual(
+      expect.arrayContaining([ARABIC_BOX_LABEL, 'صندوق']),
+    )
+  })
+
+  it('retains the received quantity default and keeps legacy cumulative counters synchronized', async () => {
+    const legacyLine = (await pg.query<{
+      id: string
+      received_quantity: string
+      received_base_quantity: string
+    }>(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Legacy Counter', 10.000, 1.000, 10.000)
+       RETURNING id, received_quantity::text AS received_quantity, received_base_quantity::text AS received_base_quantity`,
+      [a.tenantId, poId, recipeItem],
+    )).rows[0]
+    expect(legacyLine.received_quantity).toBe('0.000')
+    expect(legacyLine.received_base_quantity).toBe('0.000')
+    await pg.query('UPDATE purchase_order_items SET received_quantity = 2.500 WHERE id = $1', [legacyLine.id])
+    const synced = (await pg.query<{ received_quantity: string; received_base_quantity: string }>(
+      `SELECT received_quantity::text AS received_quantity, received_base_quantity::text AS received_base_quantity
+       FROM purchase_order_items WHERE id = $1`,
+      [legacyLine.id],
+    )).rows[0]
+    expect(synced).toEqual({ received_quantity: '2.500', received_base_quantity: '2.500' })
+
+    const structuredLine = (await pg.query<{ id: string }>(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, item_id, item_name, quantity,
+          received_quantity, received_base_quantity, unit_price, total,
+          item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity)
+       VALUES ($1, $2, $3, 'Structured Counter', 2.000, 1.000, 24.000, 1.000, 2.000,
+          $4, 'kg', 'kg', 1, 0.0010, 1, 2.000) RETURNING id`,
+      [a.tenantId, poId, recipeItem, baseRecipeMappingId],
+    )).rows[0]
+    await pg.query('UPDATE purchase_order_items SET received_quantity = 2.000 WHERE id = $1', [structuredLine.id])
+    const structuredAfter = (await pg.query<{ received_quantity: string; received_base_quantity: string }>(
+      `SELECT received_quantity::text AS received_quantity, received_base_quantity::text AS received_base_quantity
+       FROM purchase_order_items WHERE id = $1`,
+      [structuredLine.id],
+    )).rows[0]
+    expect(structuredAfter).toEqual({ received_quantity: '2.000', received_base_quantity: '24.000' })
+
+    const soId = (await pg.query<{ id: string }>(
+      `INSERT INTO sales_orders (tenant_id, order_no, warehouse_id, customer_id, subtotal, total)
+       VALUES ($1, 'SO-REG-1', $2, $3, 5.000, 5.000) RETURNING id`,
+      [a.tenantId, a.warehouseId, a.customerId],
+    )).rows[0].id
+    const legacySoLine = (await pg.query<{
+      id: string
+      fulfilled_quantity: string
+      fulfilled_base_quantity: string
+    }>(
+      `INSERT INTO sales_order_items (tenant_id, sales_order_id, item_id, item_name, quantity, fulfilled_quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Legacy Fulfilment', 5.000, 1.000, 1.000, 5.000)
+       RETURNING id, fulfilled_quantity::text AS fulfilled_quantity, fulfilled_base_quantity::text AS fulfilled_base_quantity`,
+      [a.tenantId, soId, recipeItem],
+    )).rows[0]
+    expect(legacySoLine.fulfilled_quantity).toBe('1.000')
+    expect(legacySoLine.fulfilled_base_quantity).toBe('1.000')
+    await pg.query('UPDATE sales_order_items SET fulfilled_quantity = 3.500 WHERE id = $1', [legacySoLine.id])
+    const soSynced = (await pg.query<{ fulfilled_quantity: string; fulfilled_base_quantity: string }>(
+      `SELECT fulfilled_quantity::text AS fulfilled_quantity, fulfilled_base_quantity::text AS fulfilled_base_quantity
+       FROM sales_order_items WHERE id = $1`,
+      [legacySoLine.id],
+    )).rows[0]
+    expect(soSynced).toEqual({ fulfilled_quantity: '3.500', fulfilled_base_quantity: '3.500' })
+
+    const structuredSoLine = (await pg.query<{ id: string }>(
+      `INSERT INTO sales_order_items (tenant_id, sales_order_id, item_id, item_name, quantity,
+          fulfilled_quantity, fulfilled_base_quantity, unit_price, total,
+          item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity)
+       VALUES ($1, $2, $3, 'Structured Fulfilment', 2.000, 1.000, 12.000, 1.000, 2.000,
+          $4, 'kg', 'kg', 1, 0.0010, 1, 2.000) RETURNING id`,
+      [a.tenantId, soId, recipeItem, baseRecipeMappingId],
+    )).rows[0]
+    await pg.query('UPDATE sales_order_items SET fulfilled_quantity = 2.000 WHERE id = $1', [structuredSoLine.id])
+    const structuredSoAfter = (await pg.query<{ fulfilled_quantity: string; fulfilled_base_quantity: string }>(
+      `SELECT fulfilled_quantity::text AS fulfilled_quantity, fulfilled_base_quantity::text AS fulfilled_base_quantity
+       FROM sales_order_items WHERE id = $1`,
+      [structuredSoLine.id],
+    )).rows[0]
+    expect(structuredSoAfter).toEqual({ fulfilled_quantity: '2.000', fulfilled_base_quantity: '12.000' })
+  })
+
+  it('recomputes recipe snapshots atomically when quantity, unit or ingredient item changes', async () => {
+    const matchedBefore = (await pg.query<{
+      item_unit_id: string | null
+      conversion_factor: string | null
+      base_quantity: string | null
+      base_unit_code: string | null
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor,
+              base_quantity::text AS base_quantity, base_unit_code
+       FROM recipe_ingredients WHERE id = $1`,
+      [recipeIngredientId],
+    )).rows[0]
+    expect(matchedBefore).toMatchObject({
+      conversion_factor: '1.000000000', base_quantity: '2.5000000000000', base_unit_code: 'kg',
+    })
+    const gramUnitId = (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'g', 'Gram', 'غرام') RETURNING id`,
+      [a.tenantId],
+    )).rows[0].id
+    const gramMappingId = (await pg.query<{ id: string }>(
+      `INSERT INTO item_units (tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+          is_base, allow_purchase, allow_sale, allow_consumption, is_default_purchase, is_default_sale, is_active, version)
+       VALUES ($1, $2, $3, 0.001, 0.0010, false, true, true, true, false, false, true, 1) RETURNING id`,
+      [a.tenantId, recipeItem, gramUnitId],
+    )).rows[0].id
+
+    await pg.query("UPDATE recipe_ingredients SET unit = 'g' WHERE id = $1", [recipeIngredientId])
+    const gramRow = (await pg.query<{
+      item_unit_id: string
+      conversion_factor: string
+      base_quantity: string
+      base_unit_code: string
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor,
+              base_quantity::text AS base_quantity, base_unit_code
+       FROM recipe_ingredients WHERE id = $1`,
+      [recipeIngredientId],
+    )).rows[0]
+    expect(gramRow).toEqual({
+      item_unit_id: gramMappingId,
+      conversion_factor: '0.001000000',
+      base_quantity: '0.0025000000000',
+      base_unit_code: 'kg',
+    })
+
+    await pg.query(`UPDATE recipe_ingredients SET quantity = 3000.0000 WHERE id = $1`, [recipeIngredientId])
+    expect((await pg.query<{ base_quantity: string }>(
+      'SELECT base_quantity::text AS base_quantity FROM recipe_ingredients WHERE id = $1', [recipeIngredientId],
+    )).rows[0].base_quantity).toBe('3.0000000000000')
+
+    await pg.query("UPDATE recipe_ingredients SET unit = 'kg' WHERE id = $1", [recipeIngredientId])
+    expect((await pg.query<{
+      conversion_factor: string
+      base_quantity: string
+      base_unit_code: string
+    }>(
+      `SELECT conversion_factor::text AS conversion_factor, base_quantity::text AS base_quantity, base_unit_code
+       FROM recipe_ingredients WHERE id = $1`, [recipeIngredientId],
+    )).rows[0]).toEqual({
+      conversion_factor: '1.000000000', base_quantity: '3000.0000000000000', base_unit_code: 'kg',
+    })
+
+    // Changing the ingredient item re-resolves or clears the snapshot without violating the composite FK.
+    await pg.query('UPDATE recipe_ingredients SET ingredient_item_id = $2 WHERE id = $1', [recipeItemChangeId, recipePcsItem])
+    const cleared = (await pg.query<{
+      item_unit_id: string | null
+      conversion_factor: string | null
+      base_quantity: string | null
+      base_unit_code: string | null
+      unit_version: number | null
+      quantity_increment: string | null
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor, base_quantity::text AS base_quantity,
+              base_unit_code, unit_version, quantity_increment::text AS quantity_increment
+       FROM recipe_ingredients WHERE id = $1`,
+      [recipeItemChangeId],
+    )).rows[0]
+    expect(cleared).toEqual({
+      item_unit_id: null, conversion_factor: null, base_quantity: null,
+      base_unit_code: null, unit_version: null, quantity_increment: null,
+    })
+    await pg.query("UPDATE recipe_ingredients SET unit = 'pcs' WHERE id = $1", [recipeItemChangeId])
+    const resolvedPcs = (await pg.query<{
+      item_unit_id: string
+      conversion_factor: string
+      base_quantity: string
+      base_unit_code: string
+    }>(
+      `SELECT item_unit_id, conversion_factor::text AS conversion_factor,
+              base_quantity::text AS base_quantity, base_unit_code
+       FROM recipe_ingredients WHERE id = $1`,
+      [recipeItemChangeId],
+    )).rows[0]
+    expect(resolvedPcs.conversion_factor).toBe('1.000000000')
+    expect(resolvedPcs.base_quantity).toBe('1.0000000000000')
+    expect(resolvedPcs.base_unit_code).toBe('pcs')
+    await pg.query(`UPDATE recipe_ingredients SET quantity = 2.5000 WHERE id = $1`, [recipeItemChangeId])
+    expect((await pg.query<{ base_quantity: string }>(
+      'SELECT base_quantity::text AS base_quantity FROM recipe_ingredients WHERE id = $1', [recipeItemChangeId],
+    )).rows[0].base_quantity).toBe('2.5000000000000')
+
+    // An unresolved historical recipe row remains readable and can be resolved explicitly later.
+    expect((await pg.query<{ item_unit_id: string | null }>(
+      'SELECT item_unit_id FROM recipe_ingredients WHERE id = $1', [recipeUnresolvedId],
+    )).rows[0].item_unit_id).toBeNull()
+    await pg.query("UPDATE recipe_ingredients SET unit = 'kg' WHERE id = $1", [recipeUnresolvedId])
+    expect((await pg.query<{
+      item_unit_id: string | null
+      base_quantity: string | null
+    }>(
+      `SELECT item_unit_id, base_quantity::text AS base_quantity
+       FROM recipe_ingredients WHERE id = $1`, [recipeUnresolvedId],
+    )).rows[0]).toEqual({ item_unit_id: baseRecipeMappingId, base_quantity: '1.0000000000000' })
+  })
+
+  it('restores deferred constraint timing for later migrations in the same transaction', async () => {
+    // The probe constraint is initially immediate; only a restored SET CONSTRAINTS ALL DEFERRED
+    // lets the duplicate row wait until commit instead of failing inside the transaction.
+    let duplicateInserted = false
+    await expect(pg.transaction(async (tx) => {
+      await applyJournaledMigration(tx, MIGRATION)
+      await tx.query('INSERT INTO uom_deferred_probe (probe) VALUES (1)')
+      duplicateInserted = true
+      throw new Error('ROLLBACK_DEFERRED_PROBE')
+    })).rejects.toThrow('ROLLBACK_DEFERRED_PROBE')
+    expect(duplicateInserted).toBe(true)
+    expect((await pg.query('SELECT probe FROM uom_deferred_probe')).rows).toEqual([{ probe: 1 }])
+  })
+})

@@ -33545,11 +33545,11 @@
         },
         "purchase_items_uom_values": {
           "name": "purchase_items_uom_values",
-          "value": "conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')"
+          "value": "conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')"
         },
         "purchase_items_components": {
           "name": "purchase_items_components",
-          "value": "allocated_components IS NULL OR jsonb_typeof(allocated_components) = 'object'"
+          "value": "allocated_components IS NULL OR public.uom_component_evidence_valid(allocated_components)"
         }
       },
       "isRLSEnabled": false
@@ -33599,7 +33599,8 @@
           "name": "received_quantity",
           "type": "numeric(12, 3)",
           "primaryKey": false,
-          "notNull": false
+          "notNull": false,
+          "default": "'0'"
         },
         "received_base_quantity": {
           "name": "received_base_quantity",
@@ -33834,7 +33835,7 @@
         },
         "purchase_order_items_components": {
           "name": "purchase_order_items_components",
-          "value": "ordered_components IS NULL OR jsonb_typeof(ordered_components) = 'object'"
+          "value": "ordered_components IS NULL OR public.uom_component_evidence_valid(ordered_components)"
         }
       },
       "isRLSEnabled": false
@@ -34618,7 +34619,7 @@
         },
         "purchase_receipt_items_components": {
           "name": "purchase_receipt_items_components",
-          "value": "(received_components IS NULL OR jsonb_typeof(received_components) = 'object') AND (accepted_components IS NULL OR jsonb_typeof(accepted_components) = 'object')"
+          "value": "(received_components IS NULL OR public.uom_component_evidence_valid(received_components)) AND (accepted_components IS NULL OR public.uom_component_evidence_valid(accepted_components))"
         }
       },
       "isRLSEnabled": false
@@ -40728,7 +40729,7 @@
         },
         "sale_items_uom_values": {
           "name": "sale_items_uom_values",
-          "value": "conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')"
+          "value": "conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')"
         },
         "sale_items_pricing_basis": {
           "name": "sale_items_pricing_basis",
@@ -40736,7 +40737,7 @@
         },
         "sale_items_cogs": {
           "name": "sale_items_cogs",
-          "value": "(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric))"
+          "value": "(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL)"
         },
         "sale_items_measurement": {
           "name": "sale_items_measurement",

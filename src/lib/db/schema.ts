@@ -2907,9 +2907,9 @@ export const saleItems = pgTable('sale_items', {
   foreignKey({ name: 'sale_items_sales_order_item_fk', columns: [table.tenantId, table.salesOrderItemId], foreignColumns: [salesOrderItems.tenantId, salesOrderItems.id] }),
   check('sale_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
   check('sale_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
-  check('sale_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('sale_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
   check('sale_items_pricing_basis', sql`pricing_base_amount IS NULL OR (pricing_base_amount >= 0 AND pricing_base_amount < 'Infinity'::numeric)`),
-  check('sale_items_cogs', sql`(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric))`),
+  check('sale_items_cogs', sql`(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL)`),
   check('sale_items_measurement', sql`(measured_quantity IS NULL AND measurement_unit_code IS NULL) OR (measured_quantity IS NOT NULL AND measured_quantity > 0 AND measured_quantity < 'Infinity'::numeric AND measurement_unit_code IS NOT NULL AND btrim(measurement_unit_code) <> '')`),
 ])
 
@@ -5213,8 +5213,8 @@ export const purchaseItems = pgTable('purchase_items', {
   foreignKey({ name: 'purchase_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
   check('purchase_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
   check('purchase_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
-  check('purchase_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
-  check('purchase_items_components', sql`allocated_components IS NULL OR jsonb_typeof(allocated_components) = 'object'`),
+  check('purchase_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('purchase_items_components', sql`allocated_components IS NULL OR public.uom_component_evidence_valid(allocated_components)`),
 ])
 
 // ==================== PURCHASE ORDERS ====================
@@ -5265,7 +5265,7 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  receivedQuantity: decimal('received_quantity', { precision: 12, scale: 3 }),
+  receivedQuantity: decimal('received_quantity', { precision: 12, scale: 3 }).default('0'),
   receivedBaseQuantity: decimal('received_base_quantity', { precision: 12, scale: 3 }),
   orderedComponents: jsonb('ordered_components'),
   ...uomCommercialSnapshotColumns(),
@@ -5285,7 +5285,7 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
   check('purchase_order_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
   check('purchase_order_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
   check('purchase_order_items_received_base', sql`received_base_quantity IS NULL OR (received_base_quantity >= 0 AND received_base_quantity < 'Infinity'::numeric)`),
-  check('purchase_order_items_components', sql`ordered_components IS NULL OR jsonb_typeof(ordered_components) = 'object'`),
+  check('purchase_order_items_components', sql`ordered_components IS NULL OR public.uom_component_evidence_valid(ordered_components)`),
 ])
 
 // Purchase payments for tracking payment history
@@ -5432,7 +5432,7 @@ export const purchaseReceiptItems = pgTable('purchase_receipt_items', {
   check('purchase_receipt_items_base_quantities', sql`(base_quantity_received IS NULL AND base_quantity_accepted IS NULL AND base_quantity_rejected IS NULL) OR (base_quantity_received IS NOT NULL AND base_quantity_accepted IS NOT NULL AND base_quantity_rejected IS NOT NULL AND base_quantity_received = base_quantity_accepted + base_quantity_rejected AND base_quantity_accepted >= 0 AND base_quantity_rejected >= 0 AND base_quantity_received < 'Infinity'::numeric)`),
   check('purchase_receipt_items_uom_base_quantities', sql`item_unit_id IS NULL OR (base_quantity_received IS NOT NULL AND base_quantity_accepted IS NOT NULL AND base_quantity_rejected IS NOT NULL)`),
   check('purchase_receipt_items_values', sql`(unit_price IS NULL OR (unit_price >= 0 AND unit_price < 'Infinity'::numeric)) AND (received_value IS NULL OR (received_value >= 0 AND received_value < 'Infinity'::numeric)) AND (accepted_value IS NULL OR (accepted_value >= 0 AND accepted_value < 'Infinity'::numeric))`),
-  check('purchase_receipt_items_components', sql`(received_components IS NULL OR jsonb_typeof(received_components) = 'object') AND (accepted_components IS NULL OR jsonb_typeof(accepted_components) = 'object')`),
+  check('purchase_receipt_items_components', sql`(received_components IS NULL OR public.uom_component_evidence_valid(received_components)) AND (accepted_components IS NULL OR public.uom_component_evidence_valid(accepted_components))`),
 ])
 
 export const stockMovements = pgTable('stock_movements', {

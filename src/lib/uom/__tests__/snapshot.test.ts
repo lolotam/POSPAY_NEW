@@ -169,6 +169,36 @@ describe('US8 FR-015 FR-089 structured snapshots and historical authority', () =
     expectCode(() => validateAcceptedSnapshot({ ...snapshot, conversionFactor: '0' }), 'UOM_SNAPSHOT_INVALID')
   })
 
+  it('builds and validates signed base quantities for returns only when allowed', () => {
+    const negative = buildStructuredSnapshot({
+      itemId: ITEM_UNIT,
+      itemUnitId: ITEM_UNIT,
+      unitCode: 'carton',
+      baseUnitCode: 'pcs',
+      conversionFactor: '24',
+      quantityIncrement: '1',
+      unitVersion: 3,
+      quantity: '-2',
+      whole: true,
+      allowNegative: true,
+    })
+    expect(negative.baseQuantity).toBe('-48.000')
+    expect(validateAcceptedSnapshot(negative, { quantity: '-2' }).baseMills).toBe(BigInt(-48000))
+    expect(resolveAcceptedBaseQuantity(negative, '-2').baseMills).toBe(BigInt(-48000))
+    expectCode(() => resolveAcceptedBaseQuantity(negative, '2'), 'UOM_SNAPSHOT_INVALID')
+    expectCode(() => buildStructuredSnapshot({
+      itemId: ITEM_UNIT,
+      itemUnitId: ITEM_UNIT,
+      unitCode: 'carton',
+      baseUnitCode: 'pcs',
+      conversionFactor: '24',
+      quantityIncrement: '1',
+      unitVersion: 3,
+      quantity: '-2',
+      whole: true,
+    }), 'UOM_SNAPSHOT_INVALID')
+  })
+
   it('keeps historical snapshots authoritative after configuration changes', () => {
     const snapshot = built()
     // Current catalogue factor changes to 20; the accepted snapshot stays at 24.

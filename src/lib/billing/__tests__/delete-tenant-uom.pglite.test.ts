@@ -151,7 +151,7 @@ async function populateTenant(pgInstance: PGlite, tenant: UomTenantFixture): Pro
         original_purchase_item_id, purchase_order_item_id, purchase_receipt_item_id, unit_price, total,
         item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version, base_quantity)
      VALUES ($1, $2, $3, 'Tracked Item', -1.000, $4, $5, $6, 1.000, -1.000,
-        $7, $8, $8, 1, $9, $10, 1.000) RETURNING id`,
+        $7, $8, $8, 1, $9, $10, -1.000) RETURNING id`,
     [
       tenant.tenantId, returnPurchaseId, itemId, purchaseItemId, poLineId, receiptItemId,
       mapping.id, unitCode, mapping.quantity_increment, mapping.version,
@@ -201,7 +201,7 @@ async function populateTenant(pgInstance: PGlite, tenant: UomTenantFixture): Pro
     `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, original_sale_item_id,
         unit_price, total, base_quantity, pricing_base_amount,
         item_unit_id, unit_code, base_unit_code, conversion_factor, quantity_increment, unit_version)
-     VALUES ($1, $2, $3, 'Tracked Item', -1.000, $4, 1.000, -1.000, 1.000, 1.000,
+     VALUES ($1, $2, $3, 'Tracked Item', -1.000, $4, 1.000, -1.000, -1.000, 1.000,
         $5, $6, $6, 1, $7, $8) RETURNING id`,
     [
       tenant.tenantId, returnSaleId, itemId, saleItemId, mapping.id, unitCode,

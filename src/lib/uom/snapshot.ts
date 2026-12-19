@@ -212,6 +212,7 @@ export interface BuildStructuredSnapshotInput {
   unitVersion: number
   quantity: string
   whole?: boolean
+  allowNegative?: boolean
 }
 
 export function buildStructuredSnapshot(input: BuildStructuredSnapshotInput): StructuredUnitSnapshot {
@@ -248,13 +249,17 @@ export function buildStructuredSnapshot(input: BuildStructuredSnapshotInput): St
     throw uomError('UOM_SNAPSHOT_INVALID', 'quantityIncrement is invalid')
   }
   if (typeof input.quantity !== 'string') throw uomError('UOM_SNAPSHOT_INVALID', 'quantity is invalid')
+  const allowNegative = input.allowNegative ?? false
   let quantity: ExactDecimal
   try {
-    quantity = parseQuantity(input.quantity)
+    quantity = parseQuantity(input.quantity, { allowNegative })
   } catch {
     throw uomError('UOM_SNAPSHOT_INVALID', 'quantity is invalid')
   }
-  const base = requireInventoryQuantity(convertToBaseExact(quantity, factor), { whole: input.whole ?? false })
+  const base = requireInventoryQuantity(convertToBaseExact(quantity, factor), {
+    whole: input.whole ?? false,
+    allowNegative,
+  })
 
   return {
     ...(input.itemId !== undefined ? { itemId: input.itemId } : {}),
