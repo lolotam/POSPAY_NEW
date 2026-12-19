@@ -27,13 +27,13 @@ A stock manager can explain what went into each finished unit. A technician can 
 
 ## Decision boundary
 
-**2026-12-19 · PM interim pick: option 1 (the proposal below) for all three, PENDING OWNER CONFIRMATION by card.** The eight answers above are unchanged. The specification is drafted on these proposals; any owner change will be applied before implementation.
+The eight answers above are unchanged. The specification is drafted on these proposals; any owner change will be applied before implementation.
 
 | Card | Proposed rule and affected cases |
 |---|---|
-| Q7 shortage | Reject confirmation or replacement atomically with 409 `MATERIAL_RESERVATION_SHORTAGE`, show the missing amount and allow retry after replenishment. FR-013, AC-033, AC-034, AC-036, AC-081. |
-| Q8 partial refund | Resolve the whole occurrence once at the first accepted linked quantity refund. AC-049 uses two exact half-quantity refunds. |
-| Salon interruption | Preserve the existing arrived-to-completed transition with actual use. Apply disposition on a permitted linked refund or void. AC-090. |
+| Q7 shortage | **PM interim pick option 1, pending owner card 2026-12-19**. Reject confirmation or replacement atomically with 409 `MATERIAL_RESERVATION_SHORTAGE`, show the missing amount and allow retry after replenishment. FR-013, AC-033, AC-034, AC-036, AC-081. |
+| Q8 partial refund | **PM interim pick option 1, pending owner card 2026-12-19**. Resolve the whole occurrence once at the first accepted linked quantity refund. AC-049 uses two exact half-quantity refunds. |
+| Salon interruption | **PM interim pick option 1, pending owner card 2026-12-19**. Preserve the existing arrived-to-completed transition with actual use. Apply disposition on a permitted linked refund or void. AC-090. |
 
 All references to these three proposals in the plan, contracts, model and tasks are conditional on confirmation. They are separate from the original owner answers.
 
