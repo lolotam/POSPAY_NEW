@@ -1,4 +1,4 @@
--- 0190: legacy (pre-units-of-measure) document lines are editable again.
+-- 0184: legacy (pre-units-of-measure) document lines are editable again.
 -- 0183 guarded every non-null listed column even on rows whose item_unit_id is NULL,
 -- which blocked ordinary edits of legacy sale, order and purchase lines (prod bug).
 -- Rows carrying a snapshot (item_unit_id NOT NULL) and tables without item_unit_id stay frozen.
@@ -14,7 +14,7 @@ DECLARE
   v_structured BOOLEAN := COALESCE(jsonb_typeof(v_old -> 'item_unit_id'), '') NOT IN ('', 'null');
   v_changed TEXT;
 BEGIN
-  -- 0190: a line without a units-of-measure snapshot (legacy, item_unit_id NULL) is not guarded.
+  -- 0184: a line without a units-of-measure snapshot (legacy, item_unit_id NULL) is not guarded.
   -- Tables without an item_unit_id column (cost history, bill part lines) stay guarded.
   IF (v_old ? 'item_unit_id') AND NOT v_structured THEN
     RETURN NEW;
@@ -39,9 +39,8 @@ DECLARE
   v_editable BOOLEAN := FALSE;
   v_changed TEXT;
 BEGIN
-  -- 0190: a line without a units-of-measure snapshot (legacy, item_unit_id NULL) is not guarded.
-  -- Tables without an item_unit_id column (cost history, bill part lines) stay guarded.
-  IF (v_old ? 'item_unit_id') AND NOT v_structured THEN
+  -- 0184: a line without a units-of-measure snapshot (legacy, item_unit_id NULL) is not guarded.
+    IF (v_old ? 'item_unit_id') AND NOT v_structured THEN
     RETURN NEW;
   END IF;
   IF TG_TABLE_NAME = 'purchase_order_items' THEN

@@ -936,7 +936,7 @@ describe('units of measure database constraints (T008)', () => {
   })
 
 
-  it('leaves legacy lines editable after 0190 while snapshotted lines stay frozen', async () => {
+  it('leaves legacy lines editable after 0184 while snapshotted lines stay frozen', async () => {
     const legacySale = (await pg.query<{ id: string }>(
       `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)
        VALUES ($1, $2, $3, 'Legacy Editable', 1.000, 1.000, 1.000) RETURNING id`,
@@ -969,6 +969,12 @@ describe('units of measure database constraints (T008)', () => {
       [a.tenantId, saleA, itemKgA, baseKgMapping],
     )).rows[0].id
     await expectFailure(() => pg.query('UPDATE sale_items SET quantity = 9.000 WHERE id = $1', [snapshotted]),
+      '23514', /UOM_SNAPSHOT_IMMUTABLE/)
+    await expectFailure(() => pg.query('UPDATE sale_items SET item_unit_id = NULL WHERE id = $1', [snapshotted]),
+      '23514')
+    // A table without item_unit_id stays guarded.
+    const costRow = (await pg.query<{ id: string }>('SELECT id FROM item_cost_history WHERE commercial_value IS NOT NULL LIMIT 1')).rows[0]
+    await expectFailure(() => pg.query('UPDATE item_cost_history SET commercial_value = commercial_value + 1 WHERE id = $1', [costRow.id]),
       '23514', /UOM_SNAPSHOT_IMMUTABLE/)
   })
 
