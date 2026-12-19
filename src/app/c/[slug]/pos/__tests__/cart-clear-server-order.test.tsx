@@ -62,8 +62,13 @@ jest.mock('@/hooks/usePrint', () => ({
   quickPrint: jest.fn(async () => true),
 }))
 
+let mockRefreshOrder: () => Promise<void>
+
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
+  useRealtimeData: (refresh: () => Promise<void>, options?: { entityType: string }) => {
+    if (options?.entityType === 'restaurant-order') mockRefreshOrder = refresh
+    return { refresh: jest.fn(), isRealtime: false, isConnected: false }
+  },
 }))
 
 jest.mock('@/components/modals', () => ({
@@ -356,7 +361,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
     return screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
   }
 
-  it('T02 ignores credit returned after switching customers on the same order', async () => {
+  async function startCreditLookup() {
     const user = userEvent.setup({ delay: null })
     orderOverrides = { customer: { id: 'A', name: 'Buyer A' } }
     let finish!: () => void
@@ -374,6 +379,20 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await waitFor(() => expect(pay).toBeEnabled())
     await user.click(pay)
     expect(fetchMock).toHaveBeenCalledWith('/api/customers/A/credit')
+    return { user, pay, finish }
+  }
+
+  it('GR-003 ignores credit when a realtime update requires bill review', async () => {
+    const { pay, finish } = await startCreditLookup()
+    orderGetUpdatedAt = ORDER_LATEST_UPDATED_AT
+    await act(async () => { await mockRefreshOrder() })
+    expect(pay).toBeDisabled()
+    await act(async () => { finish() })
+    expect(screen.queryByTestId('credit')).toBeNull()
+  }, 30000)
+
+  it('T02 ignores credit returned after switching customers on the same order', async () => {
+    const { user, pay, finish } = await startCreditLookup()
     await user.click(screen.getByTestId('customer'))
     await waitFor(() => expect(screen.getByTestId('customer')).toHaveTextContent('B'))
     await act(async () => { finish() })
@@ -414,6 +433,34 @@ describe('clearing a cart bound to a server restaurant order', () => {
     expect(park).toBeDisabled()
     expect(screen.getByText('Shawarma')).toBeInTheDocument()
   })
+
+  async function dismissAmbiguousCancel() {
+    const user = userEvent.setup({ delay: null })
+    cancelNetworkFailures = 1
+    const dialog = await clearDialog(user)
+    await choose(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
+    await within(dialog).findByRole('alert')
+    await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keep or cancel this order?' })).toBeNull())
+    return user
+  }
+
+  it('GR-001 unlocks Park and reason selection after a confirmed order update', async () => {
+    const user = await dismissAmbiguousCancel()
+    await user.click(screen.getByTestId('customer'))
+    await waitFor(() => expect(screen.getByTestId('customer')).toHaveTextContent('B'))
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    expect(within(dialog).getByRole('button', { name: 'Park order' })).toBeEnabled()
+    expect(await within(dialog).findByRole('button', { name: 'Customer request' })).toBeEnabled()
+  }, 30000)
+
+  it('GR-002 blocks payment and switching bills after closing an ambiguous cancel', async () => {
+    await dismissAmbiguousCancel()
+    expect(screen.getByTestId('pos-payment')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Running bills' })).toBeDisabled()
+  }, 30000)
 
   it('C03 requires the cashier to choose the reason sent to the kitchen', async () => {
     const user = userEvent.setup({ delay: null })

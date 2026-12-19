@@ -603,6 +603,12 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(screen.queryByTestId('prepared-kitchen-register')).not.toBeInTheDocument()
   })
 
+  it('GR-002 blocks bill navigation while cancellation is unresolved', () => {
+    renderRestaurantCart({ pendingCancelReason: 'Sold out', onRunningBills: jest.fn() })
+    expect(screen.getByRole('button', { name: 'Running bills' })).toBeDisabled()
+    expect(screen.queryByTestId('prepared-kitchen-register')).toBeNull()
+  })
+
   it('hides the payment without the permission of the collection', () => {
     renderRestaurantCart({ canCollectPayment: false })
     expect(screen.queryByTestId('pos-payment')).not.toBeInTheDocument()

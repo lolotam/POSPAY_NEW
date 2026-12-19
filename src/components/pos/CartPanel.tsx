@@ -364,11 +364,7 @@ export function CartPanel({
     if (inFlightTipSaveRef.current) return inFlightTipSaveRef.current
     const normalized = normalizeTipInput(input.value)
     input.value = String(normalized)
-    if (normalized === committedTipRef.current) {
-      // The value may already be saving from a blur: the caller waits for that
-      // save instead of opening the payment as if it had finished.
-      return inFlightTipSaveRef.current ?? undefined
-    }
+    if (normalized === committedTipRef.current) return undefined
     const previous = committedTipRef.current
     committedTipRef.current = normalized
     const result = onTipChange(normalized)
@@ -636,7 +632,7 @@ export function CartPanel({
             <TableSelector
               tables={tables}
               selectedTableId={selectedTableId || null}
-              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending}
+              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending || !!pendingCancelReason}
               onOccupied={onRunningBills} onSelect={onTableSelect}
             />
           </div>
@@ -831,8 +827,8 @@ export function CartPanel({
       >
         <div data-cart-region="footer-secondary">
         {/* Held Sales Indicator */}
-        {!isReturnMode && canTakeOrders && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
-        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
+        {!isReturnMode && canTakeOrders && onRunningBills && !pendingCancelReason && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px] px-5">{t('openQueue')}</a>}
+        {!isReturnMode && canTakeOrders && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending || !!pendingCancelReason} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}

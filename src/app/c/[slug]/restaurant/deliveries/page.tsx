@@ -111,6 +111,10 @@ export default function DeliveriesPage() {
   const dispatchable = canDispatch && orders.some(order =>
     order.id === selectedOrder?.id && order.status !== 'cancelled' &&
     (!order.deliveryStatus || order.deliveryStatus === 'pending'))
+  if (showDispatchModal && !dispatchable) {
+    setShowDispatchModal(false)
+    setSelectedOrder(null)
+  }
 
   async function updateDeliveryStatus(orderId: string, newStatus: DeliveryStatus, extraData?: Record<string, string>) {
     if (!canDispatch || !orders.some(order => order.id === orderId && order.status !== 'cancelled')) return

@@ -607,9 +607,6 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   useEffect(() => { cartRef.current = cart }, [cart])
   const [selectedCustomer, setSelectedCustomer] = useState(initialSale.selectedCustomer)
   const paymentGeneration = useRef(0)
-  useLayoutEffect(() => {
-    paymentGeneration.current += 1
-  }, [selectedCustomer?.id, canCollectPayment, canProcessReturns])
   const [selectedVehicle, setSelectedVehicle] = useState(initialSale.selectedVehicle)
 
   // Payment state
@@ -737,6 +734,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const [tables, setTables] = useState<RestaurantTable[]>([])
   const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
   const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
+  useLayoutEffect(() => {
+    paymentGeneration.current += 1
+  }, [selectedCustomer?.id, canCollectPayment, canProcessReturns, restaurantOrderId, isReturnMode])
   const [tipAmount, setTipAmount] = useState(initialSale.tipAmount)
   const tipAmountRef = useRef(tipAmount)
   useEffect(() => { tipAmountRef.current = tipAmount }, [tipAmount])
@@ -3234,17 +3234,24 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     selection?: { branchId: string; updatedAt: string; key: string }
   } | null>(null)
   const requestedOrder = useRef(false)
-  const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending ||
+  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  const cancelOrderInFlightRef = useRef(false)
+  const [cancelAttempt, setCancelAttempt] = useState<{
+    orderId: string; expectedUpdatedAt: string; key: string; body: string; reason: string
+  } | null>(null)
+  const pendingCancel = cancelAttempt && cancelAttempt.orderId === restaurantOrderId &&
+    cancelAttempt.expectedUpdatedAt === confirmedBill?.updatedAt ? cancelAttempt : null
+  const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending || !!pendingCancel ||
     restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
 
-  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
   // The payment waits for a restaurant command that is still on its way. The
   // queue clears its pending flag before the awaited save resolves, while the
   // state mirror can still be one render behind: a handler that resumes right
   // after the save reads the state as pending and would keep the payment
   // closed on the tap that saved the tip. The live flags of the queue answer
   // at the moment of the call, so the guard is evaluated again in the handlers.
-  const paymentBlockedNow = () => {
+  const paymentBlockedForBill = () => {
+    if (pendingCancel) return true
     if (permissionsPending || !(isReturnMode ? canProcessReturns : canCollectPayment)) return true
     const reviewNeeded = !!restaurantVersion && restaurantVersion.bill === restaurantQueue.current() &&
       restaurantVersion.latest !== restaurantVersion.bill.updatedAt
@@ -3254,7 +3261,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       !canPayRestaurant(restaurantQueue.current(), restaurantBusy)) ||
       currentPaymentData === null || (!isReturnMode && taxContextFailed)
   }
-  const paymentBlocked = paymentBlockedNow()
+  const paymentBlocked = paymentBlockedForBill()
+  const paymentGuardRef = useRef(paymentBlockedForBill)
+  useLayoutEffect(() => { paymentGuardRef.current = paymentBlockedForBill })
+  const paymentBlockedNow = () => cancelOrderInFlightRef.current || paymentGuardRef.current()
   const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, needsRestaurantReview)
   const orderHasSent = !!confirmedBill && (
     confirmedBill.hasSent === true ||
@@ -3273,11 +3283,6 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     canTakeRestaurantOrders &&
     (!confirmedBill.orderType || (orderTypesOfRole as readonly string[]).includes(confirmedBill.orderType)) &&
     (!orderHasSent || canManageRestaurantOrders)
-  const cancelOrderInFlightRef = useRef(false)
-  const [cancelAttempt, setCancelAttempt] = useState<{
-    orderId: string; expectedUpdatedAt: string; key: string; body: string; reason: string
-  } | null>(null)
-  const pendingCancel = cancelAttempt?.orderId === restaurantOrderId ? cancelAttempt : null
 
   function hasPendingOrderAttempt(orderId: string) {
     if (!userId) return false
@@ -3286,7 +3291,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   }
 
   function selectOpenOrder(order: OpenRegisterOrder) {
-    if (!activeBranchId || registerBusy || cart.length || restaurantOrderId || isReturnMode || !userId) return
+    if (!activeBranchId || registerBusy || cancelOrderInFlightRef.current || cart.length || restaurantOrderId || isReturnMode || !userId) return
     if (hasPendingOrderAttempt(order.id)) {
       toast.error(t('openOrders.pendingCommand'))
       return
@@ -3455,6 +3460,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
           total:moneyNumber(mulMoney(line.unitPrice,String(line.quantity),currencyCode),currencyCode)},line)
       })
       restaurantQueue.hydrate(order)
+      setCancelAttempt(attempt =>
+        attempt?.orderId === id && attempt.expectedUpdatedAt === order.updatedAt ? attempt : null)
       setReviewOpen(false)
       setTenders([])
       setSaleDiscount({type:order.discountType??"percentage",value:Number(order.discountValue??0),reason:order.discountReason??""})
@@ -4451,7 +4458,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             resumeDisabled={registerBusy || !!cart.length || !!restaurantOrderId || isReturnMode}
             onResume={selectOpenOrder} />
           {canParkOpenOrder &&
-            <BillButton className={openOrderControl} disabled={registerBusy || !!pendingCancel} onClick={parkOpenOrder}>
+            <BillButton className={openOrderControl} disabled={registerBusy} onClick={parkOpenOrder}>
               {t('openOrders.park')}
             </BillButton>}
         </div>}
@@ -4595,6 +4602,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId}
         maySplit={(orderType)=>canTakeRestaurantOrders&&canCreateSales&&(orderTypesOfRole as readonly string[]).includes(orderType)} onClose={()=>setPicker(null)}
         onSelect={(id,paid)=>{
+          if(pendingCancel || cancelOrderInFlightRef.current)return
           if(restaurantPending || restaurantQueue.pending() || restaurantQueue.disputed() || restaurantQueue.reviewDraft())return
           if(paid){setPicker(null);setRecovery(id);return}
           if(cart.length && (!restaurantOrderId || !window.confirm(t('switchBill'))))return
