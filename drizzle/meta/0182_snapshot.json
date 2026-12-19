@@ -43616,7 +43616,41 @@
             }
           ],
           "isUnique": true,
-          "where": "transfer_reference IS NOT NULL",
+          "where": "transfer_reference IS NOT NULL AND kind <> 'refund'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_event_refund_transfer_key": {
+          "name": "service_deposit_event_refund_transfer_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tender_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(btrim(transfer_reference))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'refund' AND transfer_reference IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -44085,6 +44119,34 @@
           ],
           "isUnique": true,
           "where": "state = ANY (ARRAY['selected', 'uncertain'])",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_instruction_transfer_key": {
+          "name": "service_deposit_instruction_transfer_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "bank_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(btrim(evidence))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "state = 'confirmed' AND method IN ('wamd', 'bank_transfer')",
           "concurrently": false,
           "method": "btree",
           "with": {}

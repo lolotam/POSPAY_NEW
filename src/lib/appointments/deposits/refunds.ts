@@ -153,7 +153,9 @@ export async function listDepositRefunds(tx: TenantDb, session: TenantSessionCon
 
 export function refundConflict(error: unknown) {
   return hasBookingConstraint(error, '23505', ['service_deposit_event_transfer_key',
-    'service_deposit_event_cash_voucher_key', 'service_deposit_event_refund_key', 'service_deposit_refund_open_key',
+    'service_deposit_event_cash_voucher_key', 'service_deposit_event_refund_key',
+    'service_deposit_event_refund_transfer_key', 'service_deposit_instruction_transfer_key',
+    'service_deposit_refund_open_key',
     'service_deposit_refund_operation_key'])
     ? bookingFailure('DEPOSIT_REFUND_ALREADY_RECORDED', 409) : null
 }

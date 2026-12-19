@@ -10132,7 +10132,13 @@ export const serviceDepositEvents = pgTable('service_deposit_events', {
   uniqueIndex('service_deposit_event_approval_key').on(table.tenantId, table.sourceEventId).where(sql`(kind = ANY (ARRAY['adjust_in', 'waive']) OR (kind = 'decision' AND approver_id IS NOT NULL))`),
   uniqueIndex('service_deposit_event_transfer_key').on(table.tenantId, table.tenderAccountId,
     sql`(CASE WHEN kind = 'refund' THEN 'out' ELSE 'in' END)`, sql`lower(btrim(transfer_reference))`)
-    .where(sql`transfer_reference IS NOT NULL`),
+    .where(sql`transfer_reference IS NOT NULL AND kind <> 'refund'`),
+  // Station 4.11 (Carbon round 6, finding 1): a payout that is funded by more than one receipt
+  // writes one event per receipt with the same reference, so the outbound key names the
+  // receipt it came from; the instruction of the request keeps ONE reference per payout.
+  uniqueIndex('service_deposit_event_refund_transfer_key').on(table.tenantId, table.tenderAccountId,
+    sql`lower(btrim(transfer_reference))`, table.sourceEventId)
+    .where(sql`kind = 'refund' AND transfer_reference IS NOT NULL`),
   index('service_deposit_event_branch_idx').on(table.tenantId, table.branchId, table.occurredAt),
   index('service_deposit_event_shift_idx').on(table.tenantId, table.posOpeningEntryId, table.method).where(sql`pos_opening_entry_id IS NOT NULL`),
   check('service_deposit_event_amount', sql`sequence > 0 AND isfinite(occurred_at) AND currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')
@@ -10285,6 +10291,8 @@ export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_
   // The database prints the list of the states as an ANY over an array, so
   // the predicate is written the way the catalog reads it back.
   uniqueIndex('service_deposit_refund_open_key').on(table.tenantId, table.depositId).where(sql`state = ANY (ARRAY['selected', 'uncertain'])`),
+  uniqueIndex('service_deposit_instruction_transfer_key').on(table.tenantId, table.bankAccountId,
+    sql`lower(btrim(evidence))`).where(sql`state = 'confirmed' AND method IN ('wamd', 'bank_transfer')`),
   foreignKey({ name: 'deposit_instruction_refund_fk', columns: [table.tenantId, table.depositId, table.refundId],
     foreignColumns: [serviceDepositRefunds.tenantId, serviceDepositRefunds.depositId, serviceDepositRefunds.id] }),
   foreignKey({ name: 'deposit_instruction_select_actor_fk', columns: [table.tenantId, table.selectedBy],
