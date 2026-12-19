@@ -109,11 +109,12 @@ export type SaleRefusalKey =
   | `errors.deposit.${DepositErrorCode}`
 
 /**
- * The refusal keys of a sale whose sentence the screen translates from its
- * language file: the cart, credit approval or serial count changed, and the
- * deposit refusals named by their code.
+ * The refusal keys, other than the deposit keys, that the resend path of the
+ * register shows in the words of the screen instead of a catalogued or stock
+ * sentence: the split total, the cart total, the tax of the cart, the credit
+ * approval or the serial count changed.
  */
-export const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<SaleRefusalKey>([
+const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<SaleRefusalKey>([
   'errors.splitTotalChanged',
   'errors.saleTotalChanged',
   'errors.taxTotalChanged',
@@ -121,7 +122,11 @@ export const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<Sa
   'errors.serialCountMismatch',
 ])
 
-/** Whether the screen translates the sentence of the refusal key. */
+/**
+ * Whether the resend path shows the sentence of this key: every deposit key
+ * and the keys of SALE_REFUSAL_MESSAGE_KEYS. The generic and failure keys are
+ * not, so a catalogued or stock sentence can still win over them.
+ */
 export function hasSaleRefusalMessage(key: SaleRefusalKey): boolean {
   return key.startsWith('errors.deposit.') || SALE_REFUSAL_MESSAGE_KEYS.has(key)
 }

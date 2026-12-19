@@ -3,6 +3,7 @@ import {
   DEPOSIT_DRAFT_RELOAD_CODES,
   DEPOSIT_ERROR_CODES,
   depositRefusalMessageKey,
+  hasSaleRefusalMessage,
   readDepositErrorCode,
   reloadsBookingDepositDraft,
   saleRefusalAnswer,
@@ -214,5 +215,27 @@ describe('the refusal of the excess of a deposit at the point of sale', () => {
       kind: 'key',
       key: 'errors.refusalGeneric',
     })
+  })
+})
+
+describe('the refusal keys the resend path of the register shows', () => {
+  it.each([
+    'errors.splitTotalChanged',
+    'errors.saleTotalChanged',
+    'errors.taxTotalChanged',
+    'errors.creditApprovalChanged',
+    'errors.serialCountMismatch',
+    'errors.deposit.DEPOSIT_CHECKOUT_CHANGED',
+  ] as const)('shows %s', key => {
+    expect(hasSaleRefusalMessage(key)).toBe(true)
+  })
+
+  it.each([
+    'errors.refusalGeneric',
+    'posPage.failedToCompleteSale',
+    'errors.knetBankAccountMissing',
+    'posPage.holdChangedBeforePaying',
+  ] as const)('leaves %s to the catalogued or stock sentence', key => {
+    expect(hasSaleRefusalMessage(key)).toBe(false)
   })
 })
