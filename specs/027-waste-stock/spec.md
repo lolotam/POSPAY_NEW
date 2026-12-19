@@ -1,15 +1,25 @@
 # Feature Specification: Station 6.4 — Waste Reduces Stock
 
-**Feature Branch**: `027-waste-stock`  
+**Feature Branch**: `inv/6.4-waste-spec`
 **Feature Directory**: `specs/027-waste-stock`  
 **Spec Number**: 027  
 **Created**: 2026-12-19  
-**Status**: Draft — owner decisions pending  
+**Status**: Provisional design under PM choices A/A/A. Owner confirmation required before implementation.
 **Station**: 6.4 — Inventory  
 **Tier**: Heavy  
 **Repository**: `POSPAY_NEW`  
 **Repository baseline**: `d9d59a3bc161e82938574fd5b2766c108fbd1427` (`pospay/main`)  
 **Input**: Recording waste reduces physical inventory. A customer return can be booked as waste instead of being restored to available stock.
+
+## Clarifications
+
+### Session 2026-12-19 — PM-picked while owner asleep, PENDING OWNER CONFIRMATION
+
+- Q1 → A (PM). Which account receives waste? Use a dedicated waste-expense mapping per company. Reuse `5280 Waste & Spoilage` for restaurant and `5240 Shrinkage & Loss` for supermarket. Add a new waste account for other business types through the same additive backfill pattern as `5910`. Show waste separately in reports. Only stock rounding differences use `5910`, with no fallback.
+- Q2 → A (PM). How is a mistaken standalone posting corrected? An authorised user reverses the entire standalone entry, then submits a new correct entry. Keep the original, full reversal and replacement in the ledger.
+- Q3 → A (PM). What happens on a post-kitchen void? A permitted user must choose “made and thrown away” (waste at ingredient cost once) or “not made” (zero waste and zero new consumption). Preserve the selling value separately.
+
+These working decisions govern the scenarios, plan and tasks. They carry no owner approval. Record confirmation or revisions here and repeat analysis after any change.
 
 ## Scope
 
@@ -32,10 +42,10 @@ The system must answer six operational questions.
 |---|---|---|
 | 6.1 | `specs/018-units-of-measure/spec.md`, `plan.md` and `tasks.md` | Structured units, exact conversion, physical precision, historical quantities, weighted cost, commercial return allocations and tender limits |
 | 6.2 | `specs/025-stock-ledger/spec.md`, `plan.md` and `tasks.md` | Shared posting helper, append-only movements, `balance_after`, posting order, reservations, reconciliation, valuation and dedicated rounding account |
-| 6.3 | `pospay/inv/6.3-batches-spec:specs/026-batches-expiry/spec.md` and `plan.md`, revision `76a80b4d66803e3db24c7bb78745e9ecca07cd69` | Batch positions, FEFO, expiry, quarantine, legacy unknown stock, deficit settlement, original allocation restoration and batch reconciliation |
+| 6.3 | `pospay/inv/6.3-batches-spec:specs/026-batches-expiry/spec.md`, `plan.md` and `tasks.md`, revision `76a80b4d66803e3db24c7bb78745e9ecca07cd69` | Batch positions, FEFO, expiry, quarantine, legacy unknown stock, deficit settlement, original allocation restoration and batch reconciliation |
 | Project | `.specify/memory/constitution.md` v1.1.1 and `docs/pospay/LOCK_ORDER.md` | Tenant isolation, exact money, transaction ordering, testing, migration and responsive UI obligations |
 
-Station 6.4 explicitly supersedes the **log-only** limitation in 018 FR-083 and plan §5.8 for new physical waste operations after the 6.4 cutover.
+Station 6.4 explicitly supersedes the **log-only** limitation in 018 FR-083, its plan §5.8 and the inherited 025/026 exclusions for log-only waste on new physical waste operations after the 6.4 cutover.
 
 All other applicable 018 requirements remain binding.
 
@@ -151,7 +161,7 @@ Every successful read, preview and replay produces **0.000 additional stock chan
 
 HTTP success responses retain existing compatible conventions. New waste creation and correction operations return HTTP `200`. Stable error codes are mandatory. Existing hierarchy `reason` and document `issue.code` contracts remain supported.
 
-Examples involving pending owner decisions use the recommended option until clarification.
+Unless specified, fixtures use ordinary auto-posting, full fixture permissions and an open period. HTTP `200` or `201` indicates success without an error code. Each AC inherits the unchanged-state rules above, including 0.000 stock and 0.000 KWD additional effect on refusal. Verify persisted values even when the caller cannot see costs.
 
 ---
 
@@ -169,15 +179,17 @@ Seed F. Record a measured quantity of flour as waste. Verify its warehouse balan
 
 **Acceptance Scenarios**
 
-1. **Given** F, **When** the manager records 100.0000 g of spoiled flour, **Then** HTTP `200` records 0.100 kg, leaves 9.900 kg, stores `balance_after = 9.900` and recognises 0.120 KWD waste expense.
+- **AC-US1.1** **Given** F, **When** the manager records 100.0000 g of spoiled flour, **Then** HTTP `200` records 0.100 kg, leaves 9.900 kg, stores `balance_after = 9.900` and recognises 0.120 KWD waste expense.
 
-2. **Given** M, **When** three damaged pieces are discarded, **Then** HTTP `200` leaves 21.000 pieces, records one signed adjustment of `-3.000`, and recognises 0.750 KWD expense.
+- **AC-US1.2** **Given** M, **When** three damaged pieces are discarded, **Then** HTTP `200` leaves 21.000 pieces, records one signed adjustment of `-3.000`, and recognises 0.750 KWD expense.
 
-3. **Given** M with 24.000 available, **When** the manager requests disposal of 25.000 pieces, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves 24.000 pieces and commits 0.000 KWD.
+- **AC-US1.3** **Given** M with 24.000 available, **When** the manager requests disposal of 25.000 pieces, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves 24.000 pieces and commits 0.000 KWD.
 
-4. **Given** F, **When** the user submits a blank reason for 100.0000 g, **Then** HTTP `400 WASTE_REASON_REQUIRED` preserves 10.000 kg and commits 0.000 KWD.
+- **AC-US1.4** **Given** F, **When** the user submits a blank reason for 100.0000 g, **Then** HTTP `400 WASTE_REASON_REQUIRED` preserves 10.000 kg and commits 0.000 KWD.
 
-5. **Given** the first successful request, **When** its accepted identity and payload are retried, **Then** HTTP `200` returns the same waste and movement IDs, stock remains 9.900 kg and total expense remains 0.120 KWD.
+- **AC-US1.5** **Given** the first successful request, **When** its accepted identity and payload are retried, **Then** HTTP `200` returns the same waste and movement IDs, stock remains 9.900 kg and total expense remains 0.120 KWD.
+
+- **AC-US1.6** **Given** supermarket M, **When** three pieces are discarded, **Then** HTTP `200` leaves 21.000 and debits the mapped `5240` by 0.750 KWD, separately traceable as waste.
 
 ---
 
@@ -195,15 +207,17 @@ Seed B with expired L1, eligible L2 and legacy unknown stock. Dispose of L1 and 
 
 **Acceptance Scenarios**
 
-1. **Given** B with L1 expired, **When** an authorised manager disposes of all 10.000 L1 pieces, **Then** HTTP `200` leaves L1 at zero, L2 at 8.000, unknown at 6.000, warehouse stock at 14.000 and waste expense at 2.500 KWD.
+- **AC-US2.1** **Given** B with L1 expired, **When** an authorised manager disposes of all 10.000 L1 pieces, **Then** HTTP `200` leaves L1 at zero, L2 at 8.000, unknown at 6.000, warehouse stock at 14.000 and waste expense at 2.500 KWD.
 
-2. **Given** B with L1 expired, **When** an ordinary sale attempts to select one L1 piece, **Then** HTTP `409 BATCH_EXPIRED` preserves 24.000 pieces and commits 0.000 KWD.
+- **AC-US2.2** **Given** B with L1 expired, **When** an ordinary sale attempts to select one L1 piece, **Then** HTTP `409 BATCH_EXPIRED` preserves 24.000 pieces and commits 0.000 KWD.
 
-3. **Given** B, **When** the manager identifies L2 as damaged and requests disposal of nine pieces, **Then** HTTP `400 BATCH_INSUFFICIENT_STOCK` preserves all 24.000 pieces and commits 0.000 KWD.
+- **AC-US2.3** **Given** B, **When** the manager identifies L2 as damaged and requests disposal of nine pieces, **Then** HTTP `400 BATCH_INSUFFICIENT_STOCK` preserves all 24.000 pieces and commits 0.000 KWD.
 
-4. **Given** only 6.000 legacy unknown pieces remain, **When** an eligible automatic disposal consumes two, **Then** HTTP `200` leaves 4.000 unknown pieces, records 0.500 KWD waste and displays the localised unknown-batch warning.
+- **AC-US2.4** **Given** only 6.000 legacy unknown pieces remain, **When** an eligible automatic disposal consumes two, **Then** HTTP `200` leaves 4.000 unknown pieces, records 0.500 KWD waste and displays the localised unknown-batch warning.
 
-5. **Given** an inaccessible batch identifier, **When** it is supplied for a three-piece disposal, **Then** HTTP `400 BATCH_REFERENCE_INVALID` discloses no foreign batch information, leaves 24.000 pieces and commits 0.000 KWD.
+- **AC-US2.5** **Given** an inaccessible batch identifier, **When** it is supplied for a three-piece disposal, **Then** HTTP `400 BATCH_REFERENCE_INVALID` discloses no foreign batch information, leaves 24.000 pieces and commits 0.000 KWD.
+
+- **AC-US2.6** **Given** B with quarantined L2, **When** a permitted user selects two L2 pieces for disposal, **Then** HTTP `200` leaves 22.000 including six quarantined pieces and charges 0.500 KWD.
 
 ---
 
@@ -221,17 +235,19 @@ Use R twice in independent fixtures. Process one return to stock and another to 
 
 **Acceptance Scenarios**
 
-1. **Given** R, **When** two pieces are returned to stock, **Then** HTTP `200` refunds 0.700 KWD, restores stock to 22.000, reverses 0.500 KWD COGS and records no waste.
+- **AC-US3.1** **Given** R, **When** two pieces are returned to stock, **Then** HTTP `200` refunds 0.700 KWD, restores stock to 22.000, reverses 0.500 KWD COGS and records no waste.
 
-2. **Given** R, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, leaves final stock at 20.000, recognises 0.500 KWD waste and consumes two pieces of the original return entitlement.
+- **AC-US3.2** **Given** R, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, leaves final stock at 20.000, recognises 0.500 KWD waste and consumes two pieces of the original return entitlement.
 
-3. **Given** R, **When** one piece is returned to stock and two are returned as waste in the same request, **Then** HTTP `200` refunds 1.050 KWD, leaves 21.000 pieces, recognises 0.500 KWD waste and leaves one piece worth 0.350 KWD returnable.
+- **AC-US3.3** **Given** R, **When** one piece is returned to stock and two are returned as waste in the same request, **Then** HTTP `200` refunds 1.050 KWD, leaves 21.000 pieces, recognises 0.500 KWD waste and leaves one piece worth 0.350 KWD returnable.
 
-4. **Given** R with only 0.500 KWD remaining on the selected tender, **When** two pieces worth 0.700 KWD are returned as waste against that tender, **Then** HTTP `400 REFUND_SPLIT_OVER_CAP` preserves 20.000 pieces and commits no refund or waste.
+- **AC-US3.4** **Given** R with only 0.500 KWD remaining on the selected tender, **When** two pieces worth 0.700 KWD are returned as waste against that tender, **Then** HTTP `400 REFUND_SPLIT_OVER_CAP` preserves 20.000 pieces and commits no refund or waste.
 
-5. **Given** R, **When** a waste disposition is submitted without its required reason, **Then** HTTP `400 WASTE_REASON_REQUIRED` preserves 20.000 pieces, 1.400 KWD refund entitlement and 0.000 KWD waste expense.
+- **AC-US3.5** **Given** R, **When** a waste disposition is submitted without its required reason, **Then** HTTP `400 WASTE_REASON_REQUIRED` preserves 20.000 pieces, 1.400 KWD refund entitlement and 0.000 KWD waste expense.
 
-6. **Given** an accepted return of three pieces as waste, **When** a second request claims two of the original four pieces, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves 20.000 stock and the previous 1.050 KWD refund.
+- **AC-US3.6** **Given** an accepted return of three pieces as waste, **When** a second request claims two of the original four pieces, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves 20.000 stock and the previous 1.050 KWD refund.
+
+- **AC-US3.7** **Given** R with 0.400 KWD replacement cost, **When** the cashier previews and submits two waste pieces, **Then** both return HTTP `200` with 0.700 KWD refund and 0.500 KWD original loss, leaving 20.000 pieces and one refund after submission.
 
 ---
 
@@ -249,15 +265,17 @@ Seed a posted waste record and reverse it using the original quantity, location,
 
 **Acceptance Scenarios**
 
-1. **Given** three pieces of M were discarded for 0.750 KWD and 21.000 remain, **When** an authorised correction reverses the entry, **Then** HTTP `200` restores 24.000 pieces, records a `+3.000` compensation and reverses exactly 0.750 KWD.
+- **AC-US4.1** **Given** three pieces of M were discarded for 0.750 KWD and 21.000 remain, **When** an authorised correction reverses the entry, **Then** HTTP `200` restores 24.000 pieces, records a `+3.000` compensation and reverses exactly 0.750 KWD.
 
-2. **Given** the current item cost subsequently changed to 0.400 KWD, **When** the same original three-piece waste is reversed, **Then** HTTP `200` restores 24.000 pieces and reverses 0.750 KWD without introducing a 0.450 KWD valuation difference.
+- **AC-US4.2** **Given** the current item cost subsequently changed to 0.400 KWD, **When** the same original three-piece waste is reversed, **Then** HTTP `200` restores 24.000 pieces and reverses 0.750 KWD without introducing a 0.450 KWD valuation difference.
 
-3. **Given** the waste has already been reversed, **When** a different correction request attempts to reverse it again, **Then** HTTP `409 WASTE_ALREADY_REVERSED` preserves 24.000 stock and zero net waste expense.
+- **AC-US4.3** **Given** the waste has already been reversed, **When** a different correction request attempts to reverse it again, **Then** HTTP `409 WASTE_ALREADY_REVERSED` preserves 24.000 stock and 0.000 KWD net waste expense.
 
-4. **Given** an expired L1 disposal worth 2.500 KWD, **When** its eligible correction is posted, **Then** HTTP `200` restores 10.000 L1 pieces as expired and unavailable for sale, and reverses 2.500 KWD.
+- **AC-US4.4** **Given** an expired L1 disposal worth 2.500 KWD, **When** its eligible correction is posted, **Then** HTTP `200` restores 10.000 L1 pieces as expired and unavailable for sale, and reverses 2.500 KWD.
 
-5. **Given** a waste entry linked to a completed customer return, **When** a standalone waste reversal is requested, **Then** HTTP `409 WASTE_SOURCE_CONTROLLED` preserves the original refund, 20.000 stock and the linked loss.
+- **AC-US4.5** **Given** a waste entry linked to a completed customer return, **When** a standalone waste reversal is requested, **Then** HTTP `409 WASTE_SOURCE_CONTROLLED` preserves the 0.700 KWD refund, 20.000 stock and the linked loss.
+
+- **AC-US4.6** **Given** M mistakenly reduced to 14.000 with 2.500 KWD waste, **When** an authorised user reverses all ten then records eight with a fresh key, **Then** HTTP `200` for each leaves successive balances 24.000 and 16.000, three linked events and 2.000 KWD net waste.
 
 ---
 
@@ -275,15 +293,19 @@ Use K with an independently recorded raw ingredient loss, an unsent cancellation
 
 **Acceptance Scenarios**
 
-1. **Given** F, **When** the kitchen records 250.0000 g of spilled flour, **Then** HTTP `200` leaves 9.750 kg and records 0.300 KWD waste.
+- **AC-US5.1** **Given** F, **When** the kitchen records 250.0000 g of spilled flour, **Then** HTTP `200` leaves 9.750 kg and records 0.300 KWD waste.
 
-2. **Given** K before kitchen submission, **When** the meal is removed from the order, **Then** HTTP `200` leaves 10.000 kg and records 0.000 KWD waste.
+- **AC-US5.2** **Given** K before kitchen submission, **When** the meal is removed from the order, **Then** HTTP `200` leaves 10.000 kg and records 0.000 KWD waste.
 
-3. **Given** K was sent to the kitchen and the ingredients were used but have not been posted, **When** the authorised user confirms disposal during withdrawal, **Then** HTTP `200` leaves 9.500 kg, recognises 0.600 KWD waste and retains the 3.000 KWD kitchen withdrawal value separately.
+- **AC-US5.3** **Given** K was sent to the kitchen and the ingredients were used but have not been posted, **When** the authorised user confirms disposal during withdrawal, **Then** HTTP `200` leaves 9.500 kg, recognises 0.600 KWD waste and retains the 3.000 KWD kitchen withdrawal value separately.
 
-4. **Given** K already consumed 0.500 kg through settlement, **When** a supported withdrawal classifies that consumption as waste, **Then** HTTP `200` leaves 9.500 kg, records no second deduction and recognises 0.600 KWD once through the appropriate cost reclassification.
+- **AC-US5.4** **Given** K already consumed 0.500 kg through settlement, **When** a supported withdrawal classifies that consumption as waste, **Then** HTTP `200` leaves 9.500 kg, records no second deduction and recognises 0.600 KWD once through the appropriate cost reclassification.
 
-5. **Given** only 0.250 kg remains and a confirmed prepared meal needs 0.500 kg, **When** the withdrawal requires a new deduction, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves 0.250 kg, commits 0.000 KWD and retains the existing order and kitchen state.
+- **AC-US5.5** **Given** only 0.250 kg remains and a confirmed prepared meal needs 0.500 kg, **When** the withdrawal requires a new deduction, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves 0.250 kg, commits 0.000 KWD and retains the existing order and kitchen state.
+
+- **AC-US5.6** **Given** sent K, **When** a permitted user selects “not made”, **Then** HTTP `200` leaves 10.000 kg, 0.000 KWD waste and a separate 3.000 KWD withdrawal.
+
+- **AC-US5.7** **Given** sent K, **When** a permitted user omits the decision, **Then** HTTP `400 KITCHEN_WASTE_DECISION_REQUIRED` leaves 10.000 kg, 0.000 KWD waste and the order unchanged.
 
 ---
 
@@ -301,13 +323,15 @@ Create posted waste, an independent stock-count shortage, a return-to-waste entr
 
 **Acceptance Scenarios**
 
-1. **Given** a posted 0.750 KWD waste, a 0.500 KWD return-to-waste and an unrelated 1.000 KWD stock-count shortage, **When** the accountant opens Waste Analysis, **Then** HTTP `200` reports 1.250 KWD waste and excludes the 1.000 KWD shortage. Stock remains unchanged by the read.
+- **AC-US6.1** **Given** a posted 0.750 KWD waste, a 0.500 KWD return-to-waste and an unrelated 1.000 KWD stock-count shortage, **When** the accountant opens Waste Analysis, **Then** HTTP `200` reports 1.250 KWD waste and excludes the 1.000 KWD shortage. Stock remains unchanged by the read.
 
-2. **Given** a historical log-only loss of 0.120 KWD and a new physical loss of 0.300 KWD leaving 9.750 kg, **When** history is loaded, **Then** HTTP `200` identifies both records separately, reports 0.300 KWD posted expense and keeps the warehouse at 9.750 kg.
+- **AC-US6.2** **Given** a historical log-only loss of 0.120 KWD and a new physical loss of 0.300 KWD leaving 9.750 kg, **When** history is loaded, **Then** HTTP `200` identifies both records separately, reports 0.300 KWD posted expense and keeps the warehouse at 9.750 kg.
 
-3. **Given** a posted 0.750 KWD loss subsequently reversed in full, **When** the period covering both events is exported, **Then** HTTP `200` includes both events, gross waste of 0.750 KWD, reversals of 0.750 KWD and net waste of 0.000 KWD.
+- **AC-US6.3** **Given** a posted 0.750 KWD loss subsequently reversed in full, **When** the period covering both events is exported, **Then** HTTP `200` includes both events, gross waste of 0.750 KWD, reversals of 0.750 KWD and net waste of 0.000 KWD, leaving 24.000 pieces.
 
-4. **Given** tenants T1 and T2 with identical item names and separate 24.000-piece balances, **When** T1 requests T2's waste record, **Then** HTTP `404 ROW_NOT_FOUND` reveals no T2 data and both tenants retain their quantities and financial totals.
+- **AC-US6.4** **Given** tenants T1 and T2 with identical item names and separate 24.000-piece balances, **When** T1 requests T2's waste record, **Then** HTTP `404 ROW_NOT_FOUND` reveals no T2 data and both tenants retain their quantities and financial totals with 0.000 KWD change.
+
+- **AC-US6.5** **Given** a supermarket with 0.750 KWD posted waste and another 1.000 KWD unrelated charge to `5240`, **When** financial reports open, **Then** HTTP `200` separates 0.750 KWD waste from the remaining 1.000 KWD, totals 1.750 KWD once and preserves 21.000 pieces.
 
 ---
 
@@ -331,7 +355,7 @@ Create posted waste, an independent stock-count shortage, a return-to-waste entr
 | Four-decimal entered quantity | Preserve the valid input and require exact three-decimal physical representation. |
 | Recipe preparation waste percentage | Apply the established recipe calculation once. Never automatically create another waste deduction for its existing allowance. |
 | Kitchen withdrawal before preparation | Preserve withdrawal evidence without automatically consuming ingredients. |
-| Kitchen withdrawal after preparation | Follow the owner-selected classification rule and prevent duplicate consumption. |
+| Kitchen withdrawal after preparation | Follow the PM-selected classification rule and prevent duplicate consumption. |
 | Sale void after kitchen settlement | Preserve existing restaurant settlement and reopening rules. No inferred second disposal. |
 | Customer return after batch expiry | Restore the original allocation as unavailable or immediately dispose of the identified returned share. |
 | Partial return in a different unit | Preserve original commercial entitlement and historical conversion evidence. |
@@ -355,12 +379,12 @@ Create posted waste, an independent stock-count shortage, a return-to-waste entr
 
 **FR-001 — Physical waste posting**
 
-Every accepted new physical waste record MUST reduce inventory in its selected warehouse through the station 6.2 posting contract.
+Every new deduction for goods discarded from stock (including the disposal leg of a waste return) MUST reduce inventory in its selected warehouse through the station 6.2 posting contract.
 
 **Acceptance criteria**
 
-- **Given** M, **When** three pieces are recorded as damaged, **Then** HTTP `200` leaves 21.000, stores a `-3.000` adjustment with `balance_after = 21.000`, and records 0.750 KWD cost.
-- **Given** the same fixture with the stock posting unavailable, **When** the operation is submitted, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-001.1** **Given** M, **When** three pieces are recorded as damaged, **Then** HTTP `200` leaves 21.000, stores a `-3.000` adjustment with `balance_after = 21.000`, and records 0.750 KWD cost.
+- **AC-FR-001.2** **Given** the same fixture with the stock posting unavailable, **When** the operation is submitted, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves 24.000 and commits 0.000 KWD.
 
 **FR-002 — Required entry information**
 
@@ -370,8 +394,8 @@ Reason text MUST be trimmed and contain between one and 100 characters. Optional
 
 **Acceptance criteria**
 
-- **Given** F, **When** 100.0000 g with a valid reason is submitted, **Then** HTTP `200` leaves 9.900 kg and records 0.120 KWD.
-- **Given** F, **When** the reason is blank or exceeds 100 characters, **Then** HTTP `400 WASTE_REASON_REQUIRED` for blank or `400 VALIDATION_FAILED` for excessive length preserves 10.000 kg and commits 0.000 KWD.
+- **AC-FR-002.1** **Given** F, **When** 100.0000 g with a valid reason is submitted, **Then** HTTP `200` leaves 9.900 kg and records 0.120 KWD.
+- **AC-FR-002.2** **Given** F, **When** the reason is blank or exceeds 100 characters, **Then** HTTP `400 WASTE_REASON_REQUIRED` for blank or `400 VALIDATION_FAILED` for excessive length preserves 10.000 kg and commits 0.000 KWD.
 
 **FR-003 — Authoritative warehouse and branch**
 
@@ -379,9 +403,9 @@ Waste MUST belong to one active, authorised warehouse. Its branch MUST be derive
 
 **Acceptance criteria**
 
-- **Given** A contains 24.000 M and B contains 12.000 M, **When** three pieces are discarded in B, **Then** HTTP `200` leaves A at 24.000 and B at 9.000, charges 0.750 KWD to B and stamps B's branch.
-- **Given** the same inventory, **When** no warehouse is provided, **Then** HTTP `400 WAREHOUSE_REQUIRED` leaves both balances unchanged and commits 0.000 KWD.
-- **Given** a conflicting warehouse and branch, **When** submitted, **Then** HTTP `409 BRANCH_MISMATCH` commits nothing.
+- **AC-FR-003.1** **Given** A contains 24.000 M and B contains 12.000 M, **When** three pieces are discarded in B, **Then** HTTP `200` leaves A at 24.000 and B at 9.000, charges 0.750 KWD to B and stamps B's branch.
+- **AC-FR-003.2** **Given** the same inventory, **When** no warehouse is provided, **Then** HTTP `400 WAREHOUSE_REQUIRED` leaves both balances unchanged and commits 0.000 KWD.
+- **AC-FR-003.3** **Given** a conflicting warehouse and branch, **When** submitted, **Then** HTTP `409 BRANCH_MISMATCH` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-004 — Stock eligibility**
 
@@ -389,8 +413,8 @@ Only eligible stock-tracked physical goods may be manually disposed of.
 
 **Acceptance criteria**
 
-- **Given** an untracked product with a displayed cost of 0.250 KWD, **When** one unit is submitted, **Then** HTTP `400 STOCK_TRACKING_DISABLED` creates zero movements and 0.000 KWD expense.
-- **Given** a service priced at 3.000 KWD, **When** manual disposal is requested, **Then** HTTP `400 SERVICE_ITEM` changes physical stock by 0.000 and commits 0.000 KWD.
+- **AC-FR-004.1** **Given** an untracked product with a displayed cost of 0.250 KWD, **When** one unit is submitted, **Then** HTTP `400 STOCK_TRACKING_DISABLED` creates zero movements and 0.000 KWD expense.
+- **AC-FR-004.2** **Given** a service priced at 3.000 KWD, **When** manual disposal is requested, **Then** HTTP `400 SERVICE_ITEM` changes physical stock by 0.000 and commits 0.000 KWD.
 
 **FR-005 — Exact positive quantity**
 
@@ -398,9 +422,9 @@ The operation MUST require a strictly positive entered magnitude. The server det
 
 **Acceptance criteria**
 
-- **Given** M, **When** zero or `-3.000` is entered, **Then** HTTP `400 UOM_QTY_INVALID` preserves 24.000 and commits 0.000 KWD.
-- **Given** 24.000 pieces, **When** a direct physical quantity exceeds the supported range, **Then** HTTP `400 STOCK_QUANTITY_OVERFLOW` preserves 24.000 and commits 0.000 KWD.
-- **Given** an internal adjustment intent with invalid direction, **When** the helper validates it, **Then** HTTP `400 INVALID_STOCK_QUANTITY` commits nothing.
+- **AC-FR-005.1** **Given** M, **When** zero or `-3.000` is entered, **Then** HTTP `400 UOM_QTY_INVALID` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-005.2** **Given** 24.000 pieces, **When** a direct physical quantity exceeds the supported range, **Then** HTTP `400 STOCK_QUANTITY_OVERFLOW` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-005.3** **Given** an internal adjustment intent with invalid direction, **When** the helper validates it, **Then** HTTP `400 INVALID_STOCK_QUANTITY` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-006 — Available stock and negative-stock authority**
 
@@ -412,9 +436,9 @@ Station 6.4 introduces no additional negative-stock grant.
 
 **Acceptance criteria**
 
-- **Given** five pieces at 0.250 KWD each with two reserved, **When** four are discarded, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves five physical pieces, two reserved and 0.000 KWD new expense.
-- **Given** the same fixture, **When** three are discarded, **Then** HTTP `200` leaves two physical pieces, both reserved, and records 0.750 KWD expense.
-- **Given** a cashier's active POS profile permits negative sales, **When** that cashier attempts to discard six of five available pieces, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves five and commits 0.000 KWD.
+- **AC-FR-006.1** **Given** five pieces at 0.250 KWD each with two reserved, **When** four are discarded, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves five physical pieces, two reserved and 0.000 KWD new expense.
+- **AC-FR-006.2** **Given** the same fixture, **When** three are discarded, **Then** HTTP `200` leaves two physical pieces, both reserved, and records 0.750 KWD expense.
+- **AC-FR-006.3** **Given** a cashier's active POS profile permits negative sales, **When** that cashier attempts to discard six of five available pieces, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves five and commits 0.000 KWD.
 
 **FR-007 — Shared posting helper**
 
@@ -424,19 +448,19 @@ Direct quantity updates and independent movement insertion are prohibited.
 
 **Acceptance criteria**
 
-- **Given** 24.000 pieces, **When** two legitimate waste lines of three and two pieces are posted in one operation, **Then** HTTP `200` produces ordered balances of 21.000 and 19.000, total expense of 1.250 KWD and no duplicate movement.
-- **Given** a missing declared stock key, **When** posting is attempted, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-007.1** **Given** 24.000 pieces, **When** two legitimate waste lines of three and two pieces are posted in one operation, **Then** HTTP `200` produces ordered balances of 21.000 and 19.000, total expense of 1.250 KWD and no duplicate movement.
+- **AC-FR-007.2** **Given** a missing declared stock key, **When** posting is attempted, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves 24.000 and commits 0.000 KWD.
 
 **FR-008 — Movement identity**
 
 Each physical waste movement MUST have an unambiguous source classification, waste identity, source-line identity, warehouse, actor, exact base quantity, posting position and running balance.
 
-Use the existing signed `adjustment` convention for physical loss and restoration. Distinguish standalone waste, return waste and waste reversal through durable reference identities.
+Use the existing signed `adjustment` convention for physical loss and restoration. Distinguish standalone waste, return waste, kitchen waste and waste reversal through durable reference identities.
 
 **Acceptance criteria**
 
-- **Given** M, **When** two pieces are discarded, **Then** HTTP `200` history identifies the waste record, `adjustment -2.000`, `balance_after = 22.000` and 0.500 KWD cost.
-- **Given** the same request containing client-controlled `balance_after`, posting position or signed movement fields, **When** submitted, **Then** HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-008.1** **Given** M, **When** two pieces are discarded, **Then** HTTP `200` history identifies the waste record, `adjustment -2.000`, `balance_after = 22.000` and 0.500 KWD cost.
+- **AC-FR-008.2** **Given** the same request containing client-controlled `balance_after`, posting position or signed movement fields, **When** submitted, **Then** HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` preserves 24.000 and commits 0.000 KWD.
 
 #### B. Units of measure and ingredient costing
 
@@ -446,9 +470,9 @@ Manual waste MUST use a valid 018 consumption mapping for the referenced item. P
 
 **Acceptance criteria**
 
-- **Given** F, **When** 250.0000 g is discarded, **Then** HTTP `200` records the factor `0.001`, physical quantity 0.250 kg, balance 9.750 kg and expense 0.300 KWD.
-- **Given** a litre mapping incompatible with flour, **When** submitted, **Then** HTTP `400 UOM_INCOMPATIBLE_UNIT` preserves 10.000 kg and commits 0.000 KWD.
-- **Given** an inactive or purchase-only mapping, **When** submitted for waste, **Then** HTTP `400 UOM_UNIT_INACTIVE` or `400 UOM_CONTEXT_NOT_ALLOWED` respectively commits nothing.
+- **AC-FR-009.1** **Given** F, **When** 250.0000 g is discarded, **Then** HTTP `200` records the factor `0.001`, physical quantity 0.250 kg, balance 9.750 kg and expense 0.300 KWD.
+- **AC-FR-009.2** **Given** a litre mapping incompatible with flour, **When** submitted, **Then** HTTP `400 UOM_INCOMPATIBLE_UNIT` preserves 10.000 kg and commits 0.000 KWD.
+- **AC-FR-009.3** **Given** an inactive or purchase-only mapping, **When** submitted for waste, **Then** HTTP `400 UOM_UNIT_INACTIVE` or `400 UOM_CONTEXT_NOT_ALLOWED` respectively changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-010 — Conversion and physical precision**
 
@@ -456,9 +480,9 @@ The system MUST retain exact conversion intermediates and apply the 018 physical
 
 **Acceptance criteria**
 
-- **Given** 1.000 kg costing 4.000 KWD/kg, **When** 2.5000 g is discarded, **Then** HTTP `400 UOM_QTY_NOT_REPRESENTABLE` preserves 1.000 kg and commits 0.000 KWD.
-- **Given** the same stock, **When** 5.0000 g is discarded, **Then** HTTP `200` leaves 0.995 kg and recognises 0.020 KWD.
-- **Given** an indivisible piece, **When** 0.500 pieces are submitted, **Then** HTTP `400 UOM_QTY_NOT_DIVISIBLE` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-010.1** **Given** 1.000 kg costing 4.000 KWD/kg, **When** 2.5000 g is discarded, **Then** HTTP `400 UOM_QTY_NOT_REPRESENTABLE` preserves 1.000 kg and commits 0.000 KWD.
+- **AC-FR-010.2** **Given** the same stock, **When** 5.0000 g is discarded, **Then** HTTP `200` leaves 0.995 kg and recognises 0.020 KWD.
+- **AC-FR-010.3** **Given** an indivisible piece, **When** 0.500 pieces are submitted, **Then** HTTP `400 UOM_QTY_NOT_DIVISIBLE` preserves 24.000 and commits 0.000 KWD.
 
 **FR-011 — Authoritative conversion evidence**
 
@@ -466,9 +490,9 @@ Client-supplied conversion factors, base quantities and computed amounts MUST ne
 
 **Acceptance criteria**
 
-- **Given** F, **When** the client asserts that 100 g equals 1.000 kg, **Then** HTTP `400 UOM_BASE_QTY_MISMATCH` preserves 10.000 kg and commits 0.000 KWD.
-- **Given** F, **When** the client asserts a factor of `0.01`, **Then** HTTP `400 UOM_FACTOR_MISMATCH` preserves 10.000 kg and commits 0.000 KWD.
-- **Given** a valid 0.120 KWD loss, **When** a client submits 1.200 KWD as its computed amount, **Then** HTTP `400 UOM_TOTAL_MISMATCH` commits nothing.
+- **AC-FR-011.1** **Given** F, **When** the client asserts that 100 g equals 1.000 kg, **Then** HTTP `400 UOM_BASE_QTY_MISMATCH` preserves 10.000 kg and commits 0.000 KWD.
+- **AC-FR-011.2** **Given** F, **When** the client asserts a factor of `0.01`, **Then** HTTP `400 UOM_FACTOR_MISMATCH` preserves 10.000 kg and commits 0.000 KWD.
+- **AC-FR-011.3** **Given** a valid 0.120 KWD loss, **When** a client submits 1.200 KWD as its computed amount, **Then** HTTP `400 UOM_TOTAL_MISMATCH` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-012 — Recipe ingredient waste**
 
@@ -478,9 +502,9 @@ Prepared-meal disposal MUST apply the established 018 recipe yield, portion and 
 
 **Acceptance criteria**
 
-- **Given** a recipe yielding four portions from 1,000 g of flour at 1.200 KWD/kg, **When** two prepared portions require disposal before consumption was posted, **Then** HTTP `200` deducts 0.500 kg, leaves 9.500 kg and recognises 0.600 KWD.
-- **Given** 900 g usable flour with an established 10% preparation waste allowance, **When** the complete recipe input is required for disposal, **Then** HTTP `200` deducts exactly 1.000 kg, leaves 9.000 kg and recognises 1.200 KWD once.
-- **Given** a missing required ingredient conversion, **When** prepared disposal is requested, **Then** HTTP `400 STOCK_UNIT_CONVERSION_UNAVAILABLE` preserves the complete order and 10.000 kg with 0.000 KWD new expense.
+- **AC-FR-012.1** **Given** a recipe yielding four portions from 1,000 g of flour at 1.200 KWD/kg, **When** two prepared portions require disposal before consumption was posted, **Then** HTTP `200` deducts 0.500 kg, leaves 9.500 kg and recognises 0.600 KWD.
+- **AC-FR-012.2** **Given** 900 g usable flour with an established 10% preparation waste allowance, **When** the complete recipe input is required for disposal, **Then** HTTP `200` deducts exactly 1.000 kg, leaves 9.000 kg and recognises 1.200 KWD once.
+- **AC-FR-012.3** **Given** a missing required ingredient conversion, **When** prepared disposal is requested, **Then** HTTP `400 STOCK_UNIT_CONVERSION_UNAVAILABLE` preserves the complete order and 10.000 kg with 0.000 KWD new expense.
 
 **FR-013 — Ingredient aggregation**
 
@@ -488,8 +512,8 @@ Only exact ingredient contributions without independent commercial, return or se
 
 **Acceptance criteria**
 
-- **Given** 1.000 kg at 4.000 KWD/kg and two eligible ingredient contributions of 0.0025 kg in one operation, **When** disposal is posted, **Then** HTTP `200` deducts 0.005 kg once, leaves 0.995 kg and recognises 0.020 KWD.
-- **Given** two independently submitted manual waste lines of 0.0025 kg, **When** posted together, **Then** HTTP `400 UOM_QTY_NOT_REPRESENTABLE` preserves 1.000 kg and commits 0.000 KWD.
+- **AC-FR-013.1** **Given** 1.000 kg at 4.000 KWD/kg and two eligible ingredient contributions of 0.0025 kg in one operation, **When** disposal is posted, **Then** HTTP `200` deducts 0.005 kg once, leaves 0.995 kg and recognises 0.020 KWD.
+- **AC-FR-013.2** **Given** two independently submitted manual waste lines of 0.0025 kg, **When** posted together, **Then** HTTP `400 UOM_QTY_NOT_REPRESENTABLE` preserves 1.000 kg and commits 0.000 KWD.
 
 #### C. Batches, expiry and serial numbers
 
@@ -499,8 +523,8 @@ Every physical waste movement for an active batch-tracked item MUST have signed 
 
 **Acceptance criteria**
 
-- **Given** B with eligible L1 and L2, **When** 12.000 pieces are automatically discarded, **Then** HTTP `200` allocates L1 `-10.000` and L2 `-2.000`, leaves L2 at 6.000 and unknown at 6.000, closes warehouse stock at 12.000 and records 3.000 KWD once.
-- **Given** a requested physical loss of 12.000 with supplied allocations totalling 11.000, **When** submitted, **Then** HTTP `400 BATCH_QUANTITY_MISMATCH` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-014.1** **Given** B with eligible L1 and L2, **When** 12.000 pieces are automatically discarded, **Then** HTTP `200` allocates L1 `-10.000` and L2 `-2.000`, leaves L2 at 6.000 and unknown at 6.000, closes warehouse stock at 12.000 and records 3.000 KWD once.
+- **AC-FR-014.2** **Given** a requested physical loss of 12.000 with supplied allocations totalling 11.000, **When** submitted, **Then** HTTP `400 BATCH_QUANTITY_MISMATCH` preserves 24.000 and commits 0.000 KWD.
 
 **FR-015 — Expired and quarantined disposal**
 
@@ -508,21 +532,21 @@ An authorised physical disposal MUST be able to remove an identified expired or 
 
 **Acceptance criteria**
 
-- **Given** an expired L1 containing 10.000 pieces, **When** its manager confirms expiry disposal of four, **Then** HTTP `200` leaves six expired L1 pieces, 20.000 warehouse pieces and 1.000 KWD expense.
-- **Given** L2 is quarantined with eight pieces, **When** two are disposed of with the applicable authority, **Then** HTTP `200` leaves six quarantined L2 pieces, 22.000 warehouse pieces and 0.500 KWD expense.
-- **Given** the remaining quarantined quantity, **When** it is selected for an ordinary sale, **Then** HTTP `409 BATCH_QUARANTINED` preserves the remaining quantity and commits 0.000 KWD.
+- **AC-FR-015.1** **Given** an expired L1 containing 10.000 pieces, **When** its manager confirms expiry disposal of four, **Then** HTTP `200` leaves six expired L1 pieces, 20.000 warehouse pieces and 1.000 KWD expense.
+- **AC-FR-015.2** **Given** L2 is quarantined with eight pieces, **When** two are disposed of with the applicable authority, **Then** HTTP `200` leaves six quarantined L2 pieces, 22.000 warehouse pieces and 0.500 KWD expense.
+- **AC-FR-015.3** **Given** the remaining quarantined quantity, **When** it is selected for an ordinary sale, **Then** HTTP `409 BATCH_QUARANTINED` preserves the remaining quantity and commits 0.000 KWD.
 
 **FR-016 — Batch selection and unknown stock**
 
 Automatic disposal of ordinarily eligible inventory MUST follow 026 FEFO ordering and use legacy unknown only after eligible known quantities.
 
-Specific physical loss MUST remain bound to its identified lot. Explicit consumption overrides require the applicable 026 selection permission. System-reserved positions cannot be nominated manually.
+Specific physical loss MUST remain bound to its identified lot. Explicit consumption overrides require the 026 permission `selectSaleBatch` in addition to disposal authority. System-reserved positions cannot be nominated manually.
 
 **Acceptance criteria**
 
-- **Given** eligible L2 contains eight pieces, unknown contains six and L1 is expired, **When** ten eligible pieces are automatically discarded, **Then** HTTP `200` consumes eight L2 and two unknown, leaves 14.000 warehouse pieces, recognises 2.500 KWD and shows the unknown warning.
-- **Given** a direct attempt to nominate the unknown position, **When** submitted, **Then** HTTP `400 BATCH_RESERVED_IDENTITY` preserves 24.000 and commits 0.000 KWD.
-- **Given** a user lacking the required explicit selection authority, **When** that user overrides the automatic eligible allocation, **Then** HTTP `403 FORBIDDEN` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-016.1** **Given** eligible L2 contains eight pieces, unknown contains six and L1 is expired, **When** ten eligible pieces are automatically discarded, **Then** HTTP `200` consumes eight L2 and two unknown, leaves 14.000 warehouse pieces, recognises 2.500 KWD and shows the unknown warning.
+- **AC-FR-016.2** **Given** a direct attempt to nominate the unknown position, **When** submitted, **Then** HTTP `400 BATCH_RESERVED_IDENTITY` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-016.3** **Given** a user lacking the required explicit selection authority, **When** that user overrides the automatic eligible allocation, **Then** HTTP `403 FORBIDDEN` preserves 24.000 and commits 0.000 KWD.
 
 **FR-017 — Batch consistency and reservations**
 
@@ -530,9 +554,9 @@ Disposal MUST validate physical position totals, tracking state, competing commi
 
 **Acceptance criteria**
 
-- **Given** warehouse stock of 24.000 and batch positions totalling 23.000, **When** waste is submitted, **Then** HTTP `409 BATCH_BALANCE_INCONSISTENT` preserves the discrepancy and commits 0.000 KWD.
-- **Given** L2 contains eight pieces with six bound to another order, **When** three L2 pieces are submitted for disposal, **Then** HTTP `400 BATCH_INSUFFICIENT_STOCK` preserves L2 at eight, warehouse stock at 24.000 and 0.000 KWD new expense.
-- **Given** an unresolved 026 activation conflict, **When** disposal is attempted, **Then** HTTP `409 BATCH_BACKFILL_CONFLICT` commits nothing.
+- **AC-FR-017.1** **Given** warehouse stock of 24.000 and batch positions totalling 23.000, **When** waste is submitted, **Then** HTTP `409 BATCH_BALANCE_INCONSISTENT` preserves the discrepancy and commits 0.000 KWD.
+- **AC-FR-017.2** **Given** L2 contains eight pieces with six bound to another order, **When** three L2 pieces are submitted for disposal, **Then** HTTP `400 BATCH_INSUFFICIENT_STOCK` preserves L2 at eight, warehouse stock at 24.000 and 0.000 KWD new expense.
+- **AC-FR-017.3** **Given** an unresolved 026 activation conflict, **When** disposal is attempted, **Then** HTTP `409 BATCH_BACKFILL_CONFLICT` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-018 — Serial-controlled disposal**
 
@@ -540,10 +564,10 @@ Waste of serial-controlled inventory MUST identify every affected physical seria
 
 **Acceptance criteria**
 
-- **Given** two available devices costing 25.000 KWD each, **When** serial S1 is discarded, **Then** HTTP `200` leaves one device, marks S1 `scrapped`, preserves S2 as available and recognises 25.000 KWD.
-- **Given** two devices requested with one serial, **When** submitted, **Then** HTTP `400 UOM_SERIAL_COUNT_MISMATCH` preserves two devices and commits 0.000 KWD.
-- **Given** the named serial belongs to another batch, **When** submitted, **Then** HTTP `400 BATCH_SERIAL_MISMATCH` preserves both devices and commits 0.000 KWD.
-- **Given** S1 was already scrapped, **When** another disposal names S1, **Then** HTTP `400 SERIAL_MISMATCH` records no additional loss.
+- **AC-FR-018.1** **Given** two available devices costing 25.000 KWD each, **When** serial S1 is discarded, **Then** HTTP `200` leaves one device, marks S1 `scrapped`, preserves S2 as available and recognises 25.000 KWD.
+- **AC-FR-018.2** **Given** two devices requested with one serial, **When** submitted, **Then** HTTP `400 UOM_SERIAL_COUNT_MISMATCH` preserves two devices and commits 0.000 KWD.
+- **AC-FR-018.3** **Given** the named serial belongs to another batch, **When** submitted, **Then** HTTP `400 BATCH_SERIAL_MISMATCH` preserves both devices and commits 0.000 KWD.
+- **AC-FR-018.4** **Given** S1 was already scrapped, **When** another disposal names S1, **Then** HTTP `400 SERIAL_MISMATCH` leaves one device and adds 0.000 KWD loss.
 
 #### D. Customer returns
 
@@ -555,20 +579,20 @@ Omitted disposition on an existing compatible request defaults to `restock`. Was
 
 **Acceptance criteria**
 
-- **Given** R, **When** an existing client submits two pieces without a disposition, **Then** HTTP `200` restores 22.000 pieces, refunds 0.700 KWD and creates zero waste.
-- **Given** R, **When** two pieces are explicitly returned as waste, **Then** HTTP `200` leaves 20.000 pieces, refunds 0.700 KWD and recognises 0.500 KWD waste.
-- **Given** R, **When** an unsupported disposition is supplied, **Then** HTTP `400 RETURN_DISPOSITION_INVALID` preserves 20.000 and commits 0.000 KWD.
+- **AC-FR-019.1** **Given** R, **When** an existing client submits two pieces without a disposition, **Then** HTTP `200` restores 22.000 pieces, refunds 0.700 KWD and creates zero waste.
+- **AC-FR-019.2** **Given** R, **When** two pieces are explicitly returned as waste, **Then** HTTP `200` leaves 20.000 pieces, refunds 0.700 KWD and recognises 0.500 KWD waste.
+- **AC-FR-019.3** **Given** R, **When** an unsupported disposition is supplied, **Then** HTTP `400 RETURN_DISPOSITION_INVALID` preserves 20.000 and commits 0.000 KWD.
 
 **FR-020 — Return preview**
 
-The existing customer-return preview contract MUST show the proposed disposition, physical effect, original cost allocation, eligible refund and remaining returnable quantity.
+The existing customer-return preview contract MUST show the proposed disposition, physical effect, original cost allocation for authorised cost viewers only, eligible refund and remaining returnable quantity.
 
 Preview MUST perform no writes and submission MUST revalidate under lock.
 
 **Acceptance criteria**
 
-- **Given** R, **When** two waste pieces are previewed, **Then** HTTP `200` reports 0.700 KWD refund, 0.500 KWD proposed loss, zero net stock increase, two pieces remaining returnable and unchanged current stock of 20.000.
-- **Given** another user subsequently returns three pieces to stock, **When** the stale two-piece waste proposal is submitted, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves 23.000 pieces and the existing 1.050 KWD refund.
+- **AC-FR-020.1** **Given** R, **When** two waste pieces are previewed, **Then** HTTP `200` reports 0.700 KWD refund, 0.500 KWD proposed loss, zero net stock increase, two pieces remaining returnable and unchanged current stock of 20.000.
+- **AC-FR-020.2** **Given** another user subsequently returns three pieces to stock, **When** the stale two-piece waste proposal is submitted, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves 23.000 pieces and the existing 1.050 KWD refund.
 
 **FR-021 — Combined entitlement**
 
@@ -576,23 +600,23 @@ Both dispositions MUST consume the same original sale-line entitlement. Every ne
 
 **Acceptance criteria**
 
-- **Given** R, **When** two pieces are restocked and two discarded, **Then** HTTP `200` refunds 1.400 KWD, leaves 22.000 pieces, recognises 0.500 KWD waste and exhausts the original line.
-- **Given** R, **When** three restock and two waste pieces are requested, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves 20.000 and commits 0.000 KWD.
-- **Given** R, **When** a return lacks `originalSaleItemId`, **Then** HTTP `400 UOM_ORIGINAL_LINE_REQUIRED` preserves 20.000 and commits 0.000 KWD.
+- **AC-FR-021.1** **Given** R, **When** two pieces are restocked and two discarded, **Then** HTTP `200` refunds 1.400 KWD, leaves 22.000 pieces, recognises 0.500 KWD waste and exhausts the original line.
+- **AC-FR-021.2** **Given** R, **When** three restock and two waste pieces are requested, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves 20.000 and commits 0.000 KWD.
+- **AC-FR-021.3** **Given** R, **When** a return lacks `originalSaleItemId`, **Then** HTTP `400 UOM_ORIGINAL_LINE_REQUIRED` preserves 20.000 and commits 0.000 KWD.
 
 **FR-022 — Atomic return receipt and disposal**
 
 A waste return MUST preserve the original commercial return and its physical allocation evidence while ensuring that the discarded quantity never becomes available to another operation.
 
-The recommended physical sequence is the original 026 linked receipt followed immediately by a source-bound signed waste adjustment in the same transaction.
+The required physical sequence is the original 026 linked receipt followed immediately by a source-bound signed waste adjustment in the same transaction.
 
 The disposal MUST consume exactly the returned physical shares. It MUST NOT independently select current FEFO stock.
 
 **Acceptance criteria**
 
-- **Given** R, **When** two pieces are returned as waste, **Then** HTTP `200` records a linked `in 2.000` with balance 22.000 followed by `adjustment -2.000` with balance 20.000. The customer receives 0.700 KWD and waste costs 0.500 KWD.
-- **Given** the second movement fails, **When** the enclosing transaction completes, **Then** HTTP `500 STOCK_POSTING_FAILED` leaves stock at 20.000, creates no return or receipt and commits 0.000 KWD.
-- **Given** a simultaneous sale attempts to consume those returned pieces, **When** both transactions resolve, **Then** the sale can use only independently available stock. With zero such stock and no applicable authority it receives `400 INSUFFICIENT_STOCK`.
+- **AC-FR-022.1** **Given** R, **When** two pieces are returned as waste, **Then** HTTP `200` records a linked `in 2.000` with balance 22.000 followed by `adjustment -2.000` with balance 20.000. The customer receives 0.700 KWD and waste costs 0.500 KWD.
+- **AC-FR-022.2** **Given** the second movement fails, **When** the enclosing transaction completes, **Then** HTTP `500 STOCK_POSTING_FAILED` leaves stock at 20.000, creates no return or receipt and commits 0.000 KWD.
+- **AC-FR-022.3** **Given** R with zero other stock and no negative authority, **When** a sale competes with a two-piece waste return, **Then** the return receives HTTP `200` with 0.700 KWD refunded and 0.500 KWD waste. The sale receives HTTP `400 INSUFFICIENT_STOCK` and final stock is zero.
 
 **FR-023 — Original valuation and commercial amounts**
 
@@ -600,8 +624,8 @@ Return waste MUST use the allocated original issue cost, including original unit
 
 **Acceptance criteria**
 
-- **Given** R and a current base cost increased to 0.400 KWD, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, recognises exactly 0.500 KWD waste, leaves 20.000 pieces and retains 0.500 KWD original COGS for the two unreturned pieces.
-- **Given** an eligible original structured sale with incomplete required cost evidence, **When** waste is selected, **Then** HTTP `400 UOM_SNAPSHOT_INVALID` preserves the remaining entitlement, stock and 0.000 KWD new expense.
+- **AC-FR-023.1** **Given** R and a current base cost increased to 0.400 KWD, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, recognises exactly 0.500 KWD waste, leaves 20.000 pieces and retains 0.500 KWD original COGS for the two unreturned pieces.
+- **AC-FR-023.2** **Given** an eligible original structured sale with incomplete required cost evidence, **When** waste is selected, **Then** HTTP `400 UOM_SNAPSHOT_INVALID` preserves the remaining entitlement, stock and 0.000 KWD new expense.
 
 **FR-024 — Returns in alternative units**
 
@@ -609,9 +633,9 @@ A return in another unit MUST apply 018 original commercial entitlement and exac
 
 **Acceptance criteria**
 
-- **Given** a 24-piece carton sold for 7.800 KWD at original cost 6.000 KWD, with 10.000 pieces remaining in stock, **When** three pieces are returned as waste, **Then** HTTP `200` refunds 0.975 KWD, recognises 0.750 KWD waste and leaves 10.000 pieces.
-- **Given** the original carton mapping later changed to 20 pieces, **When** the same historical carton is evaluated, **Then** HTTP `200` still applies the original factor of 24 and the original 0.975 KWD entitlement.
-- **Given** an unsupported new alternative unit, **When** submitted, **Then** HTTP `400 UOM_CONTEXT_NOT_ALLOWED` preserves 10.000 and commits 0.000 KWD.
+- **AC-FR-024.1** **Given** a 24-piece carton sold for 7.800 KWD at original cost 6.000 KWD, with 10.000 pieces remaining in stock, **When** three pieces are returned as waste, **Then** HTTP `200` refunds 0.975 KWD, recognises 0.750 KWD waste and leaves 10.000 pieces.
+- **AC-FR-024.2** **Given** the original carton mapping later changed to 20 pieces, **When** the same historical carton is evaluated, **Then** HTTP `200` still applies the original factor of 24 and the original 0.975 KWD entitlement for three pieces, preserving 10.000 stock on preview.
+- **AC-FR-024.3** **Given** an unsupported new alternative unit, **When** submitted, **Then** HTTP `400 UOM_CONTEXT_NOT_ALLOWED` preserves 10.000 and commits 0.000 KWD.
 
 **FR-025 — Original batch allocation on returns**
 
@@ -621,22 +645,22 @@ Eligible historical returns without batch evidence retain the 026 unknown-positi
 
 **Acceptance criteria**
 
-- **Given** an original sale consumed L1 and L2, with current stock 12.000, **When** two identifiable L1 pieces are returned as waste, **Then** HTTP `200` restores and disposes of two L1 pieces, leaves final L1 and warehouse balances unchanged, refunds 0.700 KWD and records 0.500 KWD waste.
-- **Given** multiple original allocations remain, **When** the required batch selection is omitted, **Then** HTTP `400 BATCH_RETURN_SELECTION_REQUIRED` preserves 12.000 and commits 0.000 KWD.
-- **Given** an exhausted L2 allocation with L1 still open, **When** another L2 piece is claimed, **Then** HTTP `400 BATCH_RETURN_OVER_QUANTITY` commits nothing.
-- **Given** a valid pre-batch sale with 12.000 current pieces, **When** two pieces are returned as waste, **Then** HTTP `200` preserves the historical unknown relationship, leaves final stock at 12.000 and refunds 0.700 KWD without inventing a known lot.
+- **AC-FR-025.1** **Given** an original sale consumed L1 and L2, with current stock 12.000, **When** two identifiable L1 pieces are returned as waste, **Then** HTTP `200` restores and disposes of two L1 pieces, leaves final L1 and warehouse balances unchanged, refunds 0.700 KWD and records 0.500 KWD waste.
+- **AC-FR-025.2** **Given** multiple original allocations remain, **When** the required batch selection is omitted, **Then** HTTP `400 BATCH_RETURN_SELECTION_REQUIRED` preserves 12.000 and commits 0.000 KWD.
+- **AC-FR-025.3** **Given** an exhausted L2 allocation with L1 still open, **When** another L2 piece is claimed, **Then** HTTP `400 BATCH_RETURN_OVER_QUANTITY` changes stock by 0.000 and commits 0.000 KWD.
+- **AC-FR-025.4** **Given** a valid pre-batch sale with 12.000 current pieces, **When** two pieces are returned as waste, **Then** HTTP `200` preserves the historical unknown relationship, leaves final stock at 12.000 and refunds 0.700 KWD with 0.500 KWD waste without inventing a known lot.
 
 **FR-026 — Deficit-origin customer returns**
 
 Waste returns against a previously authorised deficit sale MUST preserve 026 draw ownership, settlement links and effective commercial compensation.
 
-They MUST record the actual returned merchandise as disposed without making unrelated stock available, silently releasing another sale's settlement or treating a virtual deficit as ordinary disposable inventory.
+Reserve the returned shares for the paired disposal inside the transaction. Restore settled shares through 026 draw links. An unmatched deficit credit is not disposable stock. If the receipt cannot support the whole deduction under 025 FR-077, refuse the whole waste return. Never borrow another lot or release another sale’s settlement. Preserve the ordinary restock option.
 
 **Acceptance criteria**
 
-- **Given** an authorised sale of five from two pieces created a deficit of three, followed by receipt of five L3 pieces leaving two physical pieces, **When** one settled deficit-origin piece is returned as waste, **Then** HTTP `200` refunds 0.350 KWD, records 0.250 KWD waste, leaves two physical pieces and preserves consistent draw, settlement and L3 histories.
-- **Given** the same deficit sale before replenishment and stock `-3.000`, **When** one physically returned piece is immediately discarded, **Then** HTTP `200` preserves final stock `-3.000`, refunds 0.350 KWD and recognises 0.250 KWD once. Commercial compensation and the paired disposal remain distinguishable in deficit evidence.
-- **Given** inconsistent original draw ownership, **When** the return is submitted, **Then** HTTP `409 BATCH_BALANCE_INCONSISTENT` preserves the existing stock and commits 0.000 KWD.
+- **AC-FR-026.1** **Given** an authorised sale of five from two pieces created a deficit of three, followed by receipt of five L3 pieces leaving two physical pieces, **When** one settled deficit-origin piece is returned as waste, **Then** HTTP `200` refunds 0.350 KWD, records 0.250 KWD waste, leaves two physical pieces and preserves consistent draw, settlement and L3 histories.
+- **AC-FR-026.2** **Given** the same sale before replenishment with stock `-3.000`, **When** one unmatched piece is returned as waste, **Then** HTTP `400 INSUFFICIENT_STOCK` rolls back the proposed receipt to `-2.000`, leaves stock `-3.000` and commits 0.000 KWD refund and loss. The draw and commercial entitlement remain unchanged.
+- **AC-FR-026.3** **Given** inconsistent original draw ownership, **When** the return is submitted, **Then** HTTP `409 BATCH_BALANCE_INCONSISTENT` preserves the existing stock and commits 0.000 KWD.
 
 **FR-027 — Serial-controlled customer returns**
 
@@ -644,9 +668,9 @@ The returned serial MUST match an eligible original sale serial and its remainin
 
 **Acceptance criteria**
 
-- **Given** a device sold for 40.000 KWD at a cost of 25.000 KWD and zero remaining devices, **When** its original serial is returned as waste, **Then** HTTP `200` refunds 40.000 KWD, leaves zero devices, records 25.000 KWD waste and leaves the serial `scrapped`.
-- **Given** that serial has already been returned, **When** another return names it, **Then** HTTP `400 RETURN_SERIAL_ALREADY_RETURNED` leaves zero devices and commits 0.000 KWD.
-- **Given** a serial from another sale, **When** submitted, **Then** HTTP `400 UOM_SERIAL_INVALID` commits nothing.
+- **AC-FR-027.1** **Given** a device sold for 40.000 KWD at a cost of 25.000 KWD and zero remaining devices, **When** its original serial is returned as waste, **Then** HTTP `200` refunds 40.000 KWD, leaves zero devices, records 25.000 KWD waste and leaves the serial `scrapped`.
+- **AC-FR-027.2** **Given** that serial has already been returned, **When** another return names it, **Then** HTTP `400 RETURN_SERIAL_ALREADY_RETURNED` leaves zero devices and commits 0.000 KWD.
+- **AC-FR-027.3** **Given** a serial from another sale, **When** submitted, **Then** HTTP `400 UOM_SERIAL_INVALID` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-028 — Financial return protections**
 
@@ -656,9 +680,9 @@ Changing disposition cannot increase any financial entitlement.
 
 **Acceptance criteria**
 
-- **Given** R with 0.500 KWD cash and 0.900 KWD card entitlement, **When** two waste pieces are refunded as 0.500 KWD cash plus 0.200 KWD card, **Then** HTTP `200` refunds exactly 0.700 KWD, leaves 20.000 stock and recognises 0.500 KWD waste.
-- **Given** the same sale, **When** all 0.700 KWD is claimed against cash, **Then** HTTP `400 REFUND_SPLIT_OVER_CAP` commits nothing.
-- **Given** an otherwise eligible cash return without the required open shift, **When** submitted, **Then** HTTP `400 OPEN_SHIFT_REQUIRED` preserves 20.000 and commits 0.000 KWD.
+- **AC-FR-028.1** **Given** R with 0.500 KWD cash and 0.900 KWD card entitlement, **When** two waste pieces are refunded as 0.500 KWD cash plus 0.200 KWD card, **Then** HTTP `200` refunds exactly 0.700 KWD, leaves 20.000 stock and recognises 0.500 KWD waste.
+- **AC-FR-028.2** **Given** the same sale, **When** all 0.700 KWD is claimed against cash, **Then** HTTP `400 REFUND_SPLIT_OVER_CAP` changes stock by 0.000 and commits 0.000 KWD.
+- **AC-FR-028.3** **Given** an otherwise eligible cash return without the required open shift, **When** submitted, **Then** HTTP `400 OPEN_SHIFT_REQUIRED` preserves 20.000 and commits 0.000 KWD.
 
 **FR-029 — Split bills and original ownership**
 
@@ -666,8 +690,8 @@ A restaurant split return MUST use only the issuing bill's commercial and physic
 
 **Acceptance criteria**
 
-- **Given** two 3.000 KWD bills owning two and three pieces respectively, with the second bill owning 0.750 KWD original cost, **When** one of the second bill's pieces is returned as waste, **Then** HTTP `200` refunds 1.000 KWD, recognises 0.250 KWD waste and leaves physical inventory unchanged.
-- **Given** the same bills, **When** the first bill requests a return against the second bill's line, **Then** HTTP `400 RETURN_LINE_NOT_IN_SALE` changes stock by 0.000 and commits 0.000 KWD.
+- **AC-FR-029.1** **Given** two 3.000 KWD bills owning two and three pieces respectively, with the second bill owning 0.750 KWD original cost, **When** one of the second bill's pieces is returned as waste, **Then** HTTP `200` refunds 1.000 KWD, recognises 0.250 KWD waste and leaves physical inventory unchanged.
+- **AC-FR-029.2** **Given** the same bills, **When** the first bill requests a return against the second bill's line, **Then** HTTP `400 RETURN_LINE_NOT_IN_SALE` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-030 — Return eligibility and void controls**
 
@@ -675,9 +699,9 @@ A waste disposition is available only for a proven eligible physical return. Pre
 
 **Acceptance criteria**
 
-- **Given** R with an active two-piece waste return, **When** the original sale is voided, **Then** HTTP `409 SALE_HAS_ACTIVE_RETURN` preserves 20.000 pieces, 0.700 KWD refund and 0.500 KWD loss.
-- **Given** an accepted return invoice, **When** a direct void is requested, **Then** HTTP `400 RETURN_CANNOT_BE_VOIDED` preserves all effects.
-- **Given** a 3.000 KWD service-only financial return, **When** physical waste is selected, **Then** HTTP `400 RETURN_WASTE_NOT_APPLICABLE` changes stock by 0.000 and commits 0.000 KWD. The eligible financial-only path remains available.
+- **AC-FR-030.1** **Given** R with an active two-piece waste return, **When** the original sale is voided, **Then** HTTP `409 SALE_HAS_ACTIVE_RETURN` preserves 20.000 pieces, 0.700 KWD refund and 0.500 KWD loss.
+- **AC-FR-030.2** **Given** an accepted return invoice, **When** a direct void is requested, **Then** HTTP `400 RETURN_CANNOT_BE_VOIDED` preserves 20.000 pieces, 0.700 KWD refund and 0.500 KWD waste from R’s two-piece waste return.
+- **AC-FR-030.3** **Given** a 3.000 KWD service-only financial return, **When** physical waste is selected, **Then** HTTP `400 RETURN_WASTE_NOT_APPLICABLE` changes stock by 0.000 and commits 0.000 KWD. The eligible financial-only path remains available.
 
 **FR-031 — Supplier returns and gateway refunds**
 
@@ -685,9 +709,9 @@ Supplier returns, payment-only refunds, chargebacks and independent financial co
 
 **Acceptance criteria**
 
-- **Given** ten purchased pieces with supplier cost 1.250 KWD each, **When** two are returned to the supplier, **Then** the existing HTTP `201` supplier return leaves eight pieces, recognises 2.500 KWD supplier credit and creates zero waste.
-- **Given** a 0.700 KWD payment-only refund and 20.000 stock, **When** the gateway event is reconciled successfully, **Then** the supported acknowledgement leaves 20.000 and creates 0.000 KWD waste.
-- **Given** a supplier-return request containing a customer waste disposition, **When** submitted, **Then** HTTP `400 RETURN_DISPOSITION_INVALID` preserves ten pieces and commits 0.000 KWD.
+- **AC-FR-031.1** **Given** ten purchased pieces with supplier cost 1.250 KWD each, **When** two are returned to the supplier, **Then** the existing HTTP `201` supplier return leaves eight pieces, recognises 2.500 KWD supplier credit and creates zero waste.
+- **AC-FR-031.2** **Given** a 0.700 KWD payment-only refund and 20.000 stock, **When** the gateway event is reconciled successfully, **Then** HTTP `200` acknowledgement leaves 20.000 and creates 0.000 KWD waste.
+- **AC-FR-031.3** **Given** a supplier-return request containing a customer waste disposition, **When** submitted, **Then** HTTP `400 RETURN_DISPOSITION_INVALID` preserves ten pieces and commits 0.000 KWD.
 
 #### E. Financial posting and rounding
 
@@ -699,35 +723,38 @@ Costs MUST use exact integer minor-unit arithmetic with half-up line rounding. S
 
 **Acceptance criteria**
 
-- **Given** F, **When** 125.0000 g is discarded, **Then** HTTP `200` leaves 9.875 kg and recognises exactly 0.150 KWD.
-- **Given** an independently proven zero-cost item with five pieces, **When** two pieces are discarded, **Then** HTTP `200` leaves three pieces, records 0.000 KWD cost and creates no unnecessary zero-value GL entry.
-- **Given** five pieces without required valuation evidence, **When** two are discarded, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves five and commits 0.000 KWD.
+- **AC-FR-032.1** **Given** F, **When** 125.0000 g is discarded, **Then** HTTP `200` leaves 9.875 kg and recognises exactly 0.150 KWD.
+- **AC-FR-032.2** **Given** an independently proven zero-cost item with five pieces, **When** two pieces are discarded, **Then** HTTP `200` leaves three pieces, records 0.000 KWD cost and creates no unnecessary zero-value GL entry.
+- **AC-FR-032.3** **Given** five pieces without required valuation evidence, **When** two are discarded, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves five and commits 0.000 KWD.
 
 **FR-033 — Waste expense account**
 
-The system MUST resolve the approved tenant-specific waste expense account and Inventory account before any required positive-value waste posting.
+Before any required positive-value ordinary waste posting, resolve the approved company waste expense and its actual counterpart. Use Inventory for a new physical loss and the original consumption expense for a reclassification. Validate original identities on reversal.
 
-[NEEDS CLARIFICATION] Q1 determines the waste expense mapping and provisioning policy across business types.
+Use `defaultWasteAccountId` for each company. Reuse the unique eligible restaurant `5280 Waste & Spoilage` or supermarket `5240 Shrinkage & Loss` under `5200`. Provision a new `Waste & Spoilage` expense leaf for retail, auto_service, dealership and salon. Apply the 025 additive provisioning pattern on existing charts and seed new charts. Never overwrite custom accounts, reset cleared settings or derive a posting target by number.
 
-The recommended behaviour uses an explicit `defaultWasteAccountId` mapping and validates the account's tenant, currency, active status, expense classification and leaf status.
+Require a distinct active same-tenant, company-currency expense leaf with the intended identity and eligible parent. Refuse ambiguous, missing or conflicting mappings when needed. Never use the general adjustment, rounding, COGS or unrelated business account as a substitute. Identify waste in reports by the linked event even when another expense shares the leaf.
 
 **Acceptance criteria**
 
-- **Given** a restaurant with valid Waste & Spoilage and Inventory mappings, **When** three pieces of M are discarded, **Then** HTTP `200` leaves 21.000 and debits waste expense 0.750 KWD while crediting Inventory 0.750 KWD.
-- **Given** a positive-value loss without the approved waste mapping, **When** submitted, **Then** HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD under the recommended policy.
-- **Given** a dealership whose `5280` represents Demo Vehicle Expense, **When** a 0.750 KWD waste is posted, **Then** HTTP `200` uses its explicitly approved loss account and posts 0.000 KWD to Demo Vehicle Expense. Missing valid configuration produces `409 WASTE_ACCOUNT_UNAVAILABLE`.
+- **AC-FR-033.1** **Given** a restaurant with valid Waste & Spoilage and Inventory mappings, **When** three pieces of M are discarded, **Then** HTTP `200` leaves 21.000 and debits waste expense 0.750 KWD while crediting Inventory 0.750 KWD.
+- **AC-FR-033.2** **Given** a positive-value loss without the approved waste mapping, **When** submitted, **Then** HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-033.3** **Given** a dealership whose `5280` represents Demo Vehicle Expense, **When** a 0.750 KWD waste is posted, **Then** HTTP `200` leaves 21.000 of M, charges its dedicated leaf 0.750 KWD and posts 0.000 KWD to Demo Vehicle Expense.
+- **AC-FR-033.4** **Given** supermarket M and the valid existing leaf, **When** three pieces are discarded, **Then** HTTP `200` leaves 21.000 and debits mapped `5240` by 0.750 KWD.
+- **AC-FR-033.5** **Given** each of retail, auto_service, dealership and salon with M, **When** setup or additive backfill runs twice and three pieces are discarded, **Then** HTTP `200` leaves 21.000 and charges exactly one new mapped leaf 0.750 KWD with no historical GL.
+- **AC-FR-033.6** **Given** M with conflicting custom or duplicate target numbers, wrong currency, invalid parent, foreign or cleared mapping, **When** backfill repeats and a positive posting needs the unresolved mapping, **Then** HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves 24.000 and 0.000 KWD new expense without changing existing accounts or settings.
 
 **FR-034 — Ordinary waste GL posting**
 
 A positive-value standalone waste operation MUST recognise its expense and reduce Inventory exactly once in the same transaction.
 
-The recommended policy treats a physical standalone disposal as an inventory accounting event independent of `autoPostSales` and `autoPostPurchases`.
+A physical standalone disposal is an inventory accounting event independent of `autoPostSales` and `autoPostPurchases`.
 
 **Acceptance criteria**
 
-- **Given** M with effective inventory posting configuration, **When** four pieces are discarded, **Then** HTTP `200` leaves 20.000, debits waste expense 1.000 KWD, credits Inventory 1.000 KWD and creates no cash movement.
-- **Given** the same fixture with sales auto-posting disabled, **When** standalone disposal is posted, **Then** HTTP `200` leaves 20.000 and recognises the same 1.000 KWD loss once.
-- **Given** an accounting failure, **When** the operation reaches its expense posting, **Then** HTTP `500 GL_POSTING_FAILED` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-034.1** **Given** M with effective inventory posting configuration, **When** four pieces are discarded, **Then** HTTP `200` leaves 20.000, debits waste expense 1.000 KWD, credits Inventory 1.000 KWD and creates no cash movement.
+- **AC-FR-034.2** **Given** the same fixture with sales auto-posting disabled, **When** standalone disposal is posted, **Then** HTTP `200` leaves 20.000 and recognises the same 1.000 KWD loss once.
+- **AC-FR-034.3** **Given** an accounting failure, **When** the operation reaches its expense posting, **Then** HTTP `500 GL_POSTING_FAILED` preserves 24.000 and commits 0.000 KWD.
 
 **FR-035 — Return-to-waste accounting**
 
@@ -739,9 +766,9 @@ When ordinary sale/refund auto-posting is disabled, the system MUST preserve the
 
 **Acceptance criteria**
 
-- **Given** R with ordinary auto-posting enabled, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, restores Inventory 0.500 KWD against COGS, then expenses 0.500 KWD against Inventory. Net Inventory change is 0.000 KWD, physical stock remains 20.000 and net COGS decreases by 0.500 KWD.
-- **Given** R with ordinary auto-posting disabled, **When** two pieces are returned as waste, **Then** HTTP `200` preserves the 0.700 KWD commercial refund, leaves 20.000 pieces, stores 0.500 KWD waste cost and produces zero ordinary return/disposal GL cost legs. Reporting distinguishes measured loss from posted expense.
-- **Given** the second required accounting leg fails, **When** committing the return, **Then** HTTP `500 GL_POSTING_FAILED` preserves 20.000, zero refund and zero new loss.
+- **AC-FR-035.1** **Given** R with ordinary auto-posting enabled, **When** two pieces are returned as waste, **Then** HTTP `200` refunds 0.700 KWD, restores Inventory 0.500 KWD against COGS, then expenses 0.500 KWD against Inventory. Net Inventory change is 0.000 KWD, physical stock remains 20.000 and net COGS decreases by 0.500 KWD.
+- **AC-FR-035.2** **Given** R with ordinary auto-posting disabled, **When** two pieces are returned as waste, **Then** HTTP `200` preserves the 0.700 KWD commercial refund, leaves 20.000 pieces, stores 0.500 KWD waste cost and produces zero ordinary return/disposal GL cost legs. Reporting distinguishes measured loss from posted expense.
+- **AC-FR-035.3** **Given** the second required accounting leg fails, **When** committing the return, **Then** HTTP `500 GL_POSTING_FAILED` preserves 20.000, 0.000 KWD refund and zero new loss.
 
 **FR-036 — Dedicated stock rounding differences**
 
@@ -765,9 +792,10 @@ No fallback to `5900`, `5500`, COGS, the waste expense account, an account-numbe
 
 **Acceptance criteria**
 
-- **Given** C, **When** all 24 pieces are discarded, **Then** HTTP `200` leaves zero stock, recognises 10.000 KWD ordinary waste expense, debits `5910` by 0.008 KWD and credits Inventory by 10.008 KWD in total.
-- **Given** C and a valid `5900` but unavailable `5910` mapping, **When** the same disposal is submitted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
-- **Given** 24 pieces at exact cost 6.000 KWD with zero rounding difference, **When** disposed of, **Then** HTTP `200` leaves zero, recognises 6.000 KWD ordinary loss and creates no rounding rows.
+- **AC-FR-036.1** **Given** C, **When** all 24 pieces are discarded, **Then** HTTP `200` leaves zero stock, recognises 10.000 KWD ordinary waste expense, debits `5910` by 0.008 KWD and credits Inventory by 10.008 KWD in total.
+- **AC-FR-036.2** **Given** C and a valid `5900` but unavailable `5910` mapping, **When** the same disposal is submitted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-036.3** **Given** 24 pieces at exact cost 6.000 KWD with zero rounding difference, **When** disposed of, **Then** HTTP `200` leaves zero, recognises 6.000 KWD ordinary loss and creates no rounding rows.
+- **AC-FR-036.4** **Given** C sold with ordinary auto-posting disabled and missing `5910` at return time, **When** the full waste return is attempted with valid `5900`, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves zero stock and 0.000 KWD new refund, GL or waste.
 
 **FR-037 — Rounding on paired returns and corrections**
 
@@ -777,9 +805,9 @@ A paired waste return MUST post each required movement-level pair independently.
 
 **Acceptance criteria**
 
-- **Given** an original 24-piece issue at exact cost 10.000 KWD with an issue rounding debit of 0.008 KWD, **When** all 24 are returned as waste for their original commercial entitlement, **Then** HTTP `200` restores and disposes of 24, leaves final stock unchanged, credits `5910` by 0.008 KWD on the return and debits it by 0.008 KWD on disposal. Ordinary waste cost is 10.000 KWD.
-- **Given** the original standalone carton disposal, **When** reversed, **Then** HTTP `200` restores 24.000 pieces, reverses 10.000 KWD waste expense and credits the original rounding account 0.008 KWD.
-- **Given** a required original rounding account is unavailable, **When** compensation is attempted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves the original quantity and financial evidence.
+- **AC-FR-037.1** **Given** an original 24-piece issue at exact cost 10.000 KWD with an issue rounding debit of 0.008 KWD, **When** all 24 are returned as waste for their original commercial entitlement, **Then** HTTP `200` restores and disposes of 24, leaves final stock unchanged, credits `5910` by 0.008 KWD on the return and debits it by 0.008 KWD on disposal. Ordinary waste cost is 10.000 KWD.
+- **AC-FR-037.2** **Given** the original standalone carton disposal, **When** reversed, **Then** HTTP `200` restores 24.000 pieces, reverses 10.000 KWD waste expense and credits the original rounding account 0.008 KWD.
+- **AC-FR-037.3** **Given** a required original rounding account is unavailable, **When** compensation is attempted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves zero remaining pieces and original 10.000 KWD expense.
 
 **FR-038 — Financial integrity**
 
@@ -787,9 +815,9 @@ The system MUST use an eligible accounting period, company currency and authoris
 
 **Acceptance criteria**
 
-- **Given** an open accounting period and a 0.750 KWD disposal, **When** posting succeeds, **Then** HTTP `200` records equal debit and credit totals, leaves 21.000 pieces and has one traceable ordinary loss.
-- **Given** no eligible posting period, **When** the disposal is submitted, **Then** HTTP `409 WASTE_POSTING_PERIOD_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
-- **Given** an attempt to substitute another tenant's expense account, **When** submitted, **Then** HTTP `400 VALIDATION_FAILED` preserves 24.000 and commits 0.000 KWD without disclosing the account.
+- **AC-FR-038.1** **Given** an open accounting period and a 0.750 KWD disposal, **When** posting succeeds, **Then** HTTP `200` records equal debit and credit totals, leaves 21.000 pieces and has one traceable ordinary loss.
+- **AC-FR-038.2** **Given** no eligible posting period, **When** the disposal is submitted, **Then** HTTP `409 WASTE_POSTING_PERIOD_UNAVAILABLE` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-038.3** **Given** an attempt to substitute another tenant's expense account, **When** submitted, **Then** HTTP `400 VALIDATION_FAILED` preserves 24.000 and commits 0.000 KWD without disclosing the account.
 
 #### F. Corrections and restaurant withdrawals
 
@@ -797,15 +825,17 @@ The system MUST use an eligible accounting period, company currency and authoris
 
 Committed waste evidence MUST remain immutable. A permitted correction creates linked compensating stock, batch, serial and accounting evidence.
 
-[NEEDS CLARIFICATION] Q2 determines the supported correction scope.
+Only an authorised full reversal of one standalone entry is permitted. Record a reason, actor, original identity and a new operation key. Reject a partial quantity, second reversal or direct mutation.
 
-The recommended policy supports full reversal of an incorrect standalone entry followed by a separate corrected entry.
+Post the corrected entry separately with its own key and a link to the reversal. Revalidate current stock, cost and scope. A failed replacement leaves the reversal committed and retryable as a separate correction step.
 
 **Acceptance criteria**
 
-- **Given** three discarded pieces at 0.750 KWD and stock 21.000, **When** an eligible full reversal is submitted with a reason, **Then** HTTP `200` restores 24.000, reverses 0.750 KWD and retains both records.
-- **Given** the same original entry, **When** an unsupported partial reversal of one piece is submitted, **Then** HTTP `400 WASTE_PARTIAL_REVERSAL_UNSUPPORTED` preserves 21.000 and the original 0.750 KWD expense under the recommended policy.
-- **Given** a posted entry, **When** a user attempts to overwrite its quantity or cost, **Then** HTTP `409 WASTE_IMMUTABLE` preserves the original quantity and amount.
+- **AC-FR-039.1** **Given** three discarded pieces at 0.750 KWD and stock 21.000, **When** an eligible full reversal is submitted with a reason, **Then** HTTP `200` restores 24.000, reverses 0.750 KWD and retains both records.
+- **AC-FR-039.2** **Given** the same original entry, **When** an unsupported partial reversal of one piece is submitted, **Then** HTTP `400 WASTE_PARTIAL_REVERSAL_UNSUPPORTED` preserves 21.000 and the original 0.750 KWD expense.
+- **AC-FR-039.3** **Given** a posted entry, **When** a user attempts to overwrite its quantity or cost, **Then** HTTP `409 WASTE_IMMUTABLE` preserves the 21.000 pieces and original 0.750 KWD loss.
+- **AC-FR-039.4** **Given** M with a ten-piece loss, **When** full reversal and a separate eight-piece replacement succeed, **Then** both return HTTP `200`, stock moves from 14.000 to 24.000 to 16.000, and 2.500 − 2.500 + 2.000 gives 2.000 KWD net across three immutable events.
+- **AC-FR-039.5** **Given** that reversal alone, **When** a replacement requests 25 pieces, **Then** HTTP `400 INSUFFICIENT_STOCK` retains both earlier events, 24.000 pieces and 0.000 KWD net.
 
 **FR-040 — Historical compensation**
 
@@ -813,9 +843,9 @@ Correction MUST use original evidence and account identities, preserve batch ide
 
 **Acceptance criteria**
 
-- **Given** a reversed 0.250 kg flour loss originally costing 0.300 KWD and a new rate of 2.000 KWD/kg, **When** its correction is posted from 9.750 kg, **Then** HTTP `200` restores 10.000 kg and reverses exactly 0.300 KWD.
-- **Given** a scrapped device costing 25.000 KWD with conflicting subsequent ownership evidence, **When** correction is attempted, **Then** HTTP `409 WASTE_REVERSAL_CONFLICT` preserves zero devices and the original 25.000 KWD loss.
-- **Given** a legacy log-only entry of 0.120 KWD with 10.000 kg current stock, **When** physical reversal is requested, **Then** HTTP `409 WASTE_LEGACY_NOT_POSTED` preserves 10.000 kg and commits 0.000 KWD.
+- **AC-FR-040.1** **Given** a posted 0.250 kg flour loss originally costing 0.300 KWD and a new rate of 2.000 KWD/kg, **When** its correction is posted from 9.750 kg, **Then** HTTP `200` restores 10.000 kg and reverses exactly 0.300 KWD.
+- **AC-FR-040.2** **Given** a scrapped device costing 25.000 KWD with conflicting subsequent ownership evidence, **When** correction is attempted, **Then** HTTP `409 WASTE_REVERSAL_CONFLICT` preserves zero devices and the original 25.000 KWD loss.
+- **AC-FR-040.3** **Given** a legacy log-only entry of 0.120 KWD with 10.000 kg current stock, **When** physical reversal is requested, **Then** HTTP `409 WASTE_LEGACY_NOT_POSTED` preserves 10.000 kg and commits 0.000 KWD.
 
 **FR-041 — Source-controlled corrections**
 
@@ -825,22 +855,24 @@ A standalone reversal cannot release a customer's return entitlement, recreate a
 
 **Acceptance criteria**
 
-- **Given** a two-piece return-to-waste with 0.700 KWD refund and 0.500 KWD loss, **When** a standalone reversal is submitted, **Then** HTTP `409 WASTE_SOURCE_CONTROLLED` preserves 20.000 pieces and both financial amounts.
-- **Given** a linked kitchen loss of 0.600 KWD and 9.500 kg stock, **When** a user attempts to delete its waste record independently, **Then** HTTP `409 WASTE_SOURCE_CONTROLLED` preserves 9.500 kg and the original expense.
+- **AC-FR-041.1** **Given** a two-piece return-to-waste with 0.700 KWD refund and 0.500 KWD loss, **When** a standalone reversal is submitted, **Then** HTTP `409 WASTE_SOURCE_CONTROLLED` preserves 20.000 pieces and both financial amounts.
+- **AC-FR-041.2** **Given** a linked kitchen loss of 0.600 KWD and 9.500 kg stock, **When** a user attempts to delete its waste record independently, **Then** HTTP `409 WASTE_SOURCE_CONTROLLED` preserves 9.500 kg and the original expense.
 
 **FR-042 — Kitchen withdrawal classification**
 
 The system MUST distinguish an order withdrawal from actual discarded inventory.
 
-[NEEDS CLARIFICATION] Q3 determines the treatment of items withdrawn after kitchen submission.
+For each withdrawn sent share a permitted operator MUST explicitly choose “made and thrown away” or “not made”. Apply this to reductions, replacements, removal and whole-order cancellation. Unsent quantities cause no disposal. Keep existing eligibility, reason, shift and bill controls.
 
-The recommended policy requires an explicit prepared-and-discarded decision on eligible sent-item withdrawals.
+“Made and thrown away” recognises ingredient cost once under FR-043. “Not made” creates no waste or new deduction. Never silently undo posted consumption. Refuse a contradictory classification against effective prior consumption until the source workflow resolves it.
 
 **Acceptance criteria**
 
-- **Given** K was sent but preparation never started, **When** withdrawal is confirmed without disposal, **Then** HTTP `200` retains the 3.000 KWD withdrawal evidence, leaves 10.000 kg and records 0.000 KWD waste.
-- **Given** K was prepared and discarded, **When** confirmed with a valid reason and no previous ingredient deduction, **Then** HTTP `200` leaves 9.500 kg and recognises 0.600 KWD waste.
-- **Given** an eligible sent withdrawal requiring a decision, **When** no classification is supplied, **Then** HTTP `400 KITCHEN_WASTE_DECISION_REQUIRED` preserves the order, 10.000 kg and 0.000 KWD waste under the recommended policy.
+- **AC-FR-042.1** **Given** K was sent but preparation never started, **When** withdrawal is confirmed as “not made”, **Then** HTTP `200` retains the 3.000 KWD withdrawal evidence, leaves 10.000 kg and records 0.000 KWD waste.
+- **AC-FR-042.2** **Given** K was prepared and discarded, **When** confirmed as “made and thrown away” with a valid reason and no previous ingredient deduction, **Then** HTTP `200` leaves 9.500 kg and recognises 0.600 KWD waste.
+- **AC-FR-042.3** **Given** an eligible sent withdrawal requiring a decision, **When** no classification is supplied, **Then** HTTP `400 KITCHEN_WASTE_DECISION_REQUIRED` preserves the order, 10.000 kg and 0.000 KWD waste.
+- **AC-FR-042.4** **Given** K already consumed 0.500 kg, **When** the user selects “not made” against that active consumption, **Then** HTTP `409 KITCHEN_CONSUMPTION_CONFLICT` leaves 9.500 kg and 0.600 KWD consumption with 0.000 KWD waste.
+- **AC-FR-042.5** **Given** two sent meals K, **When** an authorised cancellation declares one made and thrown away and one not made, **Then** HTTP `200` leaves 9.500 kg, one 0.600 KWD loss and 6.000 KWD withdrawal value.
 
 **FR-043 — Exactly-once restaurant consumption**
 
@@ -850,9 +882,9 @@ A waste movement MUST NOT cause the existing order-level deduction guard to skip
 
 **Acceptance criteria**
 
-- **Given** two meals each requiring 0.500 kg and 10.000 kg initial stock, **When** one prepared meal is discarded and the remaining meal is settled, **Then** HTTP `200` on both operations leaves 9.000 kg, recognises 0.600 KWD waste and 0.600 KWD ordinary consumption.
-- **Given** K already consumed 0.500 kg, **When** its eligible cost is reclassified as waste, **Then** HTTP `200` leaves 9.500 kg, recognises 0.600 KWD waste and creates zero additional physical movements.
-- **Given** that corrected order is reopened and settled again without further ingredient demand, **When** completed, **Then** HTTP `200` leaves 9.500 kg and the cumulative waste remains 0.600 KWD.
+- **AC-FR-043.1** **Given** two meals each requiring 0.500 kg and 10.000 kg initial stock, **When** one prepared meal is discarded and the remaining meal is settled, **Then** HTTP `200` on both operations leaves 9.000 kg, recognises 0.600 KWD waste and 0.600 KWD ordinary consumption.
+- **AC-FR-043.2** **Given** K already consumed 0.500 kg, **When** its eligible cost is reclassified as waste, **Then** HTTP `200` leaves 9.500 kg, recognises 0.600 KWD waste and creates zero additional physical movements.
+- **AC-FR-043.3** **Given** that corrected order is reopened and settled again without further ingredient demand, **When** completed, **Then** HTTP `200` leaves 9.500 kg and the cumulative waste remains 0.600 KWD.
 
 **FR-044 — Kitchen withdrawal evidence and failure**
 
@@ -860,9 +892,9 @@ The kitchen withdrawal and any required new disposal MUST succeed or fail togeth
 
 **Acceptance criteria**
 
-- **Given** K with an eligible withdrawal and available ingredients, **When** a prepared disposal succeeds, **Then** HTTP `200` links the relevant order line, kitchen allocation, correction identity, withdrawal value of 3.000 KWD and waste cost of 0.600 KWD, leaving 9.500 kg.
-- **Given** the required disposal fails after preparing withdrawal evidence, **When** posting ends, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves the kitchen allocation, order state, 10.000 kg and 0.000 KWD loss.
-- **Given** an already committed withdrawal, **When** its kitchen acknowledgement is repeated, **Then** the supported successful acknowledgement adds 0.000 kg deduction and 0.000 KWD expense.
+- **AC-FR-044.1** **Given** K with an eligible withdrawal and available ingredients, **When** a prepared disposal succeeds, **Then** HTTP `200` links the relevant order line, kitchen allocation, correction identity, withdrawal value of 3.000 KWD and waste cost of 0.600 KWD, leaving 9.500 kg.
+- **AC-FR-044.2** **Given** the required disposal fails after preparing withdrawal evidence, **When** posting ends, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves the kitchen allocation, order state, 10.000 kg and 0.000 KWD loss.
+- **AC-FR-044.3** **Given** an already committed withdrawal, **When** its kitchen acknowledgement is repeated, **Then** HTTP `200` adds 0.000 kg deduction and 0.000 KWD expense.
 
 #### G. Isolation, reliability and reporting
 
@@ -872,24 +904,26 @@ Every waste record and dependent relationship MUST belong to the active tenant. 
 
 **Acceptance criteria**
 
-- **Given** T1 and T2 each have 24.000 pieces, **When** T1 supplies T2's item in a waste request, **Then** HTTP `404 ITEM_NOT_FOUND` preserves both balances and commits 0.000 KWD.
-- **Given** T1 supplies T2's warehouse, **When** submitted, **Then** HTTP `404 WAREHOUSE_NOT_FOUND` preserves both balances and commits 0.000 KWD.
-- **Given** a foreign customer-return source line, **When** previewed or submitted through the unit-aware return workflow, **Then** HTTP `400 UOM_REFERENCE_INVALID` exposes no foreign amount or quantity.
+- **AC-FR-045.1** **Given** T1 and T2 each have 24.000 pieces, **When** T1 supplies T2's item in a waste request, **Then** HTTP `404 ITEM_NOT_FOUND` preserves both balances and commits 0.000 KWD.
+- **AC-FR-045.2** **Given** T1 supplies T2's warehouse, **When** submitted, **Then** HTTP `404 WAREHOUSE_NOT_FOUND` preserves both balances and commits 0.000 KWD.
+- **AC-FR-045.3** **Given** a foreign customer-return source line, **When** previewed or submitted through the unit-aware return workflow, **Then** HTTP `400 UOM_REFERENCE_INVALID` exposes no foreign amount or quantity and changes stock by 0.000 and money by 0.000 KWD.
 
 **FR-046 — Permissions and branch access**
 
 The system MUST enforce current effective permissions on preview, posting, correction, reporting, export and replay.
 
-Preserve `manageItems` for manual waste and `processReturns` for customer returns. The recommended initial policy additionally requires inventory disposal authority for return-to-waste and kitchen disposal.
+Require `manageItems` for manual creation, preview and reversal. Retain `processReturns` for customer returns and the existing withdrawal permission for the parent kitchen action. Require `manageItems` additionally for a waste return or “made and thrown away”, including preview and replay. “Not made” requires the permitted parent actor. Apply effective branch, module and cost visibility checks independently.
 
 Existing company-only access restrictions remain until a complete branch-scoped replacement is established. Historical rows lacking a warehouse remain company-only.
 
 **Acceptance criteria**
 
-- **Given** an unauthenticated user, **When** attempting a three-piece disposal, **Then** HTTP `401 UNAUTHORIZED` preserves 24.000 and commits 0.000 KWD.
-- **Given** a user lacking `manageItems`, **When** manual disposal is attempted, **Then** HTTP `403 FORBIDDEN` preserves 24.000 and commits 0.000 KWD.
-- **Given** a cashier permitted to process returns but lacking disposal authority, **When** two pieces are returned as waste, **Then** HTTP `403 FORBIDDEN` preserves 20.000 and commits no refund or loss. Ordinary eligible restocking remains available.
-- **Given** an explicitly selected inaccessible branch, **When** a waste operation is requested, **Then** HTTP `403 BRANCH_OUT_OF_SCOPE` commits nothing.
+- **AC-FR-046.1** **Given** an unauthenticated user, **When** attempting a three-piece disposal, **Then** HTTP `401 UNAUTHORIZED` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-046.2** **Given** a user lacking `manageItems`, **When** manual disposal is attempted, **Then** HTTP `403 FORBIDDEN` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-046.3** **Given** a cashier permitted to process returns but lacking disposal authority, **When** two pieces are returned as waste, **Then** HTTP `403 FORBIDDEN` preserves 20.000 and commits 0.000 KWD refund or loss. Ordinary eligible restocking remains available.
+- **AC-FR-046.4** **Given** an explicitly selected inaccessible branch, **When** a waste operation is requested, **Then** HTTP `403 BRANCH_OUT_OF_SCOPE` changes stock by 0.000 and commits 0.000 KWD.
+- **AC-FR-046.5** **Given** a kitchen operator permitted to withdraw K without `manageItems`, **When** “made and thrown away” is requested, **Then** HTTP `403 FORBIDDEN` leaves 10.000 kg and 0.000 KWD waste.
+- **AC-FR-046.6** **Given** a three-piece M loss, **When** a user without `manageItems` requests reversal, **Then** HTTP `403 FORBIDDEN` preserves 21.000 pieces and 0.750 KWD waste.
 
 **FR-047 — Cross-branch customer returns**
 
@@ -899,23 +933,23 @@ Physical waste MUST remain traceable to the actual authorised destination wareho
 
 **Acceptance criteria**
 
-- **Given** a permitted cross-branch return with A holding 20.000 and B holding 12.000 pieces, **When** two original pieces are returned as waste at B, **Then** HTTP `200` leaves A at 20.000 and B at 12.000, records a 0.700 KWD refund and 0.500 KWD loss at the authorised destination, and retains origin traceability.
-- **Given** the required origin register assignment is absent, **When** submitted, **Then** HTTP `403 RETURN_ORIGIN_NOT_ASSIGNED` preserves both stock balances and commits 0.000 KWD.
-- **Given** an incompatible split-origin branch, **When** submitted, **Then** HTTP `409 SPLIT_RETURN_BRANCH` commits nothing.
+- **AC-FR-047.1** **Given** a permitted cross-branch return with A holding 20.000 and B holding 12.000 pieces, **When** two original pieces are returned as waste at B, **Then** HTTP `200` leaves A at 20.000 and B at 12.000, records a 0.700 KWD refund and 0.500 KWD loss at the authorised destination, and retains origin traceability.
+- **AC-FR-047.2** **Given** the required origin register assignment is absent, **When** submitted, **Then** HTTP `403 RETURN_ORIGIN_NOT_ASSIGNED` preserves both stock balances and commits 0.000 KWD.
+- **AC-FR-047.3** **Given** an incompatible split-origin branch, **When** submitted, **Then** HTTP `409 SPLIT_RETURN_BRANCH` changes stock by 0.000 and commits 0.000 KWD.
 
 **FR-048 — Idempotency and replay**
 
 Every new standalone waste and waste reversal command MUST carry a stable operation identity. Preserve the existing customer-return idempotency and authorisation contract.
 
-The accepted request fingerprint MUST include disposition, warehouse, original line, entered quantity, unit, physical selections, reason and applicable refund terms.
+The accepted request fingerprint MUST include the operation, actor, ordered lines, disposition, warehouse, original line, entered quantity, unit, physical selections, reason, notes, reversal or replacement link, kitchen share decisions and applicable refund terms.
 
 **Acceptance criteria**
 
-- **Given** an accepted three-piece disposal costing 0.750 KWD, **When** the same operation is replayed, **Then** HTTP `200` returns the stored result, leaves 21.000 and retains one 0.750 KWD loss.
-- **Given** a generic 025 posting identity reused with four pieces, **When** submitted, **Then** HTTP `409 IDEMPOTENCY_CONFLICT` preserves 21.000 and the original 0.750 KWD.
-- **Given** an existing HTTP idempotency key reused with a changed return disposition, **When** submitted through the existing request-key boundary, **Then** HTTP `422 IDEMPOTENCY_CONFLICT` preserves the original refund and stock.
-- **Given** an authorised return replay whose user subsequently lost origin access, **When** requested, **Then** HTTP `403 RETURN_REPLAY_FORBIDDEN` discloses no stored outcome and adds 0.000 KWD.
-- **Given** a new manual waste request without a valid required key, **When** submitted, **Then** HTTP `400 INVALID_IDEMPOTENCY_KEY` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-048.1** **Given** an accepted three-piece disposal costing 0.750 KWD, **When** the same operation is replayed, **Then** HTTP `200` returns the stored result, leaves 21.000 and retains one 0.750 KWD loss.
+- **AC-FR-048.2** **Given** a generic 025 posting identity reused with four pieces, **When** submitted, **Then** HTTP `409 IDEMPOTENCY_CONFLICT` preserves 21.000 and the original 0.750 KWD.
+- **AC-FR-048.3** **Given** an existing HTTP idempotency key reused with a changed return disposition, **When** submitted through the existing request-key boundary, **Then** HTTP `422 IDEMPOTENCY_CONFLICT` preserves the original 0.700 KWD refund and 20.000 stock after wasting two of R.
+- **AC-FR-048.4** **Given** an authorised return replay whose user subsequently lost origin access, **When** requested, **Then** HTTP `403 RETURN_REPLAY_FORBIDDEN` discloses no stored outcome, preserves stock at 20.000 and adds 0.000 KWD.
+- **AC-FR-048.5** **Given** a new manual waste request without a valid required key, **When** submitted, **Then** HTTP `400 INVALID_IDEMPOTENCY_KEY` preserves 24.000 and commits 0.000 KWD.
 
 **FR-049 — Transactional rollback and publication**
 
@@ -925,9 +959,9 @@ External success notifications and realtime invalidations MUST occur only after 
 
 **Acceptance criteria**
 
-- **Given** R, **When** the required waste posting fails after preparing a 0.700 KWD refund, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves 20.000, original entitlement of 1.400 KWD and zero new financial or broadcast effects.
-- **Given** M, **When** storage quota prevents posting, **Then** HTTP `402 STORAGE_LIMIT` preserves 24.000 and commits 0.000 KWD.
-- **Given** a successful manual two-piece disposal, **When** connected authorised clients refresh after commit, **Then** HTTP `200` history shows 22.000 and 0.500 KWD once.
+- **AC-FR-049.1** **Given** R, **When** the required waste posting fails after preparing a 0.700 KWD refund, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves 20.000, original entitlement of 1.400 KWD and zero new financial or broadcast effects.
+- **AC-FR-049.2** **Given** M, **When** storage quota prevents posting, **Then** HTTP `402 STORAGE_LIMIT` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-049.3** **Given** a successful manual two-piece disposal, **When** connected authorised clients refresh after commit, **Then** HTTP `200` history shows 22.000 and 0.500 KWD once.
 
 **FR-050 — Historical compatibility and cutover**
 
@@ -935,9 +969,9 @@ Existing `waste_log` entries MUST remain readable as legacy log-only evidence. M
 
 **Acceptance criteria**
 
-- **Given** F and an existing 100 g legacy record costing 0.120 KWD, **When** the migration completes twice and history is requested, **Then** HTTP `200` preserves 10.000 kg, one legacy entry, 0.120 KWD historical recorded cost and 0.000 KWD new posted expense.
-- **Given** an ambiguous historical unit label or missing warehouse, **When** its history is read, **Then** HTTP `200` identifies the legacy uncertainty and leaves all stock and GL untouched.
-- **Given** an old client attempts a new unlocated log-only submission after cutover, **When** processed, **Then** HTTP `400 WAREHOUSE_REQUIRED` preserves 10.000 kg and commits 0.000 KWD.
+- **AC-FR-050.1** **Given** F and an existing 100 g legacy record costing 0.120 KWD, **When** the migration completes twice and history is requested, **Then** HTTP `200` preserves 10.000 kg, one legacy entry, 0.120 KWD historical recorded cost and 0.000 KWD new posted expense.
+- **AC-FR-050.2** **Given** an ambiguous historical unit label or missing warehouse, **When** its history is read, **Then** HTTP `200` identifies the legacy uncertainty and leaves all stock and GL untouched with 0.000 KWD new expense.
+- **AC-FR-050.3** **Given** an old client attempts a new unlocated log-only submission after cutover, **When** processed, **Then** HTTP `400 WAREHOUSE_REQUIRED` preserves 10.000 kg and commits 0.000 KWD.
 
 **FR-051 — Waste history and summary**
 
@@ -947,9 +981,9 @@ Summary totals MUST use tenant-local day and week boundaries and distinguish rec
 
 **Acceptance criteria**
 
-- **Given** two posted losses of 0.750 and 0.500 KWD and one reversal of 0.750 KWD, **When** the summary is requested, **Then** HTTP `200` reports gross 1.250 KWD, reversal 0.750 KWD and net 0.500 KWD, without changing stock.
-- **Given** a 0.120 KWD disposal at 23:59 Kuwait time followed by 0.300 KWD at 00:01, **When** the second local day is selected, **Then** HTTP `200` reports 0.300 KWD for that day and preserves the final stock.
-- **Given** a branch-scoped user requesting company-only legacy history, **When** accessed, **Then** HTTP `403 COMPANY_SCOPE_REQUIRED` discloses no historical cost or quantity.
+- **AC-FR-051.1** **Given** two posted losses of 0.750 and 0.500 KWD and one reversal of 0.750 KWD, **When** the summary is requested, **Then** HTTP `200` reports gross 1.250 KWD, reversal 0.750 KWD and net 0.500 KWD, without changing stock.
+- **AC-FR-051.2** **Given** a 0.120 KWD disposal at 23:59 Kuwait time followed by 0.300 KWD at 00:01, **When** the second local day is selected, **Then** HTTP `200` reports 0.300 KWD for that day and preserves the final stock.
+- **AC-FR-051.3** **Given** a branch-scoped user requesting company-only legacy history, **When** accessed, **Then** HTTP `403 COMPANY_SCOPE_REQUIRED` discloses no historical cost or quantity and changes stock by 0.000 and money by 0.000 KWD.
 
 **FR-052 — Waste Analysis classification**
 
@@ -959,9 +993,10 @@ Exclude unrelated count shortages, transfer losses, generic adjustments, opening
 
 **Acceptance criteria**
 
-- **Given** 0.750 KWD posted waste, 1.000 KWD count shortage and 0.500 KWD transfer loss, **When** Waste Analysis is opened, **Then** HTTP `200` reports 0.750 KWD waste, one waste event and zero additional stock changes.
-- **Given** the wasted item's current cost later doubles, **When** the same historical period is requested, **Then** HTTP `200` still reports 0.750 KWD.
-- **Given** one kilogram and three individual pieces discarded, **When** results are aggregated, **Then** HTTP `200` shows separate quantity totals by compatible base unit and an exact combined monetary total.
+- **AC-FR-052.1** **Given** 0.750 KWD posted waste, 1.000 KWD count shortage and 0.500 KWD transfer loss, **When** Waste Analysis is opened, **Then** HTTP `200` reports 0.750 KWD waste, one waste event and zero additional stock changes.
+- **AC-FR-052.2** **Given** the wasted item's current cost later doubles, **When** the same historical period is requested, **Then** HTTP `200` still reports 0.750 KWD without stock changes.
+- **AC-FR-052.3** **Given** one kilogram of F and three individual pieces of M discarded, **When** results are aggregated, **Then** HTTP `200` shows separate quantity totals by compatible base unit and 1.950 KWD combined, preserving 9.000 kg and 21.000 pieces.
+- **AC-FR-052.4** **Given** a supermarket with 0.750 KWD waste and 1.000 KWD unrelated expense on `5240`, **When** profit and loss is requested, **Then** HTTP `200` separates the 0.750 KWD waste component, leaves total expense 1.750 KWD and preserves 21.000 pieces.
 
 **FR-053 — Financial and operational reader consistency**
 
@@ -971,8 +1006,8 @@ The same customer refund or inventory loss MUST NOT be counted twice.
 
 **Acceptance criteria**
 
-- **Given** R with two pieces returned as waste, **When** authorised financial and operational reports are opened, **Then** HTTP `200` shows a 0.700 KWD refund, 0.700 KWD remaining net sales, 0.500 KWD remaining ordinary COGS, 0.500 KWD waste expense and 20.000 physical stock.
-- **Given** a meal withdrawal valued at 3.000 KWD with ingredients costing 0.600 KWD, **When** shift and waste reports are compared, **Then** HTTP `200` retains 3.000 KWD withdrawal value and 0.600 KWD waste cost without a 3.600 KWD expense.
+- **AC-FR-053.1** **Given** R with two pieces returned as waste, **When** authorised financial and operational reports are opened, **Then** HTTP `200` shows a 0.700 KWD refund, 0.700 KWD remaining net sales, 0.500 KWD remaining ordinary COGS, 0.500 KWD waste expense and 20.000 physical stock.
+- **AC-FR-053.2** **Given** a meal withdrawal valued at 3.000 KWD with ingredients costing 0.600 KWD, **When** shift and waste reports are compared, **Then** HTTP `200` retains 3.000 KWD withdrawal value and 0.600 KWD waste cost without a 3.600 KWD expense, leaving 9.500 kg.
 
 **FR-054 — Export and import boundaries**
 
@@ -982,9 +1017,9 @@ Preserve the existing non-importable classification for waste and refunds. Expor
 
 **Acceptance criteria**
 
-- **Given** a 0.100 kg disposal entered as 100 g costing 0.120 KWD with 9.900 kg left, **When** exported, **Then** HTTP `200` preserves both quantities, the exact cost and location without changing stock.
-- **Given** one 0.700 KWD refund with two waste allocations, **When** refund records are exported, **Then** HTTP `200` reports 0.700 KWD financial refund in total and unchanged physical stock.
-- **Given** a direct waste-history import, **When** submitted, **Then** HTTP `400 IMPORT_ENTITY_NOT_SUPPORTED` preserves 9.900 kg and commits 0.000 KWD.
+- **AC-FR-054.1** **Given** a 0.100 kg disposal entered as 100 g costing 0.120 KWD with 9.900 kg left, **When** exported, **Then** HTTP `200` preserves 100 g, 0.100 kg, 0.120 KWD and location, leaving 9.900 kg.
+- **AC-FR-054.2** **Given** one 0.700 KWD refund with two waste allocations, **When** refund records are exported, **Then** HTTP `200` reports 0.700 KWD financial refund in total and unchanged physical stock.
+- **AC-FR-054.3** **Given** a direct waste-history import, **When** submitted, **Then** HTTP `400 IMPORT_ENTITY_NOT_SUPPORTED` preserves 9.900 kg and commits 0.000 KWD.
 
 **FR-055 — Reconciliation and audit**
 
@@ -994,9 +1029,9 @@ Audit is read-only and has zero tolerance for physical or minor-unit discrepanci
 
 **Acceptance criteria**
 
-- **Given** a valid 0.750 KWD disposal leaving 21.000 pieces, **When** audit runs, **Then** HTTP `200` reports no discrepancy and preserves 21.000 and 0.750 KWD.
-- **Given** an isolated corrupted fixture with a missing three-piece movement, **When** audit runs, **Then** HTTP `200` reports the waste and source identity, missing 3.000 quantity and 0.750 KWD expected cost without repairing stock.
-- **Given** an isolated 0.001 KWD accounting discrepancy, **When** audit runs, **Then** HTTP `200` reports the exact discrepancy without altering financial evidence.
+- **AC-FR-055.1** **Given** a valid 0.750 KWD disposal leaving 21.000 pieces, **When** the completed audit is retrieved, **Then** HTTP `200` reports no discrepancy and preserves 21.000 and 0.750 KWD.
+- **AC-FR-055.2** **Given** an isolated corrupted fixture with a missing three-piece movement, **When** the completed audit is retrieved, **Then** HTTP `200` reports the waste and source identity, missing 3.000 quantity and 0.750 KWD expected cost without repairing stock.
+- **AC-FR-055.3** **Given** an isolated 0.001 KWD accounting discrepancy, **When** the completed audit is retrieved, **Then** HTTP `200` reports the 0.001 KWD discrepancy with 0.000 stock change and 0.000 KWD adjustment.
 
 **FR-056 — Historical protection and tenant erasure**
 
@@ -1006,8 +1041,8 @@ Existing privileged tenant-erasure procedures must remove dependent evidence in 
 
 **Acceptance criteria**
 
-- **Given** a warehouse with zero remaining stock and a historical 6.000 KWD waste movement, **When** a normal deletion is attempted, **Then** HTTP `409 RESOURCE_HAS_HISTORY` retains the warehouse and historical evidence.
-- **Given** an authorised isolated tenant-erasure test with T1 holding 24.000 pieces and T2 holding 12.000 pieces worth 3.000 KWD, **When** T1 is erased through the established privileged flow, **Then** T2 remains at 12.000 and 3.000 KWD with no missing relationships.
+- **AC-FR-056.1** **Given** a warehouse with zero remaining stock and a historical 6.000 KWD waste movement, **When** a normal deletion is attempted, **Then** HTTP `409 RESOURCE_HAS_HISTORY` retains the warehouse, zero stock and 6.000 KWD history.
+- **AC-FR-056.2** **Given** an authorised isolated tenant-erasure test with T1 holding 24.000 pieces and T2 holding 12.000 pieces worth 3.000 KWD, **When** T1 is erased through the established privileged flow, **Then** HTTP `200` removes T1 evidence and T2 remains at 12.000 and 3.000 KWD with no missing relationships.
 
 **FR-057 — Arabic-first responsive experience**
 
@@ -1017,9 +1052,9 @@ Follow project `ui-sdk` migration rules for touched components and preserve exis
 
 **Acceptance criteria**
 
-- **Given** F, **When** 100 g is previewed and posted at viewport widths 390, 820, 1024 and 1440 px in both directions, **Then** HTTP `200` shows 0.100 kg, 9.900 kg and 0.120 KWD without horizontal page scrolling.
-- **Given** a waste history table at 390 px, **When** opened, **Then** HTTP `200` retains every column inside its horizontally scrollable container with touch targets of at least 44 px.
-- **Given** an insufficient-stock refusal, **When** either language is selected, **Then** HTTP `400 INSUFFICIENT_STOCK` presents a translated actionable message and preserves the entered data, stock and 0.000 KWD new expense.
+- **AC-FR-057.1** **Given** F, **When** 100 g is previewed and posted at viewport widths 390, 820, 1024 and 1440 px in both directions, **Then** HTTP `200` shows 0.100 kg, 9.900 kg and 0.120 KWD without horizontal page scrolling.
+- **AC-FR-057.2** **Given** a waste history table at 390 px, **When** opened, **Then** HTTP `200` retains every column inside its horizontally scrollable container with touch targets of at least 44 px and preserves 21.000 pieces and 0.750 KWD waste.
+- **AC-FR-057.3** **Given** an insufficient-stock refusal, **When** either language is selected, **Then** HTTP `400 INSUFFICIENT_STOCK` presents a translated actionable message and preserves the entered data, stock and 0.000 KWD new expense.
 
 **FR-058 — Concurrency and stale-state protection**
 
@@ -1027,9 +1062,9 @@ Competing operations MUST serialize through the shared source and inventory lock
 
 **Acceptance criteria**
 
-- **Given** five free pieces at 0.250 KWD, **When** two independent users each discard four simultaneously, **Then** one HTTP `200` leaves 1.000 and recognises 1.000 KWD. The other receives `400 INSUFFICIENT_STOCK`.
-- **Given** R, **When** two users each attempt to return three pieces from the same original four, **Then** one HTTP `200` refunds 1.050 KWD and the other receives `400 RETURN_ITEM_OVER_QUANTITY`.
-- **Given** a waste reversal and two identical submission attempts, **When** they race, **Then** only one effective compensation restores 24.000 and reverses 0.750 KWD.
+- **AC-FR-058.1** **Given** five free pieces at 0.250 KWD, **When** two independent users each discard four simultaneously, **Then** one HTTP `200` leaves 1.000 and recognises 1.000 KWD. The other receives `400 INSUFFICIENT_STOCK`.
+- **AC-FR-058.2** **Given** R, **When** two users each attempt to return three of the same original four pieces as waste, **Then** one HTTP `200` refunds 1.050 KWD, leaves 20.000 and records 0.750 KWD waste, while the other receives `400 RETURN_ITEM_OVER_QUANTITY`.
+- **AC-FR-058.3** **Given** a waste reversal and two identical submission attempts, **When** they race, **Then** one HTTP `200` and one HTTP `200` replay after any HTTP `503 REQUEST_IN_PROGRESS` produce one effective compensation that restores 24.000 and reverses 0.750 KWD.
 
 **FR-059 — Lock failure contract**
 
@@ -1037,8 +1072,8 @@ Preserve the 025 and 026 transaction failure semantics and existing supported wh
 
 **Acceptance criteria**
 
-- **Given** M and an exhausted lock wait producing `55P03`, **When** waste posting ends, **Then** HTTP `503 STOCK_LOCK_TIMEOUT` preserves 24.000 and commits 0.000 KWD.
-- **Given** exhausted retries after `40P01` or `40001`, **When** the request ends, **Then** HTTP `409 STOCK_CONCURRENCY_CONFLICT` preserves the original quantity, document state and 0.000 KWD additional effect.
+- **AC-FR-059.1** **Given** M and an exhausted lock wait producing `55P03`, **When** waste posting ends, **Then** HTTP `503 STOCK_LOCK_TIMEOUT` preserves 24.000 and commits 0.000 KWD.
+- **AC-FR-059.2** **Given** exhausted retries after `40P01` or `40001`, **When** the request ends, **Then** HTTP `409 STOCK_CONCURRENCY_CONFLICT` preserves the original quantity, document state and 0.000 KWD additional effect.
 
 **FR-060 — Complete integration coverage**
 
@@ -1048,9 +1083,9 @@ The current-state inventory in this specification is the minimum baseline. Reche
 
 **Acceptance criteria**
 
-- **Given** the integrated repository, **When** all writing paths are exercised with M, **Then** every accepted three-piece physical loss leaves 21.000 and recognises the applicable 0.750 KWD once through the existing stock posting contract.
-- **Given** all identified history and export readers, **When** they are exercised against the same operation, **Then** authorised HTTP `200` results reconcile with 21.000 and 0.750 KWD, and unauthorised requests return the applicable `403` or `404` without data leakage.
-- **Given** a runtime path capable of inserting an unposted new physical waste row, **When** integration verification runs, **Then** the station fails acceptance until that path is closed.
+- **AC-FR-060.1** **Given** the integrated repository, **When** all writing paths are exercised with M, **Then** HTTP `200` for each accepted three-piece physical loss leaves 21.000 and recognises the applicable 0.750 KWD once through the existing stock posting contract.
+- **AC-FR-060.2** **Given** all identified history and export readers, **When** they are exercised against the same operation, **Then** authorised HTTP `200` results reconcile with 21.000 and 0.750 KWD, and unauthorised requests return HTTP `403 FORBIDDEN` for missing permission or HTTP `404 ROW_NOT_FOUND` for inaccessible detail without data leakage.
+- **AC-FR-060.3** **Given** an undeclared writer attempting to bypass posting for M, **When** the guard and a direct persistence probe run, **Then** the guard detects the writer, the transaction fails with HTTP `409 STOCK_LEDGER_INCONSISTENT` at the route boundary, and 24.000 pieces and 0.000 KWD waste remain.
 
 ### GL Posting Contract
 
@@ -1118,7 +1153,7 @@ No waste amount may be recalculated as 10.008 KWD merely because that is the rou
 
 #### Reclassification of previously consumed kitchen ingredients
 
-When the original ingredient cost was already recognised in COGS and the owner-selected workflow confirms disposal:
+When the original ingredient cost was already recognised in COGS and the PM-selected workflow confirms disposal:
 
 | Account | Debit KWD | Credit KWD |
 |---|---:|---:|
@@ -1208,10 +1243,11 @@ The following codes define the required behaviour for station-specific cases and
 | HTTP | Stable code | Condition |
 |---:|---|---|
 | 400 | `WASTE_REASON_REQUIRED` | Missing or blank disposal reason |
-| 400 | `WASTE_PARTIAL_REVERSAL_UNSUPPORTED` | Partial correction under the recommended full-reversal policy |
+| 400 | `WASTE_PARTIAL_REVERSAL_UNSUPPORTED` | Partial correction under the full-reversal policy |
+| 409 | `KITCHEN_CONSUMPTION_CONFLICT` | Classification contradicts prior consumption or its ownership cannot be established |
 | 400 | `RETURN_DISPOSITION_INVALID` | Unsupported or incompatible disposition |
 | 400 | `RETURN_WASTE_NOT_APPLICABLE` | No eligible physical return effect |
-| 400 | `KITCHEN_WASTE_DECISION_REQUIRED` | Required kitchen classification omitted under the recommended policy |
+| 400 | `KITCHEN_WASTE_DECISION_REQUIRED` | Required kitchen classification omitted |
 | 400 | `INVALID_IDEMPOTENCY_KEY` | Missing or invalid required operation identity |
 | 400 | `VALIDATION_FAILED` | Invalid request or unsupported related reference |
 | 400 | `WAREHOUSE_REQUIRED` | Missing physical location |
@@ -1223,6 +1259,7 @@ The following codes define the required behaviour for station-specific cases and
 | 400 | `STOCK_LEDGER_FIELDS_READ_ONLY` | Client-supplied authoritative ledger fields |
 | 400 | `INSUFFICIENT_STOCK` | Insufficient available quantity without applicable authority |
 | 400 | `STOCK_UNIT_CONVERSION_UNAVAILABLE` | Required physical conversion unavailable |
+| 400 | `UOM_ITEM_MISMATCH` | Accessible mapping belongs to a different item |
 | 400 | `UOM_REFERENCE_INVALID` | Invalid, foreign or inaccessible unit-aware reference |
 | 400 | `UOM_UNIT_REQUIRED` | Missing required structured mapping |
 | 400 | `UOM_UNIT_INACTIVE` | Inactive mapping used for a new operation |
@@ -1278,6 +1315,7 @@ The following codes define the required behaviour for station-specific cases and
 | 409 | `WASTE_REVERSAL_CONFLICT` | Inconsistent restoration entitlement or ownership |
 | 409 | `STOCK_LEDGER_INCONSISTENT` | Ledger or required valuation evidence inconsistent |
 | 409 | `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` | Required dedicated rounding pair unavailable |
+| 409 | `BATCH_NO_ELIGIBLE_STOCK` | Mixed blocked classes prevent automatic fulfilment under 026 |
 | 409 | `BATCH_EXPIRED` | Expired stock requested for an ineligible operation |
 | 409 | `BATCH_QUARANTINED` | Quarantined stock requested for an ineligible operation |
 | 409 | `BATCH_BALANCE_INCONSISTENT` | Batch allocation evidence disagrees with physical stock |
@@ -1485,7 +1523,7 @@ This is a heavy station requiring the established independent money, inventory a
 
 3. A customer return classified as waste still consumes its original financial return entitlement.
 
-4. The recommended return-to-waste representation uses a linked receipt and immediate source-bound disposal within one transaction, preserving the 026 restoration requirement and 025 running balances.
+4. The return-to-waste representation uses a linked receipt and immediate source-bound disposal within one transaction, preserving the 026 restoration requirement and 025 running balances.
 
 5. Existing compatible customer-return requests continue to default to restocking. New physical waste requests cannot use the historical log-only path.
 
@@ -1493,7 +1531,7 @@ This is a heavy station requiring the established independent money, inventory a
 
 7. The initial authorisation model reuses effective inventory-management permissions for disposal alongside the applicable parent operation permission. No existing branch restriction is silently relaxed.
 
-8. Waste recording for eligible tracked inventory applies across supported business types. Existing restaurant-specific reporting screens retain their current business-type boundaries unless explicitly extended.
+8. Waste entry, history, separate financial disclosure and Waste Analysis cover all six business types under the same scope rules. Keep existing restaurant links functional.
 
 9. Standalone positive-value waste is an inventory accounting event. Customer-return-related ordinary postings preserve the existing document auto-posting policy.
 
@@ -1501,7 +1539,7 @@ This is a heavy station requiring the established independent money, inventory a
 
 11. No historical record is treated as proven physical waste solely because its notes, reference text or adjustment sign suggest damage.
 
-12. Account provisioning, correction scope and kitchen withdrawal classification remain subject to the following owner decisions.
+12. The dated PM decisions above remain provisional until the owner confirms them.
 
 ## Out of Scope
 
@@ -1520,68 +1558,4 @@ This is a heavy station requiring the established independent money, inventory a
 - New offline waste authoring and offline return functionality.
 - A redesign of recipe production, manufacturing or work-in-progress costing.
 - Unrelated permission, accounting and report redesign.
-- Independent approval hierarchies beyond the owner-selected correction and kitchen decisions.
-
-## Owner questions
-
-### Q1 — Which expense account should receive waste?
-
-**Context**
-
-Restaurants already have `5280 Waste & Spoilage`. Supermarkets have `5240 Shrinkage & Loss`. The common chart has `5500 Stock Adjustment`. Dealerships use `5280` for a different purpose.
-
-A business discards ten pieces costing 0.250 KWD each. Inventory decreases by 2.500 KWD.
-
-| Option | Decision | Financial result |
-|---|---|---|
-| **A — Recommended** | Introduce an explicit tenant waste-expense mapping. Map the appropriate existing restaurant or supermarket account and provision a dedicated waste expense leaf for other business types where necessary. | Debit dedicated waste expense 2.500 KWD and credit Inventory 2.500 KWD. Waste is independently visible in financial reports. |
-| B | Use the existing `defaultStockAdjustmentAccountId` for every business type. | Debit `5500 Stock Adjustment` 2.500 KWD and credit Inventory 2.500 KWD. Waste and ordinary stock corrections share an expense account. |
-| C | Require each tenant to choose its own eligible waste expense account before the first positive-value disposal. | Debit the configured account 2.500 KWD. Refuse posting until configuration is complete. |
-
-**Recommendation**
-
-Choose A. Reuse appropriate existing accounts, provision missing accounts additively and validate the mapping explicitly. Never overwrite an existing unrelated account.
-
-All options preserve dedicated `5910` for valuation rounding without fallback.
-
-### Q2 — How should an incorrect waste entry be corrected?
-
-**Context**
-
-A manager records ten damaged pieces costing 2.500 KWD, then discovers only eight were damaged. Stock started at 24.000 and currently shows 14.000.
-
-| Option | Decision | Result |
-|---|---|---|
-| **A — Recommended** | Permit authorised full reversal of standalone waste followed by a new corrected entry. Preserve both records. | Restore 10.000 pieces and reverse 2.500 KWD, then discard eight for 2.000 KWD. Final stock is 16.000 and net expense is 2.000 KWD. |
-| B | Permit partial reversal against the remaining uncompensated quantity and original cost shares. | Restore two pieces and reverse 0.500 KWD. Final stock is 16.000 and net expense is 2.000 KWD. Requires partial compensation tracking. |
-| C | Require a separate authorised stock and accounting correction outside the waste workflow. | The original 2.500 KWD waste remains recorded. A separate controlled correction restores two pieces and offsets 0.500 KWD. |
-
-**Recommendation**
-
-Choose A for station 6.4. It provides a complete audit trail and avoids additional partial-reversal complexity.
-
-Linked customer-return and kitchen waste remain controlled by their originating workflows.
-
-### Q3 — What happens when an item is voided after reaching the kitchen?
-
-**Context**
-
-A meal sells for 3.000 KWD and consumes 0.500 kg of flour costing 0.600 KWD. The kitchen has received the order, but preparation may or may not have started.
-
-| Option | Decision | Result |
-|---|---|---|
-| **A — Recommended** | At an eligible sent-item withdrawal, require the authorised operator to choose whether the ingredients were actually used and discarded. | Unprepared cancellation costs 0.000 KWD. Confirmed disposal consumes 0.500 kg and recognises 0.600 KWD once. Already posted consumption is reclassified without another deduction. |
-| B | Automatically classify every sent-item withdrawal as waste. | Every withdrawal recognises 0.600 KWD and consumes the applicable 0.500 kg once, including orders cancelled before preparation. |
-| C | Keep kitchen withdrawals operational only. Require the manager to record any actual ingredient waste separately. | The withdrawal retains its 3.000 KWD selling value. Stock and waste expense remain unchanged until a separate 0.600 KWD disposal is recorded. |
-
-**Recommendation**
-
-Choose A. Kitchen submission establishes that the kitchen received the order. Explicit confirmation establishes whether ingredients were actually lost.
-
-The 3.000 KWD withdrawal value remains separate from the 0.600 KWD inventory loss.
-
----
-
-**Specification readiness** — Draft complete for `/speckit-clarify`. Three owner decisions remain before `/speckit-plan`.
-
-**Read-only delivery** — The specification is provided in this response. No files, branches, migrations or persistent Spec Kit metadata were created or modified. Acceptance scenarios describe required outcomes. Implementation tests were not executed.
+- Independent approval hierarchies beyond the PM-selected correction and kitchen decisions.
