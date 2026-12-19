@@ -5,12 +5,22 @@
 **Spec File**: `specs/028-fifo-cogs/spec.md`  
 **Spec Number**: 028  
 **Created**: 2026-12-19  
-**Status**: Draft — pending owner decisions Q1–Q3  
+**Status**: Conditional draft — PM picks Q1–Q3 pending owner confirmation. Implementation on hold.
 **Station**: 6.5 — Inventory  
 **Tier**: Heavy — money, inventory, accounting and tenant isolation  
 **Repository**: `POSPAY_NEW`  
 **Repository baseline**: `dd8db729c79f393e3382f94ef127fa62810d3ee7` (`pospay/main`)  
 **Input**: Cost stock movements using first-in, first-out valuation layers. Preserve exact purchase costs, historical return entitlement, physical batch allocation, inventory reconciliation and the dedicated station 6.2 stock-rounding contract.
+
+## Clarifications
+
+### Session 2026-12-19 — PM-picked while owner asleep, PENDING OWNER CONFIRMATION
+
+These are PM choices for this draft. Only a dated owner decision can release the money and behaviour gates in §16.
+
+- **Q1 → A. How is late actual cost recognised?** Book additional COGS linked to the same authorised negative-stock sale, append-only in the current open period. Credit COGS for a decrease. Never use a purchase-price-variance account. See §3.8 for the required 025 extension.
+- **Q2 → A. Where do returned units enter FIFO?** Customer restocks enter at their return posting position with their historical cost. A true void restores original ownership and queue priority. Neither rewrites intervening sales.
+- **Q3 → A. What if an eligible supplier return outlives its original financial layer?** Remove actual FIFO cost, preserve exact supplier credit and post the cost difference to a new dedicated **Purchase price variance** (PPV) expense account. Provision it additively like 5910. Never use 5910 for PPV.
 
 ---
 
@@ -48,7 +58,7 @@ The station introduces no merchant-selectable valuation methods. Existing catalo
 
 The binding inventory specifications are present on `pospay/main` at the repository baseline. Their implementation must be verified at integration. Their presence as specifications does not establish that their planned functionality is already implemented.
 
-The 6.4 document is a PM-picked draft pending owner confirmation. This specification uses its recommended behaviours for integration examples. Any subsequent owner decisions in 6.4 must be reconciled before the 6.5 plan.
+The 6.4 document is a PM-picked draft pending owner confirmation. This specification uses its recommended behaviours for integration examples. Any subsequent owner decisions in 6.4 must be reconciled before approval of the 6.5 plan.
 
 ### 1.2 Changes to earlier station contracts
 
@@ -142,7 +152,10 @@ The standard sale price in fixture F is 3.000 per piece. The standard sale price
 
 ### 2.2 Common response and rollback contract
 
-Every acceptance scenario below uses the application's existing successful response status unless specified otherwise.
+Each numbered AC in §§4–5 includes these assertions. Given the stated independent fixture (empty otherwise), when the named operation runs, then check its exact HTTP status, absence of an error code on success or exact code on refusal, and the resulting persisted stock and money. Verify cost through authorised evidence even if the caller's response omits it.
+
+- For every write, assert final base stock = initial stock + the stated signed physical legs, matching 025 balance and 026 positions. Check exact acquisition, carrying, signed difference, expense and commercial deltas under §3, in KWD at three decimals unless another currency is named. Unmentioned stock keys and unrelated money change by 0.000. Check every applicable step separately.
+- For every failure, preview, read, replay and UI observation assert **0.000 stock change and 0.000 KWD new posting**. For views test the backing GET. For migration or internal actions test the database directly and use the indicated HTTP read afterwards. No invented HTTP response for SQL. W03 retains its HTTP `200` bulk envelope and per-line status and code where supported.
 
 - Existing sale, return, transfer, adjustment, settlement and eligible cancellation operations use HTTP `200`.
 - Existing supplier returns use HTTP `201`.
@@ -151,7 +164,7 @@ Every acceptance scenario below uses the application's existing successful respo
 - A migration or internal reconciliation test is verified directly and through the relevant subsequent HTTP read.
 - An unsuccessful request commits zero new quantity, allocation, financial, document, reservation or external publication effects unless an inherited endpoint explicitly supports independently committed operations.
 
-Errors expose stable machine-readable codes. Localised error messages may vary.
+Use the inherited `code`, `issue.code` or reason envelope. Localised messages may vary. For each refusal below assert both tenant snapshots, all account balances including PPV and 5910, source allowances, tax, tender and outbox unchanged. For a repeated successful write assert zero *additional* effects.
 
 ### 2.3 Money and quantity
 
@@ -292,6 +305,7 @@ The final issue from a layer exhausts its exact remaining `A` and `V`. A layer c
 | Transfer loss | Dr applicable loss expense / Cr Inventory for allocated `A` | Apply loss `D` |
 | Negative adjustment | Dr applicable adjustment expense / Cr Inventory for `A` | Apply `D` |
 | Positive adjustment | Dr Inventory / Cr applicable adjustment counterpart for `A` | Apply `D` |
+| Supplier return | Reverse eligible purchase cost and exact supplier credit. Apply §3.9 only to consumed supply | Reverse historical D once under FR-082 |
 | Compensation | Reverse eligible original ordinary amounts | Reverse original allocated difference |
 
 For every physical movement:
@@ -306,7 +320,7 @@ D < 0   Dr 5910                     |D|
 D = 0   No rounding GL rows
 ```
 
-When ordinary inventory posting applies, its signed inventory change plus the independent rounding pair equals `s × V`.
+For a physical movement the ordinary inventory leg at its saved basis plus its pair equals `s × V` when ordinary posting applies. Separately reconcile any basis change in §§3.8–3.9. Only the 025 boundary may post a monetary residual under the required extension.
 
 Station 6.2 remains the sole owner of these rounding entries.
 
@@ -424,7 +438,7 @@ V_return = m
 
 Reverse the original signed difference for the corresponding share.
 
-The calculation is applied within the original independently compensable movement entitlement. For a mixed-layer movement, preserve the parent compensation totals and allocate their underlying lineage deterministically without changing those totals. A batch selection must never create a different commercial refund or unearned rounding entitlement.
+Apply this to each original independently compensable 025 entitlement. Preserve parent totals on mixed-layer returns. Within a parent apportion quantity in original allocation order, then split each of m and r cumulatively by those quantities in the same order. Store the resulting lineage and exhaust the parent once. A restock pools the returned amounts as one bounded segment per entitlement at the return position. Where the original issue includes a deficit, preserve its separately identified draw entitlement for §3.8 and the matching 026 source quantity. Apply §3.6 to the physical parent once and keep effective monetary adjustments outside that allocation. A full true void instead restores each original interval with its exact saved amounts at its original priority, without rewinding later draws. A physical lot choice cannot change a commercial refund or create rounding entitlement. Keep deficit settlement corrections separate per §3.8.
 
 After an out-of-order release, retain all still-effective allocations. Restart cumulative allocation over the remaining quantity and remaining A and V only.
 
@@ -459,15 +473,15 @@ Recalculating a transferred or returned item's cost from the current catalogue r
 
 ### 3.8 Negative stock and late cost
 
-The recommended behaviour in this section is provisional pending Q1.
+Q1-A is the PM draft. Only a verified 025 shortage can enter this path.
 
 An authorised shortage creates a specifically identified deficit cost allocation.
 
-The supported provisional basis is the last authoritative acquisition or current valuation evidence applicable to that warehouse and item. A known zero is valid. Missing evidence returns HTTP `409 STOCK_LEDGER_INCONSISTENT`.
+Freeze the latest authoritative same-key acquisition ratio in posting order before the shortage, otherwise the verified cutover basis. Use the exact ratio before unit rounding, allocate each draw cumulatively from zero and freeze its A and V. Ignore catalogue edits. A proven zero is valid. Missing evidence returns HTTP `409 STOCK_LEDGER_INCONSISTENT`.
 
 The original sale records actual FIFO consumption for available stock and a separately identifiable provisional allocation for the shortage.
 
-Later incoming supply settles outstanding deficit draws oldest first under the 026 settlement order.
+Later eligible supply settles draws oldest first under 026, after protected obligations. Match each incoming interval once. Allocate actual amounts from that interval under §3.3 or §3.7 and provisional amounts from the saved draw by §3.6. Persist both cumulative boundaries. A settlement link has zero net quantity. Only unmatched incoming stock remains available.
 
 For each matched share:
 
@@ -486,15 +500,15 @@ Cr Inventory     ΔA
 
 A decreased cost reverses those directions.
 
-The adjustment is linked to the original sale and settling receipt. It is dated in the applicable open period and never rewrites the original issue, payment, receipt or closed-period voucher.
+Link the adjustment to the original sale line, issue, draw and settling supply. Append in the current open period, preserving the original issue, payment, receipt and closed vouchers. Follow the original cost owner's posting status even if settings change. Suppressed ordinary cost stays measured and suppressed. For opening deficits with no sale, keep the actual difference in the opening reconciliation bridge without inventing sale COGS or PPV. Never use PPV for settlement.
 
-**Rounding boundary**
+**Required 025 contract extension — monetary-only residuals (pending owner confirmation)**
 
-The physical replenishment always retains its own complete station 6.2 pair. A settlement must never post that receipt pair again.
+025 FR-080–082 still post exactly one pair per non-zero physical movement D, including the full incoming receipt, and none for D = 0. No pair belongs to a batch, layer or zero-net match event. The matched Inventory subtotal before the monetary residual, with ordinary posting enabled, is `−V_provisional + V_actual − ΔA = ΔR`. Thus only `−ΔR` remains to clear. Never take the entire receipt D as the correction or add another pair for a movement.
 
-If `ΔR = 0`, the ordinary cost adjustment completes settlement without additional rounding.
+If `ΔR = 0`, the ordinary cost adjustment completes settlement without additional rounding. In particular, equal non-zero provisional and actual differences cancel in this formula. Preserve both original physical pairs.
 
-If `ΔR ≠ 0`, the recommended Q1 policy requires a separately identified, append-only valuation correction through the station 6.2 accounting boundary:
+If `ΔR ≠ 0`, extend the 025 accounting boundary to post exactly one non-cash monetary voucher for that distinct basis change, even when ordinary posting is suppressed. Keep the suppressed ordinary delta on the reconciliation bridge.
 
 ```text
 ΔR > 0   Dr 5910         ΔR
@@ -504,11 +518,11 @@ If `ΔR ≠ 0`, the recommended Q1 policy requires a separately identified, appe
          Cr 5910        |ΔR|
 ```
 
-This is a correction of the provisional issue valuation. It carries no physical quantity, creates no synthetic stock movement and has its own unique settlement identity.
+Persist an immutable unique key (tenant, reason, settlement link or Q3 return allocation, share ordinal, event identity) with original A/V, actual A/V, ΔA, ΔV, ΔR, currency, period, accounts and voucher ID. Constrain the accepted origin/share to one forward posting across retries, regardless of request key. A reversal references the original adjustment evidence, including a zero result, and consumes its remaining entitlement once. Under the draw lock, reject overlapping active release intervals. A retry of a saved release reuses its event and amounts. A rematch to a different draw owns a fresh link, never a second correction on the first link. Zero retains evidence without a voucher. This has no movement ID of its own, no quantity, no stock position and no effect on supplier, refund or cash.
 
-It must never be represented as a second ordinary rounding pair for either original physical movement.
+On customer compensation, release live matches in 026 order before cancelling unmatched deficit. Apply FR-082 once to the original physical issue. Unwind the released share of the separate cost and residual on saved accounts. Allocate provisional and actual magnitudes cumulatively by §3.6 within the link and subtract to obtain the released deltas. Exhaust both on final release. For a partial release calculate the signed residual from those allocated magnitudes, never by rounding the full-link ΔR again. The cumulative releases plus remaining adjustment must equal the forward amounts, including any opposite-signed precision shares. Use original voucher accounts for inverses. If a partial share needs a non-zero pair against an original zero residual, require new explicit 025 mappings for that first pair and retain those accounts to unwind it. Never also fold the monetary residual into physical D. Restored effective supply includes the released adjustments. Apply any free restored units to other outstanding draws once under 026. Preserve protected 027 waste shares.
 
-**Dependency requiring an owner decision:** 025 currently specifies one rounding pair per non-zero physical movement and 026 treats deficit matching as a zero-net quantity event. Neither currently defines this additional monetary correction. Q1 must explicitly authorise the extension before implementation. Until resolved, a non-zero residual settlement cannot silently post through another account or leave an unexplained inventory balance.
+Resolve the explicit 5910 and Inventory mappings under lock for each new non-zero residual and validate saved accounts for reversal. Missing or unusable required accounts give HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE`. Missing correction provenance, inconsistent adjustment entitlement or no eligible period for the correction gives HTTP `409 FIFO_COST_ADJUSTMENT_UNRESOLVED` absent a more specific inherited refusal. Roll back the entire operation. The current 025 contract has no such monetary owner. Require approval and integration of this extension before enabling these cases. Never silently skip a residual.
 
 #### Exact-cost settlement example
 
@@ -543,11 +557,42 @@ Actual V = 10.008
 
 The receipt posts its required 0.008 KWD rounding credit once.
 
-Under recommended Q1, recognise the 0.400 KWD ordinary COGS adjustment and the distinct 0.008 KWD correction debit through dedicated 5910.
+Under Q1-A, recognise the 0.400 KWD ordinary COGS adjustment and the distinct 0.008 KWD correction debit through dedicated 5910. A full void then restores 24 at A 10.000 and V 10.008, reverses 9.600 plus 0.400 COGS and credits 5910 by 0.008 on the correction reversal alone. The original sale D was zero.
 
 Final stock is zero. Effective COGS is 10.000 KWD. Inventory and net rounding are zero.
 
 No supplier or customer amount changes.
+
+### 3.9 Supplier compensation and PPV
+
+Keep 018 FR-029 commercial allowance, 025 W16 posted source and 026 physical eligibility independent. Check them first. Use outstanding original financial units first, then ordinary FIFO only for the consumed shortfall on an otherwise eligible supplier return. Split that boundary deterministically within the original entitlement. Never borrow a different required lot or serial, release committed supply, reopen a sale or use Q3 to admit a cancellation.
+
+For the substituted share let `Ah,Vh` be the original receipt amounts allocated under FR-082 and `Af,Vf` the actual FIFO amounts removed. The commercial credit stays exact under 018 including its own tax, discount and other components. Compare like acquisition components only. For a tax-free fully costed line the credit equals Ah. Post the historical ordinary purchase reversal once (Dr supplier, Cr Inventory for Ah in this simple case). Apply the following additional entries only where required.
+
+| Component | Calculation and owner | Posting |
+| --- | --- | --- |
+| Ordinary price difference | `P = Af − Ah`, same purchase-return voucher when ordinary posting applies | Positive P debits PPV and credits Inventory. Negative P debits Inventory and credits PPV for its magnitude. Zero needs no PPV line or mapping. |
+| Physical rounding | Historical parent `D = −(Vh − Ah)` for a wholly substituted return | 025 reverses the allocated original difference on saved accounts once. Include any directly compensated shares in the same parent totals. |
+| Monetary residual | `ΔR = (Vf − Af) − (Vh − Ah)` for the substituted share | Apply §3.8's required 025 extension with Q3 provenance only for non-zero ΔR. No second movement pair. |
+
+The total Inventory change with ordinary posting is `−Vh − P − ΔR = −Vf`. The historical movement stores compensated A/V and links to the actual depleted intervals and bridge separately. Do not post Af again. For a direct original share allocate its historical entitlement once and retain the exact remaining layer amounts as a bounded interval. If direct ownership cannot reconcile, fail with `409 FIFO_COST_ADJUSTMENT_UNRESOLVED` rather than charging PPV for rounding. Preserve ordinary purchase suppression as measured amounts without a PPV voucher. Required 025 entries remain independent. Eligible cancellation or deletion of the **return** restores the actual intervals, supplier allowance and all saved postings once, including any PPV and residual, on their original accounts.
+
+Provision a new debit-normal system expense leaf **Purchase price variance** under `5000 Expenses` (proposed number `5920`, distinct from 5910). Use `accountingSettings.defaultPurchasePriceVarianceAccountId` and a composite tenant/account FK. Seed all business types. Backfill once additively under the setup lock, creating only in a free slot or mapping a unique exact system match. Preserve custom settings, explicit later clears, balances and history. Report collisions, absent charts or ambiguous parents without modifying them. No destructive setup, number lookup at posting, fallback or automatic repair. Require an explicit same-tenant active postable expense leaf in company currency with the correct identity and parent, distinct from Inventory, COGS, waste and rounding. Invalid settings writes give `400 VALIDATION_FAILED`. A required invalid PPV account gives `409 PPV_ACCOUNT_UNAVAILABLE` and full rollback.
+
+### Flows that post to PPV
+
+| Flow | PPV | Where the value goes and why |
+| --- | --- | --- |
+| Q3 eligible supplier return using replacement FIFO supply | **Only non-zero P**, and exact inverse on eligible undo | Supplier credit follows the original contract. Inventory leaves at actual cost. PPV explains only the acquisition difference. |
+| Direct supplier return, receipt cancellation, purchase cancellation or deletion | None | Reverse original Inventory and supplier entitlement. No replacement purchase-cost comparison. |
+| Purchase, PO receipt, later invoice, opening or count gain | None | Inventory takes verified acquisition value once. No issue variance. Billing alone and historical openings add no movement pair. |
+| Sale, fulfilment, split, recipe, work-order part | None | Charge Inventory to COGS or WIP once at actual issue cost. WIP release reclassifies to COGS. |
+| Q1 provisional issue, settlement and release | None | The same sale owns provisional COGS and its signed current-period adjustment against Inventory. Opening exposure has no sale. |
+| Q2 restock, void or reversal | None | Restore Inventory against historical effective COGS or original owner. No supplier credit. |
+| Waste, kitchen discard and correction | None | 027 owns waste expense against Inventory or reclassifies already recognised COGS. Return-as-waste retains both physical legs. |
+| Transfer, loss, count shortage or adjustment | None | Inventory moves via transit or the applicable loss/adjustment counterpart. No supplier credit. |
+| Every valuation rounding amount including Q1/Q3 residuals | None | 025 alone balances Inventory against dedicated 5910 for precision differences. Zero creates no pair. |
+| Reservation, preview, payment only, reclassification of batch identity, replay or suppressed ordinary posting | None | No new ordinary inventory expense. Preserve required independent 025 entries for any real movement. |
 
 ---
 
@@ -567,10 +612,11 @@ Receive fixture F and sell quantities that remain within one layer and cross int
 
 **Acceptance scenarios**
 
-- **AC-US1.1** Given F, when seven pieces sell for 21.000 KWD, then HTTP `200` leaves thirteen pieces, recognises COGS 7.000 KWD and leaves acquisition value 23.000 KWD.
-- **AC-US1.2** Given F, when twelve pieces sell for 36.000 KWD, then HTTP `200` consumes ten at 1.000 and two at 2.000, recognises COGS 14.000 KWD and leaves eight pieces worth 16.000 KWD.
-- **AC-US1.3** Given the preceding sale and a later catalogue change to 9.000 KWD, when profitability is reopened, then HTTP `200` still shows revenue 36.000, COGS 14.000 and gross profit 22.000 KWD.
-- **AC-US1.4** Given only eight pieces remain and no applicable negative authority, when nine are requested, then HTTP `400 INSUFFICIENT_STOCK` preserves eight pieces and commits 0.000 KWD.
+- **AC-US1.1** **Given** F, **When** seven pieces sell for 21.000 KWD, **Then** HTTP `200` leaves thirteen pieces, recognises COGS 7.000 KWD and leaves acquisition value 23.000 KWD.
+- **AC-US1.2** **Given** F, **When** twelve pieces sell for 36.000 KWD, **Then** HTTP `200` consumes ten at 1.000 and two at 2.000, recognises COGS 14.000 KWD and leaves eight pieces worth 16.000 KWD.
+- **AC-US1.3** **Given** AC-US1.2 and a later catalogue change to 9.000 KWD, **When** profitability is reopened, **Then** HTTP `200` still shows revenue 36.000, COGS 14.000 and gross profit 22.000 KWD. Stock stays at eight pieces.
+- **AC-US1.4** **Given** only eight pieces remain and no applicable negative authority, **When** nine are requested, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves eight pieces and commits 0.000 KWD.
+- **AC-US1.5** **Given** F after the first ten sell, **When** an eligible supplier return claims two against the first purchase, **Then** HTTP `201` leaves eight worth 16.000 KWD, credits the supplier entitlement by 2.000 KWD, debits PPV 2.000 KWD and leaves sale COGS at 10.000 KWD.
 
 ### User Story 2 — Preserve exact acquisition cost and stock rounding (Priority: P1)
 
@@ -586,10 +632,10 @@ Execute fixture C through receipt, separate sales of one and 23, return and disp
 
 **Acceptance scenarios**
 
-- **AC-US2.1** Given zero stock, when C is received, then HTTP `200` records 24 pieces, supplier 10.000 KWD, Inventory 10.008 KWD and a 0.008 KWD credit to 5910.
-- **AC-US2.2** Given C, when one then 23 pieces sell separately, then HTTP `200` twice recognises 0.417 and 9.583 KWD COGS, with rounding debits of zero and 0.008 KWD. Stock and Inventory finish at zero.
-- **AC-US2.3** Given those sales, when the second sale is returned and its 23 pieces discarded, then HTTP `200` on both operations records a 9.583 KWD COGS reversal, 9.583 KWD waste and opposite 0.008 KWD rounding entries. Stock ends at zero.
-- **AC-US2.4** Given C and a missing dedicated rounding mapping, when the whole carton is issued, then HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves 24 pieces and 0.000 KWD new financial effects.
+- **AC-US2.1** **Given** zero stock, **When** C is received, **Then** HTTP `200` records 24 pieces, supplier 10.000 KWD, Inventory 10.008 KWD and a 0.008 KWD credit to 5910.
+- **AC-US2.2** **Given** C, **When** one then 23 pieces sell separately, **Then** HTTP `200` twice recognises 0.417 and 9.583 KWD COGS, with rounding debits of zero and 0.008 KWD. Stock and Inventory finish at zero.
+- **AC-US2.3** **Given** those sales, **When** the second sale is returned and its 23 pieces discarded, **Then** HTTP `200` on both operations records a 9.583 KWD COGS reversal, 9.583 KWD waste and opposite 0.008 KWD rounding entries. Stock ends at zero.
+- **AC-US2.4** **Given** C and a subsequently cleared dedicated rounding mapping, **When** the whole carton is issued, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves 24 pieces and 0.000 KWD new financial effects.
 
 ### User Story 3 — Return or void at original historical cost (Priority: P1)
 
@@ -605,10 +651,11 @@ Sell from the first layer of F, receive a higher-priced layer and process partia
 
 **Acceptance scenarios**
 
-- **AC-US3.1** Given eight pieces sold from F for 24.000 KWD with COGS 8.000, followed by ten received at 4.000 each, when three sold pieces are returned, then HTTP `200` refunds 9.000, reverses COGS 3.000 and leaves 25 pieces.
-- **AC-US3.2** Given five remaining returnable pieces, when six are requested, then HTTP `400 RETURN_ITEM_OVER_QUANTITY` leaves the previous allocation, stock and commercial refund unchanged.
-- **AC-US3.3** Given fixture F and a fresh twelve-piece sale, when the whole eligible invoice is voided, then HTTP `200` restores twenty pieces, acquisition value 30.000 KWD and reverses exactly 14.000 KWD COGS.
-- **AC-US3.4** Given an invoice with an effective return, when an incompatible whole-invoice void is requested, then HTTP `409 SALE_HAS_ACTIVE_RETURN` commits no additional restoration or cost reversal.
+- **AC-US3.1** **Given** eight pieces sold from F for 24.000 KWD with COGS 8.000, followed by ten received at 4.000 each, **When** three sold pieces are returned, **Then** HTTP `200` refunds 9.000, reverses COGS 3.000 and leaves 25 pieces.
+- **AC-US3.2** **Given** five remaining returnable pieces, **When** six are requested, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` leaves the previous allocation, stock and commercial refund unchanged. Stock change 0.000, new postings 0.000 KWD.
+- **AC-US3.3** **Given** fixture F and a fresh twelve-piece sale, **When** the whole eligible invoice is voided, **Then** HTTP `200` restores twenty pieces, acquisition value 30.000 KWD and reverses exactly 14.000 KWD COGS.
+- **AC-US3.4** **Given** an invoice with an effective return, **When** an incompatible whole-invoice void is requested, **Then** HTTP `409 SALE_HAS_ACTIVE_RETURN` commits no additional restoration or cost reversal. Stock change 0.000, new postings 0.000 KWD.
+- **AC-US3.5** **Given** F after ten sell and two restock at historical 1.000 KWD, **When** one sells, **Then** HTTP `200` leaves eleven worth 20.000 KWD and charges 2.000 KWD. **Given** a fresh full void instead, **When** one sells, **Then** HTTP `200` leaves nineteen worth 29.000 KWD and charges 1.000 KWD.
 
 ### User Story 4 — Keep physical FEFO separate from financial FIFO (Priority: P1)
 
@@ -624,10 +671,10 @@ Receive fixture B and compare automatic FEFO against an authorised explicit batc
 
 **Acceptance scenarios**
 
-- **AC-US4.1** Given B, when four pieces sell automatically, then HTTP `200` physically deducts four from L2, financially consumes 4.000 KWD from the oldest layer and leaves sixteen pieces worth 26.000 KWD.
-- **AC-US4.2** Given fresh B and permission to select L1, when four L1 pieces sell, then HTTP `200` physically deducts four from L1 and recognises the same 4.000 KWD COGS.
-- **AC-US4.3** Given only expired physical stock and a valid financial layer worth 10.000 KWD, when checkout attempts one piece, then HTTP `409 BATCH_EXPIRED` preserves all ten pieces and the complete cost layer.
-- **AC-US4.4** Given a physical batch discrepancy of one piece against twenty warehouse units, when an issue is attempted, then HTTP `409 BATCH_BALANCE_INCONSISTENT` preserves all quantities and 30.000 KWD financial value.
+- **AC-US4.1** **Given** B, **When** four pieces sell automatically, **Then** HTTP `200` physically deducts four from L2, financially consumes 4.000 KWD from the oldest layer and leaves sixteen pieces worth 26.000 KWD.
+- **AC-US4.2** **Given** fresh B and permission to select L1, **When** four L1 pieces sell, **Then** HTTP `200` physically deducts four from L1 and recognises the same 4.000 KWD COGS.
+- **AC-US4.3** **Given** only expired physical stock and a valid financial layer worth 10.000 KWD, **When** checkout attempts one piece, **Then** HTTP `409 BATCH_EXPIRED` preserves all ten pieces and the complete cost layer.
+- **AC-US4.4** **Given** a physical batch discrepancy of one piece against twenty warehouse units, **When** an issue is attempted, **Then** HTTP `409 BATCH_BALANCE_INCONSISTENT` preserves all quantities and 30.000 KWD financial value.
 
 ### User Story 5 — Record waste and kitchen loss at actual cost (Priority: P1)
 
@@ -643,11 +690,11 @@ Post standalone waste, a customer waste return and a made meal disposal.
 
 **Acceptance scenarios**
 
-- **AC-US5.1** Given F, when twelve pieces are discarded, then HTTP `200` leaves eight pieces worth 16.000 KWD, recognises 14.000 KWD ordinary waste and zero sale COGS.
-- **AC-US5.2** Given C sold in full, when all 24 are returned as waste, then HTTP `200` refunds 12.000 KWD, reverses 10.000 KWD COGS, recognises 10.000 KWD waste and leaves zero stock with separate opposite return and disposal rounding pairs.
-- **AC-US5.3** Given K, when a meal consumes 0.750 kg, then HTTP `200` recognises 1.000 KWD ingredient cost and leaves 1.250 kg worth 2.500 KWD.
-- **AC-US5.4** Given the preceding consumption has already been recognised, when the meal is confirmed made and discarded, then HTTP `200` reclassifies 1.000 KWD from COGS to waste, leaves 1.250 kg and creates no second physical deduction.
-- **AC-US5.5** Given the required waste account is unavailable, when a disposal of two pieces from F is attempted, then HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves twenty pieces and 30.000 KWD acquisition value.
+- **AC-US5.1** **Given** F, **When** twelve pieces are discarded, **Then** HTTP `200` leaves eight pieces worth 16.000 KWD, recognises 14.000 KWD ordinary waste and zero sale COGS.
+- **AC-US5.2** **Given** C sold in full, **When** all 24 are returned as waste, **Then** HTTP `200` refunds 12.000 KWD, reverses 10.000 KWD COGS, recognises 10.000 KWD waste and leaves zero stock with separate opposite return and disposal rounding pairs.
+- **AC-US5.3** **Given** K, **When** a meal consumes 0.750 kg, **Then** HTTP `200` recognises 1.000 KWD ingredient cost and leaves 1.250 kg worth 2.500 KWD.
+- **AC-US5.4** **Given** the preceding consumption has already been recognised, **When** the meal is confirmed made and discarded, **Then** HTTP `200` reclassifies 1.000 KWD from COGS to waste, leaves 1.250 kg and creates no second physical deduction.
+- **AC-US5.5** **Given** the required waste account is unavailable, **When** a disposal of two pieces from F is attempted, **Then** HTTP `409 WASTE_ACCOUNT_UNAVAILABLE` preserves twenty pieces and 30.000 KWD acquisition value.
 
 ### User Story 6 — Transfer inventory without changing its acquisition cost (Priority: P1)
 
@@ -663,10 +710,10 @@ Transfer twelve pieces from fixture T.
 
 **Acceptance scenarios**
 
-- **AC-US6.1** Given T, when twelve pieces ship, then HTTP `200` leaves A at eight pieces worth 16.000 KWD, B at five worth 15.000 KWD and twelve in transit worth 14.000 KWD.
-- **AC-US6.2** Given the shipment, when B receives all twelve, then HTTP `200` leaves B at seventeen pieces worth 29.000 KWD and recognises zero COGS.
-- **AC-US6.3** Given C, when 24 ship and only 21 arrive with a documented loss, then HTTP `200` records full receipt followed by a three-piece loss costing 1.250 KWD plus a 0.001 KWD rounding debit.
-- **AC-US6.4** Given that shipment without a shortfall reason, when receipt of 21 is attempted, then HTTP `400 SHORTFALL_REASON_REQUIRED` preserves the 24-piece in-transit allocation and zero new loss.
+- **AC-US6.1** **Given** T, **When** twelve pieces ship, **Then** HTTP `200` leaves A at eight pieces worth 16.000 KWD, B at five worth 15.000 KWD and twelve in transit worth 14.000 KWD.
+- **AC-US6.2** **Given** the shipment, **When** B receives all twelve, **Then** HTTP `200` leaves B at seventeen pieces worth 29.000 KWD and recognises zero COGS.
+- **AC-US6.3** **Given** C, **When** 24 ship and only 21 arrive with a documented loss, **Then** HTTP `200` records full receipt followed by a three-piece loss costing 1.250 KWD plus a 0.001 KWD rounding debit. A and transit finish empty, B holds 21 worth 8.750 KWD.
+- **AC-US6.4** **Given** an independent shipment of C without a shortfall reason, **When** receipt of 21 is attempted, **Then** HTTP `400 SHORTFALL_REASON_REQUIRED` preserves the 24-piece in-transit allocation and zero new loss. Stock change 0.000, new postings 0.000 KWD.
 
 ### User Story 7 — Resolve authorised negative inventory (Priority: P1)
 
@@ -678,15 +725,16 @@ The existing owner-approved negative-stock workflow must remain available withou
 
 **Independent test**
 
-Apply fixture N under recommended Q1.
+Apply fixture N under Q1-A.
 
 **Acceptance scenarios**
 
-- **AC-US7.1** Given N, when five pieces sell for 15.000 KWD, then HTTP `200` leaves stock at −3.000 and records 2.000 KWD actual plus 3.000 KWD provisional COGS.
-- **AC-US7.2** Given that deficit, when five pieces arrive at 1.500 each, then HTTP `200` settles three, leaves two worth 3.000 KWD and recognises a 1.500 KWD additional cost linked to the original sale.
-- **AC-US7.3** Given the same starting stock without applicable authority, when five are requested, then HTTP `400 INSUFFICIENT_STOCK` leaves two pieces worth 2.000 KWD.
-- **AC-US7.4** Given a shortage with no valid provisional basis, when an otherwise authorised sale is attempted, then HTTP `409 STOCK_LEDGER_INCONSISTENT` leaves stock and cost unchanged.
-- **AC-US7.5** Given an authorised 24-piece deficit at 0.400, when C arrives, then under Q1-A HTTP `200` produces effective COGS 10.000 KWD, zero inventory, zero net 5910 and no duplicated receipt pair.
+- **AC-US7.1** **Given** N, **When** five pieces sell for 15.000 KWD, **Then** HTTP `200` leaves stock at −3.000 and records 2.000 KWD actual plus 3.000 KWD provisional COGS.
+- **AC-US7.2** **Given** that deficit, **When** five pieces arrive at 1.500 each, **Then** HTTP `200` settles three, leaves two worth 3.000 KWD and recognises a 1.500 KWD additional cost linked to the original sale.
+- **AC-US7.3** **Given** the same starting stock without applicable authority, **When** five are requested, **Then** HTTP `400 INSUFFICIENT_STOCK` leaves two pieces worth 2.000 KWD.
+- **AC-US7.4** **Given** a shortage with no valid provisional basis, **When** an otherwise authorised sale is attempted, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` leaves stock and cost unchanged. Stock change 0.000, new postings 0.000 KWD.
+- **AC-US7.5** **Given** an authorised 24-piece deficit at 0.400, **When** C arrives, **Then** under Q1-A HTTP `200` produces effective COGS 10.000 KWD, zero inventory, zero net 5910 and no duplicated receipt pair. Stock ends at 0.000 pieces.
+- **AC-US7.6** **Given** N sold and its period closed, **When** five arrive at 1.500 in the current open period, **Then** HTTP `200` leaves two worth 3.000 KWD and adds 1.500 KWD COGS against that same sale once with zero PPV and no prior-period change.
 
 ### User Story 8 — Start FIFO without rewriting history (Priority: P1)
 
@@ -702,10 +750,10 @@ Run cutover twice against positive, zero, negative, batch-tracked and fractional
 
 **Acceptance scenarios**
 
-- **AC-US8.1** Given L, when cutover completes, then HTTP `200` inventory history shows one opening FIFO layer of twelve pieces worth 9.000 KWD and zero new financial postings.
-- **AC-US8.2** Given that opening and a new purchase of eight pieces at 1.500, when fifteen sell, then HTTP `200` recognises COGS 13.500 KWD and leaves five pieces worth 7.500 KWD.
-- **AC-US8.3** Given existing stock of −3.000 at 0.750, when cutover completes, then HTTP `200` shows one opening deficit equivalent to −2.250 KWD, no positive layer and no new GL effect.
-- **AC-US8.4** Given the completed cutover, when the data operation repeats, then all quantities, opening identities and acquisition values remain unchanged, with 0.000 KWD additional postings.
+- **AC-US8.1** **Given** L, **When** cutover completes, **Then** HTTP `200` inventory history shows one opening FIFO layer of twelve pieces worth 9.000 KWD and zero new financial postings.
+- **AC-US8.2** **Given** that opening and a new purchase of eight pieces at 1.500, **When** fifteen sell, **Then** HTTP `200` recognises COGS 13.500 KWD and leaves five pieces worth 7.500 KWD.
+- **AC-US8.3** **Given** existing stock of −3.000 at 0.750, **When** cutover completes, **Then** HTTP `200` shows one opening deficit equivalent to −2.250 KWD, no positive layer and no new GL effect.
+- **AC-US8.4** **Given** the completed cutover, **When** the data operation repeats, **Then** HTTP `200` history confirms all quantities, opening identities and acquisition values remain unchanged, with 0.000 KWD additional postings.
 
 ### User Story 9 — Audit inventory and profit from historical evidence (Priority: P2)
 
@@ -721,10 +769,10 @@ Sell twelve units of F and compare item profitability, movement history, remaini
 
 **Acceptance scenarios**
 
-- **AC-US9.1** Given the sale, when authorised reports open, then HTTP `200` shows revenue 36.000, COGS 14.000, profit 22.000 and inventory 16.000 KWD.
-- **AC-US9.2** Given a catalogue price change to 7.000, when the reports are reopened, then HTTP `200` preserves all four historical amounts.
-- **AC-US9.3** Given an introduced acquisition discrepancy of 0.001 KWD in an isolated test, when reconciliation runs, then HTTP `200` reports exactly that difference without modifying stock or financial evidence.
-- **AC-US9.4** Given a user without cost-reporting permission, when detailed layer costs are requested, then HTTP `403 FORBIDDEN` discloses no acquisition amounts.
+- **AC-US9.1** **Given** AC-US1.2, **When** authorised reports open, **Then** HTTP `200` shows revenue 36.000, COGS 14.000, profit 22.000 and inventory 16.000 KWD. Stock stays at eight pieces.
+- **AC-US9.2** **Given** a catalogue price change to 7.000, **When** the reports are reopened, **Then** HTTP `200` preserves all four historical amounts. Eight pieces still carry 16.000 KWD acquisition value.
+- **AC-US9.3** **Given** an introduced acquisition discrepancy of 0.001 KWD in an isolated test, **When** reconciliation runs, **Then** HTTP `200` reports exactly that difference without modifying stock or financial evidence.
+- **AC-US9.4** **Given** a user without cost-reporting permission, **When** detailed layer costs are requested, **Then** HTTP `403 FORBIDDEN` discloses no acquisition amounts. Stock change 0.000, new postings 0.000 KWD.
 
 ---
 
@@ -738,8 +786,8 @@ Every financial layer, allocation, compensation, deficit and adjustment MUST bel
 
 **Acceptance criteria**
 
-- **AC-FR-001.1** Given A has ten pieces at 1.000 and B has ten at 2.000, when B sells four, then HTTP `200` recognises 8.000 KWD COGS and leaves A unchanged at 10.000 KWD.
-- **AC-FR-001.2** Given T2 owns a different warehouse with 20.000 KWD stock, when T1 references that warehouse, then HTTP `404 WAREHOUSE_NOT_FOUND` leaves both tenants unchanged.
+- **AC-FR-001.1** **Given** A has ten pieces at 1.000 and B has ten at 2.000, **When** B sells four, **Then** HTTP `200` recognises 8.000 KWD COGS and leaves A unchanged at 10.000 KWD.
+- **AC-FR-001.2** **Given** T2 owns a different warehouse with 20.000 KWD stock, **When** T1 references that warehouse, **Then** HTTP `404 WAREHOUSE_NOT_FOUND` leaves both tenants unchanged.
 
 #### FR-002 — FIFO opening
 
@@ -749,9 +797,9 @@ No historical receipt sequence may be invented.
 
 **Acceptance criteria**
 
-- **AC-FR-002.1** Given L, when cutover completes, then HTTP `200` shows one opening of 12.000 and 9.000 KWD, with zero movement duplication and zero GL change.
-- **AC-FR-002.2** Given A holds twelve and B holds four at 0.750, when cutover completes, then HTTP `200` shows independent opening layers of 9.000 and 3.000 KWD.
-- **AC-FR-002.3** Given twelve pieces with no authoritative valuation and no proven zero cost, when readiness is checked, then HTTP `409 FIFO_OPENING_VALUATION_UNRESOLVED` identifies the affected key and prevents an unvalued opening.
+- **AC-FR-002.1** **Given** L, **When** cutover completes, **Then** HTTP `200` shows one opening of 12.000 and 9.000 KWD, with zero movement duplication and zero GL change. Stock stays at twelve pieces.
+- **AC-FR-002.2** **Given** A holds twelve and B holds four at 0.750, **When** cutover completes, **Then** HTTP `200` shows independent opening layers of 9.000 and 3.000 KWD. Stock stays at twelve and four pieces respectively.
+- **AC-FR-002.3** **Given** twelve pieces with no authoritative valuation and no proven zero cost, **When** readiness is checked, **Then** HTTP `409 FIFO_OPENING_VALUATION_UNRESOLVED` identifies the affected key and prevents an unvalued opening. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-003 — Exact receipt layers
 
@@ -761,9 +809,9 @@ Compatible incoming price calculations under 018 may update indicative item cost
 
 **Acceptance criteria**
 
-- **AC-FR-003.1** Given zero stock, when ten pieces at 1.000 and ten at 2.000 arrive, then HTTP `200` records twenty pieces in two ordered financial layers worth 10.000 and 20.000 KWD.
-- **AC-FR-003.2** Given one receipt containing two accepted twelve-piece lines at 3.000 KWD each, when posted, then HTTP `200` leaves 24 pieces with exactly 6.000 KWD combined acquisition cost.
-- **AC-FR-003.3** Given a receipt allocating ten pieces across two batches at total cost 10.000, when posted, then HTTP `200` records ten financial units and one total acquisition of 10.000 KWD.
+- **AC-FR-003.1** **Given** zero stock, **When** ten pieces at 1.000 and ten at 2.000 arrive, **Then** HTTP `200` records twenty pieces in two ordered financial layers worth 10.000 and 20.000 KWD.
+- **AC-FR-003.2** **Given** one receipt containing two accepted twelve-piece lines at 3.000 KWD each, **When** posted, **Then** HTTP `200` leaves 24 pieces with exactly 6.000 KWD combined acquisition cost.
+- **AC-FR-003.3** **Given** a receipt allocating ten pieces across two batches at total cost 10.000, **When** posted, **Then** HTTP `200` records ten financial units and one total acquisition of 10.000 KWD.
 
 #### FR-004 — Receipt and invoice ownership
 
@@ -773,10 +821,10 @@ A document that does not increase physical inventory MUST NOT create another lay
 
 **Acceptance criteria**
 
-- **AC-FR-004.1** Given 24 pieces received for 10.000 KWD, when the same receipt is invoiced, then HTTP `200` retains one 24-piece supply, one 10.000 KWD acquisition and one 0.008 KWD receipt rounding pair.
-- **AC-FR-004.2** Given a twelve-piece receipt worth 3.000 KWD with `updateStock=false`, when saved, then HTTP `200` leaves physical stock and FIFO supply at zero.
-- **AC-FR-004.3** Given that unposted receipt, when an eligible invoice first posts those twelve pieces, then HTTP `200` creates twelve units worth 3.000 KWD once.
-- **AC-FR-004.4** Given stock already received, when a second independent posting attempts to receive it again, then HTTP `400 STOCK_ALREADY_UPDATED` preserves the original quantity and value.
+- **AC-FR-004.1** **Given** 24 pieces received for 10.000 KWD, **When** the same receipt is invoiced, **Then** HTTP `200` retains one 24-piece supply, one 10.000 KWD acquisition and one 0.008 KWD receipt rounding pair.
+- **AC-FR-004.2** **Given** a twelve-piece receipt worth 3.000 KWD with `updateStock=false`, **When** saved, **Then** HTTP `200` leaves physical stock and FIFO supply at zero.
+- **AC-FR-004.3** **Given** that unposted receipt, **When** an eligible invoice first posts those twelve pieces, **Then** HTTP `200` creates twelve units worth 3.000 KWD once.
+- **AC-FR-004.4** **Given** stock already received, **When** a second independent posting attempts to receive it again, **Then** HTTP `400 STOCK_ALREADY_UPDATED` preserves the original quantity and value. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-005 — Deterministic acquisition order
 
@@ -784,8 +832,8 @@ FIFO ordering MUST use authoritative posting positions and stable line identity.
 
 **Acceptance criteria**
 
-- **AC-FR-005.1** Given ten pieces posted first at 1.000 and ten posted later at 2.000 with an earlier invoice date, when five sell, then HTTP `200` recognises 5.000 KWD COGS and leaves fifteen worth 25.000 KWD.
-- **AC-FR-005.2** Given two incoming lines at the same timestamp worth 2.000 and 4.000, when their first two pieces issue and the evidence is replayed, then HTTP `200` returns the identical source ordering and 2.000 KWD cost.
+- **AC-FR-005.1** **Given** ten pieces posted first at 1.000 and ten posted later at 2.000 with an earlier invoice date, **When** five sell, **Then** HTTP `200` recognises 5.000 KWD COGS and leaves fifteen worth 25.000 KWD.
+- **AC-FR-005.2** **Given** two incoming two-piece lines at the same timestamp worth 2.000 and 4.000, **When** their first two pieces issue and the evidence is replayed, **Then** HTTP `200` returns the identical source ordering and 2.000 KWD cost. Two pieces worth 4.000 KWD remain.
 
 #### FR-006 — Base units and physical precision
 
@@ -793,9 +841,9 @@ Layer quantities and issues MUST use 018 base quantities and historical conversi
 
 **Acceptance criteria**
 
-- **AC-FR-006.1** Given two cartons of 24 at 6.000 and 12.000 KWD, when one carton and five pieces sell, then HTTP `200` consumes 29 pieces, recognises 8.500 KWD COGS and leaves nineteen worth 9.500 KWD.
-- **AC-FR-006.2** Given flour at 1.000 KWD/kg, when conversion produces 0.0025 kg, then HTTP `400 UOM_QTY_NOT_REPRESENTABLE` commits zero quantity and 0.000 KWD.
-- **AC-FR-006.3** Given a valid 24-piece carton, when the client submits 23 as the final base quantity, then HTTP `400 UOM_BASE_QTY_MISMATCH` preserves the entire layer.
+- **AC-FR-006.1** **Given** two cartons of 24 at 6.000 and 12.000 KWD, **When** one carton and five pieces sell, **Then** HTTP `200` consumes 29 pieces, recognises 8.500 KWD COGS and leaves nineteen worth 9.500 KWD.
+- **AC-FR-006.2** **Given** flour at 1.000 KWD/kg, **When** conversion produces 0.0025 kg, **Then** HTTP `400 UOM_QTY_NOT_REPRESENTABLE` commits zero quantity and 0.000 KWD.
+- **AC-FR-006.3** **Given** a valid 24-piece carton, **When** the client submits 23 as the final base quantity, **Then** HTTP `400 UOM_BASE_QTY_MISMATCH` preserves the entire layer. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-007 — Zero cost and missing evidence
 
@@ -803,8 +851,8 @@ An independently established zero acquisition cost MUST be valid. An absent or i
 
 **Acceptance criteria**
 
-- **AC-FR-007.1** Given Z, when two pieces sell for 6.000 KWD, then HTTP `200` leaves three pieces and recognises 0.000 KWD COGS with no unnecessary zero-value voucher.
-- **AC-FR-007.2** Given five pieces with missing required layer evidence, when two are requested, then HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves five pieces and 0.000 KWD new financial effects.
+- **AC-FR-007.1** **Given** Z, **When** two pieces sell for 6.000 KWD, **Then** HTTP `200` leaves three pieces and recognises 0.000 KWD COGS with no unnecessary zero-value voucher.
+- **AC-FR-007.2** **Given** five pieces with missing required layer evidence, **When** two are requested, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves five pieces and 0.000 KWD new financial effects.
 
 #### FR-008 — Non-physical operations
 
@@ -812,9 +860,9 @@ A reservation, hold, preview, quotation, catalogue edit, payment-only event or s
 
 **Acceptance criteria**
 
-- **AC-FR-008.1** Given F, when eight pieces are reserved and released, then HTTP `200` leaves twenty pieces worth 30.000 KWD and zero FIFO issues.
-- **AC-FR-008.2** Given F, when an item cost is manually changed to 5.000, then HTTP `200` leaves both FIFO layers unchanged and the next one-piece issue costs 1.000 KWD.
-- **AC-FR-008.3** Given a 3.000 KWD payment collected against an existing invoice, when payment succeeds, then HTTP `200` creates zero additional physical quantity and zero additional COGS.
+- **AC-FR-008.1** **Given** F, **When** eight pieces are reserved and released, **Then** HTTP `200` leaves twenty pieces worth 30.000 KWD and zero FIFO issues.
+- **AC-FR-008.2** **Given** F, **When** an item cost is manually changed to 5.000, **Then** HTTP `200` leaves both FIFO layers unchanged and the next one-piece issue costs 1.000 KWD.
+- **AC-FR-008.3** **Given** a 3.000 KWD payment collected against an existing invoice, **When** payment succeeds, **Then** HTTP `200` creates zero additional physical quantity and zero additional COGS.
 
 ### B. Ordinary consumption and historical cost
 
@@ -824,8 +872,8 @@ Every ordinary physical decrement MUST consume the oldest available positive lay
 
 **Acceptance criteria**
 
-- **AC-FR-009.1** Given F, when twelve pieces are issued, then HTTP `200` consumes ten from the first layer and two from the second for 14.000 KWD.
-- **AC-FR-009.2** Given the resulting eight pieces, when all eight issue, then HTTP `200` recognises 16.000 KWD and leaves zero quantity and zero acquisition value.
+- **AC-FR-009.1** **Given** F, **When** twelve pieces are issued, **Then** HTTP `200` consumes ten from the first layer and two from the second for 14.000 KWD. Eight pieces worth 16.000 KWD remain.
+- **AC-FR-009.2** **Given** the resulting eight pieces, **When** all eight issue, **Then** HTTP `200` recognises 16.000 KWD and leaves zero quantity and zero acquisition value.
 
 #### FR-010 — Complete movement allocation
 
@@ -835,8 +883,8 @@ The sum of quantity allocations must equal the physical magnitude. The allocated
 
 **Acceptance criteria**
 
-- **AC-FR-010.1** Given F, when a twelve-piece issue commits, then HTTP `200` records allocation quantities ten and two and amounts 10.000 and 4.000 KWD against one twelve-piece movement.
-- **AC-FR-010.2** Given a proposed twelve-piece issue with only eleven financially evidenced units, when posting is attempted, then HTTP `409 STOCK_LEDGER_INCONSISTENT` leaves twenty pieces and 30.000 KWD intact.
+- **AC-FR-010.1** **Given** F, **When** a twelve-piece issue commits, **Then** HTTP `200` records allocation quantities ten and two and amounts 10.000 and 4.000 KWD against one twelve-piece movement. Eight pieces worth 16.000 KWD remain.
+- **AC-FR-010.2** **Given** a proposed twelve-piece issue with only eleven financially evidenced units, **When** posting is attempted, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` leaves twenty pieces and 30.000 KWD intact.
 
 #### FR-011 — Repeated item lines
 
@@ -844,8 +892,8 @@ Multiple document lines consuming the same stock key MUST share one evolving FIF
 
 **Acceptance criteria**
 
-- **AC-FR-011.1** Given F, when one invoice contains two lines of six pieces, then HTTP `200` records costs 6.000 and 8.000 KWD respectively, total 14.000 KWD and remaining stock eight.
-- **AC-FR-011.2** Given F without negative authority, when two lines each demand eleven pieces, then HTTP `400 INSUFFICIENT_STOCK` leaves all twenty pieces and 30.000 KWD unchanged.
+- **AC-FR-011.1** **Given** F, **When** one invoice contains two lines of six pieces, **Then** HTTP `200` records costs 6.000 and 8.000 KWD respectively, total 14.000 KWD and remaining stock eight.
+- **AC-FR-011.2** **Given** F without negative authority, **When** two lines each demand eleven pieces, **Then** HTTP `400 INSUFFICIENT_STOCK` leaves all twenty pieces and 30.000 KWD unchanged.
 
 #### FR-012 — Immutable sale cost
 
@@ -855,8 +903,8 @@ Historical cost MUST be available even if the item is subsequently renamed, repr
 
 **Acceptance criteria**
 
-- **AC-FR-012.1** Given a twelve-piece sale from F, when the item cost changes to 8.000, then HTTP `200` invoice history preserves original COGS 14.000 KWD and the acquisition sources.
-- **AC-FR-012.2** Given a proven zero-cost sale of two units and a legacy sale without cost evidence, when history opens, then HTTP `200` distinguishes measured 0.000 KWD from unavailable historical cost.
+- **AC-FR-012.1** **Given** a twelve-piece sale from F, **When** the item cost changes to 8.000, **Then** HTTP `200` invoice history preserves original COGS 14.000 KWD and the acquisition sources. Stock stays at eight pieces.
+- **AC-FR-012.2** **Given** a proven zero-cost sale of two units and a legacy sale without cost evidence, **When** history opens, **Then** HTTP `200` distinguishes measured 0.000 KWD from unavailable historical cost.
 
 #### FR-013 — POS checkout and offline submission
 
@@ -866,9 +914,9 @@ Offline capture time MUST NOT reserve a historical layer or authorise a client-s
 
 **Acceptance criteria**
 
-- **AC-FR-013.1** Given F and an offline order for five pieces, when another checkout consumes the first ten before synchronisation, then successful sync returns HTTP `200`, recognises 10.000 KWD COGS and leaves five worth 10.000 KWD.
-- **AC-FR-013.2** Given that synchronisation already committed, when the same supported offline operation is replayed, then HTTP `200` returns the original result and produces zero additional quantity or cost.
-- **AC-FR-013.3** Given an invalidated historical unit conversion, when offline posting is attempted, then HTTP `409 UOM_OFFLINE_CONVERSION_CONFLICT` preserves the current inventory.
+- **AC-FR-013.1** **Given** F and an offline order for five pieces, **When** another checkout consumes the first ten before synchronisation, **Then** successful sync returns HTTP `200`, recognises 10.000 KWD COGS and leaves five worth 10.000 KWD.
+- **AC-FR-013.2** **Given** that synchronisation already committed, **When** the same supported offline operation is replayed, **Then** HTTP `200` returns the original result and produces zero additional quantity or cost. Five pieces worth 10.000 KWD remain.
+- **AC-FR-013.3** **Given** an invalidated historical unit conversion, **When** offline posting is attempted, **Then** HTTP `409 UOM_OFFLINE_CONVERSION_CONFLICT` preserves the current inventory. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-014 — Layaway and sales-order fulfilment
 
@@ -878,9 +926,9 @@ Prepayments and reservations must never consume the same cost beforehand.
 
 **Acceptance criteria**
 
-- **AC-FR-014.1** Given F and a twelve-piece layaway worth 36.000 KWD, when the layaway completes, then HTTP `200` recognises 14.000 KWD COGS, leaves eight pieces and releases only its own commitment.
-- **AC-FR-014.2** Given an equivalent approved sales order, when twelve pieces are invoiced, then HTTP `200` produces the same 14.000 KWD acquisition consumption and applicable ordinary posting once.
-- **AC-FR-014.3** Given the sales order fulfils six pieces twice, when each invoice succeeds, then HTTP `200` twice recognises 6.000 and 8.000 KWD respectively.
+- **AC-FR-014.1** **Given** F and a twelve-piece layaway worth 36.000 KWD, **When** the layaway completes, **Then** HTTP `200` recognises 14.000 KWD COGS, leaves eight pieces and releases only its own commitment.
+- **AC-FR-014.2** **Given** an equivalent approved sales order, **When** twelve pieces are invoiced, **Then** HTTP `200` produces the same 14.000 KWD acquisition consumption and applicable ordinary posting once. Eight pieces worth 16.000 KWD remain.
+- **AC-FR-014.3** **Given** the sales order fulfils six pieces twice, **When** each invoice succeeds, **Then** HTTP `200` twice recognises 6.000 and 8.000 KWD respectively. Stock falls to fourteen then eight pieces.
 
 #### FR-015 — Restaurant product settlement
 
@@ -888,9 +936,9 @@ Restaurant ordinary order completion and POS settlement MUST recognise the same 
 
 **Acceptance criteria**
 
-- **AC-FR-015.1** Given F and a restaurant order for twelve stocked products worth 36.000 KWD, when the ordinary completion route settles, then HTTP `200` recognises 14.000 KWD COGS and leaves eight.
-- **AC-FR-015.2** Given an independent identical order settled through POS, when checkout completes, then HTTP `200` produces identical stock, 14.000 KWD COGS and 36.000 KWD revenue.
-- **AC-FR-015.3** Given an unavailable required ingredient, when product and ingredient consumption must complete together, then HTTP `400 INSUFFICIENT_STOCK` preserves the twenty products and commits 0.000 KWD.
+- **AC-FR-015.1** **Given** F and a restaurant order for twelve stocked products worth 36.000 KWD, **When** the ordinary completion route settles, **Then** HTTP `200` recognises 14.000 KWD COGS and leaves eight.
+- **AC-FR-015.2** **Given** an independent identical order settled through POS, **When** checkout completes, **Then** HTTP `200` produces identical stock, 14.000 KWD COGS and 36.000 KWD revenue.
+- **AC-FR-015.3** **Given** an unavailable required ingredient, **When** product and ingredient consumption must complete together, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves the twenty products and commits 0.000 KWD.
 
 #### FR-016 — Recipe consumption
 
@@ -900,9 +948,9 @@ Where the recipe creates the inventory cost, the meal's estimated recipe price M
 
 **Acceptance criteria**
 
-- **AC-FR-016.1** Given K, when 750 g are consumed, then HTTP `200` takes 0.500 kg at 1.000 and 0.250 kg at 2.000, total 1.000 KWD, leaving 1.250 kg worth 2.500 KWD.
-- **AC-FR-016.2** Given the same recipe's catalogue estimate of 2.000 KWD, when actual consumption posts, then HTTP `200` recognises only the 1.000 KWD actual ingredient cost for that component.
-- **AC-FR-016.3** Given an independent stocked packaged product costing 1.000 KWD plus a separately consumed ingredient costing 0.500, when both are genuinely required, then HTTP `200` recognises 1.500 KWD total cost once.
+- **AC-FR-016.1** **Given** K, **When** 750 g are consumed, **Then** HTTP `200` takes 0.500 kg at 1.000 and 0.250 kg at 2.000, total 1.000 KWD, leaving 1.250 kg worth 2.500 KWD.
+- **AC-FR-016.2** **Given** the same recipe's catalogue estimate of 2.000 KWD, **When** actual consumption posts, **Then** HTTP `200` recognises only the 1.000 KWD actual ingredient cost for that component. Flour stock ends at 1.250 kg.
+- **AC-FR-016.3** **Given** an independent stocked packaged product costing 1.000 KWD plus a separately consumed ingredient costing 0.500, **When** both are genuinely required, **Then** HTTP `200` recognises 1.500 KWD total cost once.
 
 #### FR-017 — Split invoices
 
@@ -912,10 +960,10 @@ The initial split preview must not freeze an estimate as final COGS.
 
 **Acceptance criteria**
 
-- **AC-FR-017.1** Given two pieces at 1.000 followed by three at 2.000 and a five-piece carton split commercially into two bills of 6.000 KWD each, when bill A owns two pieces and B owns three and A issues first, then HTTP `200` records A cost 2.000 and B cost 6.000 KWD.
-- **AC-FR-017.2** Given that completed split, when one B piece returns, then HTTP `200` returns only B's entitlement and reverses 2.000 KWD COGS without changing A's cost.
-- **AC-FR-017.3** Given two split payments against one 0.750 kg recipe consumption from K, when final settlement completes, then HTTP `200` leaves 1.250 kg and combined ingredient cost 1.000 KWD, with one physical consumption.
-- **AC-FR-017.4** Given a split preview calculated before another sale exhausts the oldest layer, when the unpaid split is issued, then HTTP `200` uses the actual locked FIFO amount and preserves the agreed commercial share.
+- **AC-FR-017.1** **Given** two pieces at 1.000 followed by three at 2.000 and a five-piece carton split commercially into two bills of 6.000 KWD each, **When** bill A owns two pieces and B owns three and A issues first, **Then** HTTP `200` records A cost 2.000 and B cost 6.000 KWD. Stock ends at zero.
+- **AC-FR-017.2** **Given** that completed split, **When** one B piece returns, **Then** HTTP `200` returns only B's entitlement and reverses 2.000 KWD COGS without changing A's cost. One piece is back in stock.
+- **AC-FR-017.3** **Given** two split payments against one 0.750 kg recipe consumption from K, **When** final settlement completes, **Then** HTTP `200` leaves 1.250 kg and combined ingredient cost 1.000 KWD, with one physical consumption.
+- **AC-FR-017.4** **Given** F and an unpaid two-piece share priced at 6.000 KWD previewed before another sale consumes ten, **When** that share issues, **Then** HTTP `200` preserves 6.000 KWD revenue, charges 4.000 KWD COGS and leaves eight worth 16.000 KWD.
 
 #### FR-018 — Work-order parts and WIP
 
@@ -925,9 +973,9 @@ Existing labour and non-inventory cost treatment remains unchanged.
 
 **Acceptance criteria**
 
-- **AC-FR-018.1** Given F and twelve tracked parts invoiced for 48.000 KWD, when invoicing completes without prior WIP recognition, then HTTP `200` leaves eight parts and posts 14.000 KWD ordinary part COGS.
-- **AC-FR-018.2** Given the same 14.000 KWD part cost was already transferred from Inventory into WIP, when invoicing completes, then HTTP `200` transfers 14.000 KWD from WIP into COGS without a second Inventory credit.
-- **AC-FR-018.3** Given the eligible completed work order, when cancellation restores all original parts, then HTTP `200` restores twenty pieces and 30.000 KWD acquisition value and reverses the actual 14.000 KWD effect once.
+- **AC-FR-018.1** **Given** F and twelve tracked parts invoiced for 48.000 KWD, **When** invoicing completes without prior WIP recognition, **Then** HTTP `200` leaves eight parts and posts 14.000 KWD ordinary part COGS.
+- **AC-FR-018.2** **Given** the same 14.000 KWD part cost was already transferred from Inventory into WIP, **When** invoicing completes, **Then** HTTP `200` transfers 14.000 KWD from WIP into COGS without a second Inventory credit. Stock stays at eight parts.
+- **AC-FR-018.3** **Given** the eligible completed work order, **When** cancellation restores all original parts, **Then** HTTP `200` restores twenty pieces and 30.000 KWD acquisition value and reverses the actual 14.000 KWD effect once.
 
 #### FR-019 — Excluded commercial lines
 
@@ -935,8 +983,8 @@ Gift-card issuance, services, non-stock products, standalone labour, tips, deliv
 
 **Acceptance criteria**
 
-- **AC-FR-019.1** Given F, when a 3.000 KWD stocked product and a 10.000 KWD gift card sell together, then HTTP `200` leaves nineteen pieces and recognises only 1.000 KWD inventory COGS.
-- **AC-FR-019.2** Given twenty inventory pieces, when a 15.000 KWD labour-only invoice settles, then HTTP `200` leaves twenty pieces, 30.000 KWD acquisition value and zero FIFO consumption.
+- **AC-FR-019.1** **Given** F, **When** a 3.000 KWD stocked product and a 10.000 KWD gift card sell together, **Then** HTTP `200` leaves nineteen pieces and recognises only 1.000 KWD inventory COGS.
+- **AC-FR-019.2** **Given** twenty inventory pieces, **When** a 15.000 KWD labour-only invoice settles, **Then** HTTP `200` leaves twenty pieces, 30.000 KWD acquisition value and zero FIFO consumption.
 
 ### C. Customer and supplier compensation
 
@@ -948,8 +996,8 @@ A later purchase or current item price must never determine the returned cost.
 
 **Acceptance criteria**
 
-- **AC-FR-020.1** Given eight pieces originally issued at 1.000 and a subsequent receipt at 4.000, when three original pieces return, then HTTP `200` reverses 3.000 KWD and refunds their original 9.000 KWD commercial entitlement.
-- **AC-FR-020.2** Given an original mixed-layer twelve-piece movement costing 14.000 KWD, when six are returned under the parent compensation contract, then HTTP `200` reverses 7.000 KWD, leaving 7.000 KWD effective COGS and six units of remaining entitlement.
+- **AC-FR-020.1** **Given** eight pieces originally issued at 1.000 and a subsequent receipt at 4.000, **When** three original pieces return, **Then** HTTP `200` reverses 3.000 KWD and refunds their original 9.000 KWD commercial entitlement. Stock increases by three pieces.
+- **AC-FR-020.2** **Given** an original mixed-layer twelve-piece movement costing 14.000 KWD, **When** six are returned under the parent compensation contract, **Then** HTTP `200` reverses 7.000 KWD, leaving 7.000 KWD effective COGS and six units of remaining entitlement. Stock increases by six pieces.
 
 #### FR-021 — Historical return quantity and unit
 
@@ -957,21 +1005,21 @@ Returns in a different permitted unit MUST remain bounded by the original base q
 
 **Acceptance criteria**
 
-- **AC-FR-021.1** Given a carton sold for 7.800 KWD with 24 pieces costing exactly 6.000 KWD, when three individual pieces return, then HTTP `200` refunds 0.975 KWD, restores three pieces and reverses 0.750 KWD COGS.
-- **AC-FR-021.2** Given 22 pieces previously returned, when another three are requested, then HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves the two remaining pieces of entitlement.
-- **AC-FR-021.3** Given a structured original line with incomplete mandatory conversion evidence, when the return is attempted, then HTTP `400 UOM_SNAPSHOT_INVALID` produces zero stock and financial effects.
+- **AC-FR-021.1** **Given** a carton sold for 7.800 KWD with 24 pieces costing exactly 6.000 KWD, **When** three individual pieces return, **Then** HTTP `200` refunds 0.975 KWD, restores three pieces and reverses 0.750 KWD COGS.
+- **AC-FR-021.2** **Given** 22 pieces previously returned, **When** another three are requested, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves the two remaining pieces of entitlement. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-021.3** **Given** a structured original line with incomplete mandatory conversion evidence, **When** the return is attempted, **Then** HTTP `400 UOM_SNAPSHOT_INVALID` produces zero stock and financial effects. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-022 — Restored layer position
 
-Under recommended Q2-A, a customer restock return MUST establish a new available financial segment at its return posting position, retaining the original compensated amounts and lineage.
+Under Q2-A, a customer restock return MUST establish a new available financial segment at its return posting position, retaining the original compensated amounts and lineage.
 
 A true cancellation or void must restore the original financial ownership wherever its intervals remain identifiable.
 
 **Acceptance criteria**
 
-- **AC-FR-022.1** Given ten pieces at 1.000 were sold and ten pieces at 2.000 remain, when two sold pieces return, then HTTP `200` leaves twelve pieces worth 22.000 KWD, including a returned segment worth 2.000 KWD.
-- **AC-FR-022.2** Given that result under Q2-A, when one piece sells, then HTTP `200` consumes 2.000 KWD and leaves eleven pieces worth 20.000 KWD.
-- **AC-FR-022.3** Given the same original sale is instead fully voided without active returns, when the next one-piece sale commits, then HTTP `200` consumes the restored oldest cost of 1.000 KWD.
+- **AC-FR-022.1** **Given** ten pieces at 1.000 were sold and ten pieces at 2.000 remain, **When** two sold pieces return, **Then** HTTP `200` leaves twelve pieces worth 22.000 KWD, including a returned segment worth 2.000 KWD.
+- **AC-FR-022.2** **Given** that result under Q2-A, **When** one piece sells, **Then** HTTP `200` consumes 2.000 KWD and leaves eleven pieces worth 20.000 KWD.
+- **AC-FR-022.3** **Given** the same original sale is instead fully voided without active returns, **When** the next one-piece sale commits, **Then** HTTP `200` consumes the restored oldest cost of 1.000 KWD.
 
 #### FR-023 — Partial and out-of-order compensation
 
@@ -979,10 +1027,10 @@ Partial returns, voids and eligible return cancellations MUST maintain the remai
 
 **Acceptance criteria**
 
-- **AC-FR-023.1** Given one original issue of C, when one then 23 pieces return, then HTTP `200` twice reverses exactly 0.417 and 9.583 KWD COGS and zero and 0.008 KWD rounding.
-- **AC-FR-023.2** Given an original issue of 9.996 KWD for 24, when one then 23 return, then HTTP `200` twice restores A/V of 0.417/0.418 and 9.579/9.590 KWD.
-- **AC-FR-023.3** Given multiple active partial compensations, when an earlier eligible compensation is cancelled and replaced, then HTTP `200` preserves all unaffected allocations. Full exhaustion restores exactly the original twenty-four pieces, 9.996 KWD acquisition and 10.008 KWD carrying value.
-- **AC-FR-023.4** Given the entire original entitlement has been compensated, when another piece is requested, then HTTP `400 RETURN_ITEM_OVER_QUANTITY` produces 0.000 KWD additional reversal.
+- **AC-FR-023.1** **Given** one original issue of C, **When** one then 23 pieces return, **Then** HTTP `200` twice reverses exactly 0.417 and 9.583 KWD COGS and zero and 0.008 KWD rounding. Stock rises from zero to one then 24 pieces.
+- **AC-FR-023.2** **Given** an original issue of 9.996 KWD for 24, **When** one then 23 return, **Then** HTTP `200` twice restores A/V of 0.417/0.418 and 9.579/9.590 KWD. Stock rises from zero to one then 24 pieces.
+- **AC-FR-023.3** **Given** two one-piece supplier returns against an unused 9.996 KWD receipt of 24, **When** the first eligible unpaid return is cancelled and replaced, **Then** HTTP `200` cancellation restores stock to 23 and HTTP `201` replacement leaves 22. Preserve the second return at A/V 0.416/0.416 KWD. Completing the remaining 22 by supplier return (HTTP `201`) exhausts all 24 units, 9.996 KWD acquisition and 10.008 KWD carrying value exactly.
+- **AC-FR-023.4** **Given** the entire original entitlement has been compensated, **When** another piece is requested, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` produces 0.000 KWD additional reversal.
 
 #### FR-024 — Customer return previews
 
@@ -992,8 +1040,8 @@ Cost exposure remains permission-controlled.
 
 **Acceptance criteria**
 
-- **AC-FR-024.1** Given four returnable pieces costing 4.000 KWD, when an authorised preview requests two, then HTTP `200` identifies two remaining after the request, 6.000 KWD refund and 2.000 KWD cost reversal without any writes.
-- **AC-FR-024.2** Given a competing return consumes three before the preview is submitted, when the original two-piece claim is posted, then HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves the remaining one-piece entitlement.
+- **AC-FR-024.1** **Given** four returnable pieces costing 4.000 KWD, **When** an authorised preview requests two, **Then** HTTP `200` identifies two remaining after the request, 6.000 KWD refund and 2.000 KWD cost reversal without any writes.
+- **AC-FR-024.2** **Given** a competing return consumes three before the preview is submitted, **When** the original two-piece claim is posted, **Then** HTTP `400 RETURN_ITEM_OVER_QUANTITY` preserves the remaining one-piece entitlement. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-025 — Physical batch and serial restoration
 
@@ -1003,9 +1051,9 @@ A financial allocation cannot authorise a different physical return.
 
 **Acceptance criteria**
 
-- **AC-FR-025.1** Given B and a four-piece L2 sale costing 4.000 KWD, when two original L2 pieces return, then HTTP `200` restores two L2 pieces and reverses 2.000 KWD, even though L2 was purchased at 2.000 each.
-- **AC-FR-025.2** Given a sale with multiple returnable batches requiring identification, when batch information is omitted, then HTTP `400 BATCH_RETURN_SELECTION_REQUIRED` preserves all cost entitlements.
-- **AC-FR-025.3** Given a serial belonging to another original sale, when a return attempts to use it, then HTTP `400 UOM_SERIAL_INVALID` produces zero additional stock or COGS reversal.
+- **AC-FR-025.1** **Given** B and a four-piece L2 sale costing 4.000 KWD, **When** two original L2 pieces return, **Then** HTTP `200` restores two L2 pieces and reverses 2.000 KWD, even though L2 was purchased at 2.000 each.
+- **AC-FR-025.2** **Given** a sale with multiple returnable batches requiring identification, **When** batch information is omitted, **Then** HTTP `400 BATCH_RETURN_SELECTION_REQUIRED` preserves all cost entitlements. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-025.3** **Given** a serial belonging to another original sale, **When** a return attempts to use it, **Then** HTTP `400 UOM_SERIAL_INVALID` produces zero additional stock or COGS reversal. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-026 — Supplier returns
 
@@ -1013,27 +1061,39 @@ A supplier return MUST preserve the original commercial purchase entitlement, ac
 
 For an available original financial supply, remove its eligible outstanding acquisition amount directly.
 
-For an unavailable original financial layer with independently available eligible physical supply, apply the policy selected in Q3.
+For consumed financial supply with independently eligible physical stock, apply Q3-A and §3.9. Only its signed acquisition difference may use the dedicated PPV mapping. A changed current catalogue price has no effect.
 
 **Acceptance criteria**
 
-- **AC-FR-026.1** Given an unused receipt of ten pieces at 1.250, when two are returned to the supplier, then HTTP `201` leaves eight pieces worth 10.000 KWD, records 2.500 KWD supplier credit and zero customer COGS.
-- **AC-FR-026.2** Given C, when one then 23 pieces are returned to the supplier, then HTTP `201` twice records supplier credits totalling 10.000 KWD and rounding debits of zero and 0.008 KWD.
-- **AC-FR-026.3** Given ten L1 pieces have been physically exhausted while ten L2 pieces remain, when an L1 receipt reversal is requested, then HTTP `400 INSUFFICIENT_STOCK` preserves L2 and its financial value.
-- **AC-FR-026.4** Given Q3-A and an eligible untracked supplier return for two originally purchased at 1.000 while only 2.000-cost units remain, when the return completes, then HTTP `201` records 2.000 KWD supplier credit, removes 4.000 KWD of actual acquisition value and recognises the separately identified 2.000 KWD purchase-cost variance.
+- **AC-FR-026.1** **Given** an unused receipt of ten pieces at 1.250, **When** two are returned to the supplier, **Then** HTTP `201` leaves eight pieces worth 10.000 KWD, records 2.500 KWD supplier credit and zero customer COGS.
+- **AC-FR-026.2** **Given** C, **When** one then 23 pieces are returned to the supplier, **Then** HTTP `201` twice records supplier credits totalling 10.000 KWD and rounding debits of zero and 0.008 KWD. Stock falls to 23 then zero.
+- **AC-FR-026.3** **Given** ten L1 pieces have been physically exhausted while ten L2 pieces remain, **When** an L1 receipt reversal is requested, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves L2 and its financial value. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-026.4** **Given** F after ten sell, **When** two eligible units return against the first purchase, **Then** HTTP `201` leaves eight worth 16.000 KWD, Dr supplier 2.000, Dr PPV 2.000, Cr Inventory 4.000 KWD, zero 5910 and unchanged 10.000 KWD COGS.
+- **AC-FR-026.5** **Given** ten consumed at 2.000 followed by ten at 1.000, **When** two return against the first receipt, **Then** HTTP `201` leaves eight worth 8.000 KWD, Dr supplier 4.000, Cr Inventory 2.000 and Cr PPV 2.000 KWD.
+- **AC-FR-026.6** **Given** ten replacements at the same 1.000 cost and no PPV mapping, **When** two return against the depleted original, **Then** HTTP `201` leaves eight worth 8.000 KWD, supplier credit 2.000 KWD and no PPV or rounding rows.
+- **AC-FR-026.7** **Given** the opening state of AC-FR-026.4 and a null, foreign, inactive, conflicting, ambiguous, wrong-parent, group, wrong-type or wrong-currency PPV mapping, **When** posted, **Then** HTTP `409 PPV_ACCOUNT_UNAVAILABLE` preserves ten worth 20.000 KWD even with valid 5910 and 5900. Test foreign persistence separately for SQLSTATE `23503`.
+- **AC-FR-026.8** **Given** a consumed purchase of 24 at 0.400 and replacement C, **When** all 24 return against the first, **Then** HTTP `201` clears stock and Inventory, preserves 9.600 KWD supplier credit, debits PPV 0.400 KWD, reverses original D of zero without a movement pair and debits 5910 only for the separate 0.008 KWD residual.
+- **AC-FR-026.9** **Given** consumed C and replacement C−, **When** all return against C, **Then** HTTP `201` clears stock, credits the supplier entitlement 10.000 KWD, debits PPV 1.000 KWD and removes 10.992 KWD Inventory. Assert historical Dr 5910 0.008 and separate Cr 5910 0.016 KWD. No netting.
+- **AC-FR-026.10** **Given** the setup for AC-FR-026.4 with ordinary purchase posting disabled, **When** submitted on a fresh fixture, **Then** HTTP `201` leaves eight worth 16.000 KWD, supplier document credit 2.000 and measured PPV 2.000 KWD with no ordinary voucher. Repeat AC-FR-026.8 suppressed and retain its 0.008 KWD residual once.
+- **AC-FR-026.11** **Given** F after eight sell, **When** four return against the first purchase, **Then** HTTP `201` removes two original and two replacement units, leaves eight worth 16.000 KWD, credits supplier entitlement 4.000 KWD and debits PPV 2.000 KWD.
+- **AC-FR-026.12** **Given** two remaining eligible units but sufficient other stock, **When** three are claimed, **Then** HTTP `400 UOM_SUPPLIER_RETURN_OVER_QUANTITY` preserves both units. **Given** an unrelated lot instead, **When** claiming one, **Then** HTTP `400 BATCH_SOURCE_MISMATCH` preserves both lots and 0.000 KWD PPV.
+- **AC-FR-026.13** **Given** fresh and populated charts for all six types, **When** setup or additive migration repeats, **Then** HTTP `200` settings reads show one mapped PPV leaf per eligible chart, intact 5910, unchanged balances, no new stock or GL and untouched collisions. Omission preserves and explicit null clears on HTTP `200` settings save. Retry never refills that null. Stock and posted value change by 0.000 units and 0.000 KWD.
+- **AC-FR-026.14** **Given** valid 5910 and PPV mappings, **When** an authorised settings edit aliases them or supplies a foreign PPV ID, **Then** HTTP `400 VALIDATION_FAILED` preserves both settings and 0.000 KWD new postings.
 
 #### FR-027 — Purchase cancellation and eligible deletion
 
 Station 6.2 purchase deletion and cancellation eligibility MUST remain authoritative.
 
-A valid compensation must preserve durable document identity, remaining financial supply, original supplier amounts and applicable rounding reversals.
+A valid compensation must preserve durable document identity, remaining financial supply, original supplier amounts and applicable rounding reversals. W14/W15 reversals of an original purchase require the eligible original ownership. If physical supply is insufficient use `400 INSUFFICIENT_STOCK`. If only unrelated financial intervals remain and source compensation cannot be proven use `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED`. No PPV substitution. An invoice without its own physical posting reverses only the eligible document effects.
 
 **Acceptance criteria**
 
-- **AC-FR-027.1** Given an eligible unpaid purchase of ten pieces at 1.250, when deleted, then HTTP `200` restores zero stock, reverses 12.500 KWD once and retains original and compensating evidence.
-- **AC-FR-027.2** Given only two pieces available against a required ten-piece reversal, when eligible deletion is attempted, then HTTP `400 INSUFFICIENT_STOCK` leaves the purchase, supplier balance and remaining 2.500 KWD inventory unchanged.
-- **AC-FR-027.3** Given ambiguous historical receipt evidence, when cancellation is attempted, then HTTP `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED` preserves all physical and financial records.
-- **AC-FR-027.4** Given an otherwise eligible purchase with existing payments, when deletion is attempted, then HTTP `400 PURCHASE_HAS_PAYMENTS` commits no layer or accounting change.
+- **AC-FR-027.1** **Given** an eligible unpaid purchase of ten pieces at 1.250, **When** deleted, **Then** HTTP `200` restores zero stock, reverses 12.500 KWD once and retains original and compensating evidence.
+- **AC-FR-027.2** **Given** only two pieces available against a required ten-piece reversal, **When** eligible deletion is attempted, **Then** HTTP `400 INSUFFICIENT_STOCK` leaves the purchase, supplier balance and remaining 2.500 KWD inventory unchanged.
+- **AC-FR-027.3** **Given** ambiguous historical receipt evidence, **When** cancellation is attempted, **Then** HTTP `409 PURCHASE_STOCK_REVERSAL_UNRESOLVED` preserves all physical and financial records. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-027.4** **Given** an otherwise eligible purchase with existing payments, **When** deletion is attempted, **Then** HTTP `400 PURCHASE_HAS_PAYMENTS` commits no layer or accounting change. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-027.5** **Given** the eligible unpaid pending negative return in AC-FR-026.8 and changed defaults, **When** cancelled or independently deleted, **Then** HTTP `200` restores 24 at 10.000/10.008 KWD, releases 24 allowance, restores 9.600 KWD supplier liability, credits original PPV 0.400 and original 5910 0.008 KWD once. A repeated unsupported deletion yields HTTP `404 ROW_NOT_FOUND`.
+- **AC-FR-027.6** **Given** that return with unusable saved PPV, **When** deletion is attempted, **Then** HTTP `409 PPV_ACCOUNT_UNAVAILABLE` leaves zero stock and the 0.400 KWD variance intact.
 
 ### D. Waste, adjustments and transfers
 
@@ -1043,9 +1103,9 @@ Every new physical standalone disposal MUST consume FIFO acquisition cost and re
 
 **Acceptance criteria**
 
-- **AC-FR-028.1** Given F, when twelve pieces are discarded, then HTTP `200` posts 14.000 KWD ordinary waste, leaves eight pieces worth 16.000 KWD and creates no sale COGS.
-- **AC-FR-028.2** Given C and sales auto-posting disabled, when all pieces are discarded, then HTTP `200` recognises 10.000 KWD ordinary waste and 0.008 KWD rounding debit.
-- **AC-FR-028.3** Given Z, when two pieces are discarded, then HTTP `200` leaves three and records measured waste 0.000 KWD without unnecessary accounting rows.
+- **AC-FR-028.1** **Given** F, **When** twelve pieces are discarded, **Then** HTTP `200` posts 14.000 KWD ordinary waste, leaves eight pieces worth 16.000 KWD and creates no sale COGS.
+- **AC-FR-028.2** **Given** C and sales auto-posting disabled, **When** all pieces are discarded, **Then** HTTP `200` recognises 10.000 KWD ordinary waste and 0.008 KWD rounding debit. Stock ends at zero.
+- **AC-FR-028.3** **Given** Z, **When** two pieces are discarded, **Then** HTTP `200` leaves three and records measured waste 0.000 KWD without unnecessary accounting rows.
 
 #### FR-029 — Customer return as waste
 
@@ -1055,10 +1115,10 @@ The immediate disposal must not consume unrelated available FIFO supply.
 
 **Acceptance criteria**
 
-- **AC-FR-029.1** Given twenty unrelated pieces worth 30.000 KWD and two sold pieces whose original cost was 5.000 KWD, when those two return as waste, then HTTP `200` leaves the original twenty pieces and 30.000 KWD untouched, reverses 5.000 KWD COGS and records 5.000 KWD waste.
-- **AC-FR-029.2** Given the original C sale, when all pieces return as waste, then HTTP `200` produces the two distinct 0.008 KWD pairs in §3.5 and final stock zero.
-- **AC-FR-029.3** Given the original ordinary sale and return posting is suppressed under 027, when the same return-as-waste succeeds, then HTTP `200` retains 10.000 KWD measured waste, suppresses the linked ordinary cost legs together and still posts each required 5910 pair.
-- **AC-FR-029.4** Given the waste disposition fails after the proposed receipt, when the operation rolls back, then HTTP `500 STOCK_POSTING_FAILED` or the applicable specific refusal preserves the original zero stock, zero refund and zero new waste.
+- **AC-FR-029.1** **Given** twenty unrelated pieces worth 30.000 KWD and two sold pieces whose original cost was 5.000 KWD, **When** those two return as waste, **Then** HTTP `200` leaves the original twenty pieces and 30.000 KWD untouched, reverses 5.000 KWD COGS and records 5.000 KWD waste.
+- **AC-FR-029.2** **Given** the original C sale, **When** all pieces return as waste, **Then** HTTP `200` produces the two distinct 0.008 KWD pairs in §3.5 and final stock zero.
+- **AC-FR-029.3** **Given** the original ordinary sale and return posting is suppressed under 027, **When** the same return-as-waste succeeds, **Then** HTTP `200` retains 10.000 KWD measured waste, suppresses the linked ordinary cost legs together and still posts each required 5910 pair. Stock ends at zero.
+- **AC-FR-029.4** **Given** an injected persistence fault occurs after the proposed receipt, **When** the operation rolls back, **Then** HTTP `500 STOCK_POSTING_FAILED` preserves the original zero stock, zero refund and zero new waste. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-030 — Waste corrections
 
@@ -1066,9 +1126,9 @@ A permitted whole standalone-waste reversal MUST restore the exact historical ac
 
 **Acceptance criteria**
 
-- **AC-FR-030.1** Given twelve pieces discarded from F for 14.000 KWD and the catalogue cost later changed to 5.000, when the disposal is reversed, then HTTP `200` restores twenty pieces worth 30.000 KWD and reverses 14.000 KWD.
-- **AC-FR-030.2** Given C discarded in full, when the disposal is reversed, then HTTP `200` restores 24 pieces, 10.000 KWD acquisition, 10.008 KWD carrying value and a 0.008 KWD rounding credit.
-- **AC-FR-030.3** Given conflicting serial ownership after disposal, when correction is attempted, then HTTP `409 WASTE_REVERSAL_CONFLICT` preserves the recognised waste and physical state.
+- **AC-FR-030.1** **Given** twelve pieces discarded from F for 14.000 KWD and the catalogue cost later changed to 5.000, **When** the disposal is reversed, **Then** HTTP `200` restores twenty pieces worth 30.000 KWD and reverses 14.000 KWD.
+- **AC-FR-030.2** **Given** C discarded in full, **When** the disposal is reversed, **Then** HTTP `200` restores 24 pieces, 10.000 KWD acquisition, 10.008 KWD carrying value and a 0.008 KWD rounding credit.
+- **AC-FR-030.3** **Given** conflicting serial ownership after disposal, **When** correction is attempted, **Then** HTTP `409 WASTE_REVERSAL_CONFLICT` preserves the recognised waste and physical state. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-031 — Kitchen consumption ownership
 
@@ -1078,10 +1138,10 @@ Only actual additional physical consumption may create a new FIFO issue.
 
 **Acceptance criteria**
 
-- **AC-FR-031.1** Given 0.750 kg consumed from K for 1.000 KWD, when the invoice is commercially voided and reissued without cooking again, then HTTP `200` on each eligible operation leaves 1.250 kg and 1.000 KWD effective ingredient COGS.
-- **AC-FR-031.2** Given that consumption is subsequently classified as made and discarded, when withdrawal completes, then HTTP `200` leaves 1.250 kg, zero effective ingredient COGS and 1.000 KWD waste.
-- **AC-FR-031.3** Given an unmade meal with no consumption, when the authorised user chooses “not made”, then HTTP `200` leaves 2.000 kg and zero new COGS or waste.
-- **AC-FR-031.4** Given a confirmed made meal requiring a new 0.750 kg issue, when authorised disposal completes before settlement, then HTTP `200` leaves 1.250 kg and records 1.000 KWD waste once.
+- **AC-FR-031.1** **Given** 0.750 kg consumed from K for 1.000 KWD, **When** the invoice is commercially voided and reissued without cooking again, **Then** HTTP `200` on each eligible operation leaves 1.250 kg and 1.000 KWD effective ingredient COGS.
+- **AC-FR-031.2** **Given** that consumption is subsequently classified as made and discarded, **When** withdrawal completes, **Then** HTTP `200` leaves 1.250 kg, zero effective ingredient COGS and 1.000 KWD waste.
+- **AC-FR-031.3** **Given** an unmade meal with no consumption, **When** the authorised user chooses “not made”, **Then** HTTP `200` leaves 2.000 kg and zero new COGS or waste. Waste remains 0.000 KWD.
+- **AC-FR-031.4** **Given** a confirmed made meal requiring a new 0.750 kg issue, **When** authorised disposal completes before settlement, **Then** HTTP `200` leaves 1.250 kg and records 1.000 KWD waste once.
 
 #### FR-032 — Manual and bulk stock adjustments
 
@@ -1091,10 +1151,10 @@ An absolute stock setting must apply only its signed physical difference.
 
 **Acceptance criteria**
 
-- **AC-FR-032.1** Given F, when stock is set to eight, then HTTP `200` issues twelve pieces for 14.000 KWD and leaves eight worth 16.000 KWD.
-- **AC-FR-032.2** Given eight pieces worth 16.000 KWD, when three are added at an authoritative 1.500 each, then HTTP `200` leaves eleven worth 20.500 KWD.
-- **AC-FR-032.3** Given an adjustment setting twenty pieces to twenty, when saved, then HTTP `200` creates no movement, layer, cost or 5910 pair.
-- **AC-FR-032.4** Given an increase of three with no eligible cost evidence, when submitted, then HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves the existing quantities and amounts.
+- **AC-FR-032.1** **Given** F, **When** stock is set to eight, **Then** HTTP `200` issues twelve pieces for 14.000 KWD and leaves eight worth 16.000 KWD.
+- **AC-FR-032.2** **Given** eight pieces worth 16.000 KWD, **When** three are added at an authoritative 1.500 each, **Then** HTTP `200` leaves eleven worth 20.500 KWD.
+- **AC-FR-032.3** **Given** F and an adjustment setting twenty pieces to twenty, **When** saved, **Then** HTTP `200` creates no movement, layer, cost or 5910 pair. Stock stays at twenty and the cost change is 0.000 KWD.
+- **AC-FR-032.4** **Given** an increase of three with no eligible cost evidence, **When** submitted, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves the existing quantities and amounts. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-033 — Stock takes
 
@@ -1102,9 +1162,9 @@ A completed stock take MUST use the locked physical variance and actual FIFO cos
 
 **Acceptance criteria**
 
-- **AC-FR-033.1** Given F and a count of eight, when the count completes, then HTTP `200` records a twelve-piece shortage costing 14.000 KWD and leaves eight worth 16.000 KWD.
-- **AC-FR-033.2** Given the count was captured at twenty and an intervening sale reduces stock to eighteen, when completion is attempted, then HTTP `409 STALE_STOCK_COUNT` preserves the eighteen pieces and their remaining 28.000 KWD value.
-- **AC-FR-033.3** Given an excess of two with authorised valuation of 1.500 each, when completion succeeds, then HTTP `200` creates new supply of two worth 3.000 KWD.
+- **AC-FR-033.1** **Given** F and a count of eight, **When** the count completes, **Then** HTTP `200` records a twelve-piece shortage costing 14.000 KWD and leaves eight worth 16.000 KWD.
+- **AC-FR-033.2** **Given** the count was captured at twenty and an intervening sale reduces stock to eighteen, **When** completion is attempted, **Then** HTTP `409 STALE_STOCK_COUNT` preserves the eighteen pieces and their remaining 28.000 KWD value.
+- **AC-FR-033.3** **Given** an excess of two with authorised valuation of 1.500 each, **When** completion succeeds, **Then** HTTP `200` creates new supply of two worth 3.000 KWD. Stock increases by two pieces.
 
 #### FR-034 — Transfer approval and shipment
 
@@ -1114,9 +1174,9 @@ Shipment MUST consume source FIFO allocations and preserve those exact amounts i
 
 **Acceptance criteria**
 
-- **AC-FR-034.1** Given T, when a twelve-piece transfer is approved, then HTTP `200` leaves A at twenty worth 30.000 KWD, reserves twelve and recognises zero transfer cost expense.
-- **AC-FR-034.2** Given the approved transfer, when it ships, then HTTP `200` leaves A at eight worth 16.000 KWD and records twelve in transit worth 14.000 KWD.
-- **AC-FR-034.3** Given the shipment has already occurred, when another unsupported shipment transition is attempted, then HTTP `400 INVALID_DOCUMENT_STATE` preserves the original in-transit allocation.
+- **AC-FR-034.1** **Given** T, **When** a twelve-piece transfer is approved, **Then** HTTP `200` leaves A at twenty worth 30.000 KWD, reserves twelve and recognises zero transfer cost expense.
+- **AC-FR-034.2** **Given** the approved transfer, **When** it ships, **Then** HTTP `200` leaves A at eight worth 16.000 KWD and records twelve in transit worth 14.000 KWD.
+- **AC-FR-034.3** **Given** the shipment has already occurred, **When** another unsupported shipment transition is attempted, **Then** HTTP `400 INVALID_DOCUMENT_STATE` preserves the original in-transit allocation. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-035 — Transfer destination
 
@@ -1126,9 +1186,9 @@ Destination ordering uses the destination receipt position. Shipment segment ord
 
 **Acceptance criteria**
 
-- **AC-FR-035.1** Given T's twelve-piece shipment, when B receives it, then HTTP `200` shows B with five at 3.000, ten at 1.000 and two at 2.000, total seventeen worth 29.000 KWD.
-- **AC-FR-035.2** Given that destination, when six pieces sell, then HTTP `200` consumes the original five at 3.000 and one transferred piece at 1.000, total 16.000 KWD, leaving eleven worth 13.000 KWD.
-- **AC-FR-035.3** Given C ships before a catalogue change to 0.900, when received, then HTTP `200` establishes acquisition 10.000 KWD and carrying value 10.008 KWD with the original opposite 0.008 KWD rounding pair.
+- **AC-FR-035.1** **Given** T's twelve-piece shipment, **When** B receives it, **Then** HTTP `200` shows B with five at 3.000, ten at 1.000 and two at 2.000, total seventeen worth 29.000 KWD.
+- **AC-FR-035.2** **Given** that destination, **When** six pieces sell, **Then** HTTP `200` consumes the original five at 3.000 and one transferred piece at 1.000, total 16.000 KWD, leaving eleven worth 13.000 KWD.
+- **AC-FR-035.3** **Given** C ships before a catalogue change to 0.900, **When** received, **Then** HTTP `200` establishes acquisition 10.000 KWD and carrying value 10.008 KWD with the original opposite 0.008 KWD rounding pair. Destination stock increases by 24 pieces.
 
 #### FR-036 — Transfer loss
 
@@ -1138,9 +1198,9 @@ Existing destination stock must not finance the loss.
 
 **Acceptance criteria**
 
-- **AC-FR-036.1** Given B already holds five pieces at 3.000 and receives six transferred pieces costing 1.000 each, when one is documented lost, then HTTP `200` leaves ten pieces worth 20.000 KWD and recognises loss 1.000 KWD.
-- **AC-FR-036.2** Given C, when three transferred pieces are lost, then HTTP `200` leaves 21 pieces, acquisition 8.750, carrying value 8.757, loss 1.250 and rounding debit 0.001 KWD.
-- **AC-FR-036.3** Given a serialised shipment with an unidentifiable missing serial, when short receipt is submitted, then HTTP `400 SERIAL_SHORTFALL_NAMES_REQUIRED` leaves the shipment in transit with its original cost.
+- **AC-FR-036.1** **Given** B already holds five pieces at 3.000 and receives six transferred pieces costing 1.000 each, **When** one is documented lost, **Then** HTTP `200` leaves ten pieces worth 20.000 KWD and recognises loss 1.000 KWD.
+- **AC-FR-036.2** **Given** C, **When** three transferred pieces are lost, **Then** HTTP `200` leaves 21 pieces, acquisition 8.750, carrying value 8.757, loss 1.250 and rounding debit 0.001 KWD.
+- **AC-FR-036.3** **Given** a serialised shipment with an unidentifiable missing serial, **When** short receipt is submitted, **Then** HTTP `400 SERIAL_SHORTFALL_NAMES_REQUIRED` leaves the shipment in transit with its original cost. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-037 — Transfer reversal
 
@@ -1148,9 +1208,9 @@ An eligible in-transit cancellation MUST compensate the original shipment alloca
 
 **Acceptance criteria**
 
-- **AC-FR-037.1** Given T's twelve-piece shipment still in transit, when cancelled, then HTTP `200` restores A to twenty worth 30.000 KWD and removes the 14.000 KWD in-transit value.
-- **AC-FR-037.2** Given C shipped with a 0.008 KWD rounding debit, when cancelled in transit, then HTTP `200` restores 24 pieces and credits the original 5910 account by 0.008 KWD once.
-- **AC-FR-037.3** Given a completed transfer with insufficient eligible destination supply for reversal, when reversal is attempted, then HTTP `400 INSUFFICIENT_STOCK` commits zero additional quantity or accounting effects.
+- **AC-FR-037.1** **Given** T's twelve-piece shipment still in transit, **When** cancelled, **Then** HTTP `200` restores A to twenty worth 30.000 KWD and removes the 14.000 KWD in-transit value.
+- **AC-FR-037.2** **Given** C shipped with a 0.008 KWD rounding debit, **When** cancelled in transit, **Then** HTTP `200` restores 24 pieces and credits the original 5910 account by 0.008 KWD once.
+- **AC-FR-037.3** **Given** a completed transfer with insufficient eligible destination supply for reversal, **When** reversal is attempted, **Then** HTTP `400 INSUFFICIENT_STOCK` commits zero additional quantity or accounting effects. Stock change 0.000, new postings 0.000 KWD.
 
 ### E. Batch, serial and negative-stock integration
 
@@ -1160,9 +1220,9 @@ Batch tracking activation, physical FEFO, explicit batch selection and valuation
 
 **Acceptance criteria**
 
-- **AC-FR-038.1** Given B, when four pieces are sold automatically, then HTTP `200` records physical L2 consumption of four and financial consumption of four oldest units costing 4.000 KWD.
-- **AC-FR-038.2** Given identical stock without batch tracking, when the same four sell, then HTTP `200` produces the same 4.000 KWD COGS and 26.000 KWD remaining acquisition value.
-- **AC-FR-038.3** Given 24 pieces costing 10.000 KWD split between two batches, when all sell, then HTTP `200` produces one parent 0.008 KWD rounding debit and zero duplicate batch-level pairs.
+- **AC-FR-038.1** **Given** B, **When** four pieces are sold automatically, **Then** HTTP `200` records physical L2 consumption of four and financial consumption of four oldest units costing 4.000 KWD. Stock ends at sixteen pieces.
+- **AC-FR-038.2** **Given** identical stock without batch tracking, **When** the same four sell, **Then** HTTP `200` produces the same 4.000 KWD COGS and 26.000 KWD remaining acquisition value. Sixteen pieces remain.
+- **AC-FR-038.3** **Given** 24 pieces costing 10.000 KWD split between two batches, **When** all sell, **Then** HTTP `200` produces one parent 0.008 KWD rounding debit and zero duplicate batch-level pairs. Stock ends at zero.
 
 #### FR-039 — Batch eligibility and serial identity
 
@@ -1170,9 +1230,9 @@ The financial queue MUST NOT override expiry, quarantine, manual lot entitlement
 
 **Acceptance criteria**
 
-- **AC-FR-039.1** Given ten expired units and fourteen eligible units, when fifteen are requested even with negative authority, then HTTP `409 BATCH_EXPIRED` preserves all 24 and their financial supply.
-- **AC-FR-039.2** Given five quarantined units worth 5.000 KWD and no eligible alternative, when two are requested, then HTTP `409 BATCH_QUARANTINED` preserves the five units.
-- **AC-FR-039.3** Given a serial associated with L1 and an explicit incompatible L2 selection, when a 1.000 KWD-cost issue is attempted, then HTTP `400 BATCH_SERIAL_MISMATCH` preserves all financial allocations.
+- **AC-FR-039.1** **Given** ten expired units and fourteen eligible units, **When** fifteen are requested even with negative authority, **Then** HTTP `409 BATCH_EXPIRED` preserves all 24 and their financial supply. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-039.2** **Given** five quarantined units worth 5.000 KWD and no eligible alternative, **When** two are requested, **Then** HTTP `409 BATCH_QUARANTINED` preserves the five units.
+- **AC-FR-039.3** **Given** a serial associated with L1 and an explicit incompatible L2 selection, **When** a 1.000 KWD-cost issue is attempted, **Then** HTTP `400 BATCH_SERIAL_MISMATCH` preserves all financial allocations.
 
 #### FR-040 — Reclassification without valuation
 
@@ -1180,8 +1240,8 @@ Identifying unknown stock, correcting batch composition, activating tracking and
 
 **Acceptance criteria**
 
-- **AC-FR-040.1** Given 24 unknown pieces carrying 10.000 KWD acquisition value, when ten are identified as L1, then HTTP `200` leaves 24 pieces, 10.000 KWD acquisition and zero new rounding or COGS.
-- **AC-FR-040.2** Given twelve pieces worth 9.000 KWD, when optional batch tracking becomes active, then HTTP `200` preserves the single FIFO opening and prevents twelve additional financial units.
+- **AC-FR-040.1** **Given** 24 unknown pieces carrying 10.000 KWD acquisition value, **When** ten are identified as L1, **Then** HTTP `200` leaves 24 pieces, 10.000 KWD acquisition and zero new rounding or COGS.
+- **AC-FR-040.2** **Given** twelve pieces worth 9.000 KWD, **When** optional batch tracking becomes active, **Then** HTTP `200` preserves the single FIFO opening and prevents twelve additional financial units.
 
 #### FR-041 — Negative-stock authority
 
@@ -1193,10 +1253,10 @@ A mutable client flag, an unrelated enabled profile or a role name alone does no
 
 **Acceptance criteria**
 
-- **AC-FR-041.1** Given N, when the authorised POS sale posts, then HTTP `200` records all five pieces, −3.000 remaining and 5.000 KWD total initial COGS.
-- **AC-FR-041.2** Given the same profile holder attempts a standalone five-piece disposal from two pieces, when submitted, then HTTP `400 INSUFFICIENT_STOCK` preserves two pieces and 2.000 KWD.
-- **AC-FR-041.3** Given permission resolution is unavailable, when a shortage requires authority, then HTTP `503 PERMISSIONS_UNAVAILABLE` commits zero physical and financial effects.
-- **AC-FR-041.4** Given two serialised units, when a third serialised unit is requested without valid identity, then the applicable HTTP `400 SERIAL_MISMATCH` or `400 UOM_SERIAL_COUNT_MISMATCH` prevents an invented serial deficit.
+- **AC-FR-041.1** **Given** N, **When** the authorised POS sale posts, **Then** HTTP `200` records all five pieces, −3.000 remaining and 5.000 KWD total initial COGS.
+- **AC-FR-041.2** **Given** the same profile holder attempts a standalone five-piece disposal from two pieces, **When** submitted, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves two pieces and 2.000 KWD.
+- **AC-FR-041.3** **Given** permission resolution is unavailable, **When** a shortage requires authority, **Then** HTTP `503 PERMISSIONS_UNAVAILABLE` commits zero physical and financial effects. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-041.4** **Given** two serialised units at 1.000 each, **When** an invalid stock-level assignment is submitted, **Then** HTTP `400 SERIAL_MISMATCH` preserves two worth 2.000 KWD. **Given** the same units, **When** an 018 three-unit line submits only two serials, **Then** HTTP `400 UOM_SERIAL_COUNT_MISMATCH` prevents a deficit.
 
 #### FR-042 — Explicit deficit allocations
 
@@ -1206,47 +1266,54 @@ A deficit must never appear as available positive stock.
 
 **Acceptance criteria**
 
-- **AC-FR-042.1** Given N, when five sell, then HTTP `200` records actual consumption two worth 2.000 KWD and a three-piece provisional allocation worth 3.000 KWD.
-- **AC-FR-042.2** Given an existing −3.000 deficit, when an authorised user inspects inventory, then HTTP `200` reports −3.000, zero saleable physical availability and provisional valuation −3.000 KWD.
-- **AC-FR-042.3** Given no established provisional cost, when the shortage would require three pieces, then HTTP `409 STOCK_LEDGER_INCONSISTENT` prevents an assumed zero-valued sale.
+- **AC-FR-042.1** **Given** N, **When** five sell, **Then** HTTP `200` records actual consumption two worth 2.000 KWD and a three-piece provisional allocation worth 3.000 KWD. Stock ends at −3.000.
+- **AC-FR-042.2** **Given** an existing −3.000 deficit, **When** an authorised user inspects inventory, **Then** HTTP `200` reports −3.000, zero saleable physical availability and provisional valuation −3.000 KWD.
+- **AC-FR-042.3** **Given** no established provisional cost, **When** the shortage would require three pieces, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` prevents an assumed zero-valued sale. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-043 — Oldest deficit settlement
 
 Incoming eligible financial supply MUST settle outstanding deficit draws in the same source order as the applicable 026 settlement.
 
-Only unmatched residual supply becomes a positive available layer.
+Only unmatched residual supply becomes a positive available layer. For a draw of quantity Q with effective compensation C and live matches S require `0 ≤ C + S ≤ Q`. Its outstanding amount is `Q − C − S`. Releasing a matched share reduces S and increases C by the same quantity, never a second deficit credit.
 
 **Acceptance criteria**
 
-- **AC-FR-043.1** Given deficit D1 of three followed by D2 of two at provisional 1.000, when two pieces arrive at 1.500, then HTTP `200` settles two against D1, leaves D1 one and D2 two, stock −3.000 and additional effective cost 1.000 KWD under Q1-A.
-- **AC-FR-043.2** Given that result, when five pieces arrive at 2.000, then HTTP `200` settles D1 one and D2 two and leaves two positive pieces worth 4.000 KWD.
-- **AC-FR-043.3** Given two equivalent simultaneous replenishments, when both complete against one three-piece deficit, then HTTP `200` for each successful receipt leaves exactly three matched units, with no duplicated settlement.
+- **AC-FR-043.1** **Given** deficit D1 of three followed by D2 of two at provisional 1.000, **When** two pieces arrive at 1.500, **Then** HTTP `200` settles two against D1, leaves D1 one and D2 two, stock −3.000 and additional effective cost 1.000 KWD under Q1-A.
+- **AC-FR-043.2** **Given** that result, **When** five pieces arrive at 2.000, **Then** HTTP `200` settles D1 one and D2 two and leaves two positive pieces worth 4.000 KWD.
+- **AC-FR-043.3** **Given** a three-piece deficit at 1.000, **When** two concurrent two-piece replenishments at 1.500 complete, **Then** HTTP `200` twice leaves one worth 1.500 KWD, exactly three matches by quantity and 1.500 KWD additional COGS.
 
 #### FR-044 — Late acquisition cost
 
-Under Q1-A, a settled deficit MUST retain an append-only difference between provisional and actual matched cost.
+Under Q1-A a settled sale deficit MUST append the signed cost delta to the same sale as current-period COGS against Inventory, never PPV. Retain suppressed amounts separately.
 
 Closed historical periods and original commercial documents must remain unchanged.
 
 **Acceptance criteria**
 
-- **AC-FR-044.1** Given N, when five units arrive at 1.500, then HTTP `200` recognises additional COGS 1.500 KWD, leaves two worth 3.000 KWD and preserves original sale revenue 15.000 KWD.
-- **AC-FR-044.2** Given N independently, when five units arrive at 0.750, then HTTP `200` credits COGS 0.750 KWD, leaves two worth 1.500 KWD and effective sale COGS 4.250 KWD.
-- **AC-FR-044.3** Given the original sale period is closed and the new receipt period is open, when settlement succeeds, then HTTP `200` dates the 1.500 KWD adjustment in the eligible current period and leaves the closed-period voucher unchanged.
-- **AC-FR-044.4** Given a previously received purchase at an authoritative 10.000 KWD cost, when its invoice confirms that same amount, then HTTP `200` creates no second receipt or late-cost adjustment.
+- **AC-FR-044.1** **Given** N after the five-piece sale, **When** five units arrive at 1.500, **Then** HTTP `200` recognises additional COGS 1.500 KWD, leaves two worth 3.000 KWD and preserves original sale revenue 15.000 KWD.
+- **AC-FR-044.2** **Given** N after an independent five-piece sale, **When** five units arrive at 0.750, **Then** HTTP `200` credits COGS 0.750 KWD, leaves two worth 1.500 KWD and effective sale COGS 4.250 KWD.
+- **AC-FR-044.3** **Given** N sold in a closed period and a receipt of five at 1.500 in the current open period, **When** settlement succeeds, **Then** HTTP `200` dates the 1.500 KWD adjustment in the eligible current period and leaves the closed-period voucher unchanged. Two pieces worth 3.000 KWD remain.
+- **AC-FR-044.4** **Given** C already received at an authoritative 10.000 KWD cost, **When** its invoice confirms that same amount, **Then** HTTP `200` creates no second receipt or late-cost adjustment. Stock remains 24 pieces in C.
 
 #### FR-045 — Non-zero late valuation residual
 
-The residual treatment specified in §3.8 MUST follow the owner-approved Q1 decision and be reconciled with 025 before implementation.
+Implement §3.8 only after approval of the required 025 monetary-only extension. Keep physical and monetary identities independently unique, including on release.
 
 A purchase-price difference may never be classified as stock rounding.
 
 **Acceptance criteria**
 
-- **AC-FR-045.1** Given a 24-piece deficit at 0.400 and actual receipt C, when Q1-A settlement completes, then HTTP `200` recognises 0.400 KWD additional COGS and the separate 0.008 KWD valuation correction, leaving stock, Inventory and net 5910 zero.
-- **AC-FR-045.2** Given the same quantities and actual cost 9.600 KWD, when settlement completes, then HTTP `200` creates zero additional COGS and zero rounding-correction entries.
-- **AC-FR-045.3** Given a required dedicated account is unavailable, when a non-zero residual requires posting, then HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` rolls back the complete affected replenishment and settlement.
-- **AC-FR-045.4** Given a provisional deficit with ordinary sale posting suppressed, when actual supply settles under the approved policy, then HTTP `200` retains measured cost differences without manufacturing an ordinary historical sale voucher. Required 025 accounting remains independently identifiable.
+- **AC-FR-045.1** **Given** a 24-piece deficit at 0.400 and actual receipt C, **When** Q1-A settlement completes, **Then** HTTP `200` recognises 0.400 KWD additional COGS and the separate 0.008 KWD valuation correction, leaving stock, Inventory and net 5910 zero.
+- **AC-FR-045.2** **Given** the same quantities and actual cost 9.600 KWD, **When** settlement completes, **Then** HTTP `200` creates zero additional COGS and zero rounding-correction entries. Stock and Inventory finish at zero.
+- **AC-FR-045.3** **Given** −24 at a proven provisional ratio of 10.000 KWD per 24 (V 10.008) and a subsequently cleared 5910 mapping, **When** a 9.600 KWD receipt with D zero attempts settlement, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` rolls back receipt and correction, preserving −24 and provisional COGS 10.000 KWD. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-045.4** **Given** the sale in AC-FR-045.1 was suppressed, **When** C settles it, **Then** HTTP `200` leaves zero units, measured effective COGS 10.000 KWD, no sale or additional COGS voucher, one receipt credit and one monetary debit of 0.008 KWD each to 5910 and zero PPV.
+- **AC-FR-045.5** **Given** a 24-piece deficit at 0.400, **When** C− arrives, **Then** HTTP `200` leaves zero stock and Inventory, adds 1.400 KWD COGS, debits 5910 on receipt and credits it on settlement by 0.008 KWD each. Supported replay returns HTTP `200` with zero further entries.
+- **AC-FR-045.6** **Given** a twelve-piece deficit at 0.400, **When** C arrives, **Then** HTTP `200` leaves twelve at 5.000/5.004 KWD, adds 0.200 KWD COGS and records one 0.008 KWD receipt credit and one 0.004 KWD monetary debit to 5910.
+- **AC-FR-045.7** **Given** AC-FR-045.1 before settlement with missing correction provenance, **When** C arrives, **Then** HTTP `409 FIFO_COST_ADJUSTMENT_UNRESOLVED` preserves −24 and 9.600 KWD provisional cost. With intact evidence and injected residual-leg failure expect HTTP `500 GL_POSTING_FAILED` and identical rollback.
+- **AC-FR-045.8** **Given** the completed settlement in AC-FR-045.1, **When** the eligible sale is voided, **Then** HTTP `200` restores 24 worth 10.000/10.008 KWD and reverses 10.000 KWD effective COGS with a single 0.008 KWD monetary credit, zero movement D and zero PPV.
+
+- **AC-FR-045.9** **Given** −24 issued at a proven ratio of 10.000 KWD per 24 with D −0.008, **When** C replenishes the deficit, **Then** HTTP `200` leaves zero stock and Inventory, two physical pairs summing to zero, no monetary pair and 10.000 KWD unchanged COGS.
+- **AC-FR-045.10** **Given** AC-FR-045.1 after settlement and an accepted twelve-piece restock per AC-FR-046.7, **When** that supported return replays and the remaining twelve restock separately, **Then** HTTP `200` for each leaves 24 at 10.000/10.008 KWD, zero effective COGS and exactly two 0.004 KWD monetary credits for releases. Neither physical return has a rounding pair.
 
 #### FR-046 — Customer compensation against deficits
 
@@ -1256,11 +1323,13 @@ Effective cost compensation must include the attributable actual cost adjustment
 
 **Acceptance criteria**
 
-- **AC-FR-046.1** Given N before any replenishment, when one unmatched deficit unit is returned for restock, then HTTP `200` increases physical stock from −3.000 to −2.000 and reverses 1.000 KWD provisional COGS.
-- **AC-FR-046.2** Given N settled by five pieces at 1.500, when one settled deficit unit returns, then HTTP `200` increases stock from two to three, restores acquisition 1.500 KWD and reverses 1.000 KWD original cost plus 0.500 KWD effective adjustment.
-- **AC-FR-046.3** Given N fully settled and no effective returns, when the five-piece sale is voided, then HTTP `200` restores seven pieces worth 9.500 KWD and reverses the effective 6.500 KWD COGS once.
-- **AC-FR-046.4** Given an unmatched deficit unit and no positive supply, when returned as waste, then HTTP `400 INSUFFICIENT_STOCK` preserves −3.000 and the full commercial and financial entitlement.
-- **AC-FR-046.5** Given a settled deficit-origin disposal requested at another warehouse under 027's recommended rule, when submitted, then HTTP `409 WASTE_DEFICIT_LOCATION_MISMATCH` leaves both warehouse balances and all settlement links unchanged.
+- **AC-FR-046.1** **Given** N after sale and before any replenishment, **When** one unmatched deficit unit is returned for restock, **Then** HTTP `200` increases physical stock from −3.000 to −2.000 and reverses 1.000 KWD provisional COGS.
+- **AC-FR-046.2** **Given** N sold and settled by five pieces at 1.500, **When** one settled deficit unit returns, **Then** HTTP `200` increases stock from two to three, restores acquisition 1.500 KWD and reverses 1.000 KWD original cost plus 0.500 KWD effective adjustment.
+- **AC-FR-046.3** **Given** N sold and settled by five at 1.500 with no effective returns, **When** the five-piece sale is voided, **Then** HTTP `200` restores seven pieces worth 9.500 KWD and reverses the effective 6.500 KWD COGS once.
+- **AC-FR-046.4** **Given** an unmatched deficit unit from N after sale and no positive supply, **When** returned as waste, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves −3.000 and the full commercial and financial entitlement. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-046.5** **Given** a settled deficit-origin disposal requested at another warehouse under 027's recommended rule, **When** submitted, **Then** HTTP `409 WASTE_DEFICIT_LOCATION_MISMATCH` leaves both warehouse balances and all settlement links unchanged. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-046.6** **Given** D1 three and D2 two at 1.000 with two units at 1.500 matched to D1, **When** all D1 units restock, **Then** HTTP `200` reverses 4.000 KWD effective D1 cost, cancels one unmatched draw, rematches both released units to D2 for 1.000 KWD additional COGS and leaves stock zero.
+- **AC-FR-046.7** **Given** AC-FR-045.1 after settlement, **When** twelve units restock, **Then** HTTP `200` restores twelve at 5.000/5.004 KWD, reverses 4.800 plus 0.200 KWD COGS, credits 5910 by 0.004 KWD on release alone and retains twelve effective matched units.
 
 #### FR-047 — Supplier compensation against settled supply
 
@@ -1268,9 +1337,9 @@ A supplier reversal MUST NOT silently release an active customer deficit settlem
 
 **Acceptance criteria**
 
-- **AC-FR-047.1** Given five pieces received at 1.500 with three committed to deficit settlement and two free, when three are returned to the supplier, then HTTP `400 INSUFFICIENT_STOCK` preserves the two free pieces and 3.000 KWD remaining acquisition value.
-- **AC-FR-047.2** Given the same fixture, when only the two free pieces return, then HTTP `201` leaves zero positive supply, records 3.000 KWD supplier credit and preserves the three effective settlements.
-- **AC-FR-047.3** Given an eligible customer compensation releases a matched unit, when supplier eligibility is reevaluated, then HTTP `200` preview includes the actually restored unit and its 1.500 KWD cost once.
+- **AC-FR-047.1** **Given** five pieces received at 1.500 with three committed to deficit settlement and two free, **When** three are returned to the supplier, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves the two free pieces and 3.000 KWD remaining acquisition value.
+- **AC-FR-047.2** **Given** the same fixture, **When** only the two free pieces return, **Then** HTTP `201` leaves zero positive supply, records 3.000 KWD supplier credit and preserves the three effective settlements.
+- **AC-FR-047.3** **Given** an eligible customer compensation releases a matched unit, **When** supplier eligibility is reevaluated, **Then** HTTP `200` preview includes the actually restored unit and its 1.500 KWD cost once. No stock moves in preview.
 
 ### F. Rounding and accounting
 
@@ -1282,9 +1351,9 @@ A movement crossing multiple layers must aggregate the exact allocated acquisiti
 
 **Acceptance criteria**
 
-- **AC-FR-048.1** Given C, when all 24 issue individually, then HTTP `200` for each successful operation recognises exactly 10.000 KWD cumulative COGS and 10.008 KWD cumulative Inventory reduction.
-- **AC-FR-048.2** Given C followed by six pieces at 1.000 each, when 26 sell together, then HTTP `200` recognises 12.000 KWD COGS, 12.008 KWD carrying reduction, one 0.008 KWD rounding debit and four pieces remaining.
-- **AC-FR-048.3** Given two twelve-piece layers whose acquisition amounts are 5.000 and 5.500 KWD, when all 24 sell in one movement, then HTTP `200` records A 10.500, V 10.500 and no rounding pair because the two segment differences offset within that parent movement.
+- **AC-FR-048.1** **Given** C, **When** all 24 issue individually, **Then** HTTP `200` for each successful operation recognises exactly 10.000 KWD cumulative COGS and 10.008 KWD cumulative Inventory reduction. Stock ends at zero.
+- **AC-FR-048.2** **Given** C followed by six pieces at 1.000 each, **When** 26 sell together, **Then** HTTP `200` recognises 12.000 KWD COGS, 12.008 KWD carrying reduction, one 0.008 KWD rounding debit and four pieces remaining.
+- **AC-FR-048.3** **Given** two twelve-piece layers whose acquisition amounts are 5.000 and 5.500 KWD, **When** all 24 sell in one movement, **Then** HTTP `200` records A 10.500, V 10.500 and no rounding pair because the two segment differences offset within that parent movement. Stock ends at zero.
 
 #### FR-049 — One movement-level rounding owner
 
@@ -1294,9 +1363,9 @@ No additional independent rounding implementation may exist in sales, waste, tra
 
 **Acceptance criteria**
 
-- **AC-FR-049.1** Given C split across two physical lots and three financial allocation records, when one parent issue consumes all 24, then HTTP `200` produces one two-leg stock-rounding voucher for 0.008 KWD.
-- **AC-FR-049.2** Given two separate opposite rounding movements of 0.008 KWD each, when they commit together, then HTTP `200` retains two vouchers and four legs, with zero net rounding.
-- **AC-FR-049.3** Given a six-KWD carton of 24, when received and sold, then HTTP `200` records zero difference and zero rounding vouchers.
+- **AC-FR-049.1** **Given** C split across two physical lots and three financial allocation records, **When** one parent issue consumes all 24, **Then** HTTP `200` produces one two-leg stock-rounding voucher for 0.008 KWD. Stock ends at zero.
+- **AC-FR-049.2** **Given** a full waste return after selling C with separate receipt and disposal differences of 0.008 KWD each, **When** they commit together, **Then** HTTP `200` retains two vouchers and four legs, with zero net rounding. Company stock ends at zero.
+- **AC-FR-049.3** **Given** a six-KWD carton of 24, **When** received and sold, **Then** HTTP `200` records zero difference and zero rounding vouchers. Stock rises to 24 then falls to zero.
 
 #### FR-050 — Dedicated account validation
 
@@ -1304,11 +1373,11 @@ Every required pair MUST validate the dedicated 5910 and Inventory settings befo
 
 **Acceptance criteria**
 
-- **AC-FR-050.1** Given zero stock, valid general rounding account 5900 and missing dedicated mapping, when C is received, then HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves stock zero, supplier change zero and no GL rows.
-- **AC-FR-050.2** Given a valid 5910 account number but an explicitly null mapping, when C is received, then the same HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` applies.
-- **AC-FR-050.3** Given a foreign, inactive, ambiguous, group, wrong-currency or invalid-parent account, when the required pair is attempted, then HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves both tenants unchanged.
-- **AC-FR-050.4** Given an exact 6.000 KWD receipt of 24 with no required rounding pair and otherwise valid settings, when submitted, then HTTP `200` succeeds without requiring 5910.
-- **AC-FR-050.5** Given valid rounding accounts but missing mandatory ordinary COGS configuration, when a normally posted 1.000 KWD sale cost requires it, then HTTP `400 GL_ACCOUNTS_MISSING` leaves stock unchanged.
+- **AC-FR-050.1** **Given** zero stock, valid general rounding account 5900 and missing dedicated mapping, **When** C is received, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves stock zero, supplier change zero and no GL rows. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-050.2** **Given** a valid 5910 account number but an explicitly null mapping, **When** C is received, **Then** the same HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` applies. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-050.3** **Given** a foreign, inactive, ambiguous, group, wrong-currency or invalid-parent account, **When** the required pair is attempted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves both tenants unchanged. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-050.4** **Given** an exact 6.000 KWD receipt of 24 with no required rounding pair and otherwise valid settings, **When** submitted, **Then** HTTP `200` succeeds without requiring 5910. Stock rises to 24 pieces.
+- **AC-FR-050.5** **Given** valid rounding accounts but missing mandatory ordinary COGS configuration, **When** a normally posted 1.000 KWD sale cost requires it, **Then** HTTP `400 GL_ACCOUNTS_MISSING` leaves stock unchanged.
 
 #### FR-051 — Both signs of stock rounding
 
@@ -1316,9 +1385,9 @@ The system MUST handle acquisition values above and below the extension of the r
 
 **Acceptance criteria**
 
-- **AC-FR-051.1** Given C, when received, then HTTP `200` records 10.000 KWD payable, Inventory debit 10.008 and 5910 credit 0.008 KWD.
-- **AC-FR-051.2** Given C−, when received, then HTTP `200` records 11.000 KWD payable, Inventory debit 10.992 and 5910 debit 0.008 KWD.
-- **AC-FR-051.3** Given C−, when all 24 sell, then HTTP `200` recognises 11.000 KWD COGS, credits Inventory 10.992 KWD and credits 5910 by 0.008 KWD, leaving zero balances.
+- **AC-FR-051.1** **Given** C, **When** received, **Then** HTTP `200` records 10.000 KWD payable, Inventory debit 10.008 and 5910 credit 0.008 KWD. Stock rises to 24 pieces.
+- **AC-FR-051.2** **Given** C−, **When** received, **Then** HTTP `200` records 11.000 KWD payable, Inventory debit 10.992 and 5910 debit 0.008 KWD. Stock rises to 24 pieces.
+- **AC-FR-051.3** **Given** C−, **When** all 24 sell, **Then** HTTP `200` recognises 11.000 KWD COGS, credits Inventory 10.992 KWD and credits 5910 by 0.008 KWD, leaving zero balances.
 
 #### FR-052 — Ordinary posting and rounding independence
 
@@ -1326,10 +1395,10 @@ Ordinary inventory and COGS postings MUST receive `A` once. The separate roundin
 
 **Acceptance criteria**
 
-- **AC-FR-052.1** Given C and ordinary sales posting enabled, when all stock sells, then HTTP `200` debits COGS 10.000, debits 5910 0.008 and credits Inventory 10.008 KWD in total.
-- **AC-FR-052.2** Given C and sales auto-posting disabled, when all stock sells, then HTTP `200` records measured COGS 10.000 and the independent 0.008 KWD rounding debit without an ordinary sale voucher.
-- **AC-FR-052.3** Given ordinary purchases posting disabled, when C is received, then HTTP `200` records its exact acquisition and supplier document amount with only the required 0.008 KWD rounding pair under the applicable financial policy.
-- **AC-FR-052.4** Given a twenty-four-piece issue whose ordinary cost preparation supplies 10.008 KWD instead of the proven 10.000 KWD, when authoritative validation runs, then HTTP `409 STOCK_LEDGER_INCONSISTENT` prevents duplicate recognition.
+- **AC-FR-052.1** **Given** C and ordinary sales posting enabled, **When** all stock sells, **Then** HTTP `200` debits COGS 10.000, debits 5910 0.008 and credits Inventory 10.008 KWD in total. Stock ends at zero.
+- **AC-FR-052.2** **Given** C and sales auto-posting disabled, **When** all stock sells, **Then** HTTP `200` records measured COGS 10.000 and the independent 0.008 KWD rounding debit without an ordinary sale voucher. Stock ends at zero.
+- **AC-FR-052.3** **Given** ordinary purchases posting disabled, **When** C is received, **Then** HTTP `200` records its exact acquisition and supplier document amount with only the required 0.008 KWD rounding pair under the applicable financial policy. Stock rises to 24 pieces.
+- **AC-FR-052.4** **Given** a twenty-four-piece issue whose ordinary cost preparation supplies 10.008 KWD instead of the proven 10.000 KWD, **When** authoritative validation runs, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` prevents duplicate recognition.
 
 #### FR-053 — Historical account identity
 
@@ -1339,9 +1408,9 @@ A later change of valid defaults must never redirect historical compensation.
 
 **Acceptance criteria**
 
-- **AC-FR-053.1** Given C sold and the valid Inventory default subsequently changes, when the sale is fully returned, then HTTP `200` restores 10.008 KWD through the original applicable accounts and reverses the saved 0.008 KWD rounding allocation.
-- **AC-FR-053.2** Given the original necessary rounding account is now unusable, when compensation is attempted, then HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves the original issue and zero new refund.
-- **AC-FR-053.3** Given a proven pre-Q7 sale costing 6.000 KWD, when an eligible full return occurs, then HTTP `200` restores 6.000 KWD with A equal to V and zero invented rounding.
+- **AC-FR-053.1** **Given** C sold and the valid Inventory default subsequently changes, **When** the sale is fully returned, **Then** HTTP `200` restores 10.008 KWD through the original applicable accounts and reverses the saved 0.008 KWD rounding allocation. Stock returns to 24 pieces.
+- **AC-FR-053.2** **Given** the original necessary rounding account is now unusable, **When** compensation is attempted, **Then** HTTP `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` preserves the original issue and zero new refund. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-053.3** **Given** a proven pre-Q7 sale of 24 costing 6.000 KWD, **When** an eligible full return occurs, **Then** HTTP `200` restores 6.000 KWD with A equal to V and zero invented rounding. Stock increases by 24 pieces.
 
 #### FR-054 — Currency precision
 
@@ -1349,9 +1418,9 @@ All FIFO, adjustment and compensation calculations MUST use the company's curren
 
 **Acceptance criteria**
 
-- **AC-FR-054.1** Given 10.000 KWD for 24 pieces, when posted, then HTTP `200` produces a rounded unit cost 0.417 and difference +0.008 KWD.
-- **AC-FR-054.2** Given 10.00 SAR for 24 pieces, when posted, then HTTP `200` produces a unit cost of 0.42 SAR, A 10.00, V 10.08 and a 0.08 SAR rounding credit.
-- **AC-FR-054.3** Given that SAR receipt, when one then 23 pieces sell, then HTTP `200` twice recognises 0.42 and 9.58 SAR COGS and cumulative rounding debit 0.08 SAR, leaving zero inventory.
+- **AC-FR-054.1** **Given** 10.000 KWD for 24 pieces, **When** posted, **Then** HTTP `200` produces a rounded unit cost 0.417 and difference +0.008 KWD. Stock rises to 24 pieces.
+- **AC-FR-054.2** **Given** 10.00 SAR for 24 pieces, **When** posted, **Then** HTTP `200` produces a unit cost of 0.42 SAR, A 10.00, V 10.08 and a 0.08 SAR rounding credit. Stock rises to 24 pieces.
+- **AC-FR-054.3** **Given** that SAR receipt, **When** one then 23 pieces sell, **Then** HTTP `200` twice recognises 0.42 and 9.58 SAR COGS and cumulative rounding debit 0.08 SAR, leaving zero inventory.
 
 ### G. Integrity, replay and concurrency
 
@@ -1361,9 +1430,9 @@ The full operation MUST commit or roll back physical stock, FIFO allocations, ba
 
 **Acceptance criteria**
 
-- **AC-FR-055.1** Given F, when financial posting fails after allocating twelve units, then HTTP `500 GL_POSTING_FAILED` leaves twenty pieces, 30.000 KWD acquisition value and zero committed invoice, payment or allocation.
-- **AC-FR-055.2** Given C, when the second rounding leg fails during receipt, then HTTP `500 GL_POSTING_FAILED` leaves zero pieces and zero supplier or GL effects.
-- **AC-FR-055.3** Given a transfer write fails after its first proposed layer, when processing ends, then HTTP `500 STOCK_POSTING_FAILED` leaves both warehouses and transit evidence unchanged.
+- **AC-FR-055.1** **Given** F, **When** financial posting fails after allocating twelve units, **Then** HTTP `500 GL_POSTING_FAILED` leaves twenty pieces, 30.000 KWD acquisition value and zero committed invoice, payment or allocation.
+- **AC-FR-055.2** **Given** empty stock, **When** the second rounding leg fails during receipt of C, **Then** HTTP `500 GL_POSTING_FAILED` leaves zero pieces and zero supplier or GL effects. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-055.3** **Given** T, **When** the twelve-piece shipment fails after staging its first layer, **Then** HTTP `500 STOCK_POSTING_FAILED` leaves both warehouses and transit evidence unchanged. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-056 — Replay and duplicate prevention
 
@@ -1373,10 +1442,10 @@ A successful supported replay returns its original cost evidence without recalcu
 
 **Acceptance criteria**
 
-- **AC-FR-056.1** Given a twelve-piece sale from F, when the identical supported operation is replayed after a new receipt, then HTTP `200` returns the original 14.000 KWD cost and creates zero additional allocations.
-- **AC-FR-056.2** Given the committed stock posting identity, when the same generic identity requests thirteen pieces, then HTTP `409 IDEMPOTENCY_CONFLICT` preserves the twelve-piece allocation.
-- **AC-FR-056.3** Given a keyed W13 invoice, when its existing key is reused with different source quantities, then HTTP `400 UOM_SNAPSHOT_INVALID` preserves the original receipt and cost allocation.
-- **AC-FR-056.4** Given a route using the existing HTTP idempotency contract, when the same key carries a changed body, then HTTP `422 IDEMPOTENCY_CONFLICT` preserves all committed amounts.
+- **AC-FR-056.1** **Given** a twelve-piece sale from F, **When** the identical supported operation is replayed after a new receipt, **Then** HTTP `200` returns the original 14.000 KWD cost and creates zero additional allocations. Stock stays at the post-receipt balance.
+- **AC-FR-056.2** **Given** the committed stock posting identity, **When** the same generic identity requests thirteen pieces, **Then** HTTP `409 IDEMPOTENCY_CONFLICT` preserves the twelve-piece allocation. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-056.3** **Given** a keyed W13 invoice, **When** its existing key is reused with different source quantities, **Then** HTTP `400 UOM_SNAPSHOT_INVALID` preserves the original receipt and cost allocation. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-056.4** **Given** a route using the existing HTTP idempotency contract, **When** the same key carries a changed body, **Then** HTTP `422 IDEMPOTENCY_CONFLICT` preserves all committed amounts. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-057 — Concurrent consumption
 
@@ -1384,10 +1453,10 @@ Competing stock writers MUST observe a serially consistent financial order and m
 
 **Acceptance criteria**
 
-- **AC-FR-057.1** Given F, when two concurrent sales each demand twelve without negative authority, then one returns HTTP `200` for 14.000 KWD COGS and the other HTTP `400 INSUFFICIENT_STOCK`, leaving eight worth 16.000 KWD.
-- **AC-FR-057.2** Given F, when two concurrent sales consume seven and nine successfully, then both return HTTP `200`, combined cost is 22.000 KWD and four pieces remain worth 8.000 KWD regardless of execution order.
-- **AC-FR-057.3** Given competing sale and waste operations requesting twelve each from F, when both complete, then exactly one succeeds, one returns HTTP `400 INSUFFICIENT_STOCK` and total recognised inventory reduction is 14.000 KWD.
-- **AC-FR-057.4** Given unresolved stock contention, when the applicable lock timeout expires, then HTTP `503 STOCK_LOCK_TIMEOUT` commits zero partial effects.
+- **AC-FR-057.1** **Given** F, **When** two concurrent sales each demand twelve without negative authority, **Then** one returns HTTP `200` for 14.000 KWD COGS and the other HTTP `400 INSUFFICIENT_STOCK`, leaving eight worth 16.000 KWD.
+- **AC-FR-057.2** **Given** F, **When** two concurrent sales consume seven and nine successfully, **Then** both return HTTP `200`, combined cost is 22.000 KWD and four pieces remain worth 8.000 KWD regardless of execution order.
+- **AC-FR-057.3** **Given** competing sale and waste operations requesting twelve each from F, **When** both complete, **Then** exactly one succeeds with HTTP `200`, one returns HTTP `400 INSUFFICIENT_STOCK` and total recognised inventory reduction is 14.000 KWD. Eight pieces remain.
+- **AC-FR-057.4** **Given** unresolved stock contention, **When** the applicable lock timeout expires, **Then** HTTP `503 STOCK_LOCK_TIMEOUT` commits zero partial effects. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-058 — Reservation integrity
 
@@ -1397,9 +1466,9 @@ Only the verified fulfilment share may be released.
 
 **Acceptance criteria**
 
-- **AC-FR-058.1** Given twenty pieces worth 30.000 KWD with twelve reserved for another order, when an ordinary sale requests nine, then HTTP `400 INSUFFICIENT_STOCK` preserves twenty pieces and the entire reservation.
-- **AC-FR-058.2** Given that reservation, when the owning order fulfils twelve, then HTTP `200` recognises 14.000 KWD COGS, leaves eight units worth 16.000 KWD and releases its reservation once.
-- **AC-FR-058.3** Given a competing transfer and a held sale, when one commitment is released, then HTTP `200` preserves the other commitment and produces 0.000 KWD additional financial effects.
+- **AC-FR-058.1** **Given** twenty pieces worth 30.000 KWD with twelve reserved for another order, **When** an ordinary sale requests nine, **Then** HTTP `400 INSUFFICIENT_STOCK` preserves twenty pieces and the entire reservation.
+- **AC-FR-058.2** **Given** that reservation, **When** the owning order fulfils twelve, **Then** HTTP `200` recognises 14.000 KWD COGS, leaves eight units worth 16.000 KWD and releases its reservation once.
+- **AC-FR-058.3** **Given** a competing transfer and a held sale, **When** one commitment is released, **Then** HTTP `200` preserves the other commitment and produces 0.000 KWD additional financial effects. Stock and its carrying value stay unchanged.
 
 #### FR-059 — Read-only valuation evidence
 
@@ -1407,9 +1476,10 @@ Clients MUST NOT supply authoritative FIFO ordering, financial allocation, defic
 
 **Acceptance criteria**
 
-- **AC-FR-059.1** Given F, when a cashier submits a twelve-piece sale with a client-selected COGS of 1.000 KWD, then HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` preserves twenty pieces and 30.000 KWD.
-- **AC-FR-059.2** Given C, when a client submits `D = 0.000` or an alternative rounding account, then HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` commits zero physical and financial effects.
-- **AC-FR-059.3** Given a valid inventory operation with a commercial total off by 0.001 KWD, when submitted, then HTTP `400 TOTAL_MISMATCH` or the inherited `400 UOM_TOTAL_MISMATCH` preserves the complete financial queue.
+- **AC-FR-059.1** **Given** F, **When** a cashier submits a twelve-piece sale with a client-selected COGS of 1.000 KWD, **Then** HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` preserves twenty pieces and 30.000 KWD.
+- **AC-FR-059.2** **Given** C, **When** a client submits `D = 0.000` or an alternative rounding account, **Then** HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` commits zero physical and financial effects. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-059.3** **Given** F, **When** a non-unit commercial total differs by 0.001 KWD, **Then** HTTP `400 TOTAL_MISMATCH` preserves twenty worth 30.000 KWD. **Given** C before W15, **When** its unit-aware total is 10.008 KWD, **Then** HTTP `400 UOM_TOTAL_MISMATCH` leaves zero stock.
+- **AC-FR-059.4** **Given** AC-FR-026.4 before posting, **When** the caller supplies PPV, its account, layer priority or a residual, **Then** HTTP `400 STOCK_LEDGER_FIELDS_READ_ONLY` leaves ten worth 20.000 KWD.
 
 #### FR-060 — Immutable financial history
 
@@ -1417,9 +1487,9 @@ Posted layer origins, consumption evidence, compensation evidence and settlement
 
 **Acceptance criteria**
 
-- **AC-FR-060.1** Given F fully consumed for 30.000 KWD, when authorised history is requested, then HTTP `200` shows both exhausted layers and all original allocations.
-- **AC-FR-060.2** Given a warehouse with zero current stock but historical FIFO allocations worth 30.000 KWD, when ordinary deletion would destroy that identity, then HTTP `409 RESOURCE_HAS_HISTORY` preserves all records.
-- **AC-FR-060.3** Given an eligible purchase deletion, when history is reopened, then HTTP `200` identifies the original purchase ID, number, acquisition amount and compensating event independently of the deleted document.
+- **AC-FR-060.1** **Given** F fully consumed for 30.000 KWD, **When** authorised history is requested, **Then** HTTP `200` shows both exhausted layers and all original allocations. Stock stays at zero.
+- **AC-FR-060.2** **Given** a warehouse with zero current stock but historical FIFO allocations worth 30.000 KWD, **When** ordinary deletion would destroy that identity, **Then** HTTP `409 RESOURCE_HAS_HISTORY` preserves all records.
+- **AC-FR-060.3** **Given** the eligible purchase deletion in AC-FR-027.1, **When** history is reopened, **Then** HTTP `200` identifies the original purchase ID, number, acquisition amount and compensating event independently of the deleted document. Stock is zero after reversing 12.500 KWD.
 
 ### H. Reporting, permissions and reconciliation
 
@@ -1431,10 +1501,10 @@ They must not multiply the current item price by aggregate stock to reconstruct 
 
 **Acceptance criteria**
 
-- **AC-FR-061.1** Given F after a twelve-piece sale, when stock balance opens, then HTTP `200` shows eight pieces and remaining acquisition value 16.000 KWD.
-- **AC-FR-061.2** Given C after one piece sells, when balance opens, then HTTP `200` shows 23 pieces, remaining acquisition 9.583 KWD and carrying value 9.591 KWD.
-- **AC-FR-061.3** Given N before settlement, when inventory valuation opens, then HTTP `200` shows zero positive supply, −3.000 units and −3.000 KWD provisional exposure.
-- **AC-FR-061.4** Given A holds ten pieces worth 10.000 and B holds ten worth 20.000, when a permitted company-wide report opens, then HTTP `200` shows twenty pieces and 30.000 KWD combined acquisition value without merging the order of their queues.
+- **AC-FR-061.1** **Given** F after a twelve-piece sale, **When** stock balance opens, **Then** HTTP `200` shows eight pieces and remaining acquisition value 16.000 KWD.
+- **AC-FR-061.2** **Given** C after one piece sells, **When** balance opens, **Then** HTTP `200` shows 23 pieces, remaining acquisition 9.583 KWD and carrying value 9.591 KWD.
+- **AC-FR-061.3** **Given** N after sale and before settlement, **When** inventory valuation opens, **Then** HTTP `200` shows zero positive supply, −3.000 units and −3.000 KWD provisional exposure.
+- **AC-FR-061.4** **Given** A holds ten pieces worth 10.000 and B holds ten worth 20.000, **When** a permitted company-wide report opens, **Then** HTTP `200` shows twenty pieces and 30.000 KWD combined acquisition value without merging the order of their queues.
 
 #### FR-062 — Historical profitability
 
@@ -1444,9 +1514,9 @@ Sale returns and approved subsequent cost adjustments must be included with thei
 
 **Acceptance criteria**
 
-- **AC-FR-062.1** Given twelve pieces sold from F, when reports open, then HTTP `200` shows 36.000 KWD revenue, 14.000 KWD COGS and 22.000 KWD gross profit.
-- **AC-FR-062.2** Given that sale and a six-piece return costing 7.000 KWD, when reports open, then HTTP `200` shows 18.000 KWD net revenue, 7.000 KWD net COGS and 11.000 KWD gross profit.
-- **AC-FR-062.3** Given an ingredient consumption of 1.000 KWD reclassified entirely as waste, when food and financial reports open, then HTTP `200` shows 1.000 KWD waste and zero remaining ingredient COGS for that component.
+- **AC-FR-062.1** **Given** twelve pieces sold from F, **When** reports open, **Then** HTTP `200` shows 36.000 KWD revenue, 14.000 KWD COGS and 22.000 KWD gross profit.
+- **AC-FR-062.2** **Given** that sale and a six-piece return costing 7.000 KWD, **When** reports open, **Then** HTTP `200` shows 18.000 KWD net revenue, 7.000 KWD net COGS and 11.000 KWD gross profit. Fourteen pieces remain worth 23.000 KWD.
+- **AC-FR-062.3** **Given** an ingredient consumption of 1.000 KWD reclassified entirely as waste, **When** food and financial reports open, **Then** HTTP `200` shows 1.000 KWD waste and zero remaining ingredient COGS for that component.
 
 #### FR-063 — Financial statement classification
 
@@ -1456,10 +1526,11 @@ The financial statement must use actual posted ledger evidence.
 
 **Acceptance criteria**
 
-- **AC-FR-063.1** Given C sold in full, when profit and loss opens, then HTTP `200` shows ordinary COGS 10.000 KWD with the receipt and sale rounding entries identifiable separately.
-- **AC-FR-063.2** Given C fully returned as waste, when profit and loss opens, then HTTP `200` shows effective sale COGS zero and 10.000 KWD recognised waste without duplicating the opposite rounding entries.
-- **AC-FR-063.3** Given a recognised late adjustment of 1.500 KWD in the current period against a closed prior-period sale, when both periods are compared, then HTTP `200` preserves the original period and shows the adjustment once in the current period.
-- **AC-FR-063.4** Given ordinary posting was suppressed, when comparing operational and accounting reports, then HTTP `200` identifies the measured cost and suppression status without presenting it as a posted GL expense.
+- **AC-FR-063.1** **Given** C sold in full, **When** profit and loss opens, **Then** HTTP `200` shows ordinary COGS 10.000 KWD with the receipt and sale rounding entries identifiable separately. Stock remains zero.
+- **AC-FR-063.2** **Given** C fully returned as waste, **When** profit and loss opens, **Then** HTTP `200` shows effective sale COGS zero and 10.000 KWD recognised waste without duplicating the opposite rounding entries. Stock remains zero.
+- **AC-FR-063.3** **Given** N sold and settled by five at 1.500 with a recognised late adjustment of 1.500 KWD in the current period against a closed prior-period sale, **When** both periods are compared, **Then** HTTP `200` preserves the original period and shows the adjustment once in the current period. Two pieces remain worth 3.000 KWD.
+- **AC-FR-063.4** **Given** C sold in full with ordinary posting suppressed, **When** comparing operational and accounting reports, **Then** HTTP `200` identifies the measured cost and suppression status without presenting it as a posted GL expense. Stock is zero and measured cost is 10.000 KWD.
+- **AC-FR-063.5** **Given** AC-FR-026.4, **When** profit and loss opens, **Then** HTTP `200` shows 2.000 KWD PPV separately from 10.000 KWD sale COGS and zero 5910, with eight pieces worth 16.000 KWD. For AC-FR-045.1 show 10.000 KWD effective COGS, zero PPV and zero net 5910.
 
 #### FR-064 — Layer traceability
 
@@ -1467,9 +1538,9 @@ Authorised users MUST be able to trace a movement to its financial origins, allo
 
 **Acceptance criteria**
 
-- **AC-FR-064.1** Given F and a twelve-piece sale, when its cost detail opens, then HTTP `200` shows receipt contributions of ten pieces for 10.000 KWD and two for 4.000 KWD.
-- **AC-FR-064.2** Given B and the first four-piece sale, when cost detail opens, then HTTP `200` shows physical L2 consumption and the older 4.000 KWD financial allocation as separate facts.
-- **AC-FR-064.3** Given a fully settled deficit draw, when its cost detail opens, then HTTP `200` shows the proposed 3.000 KWD provisional cost, 4.500 KWD matched actual cost and 1.500 KWD adjustment.
+- **AC-FR-064.1** **Given** F and a twelve-piece sale, **When** its cost detail opens, **Then** HTTP `200` shows receipt contributions of ten pieces for 10.000 KWD and two for 4.000 KWD.
+- **AC-FR-064.2** **Given** B and the first four-piece sale, **When** cost detail opens, **Then** HTTP `200` shows physical L2 consumption and the older 4.000 KWD financial allocation as separate facts. Stock remains sixteen pieces.
+- **AC-FR-064.3** **Given** N sold and settled by five at 1.500, **When** its cost detail opens, **Then** HTTP `200` shows the original 3.000 KWD provisional cost, 4.500 KWD matched actual cost and 1.500 KWD adjustment. Stock remains two pieces.
 
 #### FR-065 — Independent reconciliation
 
@@ -1479,25 +1550,28 @@ The audit must never automatically repair financial history.
 
 **Acceptance criteria**
 
-- **AC-FR-065.1** Given F after twelve sell, when reconciliation runs, then HTTP `200` reports eight physical units, eight financial units, 16.000 KWD remaining value and zero mismatches.
-- **AC-FR-065.2** Given physical stock eight and financial supply seven, when reconciliation runs, then HTTP `200` reports an exact one-piece mismatch without changing either balance.
-- **AC-FR-065.3** Given a 0.001 KWD discrepancy between allocated and recorded acquisition cost, when audited, then HTTP `200` reports the exact 0.001 KWD difference.
-- **AC-FR-065.4** Given a duplicated 0.008 KWD rounding voucher in an isolated fixture, when audited, then HTTP `200` identifies the duplicate, the originating movement and the excess 0.008 KWD.
-- **AC-FR-065.5** Given a legitimate three-piece negative balance with three outstanding deficit units, when reconciliation runs, then HTTP `200` reports negative stock separately and zero false quantity mismatches.
+- **AC-FR-065.1** **Given** F after twelve sell, **When** reconciliation runs, **Then** HTTP `200` reports eight physical units, eight financial units, 16.000 KWD remaining value and zero mismatches.
+- **AC-FR-065.2** **Given** physical stock eight and financial supply seven, **When** reconciliation runs, **Then** HTTP `200` reports an exact one-piece mismatch without changing either balance. No repair posts to Inventory (0.000 KWD).
+- **AC-FR-065.3** **Given** a 0.001 KWD discrepancy between allocated and recorded acquisition cost, **When** audited, **Then** HTTP `200` reports the exact 0.001 KWD difference.
+- **AC-FR-065.4** **Given** a duplicated 0.008 KWD rounding voucher in an isolated fixture, **When** audited, **Then** HTTP `200` identifies the duplicate, the originating movement and the excess 0.008 KWD.
+- **AC-FR-065.5** **Given** N after sale with a legitimate three-piece negative balance and three outstanding deficit units, **When** reconciliation runs, **Then** HTTP `200` reports negative stock separately and zero false quantity mismatches. Provisional exposure remains −3.000 KWD.
+- **AC-FR-065.6** **Given** AC-FR-026.9 or AC-FR-045.1, **When** audited, **Then** HTTP `200` reports zero mismatch across physical pairs and separate corrections. Independently omit or duplicate one residual, misroute 0.001 KWD to PPV or perturb stock by 0.001 in isolated fixtures and require the exact signed discrepancy and origin without repair.
 
 #### FR-066 — Cost permissions and branch scope
 
 FIFO costing MUST execute for authorised stock operations regardless of whether the actor may view acquisition costs.
 
-Cost details must only be disclosed under the applicable existing reporting and financial permissions.
+Cost details must only be disclosed under the applicable existing reporting and financial permissions. Require `viewReports` for stock value, margin and layer history, `viewAccounting` for financial statements and both source access and the relevant read grant for document-linked detail. Keep stricter parent gates and equivalent export filters. Protect 025 company audit start with `manageSettings` and results/progress with `viewActivityLogs` plus company scope. Filter before joins and totals, reauthorise replay and exclude all cost projections from generic batch and realtime payloads.
 
 **Acceptance criteria**
 
-- **AC-FR-066.1** Given a cashier permitted to sell without financial reporting access, when twelve pieces sell from F, then HTTP `200` records 14.000 KWD COGS without exposing internal layer costs to that cashier.
-- **AC-FR-066.2** Given the same cashier, when detailed FIFO cost history is requested, then HTTP `403 FORBIDDEN` returns no acquisition values.
-- **AC-FR-066.3** Given a branch-A-only accountant and inventory in A worth 10.000 and B worth 20.000 KWD, when authorised A history opens, then HTTP `200` exposes only A's 10.000 KWD.
-- **AC-FR-066.4** Given explicit selection of unauthorised branch B, when submitted, then HTTP `403 BRANCH_OUT_OF_SCOPE` discloses no inventory totals.
-- **AC-FR-066.5** Given an unauthenticated request, when any protected detail is requested, then HTTP `401 UNAUTHORIZED` returns no financial evidence.
+- **AC-FR-066.1** **Given** a cashier permitted to sell without financial reporting access, **When** twelve pieces sell from F, **Then** HTTP `200` records 14.000 KWD COGS without exposing internal layer costs to that cashier.
+- **AC-FR-066.2** **Given** the same cashier, **When** detailed FIFO cost history is requested, **Then** HTTP `403 FORBIDDEN` returns no acquisition values. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-066.3** **Given** a branch-A-only accountant and inventory in A worth 10.000 and B worth 20.000 KWD, **When** authorised A history opens, **Then** HTTP `200` exposes only A's 10.000 KWD. No stock changes.
+- **AC-FR-066.4** **Given** explicit selection of unauthorised branch B, **When** submitted, **Then** HTTP `403 BRANCH_OUT_OF_SCOPE` discloses no inventory totals. Stock change 0.000, new postings 0.000 KWD.
+- **AC-FR-066.5** **Given** an unauthenticated request, **When** any protected detail is requested, **Then** HTTP `401 UNAUTHORIZED` returns no financial evidence. Stock change 0.000, new postings 0.000 KWD.
+
+- **AC-FR-066.6** **Given** a branch-only actor with audit grants, **When** company results are requested without a selector, **Then** HTTP `403 COMPANY_SCOPE_REQUIRED` reveals no quantities or findings. A forbidden branch selector gives HTTP `403 BRANCH_OUT_OF_SCOPE` first. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-067 — Export integrity
 
@@ -1505,9 +1579,9 @@ Applicable exports MUST reproduce the authorised visible scope, exact quantities
 
 **Acceptance criteria**
 
-- **AC-FR-067.1** Given a twelve-piece sale from F, when exported, then HTTP `200` preserves 12.000 quantity, 36.000 revenue, 14.000 COGS and 22.000 KWD profit.
-- **AC-FR-067.2** Given C after one sale, when exported, then HTTP `200` preserves acquisition 9.583, carrying value 9.591 and remaining difference 0.008 KWD without truncating to two decimals.
-- **AC-FR-067.3** Given branch-restricted access, when exported, then HTTP `200` includes no unauthorised row, cost, receipt identity or aggregate contribution.
+- **AC-FR-067.1** **Given** a twelve-piece sale from F, **When** exported, **Then** HTTP `200` preserves 12.000 quantity, 36.000 revenue, 14.000 COGS and 22.000 KWD profit.
+- **AC-FR-067.2** **Given** C after one sale, **When** exported, **Then** HTTP `200` preserves acquisition 9.583, carrying value 9.591 and remaining difference 0.008 KWD without truncating to two decimals.
+- **AC-FR-067.3** **Given** branch-A-only access to ten pieces worth 10.000 KWD and ten inaccessible B pieces worth 20.000 KWD, **When** exported, **Then** HTTP `200` includes no unauthorised row, cost, receipt identity or aggregate contribution. Only A's ten pieces worth 10.000 KWD appear.
 
 #### FR-068 — Arabic and English presentation
 
@@ -1515,9 +1589,9 @@ Any affected merchant-facing presentation MUST support Arabic RTL and English LT
 
 **Acceptance criteria**
 
-- **AC-FR-068.1** Given C after one issue, when viewed in both supported languages, then HTTP `200` presents 23.000 pieces, 9.583 KWD acquisition and 9.591 KWD carrying value without ambiguity.
-- **AC-FR-068.2** Given the same details at 390, 820, 1024 and 1440 px, when each direction is displayed, then all required columns remain available, no page-level horizontal overflow occurs and mobile/tablet interactions meet the applicable 44 px target rule.
-- **AC-FR-068.3** Given a tenant-local midnight crossing between receipt and sale, when history opens, then HTTP `200` shows tenant-local display dates while preserving the authoritative FIFO posting sequence.
+- **AC-FR-068.1** **Given** C after one issue, **When** viewed in both supported languages, **Then** HTTP `200` presents 23.000 pieces, 9.583 KWD acquisition and 9.591 KWD carrying value without ambiguity.
+- **AC-FR-068.2** **Given** the same details at 390, 820, 1024 and 1440 px, **When** each direction is displayed, **Then** HTTP `200` retains 23 pieces worth 9.583 KWD, all required columns remain available, no page-level horizontal overflow occurs and mobile/tablet interactions meet the applicable 44 px target rule.
+- **AC-FR-068.3** **Given** a tenant-local midnight crossing between receipt of C and its first one-piece sale, **When** history opens, **Then** HTTP `200` shows tenant-local display dates while preserving the authoritative FIFO posting sequence. Stock remains 23 pieces worth 9.583 KWD.
 
 ### I. Cutover and compatibility
 
@@ -1531,10 +1605,10 @@ A stored zero must be distinguishable from absence. A conflicting unresolved val
 
 **Acceptance criteria**
 
-- **AC-FR-069.1** Given L, when cutover completes, then one twelve-piece opening retains 9.000 KWD with no financial adjustment.
-- **AC-FR-069.2** Given 24 pieces with preserved exact valuation 10.000 KWD and established carrying value 10.008 KWD, when cutover completes, then those two magnitudes remain separately available without creating another 0.008 KWD pair.
-- **AC-FR-069.3** Given only a proven stored valuation of 0.417 KWD for 24 legacy pieces with no finer cost evidence, when cutover completes, then the opening acquisition and carrying values both equal 10.008 KWD and no historical rounding is invented.
-- **AC-FR-069.4** Given conflicting unresolvable valuation evidence, when the affected key is validated, then HTTP `409 FIFO_OPENING_VALUATION_UNRESOLVED` prevents activation for that unresolved scope.
+- **AC-FR-069.1** **Given** L, **When** cutover completes, **Then** HTTP `200` history shows one twelve-piece opening retaining 9.000 KWD with no financial adjustment.
+- **AC-FR-069.2** **Given** 24 pieces with preserved exact valuation 10.000 KWD and established carrying value 10.008 KWD, **When** cutover completes, **Then** HTTP `200` history shows those two magnitudes remain separately available without creating another 0.008 KWD pair.
+- **AC-FR-069.3** **Given** only a proven stored valuation of 0.417 KWD for 24 legacy pieces with no finer cost evidence, **When** cutover completes, **Then** HTTP `200` history shows the opening acquisition and carrying values both equal 10.008 KWD and no historical rounding is invented.
+- **AC-FR-069.4** **Given** conflicting unresolvable valuation evidence, **When** the affected key is validated, **Then** HTTP `409 FIFO_OPENING_VALUATION_UNRESOLVED` prevents activation for that unresolved scope. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-070 — Zero and negative openings
 
@@ -1542,9 +1616,11 @@ Zero balances MUST establish the FIFO boundary without a positive layer. Negativ
 
 **Acceptance criteria**
 
-- **AC-FR-070.1** Given zero stock, when cutover completes, then HTTP `200` reports zero positive layers and 0.000 KWD value.
-- **AC-FR-070.2** Given −3.000 pieces at 0.750, when cutover completes, then HTTP `200` reports one opening deficit of three and −2.250 KWD exposure without historical COGS.
-- **AC-FR-070.3** Given that opening deficit, when five arrive at 0.750, then HTTP `200` settles three, leaves two worth 1.500 KWD and creates no fabricated historical sale.
+- **AC-FR-070.1** **Given** zero stock, **When** cutover completes, **Then** HTTP `200` reports zero positive layers and 0.000 KWD value.
+- **AC-FR-070.2** **Given** −3.000 pieces at 0.750, **When** cutover completes, **Then** HTTP `200` reports one opening deficit of three and −2.250 KWD exposure without historical COGS.
+- **AC-FR-070.3** **Given** that opening deficit, **When** five arrive at 0.750, **Then** HTTP `200` settles three, leaves two worth 1.500 KWD and creates no fabricated historical sale.
+
+- **AC-FR-070.4** **Given** the opening deficit of three at 0.750, **When** five arrive at 1.000, **Then** HTTP `200` leaves two worth 2.000 KWD, records the 0.750 KWD cost increase separately in the opening bridge and creates no sale COGS or PPV.
 
 #### FR-071 — Historical documents and pre-FIFO returns
 
@@ -1554,10 +1630,10 @@ A pre-FIFO return shall use the original historical cost wherever available. A g
 
 **Acceptance criteria**
 
-- **AC-FR-071.1** Given a pre-FIFO sale of 24 pieces with proven cost 6.000 KWD, when three return after cutover, then HTTP `200` restores three units worth 0.750 KWD and reverses the corresponding historical cost.
-- **AC-FR-071.2** Given an original pre-Q7 cost of 6.000 KWD, when its full return posts, then HTTP `200` restores twenty-four units with zero fabricated 5910 entries.
-- **AC-FR-071.3** Given authenticated historical evidence with no recorded cost, when history opens, then HTTP `200` labels the cost unavailable and never substitutes today's catalogue price.
-- **AC-FR-071.4** Given a post-cutover issue missing mandatory FIFO evidence, when compensation is requested, then HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves all stock and financial effects.
+- **AC-FR-071.1** **Given** a pre-FIFO sale of 24 pieces with proven cost 6.000 KWD, **When** three return after cutover, **Then** HTTP `200` restores three units worth 0.750 KWD and reverses the corresponding historical cost.
+- **AC-FR-071.2** **Given** an original pre-Q7 cost of 6.000 KWD for 24 pieces, **When** its full return posts, **Then** HTTP `200` restores twenty-four units with zero fabricated 5910 entries.
+- **AC-FR-071.3** **Given** authenticated historical evidence with no recorded cost, **When** history opens, **Then** HTTP `200` labels the cost unavailable and never substitutes today's catalogue price. Neither stock nor ledger changes (0.000 KWD).
+- **AC-FR-071.4** **Given** a post-cutover issue missing mandatory FIFO evidence, **When** compensation is requested, **Then** HTTP `409 STOCK_LEDGER_INCONSISTENT` preserves all stock and financial effects. Stock change 0.000, new postings 0.000 KWD.
 
 #### FR-072 — Safe activation and idempotence
 
@@ -1567,9 +1643,9 @@ No operation may fall between the opening snapshot and initial FIFO posting.
 
 **Acceptance criteria**
 
-- **AC-FR-072.1** Given twelve pieces at 0.750, when activation and a three-piece sale occur concurrently, then the result corresponds to one serial order, leaving nine worth 6.750 KWD and exactly one 2.250 KWD consumption.
-- **AC-FR-072.2** Given completed activation, when the migration data operation repeats, then opening identities, quantities and acquisition values remain unchanged.
-- **AC-FR-072.3** Given a failed activation before completion, when the operation retries successfully, then no duplicate opening or unallocated physical movement remains.
+- **AC-FR-072.1** **Given** twelve pieces at 0.750, **When** activation and a three-piece sale occur concurrently, **Then** HTTP `200` sale and history show a result that corresponds to one serial order, leaving nine worth 6.750 KWD and exactly one 2.250 KWD consumption.
+- **AC-FR-072.2** **Given** activation of L, **When** the data operation repeats, **Then** HTTP `200` history confirms the same opening identity, twelve units and 9.000 KWD.
+- **AC-FR-072.3** **Given** injected failure before L activates, **When** rollback is verified and activation retries, **Then** HTTP `200` history shows exactly one opening of twelve worth 9.000 KWD and no unallocated movement.
 
 #### FR-073 — Tenant erasure and historical preservation
 
@@ -1577,8 +1653,8 @@ Ordinary operations MUST preserve protected FIFO evidence. The existing privileg
 
 **Acceptance criteria**
 
-- **AC-FR-073.1** Given T1 has 10.000 KWD and T2 has 20.000 KWD FIFO inventory, when the existing authorised erasure boundary removes T1 in an isolated test, then T2 retains every quantity, cost, source and account relationship.
-- **AC-FR-073.2** Given an ordinary request attempting to delete a financially referenced warehouse, when submitted, then HTTP `409 RESOURCE_HAS_HISTORY` preserves its financial history.
+- **AC-FR-073.1** **Given** T1 and T2 each hold ten worth 10.000 and 20.000 KWD respectively, **When** authorised erasure removes T1 in an isolated database, **Then** direct inspection finds zero T1 FIFO dependants and HTTP `200` T2 history retains ten worth 20.000 KWD with unchanged sources and accounts.
+- **AC-FR-073.2** **Given** an ordinary request attempting to delete a financially referenced warehouse, **When** submitted, **Then** HTTP `409 RESOURCE_HAS_HISTORY` preserves its financial history. Stock change 0.000, new postings 0.000 KWD.
 
 ---
 
@@ -1605,7 +1681,7 @@ Every applicable writer must establish, consume, compensate, transfer, preserve 
 | W13 | PO invoice | Stock only when newly received | Previously received amount creates no second layer |
 | W14 | Receipt cancellation | Eligible source compensation | Four at 1.250 remove 5.000 |
 | W15 | Purchase submission, cancellation, deletion | Receipt ownership, original financial compensation | Ten at 1.250 establish or reverse 12.500 |
-| W16 | Supplier return | Original entitlement and approved acquisition variance handling | Two at 1.250 credit 2.500 |
+| W16 | Supplier return | Original entitlement and Q3-only PPV under §3.9 | Two at 1.250 credit 2.500 |
 | W17 | Work-order invoice | Actual part cost and WIP ownership | Twelve from F cost 14.000 |
 | W18 | Work-order cancellation | Restore previously consumed part costs | Restore 14.000 once |
 | W19 | Warehouse deletion | Retain financial history | HTTP `409 RESOURCE_HAS_HISTORY` |
@@ -1752,7 +1828,8 @@ Key attributes:
 - Effective accounting period.
 - Original and compensating voucher identities.
 - Posting or suppression status.
-- Unique adjustment identity.
+- Unique adjustment identity, reason, share ordinal, signed residual, original and actual A/V, currency, account and inverse links.
+- For Q3, historical receipt and supplier entitlement, actual FIFO depletion links, exact credit and signed PPV.
 
 A valuation correction must not create fictitious inventory quantity.
 
@@ -1849,7 +1926,7 @@ A known zero-quantity layer must have zero unallocated acquisition and carrying 
 For each physical movement:
 
 ```text
-A = sum of its authoritative financial acquisition allocations
+A = sum of authoritative movement allocations (historical for linked compensation)
 V = sum of its authoritative financial carrying allocations
 D = s × (V − A)
 ```
@@ -1858,7 +1935,7 @@ Where `D ≠ 0`, there must be exactly one eligible station 6.2 pair for that mo
 
 Where `D = 0`, no movement-rounding GL row is permitted.
 
-A future approved monetary correction must have its own distinct identity and must never duplicate a physical movement pair.
+Reconcile each monetary correction separately against its own signed residual and inverse. For a Q3 substitution or settled return reconcile actual interval depletion/restoration through the saved physical basis plus the signed bridge. Never count a monetary voucher as a physical pair.
 
 ### 8.5 Commercial independence
 
@@ -1930,7 +2007,7 @@ All locks must be acquired in one deterministic order within the existing busine
 | **11c.2** | **FIFO valuation boundary and financial evidence** | **Complete sorted FIFO protection described below** |
 | 11d | Serial identities, serial movements and existing cost history | Preserve existing 018 and 026 ordering |
 | 12 | `tenant_usage` | Includes implicit storage-trigger effects |
-| 13 | Accounting settings, `fiscal_years`, `chart_of_accounts` | Complete declared ordinary, compensation, rounding, waste, WIP and approved adjustment union |
+| 13 | Accounting settings, `fiscal_years`, `chart_of_accounts` | Complete declared ordinary, compensation, rounding, waste, WIP and PPV and monetary adjustment union |
 | Commit | Publication | Publish permitted inventory, financial, sale, transfer and waste updates only after commit |
 
 ### 9.1 FIFO sub-order at 11c.2
@@ -2086,6 +2163,8 @@ New FIFO-specific codes in this specification are proposed public contracts.
 | 404 | `WAREHOUSE_NOT_FOUND` | Missing or inaccessible warehouse |
 | 409 | `FIFO_OPENING_VALUATION_UNRESOLVED` | **New.** Required opening valuation cannot be established |
 | 409 | `FIFO_COST_ADJUSTMENT_UNRESOLVED` | **New.** A required cost correction lacks approved or consistent financial evidence |
+| 409 | `PPV_ACCOUNT_UNAVAILABLE` | **New.** Required PPV identity, mapping or saved account unusable |
+| 400 | `UOM_SUPPLIER_RETURN_OVER_QUANTITY` | Supplier claim exceeds source allowance |
 | 409 | `STOCK_LEDGER_INCONSISTENT` | Physical or financial allocation evidence is incomplete or inconsistent |
 | 409 | `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` | Required dedicated 5910 or Inventory account unavailable |
 | 409 | `WASTE_ACCOUNT_UNAVAILABLE` | Required waste mapping unavailable |
@@ -2118,7 +2197,7 @@ Apply inherited authentication, permission, reference, scope, conversion, physic
 
 A valid financial allocation must never convert an inherited physical refusal into success.
 
-After determining whether a non-zero stock-rounding pair is required, validate its dedicated mapping before reporting generic ordinary chart configuration errors.
+After determining whether a non-zero stock-rounding pair is required, validate its dedicated mapping before reporting generic ordinary chart configuration errors. Then validate any required PPV identity before generic ordinary defaults. Neither mapping substitutes for the other.
 
 Unexpected internal details, SQL errors and foreign-tenant evidence must never appear in an operational response.
 
@@ -2140,7 +2219,7 @@ Unexpected internal details, SQL errors and foreign-tenant evidence must never a
 - **SC-010** — Equivalent tracked and untracked sales produce identical financial results where physical eligibility and base demand agree.
 - **SC-011** — Every completed transfer conserves company-wide acquisition value except for explicitly documented losses or compensations.
 - **SC-012** — Each recognised recipe consumption or work-order part cost is charged once across its complete lifecycle.
-- **SC-013** — Every authorised deficit retains traceable provisional and actual cost evidence according to the owner-approved Q1 policy.
+- **SC-013** — Every authorised deficit retains traceable provisional and actual cost evidence according to Q1-A, subject to confirmation.
 - **SC-014** — No unauthorised negative posting is accepted through an adjacent workflow or unrelated POS profile.
 - **SC-015** — Every existing positive inventory key receives exactly one opening FIFO layer. Repeated activation produces zero duplicate quantities or postings.
 - **SC-016** — No pre-cutover invoice, historical movement, original cost or GL voucher is repriced by activation.
@@ -2150,6 +2229,8 @@ Unexpected internal details, SQL errors and foreign-tenant evidence must never a
 - **SC-020** — All required concurrency scenarios produce a valid serial outcome without duplicate allocation.
 - **SC-021** — No tenant or branch receives another scope's financial quantities, amounts, ledger identities or aggregate contributions.
 - **SC-022** — All affected reports preserve company currency precision and remain usable at all four required viewport widths in both language directions.
+- **SC-023** — PPV equals the net posted Q3 acquisition differences and their inverses. Every other flow in §3.9 contributes zero PPV.
+- **SC-024** — Each non-zero monetary residual has exactly one authorised correction per event. Zero residuals have none. Replays leave both voucher counts unchanged.
 
 ---
 
@@ -2292,9 +2373,9 @@ The eventual money implementation must include regression cases demonstrating th
 11. Commercial amounts remain owned by their current workflows.
 12. The existing 025 dedicated account and movement-rounding requirements are final.
 13. The 027 PM-picked waste policies remain provisional dependencies until owner confirmation.
-14. Q1-A, Q2-A and Q3-A are recommended working assumptions for this draft. They are not recorded owner decisions.
+14. Q1-A, Q2-A and Q3-A are the PM picks pending confirmation in Clarifications.
 15. Existing commission and non-inventory costs retain their independent accounting treatment.
-16. Any unresolved accounting extension required for Q1 or Q3 must be reconciled with the relevant binding specifications before the implementation plan.
+16. Require agreement on §§3.8–3.9 with 025 before approving the plan.
 
 ---
 
@@ -2320,116 +2401,12 @@ The eventual money implementation must include regression cases demonstrating th
 - Redesigning all inventory screens or financial dashboards.
 - Automatic repair of historical discrepancies.
 - Destructive data cleanup, production deployment or manual production migrations.
-- Implementation planning, migration numbering, task decomposition and code changes within this specification phase.
+- Migration numbering and code changes during this documentation assignment.
 
 ---
 
-## 16. Owner questions
+## 16. Owner confirmation and release
 
-The following three product and money decisions remain open.
+Confirm Q1-A including the monetary-only 025 extension, Q2-A and Q3-A including the dedicated PPV account and application of the residual rule. Reconcile the pending 027 choices before approval. Preserve 025's per-movement rule and dedicated 5910 without fallback in every case.
 
-The worked requirements use option A in each case. Owner answers must be dated and recorded before `/speckit-plan`.
-
-### Q1 — How should late acquisition cost correct an authorised negative-stock sale?
-
-**[NEEDS CLARIFICATION]**
-
-**Context**
-
-A cashier sells five pieces for 15.000 KWD. Only two are available at 1.000 KWD each. The applicable register permits negative inventory.
-
-The initial COGS is 5.000 KWD, including three provisional units. Later, five pieces arrive at 1.500 KWD each.
-
-The original sale's actual acquisition cost becomes 6.500 KWD.
-
-| Option | Policy | Financial result |
-| --- | --- | --- |
-| **A — Recommended** | Record provisional cost immediately. Settle against actual supply and recognise the difference through an append-only current-period correction linked to the original sale. | Original COGS 5.000, additional COGS 1.500, effective COGS 6.500. Remaining two pieces worth 3.000 KWD |
-| B | Preserve the original provisional COGS and recognise acquisition differences in a separate approved inventory purchase-variance account. | Historical COGS 5.000, variance expense 1.500, remaining inventory 3.000 KWD |
-| C | Defer financial recognition of the shortage until matched supply arrives, with explicit pending-cost reporting. | Initially recognise 2.000 COGS and three pending units. Subsequently recognise another 4.500 KWD |
-
-**Additional rounding decision included in Q1**
-
-For a 24-piece shortage provisionally valued at 9.600 KWD, a later receipt of 10.000 KWD carries Inventory value 10.008 KWD.
-
-Under option A, approve:
-
-- Ordinary additional COGS of 0.400 KWD.
-- The original physical receipt's single 0.008 KWD station 6.2 rounding credit.
-- A separate 0.008 KWD monetary correction debit through the dedicated 5910 boundary, linked uniquely to the provisional issue settlement.
-
-This requires an explicit extension to the 025 accounting contract for monetary-only corrections. No duplicate physical movement, general rounding account or supplier adjustment is permitted.
-
-**Recommendation**
-
-Option A gives the merchant actual effective sale profitability, preserves historical vouchers and explains the subsequent acquisition difference.
-
-**Owner decision:** Pending.
-
-### Q2 — Where should customer-restocked goods re-enter FIFO order?
-
-**[NEEDS CLARIFICATION]**
-
-**Context**
-
-Ten pieces costing 1.000 KWD were sold. Ten newer pieces costing 2.000 KWD remain.
-
-The customer returns two original pieces, restoring exactly 2.000 KWD acquisition value.
-
-The warehouse now holds twelve pieces worth 22.000 KWD.
-
-| Option | Policy | Cost of the next one-piece sale |
-| --- | --- | --- |
-| **A — Recommended** | Customer restocks enter at their actual return posting position, retaining historical cost. A true void restores original ownership. | 2.000 KWD |
-| B | Customer restocks regain the original purchase priority wherever their source lineage remains identifiable. | 1.000 KWD |
-
-Both options preserve the original refund and historical cost reversal.
-
-**Recommendation**
-
-Option A reflects when returned goods become available again and keeps FIFO ordering stable after subsequent receipts. It also distinguishes a genuine customer return from correction of an erroneous sale.
-
-**Owner decision:** Pending.
-
-### Q3 — How should an eligible supplier return be valued when the original financial layer has already been consumed?
-
-**[NEEDS CLARIFICATION]**
-
-**Context**
-
-The merchant purchased ten untracked interchangeable pieces at 1.000 KWD and another ten at 2.000 KWD.
-
-The oldest ten financial units have already been consumed.
-
-The merchant is otherwise eligible to return two physical pieces against the original supplier invoice. The supplier credit is 2.000 KWD, but the only remaining financial inventory costs 4.000 KWD for those two pieces.
-
-| Option | Policy | Financial result |
-| --- | --- | --- |
-| **A — Recommended** | Preserve the existing eligible physical supplier return. Remove actual available FIFO acquisition cost and recognise the difference in a separately approved purchase-cost variance account. | Supplier credit 2.000, Inventory reduction 4.000, purchase-cost variance expense 2.000 KWD |
-| B | Require the original financial acquisition supply to remain available for this supplier compensation. | Refuse the return with HTTP `409 FIFO_COST_ADJUSTMENT_UNRESOLVED`. Inventory remains ten pieces worth 20.000 KWD |
-| C | Reassign the applicable historical acquisition consumption through an append-only adjustment before compensating the original supplier cost. | Supplier credit 2.000, historical effective COGS increases by 2.000, remaining eight pieces worth 16.000 KWD |
-
-**Constraints applying to every option**
-
-- Existing physical batch and serial restrictions remain binding.
-- An unavailable original physical batch remains ineligible even if another lot is available.
-- Committed deficit settlements must not be silently released.
-- The exact supplier credit remains unchanged.
-- Purchase-price variance must never use `5910`.
-- Any difference between historical and actual carrying-value rounding must remain separately attributable under the approved 025 compensation and monetary-correction policy.
-
-**Recommendation**
-
-Option A preserves existing supplier-return eligibility and accurately removes available inventory value without rewriting earlier sale costs.
-
-**Owner decision:** Pending.
-
----
-
-## 17. Specification readiness
-
-The specification is ready for `/speckit-clarify`.
-
-Planning remains pending Q1–Q3, reconciliation of the proposed monetary-only correction boundary with 025, and confirmation of the applicable 027 waste decisions.
-
-This is a read-only specification draft. No branch, feature directory, specification file, checklist, migration or implementation file was created or modified. The numerical examples were checked using exact cumulative allocation calculations. Application and database tests were not executed.
+The plan and tasks are conditional drafts. Record dated owner decisions here and reconcile any changes across all artifacts before accepting the plan under Constitution VII. Require reviewed 025 support for the separate monetary evidence before implementation. No implementation, migration or deployment is authorised by this draft.
