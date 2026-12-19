@@ -101,10 +101,10 @@ async function seedDepositWithRequests(company: {
       + "branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),"
       + "'adjustment','1.000','KWD',$4,$5,"
       + "$5,'Partial refund','due')", [second, company.tenantId, depositId, company.east, company.actor])
-    await tx.query("INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,method)"
-      + "VALUES ($1,$2,$3,$4,$5,"
+    await tx.query("INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,branch_id,selected_by,method)"
+      + "VALUES ($1,$2,$3,$4,$5,$6,"
       + "'cash')",
-    [instruction, company.tenantId, depositId, first, company.actor])
+    [instruction, company.tenantId, depositId, first, company.east, company.actor])
     await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
   })
   return { depositId, collect, first, second, instruction }
@@ -141,9 +141,9 @@ async function seedOneRequestDeposit(company: {
       + "branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),"
       + "'adjustment','1.000','KWD',$4,$5,$5,'Partial refund','due')",
     [request, company.tenantId, depositId, company.east, company.actor])
-    await tx.query("INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,method)"
-      + "VALUES ($1,$2,$3,$4,$5,'cash')",
-    [instruction, company.tenantId, depositId, request, company.actor])
+    await tx.query("INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,branch_id,selected_by,method)"
+      + "VALUES ($1,$2,$3,$4,$5,$6,'cash')",
+    [instruction, company.tenantId, depositId, request, company.east, company.actor])
     await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
   })
   return { depositId, collect, request, instruction }
@@ -220,8 +220,8 @@ it('refuses a writer that refuses two payouts with ONE replacement (finding 5)',
     await tx.query("UPDATE service_deposit_refund_instructions SET state='rejected', evidence='no', version=3"
       + " WHERE tenant_id=$1 AND id=$2", [a.tenantId, instruction])
     // The second refusal has no replacement of its own: it is refused.
-    await tx.query("INSERT INTO service_deposit_refund_instructions (id, tenant_id, deposit_id, refund_id, selected_by, method)"
-      + " VALUES ($1,$2,$3,$4,$5,'cash')", [secondInstruction, a.tenantId, depositId, second, a.actor])
+    await tx.query("INSERT INTO service_deposit_refund_instructions (id, tenant_id, deposit_id, refund_id, branch_id, selected_by, method)"
+      + " VALUES ($1,$2,$3,$4,$5,$6,'cash')", [secondInstruction, a.tenantId, depositId, second, a.east, a.actor])
     await tx.query("UPDATE service_deposit_refund_instructions SET state='rejected', evidence='no', version=3"
       + " WHERE tenant_id=$1 AND id=$2", [a.tenantId, secondInstruction])
     await tx.query("UPDATE service_deposits SET version=version+1 WHERE tenant_id=$1 AND id=$2", [a.tenantId, depositId])

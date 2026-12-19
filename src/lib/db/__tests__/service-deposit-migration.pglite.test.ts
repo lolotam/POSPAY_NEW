@@ -287,14 +287,14 @@ it('rehearses startup rollback and upgrade, preserving grants and enforcing tena
     try {
       await db.query("SELECT set_config('app.tenant_id', $1, false), set_config('app.branch_ids', '*', false)", [a.tenantId])
       await expect(db.query(`INSERT INTO service_deposit_refund_instructions
-        (tenant_id, deposit_id, refund_id, selected_by, method, state, evidence, version)
-        VALUES ($1,$2,$3,$4,'cash','confirmed','test-voucher',2)`,
-      [a.tenantId, deposit, refund, a.actor]))
+        (tenant_id, deposit_id, refund_id, branch_id, selected_by, method, state, evidence, version)
+        VALUES ($1,$2,$3,$4,$5,'cash','confirmed','test-voucher',2)`,
+      [a.tenantId, deposit, refund, a.east, a.actor]))
         .rejects.toMatchObject({ code: 'P4015', message: 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID' })
       await expect(db.query(`INSERT INTO service_deposit_refund_instructions
-        (tenant_id, deposit_id, refund_id, selected_by, method, state, version)
-        VALUES ($1,$2,$3,$4,'cash','selected',2)`,
-      [a.tenantId, deposit, refund, a.actor]))
+        (tenant_id, deposit_id, refund_id, branch_id, selected_by, method, state, version)
+        VALUES ($1,$2,$3,$4,$5,'cash','selected',2)`,
+      [a.tenantId, deposit, refund, a.east, a.actor]))
         .rejects.toMatchObject({ code: 'P4015', message: 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID' })
     } finally {
       await db.exec('RESET ROLE')

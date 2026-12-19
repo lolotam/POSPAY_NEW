@@ -289,7 +289,7 @@ export async function finishDepositCheckout(tx: TenantDb, context: Awaited<Retur
       const account = await resolveDepositTender(tx, tenantId, currency, 'cash')
       if (!account) throw new Error('DEPOSIT_TENDER_UNAVAILABLE')
       const [instruction] = await tx.insert(serviceDepositRefundInstructions).values({
-        tenantId, depositId: deposit.id, refundId: refund.id, selectedBy: input.actorId, method: 'cash',
+        tenantId, depositId: deposit.id, refundId: refund.id, branchId: collecting, selectedBy: input.actorId, method: 'cash',
       }).returning({ id: serviceDepositRefundInstructions.id })
       // Station 4.11 (Carbon round 5, finding 2): the payout of the excess
       // is written as ONE event per receipt that funds it, and every event

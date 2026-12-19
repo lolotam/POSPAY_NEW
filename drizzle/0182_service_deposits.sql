@@ -76,6 +76,7 @@ CREATE TABLE "service_deposit_refund_instructions" (
 	"tenant_id" uuid NOT NULL,
 	"deposit_id" uuid NOT NULL,
 	"refund_id" uuid NOT NULL,
+	"branch_id" uuid NOT NULL,
 	"selected_by" uuid NOT NULL,
 	"bank_account_id" uuid,
 	"method" text NOT NULL,
@@ -296,6 +297,7 @@ ALTER TABLE "service_deposit_refund_instructions" ADD CONSTRAINT "service_deposi
 ALTER TABLE "service_deposit_refund_instructions" ADD CONSTRAINT "deposit_instruction_refund_fk" FOREIGN KEY ("tenant_id","deposit_id","refund_id") REFERENCES "public"."service_deposit_refunds"("tenant_id","deposit_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "service_deposit_refund_instructions" ADD CONSTRAINT "deposit_instruction_select_actor_fk" FOREIGN KEY ("tenant_id","selected_by") REFERENCES "public"."users"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "service_deposit_refund_instructions" ADD CONSTRAINT "deposit_instruction_account_fk" FOREIGN KEY ("tenant_id","bank_account_id") REFERENCES "public"."chart_of_accounts"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "service_deposit_refund_instructions" ADD CONSTRAINT "deposit_instruction_branch_fk" FOREIGN KEY ("tenant_id","branch_id") REFERENCES "public"."branches"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "service_deposit_refunds" ADD CONSTRAINT "service_deposit_refunds_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "service_deposit_refunds" ADD CONSTRAINT "deposit_refunds_deposit_id_fk" FOREIGN KEY ("tenant_id","deposit_id") REFERENCES "public"."service_deposits"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "service_deposit_refunds" ADD CONSTRAINT "deposit_refunds_branch_id_fk" FOREIGN KEY ("tenant_id","branch_id") REFERENCES "public"."branches"("tenant_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -339,6 +341,7 @@ CREATE INDEX "service_deposit_event_branch_idx" ON "service_deposit_events" USIN
 CREATE INDEX "service_deposit_event_shift_idx" ON "service_deposit_events" USING btree ("tenant_id","pos_opening_entry_id","method") WHERE pos_opening_entry_id IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_open_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","deposit_id") WHERE state = ANY (ARRAY['selected', 'uncertain']);--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_instruction_transfer_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","bank_account_id",lower(btrim(evidence))) WHERE state = 'confirmed' AND method IN ('wamd', 'bank_transfer');--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_instruction_cash_voucher_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","branch_id","evidence") WHERE state = 'confirmed' AND method = 'cash';--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_operation_key" ON "service_deposit_refunds" USING btree ("tenant_id","deposit_id","operation_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_replacement_key" ON "service_deposit_refunds" USING btree ("tenant_id","replaces_refund_id") WHERE replaces_refund_id IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_cash_voucher_key" ON "service_deposit_refunds" USING btree ("tenant_id","branch_id","payout_reference") WHERE actual_method = 'cash';--> statement-breakpoint
@@ -657,7 +660,8 @@ BEGIN
       OR NOT EXISTS (
         SELECT 1 FROM public.service_deposit_refunds AS request
         WHERE request.tenant_id = NEW.tenant_id AND request.deposit_id = NEW.deposit_id
-          AND request.id = NEW.refund_id AND request.state = 'due')
+          AND request.id = NEW.refund_id AND request.state = 'due'
+          AND request.branch_id = NEW.branch_id)
       OR EXISTS (
         SELECT 1 FROM public.service_deposit_events AS payout
         WHERE payout.tenant_id = NEW.tenant_id AND payout.refund_id = NEW.refund_id
@@ -682,7 +686,7 @@ BEGIN
     RETURN NEW;
   END IF;
   IF OLD.state NOT IN ('selected', 'uncertain') OR NEW.state NOT IN ('uncertain', 'confirmed', 'rejected')
-    OR NEW.version <> OLD.version + 1 THEN
+    OR NEW.version <> OLD.version + 1 OR NEW.branch_id IS DISTINCT FROM OLD.branch_id THEN
     RAISE EXCEPTION USING ERRCODE = 'P4015', MESSAGE = 'SERVICE_DEPOSIT_REFUND_INSTRUCTION_TRANSITION_INVALID';
   END IF;
   -- A request that is REFUSED is never dropped: the staff that refuses the

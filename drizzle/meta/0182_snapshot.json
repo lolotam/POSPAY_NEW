@@ -44041,6 +44041,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "selected_by": {
           "name": "selected_by",
           "type": "uuid",
@@ -44119,6 +44125,34 @@
           ],
           "isUnique": true,
           "where": "state = ANY (ARRAY['selected', 'uncertain'])",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_deposit_instruction_cash_voucher_key": {
+          "name": "service_deposit_instruction_cash_voucher_key",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "evidence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "state = 'confirmed' AND method = 'cash'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -44205,6 +44239,21 @@
           "columnsFrom": [
             "tenant_id",
             "bank_account_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "deposit_instruction_branch_fk": {
+          "name": "deposit_instruction_branch_fk",
+          "tableFrom": "service_deposit_refund_instructions",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id"
           ],
           "columnsTo": [
             "tenant_id",

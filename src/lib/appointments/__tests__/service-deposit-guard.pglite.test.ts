@@ -84,8 +84,8 @@ it('never turns the refund of a cancellation into the store credit of the custom
   // A writer with the privileges of the application may not claim the store
   // credit of the customer for a refund that is not a return (P4017).
   await expectRefusal(withTenant(session(a), tx => tx.execute(sql`INSERT INTO service_deposit_refund_instructions
-    (tenant_id, deposit_id, refund_id, selected_by, method, destination, bank_account_id)
-    VALUES (${sql.param(a.tenantId)}, ${sql.param(depositId)}, ${sql.param(refundId)}, ${sql.param(a.actor)},
+    (tenant_id, deposit_id, refund_id, branch_id, selected_by, method, destination, bank_account_id)
+    VALUES (${sql.param(a.tenantId)}, ${sql.param(depositId)}, ${sql.param(refundId)}, ${sql.param(a.east)}, ${sql.param(a.actor)},
       'credit', NULL, NULL)`)), /SERVICE_DEPOSIT_REFUND_INSTRUCTION_POLICY_INVALID/)
   expect((await pg.query('SELECT count(*)::int AS count FROM service_deposit_refund_instructions WHERE deposit_id=$1',
     [depositId])).rows).toEqual([{ count: 0 }])
@@ -106,8 +106,8 @@ it('never pays the excess of a sale with another method (P1-3)', async () => {
     await tx.query('UPDATE service_deposits SET version = version + 1 WHERE id=$1', [depositId])
   })
   await expectRefusal(withTenant(session(a), tx => tx.execute(sql`INSERT INTO service_deposit_refund_instructions
-    (tenant_id, deposit_id, refund_id, selected_by, method, destination, bank_account_id)
-    VALUES (${sql.param(a.tenantId)}, ${sql.param(depositId)}, ${sql.param(refundId)}, ${sql.param(a.actor)},
+    (tenant_id, deposit_id, refund_id, branch_id, selected_by, method, destination, bank_account_id)
+    VALUES (${sql.param(a.tenantId)}, ${sql.param(depositId)}, ${sql.param(refundId)}, ${sql.param(a.east)}, ${sql.param(a.actor)},
       'bank_transfer', 'GB82WEST12345698765432', ${sql.param(a.bank)})`)),
   /SERVICE_DEPOSIT_REFUND_INSTRUCTION_POLICY_INVALID/)
 }, 60000)
@@ -157,9 +157,9 @@ it('lets a company whose deposit was settled by the store credit be deleted (P1-
   // The staff turned the money of the returned deposit into the store credit
   // of the customer: the request is settled and the deposit is settled too.
   await pg.transaction(async tx => {
-    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,
-      method,state,evidence,version) VALUES ($1,$2,$3,$4,$5,'credit','selected',NULL,2)`,
-    [randomUUID(), a.tenantId, depositId, refundId, a.actor])
+    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,branch_id,selected_by,
+      method,state,evidence,version) VALUES ($1,$2,$3,$4,$5,$6,'credit','selected',NULL,2)`,
+    [randomUUID(), a.tenantId, depositId, refundId, a.east, a.actor])
     await tx.query(`INSERT INTO customer_credit_transactions (id,tenant_id,customer_id,type,amount,balance_after,
       reference_type,reference_id,created_by) VALUES ($1,$2,$3,'add','2.000','2.000','service_deposit',$4,$5)`,
     [creditId, a.tenantId, a.customer, depositId, a.actor])

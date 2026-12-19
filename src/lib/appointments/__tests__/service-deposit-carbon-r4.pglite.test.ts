@@ -89,9 +89,9 @@ async function seedDepositWithInstruction(company: {
       branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'cancel','2.000','KWD',$4,$5,
       'Paid back','due')`,
     [refundId, company.tenantId, depositId, company.east, company.actor])
-    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,method)
-      VALUES ($1,$2,$3,$4,$5,'cash')`,
-    [instructionId, company.tenantId, depositId, refundId, company.actor])
+    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,branch_id,selected_by,method)
+      VALUES ($1,$2,$3,$4,$5,$6,'cash')`,
+    [instructionId, company.tenantId, depositId, refundId, company.east, company.actor])
     await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
   })
   return { depositId, collect, refundId, instructionId }
@@ -319,8 +319,8 @@ it('leaves the excess of a sale in a request when the deposit already carries an
     await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
       branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,$4,'adjustment','0.500','KWD',$5,$6,$6,
       'Approved partial refund','due')`, [adjustmentId, a.tenantId, depositId, randomUUID(), a.east, a.actor])
-    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,method)
-      VALUES ($1,$2,$3,$4,$5,'cash')`, [instructionId, a.tenantId, depositId, adjustmentId, a.actor])
+    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,branch_id,selected_by,method)
+      VALUES ($1,$2,$3,$4,$5,$6,'cash')`, [instructionId, a.tenantId, depositId, adjustmentId, a.east, a.actor])
     await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
   })
 

@@ -10276,6 +10276,7 @@ export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   depositId: uuid('deposit_id').notNull(),
   refundId: uuid('refund_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
   selectedBy: uuid('selected_by').notNull(),
   bankAccountId: uuid('bank_account_id'),
   method: text('method').notNull(),
@@ -10291,6 +10292,8 @@ export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_
   // The database prints the list of the states as an ANY over an array, so
   // the predicate is written the way the catalog reads it back.
   uniqueIndex('service_deposit_refund_open_key').on(table.tenantId, table.depositId).where(sql`state = ANY (ARRAY['selected', 'uncertain'])`),
+  uniqueIndex('service_deposit_instruction_cash_voucher_key').on(table.tenantId, table.branchId, table.evidence)
+    .where(sql`state = 'confirmed' AND method = 'cash'`),
   uniqueIndex('service_deposit_instruction_transfer_key').on(table.tenantId, table.bankAccountId,
     sql`lower(btrim(evidence))`).where(sql`state = 'confirmed' AND method IN ('wamd', 'bank_transfer')`),
   foreignKey({ name: 'deposit_instruction_refund_fk', columns: [table.tenantId, table.depositId, table.refundId],
@@ -10299,6 +10302,8 @@ export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_
     foreignColumns: [users.tenantId, users.id] }),
   foreignKey({ name: 'deposit_instruction_account_fk', columns: [table.tenantId, table.bankAccountId],
     foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+  foreignKey({ name: 'deposit_instruction_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
   check('deposit_instruction_method', sql`
     (method = 'cash' AND destination IS NULL AND bank_account_id IS NULL)
     OR (method = 'credit' AND destination IS NULL AND bank_account_id IS NULL)

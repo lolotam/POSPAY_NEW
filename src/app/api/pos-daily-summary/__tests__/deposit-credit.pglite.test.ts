@@ -96,9 +96,9 @@ async function seedDepositWithCredit(company: {
     await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
       branch_id,requested_by,reason,state) VALUES ($1,$2,$3,gen_random_uuid(),'return','2.000','KWD',$4,$5,'Paid back','due')`,
     [refundId, company.tenantId, depositId, company.east, company.actor])
-    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,selected_by,
-      method,state,evidence,version) VALUES ($1,$2,$3,$4,$5,'credit','selected',NULL,2)`,
-    [randomUUID(), company.tenantId, depositId, refundId, company.actor])
+    await tx.query(`INSERT INTO service_deposit_refund_instructions (id,tenant_id,deposit_id,refund_id,branch_id,selected_by,
+      method,state,evidence,version) VALUES ($1,$2,$3,$4,$5,$6,'credit','selected',NULL,2)`,
+    [randomUUID(), company.tenantId, depositId, refundId, company.east, company.actor])
     await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
   })
   await pg.transaction(async tx => {

@@ -155,7 +155,7 @@ export function refundConflict(error: unknown) {
   return hasBookingConstraint(error, '23505', ['service_deposit_event_transfer_key',
     'service_deposit_event_cash_voucher_key', 'service_deposit_event_refund_key',
     'service_deposit_event_refund_transfer_key', 'service_deposit_instruction_transfer_key',
-    'service_deposit_refund_open_key',
+    'service_deposit_instruction_cash_voucher_key', 'service_deposit_refund_open_key',
     'service_deposit_refund_operation_key'])
     ? bookingFailure('DEPOSIT_REFUND_ALREADY_RECORDED', 409) : null
 }
@@ -256,7 +256,7 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
         : await readDepositBankMode(tx, tenantId, method, true, refund.currency)
       if (method !== 'cash' && method !== 'credit' && !account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
       await tx.insert(serviceDepositRefundInstructions).values({
-        tenantId, depositId: deposit.id, refundId, selectedBy: access.actor.id, method, destination, bankAccountId: account,
+        tenantId, depositId: deposit.id, refundId, branchId: refund.branchId, selectedBy: access.actor.id, method, destination, bankAccountId: account,
       })
       return bookingSuccess({ id: refundId, state: 'selected', version: 2, method, maskedDestination: mask(destination) })
     }

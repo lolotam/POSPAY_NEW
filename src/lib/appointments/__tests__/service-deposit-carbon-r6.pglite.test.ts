@@ -30,13 +30,16 @@ async function seedCompany() {
   return company
 }
 
-async function seedDepositWithReceipts(company: Company, appointmentId: string, amounts: string[]) {
+async function seedDepositWithReceipts(company: Company, appointmentId: string, amounts: string[],
+  options: { branch?: string; actor?: string } = {}) {
+  const branch = options.branch ?? company.east
+  const actor = options.actor ?? company.actor
   const depositId = randomUUID()
   const total = amounts.reduce((sum, amount) => sum + Number(amount), 0).toFixed(3)
   await pg.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
     agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',$5,$5,$6,'awaiting',$7)`,
-  [depositId, company.tenantId, appointmentId, company.customer, total, CURRENCY, company.actor])
-  const session = { user: { tenantId: company.tenantId, id: company.actor } }
+  [depositId, company.tenantId, appointmentId, company.customer, total, CURRENCY, actor])
+  const session = { user: { tenantId: company.tenantId, id: actor } }
   const receiptIds: string[] = []
   let collected = 0
   let sequence = 0
@@ -50,7 +53,7 @@ async function seedDepositWithReceipts(company: Company, appointmentId: string, 
         await tx.execute(sql`INSERT INTO service_deposit_events (id,tenant_id,deposit_id,sequence,operation_id,
           kind,amount,currency,branch_id,actor_id,actor_kind,approver_id,reason,approval_evidence,posting_state,
           occurred_at) VALUES (${approveId},${company.tenantId},${depositId},${sequence},gen_random_uuid(),
-          'approve','0.000',${CURRENCY},${company.east},${company.actor},'staff',${company.actor},
+          'approve','0.000',${CURRENCY},${branch},${actor},'staff',${actor},
           'Approved increase','{}','not_applicable',now())`)
       })
     }
@@ -61,30 +64,33 @@ async function seedDepositWithReceipts(company: Company, appointmentId: string, 
     await withTenant(session, async tx => {
       await appendDepositEvent(tx, {
         id: eventId, tenantId: company.tenantId, depositId, sequence,
-        operationId: randomUUID(), kind, amount, currency: CURRENCY, branchId: company.east,
-        actorId: company.actor, actorKind: 'staff', method: 'bank_transfer', tenderAccountId: company.bank,
-        transferReference: 'receipt-' + index, postingState: 'posted', advanceAccountId: company.advance,
+        operationId: randomUUID(), kind, amount, currency: CURRENCY, branchId: branch,
+        actorId: actor, actorKind: 'staff', method: 'bank_transfer', tenderAccountId: company.bank,
+        transferReference: 'receipt-' + depositId + '-' + index, postingState: 'posted', advanceAccountId: company.advance,
         occurredAt: new Date(),
-        ...(approveId ? { sourceEventId: approveId, approverId: company.actor, reason: 'Approved increase' } : {}),
+        ...(approveId ? { sourceEventId: approveId, approverId: actor, reason: 'Approved increase' } : {}),
       }, {
-        appointmentId, customerId: company.customer, collectingBranchId: company.east,
-        currentBookingBranchId: company.east, initiatorId: company.actor, purpose: 'collection',
+        appointmentId, customerId: company.customer, collectingBranchId: branch,
+        currentBookingBranchId: branch, initiatorId: actor, purpose: 'collection',
         status: 'collected', beforeLiability: '0.000', afterLiability: amount,
       }, { date: '2026-12-20', tenderAccountId: company.bank, originalAdvanceAccountId: company.advance })
       await tx.execute(sql`UPDATE service_deposits SET collected=${collected.toFixed(3)},
-        state='held', collecting_branch_id=${company.east} WHERE id=${depositId}`)
+        state='held', collecting_branch_id=${branch} WHERE id=${depositId}`)
     })
   }
   return { depositId, receiptIds }
 }
 
-async function createRefundRequest(company: Company, depositId: string, amount: string) {
+async function createRefundRequest(company: Company, depositId: string, amount: string,
+  options: { branch?: string; actor?: string } = {}) {
+  const branch = options.branch ?? company.east
+  const actor = options.actor ?? company.actor
   const refundId = randomUUID()
   await pg.transaction(async tx => {
     await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,
       amount,currency,branch_id,requested_by,approved_by,reason,state)
       VALUES ($1,$2,$3,gen_random_uuid(),'adjustment',$4,$5,$6,$7,$7,'Approved decrease','due')`,
-    [refundId, company.tenantId, depositId, amount, CURRENCY, company.east, company.actor])
+    [refundId, company.tenantId, depositId, amount, CURRENCY, branch, actor])
     await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [depositId])
   })
   return refundId
@@ -104,6 +110,20 @@ async function selectAndConfirm(company: Company, appointmentId: string, refundI
   return confirmed
 }
 
+async function selectAndConfirmCash(company: Company, appointmentId: string, refundId: string,
+  amount: string, reference: string,
+  options: { actor?: string; register?: { openingId: string; profileId: string } } = {}) {
+  login(company, options.actor ?? company.actor)
+  const register = options.register ?? company.register
+  const params = Promise.resolve({ id: appointmentId, refundId })
+  const selected = await selectRefund(request('POST', {
+    version: 1, method: 'cash', amount,
+  }, randomUUID()), { params })
+  expect(selected.status).toBe(200)
+  return confirmRefund(request('POST', {
+    version: 2, reference, confirmed: true, openingId: register.openingId, profileId: register.profileId,
+  }, randomUUID()), { params })
+}
 async function balanceOf(accountId: string) {
   const row = (await pg.query<{ debit: string; credit: string }>(
     'SELECT COALESCE(SUM(debit),0) AS debit, COALESCE(SUM(credit),0) AS credit FROM gl_entries WHERE account_id=$1',
@@ -200,3 +220,82 @@ it('refuses the same transfer reference on another refund request (finding 1)', 
     "SELECT source_event_id FROM service_deposit_events WHERE deposit_id=$1 AND kind='refund' ORDER BY sequence",
     [depositId])).rows).toEqual([{ source_event_id: receiptIds[0] }])
 }, 120000)
+
+it('records one cash voucher per branch for a multi-receipt refund and refuses it on another refund (finding 2)', async () => {
+  const company = await seedCompany()
+  const appointmentId = await reserveFixture(pg.query.bind(pg), company, { day: '2099-01-02' })
+  const { depositId, receiptIds } = await seedDepositWithReceipts(company, appointmentId, ['1.000', '2.000', '1.000'])
+  const voucher = 'CV-2026-001'
+  const firstRefund = await createRefundRequest(company, depositId, '3.000')
+  const first = await selectAndConfirmCash(company, appointmentId, firstRefund, '3.000', voucher)
+  expect(first.status).toBe(200)
+
+  // ONE cash voucher pays a refund funded by more than one receipt: the
+  // instruction of the request is one row, and the events name each receipt.
+  const firstEvents = (await pg.query<{ source_event_id: string; reference: string; method: string; branch_id: string }>(
+    `SELECT source_event_id, reference, method, branch_id FROM service_deposit_events
+     WHERE refund_id=$1 AND kind='refund' ORDER BY sequence`, [firstRefund])).rows
+  expect(firstEvents).toEqual([
+    { source_event_id: receiptIds[0], reference: voucher, method: 'cash', branch_id: company.east },
+    { source_event_id: receiptIds[1], reference: voucher, method: 'cash', branch_id: company.east },
+  ])
+  expect((await pg.query('SELECT state, evidence, branch_id FROM service_deposit_refund_instructions WHERE refund_id=$1',
+    [firstRefund])).rows).toEqual([{ state: 'confirmed', evidence: voucher, branch_id: company.east }])
+
+  // Another refund of the SAME branch may not reuse the voucher, even when it
+  // is funded by the receipt the first payout did not touch.
+  const secondRefund = await createRefundRequest(company, depositId, '1.000')
+  const second = await selectAndConfirmCash(company, appointmentId, secondRefund, '1.000', voucher)
+  expect(second.status).toBe(409)
+  expect(await second.json()).toEqual({ code: 'DEPOSIT_REFUND_ALREADY_RECORDED' })
+  expect((await pg.query('SELECT state, evidence FROM service_deposit_refund_instructions WHERE refund_id=$1',
+    [secondRefund])).rows).toEqual([{ state: 'selected', evidence: null }])
+  expect((await pg.query("SELECT count(*)::int AS count FROM service_deposit_events WHERE refund_id=$1 AND kind='refund'",
+    [secondRefund])).rows).toEqual([{ count: 0 }])
+}, 120000)
+
+it('allows one cash voucher in another branch but refuses a second refund in the same branch (finding 2)', async () => {
+  const company = await seedCompany()
+  const voucher = 'CV-2026-002'
+
+  // The first branch records the voucher once.
+  const eastAppointment = await reserveFixture(pg.query.bind(pg), company, { day: '2099-01-02' })
+  const eastDeposit = await seedDepositWithReceipts(company, eastAppointment, ['1.000'])
+  const eastRefund = await createRefundRequest(company, eastDeposit.depositId, '1.000')
+  const east = await selectAndConfirmCash(company, eastAppointment, eastRefund, '1.000', voucher)
+  expect(east.status).toBe(200)
+
+  // The same voucher number in another branch has its own scope.
+  const westAppointment = await reserveFixture(pg.query.bind(pg), company, {
+    day: '2099-01-02', branch: company.west, staff: company.otherStaff,
+  })
+  const westDeposit = await seedDepositWithReceipts(company, westAppointment, ['1.000', '1.000'], {
+    branch: company.west, actor: company.otherStaff,
+  })
+  const westFirstRefund = await createRefundRequest(company, westDeposit.depositId, '1.000', {
+    branch: company.west, actor: company.otherStaff,
+  })
+  const westFirst = await selectAndConfirmCash(company, westAppointment, westFirstRefund, '1.000', voucher, {
+    actor: company.otherStaff, register: company.otherRegister,
+  })
+  expect(westFirst.status).toBe(200)
+
+  // A second refund of the same (west) branch may not reuse it.
+  const westSecondRefund = await createRefundRequest(company, westDeposit.depositId, '1.000', {
+    branch: company.west, actor: company.otherStaff,
+  })
+  const westSecond = await selectAndConfirmCash(company, westAppointment, westSecondRefund, '1.000', voucher, {
+    actor: company.otherStaff, register: company.otherRegister,
+  })
+  expect(westSecond.status).toBe(409)
+  expect(await westSecond.json()).toEqual({ code: 'DEPOSIT_REFUND_ALREADY_RECORDED' })
+  const instructions = (await pg.query<{ refund_id: string; state: string; evidence: string | null; branch_id: string }>(
+    `SELECT refund_id, state, evidence, branch_id FROM service_deposit_refund_instructions
+     WHERE refund_id = ANY($1::uuid[])`, [[eastRefund, westFirstRefund, westSecondRefund]])).rows
+  expect(instructions).toHaveLength(3)
+  expect(instructions).toEqual(expect.arrayContaining([
+    { refund_id: eastRefund, state: 'confirmed', evidence: voucher, branch_id: company.east },
+    { refund_id: westFirstRefund, state: 'confirmed', evidence: voucher, branch_id: company.west },
+    { refund_id: westSecondRefund, state: 'selected', evidence: null, branch_id: company.west },
+  ]))
+})
