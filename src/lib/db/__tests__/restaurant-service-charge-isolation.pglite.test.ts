@@ -108,23 +108,37 @@ describe('two-tenant service charge isolation', () => {
   })
 
   it('persists part service shares per tenant and refuses references across tenants', async () => {
-    const orderId = f.a1.order.id
+    const tenantId = f.a.tenantId
+    const tableId = crypto.randomUUID()
+    await pg.query('insert into restaurant_tables(id,tenant_id,name) values ($1,$2,$3)', [tableId, tenantId, tableId])
+    const orderId = await order(tenantId, f.a1.branchId, { table_id: tableId })
+    const lineId = crypto.randomUUID()
     const partId = crypto.randomUUID()
-    await pg.query(
-      `insert into restaurant_bill_parts
-        (id, tenant_id, branch_id, order_id, part_no, mode, subtotal, discount_amount, tax_amount,
-         tax_breakdown, tip_amount, service_amount, total, created_by)
-       values ($1,$2,$3,$4,1,'equal',5.000,0,0,'[]'::jsonb,0,'0.625',5.625,$5)`,
-      [partId, f.a.tenantId, f.a1.branchId, orderId, f.cashier],
-    )
-    await pg.query(
-      `insert into restaurant_bill_part_lines
-        (tenant_id, branch_id, order_id, part_id, restaurant_order_item_id, quantity_numerator,
-         quantity_denominator, posting_quantity, gross_amount, discount_amount, service_eligible_base,
-         tax_amount, tax_breakdown, total)
-       values ($1,$2,$3,$4,$5,1,1,'1.000',5.000,0,'5.000',0,'[]'::jsonb,5.000)`,
-      [f.a.tenantId, f.a1.branchId, orderId, partId, f.a1.line.id],
-    )
+    await pg.transaction(async tx => {
+      await tx.query(
+        `insert into restaurant_order_items (id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+         values ($1,$2,$3,$4,'Hummus',2,5.000)`, [lineId, tenantId, orderId, f.a1.line.itemId],
+      )
+      await tx.query(
+        `update restaurant_orders set split_mode='equal', split_currency='KWD',
+         split_allocation_digest=repeat('a',64) where tenant_id=$1 and id=$2`, [tenantId, orderId],
+      )
+      for (const [index, id] of [partId, crypto.randomUUID()].entries()) {
+        await tx.query(
+          `insert into restaurant_bill_parts (id,tenant_id,branch_id,order_id,part_no,mode,subtotal,
+             discount_amount,tax_amount,tax_breakdown,tip_amount,service_amount,total,created_by)
+           values ($1,$2,$3,$4,$5,'equal',5.000,0,0,'[]',0,0.625,5.625,$6)`,
+          [id, tenantId, f.a1.branchId, orderId, index + 1, f.cashier],
+        )
+        await tx.query(
+          `insert into restaurant_bill_part_lines (tenant_id,branch_id,order_id,part_id,restaurant_order_item_id,
+             quantity_numerator,quantity_denominator,posting_quantity,gross_amount,discount_amount,
+             service_eligible_base,tax_amount,tax_breakdown,total)
+           values ($1,$2,$3,$4,$5,1,1,1.000,5.000,0,5.000,0,'[]',5.000)`,
+          [tenantId, f.a1.branchId, orderId, id, lineId],
+        )
+      }
+    })
     const { rows } = await pg.query(
       `select p.service_amount, l.service_eligible_base from restaurant_bill_parts p
        join restaurant_bill_part_lines l on l.part_id = p.id where p.id=$1`, [partId],

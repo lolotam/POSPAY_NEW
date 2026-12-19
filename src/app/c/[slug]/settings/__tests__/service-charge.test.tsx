@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -85,8 +85,9 @@ describe('restaurant service charge settings component', () => {
     const save = await screen.findByTestId('service-charge-save')
     await waitFor(() => expect(save).not.toBeDisabled())
     const input = screen.getByTestId('service-charge-percentage')
-    fireEvent.change(input, { target: { value: '0' } })
     const user = userEvent.setup()
+    await user.clear(input)
+    await user.type(input, '0')
     await user.click(save)
     expect(await screen.findByTestId('service-charge-status')).toHaveTextContent(/valid/i)
     expect(fetchMock).toHaveBeenCalledTimes(1)

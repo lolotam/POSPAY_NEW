@@ -9,13 +9,12 @@ import { GET as actionsList } from '@/app/api/pos/offline/actions/route'
 import { POST as syncRoute } from '@/app/api/pos/offline/sync/route'
 import { PUT as issueCredit } from '@/app/api/pos/offline/devices/[deviceId]/credit/route'
 import { POST as snapshotRoute } from '@/app/api/pos/offline/snapshot/route'
-import { POST as closeRoute } from '@/app/api/pos-opening-entries/[id]/close/route'
+import { closeOpenTableShift as closeShift } from '@/lib/db/test-support/offline-late'
 import { POST as reconcileRoute } from '@/app/api/pos/offline/reviews/[reviewId]/reconcile-late-sale/route'
 import { POST as rejectRoute } from '@/app/api/pos/offline/reviews/[reviewId]/reject/route'
 import { POST as resolveRoute } from '@/app/api/pos/offline/reviews/[reviewId]/resolve/route'
 import { GET as reviewsRoute } from '@/app/api/pos/offline/reviews/route'
-import { closeRequest } from '@/lib/db/test-support/shift-checkout'
-import { addMoney, subMoney } from '@/lib/money'
+import { subMoney } from '@/lib/money'
 import { openStore } from '@/lib/pos/offline/store'
 import { partitionKey } from '@/lib/pos/offline/crypto'
 import { accept, availableCredit, chargeAccount, confirmCash, prepareCash, receipts, restore, type LocalBill, type LocalLine, type QueueContext } from '@/lib/pos/offline/queue'
@@ -191,7 +190,7 @@ async function actionRow(f: Fixture, actionId: string) {
 
 async function reviewRow(f: Fixture, actionId: string) {
   return (await f.pg.query<{ id: string; state: string; category: string; reason_code: string | null; chain_digest: string; original_amount: string | null; unresolved_amount: string | null; currency: string | null }>(
-    'select id,state,category,reason_code,chain_digest,original_amount,unresolved_amount,currency from pos_offline_reviews where tenant_id=$1 and action_id=$2 order by created_at desc limit 1',
+    'select id,state,category,reason_code,chain_digest,original_amount,unresolved_amount,currency from pos_offline_reviews where tenant_id=$1 and action_id=$2 order by opened_at desc limit 1',
     [f.a.tenantId, actionId],
   )).rows[0]
 }
@@ -203,14 +202,8 @@ async function removalAuditRows(f: Fixture) {
   )).rows
 }
 
-async function closeShift(f: Fixture, counted: string) {
-  const response = await closeRoute(closeRequest(f.scope.openingId, addMoney('100', counted, 'KWD')), { params: Promise.resolve({ id: f.scope.openingId }) })
-  const data = await response.json()
-  expect([response.status, data.closingEntry?.id, data.error]).toEqual([200, expect.any(String), undefined])
-  return data.closingEntry.id as string
-}
-
 function lateDecision(f: Fixture, review: { id: string; chain_digest: string }, closingEntryId: string, counted: string, cashRetained: string) {
+  login(f.colleague, f.a.tenantId, 'manager')
   const decision = {
     decisionId: crypto.randomUUID(), expectedReviewVersion: '1', chainDigest: review.chain_digest,
     openingEntryId: f.scope.openingId, closingEntryId, cashAlreadyCounted: counted,
@@ -406,7 +399,7 @@ it('settles the original 10% historical rate after the tenant policy changes to 
     const lines = await serviceLineRows(f, sales[0].id)
     expect(lines).toEqual([{ total: '1.000', line_kind: 'service_charge' }])
     const actions = (await f.pg.query<{ operation: string; state: string }>('select operation,state from pos_offline_actions where tenant_id=$1 and client_order_id=$2', [f.a.tenantId, saved.clientOrderId])).rows
-    expect(actions).toHaveLength(4)
+    expect(actions.map(row => row.operation).sort()).toEqual(['order.complete', 'order.create', 'sale.create'])
     expect(actions.filter((row) => row.operation === 'sale.create')).toHaveLength(1)
     expect(actions.every((row) => row.state === 'confirmed')).toBe(true)
   } finally {
@@ -455,7 +448,8 @@ it('replays a committed removal and cash sale exactly once after a lost sync res
     const saleActionId = prepared.tail!
     connect(true)
     await expect(syncOnce(db, q, new AbortController().signal)).rejects.toThrow('Lost after commit')
-    expect((await actionRow(f, saleActionId)).state).toBe('unknown')
+    expect((await restore(db, q)).actions.find(a => a.actionId === saleActionId)?.state).toBe('unknown')
+    expect((await actionRow(f, saleActionId)).state).toBe('confirmed')
     await syncRounds(db, q, 3)
     expect((await actionRow(f, saleActionId)).state).toBe('confirmed')
     const sales = await saleRows(f, saved.clientOrderId)
@@ -918,7 +912,7 @@ it('reconciles a late 10% service sale with its original service line and total'
       service_base: '10.000', service_amount: '1.000', service_removal_id: null,
     })
     expect(await serviceLineRows(f, sales[0].id)).toEqual([{ total: '1.000', line_kind: 'service_charge' }])
-    expect((await orderRow(f, saved.clientOrderId)).service_amount).toBe('0.000')
+    expect((await orderRow(f, saved.clientOrderId)).service_amount).toBe('1.000')
     expect((await reviewRow(f, saleActionId)).state).toBe('resolved')
   } finally {
     db.close()

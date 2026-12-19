@@ -43,7 +43,7 @@ function receipt(sale: ReceiptSale, options: Partial<ReceiptOptions> = {}) {
 
 test('prints one financial service row and never a dedicated service product row', () => {
   const { html } = receipt(chargedSale())
-  expect(html.split('service.serviceCharge{"rate":"10%"}')).toHaveLength(2)
+  expect(html.split('service.serviceCharge{&quot;rate&quot;:&quot;10%&quot;}')).toHaveLength(2)
   expect(html).not.toContain('Service charge')
   expect(html).toContain('Hummus')
   expect(html).toContain('10.000')

@@ -123,7 +123,7 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
     discountAmount: '0.000',
     taxAmount: '0.300',
     tipAmount: '0.000',
-    serviceAmount: '0.000',
+    serviceAmount: null,
     total: '3.550',
     taxBreakdown: [{ taxName: expect.stringMatching(/^[AB]$/), rate: 5,
       accountId: f.accounts.accounts.income, includedInPrice: false, amount: '0.300' }],

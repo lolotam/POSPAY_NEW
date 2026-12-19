@@ -81,10 +81,10 @@ describe('service charge settings API', () => {
     expect(await high.json()).toMatchObject({ enabled: true, percentage: '100.00', revision: '2' })
     const disable = await policyRequest({ enabled: false, expectedRevision: '2' })
     expect(disable.status).toBe(200)
-    const rows = await pg.query<{ service_charge_enabled: boolean; service_charge_rate_bps: number | null; service_charge_revision: string }>(
+    const rows = await pg.query<{ service_charge_enabled: boolean; service_charge_rate_bps: number | null; service_charge_revision: number }>(
       'select service_charge_enabled, service_charge_rate_bps, service_charge_revision from tenants where id=$1', [f.a.tenantId],
     )
-    expect(rows.rows[0]).toEqual({ service_charge_enabled: false, service_charge_rate_bps: null, service_charge_revision: '3' })
+    expect(rows.rows[0]).toEqual({ service_charge_enabled: false, service_charge_rate_bps: null, service_charge_revision: 3 })
   })
 
   it('refuses invalid rates and prohibited overrides', async () => {
@@ -106,15 +106,16 @@ describe('service charge settings API', () => {
     const stale = await policyRequest({ enabled: true, percentage: '15', expectedRevision: '0' })
     expect(stale.status).toBe(409)
     expect(await stale.json()).toMatchObject({ code: 'CONFLICT' })
-    const rows = await pg.query<{ service_charge_rate_bps: number; service_charge_revision: string }>(
+    const rows = await pg.query<{ service_charge_rate_bps: number; service_charge_revision: number }>(
       'select service_charge_rate_bps, service_charge_revision from tenants where id=$1', [f.a.tenantId],
     )
-    expect(rows.rows[0]).toEqual({ service_charge_rate_bps: 1250, service_charge_revision: '1' })
+    expect(rows.rows[0]).toEqual({ service_charge_rate_bps: 1250, service_charge_revision: 1 })
   })
 
   it('refuses a role without manageSettings and a branch-scoped session', async () => {
-    await pg.query("update users set role='cashier' where id=$1", [f.waiter])
-    ;(authWithCompany as jest.Mock).mockResolvedValue(session(f.waiter))
+    const cashier = await f.a.actor('settings-cashier')
+    await pg.query("update users set role='cashier' where id=$1", [cashier])
+    ;(authWithCompany as jest.Mock).mockResolvedValue(session(cashier, { role: 'cashier', isOwner: false }))
     const forbidden = await policyRequest({ enabled: true, percentage: '10', expectedRevision: '0' })
     expect(forbidden.status).toBe(403)
     expect(await forbidden.json()).toMatchObject({ code: 'SERVICE_CHARGE_FORBIDDEN' })
@@ -128,10 +129,10 @@ describe('service charge settings API', () => {
     mockActivity.mockRejectedValueOnce(new Error('audit unavailable'))
     const response = await policyRequest({ enabled: true, percentage: '10', expectedRevision: '0' })
     expect(response.status).toBe(500)
-    const rows = await pg.query<{ service_charge_enabled: boolean; service_charge_rate_bps: number | null; service_charge_revision: string }>(
+    const rows = await pg.query<{ service_charge_enabled: boolean; service_charge_rate_bps: number | null; service_charge_revision: number }>(
       'select service_charge_enabled, service_charge_rate_bps, service_charge_revision from tenants where id=$1', [f.a.tenantId],
     )
-    expect(rows.rows[0]).toEqual({ service_charge_enabled: false, service_charge_rate_bps: null, service_charge_revision: '0' })
+    expect(rows.rows[0]).toEqual({ service_charge_enabled: false, service_charge_rate_bps: null, service_charge_revision: 0 })
   })
 
   it('keeps the same policy for both branches of the company', async () => {

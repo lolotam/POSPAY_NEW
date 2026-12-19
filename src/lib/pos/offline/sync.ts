@@ -75,8 +75,9 @@ export function pendingBatch(actions:Pending[]){
  for(const row of actions){
    // A rejected parent still needs its descendants uploaded for server review.
    if(settled.has(row.actionId))continue
+   const waitForParent=row.operation==='kitchen.handoff'||(row.operation==='service.remove'&&row.state==='blocked')
    if(!retryable.has(row.state)||row.dependsOn.some(id=>blocked.has(id)||
-      (row.operation==='kitchen.handoff'&&!settled.has(id)))){
+      (waitForParent&&!settled.has(id)))){
      blocked.add(row.actionId);continue
    }
    const item:Partial<Pending>={...row}

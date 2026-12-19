@@ -117,7 +117,7 @@ describe('stored-line service evidence', () => {
       .toBe('1.675')
     expect(eligibleGoodsLineBase(serviceLine('1.000'), CURRENCY)).toBe('0.000')
     expect(eligibleGoodsLineBase(
-      goods({ serviceEligibleBase: null, total: '2.000', discount: '0.250', taxAmount: '0.000',
+      goods({ serviceEligibleBase: null, unitPrice: '2.000', total: '1.750', discount: '0.250', taxAmount: '0.000',
         taxBreakdown: [{ amount: '0.075', includedInPrice: true }] }),
       CURRENCY,
     )).toBe('1.675')

@@ -10,7 +10,7 @@ import {batch} from '@/lib/validation/schemas/offline-pos'
 export async function POST(request:Request){
  if(Number(request.headers.get('content-length'))>2097152|| (await request.clone().arrayBuffer()).byteLength>2097152)
    return NextResponse.json({error:'BATCH_LIMIT'},{status:413})
- const parsed=await validateBody(request,batch,{keepNulls:true})
+ const parsed=await validateBody(request,batch,{keepNulls:true,preserveBlankFields:['reason']})
  if(!parsed.success)return parsed.response
  const {actions,chains,deviceId,currentGrantId}=parsed.data
  const results=[]

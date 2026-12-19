@@ -181,6 +181,10 @@ describe('invoice line and ledger classification', () => {
     const tenantId = f.a.tenantId
     const saleId = await sale(tenantId, f.a1.branchId)
     await pg.query(
+      `update sales set subtotal=1.250, total=2.500, service_policy_revision=1,
+       service_rate_bps=10000, service_base=1.250, service_amount=1.250 where id=$1`, [saleId],
+    )
+    await pg.query(
       `insert into sale_items (tenant_id, sale_id, item_name, quantity, unit_price, total, line_kind)
        values ($1,$2,'Service charge','1.000','1.250','1.250','service_charge')`,
       [tenantId, saleId],

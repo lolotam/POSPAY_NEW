@@ -3,6 +3,43 @@ import { seedSplitFixture, splitCurrencies } from './restaurant-bill-split-fixtu
 
 export type ServiceChargeFixtureCurrency = (typeof splitCurrencies)[number]
 
+/** Pending credit invoice for the first of two equal, undiscounted shares. */
+export async function insertPendingServicePart(pg: PGlite, tenantId: string, orderId: string, actorId: string) {
+  const saleId = crypto.randomUUID()
+  await pg.transaction(async tx => {
+    const sale = await tx.query(
+      `insert into sales (id,tenant_id,invoice_no,branch_id,restaurant_order_id,restaurant_order_no,
+         restaurant_order_type,restaurant_bill_part_id,restaurant_part_no,restaurant_part_count,
+         restaurant_part_mode,restaurant_allocated_total,restaurant_allocated_tip,restaurant_added_tip,
+         restaurant_loyalty_reduction,restaurant_receipt_evidence,status,is_return,subtotal,total,paid_amount,
+         payment_method,created_by,service_policy_revision,service_rate_bps,service_base,service_amount)
+       select $1,p.tenant_id,$2,p.branch_id,o.id,o.order_no,o.order_type,p.id,p.part_no,2,
+         p.mode,p.total,p.tip_amount,0,0,'{}','pending',false,p.subtotal,p.total,0,
+         'credit',$3,o.service_policy_revision,o.service_rate_bps,p.subtotal,p.service_amount
+       from restaurant_bill_parts p join restaurant_orders o on o.tenant_id=p.tenant_id and o.id=p.order_id
+       where p.tenant_id=$4 and p.order_id=$5 and p.part_no=1 returning total,service_amount`,
+      [saleId, 'INV-' + saleId, actorId, tenantId, orderId],
+    )
+    expect(sale.rows).toEqual([{ total: '5.500', service_amount: '0.500' }])
+    await tx.query(
+      `insert into sale_items (tenant_id,sale_id,item_id,item_name,quantity,unit_price,total,line_kind,
+         service_eligible_base,restaurant_branch_id,restaurant_order_id,restaurant_bill_part_id,
+         restaurant_bill_part_line_id,restaurant_order_item_id)
+       select l.tenant_id,s.id,i.item_id,i.item_name,l.posting_quantity,i.unit_price,l.gross_amount,'goods',
+         l.service_eligible_base,l.branch_id,l.order_id,l.part_id,l.id,i.id
+       from sales s join restaurant_bill_part_lines l on l.tenant_id=s.tenant_id and l.part_id=s.restaurant_bill_part_id
+       join restaurant_order_items i on i.tenant_id=l.tenant_id and i.id=l.restaurant_order_item_id
+       where s.tenant_id=$1 and s.id=$2`, [tenantId, saleId],
+    )
+    await tx.query(
+      `insert into sale_items (tenant_id,sale_id,item_name,quantity,unit_price,total,line_kind)
+       select tenant_id,id,'Service charge',1,service_amount,service_amount,'service_charge'
+       from sales where tenant_id=$1 and id=$2`, [tenantId, saleId],
+    )
+  })
+  return saleId
+}
+
 /**
  * Expected-value matrix of the acceptance criteria (spec 019, US2).
  *

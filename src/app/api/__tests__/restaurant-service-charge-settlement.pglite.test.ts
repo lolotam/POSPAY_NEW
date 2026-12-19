@@ -6,6 +6,8 @@ import { POST as postSale } from '../sales/route'
 import { GET as getSale } from '../sales/[id]/route'
 
 beforeEach(async () => {
+  await pg.query('update items set track_stock=false where tenant_id=$1 and id=$2',
+    [f.a.tenantId, f.a1.line.itemId])
   await pg.query(
     `update tenants set service_charge_enabled=true, service_charge_rate_bps=1250,
       service_charge_revision=1, service_charge_updated_at=now() where id=$1`, [f.a.tenantId],
@@ -69,12 +71,12 @@ describe('service charge settlement', () => {
     expect(response.status).toBe(200)
     const { id } = await response.json()
     const { rows: [sale] } = await pg.query<{
-      total: string; change_amount: string; service_policy_revision: string;
+      total: string; change_amount: string; service_policy_revision: number;
       service_rate_bps: number; service_base: string; service_amount: string;
     }>(`select total, change_amount, service_policy_revision, service_rate_bps,
          service_base, service_amount from sales where id=$1`, [id])
     expect(sale).toEqual({
-      total: '1.406', change_amount: '0.094', service_policy_revision: '1',
+      total: '1.406', change_amount: '0.094', service_policy_revision: 1,
       service_rate_bps: 1250, service_base: '1.250', service_amount: '0.156',
     })
     const lines = await pg.query<{ line_kind: string | null; item_id: string | null; item_name: string; total: string; service_eligible_base: string | null }>(

@@ -61,7 +61,8 @@ export const preparedBody=z.discriminatedUnion('operation',[
  z.object({operation:z.literal('line.add'),body:preparedLine}),
  z.object({operation:z.literal('line.update'),body:z.object({id:uuid,quantity:z.number().int().positive().max(2147483647)}).strict()}),
  z.object({operation:z.literal('line.remove'),body:z.object({id:uuid}).strict()}),
- z.object({operation:z.literal('service.remove'),body:offlineServiceRemoveBody}),
+ // Preserve the signed reason until replay can record its specific domain refusal.
+ z.object({operation:z.literal('service.remove'),body:offlineServiceRemoveBody.extend({reason:z.unknown().optional()})}),
 ])
 
 const sequence=z.string().regex(/^[1-9]\d{0,15}$/).refine(s=>Number.isSafeInteger(Number(s)))

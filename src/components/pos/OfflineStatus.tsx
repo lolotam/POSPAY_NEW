@@ -6,7 +6,7 @@ import ar from '../../../messages/ar/pos.json'
 
 type State={actionId:string,state:string}
 export function waiting<T extends State>(actions:T[]){
- return [...new Map(actions.map(a=>[a.actionId,a])).values()].filter(a=>a.state!=='confirmed'&&a.state!=='resolved')
+ return [...new Map(actions.map(a=>[a.actionId,a])).values()].filter(a=>a.state!=='confirmed'&&a.state!=='resolved'&&a.state!=='rejected')
 }
 export function OfflineStatus({locale,actions=[]}:{locale:string,actions?:State[]}){
   const t=(locale==='ar'?ar:en).offlineRegister

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
 import { f, pg, request } from '@/lib/db/test-support/kitchen-settlement'
+import { insertPendingServicePart } from '@/lib/db/test-support/service-charge-fixture'
 import { authWithCompany } from '@/lib/auth'
 import { POST as createOrder } from '../restaurant-orders/route'
 import { POST as splitRoute } from '../restaurant-orders/[id]/split/route'
@@ -16,14 +17,6 @@ interface BillJson {
   serviceBase: string | null
   serviceRateBps: number | null
   servicePolicyRevision: number | null
-}
-
-interface PartRow {
-  id: string
-  part_no: number
-  mode: string
-  total: string
-  tip_amount: string
 }
 
 async function resetPolicy() {
@@ -83,32 +76,6 @@ async function confirmSplit(bill: BillJson, partCount = 2) {
   })
   expect(confirmed.status).toBe(200)
   return await confirmed.json() as { updatedAt: string }
-}
-
-async function firstPart(orderId: string): Promise<PartRow> {
-  const { rows } = await pg.query<PartRow>(
-    `select id, part_no, mode, total, tip_amount from restaurant_bill_parts
-     where tenant_id=$1 and order_id=$2 order by part_no asc limit 1`,
-    [f.a.tenantId, orderId],
-  )
-  return rows[0]
-}
-
-async function insertPartSale(bill: BillJson, part: PartRow) {
-  const saleId = crypto.randomUUID()
-  await pg.query(
-    `insert into sales (id, tenant_id, invoice_no, branch_id, restaurant_order_id, restaurant_order_no,
-       restaurant_order_type, restaurant_bill_part_id, restaurant_part_no, restaurant_part_count,
-       restaurant_part_mode, restaurant_allocated_total, restaurant_allocated_tip, restaurant_added_tip,
-       restaurant_loyalty_reduction, restaurant_receipt_evidence, status, is_return, total, paid_amount,
-       payment_method, created_by)
-     values ($1,$2,$3,$4,$5,$6,'dine_in',$7,$8,2,$9,$10,$11,0,0,'{}'::jsonb,'pending',false,$10,'0.000','credit',$12)`,
-    [
-      saleId, f.a.tenantId, 'INV-' + saleId, f.a1.branchId, bill.id, bill.orderNo,
-      part.id, part.part_no, part.mode, part.total, part.tip_amount, f.cashier,
-    ],
-  )
-  return saleId
 }
 
 async function insertWholeSale(bill: BillJson, input: {
@@ -194,8 +161,7 @@ describe('service charge removal lifecycle guards', () => {
   it('refuses an issued split with the payment refusal before the unpaid-split refusal', async () => {
     const bill = await createBill()
     const confirmed = await confirmSplit(bill)
-    const part = await firstPart(bill.id)
-    await insertPartSale(bill, part)
+    await insertPendingServicePart(pg, f.a.tenantId, bill.id, f.cashier)
 
     const refused = await remove(bill.id, {
       expectedUpdatedAt: confirmed.updatedAt, reason: 'Guest complaint',

@@ -350,6 +350,7 @@ export async function sellPart(
   order: TestOrder,
   part: SplitPart,
   saved: { updatedAt: string; split: { allocationDigest: string } },
+  overrides?: { total: string; amountPaid: string; additionalTipAmount: string },
 ) {
   const cartItems = part.lines.map((line) => {
     const source = order.items.find((item) => item.id === line.restaurantOrderItemId)
@@ -367,6 +368,7 @@ export async function sellPart(
     orderType: order.orderType, warehouseId: s.f.a1.warehouseId, posOpeningEntryId: s.f.openings[0].id,
     paymentMethod: 'cash', subtotal: part.subtotal, total: part.total, amountPaid: part.total,
     tipAmount: part.tipAmount,
+    ...overrides,
   })
 }
 

@@ -59,10 +59,10 @@ async function removalRequest(orderId: string, body: object) {
 }
 
 /** A settled 11.000 invoice of ten dishes with 1.000 of stored service. */
-async function chargedInvoice(s: Scenario, name: string) {
-  const dish = await createDish(s, name, '10.000')
+async function chargedInvoice(s: Scenario, name: string, unitPrice = '1.000') {
+  const dish = await createDish(s, name, unitPrice)
   const order = await createOrder(s, {
-    items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+    items: [{ ...dish, quantity: 10 }],
   })
   return { order, invoice: await settle(s, order) }
 }
@@ -144,6 +144,7 @@ describe('service charge reporting (US5)', () => {
     for (const part of saved.split.parts) {
       const response = await sellPart(s, order, part, saved)
       expect(response.status).toBe(200)
+      saved.updatedAt = (await response.json()).updatedAt
     }
     await s.rows(
       `update sales set created_at='2026-06-11 09:00+00' where restaurant_order_id=$1`,
@@ -195,7 +196,7 @@ describe('service charge reporting (US5)', () => {
 
   it('excludes the dedicated service line from merchandise item reporting (AC-043)', async () => {
     const s = splitScenario()
-    const { invoice } = await chargedInvoice(s, 'Items 10')
+    const { invoice } = await chargedInvoice(s, 'Items 10', '10.000')
     await pinDay(s, invoice.id, '2026-06-01 09:00+00')
     const items: SalesByItemRow[] = await getSalesByItem(
       s.db, s.f.a.tenantId,
@@ -252,6 +253,7 @@ describe('service charge reporting (US5)', () => {
 
   it('exposes the typed service revenue inside the GL detail on the same account (AC-043)', async () => {
     const s = splitScenario()
+    await setAutoPost(s, true)
     const income = s.f.accounts.accounts.income
     const { invoice } = await chargedInvoice(s, 'GL Detail 10')
     const response = await glEntriesRoute(

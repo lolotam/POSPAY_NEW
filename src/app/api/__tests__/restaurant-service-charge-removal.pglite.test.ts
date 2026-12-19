@@ -27,7 +27,7 @@ interface RemovalRow {
   service_removal_id: string | null
   service_removed_at: Date | null
   service_rate_bps: number | null
-  service_policy_revision: string | null
+  service_policy_revision: number | null
   service_currency: string | null
   service_base: string | null
   total: string
@@ -136,7 +136,7 @@ describe('online service charge removal route', () => {
     expect(row).toMatchObject({
       service_amount: '0.000', service_removed_amount: '1.000',
       service_removal_id: result.serviceCharge.removalId,
-      service_rate_bps: 1000, service_policy_revision: '1', service_currency: 'KWD',
+      service_rate_bps: 1000, service_policy_revision: 1, service_currency: 'KWD',
       service_base: '10.000', total: '10.000',
     })
     expect(row.service_removed_at).toBeInstanceOf(Date)
@@ -242,6 +242,8 @@ describe('online service charge removal route', () => {
   })
 
   it('attributes the accepted removal to the authenticated actor and refuses roles without the permission', async () => {
+    const bill = await createBill()
+    const otherBill = await createBill()
     await pg.query("update users set role='cashier' where id=$1", [f.waiter])
     ;(authWithCompany as jest.Mock).mockResolvedValue({
       user: {
@@ -250,7 +252,6 @@ describe('online service charge removal route', () => {
       },
     })
     try {
-      const bill = await createBill()
       expect(bill.serviceAmount).toBe('1.000')
       const response = await remove(bill.id, {
         expectedUpdatedAt: bill.updatedAt, reason: 'Guest complaint',
@@ -262,7 +263,6 @@ describe('online service charge removal route', () => {
 
       // A role that lost the effective permission is refused without a result.
       await pg.query("update users set role='waiter' where id=$1", [f.waiter])
-      const otherBill = await createBill()
       ;(authWithCompany as jest.Mock).mockResolvedValue({
         user: {
           id: f.waiter, tenantId: f.a.tenantId, tenantSlug: 'kitchen-a',

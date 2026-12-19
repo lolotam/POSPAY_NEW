@@ -73,21 +73,21 @@ describe('RemoveServiceChargeDialog', () => {
     const denied = renderDialog({ canRemove: false })
     expect(screen.getByTestId('remove-service-charge-dialog')).toBeInTheDocument()
     expect(screen.getByTestId('service-charge-removal-payable')).toHaveTextContent(/10/)
-    expect(screen.getByTestId('remove-service-charge-submit')).toBeDisabled()
+    expect(screen.getByTestId('service-charge-removal-submit')).toBeDisabled()
     expect(screen.getByTestId('service-charge-removal-reason')).toBeDisabled()
-    expect(screen.getByTestId('service-charge-removal-rate')).toHaveTextContent('10.00%')
+    expect(screen.getByTestId('service-charge-removal-rate')).toHaveTextContent(/^10%$/)
     expect(screen.getByTestId('service-charge-removal-current')).toHaveTextContent(/1/)
     denied.unmount()
 
     renderDialog({ canRemove: true })
-    expect(screen.getByTestId('remove-service-charge-submit')).not.toBeDisabled()
+    expect(screen.getByTestId('service-charge-removal-submit')).not.toBeDisabled()
     expect(screen.getByTestId('service-charge-removal-reason')).not.toBeDisabled()
   })
 
   it('keeps the control pending and disabled while the permissions are pending', () => {
     renderDialog({ canRemove: true, permissionsPending: true })
     expect(screen.getByTestId('service-charge-removal-pending')).toHaveTextContent('Checking permissions...')
-    expect(screen.getByTestId('remove-service-charge-submit')).toBeDisabled()
+    expect(screen.getByTestId('service-charge-removal-submit')).toBeDisabled()
     expect(screen.getByTestId('service-charge-removal-reason')).toBeDisabled()
   })
 
@@ -96,15 +96,15 @@ describe('RemoveServiceChargeDialog', () => {
     global.fetch = fetchMock as unknown as typeof fetch
     renderDialog()
     const user = userEvent.setup()
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     expect(screen.getByTestId('service-charge-removal-status')).toHaveTextContent('A reason is required.')
-    fireEvent.change(screen.getByTestId('service-charge-removal-reason'), { target: { value: '   ' } })
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    fireEvent.input(screen.getByTestId('service-charge-removal-reason'), { target: { value: '   ' } })
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     expect(screen.getByTestId('service-charge-removal-status')).toHaveTextContent('A reason is required.')
     expect(fetchMock).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByTestId('service-charge-removal-reason'), { target: { value: 'x'.repeat(501) } })
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    fireEvent.input(screen.getByTestId('service-charge-removal-reason'), { target: { value: 'x'.repeat(501) } })
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     expect(screen.getByTestId('service-charge-removal-status')).toHaveTextContent(
       'The reason must be 500 characters or fewer.',
     )
@@ -116,10 +116,10 @@ describe('RemoveServiceChargeDialog', () => {
     global.fetch = fetchMock as unknown as typeof fetch
     const { onRemoved, onRefresh } = renderDialog()
     const user = userEvent.setup()
-    fireEvent.change(screen.getByTestId('service-charge-removal-reason'), {
+    fireEvent.input(screen.getByTestId('service-charge-removal-reason'), {
       target: { value: '  Guest complaint  ' },
     })
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     await waitFor(() => expect(onRemoved).toHaveBeenCalledWith(accepted))
     expect(screen.getByTestId('service-charge-removal-status')).toHaveTextContent('Service charge removed.')
     expect(onRefresh).not.toHaveBeenCalled()
@@ -148,23 +148,23 @@ describe('RemoveServiceChargeDialog', () => {
     const { onRemoved, onRefresh } = renderDialog()
     const user = userEvent.setup()
     const reason = screen.getByTestId('service-charge-removal-reason')
-    fireEvent.change(reason, { target: { value: 'Guest complaint' } })
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    fireEvent.input(reason, { target: { value: 'Guest complaint' } })
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     await waitFor(() => expect(screen.getByTestId('service-charge-removal-status'))
       .toHaveTextContent('The bill changed. Refresh it and try again.'))
     expect(onRefresh).toHaveBeenCalledTimes(1)
     expect(onRemoved).not.toHaveBeenCalled()
 
     // The same unchanged request keeps its idempotency key.
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     const firstHeaders = (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers as Record<string, string>
     const secondHeaders = (fetchMock.mock.calls[1] as [string, RequestInit])[1].headers as Record<string, string>
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key'])
 
     // A changed reason is a different operation with a new key.
-    fireEvent.change(reason, { target: { value: 'Another reason' } })
-    await user.click(screen.getByTestId('remove-service-charge-submit'))
+    fireEvent.input(reason, { target: { value: 'Another reason' } })
+    await user.click(screen.getByTestId('service-charge-removal-submit'))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const thirdHeaders = (fetchMock.mock.calls[2] as [string, RequestInit])[1].headers as Record<string, string>
     expect(thirdHeaders['Idempotency-Key']).not.toBe(firstHeaders['Idempotency-Key'])

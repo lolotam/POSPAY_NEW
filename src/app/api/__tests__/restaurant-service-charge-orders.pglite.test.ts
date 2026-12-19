@@ -51,7 +51,7 @@ describe('order service snapshot lifecycle', () => {
        from restaurant_orders where id=$1`, [bill.id],
     )
     expect(rows.rows).toEqual([{
-      service_policy_revision: '1', service_rate_bps: 1250,
+      service_policy_revision: 1, service_rate_bps: 1250,
       service_base: '1.250', service_amount: '0.156', service_currency: 'KWD',
     }])
   })
@@ -104,7 +104,7 @@ describe('order service snapshot lifecycle', () => {
         service_currency, total from restaurant_orders where id=$1`, [bill.id],
     )
     expect(rows.rows).toEqual([{
-      service_policy_revision: '1', service_rate_bps: 1250, service_base: '0.000',
+      service_policy_revision: 1, service_rate_bps: 1250, service_base: '0.000',
       service_amount: '0.000', service_currency: 'KWD', total: '1.250',
     }])
   })

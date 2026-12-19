@@ -29,6 +29,12 @@ import { POST as removeServiceChargeRoute } from '@/app/api/restaurant-orders/[i
 import { POST as postSplitRoute } from '@/app/api/restaurant-orders/[id]/split/route'
 import { NextRequest } from 'next/server'
 
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(), checkRefundAnomalies: jest.fn(), checkDuplicateTransaction: jest.fn(),
+}))
+jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
+jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
+
 const CURRENCY = 'KWD'
 const FILTERS = { fromDate: '2020-01-01', toDate: '2099-12-31' }
 
@@ -148,7 +154,7 @@ it('keeps sixty split invoices, service lines, consumers, reports and tenants co
 
   // Merchandise value and quantity exclude the service lines.
   expect(await s.rows(
-    `select coalesce(sum(total), 0) goods from sale_items si
+    `select coalesce(sum(si.total), 0) goods from sale_items si
       join sales s on s.tenant_id=si.tenant_id and s.id=si.sale_id
       where s.restaurant_order_id=any($1::uuid[]) and not s.is_return and si.line_kind='goods'`,
     args,
@@ -257,7 +263,7 @@ it('persists the missing-posting exception exactly once and recovers an identica
   await setAutoPost(s, true)
 
   const line = await goodsLine(s, invoice.id)
-  const key = replayKey(invoice.id, line, 4)
+  const key = crypto.randomUUID()
   const response = await returnOf(s, invoice.id, line, 4, {}, key)
   expect(response.status).toBe(200)
   const returned = await response.json() as { id: string }
@@ -337,13 +343,6 @@ it('rolls the removal back when its successful activity cannot be written and re
   )).toEqual([{ n: 1 }])
   expect(result.serviceCharge.removalId).toEqual(expect.any(String))
 }, 120000)
-
-/** The shared idempotency key of the two deliveries of one return. */
-function replayKey(invoiceId: string, line: Record<string, unknown>, quantity: number) {
-  // The exact value does not matter to the assertion as long as both
-  // deliveries of the same return carry it.
-  return 'matrix-' + invoiceId + '-' + String(line.id) + '-' + String(quantity)
-}
 
 // Exact minor-unit guard of the matrix arithmetic used above.
 it('keeps the matrix amounts on exact half-up minor units', () => {

@@ -43,9 +43,9 @@ function listRequest(params: Record<string, string> = {}) {
 /** A return of 4.000 food that reverted 0.400 service with no GL voucher at all. */
 async function missingPostingReturn(s: Scenario, name: string) {
   await setAutoPost(s, false)
-  const dish = await createDish(s, name, '10.000')
+  const dish = await createDish(s, name, '1.000')
   const order = await createOrder(s, {
-    items: [{ itemId: dish.itemId, itemName: dish.itemName, unitPrice: '10.000', quantity: 10 }],
+    items: [{ ...dish, quantity: 10 }],
   })
   const invoice = await settle(s, order)
   const line = await goodsLine(s, invoice.id)
@@ -193,6 +193,7 @@ describe('service charge exceptions report (US5, D4)', () => {
 
   it('lists no exception for a zero-service or a correctly posted return', async () => {
     const s = splitScenario()
+    await setAutoPost(s, true)
     const plain = await createDish(s, 'Clean 10', '10.000')
     const plainOrder = await createOrder(s, {
       items: [{ itemId: plain.itemId, itemName: plain.itemName, unitPrice: '10.000' }], rateBps: 0,

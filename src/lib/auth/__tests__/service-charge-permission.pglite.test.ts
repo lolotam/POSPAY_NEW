@@ -160,8 +160,10 @@ describe('removeServiceCharge permission registration', () => {
     custom.set('cr-1:removeServiceCharge', false)
     builtin.set('waiter:removeServiceCharge', true)
     expect(hasPermission('cashier', 'removeServiceCharge', f.a.tenantId, 'cr-1')).toBe(false)
-    // Without a custom row the base role default decides.
+    // Fall back to the built-in override, then to the base role default.
     custom.delete('cr-1:removeServiceCharge')
+    expect(hasPermission('cashier', 'removeServiceCharge', f.a.tenantId, 'cr-1')).toBe(true)
+    builtin.delete('waiter:removeServiceCharge')
     expect(hasPermission('cashier', 'removeServiceCharge', f.a.tenantId, 'cr-1')).toBe(false)
     builtin.set('manager:removeServiceCharge', false)
     expect(hasPermission('manager', 'removeServiceCharge', f.a.tenantId)).toBe(false)
@@ -219,7 +221,7 @@ describe('fresh removeServiceCharge read (PGlite)', () => {
     await pg.query(
       `insert into custom_roles (id, tenant_id, name, slug, base_role)
        values ($1, $2, 'Service removal role', $3, 'waiter')`,
-      [customRoleId, f.a.tenantId, 'service-removal-' + customRoleId],
+      [customRoleId, f.a.tenantId, 'service-' + customRoleId],
     )
     await pg.query('update users set role=$1, custom_role_id=$2 where id=$3', ['cashier', customRoleId, f.waiter])
     try {

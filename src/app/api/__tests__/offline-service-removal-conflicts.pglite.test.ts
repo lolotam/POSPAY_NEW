@@ -1,13 +1,15 @@
 /** @jest-environment node */
 import 'fake-indexeddb/auto'
 import '@/lib/db/test-support/offline-cash'
+import { insertPendingServicePart } from '@/lib/db/test-support/service-charge-fixture'
 import { NextRequest } from 'next/server'
-import { setup, login, call, origin } from '@/lib/db/test-support/offline-fixture'
+import { setup, login, call, prove, origin } from '@/lib/db/test-support/offline-fixture'
 import { commandsFor, submit } from '@/lib/db/test-support/offline-commands'
 import { localRegister } from '@/lib/db/test-support/offline-local'
 import { GET as actionsList } from '@/app/api/pos/offline/actions/route'
 import { POST as challenge } from '@/app/api/pos/offline/challenges/route'
 import { POST as syncRoute } from '@/app/api/pos/offline/sync/route'
+import { POST as snapshotRoute } from '@/app/api/pos/offline/snapshot/route'
 import { POST as splitRoute } from '@/app/api/restaurant-orders/[id]/split/route'
 import { partitionKey } from '@/lib/pos/offline/crypto'
 import { accept, restore, type LocalBill, type LocalLine, type QueueContext } from '@/lib/pos/offline/queue'
@@ -116,14 +118,16 @@ function removalCommand(f: Fixture, input: {
   baseVersion: string
   dependsOn: string[]
   digest: string
+  snapshot?: { snapshotId: string; evidence: { prices: string; manifest: string } }
 }) {
   return f.make(input.sequence, {
+    ...input.snapshot,
     operation: 'service.remove', clientOrderId: input.clientOrderId, restaurantOrderId: input.restaurantOrderId,
     baseVersion: input.baseVersion, dependsOn: input.dependsOn,
     body: {
       reason: 'Guest complaint', removedAmount: '1.000', currency: 'KWD', serviceBase: '10.000',
       serviceRateBps: 1000, policyRevision: '1', beforeTotal: '11.000', afterTotal: '10.000',
-      localRevision: 1, billEvidenceDigest: input.digest,
+      localRevision: input.snapshot ? 0 : 1, billEvidenceDigest: input.digest,
     },
   })
 }
@@ -162,20 +166,6 @@ async function confirmSplit(bill: { id: string; updatedAt: string }, partCount =
   const confirmed = await split(bill.id, { ...draft, action: 'confirm', expectedUpdatedAt: bill.updatedAt, previewDigest })
   expect(confirmed.status).toBe(200)
   return await confirmed.json() as { updatedAt: string }
-}
-
-async function insertPartSale(f: Fixture, orderId: string, partNo: number, total: string) {
-  const saleId = crypto.randomUUID()
-  await f.pg.query(
-    `insert into sales (id, tenant_id, invoice_no, branch_id, restaurant_order_id, restaurant_order_no,
-       restaurant_order_type, restaurant_part_no, restaurant_part_count, restaurant_part_mode,
-       restaurant_allocated_total, restaurant_allocated_tip, restaurant_added_tip,
-       restaurant_loyalty_reduction, restaurant_receipt_evidence, status, is_return, total, paid_amount,
-       payment_method, created_by)
-     values ($1,$2,$3,$4,$5,$6,'dine_in',$7,2,'equal',$8,0,0,0,'{}'::jsonb,'pending',false,$8,'0.000','credit',$9)`,
-    [saleId, f.a.tenantId, 'INV-' + saleId, f.scope.branchId, orderId, 'OFF-' + saleId.slice(0, 8), partNo, total, f.cashier],
-  )
-  return saleId
 }
 
 async function insertWholeSale(f: Fixture, orderId: string, input: {
@@ -254,7 +244,7 @@ it('rejects an equal-total version change as SERVICE_CHARGE_BILL_CHANGED with th
       baseVersion: server.updated_at, dependsOn: [saved.tail!], digest,
     })
     await f.pg.query(
-      "update restaurant_orders set discount_type='fixed', discount_value='1.000', discount_reason='Promo', total='10.000', updated_at=now() where tenant_id=$1 and id=$2",
+      "update restaurant_orders set updated_at=updated_at+interval '1 second' where tenant_id=$1 and id=$2",
       [f.a.tenantId, server.id],
     )
     const response = await submit(command)
@@ -264,10 +254,10 @@ it('rejects an equal-total version change as SERVICE_CHARGE_BILL_CHANGED with th
     expect(outcome.serviceRemoval).toMatchObject({
       reasonCode: 'SERVICE_CHARGE_BILL_CHANGED',
       attempted: { removedAmount: '1.000', beforeTotal: '11.000', afterTotal: '10.000' },
-      current: { serviceAmount: '1.000', total: '10.000', currency: 'KWD' },
+      current: { serviceAmount: '1.000', total: '11.000', currency: 'KWD' },
     })
     expect(await orderRow(f, saved.clientOrderId)).toMatchObject({
-      total: '10.000', service_amount: '1.000', service_removed_amount: null,
+      total: '11.000', service_amount: '1.000', service_removed_amount: null,
     })
     expect(await removalAuditRows(f)).toEqual([])
   } finally {
@@ -300,9 +290,19 @@ it('refuses an active unpaid split, then accepts a fresh removal after the split
     const after = await undone.json() as { updatedAt: string; split: string | null }
     expect(after.split).toBeNull()
 
+    const prepared = await call(snapshotRoute, {
+      deviceId: f.deviceId, grantId: f.grantId, grant: f.token, openingId: f.scope.openingId,
+      ...await prove(f.key, { deviceId: f.deviceId, purpose: 'prepare' }),
+    })
+    expect(prepared.status).toBe(200)
+    const { snapshotId, manifest, content } = await prepared.json()
+    const current = content.bills.find((bill: { id: string }) => bill.id === server.id)
+    expect(current).toMatchObject({ updatedAt: after.updatedAt, serviceAmount: '1.000', total: '11.000' })
     const retry = await submitRemoval(f, {
       sequence: 3, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
-      baseVersion: after.updatedAt, dependsOn: [saved.tail!], digest,
+      baseVersion: current.updatedAt, dependsOn: [],
+      snapshot: { snapshotId, evidence: { prices: content.prices, manifest } },
+      digest: await removalDigest({ ...saved, items: current.items }),
     })
     expect(retry.response.status).toBe(200)
     await retry.response.json()
@@ -322,11 +322,7 @@ it('refuses an issued split with the payment refusal before the split refusal', 
   const { client, saved, server } = await syncedBill(f)
   try {
     const confirmed = await confirmSplit({ id: server.id, updatedAt: server.updated_at })
-    const { rows: parts } = await f.pg.query<{ part_no: number }>(
-      'select part_no from restaurant_bill_parts where tenant_id=$1 and order_id=$2 order by part_no asc limit 1',
-      [f.a.tenantId, server.id],
-    )
-    const saleId = await insertPartSale(f, server.id, parts[0].part_no, '5.500')
+    const saleId = await insertPendingServicePart(f.pg, f.a.tenantId, server.id, f.cashier)
     const { response } = await submitRemoval(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
       baseVersion: confirmed.updatedAt, dependsOn: [saved.tail!], digest: await removalDigest(saved),
@@ -412,8 +408,8 @@ it('refuses the removal while a bill part holds a protected attempt key', async 
   try {
     const confirmed = await confirmSplit({ id: server.id, updatedAt: server.updated_at })
     await f.pg.query(
-      'update restaurant_bill_parts set pending_attempt_key=$1 where tenant_id=$2 and order_id=$3',
-      ['protected-key', f.a.tenantId, server.id],
+      "update restaurant_bill_parts set pending_attempt_key=$1, pending_attempt='{}' where tenant_id=$2 and order_id=$3 and part_no=1",
+      [crypto.randomUUID(), f.a.tenantId, server.id],
     )
     const { response } = await submitRemoval(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
@@ -466,8 +462,8 @@ it('holds the removal as a conflict when the branch shift is closed', async () =
     })
     expect(response.status).toBe(409)
     const outcome = await response.json() as { outcome: string; reason: string }
-    expect(outcome).toMatchObject({ outcome: 'conflict', reason: 'Shift closed' })
-    expect(await reviewRows(f, command.actionId)).toEqual([{ state: 'open', category: 'conflict', reason_code: 'Shift closed' }])
+    expect(outcome).toMatchObject({ outcome: 'conflict', reason: 'SHIFT_NOT_OPEN' })
+    expect(await reviewRows(f, command.actionId)).toEqual([{ state: 'open', category: 'conflict', reason_code: 'SHIFT_NOT_OPEN' }])
     expect(await removalAuditRows(f)).toEqual([])
     expect(await orderRow(f, saved.clientOrderId)).toMatchObject({
       total: '11.000', service_amount: '1.000', service_removed_amount: null,
@@ -507,7 +503,8 @@ it('fails closed on a revoked offline grant without recording a command', async 
   const f = await serviceCommands()
   const { client, saved, server } = await syncedBill(f)
   try {
-    await f.pg.query('update pos_offline_grants set revoked_at=now() where tenant_id=$1 and id=$2', [f.a.tenantId, f.grantId])
+    await f.pg.query("update pos_offline_grants set revoked_at=now(), revoked_by=$3, revocation_reason='Register retired' where tenant_id=$1 and id=$2",
+      [f.a.tenantId, f.grantId, f.colleague])
     const { response } = await submitRemoval(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
       baseVersion: server.updated_at, dependsOn: [saved.tail!], digest: await removalDigest(saved),

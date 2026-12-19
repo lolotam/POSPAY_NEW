@@ -229,6 +229,7 @@ describe('service charge removal activity integrity', () => {
   })
 
   it('refuses to disclose a stored success to an actor whose permission was revoked', async () => {
+    const bill = await createBill()
     await pg.query("update users set role='cashier' where id=$1", [f.waiter])
     const cashier = {
       user: {
@@ -239,7 +240,6 @@ describe('service charge removal activity integrity', () => {
     ;(authWithCompany as jest.Mock).mockResolvedValue(cashier)
     let overrideId: string | null = null
     try {
-      const bill = await createBill()
       const key = crypto.randomUUID()
       const body = { expectedUpdatedAt: bill.updatedAt, reason: 'Guest complaint' }
       const accepted = await remove(bill.id, body, key)

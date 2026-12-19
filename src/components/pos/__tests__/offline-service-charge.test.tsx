@@ -2,6 +2,7 @@ import { renderWithIntl } from '@/test-utils/intl'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { webcrypto } from 'node:crypto'
+import { TextEncoder } from 'node:util'
 import { OfflineBills, type RegisterMenu } from '../OfflineBills'
 import { OfflinePayment } from '../OfflinePayment'
 import { OfflineQueue } from '../OfflineQueue'
@@ -16,6 +17,9 @@ jest.mock('@/lib/pos/offline/queue', () => ({
   receipts: jest.fn(async () => []),
 }))
 
+if (!globalThis.TextEncoder) {
+  Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true })
+}
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
 }
@@ -188,17 +192,22 @@ it('shows positive and removed service evidence on the protected offline receipt
   const view = openBill({ bill: { protectedAttempt: true, paymentId: 'sale-1', tail: 'sale-1' } })
   fireEvent.click(screen.getByText('Bill 1'))
   expect(await screen.findByText('Service charge (10%) 1.000 KWD')).toBeVisible()
-  expect(screen.getByText('OFFLINE RECEIPT')).toBeVisible()
+  expect(screen.getByText('Offline receipt')).toBeVisible()
   view.unmount()
 
   const removed: Receipt = {
-    ...positive, receiptReference: 'OFF-ABCDE123-00000002', amount: '10.000', cashTendered: '10.000', cashRetained: '10.000',
+    ...positive, actionId: 'sale-2', receiptReference: 'OFF-ABCDE123-00000002', amount: '10.000', cashTendered: '10.000', cashRetained: '10.000',
     request: { ...request, total: '10.000', payments: [{ method: 'cash', amount: '10.000' }], serviceAmount: '0.000', serviceRemovalId: 'removal-1' },
   }
   jest.mocked(receipts).mockResolvedValueOnce([removed])
-  const deleted = openBill({ bill: { protectedAttempt: true, paymentId: 'sale-2', tail: 'sale-2' } })
+  const deleted = openBill({ bill: {
+    protectedAttempt: true, paymentId: 'sale-2', tail: 'sale-2',
+    serviceState: 'removed', serviceAmount: '0.000', serviceRemovalId: 'removal-1',
+  } })
   fireEvent.click(screen.getByText('Bill 1'))
-  expect(await screen.findByText('Service charge removed KWD')).toBeVisible()
+  expect(await screen.findByText('Total 10.000 KWD')).toBeVisible()
+  expect(screen.getByText('Service charge removed')).toBeVisible()
+  expect(screen.queryByText(/^Service charge.*KWD/)).toBeNull()
   deleted.unmount()
 })
 

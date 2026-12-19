@@ -165,7 +165,7 @@ interface DirectRemovalInput {
   restaurantOrderId?: string
   baseVersion?: string
   dependsOn: string[]
-  reason?: string
+  reason?: unknown
   removedAmount?: string
   serviceBase?: string
   beforeTotal?: string
@@ -175,7 +175,7 @@ interface DirectRemovalInput {
   digest?: string
 }
 
-async function directRemoval(f: Fixture, input: DirectRemovalInput) {
+function removalCommand(f: Fixture, input: DirectRemovalInput) {
   const body = {
     reason: input.reason ?? 'Guest complaint',
     removedAmount: input.removedAmount ?? '1.000',
@@ -196,6 +196,11 @@ async function directRemoval(f: Fixture, input: DirectRemovalInput) {
     dependsOn: input.dependsOn,
     body,
   })
+  return { command, body }
+}
+
+async function directRemoval(f: Fixture, input: DirectRemovalInput) {
+  const { command, body } = removalCommand(f, input)
   const response = await submit(command)
   return { command, response, body }
 }
@@ -535,9 +540,10 @@ it('replays creation, removal, edit and settlement into one 12.000 invoice with 
     expect(line.unitPrice).toBe('2.000')
     const removed = await removeLocal(f, db, q, saved)
     expect(removed).toMatchObject({ serviceState: 'pending_removal', serviceAmount: '0.000' })
-    const edited = await accept(db, q, removed, 'line.add', {
+    const added = {
       id: crypto.randomUUID(), itemId: line.itemId, itemName: 'Hummus', quantity: 1, unitPrice: line.unitPrice,
-    })
+    }
+    const edited = await accept(db, q, { ...removed, items: [...removed.items, added] }, 'line.add', added)
     expect(edited).toMatchObject({ serviceState: 'pending_removal', localRevision: 3 })
     const { quote } = await settleLocal(f, db, q, edited)
     expect(quote).toMatchObject({ amount: '12.000', service: { amount: '0.000' } })
@@ -551,6 +557,7 @@ it('replays creation, removal, edit and settlement into one 12.000 invoice with 
       { operation: 'service.remove', state: 'confirmed' },
       { operation: 'line.add', state: 'confirmed' },
       { operation: 'sale.create', state: 'confirmed' },
+      { operation: 'order.complete', state: 'confirmed' },
     ])
     const sales = (await f.pg.query<{ id: string; total: string; service_amount: string | null }>(
       'select s.id,s.total,s.service_amount from sales s join restaurant_orders o on o.tenant_id=s.tenant_id and o.id=s.restaurant_order_id where s.tenant_id=$1 and o.client_order_id=$2',
@@ -799,8 +806,12 @@ it('blocks a removal whose creation predecessor is unknown and accepts it in ord
     const line: LocalLine = { id: crypto.randomUUID(), itemId: f.line.itemId, itemName: 'Hummus', quantity: 8, unitPrice: f.line.unitPrice }
     const clientOrderId = crypto.randomUUID()
     const digest = await removalDigest({ clientOrderId, orderType: 'dine_in', items: [line] })
+    const creation = f.make(1, {
+      clientOrderId,
+      body: { orderType: 'dine_in', tableId, items: [line] },
+    })
     const { command, response } = await directRemoval(f, {
-      sequence: 2, clientOrderId, dependsOn: [crypto.randomUUID()], digest,
+      sequence: 2, clientOrderId, dependsOn: [creation.actionId], digest,
     })
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ outcome: 'blocked', reason: 'DEPENDENCY' })
@@ -811,10 +822,6 @@ it('blocks a removal whose creation predecessor is unknown and accepts it in ord
       [f.a.tenantId, clientOrderId],
     )).rows[0].count).toBe('0')
 
-    const creation = f.make(1, {
-      clientOrderId,
-      body: { orderType: 'dine_in', tableId, items: [line] },
-    })
     const created = await submit(creation)
     expect(created.status).toBe(200)
     const order = await created.json() as { id: string; servicePolicyRevision: number; serviceRateBps: number; serviceAmount: string; total: string }
@@ -841,7 +848,7 @@ it('rolls the removal back when the audit write fails and allows a safe retry of
   const f = await serviceCommands()
   const { client, saved, server } = await syncedBill(f)
   try {
-    const { command } = await directRemoval(f, {
+    const { command } = removalCommand(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
       baseVersion: server.updated_at, dependsOn: [saved.tail!],
       digest: await removalDigest(saved),
@@ -876,10 +883,9 @@ it('rolls the removal back when the audit write fails and allows a safe retry of
 }, 120000)
 
 it('rejects a removal of a bill whose frozen service rate no longer applies a charge', async () => {
-  const f = await serviceCommands()
+  const f = await serviceCommands({ enabled: false })
   const { client, saved, server } = await syncedBill(f)
   try {
-    await f.pg.query('update restaurant_orders set service_rate_bps=0 where tenant_id=$1 and id=$2', [f.a.tenantId, server.id])
     const { command, response } = await directRemoval(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
       baseVersion: server.updated_at, dependsOn: [saved.tail!],
@@ -942,7 +948,7 @@ it.each([
     const { command, response } = await directRemoval(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
       baseVersion: server.updated_at, dependsOn: [saved.tail!],
-      digest: await removalDigest(saved), reason: reason as unknown as string,
+      digest: await removalDigest(saved), reason,
     })
     expect(response.status).toBe(409)
     const outcome = await response.json() as { outcome: string; reason: string }
@@ -962,7 +968,7 @@ it('quarantines a removal whose offline authority has expired without any financ
   const f = await serviceCommands()
   const { client, saved, server } = await syncedBill(f)
   try {
-    await f.pg.query("update pos_offline_grants set expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2", [f.a.tenantId, f.grantId])
+    await f.pg.query("update pos_offline_grants set issued_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2", [f.a.tenantId, f.grantId])
     const { command, response } = await directRemoval(f, {
       sequence: 2, clientOrderId: saved.clientOrderId, restaurantOrderId: server.id,
       baseVersion: server.updated_at, dependsOn: [saved.tail!],

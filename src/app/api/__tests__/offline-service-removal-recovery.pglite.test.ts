@@ -1,16 +1,15 @@
 /** @jest-environment node */
 import 'fake-indexeddb/auto'
 import '@/lib/db/test-support/offline-cash'
-import { setup, call, origin } from '@/lib/db/test-support/offline-fixture'
+import { setup, login, call, origin } from '@/lib/db/test-support/offline-fixture'
 import { commandsFor, submit } from '@/lib/db/test-support/offline-commands'
 import { localRegister } from '@/lib/db/test-support/offline-local'
 import { GET as actionsList } from '@/app/api/pos/offline/actions/route'
 import { POST as challenge } from '@/app/api/pos/offline/challenges/route'
 import { POST as syncRoute } from '@/app/api/pos/offline/sync/route'
-import { POST as closeRoute } from '@/app/api/pos-opening-entries/[id]/close/route'
+import { closeOpenTableShift as closeShift } from '@/lib/db/test-support/offline-late'
 import { POST as reconcileRoute } from '@/app/api/pos/offline/reviews/[reviewId]/reconcile-late-sale/route'
-import { closeRequest } from '@/lib/db/test-support/shift-checkout'
-import { addMoney, subMoney } from '@/lib/money'
+import { subMoney } from '@/lib/money'
 import { partitionKey } from '@/lib/pos/offline/crypto'
 import {
   accept, confirmCash, confirmTerminal, prepareCash, prepareTerminal, receipts, restore,
@@ -144,7 +143,7 @@ async function conflictedCashScenario(f: Fixture) {
   const server = await serverOrderOf(f, saved.tail!)
   await f.pg.query("update restaurant_order_items set unit_price='1.500' where tenant_id=$1 and order_id=$2",
     [f.a.tenantId, server.id])
-  await f.pg.query('update restaurant_orders set updated_at=now() where tenant_id=$1 and id=$2', [f.a.tenantId, server.id])
+  await f.pg.query('update restaurant_orders set subtotal=12.000, service_base=12.000, service_amount=1.200, total=13.200, updated_at=now() where tenant_id=$1 and id=$2', [f.a.tenantId, server.id])
   const removed = await removeLocal(f, db, q, saved)
   const removalActionId = removed.tail!
   const { prepared } = await settleLocal(f, db, q, removed)
@@ -179,7 +178,7 @@ async function actionRow(f: Fixture, actionId: string) {
 
 async function reviewRow(f: Fixture, actionId: string) {
   return (await f.pg.query<{ id: string; state: string; category: string; reason_code: string | null; chain_digest: string; unresolved_amount: string | null; currency: string | null }>(
-    'select id,state,category,reason_code,chain_digest,unresolved_amount,currency from pos_offline_reviews where tenant_id=$1 and action_id=$2 order by created_at desc limit 1',
+    'select id,state,category,reason_code,chain_digest,unresolved_amount,currency from pos_offline_reviews where tenant_id=$1 and action_id=$2 order by opened_at desc limit 1',
     [f.a.tenantId, actionId],
   )).rows[0]
 }
@@ -191,14 +190,8 @@ async function removalAuditRows(f: Fixture) {
   )).rows
 }
 
-async function closeShift(f: Fixture, counted: string) {
-  const response = await closeRoute(closeRequest(f.scope.openingId, addMoney('100', counted, 'KWD')), { params: Promise.resolve({ id: f.scope.openingId }) })
-  const data = await response.json()
-  expect([response.status, data.closingEntry?.id, data.error]).toEqual([200, expect.any(String), undefined])
-  return data.closingEntry.id as string
-}
-
 function lateDecision(f: Fixture, review: { id: string; chain_digest: string }, closingEntryId: string, counted: string, cashRetained: string) {
+  login(f.colleague, f.a.tenantId, 'manager')
   const decision = {
     decisionId: crypto.randomUUID(), expectedReviewVersion: '1', chainDigest: review.chain_digest,
     openingEntryId: f.scope.openingId, closingEntryId, cashAlreadyCounted: counted,
@@ -279,7 +272,7 @@ it('keeps a captured terminal payment protected while the removal is rejected', 
     const server = await serverOrderOf(f, saved.tail!)
     await f.pg.query("update restaurant_order_items set unit_price='1.500' where tenant_id=$1 and order_id=$2",
       [f.a.tenantId, server.id])
-    await f.pg.query('update restaurant_orders set updated_at=now() where tenant_id=$1 and id=$2', [f.a.tenantId, server.id])
+    await f.pg.query('update restaurant_orders set subtotal=12.000, service_base=12.000, service_amount=1.200, total=13.200, updated_at=now() where tenant_id=$1 and id=$2', [f.a.tenantId, server.id])
     const removed = await removeLocal(f, db, q, saved)
     const removalActionId = removed.tail!
     const quote = quoteCash(removed, rulesFor(f, q.service))
@@ -330,6 +323,10 @@ it('holds the dependents of a blocked parent locally until the parent settles', 
   } as unknown as PendingAction
   const ready = pendingBatch([blockedRemoval, dependentSale, settledRemoval, independentOrder])
   expect(ready.map((row) => row.actionId)).toEqual(['o1'])
+  for (const state of ['confirmed', 'rejected']) {
+    const parent = { ...blockedRemoval, actionId: 'c1', deviceSequence: '1', operation: 'order.create', dependsOn: [], state }
+    expect(pendingBatch([parent, blockedRemoval, dependentSale]).map(row => row.actionId)).toEqual(['r1', 's1'])
+  }
 })
 
 it('reconciles a late shift by applying the queued removal in the chain once for 10.000 with zero service', async () => {
@@ -345,7 +342,7 @@ it('reconciles a late shift by applying the queued removal in the chain once for
     const saleActionId = prepared.tail!
     const closingEntryId = await closeShift(f, '0.000')
     await syncOnce(db, q, new AbortController().signal)
-    expect(await actionRow(f, removalActionId)).toMatchObject({ state: 'conflict', reason_code: 'Shift closed' })
+    expect(await actionRow(f, removalActionId)).toMatchObject({ state: 'conflict', reason_code: 'SHIFT_NOT_OPEN' })
     const review = await reviewRow(f, saleActionId)
     expect(review).toMatchObject({ state: 'open', category: 'late_sale', reason_code: 'SHIFT_CLOSED' })
     expect(await saleRows(f, saved.clientOrderId)).toEqual([])

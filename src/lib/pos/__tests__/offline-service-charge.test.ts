@@ -14,6 +14,8 @@ import {
   accept, confirmCash, mergeBills, prepareCash, receipts, restore, type LocalBill, type QueueContext,
 } from '@/lib/pos/offline/queue'
 
+jest.mock('@/lib/db/with-auth-tenant', () => ({ withAuthTenantTransaction: jest.fn() }))
+
 const POLICY: OfflineServicePolicy = {
   version: 1, enabled: true, percentage: '10.00', rateBps: 1000, revision: 1, currency: 'KWD', eligible: true,
 }
@@ -372,7 +374,7 @@ it('recomputes service after later line edits, persists pending removal through 
     const bill = serviceBill()
     const { saved } = await createdBill(db, q, bill)
     const extra = { id: crypto.randomUUID(), itemId: bill.items[0].itemId, quantity: 1, unitPrice: '1.250', itemName: 'Hummus' }
-    const edited = await accept(db, q, saved, 'line.add', { ...extra })
+    const edited = await accept(db, q, { ...saved, items: [...saved.items, extra] }, 'line.add', extra)
     expect(edited).toMatchObject({ serviceState: 'applied', serviceRateBps: 1000, servicePolicyRevision: '1', localRevision: 2 })
     const editedQuote = quoteCash(edited, rulesFor(edited, POLICY))
     expect(editedQuote).toMatchObject({ amount: '12.375' })
@@ -394,9 +396,8 @@ it('recomputes service after later line edits, persists pending removal through 
       serviceState: 'pending_removal', serviceAmount: '0.000', localRevision: 3,
       serviceRemoval: { reason: 'Guest complaint', removedAmount: '1.125', beforeTotal: '12.375', afterTotal: '11.250', pending: true },
     })
-    const later = await accept(db, q, removal, 'line.add', {
-      id: crypto.randomUUID(), itemId: bill.items[0].itemId, quantity: 1, unitPrice: '1.250',
-    })
+    const added = { ...extra, id: crypto.randomUUID() }
+    const later = await accept(db, q, { ...removal, items: [...removal.items, added] }, 'line.add', added)
     expect(later).toMatchObject({ serviceState: 'pending_removal', serviceRemoval: { removedAmount: '1.125' }, localRevision: 4 })
     const laterQuote = quoteCash(later, rulesFor(later, POLICY))
     expect(laterQuote).toMatchObject({ amount: '12.500' })

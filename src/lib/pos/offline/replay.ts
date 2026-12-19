@@ -274,7 +274,7 @@ async function serviceConflictEvidence(c:Context,row:Row,command:PreparedCommand
        removed:priced.service.removed,removalId:priced.service.removalId,
        total:priced.header.total,currency:priced.currency,updatedAt:order.updatedAt.toISOString(),
        orderType:order.orderType,status:order.status,splitMode:order.splitMode,
-       protectedPayment:!!order.pendingOfflineActionId},
+       protectedPayment:reasonCode==='PAYMENT_VERIFICATION_PENDING'||!!order.pendingOfflineActionId},
      updatedAt:order.updatedAt.toISOString()}}
  }catch{
    return {reasonCode,serviceRemoval:{reasonCode,...(attempted?{attempted}:{})}}
@@ -489,7 +489,7 @@ export async function direct(request:Request,operation:string,id?:string,lineId?
      requested=peeked?.prepared?.operation
    }catch{requested=undefined}
    if(typeof requested==='string'&&MONEY_OPERATIONS.has(requested))sellingAccess(c)
-   const parsed=await validateBody(request,directBody,{keepNulls:true})
+   const parsed=await validateBody(request,directBody,{keepNulls:true,preserveBlankFields:['reason']})
    if(!parsed.success)return parsed.response
    const action=parsed.data.prepared
    if((action.operation!==operation&&!(operation==='order.update'&&action.operation==='order.complete'))||request.headers.get('Idempotency-Key')!==action.idempotencyKey||
