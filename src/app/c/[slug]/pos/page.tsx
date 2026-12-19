@@ -3152,7 +3152,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     (!confirmedBill.orderType || (orderTypesOfRole as readonly string[]).includes(confirmedBill.orderType)) &&
     (!orderHasSent || canManageRestaurantOrders)
   const cancelOrderInFlightRef = useRef(false)
-  const cancelIdempotencyRef = useRef<{ orderId: string; expectedUpdatedAt: string; key: string } | null>(null)
+  const cancelIdempotencyRef = useRef<{ orderId: string; expectedUpdatedAt: string; key: string; body: string } | null>(null)
 
   function hasPendingOrderAttempt(orderId: string) {
     if (!userId) return false
@@ -3238,26 +3238,37 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     }
     const expectedUpdatedAt = restaurantQueue.current()?.updatedAt ?? confirmedBill?.updatedAt
     if (!expectedUpdatedAt) return { ok: false, error: kitchenText('cancelOrderFailed') }
-    // One key per (order, version): a retry after a lost response replays the
-    // same cancel command instead of sending a second one with a new key.
-    const previousKey = cancelIdempotencyRef.current
-    const idempotencyKey = previousKey && previousKey.orderId === restaurantOrderId &&
-      previousKey.expectedUpdatedAt === expectedUpdatedAt
-      ? previousKey.key
-      : crypto.randomUUID()
-    cancelIdempotencyRef.current = { orderId: restaurantOrderId, expectedUpdatedAt, key: idempotencyKey }
+    // One key and one body per (order, version): a retry after a lost response
+    // replays the same cancel command with the body of the first attempt, so
+    // the server never receives the same key with a different reason.
+    const previous = cancelIdempotencyRef.current
+    const reusable = previous && previous.orderId === restaurantOrderId &&
+      previous.expectedUpdatedAt === expectedUpdatedAt
+      ? previous
+      : null
+    const idempotencyKey = reusable?.key ?? crypto.randomUUID()
     cancelOrderInFlightRef.current = true
     setRestaurantPending(true)
     try {
-      const reason = await cancellationReasonForOrder()
-      const res = await fetch(`/api/restaurant-orders/${encodeURIComponent(restaurantOrderId)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({
+      let requestBody = reusable?.body
+      if (requestBody === undefined) {
+        const reason = await cancellationReasonForOrder()
+        requestBody = JSON.stringify({
           status: 'cancelled',
           cancellationReason: reason,
           expectedUpdatedAt,
-        }),
+        })
+      }
+      cancelIdempotencyRef.current = {
+        orderId: restaurantOrderId,
+        expectedUpdatedAt,
+        key: idempotencyKey,
+        body: requestBody,
+      }
+      const res = await fetch(`/api/restaurant-orders/${encodeURIComponent(restaurantOrderId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        body: requestBody,
       })
       if (!res.ok) {
         // A refusal is final for this version: the next attempt starts fresh.
@@ -3284,7 +3295,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       void fetchTables()
       return { ok: true }
     } catch {
-      // Unknown outcome: keep the key so the retry replays the same request.
+      // Unknown outcome: keep the key and the body so the retry replays the same request.
       return { ok: false, error: kitchenText('cancelOrderFailed') }
     } finally {
       cancelOrderInFlightRef.current = false

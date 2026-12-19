@@ -490,6 +490,45 @@ describe('clearing a cart bound to a server restaurant order', () => {
     await waitFor(() => expect(screen.queryByText('Shawarma')).not.toBeInTheDocument())
   }, 30000)
 
+  it('resends the identical cancel body and key when the retry reasons read fails (GR-002)', async () => {
+    const user = userEvent.setup({ delay: null })
+    let reasonRequests = 0
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input)
+      if (url.startsWith('/api/cancellation-reasons')) {
+        reasonRequests += 1
+        if (reasonRequests === 1) {
+          return { ok: true, status: 200, json: async () => [{ reason: 'Kitchen closed' }] }
+        }
+        throw new TypeError('Failed to fetch')
+      }
+      return baseImplementation(input, init)
+    })
+    cancelNetworkFailures = 1
+    await renderBoundOrder()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+    const cancelButton = within(dialog).getByRole('button', { name: 'Cancel order' })
+
+    await user.click(cancelButton)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not cancel the order')
+
+    await user.click(cancelButton)
+    await waitFor(() => expect(cancelPuts()).toHaveLength(2))
+
+    const [first, second] = cancelPuts().map(([, init]) => init as RequestInit)
+    const firstHeaders = first.headers as Record<string, string>
+    const secondHeaders = second.headers as Record<string, string>
+    expect(firstHeaders['Idempotency-Key']).toBeTruthy()
+    expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key'])
+    expect(JSON.parse(String(first.body)).cancellationReason).toBe('Kitchen closed')
+    expect(second.body).toBe(first.body)
+    await waitFor(() => expect(screen.queryByText('Shawarma')).not.toBeInTheDocument())
+  }, 30000)
+
   it('keeps the cart and shows the translated refusal when the cancel is refused with 403 (GR-004)', async () => {
     const user = userEvent.setup({ delay: null })
     cancelFailure = {
