@@ -149,6 +149,56 @@ it('preserves uncertainty and replaces a claim only with nonpayment proof', asyn
   expect(replacementRow.inserted_xact).not.toBe(requestRow.inserted_xact)
 })
 
+it('carries the approver of an adjustment into the request that replaces a refused payout', async () => {
+  const { eligible: a } = await seedDepositTenants(pg.query.bind(pg))
+  const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-01-03' })
+  await seedBookingEvidence(pg.query.bind(pg), a, id)
+  await pg.query('UPDATE items SET selling_price = 8 WHERE id = $1', [a.item])
+  login(a)
+  const params = Promise.resolve({ id })
+  expect((await agree(request('PUT', { amount: '2', expectedAppointmentVersion: 1 }, randomUUID()), { params })).status).toBe(201)
+  expect((await collect(request('POST', {
+    method: 'cash', amount: '2', branchId: a.east, expectedAppointmentVersion: 1, expectedDepositVersion: 1,
+    openingId: a.register.openingId, profileId: a.register.profileId,
+  }, randomUUID()), { params })).status).toBe(200)
+  const refundId = randomUUID()
+  const approver = a.otherStaff
+  await pg.transaction(async tx => {
+    const [deposit] = (await tx.query<{ id: string }>('SELECT id FROM service_deposits WHERE appointment_id=$1', [id])).rows
+    await tx.query(`INSERT INTO service_deposit_refunds (id,tenant_id,deposit_id,operation_id,purpose,amount,currency,
+      branch_id,requested_by,approved_by,reason,state) VALUES ($1,$2,$3,$4,'adjustment','1.000','KWD',$5,$6,$7,
+      'Approved partial refund','due')`,
+    [refundId, a.tenantId, deposit.id, randomUUID(), a.east, a.actor, approver])
+    await tx.query("UPDATE service_deposits SET state='refund_due' WHERE id=$1", [deposit.id])
+  })
+  const refundParams = Promise.resolve({ id, refundId })
+  expect((await select(request('POST', { version: 1, method: 'bank_transfer', amount: '1',
+    destination: 'GB82WEST12345698765432' }, randomUUID()), { params: refundParams })).status).toBe(200)
+  expect((await reconcile(request('POST', { version: 2, outcome: 'unknown', reference: 'bank investigating' },
+    randomUUID()), { params: refundParams })).status).toBe(200)
+  expect((await reconcile(request('POST', { version: 3, outcome: 'unpaid', reference: 'bank confirmed no payout' },
+    randomUUID()), { params: refundParams })).status).toBe(200)
+  // The request that replaces the refused payout keeps the approval of the
+  // adjustment: the database refuses an adjustment that names no approver.
+  const replacement = (await pg.query(
+    'SELECT id, state, purpose, approved_by FROM service_deposit_refunds WHERE replaces_refund_id=$1',
+    [refundId])).rows as { id: string; state: string; purpose: string; approved_by: string }[]
+  expect(replacement).toHaveLength(1)
+  expect(replacement[0]).toMatchObject({ state: 'due', purpose: 'adjustment', approved_by: approver })
+  const replacementId = replacement[0].id
+  const nextParams = Promise.resolve({ id, refundId: replacementId })
+  expect((await select(request('POST', { version: 1, method: 'cash', amount: '1' },
+    randomUUID()), { params: nextParams })).status).toBe(200)
+  expect((await confirm(request('POST', { version: 2, reference: 'cash-proof', confirmed: true,
+    openingId: a.register.openingId, profileId: a.register.profileId }, randomUUID()), { params: nextParams })).status).toBe(200)
+  expect((await pg.query('SELECT state FROM service_deposit_refund_instructions WHERE refund_id=$1', [refundId])).rows)
+    .toEqual([{ state: 'rejected' }])
+  expect((await pg.query('SELECT state, method FROM service_deposit_refund_instructions WHERE refund_id=$1',
+    [replacementId])).rows).toEqual([{ state: 'confirmed', method: 'cash' }])
+  expect((await pg.query("SELECT amount, method FROM service_deposit_events WHERE refund_id=$1 AND kind='refund'",
+    [replacementId])).rows).toEqual([{ amount: '1.000', method: 'cash' }])
+}, 60000)
+
 it('keeps a cash claim due when the collecting branch drawer is closed or short', async () => {
   const { a, id, refundId } = await refundFixture()
   const params = Promise.resolve({ id, refundId })
