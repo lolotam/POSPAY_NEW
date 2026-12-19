@@ -1979,6 +1979,7 @@ export const items = pgTable('items', {
   trackSerialNumbers: boolean('track_serial_numbers').notNull().default(false),
   unit: varchar('unit', { length: 50 }).default('pcs'),
   isWeighable: boolean('is_weighable').notNull().default(false),
+  requiresWholeQuantity: boolean('requires_whole_quantity').notNull().default(false),
 
   // Salon station 4.2: a service is an item the company performs, not a good
   // it holds. Its duration is in minutes and it is never stock-tracked.
@@ -2046,29 +2047,91 @@ export const items = pgTable('items', {
   check('items_service_no_stock', sql`${table.kind} <> 'service' OR (${table.trackStock} = false AND ${table.trackBatches} = false AND ${table.trackSerialNumbers} = false)`),
 ])
 
-export const stockMovements = pgTable('stock_movements', {
+// ==================== UNITS OF MEASURE (Station 6.1) ====================
+
+/**
+ * Shared commercial-line snapshot columns (plan section 1.5). Every line that
+ * names a mapping carries all seven columns or none of them.
+ */
+function uomCommercialSnapshotColumns() {
+  return {
+    itemUnitId: uuid('item_unit_id'),
+    unitCode: varchar('unit_code', { length: 50 }),
+    baseUnitCode: varchar('base_unit_code', { length: 50 }),
+    conversionFactor: decimal('conversion_factor', { precision: 20, scale: 9 }),
+    quantityIncrement: decimal('quantity_increment', { precision: 12, scale: 4 }),
+    unitVersion: integer('unit_version'),
+    baseQuantity: decimal('base_quantity', { precision: 12, scale: 3 }),
+  }
+}
+
+function uomReceiptSnapshotColumns() {
+  return {
+    itemUnitId: uuid('item_unit_id'),
+    unitCode: varchar('unit_code', { length: 50 }),
+    baseUnitCode: varchar('base_unit_code', { length: 50 }),
+    conversionFactor: decimal('conversion_factor', { precision: 20, scale: 9 }),
+    quantityIncrement: decimal('quantity_increment', { precision: 12, scale: 4 }),
+    unitVersion: integer('unit_version'),
+  }
+}
+
+export const unitsOfMeasure = pgTable('units_of_measure', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
-  warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Nullable for migration
-  // The branch this movement happened at (station 1.8): required after the contract step.
-  branchId: uuid('branch_id').notNull(),
-  itemId: uuid('item_id').notNull().references(() => items.id),
-  type: stockMovementTypeEnum('type').notNull(),
-  quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  referenceType: varchar('reference_type', { length: 50 }),
-  referenceId: uuid('reference_id'),
-  notes: text('notes'),
-  createdBy: uuid('created_by').references(() => users.id),
-  costCenterId: uuid('cost_center_id').references(() => costCenters.id),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  code: varchar('code', { length: 50 }).notNull(),
+  nameEn: varchar('name_en', { length: 100 }).notNull(),
+  nameAr: varchar('name_ar', { length: 100 }).notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  index('idx_stock_movements_cost_center_id').on(table.costCenterId),
-  foreignKey({
-    name: 'stock_movements_branch_id_branches_tenant_id_id_fk',
-    columns: [table.tenantId, table.branchId],
-    foreignColumns: [branches.tenantId, branches.id],
-  }),
-  index('idx_stock_movements_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
+  unique('units_of_measure_tenant_id_id_key').on(table.tenantId, table.id),
+  uniqueIndex('units_of_measure_tenant_code_key').on(table.tenantId, sql`lower(btrim(${table.code}))`),
+  index('units_of_measure_tenant_active_idx').on(table.tenantId, table.isActive, table.code),
+  check('units_of_measure_code_nonblank', sql`btrim(code) <> ''`),
+  check('units_of_measure_name_en_nonblank', sql`btrim(name_en) <> ''`),
+  check('units_of_measure_name_ar_nonblank', sql`btrim(name_ar) <> ''`),
+])
+
+export const itemUnits = pgTable('item_units', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  itemId: uuid('item_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  conversionFactor: decimal('conversion_factor', { precision: 20, scale: 9 }).notNull(),
+  quantityIncrement: decimal('quantity_increment', { precision: 12, scale: 4 }).notNull(),
+  isBase: boolean('is_base').notNull().default(false),
+  allowPurchase: boolean('allow_purchase').notNull(),
+  allowSale: boolean('allow_sale').notNull(),
+  allowConsumption: boolean('allow_consumption').notNull(),
+  isDefaultPurchase: boolean('is_default_purchase').notNull().default(false),
+  isDefaultSale: boolean('is_default_sale').notNull().default(false),
+  sellingPrice: decimal('selling_price', { precision: 14, scale: 3 }),
+  barcode: varchar('barcode', { length: 100 }),
+  isActive: boolean('is_active').notNull().default(true),
+  version: integer('version').notNull().default(1),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('item_units_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('item_units_tenant_item_id_id_key').on(table.tenantId, table.itemId, table.id),
+  unique('item_units_tenant_item_unit_key').on(table.tenantId, table.itemId, table.unitId),
+  uniqueIndex('item_units_active_base_key').on(table.tenantId, table.itemId).where(sql`${table.isBase} AND ${table.isActive}`),
+  uniqueIndex('item_units_default_purchase_key').on(table.tenantId, table.itemId).where(sql`${table.isDefaultPurchase} AND ${table.isActive}`),
+  uniqueIndex('item_units_default_sale_key').on(table.tenantId, table.itemId).where(sql`${table.isDefaultSale} AND ${table.isActive}`),
+  uniqueIndex('item_units_tenant_barcode_key').on(table.tenantId, table.barcode).where(sql`${table.barcode} IS NOT NULL`),
+  index('item_units_tenant_unit_idx').on(table.tenantId, table.unitId),
+  index('item_units_tenant_item_active_idx').on(table.tenantId, table.itemId, table.isActive),
+  foreignKey({ name: 'item_units_item_fk', columns: [table.tenantId, table.itemId], foreignColumns: [items.tenantId, items.id] }).onDelete('cascade'),
+  foreignKey({ name: 'item_units_unit_fk', columns: [table.tenantId, table.unitId], foreignColumns: [unitsOfMeasure.tenantId, unitsOfMeasure.id] }),
+  check('item_units_base_rule', sql`NOT ${table.isBase} OR (${table.isActive} AND ${table.conversionFactor} = 1)`),
+  check('item_units_default_purchase_rule', sql`NOT ${table.isDefaultPurchase} OR (${table.isActive} AND ${table.allowPurchase})`),
+  check('item_units_default_sale_rule', sql`NOT ${table.isDefaultSale} OR (${table.isActive} AND ${table.allowSale})`),
+  check('item_units_amounts_finite', sql`${table.conversionFactor} > 0 AND ${table.conversionFactor} < 'Infinity'::numeric AND ${table.quantityIncrement} > 0 AND ${table.quantityIncrement} < 'Infinity'::numeric`),
+  check('item_units_price_rule', sql`${table.sellingPrice} IS NULL OR (${table.sellingPrice} >= 0 AND ${table.sellingPrice} < 'Infinity'::numeric)`),
+  check('item_units_barcode_rule', sql`${table.barcode} IS NULL OR btrim(${table.barcode}) <> ''`),
+  check('item_units_version_rule', sql`${table.version} > 0`),
 ])
 
 export const partCompatibility = pgTable('part_compatibility', {
@@ -2779,6 +2842,13 @@ export const saleItems = pgTable('sale_items', {
   // partial return is matched on this id, so a second return of the same
   // invoice is not taken from the first line of the same item and price.
   originalSaleItemId: uuid('original_sale_item_id'),
+  salesOrderItemId: uuid('sales_order_item_id'),
+  measuredQuantity: decimal('measured_quantity', { precision: 12, scale: 4 }),
+  measurementUnitCode: varchar('measurement_unit_code', { length: 50 }),
+  lineCogs: decimal('line_cogs', { precision: 16, scale: 3 }),
+  returnedCogs: decimal('returned_cogs', { precision: 16, scale: 3 }),
+  ...uomCommercialSnapshotColumns(),
+  pricingBaseAmount: decimal('pricing_base_amount', { precision: 14, scale: 3 }),
   // Station 4.5 (section 2.2): the staff a line of a salon invoice was
   // expected to earn for, with the original share of every person. A line of
   // any other invoice carries no mark.
@@ -2831,6 +2901,16 @@ export const saleItems = pgTable('sale_items', {
                          = ${table.salonCommissionExpectedCount}
                   ELSE false END)`
   ),
+  index('sale_items_tenant_order_item_idx').on(table.tenantId, table.salesOrderItemId),
+  index('sale_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'sale_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  foreignKey({ name: 'sale_items_sales_order_item_fk', columns: [table.tenantId, table.salesOrderItemId], foreignColumns: [salesOrderItems.tenantId, salesOrderItems.id] }),
+  check('sale_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('sale_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('sale_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('sale_items_pricing_basis', sql`pricing_base_amount IS NULL OR (pricing_base_amount >= 0 AND pricing_base_amount < 'Infinity'::numeric)`),
+  check('sale_items_cogs', sql`(line_cogs IS NULL OR (line_cogs >= 0 AND line_cogs < 'Infinity'::numeric)) AND (returned_cogs IS NULL OR (returned_cogs >= 0 AND returned_cogs < 'Infinity'::numeric)) AND NOT (line_cogs IS NOT NULL AND returned_cogs IS NOT NULL) AND (item_unit_id IS NULL OR (CASE WHEN original_sale_item_id IS NULL THEN line_cogs IS NOT NULL AND returned_cogs IS NULL ELSE line_cogs IS NULL AND returned_cogs IS NOT NULL END))`),
+  check('sale_items_measurement', sql`(measured_quantity IS NULL AND measurement_unit_code IS NULL) OR (measured_quantity IS NOT NULL AND measured_quantity > 0 AND measured_quantity < 'Infinity'::numeric AND measurement_unit_code IS NOT NULL AND btrim(measurement_unit_code) <> '')`),
 ])
 
 // The performers of a sale line (station 4.3).
@@ -3208,6 +3288,8 @@ export const restaurantOrderItems = pgTable('restaurant_order_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: integer('quantity').notNull(),
+  ...uomCommercialSnapshotColumns(),
+  pricingBaseAmount: decimal('pricing_base_amount', { precision: 14, scale: 3 }),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   performers: jsonb('performers').$type<Array<{ userId: string; shareBps: number }>>(),
   modifiers: jsonb('modifiers').default('[]'),
@@ -3219,6 +3301,12 @@ export const restaurantOrderItems = pgTable('restaurant_order_items', {
   foreignKey({ name: 'roi_order_fk', columns: [table.tenantId, table.orderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
   check('roi_amounts', sql`${table.quantity} >= 0 AND ${table.unitPrice} >= 0`),
   index('roi_order').on(table.tenantId, table.orderId),
+  index('restaurant_order_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'restaurant_order_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('restaurant_order_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('restaurant_order_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('restaurant_order_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('restaurant_order_items_pricing_basis', sql`pricing_base_amount IS NULL OR (pricing_base_amount >= 0 AND pricing_base_amount < 'Infinity'::numeric)`),
 ])
 
 export const posPaymentAttempts = pgTable('pos_payment_attempts', {
@@ -3310,8 +3398,10 @@ export const restaurantBillPartLines = pgTable('restaurant_bill_part_lines', {
   taxBreakdown: jsonb('tax_breakdown').notNull(),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
   allocatedCost: decimal('allocated_cost', { precision: 16, scale: 3 }),
+  allocatedBaseQuantity: decimal('allocated_base_quantity', { precision: 12, scale: 3 }),
 }, t => [
   check('restaurant_bill_part_lines_posting_quantity_check', sql`posting_quantity >= 0 AND posting_quantity < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_allocated_base_quantity_check', sql`allocated_base_quantity IS NULL OR (allocated_base_quantity >= 0 AND allocated_base_quantity < 'Infinity'::numeric)`),
   check('restaurant_bill_part_lines_gross_amount_check', sql`gross_amount >= 0 AND gross_amount < 'Infinity'::numeric`),
   check('restaurant_bill_part_lines_discount_amount_check', sql`discount_amount >= 0 AND discount_amount < 'Infinity'::numeric`),
   check('restaurant_bill_part_lines_tax_amount_check', sql`tax_amount >= 0 AND tax_amount < 'Infinity'::numeric`),
@@ -3439,6 +3529,12 @@ export const recipeIngredients = pgTable('recipe_ingredients', {
   ingredientItemId: uuid('ingredient_item_id').notNull().references(() => items.id),
   quantity: decimal('quantity', { precision: 12, scale: 4 }).notNull(),
   unit: varchar('unit', { length: 50 }).notNull().default('pcs'),
+  itemUnitId: uuid('item_unit_id'),
+  conversionFactor: decimal('conversion_factor', { precision: 20, scale: 9 }),
+  baseQuantity: decimal('base_quantity', { precision: 32, scale: 13 }),
+  baseUnitCode: varchar('base_unit_code', { length: 50 }),
+  unitVersion: integer('unit_version'),
+  quantityIncrement: decimal('quantity_increment', { precision: 12, scale: 4 }),
   wastePercentage: decimal('waste_percentage', { precision: 5, scale: 2 }).default('0'),
   notes: text('notes'),
   sortOrder: integer('sort_order').default(0),
@@ -3446,6 +3542,10 @@ export const recipeIngredients = pgTable('recipe_ingredients', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('recipe_ingredients_recipe_idx').on(table.recipeId),
+  index('recipe_ingredients_tenant_item_unit_idx').on(table.tenantId, table.ingredientItemId, table.itemUnitId),
+  foreignKey({ name: 'recipe_ingredients_item_unit_fk', columns: [table.tenantId, table.ingredientItemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('recipe_ingredients_uom_snapshot_complete', sql`(item_unit_id IS NULL AND conversion_factor IS NULL AND base_quantity IS NULL AND base_unit_code IS NULL AND unit_version IS NULL AND quantity_increment IS NULL) OR (item_unit_id IS NOT NULL AND conversion_factor IS NOT NULL AND base_quantity IS NOT NULL AND base_unit_code IS NOT NULL AND unit_version IS NOT NULL AND quantity_increment IS NOT NULL)`),
+  check('recipe_ingredients_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(base_unit_code) <> '')`),
 ])
 
 export const wasteLog = pgTable('waste_log', {
@@ -3454,6 +3554,12 @@ export const wasteLog = pgTable('waste_log', {
   itemId: uuid('item_id').notNull().references(() => items.id),
   quantity: decimal('quantity', { precision: 12, scale: 4 }).notNull(),
   unit: varchar('unit', { length: 50 }).notNull().default('pcs'),
+  itemUnitId: uuid('item_unit_id'),
+  conversionFactor: decimal('conversion_factor', { precision: 20, scale: 9 }),
+  baseQuantity: decimal('base_quantity', { precision: 32, scale: 13 }),
+  baseUnitCode: varchar('base_unit_code', { length: 50 }),
+  unitVersion: integer('unit_version'),
+  quantityIncrement: decimal('quantity_increment', { precision: 12, scale: 4 }),
   reason: varchar('reason', { length: 100 }).notNull(),
   notes: text('notes'),
   costAmount: decimal('cost_amount', { precision: 14, scale: 3 }),
@@ -3463,6 +3569,10 @@ export const wasteLog = pgTable('waste_log', {
   index('waste_log_item_idx').on(table.itemId),
   index('waste_log_recorded_at_idx').on(table.recordedAt),
   index('waste_log_tenant_idx').on(table.tenantId),
+  index('waste_log_tenant_item_unit_idx').on(table.tenantId, table.itemId, table.itemUnitId),
+  foreignKey({ name: 'waste_log_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('waste_log_uom_snapshot_complete', sql`(item_unit_id IS NULL AND conversion_factor IS NULL AND base_quantity IS NULL AND base_unit_code IS NULL AND unit_version IS NULL AND quantity_increment IS NULL) OR (item_unit_id IS NOT NULL AND conversion_factor IS NOT NULL AND base_quantity IS NOT NULL AND base_unit_code IS NOT NULL AND unit_version IS NOT NULL AND quantity_increment IS NOT NULL)`),
+  check('waste_log_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(base_unit_code) <> '')`),
 ])
 
 export const reservations = pgTable('reservations', {
@@ -3533,13 +3643,22 @@ export const layawayItems = pgTable('layaway_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
+  ...uomCommercialSnapshotColumns(),
+  pricingBaseAmount: decimal('pricing_base_amount', { precision: 14, scale: 3 }),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
   taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
-})
+}, (table) => [
+  index('layaway_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'layaway_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('layaway_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('layaway_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('layaway_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('layaway_items_pricing_basis', sql`pricing_base_amount IS NULL OR (pricing_base_amount >= 0 AND pricing_base_amount < 'Infinity'::numeric)`),
+])
 
 export const layawayPayments = pgTable('layaway_payments', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -5041,6 +5160,10 @@ export const purchases = pgTable('purchases', {
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  poCommandId: uuid('po_command_id'),
+  poCommandActorId: uuid('po_command_actor_id'),
+  poCommandHash: text('po_command_hash'),
+  poCommandResult: jsonb('po_command_result'),
 }, (table) => [
   index('idx_purchases_cost_center_id').on(table.costCenterId),
   index('idx_purchases_status').on(table.status),
@@ -5053,6 +5176,9 @@ export const purchases = pgTable('purchases', {
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  foreignKey({ name: 'purchases_po_command_actor_fk', columns: [table.tenantId, table.poCommandActorId], foreignColumns: [users.tenantId, users.id] }),
+  uniqueIndex('purchases_po_command_key').on(table.tenantId, table.purchaseOrderId, table.poCommandId).where(sql`${table.poCommandId} IS NOT NULL`),
+  check('purchases_po_command_tuple', sql`(po_command_id IS NULL AND po_command_actor_id IS NULL AND po_command_hash IS NULL AND po_command_result IS NULL) OR (po_command_id IS NOT NULL AND po_command_actor_id IS NOT NULL AND po_command_hash IS NOT NULL AND btrim(po_command_hash) <> '' AND po_command_result IS NOT NULL AND jsonb_typeof(po_command_result) = 'object' AND purchase_order_id IS NOT NULL)`),
 ])
 
 export const purchaseItems = pgTable('purchase_items', {
@@ -5062,6 +5188,12 @@ export const purchaseItems = pgTable('purchase_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
+  originalPurchaseItemId: uuid('original_purchase_item_id'),
+  purchaseOrderItemId: uuid('purchase_order_item_id'),
+  purchaseReceiptItemId: uuid('purchase_receipt_item_id'),
+  stockPosted: boolean('stock_posted'),
+  allocatedComponents: jsonb('allocated_components'),
+  ...uomCommercialSnapshotColumns(),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
@@ -5069,7 +5201,21 @@ export const purchaseItems = pgTable('purchase_items', {
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
-})
+}, (table) => [
+  unique('purchase_items_tenant_id_id_key').on(table.tenantId, table.id),
+  index('purchase_items_tenant_original_idx').on(table.tenantId, table.originalPurchaseItemId),
+  index('purchase_items_tenant_order_item_idx').on(table.tenantId, table.purchaseOrderItemId),
+  index('purchase_items_tenant_receipt_item_idx').on(table.tenantId, table.purchaseReceiptItemId),
+  index('purchase_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'purchase_items_original_fk', columns: [table.tenantId, table.originalPurchaseItemId], foreignColumns: [table.tenantId, table.id] }),
+  foreignKey({ name: 'purchase_items_purchase_order_item_fk', columns: [table.tenantId, table.purchaseOrderItemId], foreignColumns: [purchaseOrderItems.tenantId, purchaseOrderItems.id] }),
+  foreignKey({ name: 'purchase_items_purchase_receipt_item_fk', columns: [table.tenantId, table.purchaseReceiptItemId], foreignColumns: [purchaseReceiptItems.tenantId, purchaseReceiptItems.id] }),
+  foreignKey({ name: 'purchase_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('purchase_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('purchase_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('purchase_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity > '-Infinity'::numeric AND base_quantity < 'Infinity'::numeric AND ((quantity >= 0 AND base_quantity >= 0) OR (quantity < 0 AND base_quantity <= 0)) AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('purchase_items_components', sql`allocated_components IS NULL OR public.uom_component_evidence_valid(allocated_components)`),
+])
 
 // ==================== PURCHASE ORDERS ====================
 
@@ -5119,7 +5265,10 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  receivedQuantity: decimal('received_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
+  receivedQuantity: decimal('received_quantity', { precision: 12, scale: 3 }).default('0'),
+  receivedBaseQuantity: decimal('received_base_quantity', { precision: 12, scale: 3 }),
+  orderedComponents: jsonb('ordered_components'),
+  ...uomCommercialSnapshotColumns(),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
@@ -5127,7 +5276,17 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
-})
+}, (table) => [
+  unique('purchase_order_items_tenant_id_id_key').on(table.tenantId, table.id),
+  index('purchase_order_items_tenant_order_idx').on(table.tenantId, table.purchaseOrderId),
+  index('purchase_order_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'purchase_order_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('purchase_order_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('purchase_order_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('purchase_order_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('purchase_order_items_received_base', sql`received_base_quantity IS NULL OR (received_base_quantity >= 0 AND received_base_quantity < 'Infinity'::numeric)`),
+  check('purchase_order_items_components', sql`ordered_components IS NULL OR public.uom_component_evidence_valid(ordered_components)`),
+])
 
 // Purchase payments for tracking payment history
 export const purchasePayments = pgTable('purchase_payments', {
@@ -5200,6 +5359,9 @@ export const itemCostHistory = pgTable('item_cost_history', {
   quantity: decimal('quantity', { precision: 12, scale: 3 }),
   stockBefore: decimal('stock_before', { precision: 12, scale: 3 }),
   stockAfter: decimal('stock_after', { precision: 12, scale: 3 }),
+  purchaseItemId: uuid('purchase_item_id'),
+  purchaseReceiptItemId: uuid('purchase_receipt_item_id'),
+  commercialValue: decimal('commercial_value', { precision: 16, scale: 3 }),
   referenceId: uuid('reference_id'),
   referenceNo: varchar('reference_no', { length: 50 }),
   notes: text('notes'),
@@ -5208,6 +5370,11 @@ export const itemCostHistory = pgTable('item_cost_history', {
 }, (table) => [
   index('item_cost_history_tenant_item_created_idx').on(table.tenantId, table.itemId, table.createdAt.desc().nullsFirst()),
   index('item_cost_history_tenant_item_idx').on(table.tenantId, table.itemId),
+  index('item_cost_history_tenant_purchase_item_idx').on(table.tenantId, table.purchaseItemId),
+  index('item_cost_history_tenant_receipt_item_idx').on(table.tenantId, table.purchaseReceiptItemId),
+  foreignKey({ name: 'item_cost_history_purchase_item_fk', columns: [table.tenantId, table.purchaseItemId], foreignColumns: [purchaseItems.tenantId, purchaseItems.id] }),
+  foreignKey({ name: 'item_cost_history_purchase_receipt_item_fk', columns: [table.tenantId, table.purchaseReceiptItemId], foreignColumns: [purchaseReceiptItems.tenantId, purchaseReceiptItems.id] }),
+  check('item_cost_history_commercial_value', sql`commercial_value IS NULL OR (commercial_value >= 0 AND commercial_value < 'Infinity'::numeric)`),
 ])
 
 // ==================== PURCHASE RECEIPTS (GRN) ====================
@@ -5235,15 +5402,72 @@ export const purchaseReceiptItems = pgTable('purchase_receipt_items', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   receiptId: uuid('receipt_id').notNull().references(() => purchaseReceipts.id, { onDelete: 'cascade' }),
-  purchaseOrderItemId: uuid('purchase_order_item_id').references(() => purchaseOrderItems.id),
+  purchaseOrderItemId: uuid('purchase_order_item_id'),
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantityReceived: decimal('quantity_received', { precision: 12, scale: 3 }).notNull(),
   quantityAccepted: decimal('quantity_accepted', { precision: 12, scale: 3 }).notNull(),
   quantityRejected: decimal('quantity_rejected', { precision: 12, scale: 3 }).notNull().default('0'),
+  baseQuantityReceived: decimal('base_quantity_received', { precision: 12, scale: 3 }),
+  baseQuantityAccepted: decimal('base_quantity_accepted', { precision: 12, scale: 3 }),
+  baseQuantityRejected: decimal('base_quantity_rejected', { precision: 12, scale: 3 }),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }),
+  receivedValue: decimal('received_value', { precision: 16, scale: 3 }),
+  acceptedValue: decimal('accepted_value', { precision: 16, scale: 3 }),
+  stockPosted: boolean('stock_posted'),
+  receivedComponents: jsonb('received_components'),
+  acceptedComponents: jsonb('accepted_components'),
+  ...uomReceiptSnapshotColumns(),
   rejectionReason: text('rejection_reason'),
   notes: text('notes'),
-})
+}, (table) => [
+  unique('purchase_receipt_items_tenant_id_id_key').on(table.tenantId, table.id),
+  index('purchase_receipt_items_tenant_order_item_idx').on(table.tenantId, table.purchaseOrderItemId),
+  index('purchase_receipt_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'purchase_receipt_items_purchase_order_item_fk', columns: [table.tenantId, table.purchaseOrderItemId], foreignColumns: [purchaseOrderItems.tenantId, purchaseOrderItems.id] }),
+  foreignKey({ name: 'purchase_receipt_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('purchase_receipt_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL)`),
+  check('purchase_receipt_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('purchase_receipt_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('purchase_receipt_items_base_quantities', sql`(base_quantity_received IS NULL AND base_quantity_accepted IS NULL AND base_quantity_rejected IS NULL) OR (base_quantity_received IS NOT NULL AND base_quantity_accepted IS NOT NULL AND base_quantity_rejected IS NOT NULL AND base_quantity_received = base_quantity_accepted + base_quantity_rejected AND base_quantity_accepted >= 0 AND base_quantity_rejected >= 0 AND base_quantity_received < 'Infinity'::numeric)`),
+  check('purchase_receipt_items_uom_base_quantities', sql`item_unit_id IS NULL OR (base_quantity_received IS NOT NULL AND base_quantity_accepted IS NOT NULL AND base_quantity_rejected IS NOT NULL)`),
+  check('purchase_receipt_items_values', sql`(unit_price IS NULL OR (unit_price >= 0 AND unit_price < 'Infinity'::numeric)) AND (received_value IS NULL OR (received_value >= 0 AND received_value < 'Infinity'::numeric)) AND (accepted_value IS NULL OR (accepted_value >= 0 AND accepted_value < 'Infinity'::numeric))`),
+  check('purchase_receipt_items_components', sql`(received_components IS NULL OR public.uom_component_evidence_valid(received_components)) AND (accepted_components IS NULL OR public.uom_component_evidence_valid(accepted_components))`),
+])
+
+export const stockMovements = pgTable('stock_movements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  warehouseId: uuid('warehouse_id').references(() => warehouses.id), // Nullable for migration
+  // The branch this movement happened at (station 1.8): required after the contract step.
+  branchId: uuid('branch_id').notNull(),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  type: stockMovementTypeEnum('type').notNull(),
+  quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
+  referenceType: varchar('reference_type', { length: 50 }),
+  referenceId: uuid('reference_id'),
+  saleItemId: uuid('sale_item_id'),
+  purchaseItemId: uuid('purchase_item_id'),
+  purchaseReceiptItemId: uuid('purchase_receipt_item_id'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  costCenterId: uuid('cost_center_id').references(() => costCenters.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => [
+  index('idx_stock_movements_cost_center_id').on(table.costCenterId),
+  foreignKey({
+    name: 'stock_movements_branch_id_branches_tenant_id_id_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  index('idx_stock_movements_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
+  foreignKey({ name: 'stock_movements_sale_item_fk', columns: [table.tenantId, table.saleItemId], foreignColumns: [saleItems.tenantId, saleItems.id] }),
+  foreignKey({ name: 'stock_movements_purchase_item_fk', columns: [table.tenantId, table.purchaseItemId], foreignColumns: [purchaseItems.tenantId, purchaseItems.id] }),
+  foreignKey({ name: 'stock_movements_purchase_receipt_item_fk', columns: [table.tenantId, table.purchaseReceiptItemId], foreignColumns: [purchaseReceiptItems.tenantId, purchaseReceiptItems.id] }),
+  index('stock_movements_tenant_sale_item_idx').on(table.tenantId, table.saleItemId).where(sql`${table.saleItemId} IS NOT NULL`),
+  index('stock_movements_tenant_purchase_item_idx').on(table.tenantId, table.purchaseItemId).where(sql`${table.purchaseItemId} IS NOT NULL`),
+  index('stock_movements_tenant_receipt_item_idx').on(table.tenantId, table.purchaseReceiptItemId).where(sql`${table.purchaseReceiptItemId} IS NOT NULL`),
+])
 
 // ==================== STOCK TAKES (PHYSICAL INVENTORY COUNT) ====================
 
@@ -5349,6 +5573,8 @@ export const serialNumberMovements = pgTable('serial_number_movements', {
   toWarehouseId: uuid('to_warehouse_id').references(() => warehouses.id),
   referenceType: varchar('reference_type', { length: 50 }),
   referenceId: uuid('reference_id'),
+  purchaseItemId: uuid('purchase_item_id'),
+  purchaseReceiptItemId: uuid('purchase_receipt_item_id'),
   changedBy: uuid('changed_by').references(() => users.id),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -5356,6 +5582,10 @@ export const serialNumberMovements = pgTable('serial_number_movements', {
   index('idx_serial_movements_reference').on(table.referenceType, table.referenceId).where(sql`${table.referenceId} IS NOT NULL`),
   index('idx_serial_movements_serial').on(table.serialNumberId),
   index('idx_serial_movements_tenant').on(table.tenantId),
+  index('serial_number_movements_tenant_purchase_item_idx').on(table.tenantId, table.purchaseItemId),
+  index('serial_number_movements_tenant_receipt_item_idx').on(table.tenantId, table.purchaseReceiptItemId),
+  foreignKey({ name: 'serial_number_movements_purchase_item_fk', columns: [table.tenantId, table.purchaseItemId], foreignColumns: [purchaseItems.tenantId, purchaseItems.id] }),
+  foreignKey({ name: 'serial_number_movements_purchase_receipt_item_fk', columns: [table.tenantId, table.purchaseReceiptItemId], foreignColumns: [purchaseReceiptItems.tenantId, purchaseReceiptItems.id] }),
 ])
 
 // ==================== PURCHASE REQUISITIONS ====================
@@ -5442,6 +5672,7 @@ export const supplierQuotationItems = pgTable('supplier_quotation_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
+  ...uomCommercialSnapshotColumns(),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull().default('0'),
   tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
@@ -5453,6 +5684,11 @@ export const supplierQuotationItems = pgTable('supplier_quotation_items', {
   notes: text('notes'),
 }, (table) => [
   index('idx_supplier_quotation_items_quotation').on(table.quotationId),
+  index('supplier_quotation_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'supplier_quotation_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('supplier_quotation_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('supplier_quotation_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('supplier_quotation_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
 ])
 
 // ==================== SETTINGS ====================
@@ -6965,6 +7201,9 @@ export const salesOrderItems = pgTable('sales_order_items', {
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
   fulfilledQuantity: decimal('fulfilled_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
+  fulfilledBaseQuantity: decimal('fulfilled_base_quantity', { precision: 12, scale: 3 }),
+  ...uomCommercialSnapshotColumns(),
+  pricingBaseAmount: decimal('pricing_base_amount', { precision: 14, scale: 3 }),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   discount: decimal('discount', { precision: 14, scale: 3 }).notNull().default('0'),
   discountType: discountTypeEnum('discount_type'),
@@ -6977,6 +7216,14 @@ export const salesOrderItems = pgTable('sales_order_items', {
 }, (table) => [
   index('idx_sales_order_items_order').on(table.salesOrderId),
   index('idx_sales_order_items_tenant').on(table.tenantId),
+  unique('sales_order_items_tenant_id_id_key').on(table.tenantId, table.id),
+  index('sales_order_items_tenant_item_unit_idx').on(table.tenantId, table.itemUnitId),
+  foreignKey({ name: 'sales_order_items_item_unit_fk', columns: [table.tenantId, table.itemId, table.itemUnitId], foreignColumns: [itemUnits.tenantId, itemUnits.itemId, itemUnits.id] }),
+  check('sales_order_items_uom_snapshot_complete', sql`(item_unit_id IS NULL AND unit_code IS NULL AND base_unit_code IS NULL AND conversion_factor IS NULL AND quantity_increment IS NULL AND unit_version IS NULL AND base_quantity IS NULL) OR (item_unit_id IS NOT NULL AND unit_code IS NOT NULL AND base_unit_code IS NOT NULL AND conversion_factor IS NOT NULL AND quantity_increment IS NOT NULL AND unit_version IS NOT NULL AND base_quantity IS NOT NULL)`),
+  check('sales_order_items_uom_item_required', sql`item_unit_id IS NULL OR item_id IS NOT NULL`),
+  check('sales_order_items_uom_values', sql`conversion_factor IS NULL OR (conversion_factor > 0 AND conversion_factor < 'Infinity'::numeric AND quantity_increment > 0 AND quantity_increment < 'Infinity'::numeric AND unit_version > 0 AND base_quantity >= 0 AND base_quantity < 'Infinity'::numeric AND btrim(unit_code) <> '' AND btrim(base_unit_code) <> '')`),
+  check('sales_order_items_pricing_basis', sql`pricing_base_amount IS NULL OR (pricing_base_amount >= 0 AND pricing_base_amount < 'Infinity'::numeric)`),
+  check('sales_order_items_fulfilled_base', sql`fulfilled_base_quantity IS NULL OR (fulfilled_base_quantity >= 0 AND fulfilled_base_quantity < 'Infinity'::numeric)`),
 ])
 
 // Sales Orders relations

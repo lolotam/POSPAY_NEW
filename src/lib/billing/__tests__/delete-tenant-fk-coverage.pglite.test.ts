@@ -88,10 +88,6 @@ const UNCOVERED_BASELINE = [
   // DT-OFFLINE-CREDIT: immutable decisions retain their tenant actor.
   'pos_offline_credit_decisions.offline_credit_decision_actor_fk->users',
   'print_templates.print_templates_tenant_id_fkey->tenants',
-  'recipe_ingredients.recipe_ingredients_ingredient_item_id_fkey->items',
-  'recipe_ingredients.recipe_ingredients_tenant_id_fkey->tenants',
-  'recipes.recipes_item_id_fkey->items',
-  'recipes.recipes_tenant_id_fkey->tenants',
   'role_permission_overrides.role_permission_overrides_tenant_id_fkey->tenants',
   'salary_components.salary_components_tenant_id_fkey->tenants',
   'salary_structure_components.salary_structure_components_tenant_id_fkey->tenants',

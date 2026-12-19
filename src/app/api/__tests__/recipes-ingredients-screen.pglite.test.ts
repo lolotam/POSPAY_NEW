@@ -95,6 +95,7 @@ import {
   GET as getIngredients,
   POST as addIngredient,
 } from '@/app/api/recipes/[id]/ingredients/route'
+import { PUT as updateIngredient } from '@/app/api/recipes/[id]/ingredients/[ingredientId]/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
@@ -224,6 +225,7 @@ describe('The save and the read of the recipe of the screen (PGlite, review roun
         id: SCREEN_RECIPE_IDS.ingredientItemId,
         tenantId: SCREEN_RECIPE_IDS.tenantId,
         name: 'Butter',
+        unit: 'kg',
         sku: 'BUT-1',
         costPrice: '4.000',
         sellingPrice: '4.000',
@@ -367,5 +369,27 @@ describe('The save and the read of the recipe of the screen (PGlite, review roun
     expect(body.totalCost).toBe('6.667')
     const lines = body.ingredients as Array<{ totalCost?: string }>
     expect(lines[0]?.totalCost).toBeUndefined()
+  })
+
+  it('preserves four-decimal kg quantities on legacy creation and edits', async () => {
+    const { tenantId, recipeId: id } = SCREEN_RECIPE_IDS
+    mockAuthWithCompany.mockResolvedValue(buildSession(tenantId))
+    const url = `http://localhost/api/recipes/${id}/ingredients`
+    const headers = { 'content-type': 'application/json' }
+    const created = await addIngredient(new NextRequest(url, {
+      method: 'POST', headers, body: JSON.stringify({ ...SCREEN_INGREDIENT_REQUEST, quantity: '0.0025' }),
+    }), { params: Promise.resolve({ id }) })
+    expect(created.status).toBe(200)
+    const line = await created.json()
+    expect(line).toMatchObject({ quantity: '0.0025', itemUnitId: null, baseQuantity: null })
+    const edit = async (quantity: string) => {
+      const result = await updateIngredient(new NextRequest(`${url}/${line.id}`, {
+        method: 'PUT', headers, body: JSON.stringify({ quantity }),
+      }), { params: Promise.resolve({ id, ingredientId: line.id }) })
+      expect(result.status).toBe(200)
+      return result.json()
+    }
+    expect(await edit('0.0030')).toMatchObject({ itemUnitId: expect.any(String), baseQuantity: '0.0030000000000' })
+    expect(await edit('0.0035')).toMatchObject({ quantity: '0.0035', itemUnitId: null, baseQuantity: null })
   })
 })
