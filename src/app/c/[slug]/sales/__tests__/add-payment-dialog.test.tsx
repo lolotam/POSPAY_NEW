@@ -234,6 +234,21 @@ describe('the collection of a payment on the list of the sales', () => {
     expect(dialog).not.toBeInTheDocument()
   })
 
+  it('rounds the payment amount up to the next note of the currency', async () => {
+    const user = userEvent.setup()
+    global.fetch = jest.fn().mockImplementation((url: string) => readsOf(url)) as unknown as typeof fetch
+
+    renderWithIntl(<SalesPage />)
+    await openTheCollection(user)
+
+    // The balance is 12.000 KWD: already a multiple of 1, and rounds up to 15 with step 5.
+    await user.click(screen.getByRole('button', { name: 'Round to 1 KWD' }))
+    expect(screen.getByRole('spinbutton')).toHaveValue(12)
+
+    await user.click(screen.getByRole('button', { name: 'Round to 5 KWD' }))
+    expect(screen.getByRole('spinbutton')).toHaveValue(15)
+  })
+
   it('gives every control a target of 44 by 44 px on a phone and on a tablet', async () => {
     const user = userEvent.setup()
     global.fetch = jest.fn().mockImplementation((url: string) => readsOf(url)) as unknown as typeof fetch
@@ -244,7 +259,7 @@ describe('the collection of a payment on the list of the sales', () => {
     // The controls that only appear with a credit and with an overpayment are
     // part of the sweep too.
     await user.click(screen.getByRole('button', { name: 'Use Credit' }))
-    await user.click(screen.getByRole('button', { name: 'Round 100' }))
+    await user.click(screen.getByRole('button', { name: 'Round to 1 KWD' }))
 
     for (const width of [390, 820, 1024]) {
       const tooSmall = Array.from(dialog.querySelectorAll('button'))
@@ -277,7 +292,7 @@ describe('the collection of a payment on the list of the sales', () => {
 
     expect(
       await screen.findByText(
-        'A cash payment needs an open shift. Open a shift, then try again.',
+        'This operation needs an open shift. Open a shift, then try again.',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText('Failed to add payment')).not.toBeInTheDocument()

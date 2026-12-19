@@ -10,7 +10,7 @@ import { useTranslations } from 'next-intl'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { Button } from '@ui-sdk/react/button'
-import { absMoney, addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
+import { absMoney, addMoney, cashRoundSteps, compareMoney, moneyInputStep, roundMoney, roundUpToStep, subMoney } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download, XCircle, CheckCircle, AlertTriangle, Info } from 'lucide-react'
@@ -1023,24 +1023,16 @@ export default function SalesPage() {
                     >
                       {t('salesList.exact')}
                     </button>
-                    {paymentData.method === 'cash' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 100) * 100) }))}
-                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
-                        >
-                          {t('salesList.round100')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 500) * 500) }))}
-                          className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
-                        >
-                          {t('salesList.round500')}
-                        </button>
-                      </>
-                    )}
+                    {paymentData.method === 'cash' && cashRoundSteps(currencyCode).map((step) => (
+                      <button
+                        key={step}
+                        type="button"
+                        onClick={() => setPaymentData(prev => ({ ...prev, amount: roundUpToStep(balanceDue, step, currencyCode) }))}
+                        className="min-h-[44px] min-w-[44px] px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3 xl:min-h-0 xl:min-w-0"
+                      >
+                        {t('salesList.roundUpTo', { amount: `${step} ${getCurrencySymbol(currencyCode, moneyLocale)}` })}
+                      </button>
+                    ))}
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: '0' }))}

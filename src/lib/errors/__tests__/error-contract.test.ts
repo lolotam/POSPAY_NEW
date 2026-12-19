@@ -354,13 +354,13 @@ describe('the display adapter', () => {
     ).toEqual({ code: 'OPEN_SHIFT_REQUIRED' })
 
     expect(en.codes.OPEN_SHIFT_REQUIRED).toBe(
-      'A cash payment needs an open shift. Open a shift, then try again.',
+      'This operation needs an open shift. Open a shift, then try again.',
     )
     expect(en.codes.SHIFT_NOT_OPEN).toBe(
       'Your shift is not open. Open a shift, then try again.',
     )
     expect(ar.codes.OPEN_SHIFT_REQUIRED).toBe(
-      'الدفع النقدي يحتاج وردية مفتوحة. افتح وردية ثم حاول مرة أخرى.',
+      'العملية دي تحتاج وردية مفتوحة. افتح وردية ثم حاول مرة أخرى.',
     )
     expect(ar.codes.SHIFT_NOT_OPEN).toBe(
       'ورديتك غير مفتوحة. افتح وردية ثم حاول مرة أخرى.',

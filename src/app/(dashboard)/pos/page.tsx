@@ -7,7 +7,7 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { moneyInputStep, mulMoney, sumMoney } from '@/lib/money'
+import { cashRoundSteps, moneyInputStep, mulMoney, roundUpToStep, sumMoney } from '@/lib/money'
 import { amountTextOf, displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
 import {
   aggregateTaxBreakdownForCurrency,
@@ -2411,24 +2411,16 @@ export default function POSPage() {
                     >
                       Exact
                     </button>
-                    {paymentMethod === 'cash' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setAmountPaid(moneyText((Math.ceil(total / 100) * 100), currencyCode))}
-                          className="px-3 py-1 text-sm bg-gray-100 rounded hover:bg-gray-200"
-                        >
-                          Round 100
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAmountPaid(moneyText((Math.ceil(total / 500) * 500), currencyCode))}
-                          className="px-3 py-1 text-sm bg-gray-100 rounded hover:bg-gray-200"
-                        >
-                          Round 500
-                        </button>
-                      </>
-                    )}
+                    {paymentMethod === 'cash' && cashRoundSteps(currencyCode).map((step) => (
+                      <button
+                        key={step}
+                        type="button"
+                        onClick={() => setAmountPaid(roundUpToStep(total, step, currencyCode))}
+                        className="px-3 py-1 text-sm bg-gray-100 rounded hover:bg-gray-200"
+                      >
+                        Round to {step}
+                      </button>
+                    ))}
                     <button
                       type="button"
                       onClick={() => setAmountPaid('0')}
