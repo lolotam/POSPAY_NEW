@@ -1,8 +1,8 @@
 # 025 — Stock ledger with running balance
 
-**Feature Branch**: `025-stock-ledger`  
+**Feature Branch**: `inv/6.2-ledger-spec`\
 **Created**: 2026-12-19  
-**Status**: Q1–Q3 final. Valuation scope pending owner decision before T002.
+**Status**: Q1–Q3 and Q7 final. I02 resolved on 2026-12-19.\
 **Station**: 6.2 — Inventory  
 **Tier**: Heavy  
 **Dependency**: Station 6.1, spec 018 — item base units (not merged at specification baseline)  
@@ -11,7 +11,7 @@
 
 ## Scope
 
-Every physical quantity change to an item in a warehouse produces an immutable stock movement carrying the balance immediately after that movement.
+Every physical quantity change to an item in a warehouse produces an immutable stock movement carrying the balance immediately after that movement. Station 6.2 posts each movement’s valuation rounding difference to the existing general ledger (GL).
 
 The ledger must allow an authorised user to establish:
 
@@ -53,9 +53,11 @@ The existing writers contain inconsistencies that this station must close:
 
 These decisions are final and apply to every writer, migration, audit, report, export and acceptance scenario in this specification.
 
-## Open questions for owner
+### Session 2026-12-19 (follow-up) — owner (card), relayed by PM
 
-- **I02 — Which station owns cumulative inventory valuation rounding residuals?** Station 6.1 (spec 018, lines 615 and 747 on `inv/6.1-uom-spec`) preserves the transaction amount but assigns residual accounting and valuation layers to 6.2. This quantity ledger excludes valuation redesign and assigns FIFO layers to 6.5. When exact base-unit cost includes fractions of a fils, should 6.2 account for the accumulated difference, or which other station should do so? If 6.2 owns it, what recognition and posting rules apply? Record the dated decision and align both station boundaries before T002. Preserve the original transaction amount throughout.
+- **Q7 — Stock valuation rounding → B (owner selected the non-recommended option).** From station 6.2 onward, post every stock movement's valuation rounding difference to **Stock rounding differences**. The original invoice stays exact. One `10.000 KWD` carton of `24.000` pieces costs `0.41666… KWD` per piece, displayed as `0.417 KWD`. Station 6.2 owns the `0.008 KWD` residual posting. This resolves I02.
+
+The account number, mapping, fallback and posting mechanics in FR-080–FR-082 are implementation choices for Q7.
 
 ## User Scenarios & Testing
 
@@ -70,7 +72,7 @@ Unless a scenario specifies otherwise:
 - An authorised negative-stock user has the required document and branch permissions and an existing, server-verified allow-negative entitlement applicable to the operation. All positive authorisation examples, including US2.3 and the concurrent sales race, require the operation-specific evidence below. Where it is absent, test refusal instead. Audit-only tests can seed an existing negative balance independently of posting authority.
 - The warehouse is active, the item is stock-tracked and the document meets its existing workflow prerequisites.
 - A refusal leaves the affected stock, reservations, movements, document state, supplier balances, payments, cash and accounting entries unchanged unless the scenario explicitly describes an existing per-line bulk response.
-- A successful stock posting creates no additional monetary effect beyond the underlying business operation.
+- Existing document, cash and settlement effects remain unchanged. The only additional financial effect is the balanced stock rounding entry required by Q7.
 - An illustrative stock value is quantity multiplied by the stated unit price. It does not introduce a valuation or costing rule.
 
 ### Stable refusal contract
@@ -104,7 +106,9 @@ New stock refusals expose a stable `code`. Existing branch hierarchy responses r
 | Required missing serial numbers omitted | 400 | `SERIAL_SHORTFALL_NAMES_REQUIRED` |
 | Serial numbers inconsistent with the reported shortfall | 400 | `SERIAL_SHORTFALL_MISMATCH` |
 | Invalid serial quantity or assignment | 400 | `SERIAL_MISMATCH` |
-| Client monetary total differs from the server total | 400 | `TOTAL_MISMATCH` |
+| Client monetary total differs from the server total outside the 6.1 unit-specific contract | 400 | `TOTAL_MISMATCH` |
+| Reconstructed purchase total conflicts with the original unit-priced line under 6.1 | 400 | `UOM_TOTAL_MISMATCH` |
+| Non-zero difference requires a missing, ambiguous or invalid stock or rounding account | 409 | `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` |
 | Stale stock-take count | 409 | `STALE_STOCK_COUNT` |
 | Existing document version conflict | 409 | `CONFLICT` |
 | Reuse of an idempotency identity with different operation contents | 409 | `IDEMPOTENCY_CONFLICT` |
@@ -1364,9 +1368,58 @@ The stock ledger MUST preserve Constitution II and the existing monetary behavio
 2. Supply a client total of `3.749 KWD` for the same sale. Verify HTTP `400` with `TOTAL_MISMATCH`, stock `10.000` and no committed payment or movement.
 3. Sell `0.125` kg at `1.004 KWD`. Verify line amount `0.126 KWD` and physical deduction exactly `0.125`.
 4. With automatic posting enabled, verify one existing cash effect and exactly one applicable GL posting for a qualifying `3.750 KWD` cash sale.
-5. With automatic posting disabled, verify the ledger introduces no new GL posting and never duplicates the existing cash effect.
-6. Delete an eligible unpaid purchase of `10.000` units worth `12.500 KWD`. Verify the existing supplier reversal occurs once and the stock reversal introduces no additional monetary voucher.
+5. With automatic posting disabled, verify no cash-sale GL posting and exactly one cash effect. A non-zero stock difference still requires its own non-cash pair under FR-080.
+6. Delete an eligible unpaid purchase of `10.000` units worth `12.500 KWD` at exactly `1.250 KWD` each. Verify the supplier reversal occurs once and this zero-difference stock reversal adds no voucher.
 7. Verify openings, history reads and reconciliation commit `0.000 KWD` financial changes.
+
+#### FR-080 — Per-movement stock rounding
+
+For each post-cutover movement the server MUST compute `D = s × (V − A)` in company minor units. Use `s = +1` for increases and `−1` for decreases. `A` is the authoritative movement cost magnitude, rounded half-up once at line level. `V` is the half-up line value of the absolute base quantity at the same cost basis rounded per base unit. Use exact integer ratios. Never compare cost with a selling price, a display string or a different cost basis. For linked compensation use allocated magnitudes under FR-082. A known zero cost is valid. Missing required valuation evidence prevents a consistent posting and returns HTTP `409` with `STOCK_LEDGER_INCONSISTENT`.
+
+| Movement | Basis and posting rule |
+|---|---|
+| `in` receipt, including PO or invoice stock | Use the eligible received cost allocated by 6.1 and actual converted quantity. Post only on receipt, never again on an invoice covering it. |
+| `out` sale, ingredient, part or other issue | Use existing stock cost at issue with negative direction. Where only a stored base cost is authoritative, value both sides at that cost. Never infer extra precision from an unrelated purchase. |
+| `adjustment` including manual, bulk, count and loss | Use the signed physical change and eligible cost at posting. Increases follow `in`, decreases follow `out`. |
+| Transfer | Ship as `out`. Carry the shipment basis into receipt as `in`, offsetting the shipped difference for that quantity. Apply any signed loss separately after full receipt. |
+| Linked return, void, cancellation, reversal or deletion | Reverse only the compensated share of the original difference under FR-082, irrespective of movement enum. |
+| Opening or historical evidence | Zero new difference. Never revalue history. Reservations, no-ops, reads and unposted lines have no movement to post. |
+
+For `D > 0` debit Stock and credit Stock rounding differences. For `D < 0` debit Stock rounding differences and credit Stock for `abs(D)`. Post one balanced, non-cash pair per non-zero movement in the document transaction, even when document auto-posting is off. Never net different movements. Record zero without issuing a zero voucher. Preserve the original document posting and all cash, supplier, tax and settlement amounts.
+
+**Acceptance criteria**
+
+1. **Given** zero stock and a `10.000 KWD` carton of `24.000` pieces, **when** W15 submits the purchase, **then** HTTP `200` leaves `24.000` on hand, cost `10.000 / 24 = 0.41666…` displayed `0.417 KWD`, `V = 10.008 KWD` and `A = 10.000 KWD`. Debit Stock `0.008 KWD` and credit Stock rounding differences `0.008 KWD` once. Invoice and supplier obligation each remain `10.000 KWD`. Repeat with document auto-posting disabled and verify only the stock pair posts.
+2. **Given** the same unsubmitted purchase and zero stock, **when** the client supplies `10.008 KWD` as its total, **then** HTTP `400` with `UOM_TOTAL_MISMATCH` preserves `0.000` stock and commits `0.000 KWD`.
+3. **Given** two independent zero-stock lines of `3.000` pieces, **when** W15 receives one at `1.000 KWD` and one at `1.001 KWD`, **then** HTTP `200` gives `3.000` each. Values `0.999` and `1.002 KWD` produce opposite `0.001 KWD` pairs, debit then credit rounding, with invoice `2.001 KWD` and four rounding-related GL rows.
+4. **Given** `24.000` units at an authoritative stored cost of `0.417 KWD` without a finer issue basis, **when** a sale issues `2.000` for `3.000 KWD`, **then** HTTP `200` leaves `22.000`, both cost values `0.834 KWD`, zero rounding rows and the original `3.000 KWD` sale. Repeat the zero-difference check for `24.000` received at `6.000 KWD`. With neither a stored nor a source cost for a required valuation, the same issue returns HTTP `409` with `STOCK_LEDGER_INCONSISTENT`, leaving `24.000` and no new financial effect.
+5. **Given** a valuation input of `10.000 KWD` per `24.000` pieces, **when** the posting contract processes independent issues and signed corrections of `−24.000` from `48.000` or `+24.000` from zero, **then** each ends at `24.000`. The decrease debits rounding `0.008 KWD` and the increase credits it `0.008 KWD`. A transfer of `24.000` from A to empty B posts opposite pairs against the carried basis. A documented `3.000` loss then debits rounding `0.001 KWD` (`1.251 − 1.250`) and leaves B at `21.000`.
+6. **Given** zero stock, **when** W12 receives that `10.000 KWD` carton and W13 invoices it, **then** stock stays `24.000` after invoicing and only the receipt has a `0.008 KWD` pair. In a separate unposted receipt fixture stock stays zero with no pair until actual receipt.
+
+#### FR-081 — Stock rounding account resolution
+
+Use a dedicated active, postable expense leaf **Stock rounding differences** (debit-normal, credits reduce expense). Map `accountingSettings.defaultStockRoundingAccountId` to system account `5910` under Expenses `5000` in the default chart for every business type. Use `defaultStockAccountId` (default `1140`) as the inventory counterpart. Both must be distinct, active, non-group accounts of the right type, tenant and company currency.
+
+Only a null rounding mapping may fall back to the tenant's unique valid system `5910` for this purpose. Never substitute general Round Off `5900`, repurpose a custom account, change settings during posting or silently skip a difference. A broken explicit mapping or unavailable counterpart must fail atomically. Zero needs no rounding account. Existing accounting settings permissions govern mapping changes. Require a dedicated `expense/round_off` leaf, distinct from the general rounding account, and an `asset/stock` counterpart. Validate tenant ownership before saving.
+
+**Acceptance criteria**
+
+1. **Given** two tenants with new and existing default charts, **when** setup or migration runs twice, **then** each has one dedicated `5910`, mapped once without changing balances, legacy postings or `0.000` opening stock. Preserve a valid custom mapping across reruns. An authorised administrator attempting to save another tenant's account receives HTTP `400` with `VALIDATION_FAILED` and the mapping remains unchanged.
+2. **Given** the FR-080.1 carton, **when** submitted with a valid custom mapping or, independently, a null mapping and valid system `5910`, **then** HTTP `200` leaves `24.000` and credits only the selected tenant's mapped or fallback account `0.008 KWD` respectively.
+3. **Given** zero stock and that carton, **when** the fallback is absent, ambiguous or occupied by a custom account, or either explicit account is foreign, inactive, a group, wrong type, wrong currency or identical to its counterpart, **then** HTTP `409` with `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` leaves both tenants unchanged, including `0.000` stock and `0.000 KWD` posted. For foreign IDs blocked at persistence, assert SQLSTATE `23503` independently and exercise the posting refusal at the tenant-scoped resolver boundary. With only the rounding mapping and fallback missing, the exact `6.000 KWD` carton instead succeeds with HTTP `200` and `24.000` pieces.
+4. **Given** zero stock and the `10.000 KWD` carton, **when** the client supplies the rounding account or `D = 0.000 KWD` on the stock operation, **then** HTTP `400` with `STOCK_LEDGER_FIELDS_READ_ONLY` leaves zero stock and no GL rows.
+
+#### FR-082 — Durable posting, compensation and rollback
+
+The immutable movement MUST retain its valuation inputs, signed difference, currency and resolved account identities for non-zero postings. Link each pair to its movement, tenant and source. Use original accounts and amounts on reversals. Allocate partial compensation by cumulative base quantity, rounding the cumulative share of the original absolute difference half-up and subtracting prior allocations. Allocate the smaller of the original A and V by the same cumulative method, then add the allocated absolute difference to reconstruct the larger. This keeps both magnitudes non-negative even for one-fils shares. Reverse direction and exhaust the exact remainder on final compensation. Never post for pre-cutover amounts with no original rounding entry.
+
+**Acceptance criteria**
+
+1. **Given** an eligible unpaid pending invoice with the receipt and GL amounts of FR-080.1 and a changed current cost and default mapping, **when** the invoice is deleted, **then** HTTP `200` restores `0.000`, reverses the `10.000 KWD` supplier effect once and debits the original rounding account and credits the original stock account `0.008 KWD`. Retain both pairs and the deleted invoice reference. With independently eligible fixtures, cancellation, receipt reversal and full linked return must each restore zero stock and reverse only their own prior pair. Reverse supplier amounts only where the original operation affected them.
+2. **Given** `24.000` received with `+0.008 KWD` difference, **when** supplier returns of `1.000` then `23.000` are accepted, **then** each returns HTTP `201`, leaving `23.000` then `0.000`. Reverse `0.000` then `0.008 KWD` without changing the original `10.000 KWD` invoice. The signed differences sum to zero. An inverse sale void or customer return reverses the corresponding issue share once.
+3. **Given** a `10.000 KWD` receipt posted through the shared contract, **when** the same posting key and payload are replayed through that contract, **then** one movement, `24.000` stock and one `0.008 KWD` pair remain. A conflicting quantity of `48.000` under the same key raises `IDEMPOTENCY_CONFLICT` (HTTP `409` at the route boundary) and changes nothing. Existing document transition refusals still apply before the helper is called.
+4. **Given** zero stock and the `10.000 KWD` carton, **when** the second GL leg fails during posting, **then** HTTP `500` with `GL_POSTING_FAILED` rolls back both legs, movement, position, stock, document and supplier changes. Retry posts once. Failure while reversing likewise retains `24.000`, the original pair and the invoice.
+5. **Given** the carton operation and a second tenant, **when** either tenant reads history or runs reconciliation, **then** no cross-tenant exposure, extra pair or false orphan occurs. The first tenant retains `24.000` and its single `0.008 KWD` pair, the second remains at zero.
 
 ## Key Entities
 
@@ -1374,6 +1427,7 @@ The stock ledger MUST preserve Constitution II and the existing monetary behavio
 |---|---|---|
 | Warehouse stock | Current operational quantity for one warehouse item | Tenant, warehouse, item, current stock, reserved stock |
 | Stock movement | Immutable record of a physical change | Tenant, warehouse, branch, item, type, quantity, balance after, posting position, source, actor, timestamp, applicable cost centre |
+| Stock rounding posting | Balances a non-zero valuation difference | Tenant, movement ID, currency, source value, rounded extension, signed difference, stock and rounding accounts, two linked GL legs |
 | Opening balance | Establishes the authoritative starting quantity | Stock key, signed opening quantity, balance after, opening origin, cutover boundary |
 | Legacy movement | Preserves pre-cutover evidence without an authoritative running balance | Existing movement identity and fields, unavailable balance classification, original warehouse where known |
 | Item base unit | Defines the unit in which quantities are maintained | Item, tenant, base unit established by station 6.1 |
@@ -1404,19 +1458,20 @@ The durable purchase reference must remain available after source document delet
 - **SC-011** — Reconciliation detects every seeded discrepancy, including differences of `0.001`, broken intermediate balances and discrepancies beyond the first `500` results.
 - **SC-012** — Reservation-only and metadata-only changes create zero physical movements.
 - **SC-013** — Movement history, reports and exports return identical balances for the same movement independently of filters and pagination.
-- **SC-014** — Equivalent successful transactions retain their original sale totals, supplier balances, cash effects and GL amounts to the applicable currency's minor unit.
+- **SC-014** — Equivalent successful transactions retain their original sale totals, supplier balances, cash effects and source voucher amounts to the applicable currency's minor unit.
 - **SC-015** — 100% of pre-cutover movements display an unavailable historical balance without fabricated historical quantities.
 - **SC-016** — Every unauthorised insufficient-stock deduction is refused. Every authorised negative posting records its full quantity and actual resulting balance. Zero tested paths silently clamp stock.
 - **SC-017** — Every eligible deleted purchase invoice that received stock retains its original physical evidence, applicable compensating movements, invoice ID and invoice number.
 - **SC-018** — Every stale stock-take acceptance scenario refuses completion before overwriting an intervening physical change.
 - **SC-019** — Every defined HTTP refusal returns its specified status and stable machine-readable code without committing an unintended physical or financial effect.
 - **SC-020** — All changed screens pass the eight required viewport and language-direction combinations.
+- **SC-021** — 100% of non-zero movement differences have exactly one balanced pair for the signed amount. Zero differences have none. Full compensation nets to zero and no invoice changes by even one minor unit.
 
 ## Acceptance
 
 ### PGlite
 
-Database-backed `*.pglite.test.ts` coverage MUST include the acceptance criteria of FR-001–FR-079 wherever persistence is involved.
+Database-backed `*.pglite.test.ts` coverage MUST include the acceptance criteria of FR-001–FR-082 wherever persistence is involved.
 
 Required fixture groups include:
 
@@ -1474,6 +1529,7 @@ Use `*.pg.test.ts` against local throwaway PostgreSQL 18 only for genuine concur
 | Missing and existing stock rows | X `10.000`, Y absent, concurrent receipts of X `2.000` and Y `3.000` per document | X `14.000`, Y `6.000`, one Y row, `20.000 KWD` received |
 | Purchase deletion versus sale | `10.000` available, reversal `10.000` worth `12.500 KWD` competing with ordinary sale `2.000` | Only the valid serialized outcome commits. The insufficient operation returns HTTP `400` `INSUFFICIENT_STOCK` |
 | Stock posting followed by competing GL refusal | `10.000`, proposed deduction `3.000` worth `6.000 KWD` | Failed transaction leaves stock `10.000`, zero committed movement and monetary effect |
+| Concurrent duplicate rounding receipt | Two tenant transactions with the same receipt posting key, zero stock, one `10.000 KWD` carton | One movement, `24.000` on hand and one `0.008 KWD` pair, no duplicate supplier posting or `40P01` |
 | Reconciliation during posting | `10.000`, receipt `3.000` worth `6.000 KWD` | Audit observes complete `10.000` or `13.000` state without false discrepancy |
 | Migration versus receipt | `10.000`, receipt `2.000` worth `4.000 KWD` | Exactly one captured receipt effect and final `12.000` |
 | Lock timeout | Locked stock `10.000`, competing deduction `2.000` worth `4.000 KWD` | HTTP `503` `STOCK_LOCK_TIMEOUT`, no partial posting |
@@ -1528,7 +1584,7 @@ These gates describe future implementation acceptance. This specification does n
 - Stable refusal codes added by this specification are technical contract definitions for previously unstructured errors. They do not establish additional product permissions.
 - Existing movement references remain compatible with sales, purchase, work-order and transfer reporting.
 - Existing per-line bulk validation may continue, with explicit line statuses and codes. A transaction-level failure must never commit partial ledger state.
-- Existing money rules remain in force pending the I02 owner decision. Do not infer a residual policy from quantity rounding.
+- Station 6.1 preserves exact document amounts and conversion snapshots. Station 6.2 owns movement residual posting from cutover (Q7).
 - The PM determines the migration number, posting-position representation, durable-reference representation and missing-key serialization mechanism during planning, subject to the observable requirements in this specification.
 - The writer inventory must be refreshed against the integration head before implementation.
 - Database-only assertions are verified through database privileges, constraints and SQLSTATEs. HTTP assertions apply to the corresponding application operations.
@@ -1538,7 +1594,7 @@ These gates describe future implementation acceptance. This specification does n
 - Station 6.1 — defining item base units and alternative-unit conversion rules.
 - Station 6.3 — batches, lots and expiry tracking.
 - Station 6.5 — FIFO costing and cost layers.
-- Inventory valuation redesign or changes to weighted-average cost calculations.
+- Valuation redesign beyond Q7, including changes to weighted-average cost calculations.
 - A separate financial inventory ledger.
 - A separate physical stock-ledger table.
 - Creation of new negative-stock permissions or expansion of existing authority.

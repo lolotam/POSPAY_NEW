@@ -21,15 +21,16 @@ Introduce one transaction-bound stock-posting helper for every physical writer. 
 
 Extend the existing movement history, inventory report and export. Preserve historical evidence without reconstructing historical balances.
 
-The three owner decisions recorded on 2026-12-19 are final.
+The four owner decisions recorded on 2026-12-19 are final.
 
 | Decision | Implementation |
 |---|---|
 | Historical balances | Establish one opening per existing stock key at cutover. Preserve all previous movements with unavailable balances. |
 | Insufficient stock | Refuse insufficient decrements unless existing applicable server-verified authority permits the complete negative posting. |
 | Purchase deletion | Preserve eligibility, append compensation for outstanding receipts and retain the deleted invoice ID and number. |
+| Stock rounding (Q7, option B) | Station 6.2 posts a balanced non-cash GL pair for every non-zero movement difference. Preserve source amounts. |
 
-Coverage includes FR-001–FR-079 and SC-001–SC-020.
+Coverage includes FR-001–FR-082 and SC-001–SC-021.
 
 ## Technical Context
 
@@ -48,7 +49,7 @@ Coverage includes FR-001–FR-079 and SC-001–SC-020.
 | Performance | Indexed balance lookup and append. No historical replay on ordinary posting. Full scoped reconciliation through set-based queries. |
 | Scope | W01–W20, indirect callers, supported item imports, history, reporting, export and audit |
 
-The current design covers physical quantities only. Valuation residual ownership remains open under I02. It introduces no financial ledger, batch allocation, FIFO layer or negative-stock permission.
+Use the existing GL for Q7. No separate financial ledger, batch allocation, FIFO layer, weighted-average redesign or new negative-stock permission is required.
 
 ## Constitution Check
 
@@ -57,12 +58,12 @@ The current design covers physical quantities only. Valuation residual ownership
 | Principle | Design compliance | Result |
 |---|---|---|
 | I. Tenant Isolation | Tenant transactions, explicit tenant predicates, scoped references, forced RLS and two-tenant tests | PASS |
-| II. Money Correctness | Separate stock arithmetic from money. Preserve existing server-calculated business amounts and posting rules | PASS |
+| II. Money Correctness | Separate stock arithmetic from money. Preserve source amounts. Use exact minor units and half-up lines for independent, atomic stock differences | PASS |
 | III. Test-Backed Delivery | Database-backed regression tests and isolated real concurrency races | PASS |
 | IV. Migration Discipline | One numbered journaled migration, transactional backfill, no applied migration edits | PASS |
 | V. Arabic-First Responsive UI | Existing screens, ui-sdk, bilingual translations and eight viewport/direction combinations | PASS |
 | VI. Production and Secret Safety | Design and isolated validation only. No production operations | PASS |
-| VII. Spec-Driven Delivery | Q1–Q3 final. Resolve I02 and repeat the planning check before T002 | PENDING |
+| VII. Spec-Driven Delivery | Q1–Q3 and Q7 final. I02 resolved. Retain integration, independent critique and heavy review gates | PASS |
 
 These results assess the design. Implementation gates remain pending.
 
@@ -180,7 +181,7 @@ Station 6.2 consumes that contract. It must not introduce a second conversion en
 
 Reconfirm the integrated conversion interface and physical quantity precision before implementation. Station 025 requires rejection of quantities that cannot be represented exactly at three decimal places.
 
-**I02 blocks T002.** The 6.1 specification assigns cumulative valuation rounding residuals to 6.2. The proposed physical ledger does not account for them. Obtain and record the owner's dated station assignment in the specification, reconcile the two scopes with the PM and repeat the Constitution Check. If assigned here, first include the approved monetary rules, acceptance criteria, tests and tasks. Preserve exact transaction totals independently of rounded unit costs.
+**I02 resolved by Q7, option B (2026-12-19).** Use the eligible line amount and converted quantity from 6.1. Keep its stored three-decimal cost, weighted-average calculation, refund allocation and `400 UOM_TOTAL_MISMATCH` intact. Station 6.2 owns residual recognition and compensation. FIFO remains with 6.5.
 
 ### R6. Existing implementation findings
 
@@ -234,6 +235,10 @@ Add:
 | `purchase_receipt_id` | `uuid` | W12/W14 receipt identity alongside the original business reference |
 | `reverses_movement_id` | `uuid` | Original movement compensated by this entry |
 | `posting_key` | `text` | Stable operation and line identity for replay protection |
+| `valuation_currency` | `varchar(3)` | Tenant company currency snapshot |
+| `valuation_amount`, `rounded_stock_value`, `rounding_difference` | `numeric(16,3)` | FR-080 magnitudes A, V and signed D in company currency |
+| `valuation_basis_amount`, `valuation_basis_quantity` | `numeric(16,3)`, `numeric(12,3)` | Exact source ratio, including for transfer legs |
+| `rounding_account_id`, `rounding_stock_account_id` | `uuid` | Actual tenant accounts used for the pair |
 
 Reuse equivalent fields supplied by the integrated 6.1 schema.
 
@@ -324,6 +329,12 @@ At completion, compare the reference against the locked current position, includ
 
 An unresolved or pre-cutover count without a trustworthy reference requires explicit refresh and recount before completion.
 
+### 7. Stock rounding evidence and mapping
+
+Add nullable `accounting_settings.default_stock_rounding_account_id` in `src/lib/db/schema.ts`. Scope new account references by `(tenant_id, id)`. Legacy valuation fields stay null. Openings have zero A, V and D, no basis or account IDs. Require currency and non-negative cost magnitudes for new physical lines, a positive basis quantity and signed D consistent with FR-080. Capture the basis as the authoritative source cost and its corresponding base quantity (one unit for a stored unit cost). For linked compensation use the FR-082 allocation below. Require both distinct account IDs exactly when D is non-zero. Keep these internal fields out of public inventory responses.
+
+Use `gl_entries.voucher_type = 'stock_rounding'` and `voucher_id = stock_movements.id`. Add a partial unique index on `(tenant_id, voucher_id, account_id)` for that type. Check pairing at transaction end on both movement and rounding GL inserts. Reject missing, orphan, mismatched or excess legs with `23514`. Verify the tenant, two account IDs, equal magnitudes and correct sides, or no legs for zero. Preserve normal tenant erasure. Application retries must resolve the original operation before insertion.
+
 ## Migration and backfill
 
 **Migration**: `drizzle/NNNN_stock_ledger.sql`
@@ -336,7 +347,7 @@ Do not edit historical migrations, including `0031`, `0032`, `0073` or `0143`.
 
 1. Establish an exclusive cutover boundary against concurrent writes to the affected stock tables. Coordinate application writer compatibility and drain incompatible old writers.
 2. Verify tenant, warehouse, branch, item and 6.1 base-unit relationships. Abort on an invalid authoritative opening relationship.
-3. Add ledger metadata and the deletion-reference relation.
+3. Add ledger metadata and the deletion-reference relation. Include Q7 columns, tenant-safe references, the partial GL index and the chart backfill below.
 4. Classify existing movements as legacy without changing their business fields.
 5. Add the operational position initially nullable, allowing existing uninitialized keys to be identified reliably.
 6. Insert one signed cutover opening for each uninitialized existing stock key using its exact `current_stock`, warehouse branch and base unit.
@@ -365,6 +376,10 @@ The rerun must preserve subsequent movements, quantities and positions. A newly 
 
 Openings generate no financial postings.
 
+For new tenants, add `5910` to the shared `5000` group in `src/lib/accounting/default-coa.ts` as a system `expense/round_off` leaf in company currency. Add `defaultStockRoundingAccountId: '5910'` to `SYSTEM_ACCOUNT_DEFAULTS`. Verify both `src/lib/setup/create-seed-data.ts` and `src/app/api/accounting/setup/route.ts` persist the mapping.
+
+For existing default charts, in the same migration create the leaf with zero balance only under an unambiguous expense parent and only if the number is free. Reuse an exact system match and fill only null mappings. Leave collisions, missing charts and custom mappings untouched. Never backfill GL entries. Report the configuration change in the PR. Expose the dedicated mapping through existing accounting settings validation, API and bilingual selector with the existing permissions. Validate the tenant, type and currency on save. Reject an invalid selection with `400 VALIDATION_FAILED`. Keep `5900` and the general setting independent.
+
 ### Append-only database enforcement
 
 Account explicitly for `drizzle/0073_rls_app_role.sql`.
@@ -384,7 +399,7 @@ Preserve the existing privileged tenant-erasure boundary. Restrict its exception
 
 Validate `relrowsecurity`, `relforcerowsecurity` and effective privileges in PGlite. Test forbidden `UPDATE`, `DELETE` and `TRUNCATE` separately as `app_user` (`42501`). The history route is GET-only. No HTTP mutation handler is required.
 
-The PR must include a **Data change** section describing historical classification, opening creation, operational position initialization, new evidence records and privilege changes.
+The PR must include a **Data change** section describing historical classification, opening creation, operational position initialization, new evidence records, chart and mapping backfill and privilege changes.
 
 ## Central stock-posting contract
 
@@ -403,7 +418,7 @@ Both belong to the caller's existing tenant transaction.
 
 The prepared context is scoped to that transaction and contains the locked stock keys. Posting an undeclared key is an error.
 
-The helper does not open another transaction, commit independently, create invoices, post GL entries or broadcast events.
+The helper returns immutable posting instructions. Each writer must finalise all required pairs in its existing tenant transaction after the complete lock plan is known. Neither helper commits, creates invoices or broadcasts.
 
 ### Input contract
 
@@ -417,6 +432,7 @@ Each intent includes, as applicable:
 - Existing operation replay identity.
 - Original movement identity for compensation.
 - Applicable cost centre.
+- Server-owned valuation basis, applicable original allocation and posting date. Never accept valuation snapshots, account IDs or signed rounding fields from stock clients.
 - Reservation ownership and serial context.
 - Absolute target quantity for corrections.
 - Expected ledger position for stock takes.
@@ -440,9 +456,10 @@ Reject attempts to supply protected fields before schema stripping with `400 STO
 10. Calculate each physical effect from the locked state.
 11. Validate availability, reservation ownership and negative-stock authority.
 12. Advance `current_stock` and `ledger_position` atomically, returning the persisted values.
-13. Append the corresponding movement through the branch-stamped insert contract.
+13. Append the branch-stamped movement with its immutable FR-080 calculation and scoped account IDs.
 14. Update the transaction-local prepared state for subsequent lines.
-15. Return movement ID, previous balance, signed effect, resulting balance and posting position.
+15. Return movement ID, previous balance, signed effect, resulting balance, posting position and the required rounding instruction.
+16. After all lines, finalise the complete GL plan and write all required pairs and ordinary vouchers before returning success.
 
 Any failure propagates through the enclosing business transaction.
 
@@ -461,6 +478,21 @@ Reject excess precision and overflow before persistence.
 Never use `parseFloat`, floating-point subtraction, currency rounding or `Math.abs()` to determine a persisted signed adjustment.
 
 Preserve the original financial line amounts independently.
+
+### Valuation and GL finalisation (Q7)
+
+Implement the calculation in `src/lib/inventory/stock-rounding.ts`. Take the absolute quantity `q` and basis quantity `b` in integer thousandths, and basis cost `c` in bigint company minor units. Let `H` divide non-negative integers half-up. Use `src/lib/money/currencies.ts` for the currency scale. Persist money at scale three. Apply direction after computing magnitudes.
+
+- `A = H(c × q / b)` for an unsplit basis. For receipts take the exact eligible line allocation from 6.1, excluding unrelated charges, and its converted quantity as `c, b`. Never reconstruct the invoice or recalculate weighted-average cost.
+- `u = H(c × 1000 / b)`, `V = H(u × q / 1000)`, `D = s × (V − A)`. At `c = 10000` fils and `b = q = 24000`, `u = 417`, `V = 10008`, `A = 10000`, `D = +8` fils. For a stored-only unit cost use `b = 1000`. A legitimate zero cost differs from a missing required basis. Refuse missing required evidence with `409 STOCK_LEDGER_INCONSISTENT`.
+- W02–W04 value the actual change, W05 carries the original basis through shipment, receipt and loss, and W06/W08/W09/W11/W17 use stock cost on issue. W12/W13/W15 allocate only received lines once. Opening, legacy and non-physical paths follow FR-080.
+- For linked W05–W07 and W14–W18 compensation, under the stock locks load the tenant's original evidence and prior linked allocations. For original quantity `Q`, cumulative compensated quantity `x` and original difference `D0`, the target magnitude is `H(abs(D0) × x / Q)`. Subtract prior allocations and apply the opposite sign to the outstanding share. Allocate `min(A,V)` cumulatively the same way. Add the allocated absolute difference to the larger side of the original comparison to recover both magnitudes without a negative line. For compensation of a compensation unwind the corresponding recorded allocation. Never exceed outstanding quantity. Keep 6.1 refunds independent. For pre-cutover compensation without a Q7 pair use equal values and zero difference.
+
+Implement `src/lib/accounting/stock-rounding.ts` in the existing tenant transaction. Resolve accounts without row locks using explicit tenant predicates. For a null mapping require exactly one matching number `5910` and verify the system identity. Explicit mappings must be dedicated `expense/round_off` leaves distinct from general rounding. Require `asset/stock` for inventory. Verify FR-081 on locked accounts, including the original accounts for compensation. Do not fall through on invalid mappings.
+
+Defer movement account foreign keys until transaction end so an insert cannot take a stage 13 lock early. After all stage 11 stock locks and stage 12 tracked inserts, declare the union of ordinary postings, reversals and stock pairs using `planGLPosting` and `planGLReversals` before the first GL write. Use `createGLEntries` in `src/lib/accounting/gl.ts` with locked account expectations, normal posting date and fiscal-year checks, currency, cost centre and decimal text. Lock fiscal years then accounts in ID order. Submit two legs per non-zero movement, never a cash or payment entry. Never let generic source voucher reversal also reverse the movement voucher.
+
+Return `409 STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` for configuration failures and `500 GL_POSTING_FAILED` for unexpected required voucher or pairing failures. Preserve more specific existing fiscal and concurrency errors. Roll back the entire document, including validated bulk lines. Treat matching retries through the normal posting key before recalculating against changed configuration. Check accounting audit references by tenant and movement ID, even after invoice deletion.
 
 ### Negative-stock policy
 
@@ -487,7 +519,7 @@ Use a stable posting identity derived from the operation, source line and physic
 - Invalid repeated transitions return `400 INVALID_DOCUMENT_STATE`.
 - Repeated deletion without a replay contract returns `404 ROW_NOT_FOUND`.
 
-Each accepted document line retains its independent physical effect.
+Each accepted document line retains its independent physical effect. Test Q7 replay at the transaction-bound helper with a stable receipt posting key. Preserve the existing HTTP transition rules for documents lacking request replay. Do not add an endpoint.
 
 ## Writer migration inventory
 
@@ -545,7 +577,7 @@ Document narrow exceptions for migration, fixture setup, reservation-only change
 
 Station 6.1 owns base-unit definitions, conversion factors, entered document quantities and conversion snapshots.
 
-Station 6.2 owns the physical posting boundary, authoritative positions and balances. The valuation boundary is provisional until R5 is resolved.
+Station 6.2 owns the physical posting boundary, authoritative positions and balances. Use R5 and FR-080–FR-082 for the valuation boundary.
 
 For `src/app/api/sales/route.ts`:
 
@@ -620,6 +652,8 @@ Update `LOCK_ORDER.md` with the integrated ordering and verified paths.
 | `55P03` | 503 | `STOCK_LOCK_TIMEOUT` |
 | Unexpected persistence failure | 500 | `STOCK_POSTING_FAILED` |
 | Required accounting failure | 500 | `GL_POSTING_FAILED` |
+| Unavailable stock or rounding account for a required pair | 409 | `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` |
+| Reconstructed unit purchase total | 400 | `UOM_TOTAL_MISMATCH` |
 
 Preserve all remaining statuses, branch `reason` values and structured import codes specified in the stable refusal contract.
 
@@ -798,6 +832,8 @@ Extend the existing ledger view at:
 src/app/c/[slug]/stock-movements/page.tsx
 ```
 
+Apply the same translation, ui-sdk and responsive checks to the dedicated account selector in `src/app/c/[slug]/accounting/settings/page.tsx`. Restrict the choices to valid tenant accounts and retain the existing accounting permission boundary.
+
 Align the existing dashboard movement route and accounting movement report with the same presentation contract.
 
 ### Ledger columns
@@ -864,6 +900,8 @@ Use `*.pglite.test.ts` with the Node Jest environment and real database persiste
 | `stock-ledger-readers.pglite.test.ts` | API, report and export parity for one receipt with multiple compensations, exact counts and totals, filtering, ordering and pagination |
 | `stock-ledger-import.pglite.test.ts` | Opening stock import and refusal of direct movement imports |
 | `stock-ledger-money.pglite.test.ts` | Exact successful monetary effects and complete rollback on stock or GL failure |
+| `stock-ledger-rounding.pglite.test.ts` | FR-080–FR-082, both signs, exact carton, transfers, partial compensation, isolation, replay, forced leg failure and the zero case |
+| `stock-ledger-rounding-accounts.pglite.test.ts` | All chart templates, seed paths, migration, custom mapping, collisions, scoped settings and unavailable accounts |
 
 Verify required SQLSTATEs:
 
@@ -873,7 +911,9 @@ Verify required SQLSTATEs:
 | Foreign-tenant insertion under RLS | `42501` |
 | Missing required field | `23502` or `23514` |
 | Invalid movement arithmetic | `23514` |
-| Duplicate position or opening | `23505` |
+| Duplicate position, opening or rounding account leg | `23505` |
+| Missing, orphan or mismatched rounding pair at commit | `23514` |
+| Cross-tenant mapping rejected by composite foreign key | `23503` |
 
 Update existing fixtures that insert, update or delete movements directly. Use explicit pre-cutover fixture construction, isolated privileged fixture setup or the shared posting contract as appropriate.
 
@@ -901,6 +941,7 @@ Use independent connections and deterministic synchronization barriers. Assert a
 | Purchase deletion versus sale | Only valid serialized operations commit |
 | PO invoicing versus sale | Both valid effects preserved |
 | Required GL failure after stock posting | Complete rollback |
+| Concurrent same-key carton receipt with two connections | One `24.000` movement and one `0.008 KWD` pair. Verify stage 11 before 12 before 13, no `40P01` |
 | Reconciliation during posting | Complete before-state or after-state |
 | Migration versus receipt | Receipt counted exactly once |
 | Lock timeout | `503 STOCK_LOCK_TIMEOUT`, no partial effect |
@@ -943,9 +984,9 @@ Verify a deleted eligible purchase retains its original receipt, compensating mo
 
 | Phase | Scope | Dependency |
 |---|---|---|
-| A | Integrate 6.1 contract, refresh writer inventory and document lock corrections | Dated I02 resolution before T002 and 6.1 integration |
-| B | Schema, migration, openings, grants, triggers and fixture infrastructure | A |
-| C | Exact quantity utilities, lock preparation and central posting helper | B |
+| A | Integrate 6.1 contract, refresh writer inventory and document lock corrections | T001 plan critique, then T002 integration |
+| B | Schema, chart mapping, migration, openings, grants, triggers and fixtures | A |
+| C | Exact quantities, valuation, lock preparation, central posting and GL finalisation | B |
 | D | Item creation, import, manual adjustments, bulk and stock takes | C |
 | E | Sales, returns, voids, restaurant recipes, splits, layaways and sales orders | C and shared sales coordination |
 | F | Purchasing, receipt cancellation, supplier returns and eligible deletion | C |
@@ -968,7 +1009,7 @@ Implementation may be developed in coordinated parts. Activate the enforcing mig
 | Historical purchase evidence is incomplete | Incorrect reversal | Return `PURCHASE_STOCK_REVERSAL_UNRESOLVED` without guessing |
 | Negative authority is unavailable outside POS | Unauthorized inventory deficits | Refuse insufficient stock unless an applicable entitlement is proven |
 | Legacy fixtures mutate movements | Existing test failures | Separate historical fixture setup from ordinary posting |
-| Large cutover volume | Extended startup transaction and storage usage | Measure representative isolated fixtures and inspect execution plans |
+| Large cutover volume | Extended startup transaction and storage usage | Measure T094 fixtures with and without history and inspect execution plans |
 | Negative openings resemble waste adjustments | Incorrect operational totals | Explicitly exclude opening references from operational aggregates |
 | Audit detail truncation | Hidden discrepancies | Count the complete scoped result before limiting detail |
 | Required GL failure is swallowed | Physical and financial divergence | Propagate required posting failures through the enclosing transaction |
@@ -994,7 +1035,7 @@ Additionally require:
 - Migration and privilege assertions passing.
 - Real PostgreSQL concurrency evidence.
 - Eight responsive language and viewport combinations per changed screen.
-- Exact financial equivalence and rollback evidence.
+- Exact source amounts, per-movement pair reconciliation and rollback evidence.
 - Heavy plan critique.
 - Independent implementation and test authorship.
 - Cross-family read-only review and debate.
@@ -1015,17 +1056,17 @@ The additional purchase-deletion reference relation has an immediate caller and 
 
 | Item | Status |
 |---|---|
-| Owner clarifications | Q1–Q3 final. I02 pending separately before T002 |
-| Phase 0 research | Integration boundary pending I02 |
+| Owner clarifications | Q1–Q3 and Q7 final. I02 closed |
+| Phase 0 research | 6.1 and 6.2 responsibilities defined in R5 |
 | Phase 1 data model | Designed |
 | Posting and reader contracts | Designed |
 | Writer inventory | W01–W20 mapped |
 | Migration and backfill | Designed |
 | Test and concurrency strategy | Designed |
 | UI and localization | Designed |
-| Constitution re-check | Pending I02 resolution and updated plan review |
+| Constitution re-check | Design passes I–VII. Independent plan critique pending |
 | Station 6.1 integration | Pending |
 | Migration number | Pending PM assignment |
 | Implementation and execution gates | Pending |
 
-**Next Spec Kit phase**: Tasks and initial analysis exist. Resolve I02 and rerun `/speckit-analyze` in T001. Proceed to `/speckit-implement` only after the planning prerequisites and heavy plan critique are satisfied.
+**Next Spec Kit phase**: See `analysis.md` for the final consistency pass. Repeat `/speckit-analyze` if T001 changes the design. Proceed to `/speckit-implement` only after the planning prerequisites and heavy plan critique are satisfied.
