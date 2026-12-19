@@ -10295,7 +10295,7 @@ export const serviceDepositRefundInstructions = pgTable('service_deposit_refund_
   uniqueIndex('service_deposit_instruction_cash_voucher_key').on(table.tenantId, table.branchId, table.evidence)
     .where(sql`state = 'confirmed' AND method = 'cash'`),
   uniqueIndex('service_deposit_instruction_transfer_key').on(table.tenantId, table.bankAccountId,
-    sql`lower(btrim(evidence))`).where(sql`state = 'confirmed' AND method IN ('wamd', 'bank_transfer')`),
+    sql`lower(btrim(evidence))`).where(sql`state = 'confirmed' AND method = ANY (ARRAY['wamd', 'bank_transfer'])`),
   foreignKey({ name: 'deposit_instruction_refund_fk', columns: [table.tenantId, table.depositId, table.refundId],
     foreignColumns: [serviceDepositRefunds.tenantId, serviceDepositRefunds.depositId, serviceDepositRefunds.id] }),
   foreignKey({ name: 'deposit_instruction_select_actor_fk', columns: [table.tenantId, table.selectedBy],

@@ -44180,7 +44180,7 @@
             }
           ],
           "isUnique": true,
-          "where": "state = 'confirmed' AND method IN ('wamd', 'bank_transfer')",
+          "where": "state = 'confirmed' AND method = ANY (ARRAY['wamd', 'bank_transfer'])",
           "concurrently": false,
           "method": "btree",
           "with": {}

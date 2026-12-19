@@ -340,7 +340,7 @@ CREATE UNIQUE INDEX "service_deposit_event_refund_transfer_key" ON "service_depo
 CREATE INDEX "service_deposit_event_branch_idx" ON "service_deposit_events" USING btree ("tenant_id","branch_id","occurred_at");--> statement-breakpoint
 CREATE INDEX "service_deposit_event_shift_idx" ON "service_deposit_events" USING btree ("tenant_id","pos_opening_entry_id","method") WHERE pos_opening_entry_id IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_open_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","deposit_id") WHERE state = ANY (ARRAY['selected', 'uncertain']);--> statement-breakpoint
-CREATE UNIQUE INDEX "service_deposit_instruction_transfer_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","bank_account_id",lower(btrim(evidence))) WHERE state = 'confirmed' AND method IN ('wamd', 'bank_transfer');--> statement-breakpoint
+CREATE UNIQUE INDEX "service_deposit_instruction_transfer_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","bank_account_id",lower(btrim(evidence))) WHERE state = 'confirmed' AND method = ANY (ARRAY['wamd', 'bank_transfer']);--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_instruction_cash_voucher_key" ON "service_deposit_refund_instructions" USING btree ("tenant_id","branch_id","evidence") WHERE state = 'confirmed' AND method = 'cash';--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_operation_key" ON "service_deposit_refunds" USING btree ("tenant_id","deposit_id","operation_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "service_deposit_refund_replacement_key" ON "service_deposit_refunds" USING btree ("tenant_id","replaces_refund_id") WHERE replaces_refund_id IS NOT NULL;--> statement-breakpoint
