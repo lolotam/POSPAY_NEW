@@ -2323,7 +2323,8 @@ export async function POST(request: NextRequest) {
           // collected before the sale: it is part of what was paid.
           const totalPaid = moneyNumber(addMoney(addMoney(cashCardAmount, creditUsed, currency), appliedDeposit, currency), currency)
           const protectedTenders = paymentAttempt && verifyPaymentAttempt(paymentAttempt, {
-            total: moneyText(totalAmount, currency), credit: moneyText(creditUsed, currency), currency,
+            total: moneyText(totalAmount, currency), depositApplied: moneyText(appliedDeposit, currency),
+            credit: moneyText(creditUsed, currency), currency,
             points: loyaltyPointsRedeemed ?? 0,
             legs: tenderPlan?.tenders ?? [{
               method: effectivePaymentMethod, amount: moneyText(cashCardAmount, currency), giftCardId,

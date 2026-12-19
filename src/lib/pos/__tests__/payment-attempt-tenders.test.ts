@@ -19,7 +19,8 @@ type AttemptRow = typeof posPaymentAttempts.$inferSelect
 
 const identity = { terminalId: 'POS-1', businessDate: '2026-12-18' }
 
-function attempt(payments: unknown[], results: Record<number, unknown>, total: string): AttemptRow {
+function attempt(payments: unknown[], results: Record<number, unknown>, total: string,
+  depositApplied = '0'): AttemptRow {
   return {
     attemptKey: 'a0000000-0000-4000-8000-000000000001',
     version: 2,
@@ -27,7 +28,7 @@ function attempt(payments: unknown[], results: Record<number, unknown>, total: s
     currency: 'KWD',
     amount: total,
     saleId: null,
-    terms: { payments, currency: 'KWD', creditAmount: '0', loyaltyPointsRedeemed: 0 },
+    terms: { payments, currency: 'KWD', creditAmount: '0', loyaltyPointsRedeemed: 0, depositApplied },
     results: { evidence: results },
   } as unknown as AttemptRow
 }
@@ -46,7 +47,7 @@ describe('the terminal data of a protected attempt', () => {
 
     // The sale writes one payment row: the KNET tender.
     const tenders = verifyPaymentAttempt(row, {
-      total: '10.000', credit: '0', currency: 'KWD', points: 0,
+      total: '10.000', depositApplied: '0', credit: '0', currency: 'KWD', points: 0,
       legs: [{ method: 'credit', amount: '4.000' }, { method: 'knet', amount: '6.000' }],
     })
 
@@ -66,7 +67,7 @@ describe('the terminal data of a protected attempt', () => {
 
     // The money tenders of the sale are the KNET tender and the cash tender.
     const tenders = verifyPaymentAttempt(row, {
-      total: '10.000', credit: '0', currency: 'KWD', points: 0,
+      total: '10.000', depositApplied: '0', credit: '0', currency: 'KWD', points: 0,
       legs: [{ method: 'credit', amount: '4.000' }, { method: 'knet', amount: '3.000' }, { method: 'cash', amount: '3.000' }],
     })
 
@@ -84,7 +85,7 @@ describe('the terminal data of a protected attempt', () => {
     )
 
     expect(verifyPaymentAttempt(row, {
-      total: '10.000', credit: '0', currency: 'KWD', points: 0,
+      total: '10.000', depositApplied: '0', credit: '0', currency: 'KWD', points: 0,
       legs: [{ method: 'cash', amount: '4.000' }, { method: 'card', amount: '6.000' }],
     })).toEqual([
       null,
@@ -100,8 +101,33 @@ describe('the terminal data of a protected attempt', () => {
     )
 
     expect(() => verifyPaymentAttempt(row, {
-      total: '10.000', credit: '0', currency: 'KWD', points: 0,
+      total: '10.000', depositApplied: '0', credit: '0', currency: 'KWD', points: 0,
       legs: [{ method: 'credit', amount: '4.000' }, { method: 'knet', amount: '6.001' }],
+    })).toThrow()
+  })
+
+  it('verifies a split sale against the amount due after the deposit of the appointment', () => {
+    // Invoice 10.000, deposit 5.000: the attempt protects the due 5.000 with
+    // the 2.000 cash and 3.000 card tenders that collect it.
+    const row = attempt(
+      [{ method: 'cash', amount: '2.000' }, { method: 'card', amount: '3.000', ...identity }],
+      { 1: evidence('REF-3', '3.000') },
+      '5.000',
+      '5.000',
+    )
+
+    expect(verifyPaymentAttempt(row, {
+      total: '10.000', depositApplied: '5.000', credit: '0', currency: 'KWD', points: 0,
+      legs: [{ method: 'cash', amount: '2.000' }, { method: 'card', amount: '3.000' }],
+    })).toEqual([
+      null,
+      { reference: 'REF-3', terminalId: identity.terminalId, terminalBusinessDate: identity.businessDate },
+    ])
+
+    // A sale that applies another deposit than the protected one is refused.
+    expect(() => verifyPaymentAttempt(row, {
+      total: '10.000', depositApplied: '0', credit: '0', currency: 'KWD', points: 0,
+      legs: [{ method: 'cash', amount: '2.000' }, { method: 'card', amount: '3.000' }],
     })).toThrow()
   })
 })

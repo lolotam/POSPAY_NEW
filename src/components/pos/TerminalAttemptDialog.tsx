@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { isKnet } from '@/lib/accounting/knet-method'
+import { subMoney } from '@/lib/money'
 import { isKnetBankAccountRefusal } from '@/lib/pos/payment-refusal'
 import type { paymentAttemptView } from '@/lib/pos/payment-attempts'
 import type { CheckoutAttempt } from '@/lib/pos/checkout-intent'
@@ -19,6 +20,8 @@ type SaleBody = {
   payments?: SalePayment[]
   amountPaid?: number | string
   total: number | string
+  /** The deposit of the appointment the sale applies; the protection total is the rest. */
+  depositApplied?: number | string
   creditAmount?: number | string
   loyaltyPointsRedeemed?: number
   posOpeningEntryId?: string
@@ -174,9 +177,14 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
   function protect() {
     if (!sale) return
     const legs = saleLegs
+    // The invoice total stays the full total of the sale; the terminal protects
+    // the money that is due after the deposit of the appointment, which is what
+    // the tenders of the sale cover.
+    const depositApplied = moneyText(sale.depositApplied ?? 0, currency)
+    const due = subMoney(moneyText(sale.total, currency), depositApplied, currency)
     return command({
       action: 'protect_payment', operation: 'pos_sale', attemptKey, currency, posOpeningEntryId: sale.posOpeningEntryId,
-      total: moneyText(sale.total, currency), creditAmount: moneyText(sale.creditAmount ?? 0, currency),
+      total: due, depositApplied, creditAmount: moneyText(sale.creditAmount ?? 0, currency),
       loyaltyPointsRedeemed: sale.loyaltyPointsRedeemed ?? 0,
       // The customer is named by the terms: the server prices the redemption
       // against the account of that customer before the terminal is charged.

@@ -208,6 +208,13 @@ describe('the booking deposit draft of the point of sale (station 4.11)', () => 
 
       await waitFor(() => expect(draftCalls()).toHaveLength(2))
       expect(draftCalls()[1]).toBe('/api/service-appointments/booking-1/pos-draft?branchId=branch-1&expectedVersion=1')
+      // The sale keeps the full invoice total and names the deposit it
+      // applies, so the terminal protects the amount due after the deposit.
+      const saleCall = fetchMock.mock.calls.find(([input, init]) =>
+        String(input) === '/api/sales' && (init?.method || 'GET').toUpperCase() === 'POST')
+      expect(JSON.parse(String(saleCall?.[1]?.body))).toMatchObject({
+        total: '20.000', depositApplied: '5.000',
+      })
       expect(errorSpy).toHaveBeenCalledWith('The deposit changed. Review the cart and try again.')
     } finally {
       errorSpy.mockRestore()

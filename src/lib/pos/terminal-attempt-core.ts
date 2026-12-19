@@ -8,7 +8,10 @@ export const terminalLeg=z.object({method:z.enum(['cash','card','knet','bank_tra
   terminalId:identity.terminalId.optional(),businessDate:identity.businessDate.optional(),giftCardId:key.optional()}).strict()
 export const protectionFields = {
   action: z.literal('protect_payment'), attemptKey: key, currency: z.string().length(3),
-  total: money, payments: z.array(terminalLeg).min(1).max(20),
+  // The total the attempt protects is the money that is due after the deposit of
+  // the appointment: the tenders of the sale cover it, while the invoice total
+  // (the snapshot of the sale) stays the full total before the deposit.
+  total: money, depositApplied: money.default('0'), payments: z.array(terminalLeg).min(1).max(20),
   creditAmount: money.default('0'), loyaltyPointsRedeemed: z.number().int().nonnegative().default(0),
   // The customer of a redemption and the tip of the sale are named by the
   // terms: the server prices the redemption against the account of the

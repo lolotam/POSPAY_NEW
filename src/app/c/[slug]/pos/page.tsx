@@ -3550,6 +3550,10 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     const body = {
       appointment: bookingCheckout?.appointment && { ...bookingCheckout.appointment,
         excess: compareMoney(deposit.excess, '0', currencyCode) > 0 && !deposit.needsChoice ? excessChoice : undefined },
+      // The deposit of the appointment that the sale applies. The total of the
+      // sale stays the full invoice; the terminal protection protects what is
+      // due after this deposit (station 4.11).
+      depositApplied: moneyText(deposit.applied, currencyCode),
       customerId: selectedCustomer?.id,
       vehicleId: selectedVehicle?.id,
       warehouseId: posWarehouse?.id,
