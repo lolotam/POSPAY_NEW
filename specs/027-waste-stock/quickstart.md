@@ -1,6 +1,6 @@
 # Station 6.4 verification guide
 
-Run after owner confirmation and integration of 018, 025 and 026. Use an isolated checkout with installed dependencies. Keep production and shared databases disconnected. All paths below are planned until implementation.
+Run after resolving the [new questions](spec.md#open-questions-for-owner) and integrating 018, 025 and 026. Use an isolated checkout with installed dependencies. Keep production and shared databases disconnected. All paths below are planned until implementation.
 
 ## Red then green
 

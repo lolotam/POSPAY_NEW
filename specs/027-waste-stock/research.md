@@ -1,6 +1,6 @@
 # Research for station 6.4
 
-Reviewed on 2026-12-19. The [PM answers](spec.md#clarifications) are provisional. No runtime integration is implied.
+Reviewed against `pospay/main` at `dd8db729` on 2026-12-19. Q1–Q3 are fixed for this revision. See [new policy questions](spec.md#open-questions-for-owner). No runtime integration is implied.
 
 | Decision | Evidence and rationale | Alternative considered |
 |---|---|---|
