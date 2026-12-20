@@ -13,13 +13,13 @@
 - [x] Each requirement maps to an acceptance scenario or measurable cross-cutting check.
 - [x] The criteria specify amounts, coverage or counts independently of the implementation.
 - [x] Edge cases, assumptions, upstream contracts and exclusions are identified.
-- [ ] Resolve all policy ambiguity. “Which days reduce Basic?” and D2–D5 remain open.
+- [x] [D1–D5](../spec.md#session-2026-12-20) have dated owner answers (A on all five cards).
 
 ## Feature readiness
 
 - [x] Scenarios cover the monthly journey, individual safeguards and Q3.
-- [ ] Obtain dated owner answers and repeat consistency review before approving the plan.
+- [x] The PM approved the documents on 2026-12-20 after critique, corrections and analysis.
 
 ## Notes
 
-Ticks record document review only. [Analysis](analysis.md) lists the outstanding decisions. No execution evidence is claimed.
+Ticks describe specification content only. [Implementation remains on HOLD](analysis.md) pending PM file reservations. No execution evidence is claimed.
