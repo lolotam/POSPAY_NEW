@@ -11,12 +11,13 @@ Read the assigned role before making changes. A clone is not permission to start
 - اترك كما هي، بدون ترجمة: أسماء الدوال والمتغيرات، مسارات الملفات، الأوامر، رسائل الأخطاء، وأسماء النماذج.
 - الكود والتعليقات ورسائل الـ commit ووثائق المشروع (`docs/pospay/*.md`) تبقى بالإنجليزية كما هي الآن، إلا إذا طلب المالك غير ذلك.
 
-## خط التسليم (pipeline) — تعليمات المالك، 2026-12-02
+## Unified delivery pipeline v1.0
 
-- كل محطة في خريطة الطريق تمشي حسب `docs/pospay/PIPELINE.md`: من يستكشف، من يكتب المواصفة، من يكتب الكود والاختبارات، البوابات، المراجعة، والتصليح.
-- الجلسة التي تكلّم المالك هي المنسّق: تكتب الـ briefs، تشغّل البوابات، تراجع، وتعمل الـ commit. المنفّذون (OpenCode وagy وCodex) لا يعملون commit أبداً.
-- مهارات التفويض موجودة في `.claude/skills/` (delegate-skills). المراجعة تكون بـ `--read-only`.
-- لو اختلفت هذه التعليمات مع `docs/pospay/PIPELINE.md`، الوثيقة هي المرجع؛ وأي تغيير فيها يكون بقرار المالك.
+Read the [binding delivery policy](docs/delivery-pipeline.md) before starting. The manager selects and starts Light, Medium or Heavy automatically. Medium and Heavy require an independent test author and at most three shared Neon High and Codex Bot rounds. Further rounds need owner approval. P0/P1 block merge. Track safely deferred P2/P3 in GitHub.
+
+Managers may merge all tiers after green CI and required reviews, including existing automatic deployment on merge. Preserve local checks and holds. Manual deployments and production migrations need separate approval. This policy replaces earlier tier-selection, staffing, review-count and routine merge instructions.
+
+The [constitution](.specify/memory/constitution.md) prevails. Preserve the [station workflow](docs/pospay/PIPELINE.md), project-specific reviewers, test gates and handoff restrictions. Implementers never commit. The lead commits and the PM merges.
 
 ## ui-sdk
 

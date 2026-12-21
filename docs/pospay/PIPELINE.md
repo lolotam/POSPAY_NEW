@@ -7,6 +7,10 @@ results, commits, and opens the pull request. Implementers never commit.
 Goal of the routing: keep Claude's quota for orchestration and judgement; heavy reading and typing
 go to MiniMax, Codex and Antigravity (agy).
 
+## Current authority
+
+Apply the [unified delivery policy](../delivery-pipeline.md) under the [constitution](../../.specify/memory/constitution.md). Use its new role order, independent test ownership and shared review limit wherever compatible with the constitution. Retain the station process, PM responsibilities, four checks, review minimums, independent reviewer families and deployment controls. The PM handles Codex review on Heavy PRs. The dated staffing tables below are historical wherever they differ. Do not reuse old model availability claims.
+
 ## Stages
 
 | # | Stage | Model | CLI / skill | Fallback |
