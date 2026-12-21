@@ -1,5 +1,9 @@
 # AGENTS.md
 
+**Resuming PosPay from a new clone?** Start with the [team handoff](docs/pospay/handoff/README.md).
+It has the manager brief, six lead briefs and the recovery checklist for unpublished work.
+Read the assigned role before making changes. A clone is not permission to start duplicate sessions.
+
 ## لغة الرد — تعليمات المالك، 2026-12-01
 
 - كلّم المالك بالعربية دائماً في هذا المشروع: تحديثات التقدم، كروت القرارات، والملخصات النهائية.
