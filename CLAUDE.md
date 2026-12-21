@@ -2,6 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+For a new clone or a session transfer, read the [team handoff](docs/pospay/handoff/README.md)
+before resuming work. It distinguishes published changes from the previous team's local checkpoints.
+
 ## لغة الرد — تعليمات المالك، 2026-12-01
 
 - كلّم المالك بالعربية دائماً في هذا المشروع: تحديثات التقدم، كروت القرارات، والملخصات النهائية.

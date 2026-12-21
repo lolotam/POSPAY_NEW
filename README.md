@@ -4,6 +4,11 @@ A multi-tenant SaaS Point of Sale and ERP system built with **Next.js 16**, **Re
 
 > POSPAY_NEW is a modified fork of the open-source Retail Smart ERP project, distributed under the GPL-3.0 licence. See [LICENSE](LICENSE).
 
+## Resuming project work
+
+Start with the [PosPay team handoff](docs/pospay/handoff/README.md) for the manager and six lead
+briefs, the last verified checkpoints, and the work that a fresh clone does **not** contain.
+
 ## Features
 
 ### Core POS
