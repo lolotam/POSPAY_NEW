@@ -92,7 +92,14 @@ export async function applyJournaledMigration(
   }
 }
 
-type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
+const TIMESTAMP_OID = 1114
+
+type PgQueryConfig = {
+  text: string
+  values?: unknown[]
+  rowMode?: 'array'
+  types?: { getTypeParser: (oid: number, format?: 'text') => (text: string) => unknown }
+}
 
 /**
  * The queries a pool look-alike started and has not answered yet.
@@ -144,10 +151,18 @@ async function drain(pglite: PGliteType): Promise<void> {
 export function pgliteAsPool(pglite: PGliteType, onConnect?: () => Promise<void>) {
   const client = {
     async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
-      const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
-      const params = values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
-      const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
-      const res = await track(pglite, pglite.query(text, params, rowMode === 'array' ? { rowMode: 'array' } : undefined))
+      // Drizzle expects raw 1114 text to map to UTC itself; PGlite would parse it as a local Date.
+      const config: PgQueryConfig = typeof queryOrText === 'string' ? { text: queryOrText } : queryOrText
+      const text = config.text
+      const params = values ?? config.values ?? []
+      const timestampParser = config.types?.getTypeParser(TIMESTAMP_OID, 'text')
+      const res = await track(
+        pglite,
+        pglite.query(text, params, {
+          rowMode: config.rowMode,
+          parsers: timestampParser ? { [TIMESTAMP_OID]: timestampParser } : undefined,
+        }),
+      )
       return {
         rows: res.rows,
         rowCount: res.affectedRows ?? res.rows.length,

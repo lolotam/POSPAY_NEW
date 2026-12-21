@@ -52,11 +52,10 @@ export function terminalFixture(attemptKey: string) {
   } as const
 }
 
-// The app pool interprets a timestamp without zone as local wall time.
 export async function storedOrderVersion(pg: PGlite, id: string) {
-  const stamp = await pg.query<{ u: string }>(
-    `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') as u from restaurant_orders where id = $1`, [id])
-  return new Date(stamp.rows[0].u)
+  const stamp = await pg.query<{ updated_at: Date }>(
+    `select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id = $1`, [id])
+  return stamp.rows[0].updated_at
 }
 
 export async function seedSplitFixture(
@@ -120,8 +119,6 @@ export async function seedSplitFixture(
     const sources = await db.insert(s.restaurantOrderItems).values(rows.map(([item, quantity]) => ({
       tenantId, orderId: order.id, itemId: item.id, itemName: item.name, unitPrice: item.sellingPrice, quantity,
     }))).returning()
-    // The app's pool reads a timestamp without zone as local wall time, while
-    // drizzle-orm/pglite does not. Re-read it the way the app does, so tests send the version back exactly.
     order.updatedAt = await storedOrderVersion(pg, order.id)
     return { order, sources }
   }

@@ -47,7 +47,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 
 async function version() {
   const result = await pg.query<{ updated_at: Date }>(
-    'select updated_at from restaurant_orders where tenant_id=$1 and id=$2', [f.a.tenantId, f.a1.order.id])
+    "select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where tenant_id=$1 and id=$2", [f.a.tenantId, f.a1.order.id])
   return result.rows[0].updated_at
 }
 

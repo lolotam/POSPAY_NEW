@@ -872,9 +872,7 @@ describe('Station 1.8 dispatch 4: branch reports filtering & /api/branches/optio
 
   it('supplies only the authorized single-branch timezone without changing report timestamps', async () => {
     const instant = '2026-01-01T21:05:00.000Z'
-    // PGlite decodes the zone-less column as local time in its pool adapter.
-    const moment = new Date(instant)
-    const stored = new Date(moment.getTime() - moment.getTimezoneOffset() * 60_000)
+    const stored = new Date(instant)
     await withoutTenant(async (tx) => {
       await tx.update(schema.branches).set({ timezone: 'Asia/Kuwait' }).where(eq(schema.branches.id, BRANCH_A))
       await tx.update(schema.branches).set({ timezone: 'America/New_York' }).where(eq(schema.branches.id, BRANCH_B))
