@@ -4,7 +4,7 @@ import {
   purchaseStatusSchema, purchaseOrderStatusSchema,
   purchaseRequisitionStatusSchema, supplierQuotationStatusSchema,
   purchaseReceiptStatusSchema, sortOrderSchema, optimisticLockSchema,
-  recordablePaymentMethodSchema,
+  recordablePaymentMethodSchema, positiveCurrencySchema,
 } from './common'
 
 // ==================== SHARED PURCHASE ITEM SCHEMAS ====================
@@ -254,7 +254,7 @@ export const updatePurchaseItemSchema = z.object({
 
 // POST /api/purchases/[id]/payments
 export const addPurchasePaymentSchema = z.object({
-  amount: z.coerce.number().positive('Payment amount must be greater than zero'),
+  amount: positiveCurrencySchema,
   paymentMethod: recordablePaymentMethodSchema.default('cash'),
   paymentReference: z.string().max(255).optional(),
   notes: z.string().max(2000).optional(),

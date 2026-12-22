@@ -971,6 +971,143 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       )
     }
 
+    describe('direct purchase balance', () => {
+      const paymentUrl = `http://localhost/api/purchases/${PURCHASE_ID}/payments`
+      const byId = <T extends { id: string | number }>(rows: readonly T[]) =>
+        [...rows].sort((a, b) => String(a.id).localeCompare(String(b.id)))
+
+      const postPayment = async (amount: string) =>
+        readAnswer(await addPurchasePayment(postRequest(paymentUrl, { amount }), idParams(PURCHASE_ID)))
+
+      const readState = async () => {
+        const [purchase] = await db
+          .select({ paidAmount: schema.purchases.paidAmount, status: schema.purchases.status })
+          .from(schema.purchases)
+          .where(and(eq(schema.purchases.tenantId, TENANT_ID), eq(schema.purchases.id, PURCHASE_ID)))
+        const [supplier] = await db
+          .select({ balance: schema.suppliers.balance })
+          .from(schema.suppliers)
+          .where(and(eq(schema.suppliers.tenantId, TENANT_ID), eq(schema.suppliers.id, SUPPLIER_ID)))
+        if (!purchase || !supplier) throw new Error('Expected seeded purchase and supplier')
+        const payments = await db
+          .select({ id: schema.purchasePayments.id, purchaseId: schema.purchasePayments.purchaseId, amount: schema.purchasePayments.amount })
+          .from(schema.purchasePayments)
+          .where(and(eq(schema.purchasePayments.tenantId, TENANT_ID), eq(schema.purchasePayments.purchaseId, PURCHASE_ID)))
+        const audits = await db
+          .select({ id: schema.supplierBalanceAudit.id, supplierId: schema.supplierBalanceAudit.supplierId, amount: schema.supplierBalanceAudit.amount, referenceId: schema.supplierBalanceAudit.referenceId })
+          .from(schema.supplierBalanceAudit)
+          .where(and(eq(schema.supplierBalanceAudit.tenantId, TENANT_ID), eq(schema.supplierBalanceAudit.supplierId, SUPPLIER_ID)))
+        return { purchase, supplierBalance: supplier.balance, payments: byId(payments), audits: byId(audits), gl: byId(await glRows()) }
+      }
+
+      const expectRejected = async (amount: string, body: { code: string, outstanding?: string }) => {
+        const before = await readState()
+        expect(await postPayment(amount)).toMatchObject({ status: 400, body })
+        expect(await readState()).toEqual(before)
+      }
+
+      const expectPosted = async (
+        amount: string,
+        expected: {
+          purchaseStatus: 'partial' | 'paid'
+          paidAmount: string
+          newPaidAmount: number
+          remaining: number
+          supplierBalance: string
+          auditAmount: string
+        },
+      ) => {
+        const before = await readState()
+        const result = await postPayment(amount)
+        expect(result).toMatchObject({
+          status: 200,
+          body: { payment: { amount }, purchaseStatus: expected.purchaseStatus, newPaidAmount: expected.newPaidAmount, remaining: expected.remaining },
+        })
+        const after = await readState()
+        const beforeIds = new Set(before.payments.map((row) => row.id))
+        const inserted = after.payments.filter((row) => !beforeIds.has(row.id))
+        expect(inserted).toHaveLength(1)
+        const [payment] = inserted
+        if (!payment) throw new Error('Expected inserted payment row')
+        expect(payment).toMatchObject({ purchaseId: PURCHASE_ID, amount })
+        expect(result).toMatchObject({ body: { payment: { id: payment.id } } })
+        expect(after.payments).toEqual(byId([...before.payments, payment]))
+        expect(after.purchase).toEqual({ paidAmount: expected.paidAmount, status: expected.purchaseStatus })
+        expect(after.supplierBalance).toBe(expected.supplierBalance)
+        expect(after.audits).toHaveLength(before.audits.length + 1)
+        expect(after.audits).toEqual(
+          expect.arrayContaining([
+            ...before.audits,
+            expect.objectContaining({ supplierId: SUPPLIER_ID, referenceId: payment.id, amount: expected.auditAmount }),
+          ]),
+        )
+        expect(after.gl.length).toBeGreaterThan(before.gl.length)
+        expect(after.gl).toEqual(expect.arrayContaining(before.gl))
+        expect(await voucherRows('payment', payment.id)).toEqual(
+          expect.arrayContaining([expect.objectContaining({ accountId: ACC_CASH, credit: amount })]),
+        )
+      }
+
+      const rejectedCases: ReadonlyArray<{ title: string, amount: string, body: { code: string, outstanding?: string } }> = [
+        { title: 'rejects one fils over the balance before posting', amount: '10.001', body: { code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '10.000' } },
+        { title: 'refuses a sub-fils amount without recording a zero payment', amount: '0.0001', body: { code: 'INVALID_PAYMENT_AMOUNT' } },
+      ]
+
+      it.each(rejectedCases)('$title', async ({ amount, body }) => {
+        await seedOpenPurchase()
+        await expectRejected(amount, body)
+      })
+
+      it('keeps a single fils payable until the last payment', async () => {
+        await seedOpenPurchase()
+        await expectPosted('9.999', {
+          purchaseStatus: 'partial',
+          paidAmount: '9.999',
+          newPaidAmount: 9.999,
+          remaining: 0.001,
+          supplierBalance: '-9.999',
+          auditAmount: '-9.999',
+        })
+        await expectPosted('0.001', {
+          purchaseStatus: 'paid',
+          paidAmount: TOTAL,
+          newPaidAmount: 10,
+          remaining: 0,
+          supplierBalance: '-10.000',
+          auditAmount: '-0.001',
+        })
+        await expectRejected('0.001', { code: 'AMOUNT_OVER_OUTSTANDING', outstanding: '0.000' })
+      })
+
+      it('collects the remaining fils on a legacy paid-status purchase', async () => {
+        await seedOpenPurchase()
+        await db
+          .update(schema.purchases)
+          .set({ status: 'paid', paidAmount: '9.999' })
+          .where(and(eq(schema.purchases.tenantId, TENANT_ID), eq(schema.purchases.id, PURCHASE_ID)))
+        await expectPosted('0.001', {
+          purchaseStatus: 'paid',
+          paidAmount: TOTAL,
+          newPaidAmount: 10,
+          remaining: 0,
+          supplierBalance: '-0.001',
+          auditAmount: '-0.001',
+        })
+      })
+
+      it('records and posts an exact full cash payment', async () => {
+        await seedOpenPurchase()
+        await expectPosted(TOTAL, {
+          purchaseStatus: 'paid',
+          paidAmount: TOTAL,
+          newPaidAmount: 10,
+          remaining: 0,
+          supplierBalance: '-10.000',
+          auditAmount: '-10.000',
+        })
+      })
+    })
+
     it('refuses a KNET payment and keeps nothing when the company has no bank account', async () => {
       await seedOpenPurchase()
       await removeBankAccount()

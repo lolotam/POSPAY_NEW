@@ -16,8 +16,9 @@ import { addPurchasePaymentSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { addMoney, compareMoney, formatMoneyPlain, subMoney, toDbAmount } from '@/lib/money'
-import { toAmountText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, isZeroMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
+import { purchaseBalanceDue, purchaseOverpayment } from '@/lib/purchases/balance'
+import { moneyNumber } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET payments for a purchase
@@ -231,7 +232,7 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Cannot add payment to cancelled purchase' }, { status: 400 }) }
     }
 
-    if (purchase.status === 'paid') {
+    if (purchase.isReturn && purchase.status === 'paid') {
       return { error: NextResponse.json({ error: 'Purchase is already fully paid' }, { status: 400 }) }
     }
 
@@ -246,21 +247,17 @@ export async function POST(
       }
     }
 
-    const totalAmountStr = subMoney(purchase.total, '0', currency)
-    const currentPaidStr = subMoney(purchase.paidAmount, '0', currency)
-    const remainingStr = subMoney(totalAmountStr, currentPaidStr, currency)
-    const paymentAmountStr = subMoney(toAmountText(amount), '0', currency)
-
-    // Account for small tolerance when comparing against remaining balance
-    if (compareMoney(paymentAmountStr, addMoney(remainingStr, '0.01', currency), currency) > 0) {
-      return { error: NextResponse.json({
-        error: `Payment amount exceeds remaining balance. Maximum payment: ${formatMoneyPlain(remainingStr, currency)}`
-      }, { status: 400 }) }
+    const parsedAmount = parseMoneyInput(amount, currency)
+    if (!parsedAmount.ok || compareMoney(parsedAmount.value, '0', currency) <= 0) {
+      return { error: NextResponse.json({ error: 'Payment amount must be a positive amount valid for the tenant currency', code: 'INVALID_PAYMENT_AMOUNT' }, { status: 400 }) }
     }
 
-    // Clamp to remaining if within tolerance
-    const effectiveAmountStr = compareMoney(paymentAmountStr, remainingStr, currency) > 0 ? remainingStr : paymentAmountStr
-    const effectiveAmount = Number(effectiveAmountStr)
+    const overpayment = purchaseOverpayment(purchase, parsedAmount.value, currency)
+    if (overpayment) {
+      return { error: NextResponse.json(overpayment, { status: 400 }) }
+    }
+
+    const effectiveAmountStr = parsedAmount.value
     const effectiveMethod = paymentMethod
     const effectiveReference = effectiveMethod === 'cash' ? null : (paymentReference || null)
 
@@ -274,19 +271,11 @@ export async function POST(
       createdBy: session.user.id,
     }).returning()
 
-    // Update purchase paidAmount and status
+    // Round the historic paid column independently before adding the exact payment.
+    const currentPaidStr = roundMoney(purchase.paidAmount, currency)
     const newPaidAmountStr = addMoney(currentPaidStr, effectiveAmountStr, currency)
-    const newPaidAmount = Number(newPaidAmountStr)
-    let newStatus: 'pending' | 'partial' | 'paid' = purchase.status as 'pending' | 'partial' | 'paid'
-
-    // Use tolerance for "paid" check
-    const diffStr = subMoney(totalAmountStr, newPaidAmountStr, currency)
-    const absDiff = Math.abs(Number(diffStr))
-    if (absDiff < 0.01 || compareMoney(newPaidAmountStr, totalAmountStr, currency) >= 0) {
-      newStatus = 'paid'
-    } else if (compareMoney(newPaidAmountStr, '0', currency) > 0) {
-      newStatus = 'partial'
-    }
+    const remainingAfterPaymentStr = purchaseBalanceDue({ total: purchase.total, paidAmount: newPaidAmountStr }, currency)
+    const newStatus: 'partial' | 'paid' = isZeroMoney(remainingAfterPaymentStr, currency) ? 'paid' : 'partial'
 
     await tx.update(purchases)
       .set({
@@ -331,7 +320,7 @@ export async function POST(
     await postPaymentToGL(tx, session.user.tenantId, {
       paymentId: payment.id,
       paymentDate: new Date().toISOString().split('T')[0],
-      amount: effectiveAmount,
+      amount: moneyNumber(effectiveAmountStr, currency),
       paymentMethod: effectiveMethod,
       partyType: 'supplier',
       partyId: purchase.supplierId || '',
@@ -343,8 +332,8 @@ export async function POST(
       data: {
         payment,
         purchaseStatus: newStatus,
-        newPaidAmount,
-        remaining: Number(subMoney(totalAmountStr, newPaidAmountStr, currency)),
+        newPaidAmount: moneyNumber(newPaidAmountStr, currency),
+        remaining: moneyNumber(remainingAfterPaymentStr, currency),
       },
       tenantId: session.user.tenantId,
       supplierId: purchase.supplierId,
