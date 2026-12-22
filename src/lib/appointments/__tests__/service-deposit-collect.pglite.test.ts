@@ -18,6 +18,15 @@ let company: Awaited<ReturnType<typeof seedDepositTenants>>
 beforeEach(async () => {
   company = await seedDepositTenants(pg.query.bind(pg))
   for (const a of Object.values(company)) {
+    await pg.query(
+      `UPDATE service_appointments
+       SET starts_at = starts_at + make_interval(hours => ($4::date - scheduled_date::date) * 24),
+           blocked_until = blocked_until + make_interval(hours => ($4::date - scheduled_date::date) * 24),
+           scheduled_date = $4::date
+       WHERE tenant_id = $1::uuid
+         AND id IN ($2::uuid, $3::uuid)`,
+      [a.tenantId, a.appointment, a.otherAppointment, bookingFixtureDay(14)],
+    )
     await seedBookingEvidence(pg.query.bind(pg), a, a.appointment)
     await pg.query('UPDATE items SET selling_price = 8 WHERE id = $1', [a.item])
   }
@@ -145,7 +154,7 @@ it('collects after a branch move with the next event sequence', async () => {
   const a = company.eligible
   login(a)
   expect((await term(a.appointment, '2.000')).status).toBe(201)
-  const day = '2026-12-20'
+  const day = bookingFixtureDay(14)
   await seedBookingShift(pg.query.bind(pg), a, { day, branchId: a.west, staffUserId: a.otherStaff })
   const target = { appointmentId: a.appointment, expectedVersion: 1, branchId: a.west, staffUserId: a.otherStaff,
     scheduledDate: day, scheduledTime: '10:00' }
