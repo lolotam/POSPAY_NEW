@@ -195,10 +195,10 @@ async function seedLedger() {
   ])
 }
 
-function salesRequest(body: Record<string, unknown>): NextRequest {
+function salesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -396,7 +396,7 @@ describe('the split of a refund that went back over several ways (PGlite)', () =
     expect(sale.status).toBe(200)
     const saleBody = await sale.json()
 
-    const returned = await createSale(salesRequest(mixedReturnBody(saleBody.id)))
+    const returned = await createSale(salesRequest(mixedReturnBody(saleBody.id), crypto.randomUUID()))
     expect(returned.status).toBe(200)
     const returnBody = await returned.json()
 
@@ -439,7 +439,7 @@ describe('the split of a refund that went back over several ways (PGlite)', () =
     expect(sale.status).toBe(200)
     const saleBody = await sale.json()
 
-    const returned = await createSale(salesRequest(mixedReturnBody(saleBody.id)))
+    const returned = await createSale(salesRequest(mixedReturnBody(saleBody.id), crypto.randomUUID()))
     expect(returned.status).toBe(200)
     const returnBody = await returned.json()
 

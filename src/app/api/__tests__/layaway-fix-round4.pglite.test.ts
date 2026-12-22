@@ -192,10 +192,10 @@ function idParams(id: string) {
   return { params: Promise.resolve({ id }) }
 }
 
-function postRequest(url: string, body?: unknown): NextRequest {
+function postRequest(url: string, body?: unknown, idempotencyKey?: string): NextRequest {
   return new NextRequest(url, {
     method: 'POST',
-    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    headers: body !== undefined ? { 'content-type': 'application/json', ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}) } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -278,7 +278,7 @@ async function completeThroughTheRoute(layawayId: string): Promise<string> {
 /** A return of the lines of an invoice. */
 function returnRequest(
   saleId: string,
-  cartItems: Array<{ itemId: string; name: string; quantity: number; unitPrice: number }>,
+  cartItems: Array<{ itemId: string; name: string; quantity: number; unitPrice: number }>, idempotencyKey: string,
   extra: Record<string, unknown> = {},
 ): NextRequest {
   return postRequest('http://localhost/api/sales', {
@@ -292,7 +292,7 @@ function returnRequest(
     isReturn: true,
     returnAgainst: saleId,
     ...extra,
-  })
+  }, idempotencyKey)
 }
 
 /** The lines of an invoice, as the database holds them. */
@@ -619,7 +619,7 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       await createSale(
         returnRequest(saleId, [
           { itemId: EXCLUSIVE_ITEM_ID, name: 'Taxed Item', quantity: -1, unitPrice: 10 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(partialAdded.status).toBe(200)
@@ -634,7 +634,7 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       await createSale(
         returnRequest(saleId, [
           { itemId: INCLUSIVE_ITEM_ID, name: 'Taxed Item (inside)', quantity: -1, unitPrice: 11 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(partialInside.status).toBe(200)
@@ -685,7 +685,7 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       await createSale(
         returnRequest(saleId, [
           { itemId: EXCLUSIVE_ITEM_ID, name: 'Taxed Item', quantity: -1, unitPrice: 10 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(answer.status).toBe(200)
@@ -861,7 +861,7 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       await createSale(
         returnRequest(saleId, [
           { itemId: PLAIN_ITEM_ID, name: 'Plain Item', quantity: -1, unitPrice: 10 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(refused.status).toBe(400)
@@ -923,7 +923,7 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       await createSale(
         returnRequest(saleId, [
           { itemId: PLAIN_ITEM_ID, name: 'Plain Item', quantity: -1, unitPrice: 10 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(refused.status).toBe(400)

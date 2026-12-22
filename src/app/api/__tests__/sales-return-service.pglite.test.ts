@@ -107,10 +107,10 @@ function buildSession() {
   }
 }
 
-function makeSaleRequest(body: unknown): NextRequest {
+function makeSaleRequest(body: unknown, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -363,7 +363,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         returnAgainst: originalSale.id,
         refundAmount: 20,
         refundMethod: 'cash',
-      })
+      }, crypto.randomUUID())
     )
     expect(returnRes.status).toBe(200)
     const returnSale = await returnRes.json()
@@ -443,7 +443,7 @@ describe('POST /api/sales return of a service writes no stock movement (PGlite)'
         returnAgainst: originalSale.id,
         refundAmount: 10,
         refundMethod: 'cash',
-      })
+      }, crypto.randomUUID())
     )
     expect(returnRes.status).toBe(200)
 

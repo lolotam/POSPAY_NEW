@@ -220,10 +220,10 @@ async function seedLedger() {
   ])
 }
 
-function salesRequest(body: Record<string, unknown>): NextRequest {
+function salesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -1016,7 +1016,7 @@ describe('The guards of the register and the money of a legacy sale (PGlite)', (
           { method: 'cash', amount: 4 },
           { method: 'card', amount: 6 },
         ],
-      }),
+      }, crypto.randomUUID()),
     )
     expect(returned.status).toBe(200)
   })

@@ -150,10 +150,10 @@ function buildSession() {
   }
 }
 
-function postSalesRequest(body: Record<string, unknown>): NextRequest {
+function postSalesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey !== undefined ? { "Idempotency-Key": idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -427,7 +427,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 10,
       refundMethod: 'credit',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
 
     const balanceBeforeVoid = await customerBalance()
@@ -491,7 +491,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 4,
       refundMethod: 'credit',
-    }))
+    }, crypto.randomUUID()))
     expect(firstRes.status).toBe(200)
     const first = (await firstRes.json()) as { id: string }
     expect(await customerBalance()).toBe('4.000')
@@ -512,7 +512,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(secondRes.status).toBe(200)
     const second = (await secondRes.json()) as { id: string }
 
@@ -573,7 +573,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
 
     // The report of the outstanding invoices: what is left is 4.000, not 10.000.
@@ -729,7 +729,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 10,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
     const returned = (await returnRes.json()) as { id: string }
 
@@ -793,7 +793,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: '0.005',
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
     const returned = (await returnRes.json()) as { id: string }
 
@@ -917,7 +917,7 @@ describe('Station 3.4 final review (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
 
     const reportRes = await getSalesSummaryRoute(new NextRequest(

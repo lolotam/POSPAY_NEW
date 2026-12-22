@@ -145,10 +145,10 @@ function buildSession() {
   }
 }
 
-function postSalesRequest(body: Record<string, unknown>): NextRequest {
+function postSalesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey !== undefined ? { "Idempotency-Key": idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -499,7 +499,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: legacy.id,
       refundAmount: 4,
       refundMethod: 'credit',
-    }))
+    }, crypto.randomUUID()))
     expect(firstRes.status).toBe(200)
     const first = (await firstRes.json()) as { id: string }
     expect(await customerBalance()).toBe('4.000')
@@ -521,7 +521,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: legacy.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(secondRes.status).toBe(200)
     const second = (await secondRes.json()) as { id: string }
 
@@ -576,7 +576,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
 
     // The collection of 6.000: 2.000 are over the balance of 4.000 and they
@@ -645,7 +645,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: legacy.id,
       refundAmount: 4,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(firstRes.status).toBe(200)
     const first = (await firstRes.json()) as { id: string }
     expect((await refundTotalsOf(legacy.id)).get('cash')).toBe('4.000')
@@ -666,7 +666,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: legacy.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(secondRes.status).toBe(200)
     const second = (await secondRes.json()) as { id: string }
 
@@ -714,7 +714,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: sale.id,
       refundAmount: 6,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
     const returned = (await returnRes.json()) as { id: string }
 
@@ -797,7 +797,7 @@ describe('Station 3.4 fix round 6 (PGlite)', () => {
       returnAgainst: legacy.id,
       refundAmount: 10,
       refundMethod: 'cash',
-    }))
+    }, crypto.randomUUID()))
     expect(returnRes.status).toBe(200)
     const returned = (await returnRes.json()) as { id: string }
 

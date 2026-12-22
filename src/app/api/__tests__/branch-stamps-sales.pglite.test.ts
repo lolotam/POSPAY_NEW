@@ -774,7 +774,7 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(200)
       const returnSale = (await returnRes.json()) as { id: string }
@@ -841,7 +841,7 @@ describe('Station 1.8 dispatch 2: branch stamps on shifts, sales, returns, payme
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(403)
       const body = (await returnRes.json()) as { reason?: string }

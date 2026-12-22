@@ -408,6 +408,7 @@ test.describe('Workflow — Sales Flows', () => {
         const returnAmount = item.sellingPrice
 
         const res = await request.post('/api/sales', {
+          headers: { 'Idempotency-Key': crypto.randomUUID() },
           data: {
             customerId: company.customers[0].id,
             warehouseId: company.warehouseA,

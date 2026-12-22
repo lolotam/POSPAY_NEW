@@ -630,7 +630,7 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
           { itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: -0.5, unitPrice: 10, originalSaleItemId: blowout.id },
           { itemId: SERVICE_ITEM_ID, name: 'Colour', quantity: -2, unitPrice: 20, originalSaleItemId: colour.id },
         ],
-      })),
+      }), { 'Idempotency-Key': crypto.randomUUID() }),
     )
     expect(returned.status).toBe(200)
 
@@ -682,7 +682,7 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
         cartItems: [
           { itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: -0.5, unitPrice: 10, originalSaleItemId: line.id },
         ],
-      })),
+      }), { 'Idempotency-Key': crypto.randomUUID() }),
     )
     expect(returned.status).toBe(200)
 
@@ -876,7 +876,7 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
         total: -10,
         amountPaid: 0,
         cartItems: [{ itemId: SERVICE_ITEM_ID, name: 'Blowout', quantity: -1, unitPrice: 10 }],
-      })),
+      }), { 'Idempotency-Key': crypto.randomUUID() }),
     )
     expect(returned.status).toBe(200)
 

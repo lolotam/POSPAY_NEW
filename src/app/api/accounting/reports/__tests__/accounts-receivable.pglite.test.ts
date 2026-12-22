@@ -350,7 +350,7 @@ describe('The receivables of the company (PGlite)', () => {
     // go back in cash and the rest takes the receivable of the invoice down.
     const request = new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
       body: JSON.stringify({
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,

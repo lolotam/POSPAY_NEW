@@ -10,6 +10,7 @@ import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
  * a fil is invented.
  */
 
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
@@ -310,10 +311,10 @@ async function ledgerRowsOf(
   return rows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
 }
 
-function saleRequest(body: Record<string, unknown>): NextRequest {
+function saleRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -405,7 +406,7 @@ function filCart(itemIds: string[]) {
   }))
 }
 
-function postFilSale(overrides: Record<string, unknown> = {}) {
+function postFilSale(overrides: Record<string, unknown> = {}, idempotencyKey?: string) {
   return createSale(saleRequest({
     warehouseId: KWD_WAREHOUSE_ID,
     cartItems: filCart(KWD_ITEM_IDS),
@@ -415,7 +416,7 @@ function postFilSale(overrides: Record<string, unknown> = {}) {
     total: 12.239,
     amountPaid: 12.239,
     ...overrides,
-  }))
+  }, idempotencyKey))
 }
 
 async function expectNoSaleWrites() {
@@ -861,7 +862,7 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       returnAgainst: saleBody.id,
       refundAmount: 12.239,
       refundMethod: 'cash',
-    })
+    }, randomUUID())
     expect(returnResponse.status).toBe(200)
     const returnBody = (await returnResponse.json()) as { id: string; isReturn: boolean; returnAgainst: string }
     expect(returnBody.isReturn).toBe(true)
@@ -1048,7 +1049,7 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       isReturn: true,
       returnAgainst: sale.id,
       refundMethod: 'cash',
-    })
+    }, randomUUID())
     expect(returnResponse.status).toBe(200)
     const returnBody = (await returnResponse.json()) as { id: string }
 
@@ -1103,7 +1104,7 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       isReturn: true,
       returnAgainst: sale.id,
       refundMethod: 'cash',
-    })
+    }, randomUUID())
     expect(returnResponse.status).toBe(200)
     const returnBody = (await returnResponse.json()) as { id: string }
 

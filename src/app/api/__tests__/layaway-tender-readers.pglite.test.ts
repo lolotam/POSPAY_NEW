@@ -140,10 +140,10 @@ function idParams(id: string) {
   return { params: Promise.resolve({ id }) }
 }
 
-function postRequest(url: string, body?: unknown): NextRequest {
+function postRequest(url: string, body?: unknown, idempotencyKey?: string): NextRequest {
   return new NextRequest(url, {
     method: 'POST',
-    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    headers: body !== undefined ? { 'content-type': 'application/json', ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}) } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -222,7 +222,7 @@ async function seedCompletedLayaway(): Promise<string> {
 function returnRequest(
   saleId: string,
   refundAmount: number,
-  shares: Array<{ method: string; amount: number }>,
+  shares: Array<{ method: string; amount: number }>, idempotencyKey: string,
 ): NextRequest {
   return postRequest('http://localhost/api/sales', {
     customerId: CUSTOMER_ID,
@@ -244,7 +244,7 @@ function returnRequest(
     refundAmount,
     refundMethod: 'cash',
     refundTenders: shares,
-  })
+  }, idempotencyKey)
 }
 
 describe('the tenders of a completed layaway (PGlite)', () => {
@@ -463,7 +463,7 @@ describe('the tenders of a completed layaway (PGlite)', () => {
         returnRequest(saleId, 10, [
           { method: 'cash', amount: 7 },
           { method: 'card', amount: 3 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(refused.status).toBe(400)
@@ -482,7 +482,7 @@ describe('the tenders of a completed layaway (PGlite)', () => {
         returnRequest(saleId, 10, [
           { method: 'cash', amount: 6 },
           { method: 'card', amount: 4 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(accepted.status).toBe(200)
@@ -562,7 +562,7 @@ describe('the tenders of a completed layaway (PGlite)', () => {
         returnRequest(saleId, 10, [
           { method: 'cash', amount: 6 },
           { method: 'card', amount: 4 },
-        ]),
+        ], crypto.randomUUID()),
       ),
     )
     expect(refused.status).toBe(400)

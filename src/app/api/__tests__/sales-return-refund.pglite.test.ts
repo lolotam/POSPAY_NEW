@@ -289,7 +289,7 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
     for (let i = 0; i < 3; i++) {
       const req = new NextRequest('http://localhost/api/sales', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           customerId: CUSTOMER_ID,
           warehouseId: WAREHOUSE_ID,
@@ -332,7 +332,7 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
     // A 4th return against the fully returned sale is rejected.
     const extraReq = new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,
@@ -398,7 +398,7 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
     for (let i = 0; i < 3; i++) {
       const req = new NextRequest('http://localhost/api/sales', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           customerId: CUSTOMER_ID,
           warehouseId: WAREHOUSE_ID,
