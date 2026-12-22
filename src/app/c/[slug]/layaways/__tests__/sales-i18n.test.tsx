@@ -117,7 +117,19 @@ const WIDE_LAYAWAY = {
 }
 const mockFetch = jest.fn()
 
+afterEach(() => {
+  jest.useRealTimers()
+})
+
 beforeEach(() => {
+  jest.useFakeTimers({
+    now: new Date('2026-12-12T12:00:00.000Z'),
+    doNotFake: [
+      'hrtime', 'nextTick', 'performance', 'queueMicrotask',
+      'requestAnimationFrame', 'cancelAnimationFrame', 'setImmediate', 'clearImmediate',
+      'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    ],
+  })
   mockFetch.mockReset()
   mockFetch.mockResolvedValue({
     ok: true,
