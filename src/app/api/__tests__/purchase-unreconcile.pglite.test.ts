@@ -1,12 +1,11 @@
 /** @jest-environment node */
 
-import { setup, origin } from '@/lib/db/test-support/offline-fixture'
+import { setup, fixtureDb, origin } from '@/lib/db/test-support/offline-fixture'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
 import * as crypto from 'crypto'
 import { asc, eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/pglite'
 import { paymentEntries, paymentEntryReferences, paymentLedger, purchases, suppliers } from '@/lib/db/schema'
 
 jest.mock('@/lib/websocket/broadcast', () => ({
@@ -38,7 +37,7 @@ describe('POST /api/accounting/payment-reconciliation/unreconcile', () => {
     const f = await setup()
     try {
       const { accounts } = await ledger(f, false)
-      const db = drizzle(f.pg)
+      const db = fixtureDb(f)
       const tenantId = f.a.tenantId
       const supplierId = crypto.randomUUID()
       const run = crypto.randomUUID().slice(0, 8)
