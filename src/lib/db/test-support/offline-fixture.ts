@@ -1,5 +1,6 @@
 import { createHash,generateKeyPairSync,sign } from 'node:crypto'
 import { authWithCompany } from '@/lib/auth'
+import { drizzle } from 'drizzle-orm/pglite'
 import { createMigratedPglite,pgliteAsPool } from './replay-migrations'
 import { seedRestaurantFixture } from './restaurant-fixture'
 import { POST as challenge } from '@/app/api/pos/offline/challenges/route'
@@ -42,6 +43,9 @@ export async function setup(){
   await f.b.branch('B2',false)
   login(f.cashier,f.a.tenantId)
   return {...f,pg}
+}
+export function fixtureDb(f:Pick<Awaited<ReturnType<typeof setup>>,'pg'>){
+  return drizzle(f.pg)
 }
 export function pair(){
   const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
