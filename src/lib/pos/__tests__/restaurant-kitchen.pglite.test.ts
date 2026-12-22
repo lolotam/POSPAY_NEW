@@ -66,7 +66,7 @@ it.each([
       [ids[i],tenantId,header,line.id,shape === 'cancelled' ? shape : 'pending'])
   }
   await pg.query('update restaurant_order_items set quantity=$1 where id=$2',[quantity,line.id])
-  const stamp = (await pg.query<{updated_at:Date}>('select updated_at from restaurant_orders where id=$1',[order.id])).rows[0]
+  const stamp = (await pg.query<{updated_at:Date}>("select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",[order.id])).rows[0]
   const read = () => withTenant(session!, async db => kitchenProjection(db,
     await lockBill(db,tenantId,scopeOf(session!),order.id,stamp.updated_at.toISOString()),true))
   expect((await read()).items[0]).toMatchObject({ sentQuantity: count ? quantity : 0, unsentQuantity: count ? 0 : quantity })
