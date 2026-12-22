@@ -191,10 +191,10 @@ async function seedLedger() {
   ])
 }
 
-function salesRequest(body: Record<string, unknown>): NextRequest {
+function salesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -596,7 +596,7 @@ describe('the method of a return that was paid back to the credit of the custome
     const before = await drawerOf(SHIFT_ID)
     expect(before.expectedCash).toBe('10.000')
 
-    const returned = await createSale(salesRequest(storeCreditReturnBody(saleBody.id)))
+    const returned = await createSale(salesRequest(storeCreditReturnBody(saleBody.id), crypto.randomUUID()))
     expect(returned.status).toBe(200)
     const returnBody = await returned.json()
 
@@ -633,7 +633,7 @@ describe('the method of a return that was paid back to the credit of the custome
     expect(sale.status).toBe(200)
     const saleBody = await sale.json()
 
-    const returned = await createSale(salesRequest(splitReturnBody(saleBody.id)))
+    const returned = await createSale(salesRequest(splitReturnBody(saleBody.id), crypto.randomUUID()))
     expect(returned.status).toBe(200)
     const returnBody = await returned.json()
 
@@ -670,7 +670,7 @@ describe('the method of a return that was paid back to the credit of the custome
       .where(eq(schema.sales.id, saleBody.id))
     expect(saleRow.paymentMethod).toBe('cash')
 
-    const returned = await createSale(salesRequest(debtOnlyReturnBody(saleBody.id)))
+    const returned = await createSale(salesRequest(debtOnlyReturnBody(saleBody.id), crypto.randomUUID()))
     expect(returned.status).toBe(200)
     const returnBody = await returned.json()
 
@@ -695,13 +695,13 @@ describe('the method of a return that was paid back to the credit of the custome
     const saleBody = await sale.json()
 
     // The first return takes the serial number back.
-    const first = await createSale(salesRequest(serialReturnBody(saleBody.id)))
+    const first = await createSale(salesRequest(serialReturnBody(saleBody.id), crypto.randomUUID()))
     expect(first.status).toBe(200)
 
     // The second return of the same serial number is refused: the customer
     // keeps one unit, and a second return would put a unit that was never
     // sold back into the stock.
-    const second = await createSale(salesRequest(serialReturnBody(saleBody.id)))
+    const second = await createSale(salesRequest(serialReturnBody(saleBody.id), crypto.randomUUID()))
     expect(second.status).toBe(400)
     const secondBody = await second.json()
     expect(secondBody.code).toBe('RETURN_SERIAL_ALREADY_RETURNED')

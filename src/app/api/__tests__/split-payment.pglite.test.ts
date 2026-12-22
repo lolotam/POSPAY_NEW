@@ -344,7 +344,7 @@ async function postReturn(
     refundTenders?: Array<{ method: string; amount: string | number }>
     posOpeningEntryId?: string
     customerId?: string | null
-  },
+  }, idempotencyKey: string,
 ) {
   const quantity = Math.abs(options.quantity ?? 1)
   const unitPrice = options.unitPrice ?? Number(options.refundAmount) / quantity
@@ -374,7 +374,7 @@ async function postReturn(
       refundAmount: options.refundAmount,
       refundMethod: options.refundMethod,
       refundTenders: options.refundTenders,
-    }),
+    }, idempotencyKey),
   )
 }
 
@@ -951,7 +951,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 1,
         unitPrice: 10,
         refundAmount: '10.000',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -1037,7 +1037,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         unitPrice: 10,
         refundAmount: '20.000',
         refundTenders,
-      })
+      }, crypto.randomUUID())
       expect(res.status).toBe(400)
       const body = (await res.json()) as { code?: string }
       expect(body.code).toBe(expectedCode)
@@ -1073,7 +1073,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
           { method: 'cash', amount: '5.000' },
           { method: 'card', amount: '5.000' },
         ],
-      })
+      }, crypto.randomUUID())
 
       expect(res.status).toBe(400)
       const body = (await res.json()) as {
@@ -1117,7 +1117,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
           { method: 'card', amount: '5.000' },
           { method: 'knet', amount: '7.000' },
         ],
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -1484,7 +1484,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
               unitPrice: 10,
               refundAmount: '10.000',
               refundTenders: [{ method: 'cash', amount: '10.0004' }],
-            })
+            }, crypto.randomUUID())
 
       expect(res.status).toBe(400)
       const body = (await res.json()) as { error?: string }
@@ -1525,7 +1525,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         unitPrice: 10,
         refundAmount: '20.000',
         refundTenders,
-      })
+      }, crypto.randomUUID())
       expect(res.status).toBe(400)
       const body = (await res.json()) as { code?: string }
       expect(body.code).toBe('REFUND_SPLIT_DUPLICATE_METHOD')
@@ -1552,7 +1552,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
           { method: 'cash', amount: '10.000' },
           { method: 'card', amount: '0.000' },
         ],
-      })
+      }, crypto.randomUUID())
       expect(res.status).toBe(200)
       const { id: returnSaleId } = (await res.json()) as { id: string }
 
@@ -1729,7 +1729,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 1,
         unitPrice: 10,
         refundAmount: '10.000',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -1795,7 +1795,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 1,
         unitPrice: 10,
         refundAmount: '10.000',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -1842,7 +1842,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 0.6,
         unitPrice: 10,
         refundAmount: '6.000',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -1894,7 +1894,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 1,
         unitPrice: 10,
         refundAmount: '10.000',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -2025,7 +2025,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         unitPrice: 10,
         refundAmount: '10.000',
         refundMethod: 'credit',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -2080,7 +2080,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         unitPrice: 10,
         refundAmount: '10.000',
         refundMethod: 'credit',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
 
@@ -2131,7 +2131,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 1.2,
         unitPrice: 5,
         refundAmount: '6.000',
-      })
+      }, crypto.randomUUID())
       expect(firstRes.status).toBe(200)
       const { id: firstReturnId } = (await firstRes.json()) as { id: string }
       expect(await receivableBalance()).toBe('4.000')
@@ -2146,7 +2146,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 0.8,
         unitPrice: 5,
         refundAmount: '4.000',
-      })
+      }, crypto.randomUUID())
       expect(secondRes.status).toBe(200)
       const { id: secondReturnId } = (await secondRes.json()) as { id: string }
 
@@ -2219,7 +2219,7 @@ describe('Station 3.4 split payment (PGlite)', () => {
         quantity: 1,
         unitPrice: 10,
         refundAmount: '10.000',
-      })
+      }, crypto.randomUUID())
       expect(returnRes.status).toBe(200)
       const { id: returnSaleId } = (await returnRes.json()) as { id: string }
       const returnPayments = await db

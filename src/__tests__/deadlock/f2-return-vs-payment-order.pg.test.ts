@@ -514,7 +514,7 @@ describePg('F2: return vs payment lock order (real PostgreSQL)', () => {
 
     const posReq = new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': randomUUID() },
       body: JSON.stringify({
         warehouseId: fixture.warehouseId,
         customerId: fixture.customerId,

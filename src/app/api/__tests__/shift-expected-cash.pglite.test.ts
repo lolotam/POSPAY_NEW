@@ -379,11 +379,11 @@ function buildLinkedReturnPayload(input: PosReturnInput): Record<string, unknown
   return payload
 }
 
-async function submitSale(body: Record<string, unknown>): Promise<StepOutcome> {
+async function submitSale(body: Record<string, unknown>, idempotencyKey?: string): Promise<StepOutcome> {
   const response = await createSale(
     new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
       body: JSON.stringify(body),
     })
   )
@@ -781,7 +781,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
             cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 5 }],
             refundMethod: 'cash',
             total: 5,
-          })
+          }), crypto.randomUUID()
         )
       : { status: 0, error: 'Sale 1 not created' }
 
@@ -794,7 +794,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
             cartItems: [{ itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 2.125 }],
             refundMethod: 'credit',
             total: 2.125,
-          })
+          }), crypto.randomUUID()
         )
       : { status: 0, error: 'Sale 5 not created' }
 
@@ -917,7 +917,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
         cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 5 }],
         refundMethod: 'cash',
         total: 5,
-      })
+      }), crypto.randomUUID()
     )
     expect(posReturn.status).toBe(200)
 
@@ -1093,7 +1093,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
         returnAgainst: originalSale.id!,
         cartItems: [{ itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 3 }],
         total: 3,
-      })
+      }), crypto.randomUUID()
     )
     expect(returnRes.status).toBe(200)
 
@@ -1405,7 +1405,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
         cartItems: [{ itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 3 }],
         refundMethod: 'cash',
         total: 3,
-      })
+      }), crypto.randomUUID()
     )
     expect(cashReturn.status).toBe(200)
 

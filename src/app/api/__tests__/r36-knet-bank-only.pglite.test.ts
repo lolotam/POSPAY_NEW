@@ -26,6 +26,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -219,10 +220,13 @@ function idParams(id: string) {
   return { params: Promise.resolve({ id }) }
 }
 
-function postRequest(url: string, body?: unknown): NextRequest {
+function postRequest(url: string, body?: unknown, headers?: Record<string, string>): NextRequest {
+  const mergedHeaders = body !== undefined || headers !== undefined
+    ? { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }
+    : undefined
   return new NextRequest(url, {
     method: 'POST',
-    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    headers: mergedHeaders,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -2292,7 +2296,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
           returnAgainst: saleId,
           refundAmount: 10,
           refundMethod: 'knet',
-        })),
+        }, { 'Idempotency-Key': randomUUID() })),
       )
     }
 

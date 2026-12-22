@@ -899,7 +899,7 @@ export async function POST(request: NextRequest) {
     requestTenantId = session.user.tenantId
 
     // The idempotency key is read before the body: a malformed key is refused before
-    // any write. A missing key is accepted (owner decision C4) and logged once below.
+    // any write. A missing key is accepted (owner decision C4) and logged once below for ordinary sales only; returns require a key.
     const parsedKey = parseIdempotencyKey(request)
     if ('error' in parsedKey) return parsedKey.error
 
@@ -936,6 +936,7 @@ export async function POST(request: NextRequest) {
     if (isReturn) {
       const permError = requirePermission(session, 'processReturns')
       if (permError) return permError
+      if (parsedKey.key === null) return NextResponse.json({ error: 'Idempotency-Key is required for returns' }, { status: 400 })
     } else {
       const permError = requirePermission(session, 'createSales')
       if (permError) return permError

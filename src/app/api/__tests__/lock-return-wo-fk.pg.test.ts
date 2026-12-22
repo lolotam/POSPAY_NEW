@@ -318,7 +318,7 @@ run('a return against the invoice of a work order and its cancellation (PostgreS
     jest.mocked(resolveUserIdRequired).mockResolvedValue(actor)
     const tracked = trackedClient(client, hold, SALE_ROW_LOCK)
     const request = new NextRequest('https://example.test/api/sales', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1', 'Idempotency-Key': randomUUID() },
       body: JSON.stringify({
         customerId,
         warehouseId,

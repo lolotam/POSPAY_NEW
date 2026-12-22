@@ -192,10 +192,10 @@ async function seedLedger() {
   ])
 }
 
-function salesRequest(body: Record<string, unknown>): NextRequest {
+function salesRequest(body: Record<string, unknown>, idempotencyKey?: string): NextRequest {
   return new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -503,7 +503,7 @@ describe('The cash guard leaves the sales that take no cash alone (PGlite)', () 
           refundAmount: 10,
           refundTenders: [{ method: 'cash', amount: 10 }],
           posOpeningEntryId: SHIFT_ID,
-        }),
+        }), crypto.randomUUID(),
       ),
     )
 
@@ -569,7 +569,7 @@ describe('The cash guard leaves the sales that take no cash alone (PGlite)', () 
           refundAmount: 10,
           refundTenders: [{ method: 'cash', amount: 10 }],
           posOpeningEntryId: SHIFT_ID,
-        }),
+        }), crypto.randomUUID(),
       ),
     )
 
@@ -590,7 +590,7 @@ describe('The cash guard leaves the sales that take no cash alone (PGlite)', () 
           returnAgainst: saleBodyJson.id,
           refundAmount: 10,
           refundTenders: [{ method: 'card', amount: 10 }],
-        }),
+        }), crypto.randomUUID(),
       ),
     )
     expect(returned.status).toBe(200)

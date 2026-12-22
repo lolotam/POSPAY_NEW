@@ -673,7 +673,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
               unitPrice: 1.235,
             },
           ],
-        })
+        }), { 'Idempotency-Key': crypto.randomUUID() }
       )
 
       const responseBody = await response.clone().json()
@@ -798,7 +798,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     const responseBody = await response.clone().json()
@@ -1069,7 +1069,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
               unitPrice: 1.235,
             },
           ],
-        })
+        }), { 'Idempotency-Key': crypto.randomUUID() }
       )
 
     const first = await makeReturn()
@@ -1112,7 +1112,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       refundAmount: 99,
     }
 
-    const response = await postSalesRoute(body)
+    const response = await postSalesRoute(body, { 'Idempotency-Key': crypto.randomUUID() })
     expect(response.status).toBe(200)
     const created = (await response.json()) as { id: string }
 
@@ -1141,7 +1141,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     const response = await postSalesRoute(
       manualReturnBody({
         header: { subtotal: 0, total: 0, refundAmount: 5000 },
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(response.status).toBe(200)
@@ -1184,7 +1184,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
           refundAmount: 5000,
           refundMethod: 'credit',
         },
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(response.status).toBe(200)
@@ -1252,7 +1252,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     session.user.isOwner = false
     mockAuthWithCompany.mockResolvedValue(session)
 
-    const response = await postSalesRoute(manualReturnBody())
+    const response = await postSalesRoute(manualReturnBody(), { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(response.status).toBe(200)
     const created = (await response.json()) as { id: string }
@@ -1287,6 +1287,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     session.user.isOwner = false
     mockAuthWithCompany.mockResolvedValue(session)
 
+    // Intentionally omits Idempotency-Key to prove 403 permission check precedes missing-key validation.
     const response = await postSalesRoute(manualReturnBody())
 
     expect(response.status).toBe(403)
@@ -1305,7 +1306,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       manualReturnBody({
         cartItem: { quantity: -2, unitPrice: 60, total: -120 },
         header: { subtotal: -120, total: -120, refundAmount: 120 },
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     const responseBody = await response.clone().json()
@@ -1399,7 +1400,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
   it.each(invalidManualReturnCases)(
     'refuses a manual return with $label and writes nothing',
     async ({ body, code, error, line }) => {
-      const response = await postSalesRoute(body)
+      const response = await postSalesRoute(body, { 'Idempotency-Key': crypto.randomUUID() })
 
       const responseBody = await response.clone().json()
       expect(
@@ -1449,7 +1450,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       isReturn: true,
       returnAgainst: originalSale.id,
       refundAmount: 1.235,
-    })
+    }, { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(response.status).toBe(200)
     const created = (await response.json()) as { id: string }
@@ -1496,7 +1497,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       }),
       refundMethod: undefined,
       refundTenders: [{ method, amount: '1.235' }],
-    })
+    }, { 'Idempotency-Key': crypto.randomUUID() })
     const body = await response.json()
     expect({ status: response.status, error: body.error }).toEqual({ status: 200, error: undefined })
     const refunds = await testDb.select().from(schema.refunds).where(eq(schema.refunds.saleId, body.id))
@@ -1558,7 +1559,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       returnAgainst: anonSale.id,
       refundAmount: 1.235,
       refundMethod: 'credit',
-    })
+    }, { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(creditRes.status).toBe(400)
     expect((await creditRes.json()).error).toBe('A customer is required for a credit refund')
@@ -1589,7 +1590,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       returnAgainst: anonSale.id,
       refundAmount: 1.235,
       refundMethod: 'cash',
-    })
+    }, { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(cashRes.status).toBe(200)
   })
@@ -1618,7 +1619,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
         ],
       }),
       ...overrides,
-    })
+    }, { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe('A return cannot carry a payment')
@@ -1685,7 +1686,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.0,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
     expect(returnRes.status).toBe(200)
     const created = (await returnRes.json()) as { id: string; total: string }
@@ -1787,7 +1788,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(response.status).toBe(200)
@@ -1818,7 +1819,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(wrongCreditRes.status).toBe(400)
@@ -1855,7 +1856,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(wrongCashRes.status).toBe(400)
@@ -1888,7 +1889,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(correctCreditRes.status).toBe(200)
@@ -1951,7 +1952,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(response.status).toBe(200)
@@ -1985,7 +1986,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
     expect(firstReturnRes.status).toBe(200)
     const firstReturn = (await firstReturnRes.json()) as { id: string }
@@ -2011,7 +2012,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(secondReturnRes.status).toBe(400)
@@ -2042,7 +2043,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(response.status).toBe(400)
@@ -2071,7 +2072,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       ],
     })
 
-    const response = await postSalesRoute(bodyWithoutCustomer)
+    const response = await postSalesRoute(bodyWithoutCustomer, { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe('The return must use the customer of the original sale')
@@ -2170,7 +2171,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       returnAgainst: originalSale.id,
       refundAmount: 0.3,
       refundMethod: 'cash',
-    })
+    }, { 'Idempotency-Key': crypto.randomUUID() })
 
     expect(response.status).toBe(200)
     const created = (await response.json()) as { id: string }
@@ -2287,7 +2288,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             unitPrice: 1.235,
           },
         ],
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     expect(response.status).toBe(400)
@@ -2322,7 +2323,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             paymentMethod: refundMethod,
             ...(refundMethod === 'credit' ? { addOverpaymentToCredit: true } : {}),
           },
-        })
+        }), { 'Idempotency-Key': crypto.randomUUID() }
       )
 
       const responseBody = await response.clone().json()
@@ -2362,7 +2363,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
           total: -2.5,
         },
         header: { subtotal: -2.5, total: -2.5, refundAmount: 2.5 },
-      })
+      }), { 'Idempotency-Key': crypto.randomUUID() }
     )
 
     const responseBody = await response.clone().json()
@@ -2395,7 +2396,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .set({ status: 'closed' })
       .where(eq(schema.posOpeningEntries.id, SHIFT_ID))
 
-    const response = await postSalesRoute(manualReturnBody())
+    const response = await postSalesRoute(manualReturnBody(), { 'Idempotency-Key': crypto.randomUUID() })
 
     const responseBody = await response.clone().json()
     expect(
@@ -2426,7 +2427,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
             discountReason: 'client value must be ignored',
             refundTenders: [{ method: 'cash', amount: '1.235' }],
           },
-        })
+        }), { 'Idempotency-Key': crypto.randomUUID() }
       )
 
       const responseBody = await response.clone().json()
@@ -2505,6 +2506,76 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     }
   )
 
+  it('P0-1: rejects manual return without Idempotency-Key and writes nothing', async () => {
+    const response = await postSalesRoute(manualReturnBody())
+    const body = await response.json() as { error?: string }
+
+    const sales = (await testDb.select().from(schema.sales)).length
+    const refunds = (await testDb.select().from(schema.refunds)).length
+    const stockMovements = (await testDb.select().from(schema.stockMovements)).length
+    const idempotencyKeys = (await testDb.select().from(schema.idempotencyKeys)).length
+    const activityLogs = (await testDb.select().from(schema.activityLogs)).length
+    const glEntries = (await testDb.select().from(schema.glEntries)).length
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+
+    expect({
+      status: response.status,
+      error: body.error ?? '',
+      sales,
+      refunds,
+      stockMovements,
+      idempotencyKeys,
+      activityLogs,
+      glEntries,
+      stock: stock?.currentStock,
+    }).toEqual({
+      status: 400,
+      error: expect.stringMatching(/Idempotency-Key/i),
+      sales: 0,
+      refunds: 0,
+      stockMovements: 0,
+      idempotencyKeys: 0,
+      activityLogs: 0,
+      glEntries: 0,
+      stock: '3.000',
+    })
+
+    await expectNothingWritten()
+  })
+
+  it('P0-1: accepts two manual returns with distinct Idempotency-Keys', async () => {
+    const payload = manualReturnBody()
+
+    const first = await postSalesRoute(payload, {
+      'Idempotency-Key': '11111111-1111-4111-8111-111111111111',
+    })
+    const firstBody = await first.json() as { id?: string; error?: string; code?: string }
+    expect([first.status, firstBody.error ?? firstBody.code ?? '']).toEqual([200, ''])
+    expect(firstBody.id).toBeTruthy()
+
+    const second = await postSalesRoute(payload, {
+      'Idempotency-Key': '22222222-2222-4222-8222-222222222222',
+    })
+    const secondBody = await second.json() as { id?: string; error?: string; code?: string }
+    expect([second.status, secondBody.error ?? secondBody.code ?? '']).toEqual([200, ''])
+    expect(second.headers.get('Idempotent-Replay')).not.toBe('true')
+    expect(secondBody.id).toBeTruthy()
+    expect(secondBody.id).not.toBe(firstBody.id)
+
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(2)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(2)
+    expect(await testDb.select().from(schema.idempotencyKeys)).toHaveLength(2)
+
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock?.currentStock).toBe('5.000')
+  })
+
   it('replays an idempotent manual return without duplicating stock, refunds or GL (GR-005)', async () => {
     const key = crypto.randomUUID()
     const body = manualReturnBody()
@@ -2549,7 +2620,7 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     })
     mockAuthWithCompany.mockResolvedValue(scopedSession)
 
-    const response = await postSalesRoute(manualReturnBody())
+    const response = await postSalesRoute(manualReturnBody(), { 'Idempotency-Key': crypto.randomUUID() })
 
     const responseBody = await response.clone().json()
     expect(

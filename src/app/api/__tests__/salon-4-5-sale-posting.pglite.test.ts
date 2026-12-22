@@ -474,17 +474,17 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
       })
       const foreign = await createSale(makeRequest('http://localhost/api/sales', {
         ...payload, cartItems: [{ ...returnLine, originalSaleItemId: USER_STYLIST_A }],
-      }))
+      }, { 'Idempotency-Key': crypto.randomUUID() }))
       expect(await foreign.json()).toMatchObject({ code: 'SALON_SOURCE_LINK_INVALID' })
       const missing = await createSale(makeRequest('http://localhost/api/sales', {
         ...payload, cartItems: [returnLine],
-      }))
+      }, { 'Idempotency-Key': crypto.randomUUID() }))
       expect(await missing.json()).toMatchObject({ code: 'SALON_SOURCE_LINK_REQUIRED' })
 
       const line = { ...returnLine, originalSaleItemId: source.id }
       const ret = await createSale(makeRequest('http://localhost/api/sales', {
         ...payload, cartItems: [line, line],
-      }))
+      }, { 'Idempotency-Key': crypto.randomUUID() }))
       const cashReturn = await ret.json()
       expect(cashReturn).toMatchObject({ total: '0.200' })
       expect(ret.status).toBe(200)
@@ -492,7 +492,7 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
       const final = await createSale(makeRequest('http://localhost/api/sales', {
         ...payload, cartItems: [line], total: -0.1, subtotal: -0.1,
         refundAmount: 0.1, refundMethod: 'credit',
-      }))
+      }, { 'Idempotency-Key': crypto.randomUUID() }))
       const creditReturn = await final.json()
       expect(creditReturn).toMatchObject({ total: '0.100' })
       expect(final.status).toBe(200)

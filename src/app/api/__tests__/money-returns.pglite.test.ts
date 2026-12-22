@@ -273,11 +273,11 @@ async function returnOneUnit(
   store: StoreFixture,
   saleId: string,
   refundMethod: 'cash' | 'credit',
-  unitPrice: number,
+  unitPrice: number, idempotencyKey?: string,
 ) {
   const request = new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: JSON.stringify({
       customerId: store.customerId,
       warehouseId: store.warehouseId,
@@ -647,7 +647,7 @@ describe('a return of a stored line (PGlite)', () => {
 
     const request = new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({
         customerId: CUSTOMER_ID,
         warehouseId: WAREHOUSE_ID,
@@ -702,7 +702,7 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.235',
     })
 
-    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 1.235)
+    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 1.235, crypto.randomUUID())
     expect(response.status).toBe(200)
 
     const refundRows = await testDb.select().from(schema.refunds)
@@ -740,7 +740,7 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.235',
     })
 
-    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'cash', 1.235)
+    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'cash', 1.235, crypto.randomUUID())
     expect(response.status).toBe(200)
 
     const paymentRows = await testDb
@@ -808,7 +808,7 @@ describe('a return of a stored line (PGlite)', () => {
 
       const returnIds: string[] = []
       for (let attempt = 0; attempt < 3; attempt++) {
-        const response = await returnOneUnit(store, originalSale.id, 'credit', returnPrice)
+        const response = await returnOneUnit(store, originalSale.id, 'credit', returnPrice, crypto.randomUUID())
         expect(response.status).toBe(200)
         returnIds.push(((await response.json()) as { id: string }).id)
       }
@@ -848,9 +848,9 @@ describe('a return of a stored line (PGlite)', () => {
       total: '0.003',
     })
 
-    const first = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.002)
+    const first = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.002, crypto.randomUUID())
     expect(first.status).toBe(200)
-    const second = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.002)
+    const second = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.002, crypto.randomUUID())
     expect(second.status).toBe(200)
 
     // Each refund is read back by the return it belongs to.
@@ -877,7 +877,7 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.000',
     })
 
-    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.334)
+    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.334, crypto.randomUUID())
     expect(response.status).toBe(200)
 
     const stockMovements = await testDb.select().from(schema.stockMovements)

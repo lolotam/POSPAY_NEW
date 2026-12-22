@@ -392,7 +392,7 @@ describe('station 4.5 round 1: the return paths of the salon commission (PGlite)
   it('books the clawback of a return against a performer-bearing original line', async () => {
     const { originalId, sourceLineId } = await postOriginal()
 
-    const ret = await createSale(makeRequest(returnPayload(originalId, sourceLineId, 1, 0.1)))
+    const ret = await createSale(makeRequest(returnPayload(originalId, sourceLineId, 1, 0.1), { 'Idempotency-Key': crypto.randomUUID() }))
     expect(ret.status).toBe(200)
 
     const entries = await reversals()
@@ -452,7 +452,7 @@ describe('station 4.5 round 1: the return paths of the salon commission (PGlite)
   it('carries the cumulative state of the first line into the second line of the same request', async () => {
     const { originalId, sourceLineId } = await postOriginal()
 
-    const ret = await createSale(makeRequest(returnPayload(originalId, sourceLineId, 2, 0.2)))
+    const ret = await createSale(makeRequest(returnPayload(originalId, sourceLineId, 2, 0.2), { 'Idempotency-Key': crypto.randomUUID() }))
     expect(ret.status).toBe(200)
 
     const entries = await reversals()

@@ -478,7 +478,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(403)
       expect(await returnRes.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
@@ -505,7 +505,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(403)
       expect(await returnRes.json()).toMatchObject({ reason: 'RETURN_ORIGIN_NOT_ASSIGNED' })
@@ -547,7 +547,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(200)
       const returnSale = (await returnRes.json()) as { id: string }
@@ -573,7 +573,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(secondReturnRes.status).toBe(200)
 
@@ -590,7 +590,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(overReturnRes.status).toBe(400)
     })
@@ -666,7 +666,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(200)
       const returnSale = (await returnRes.json()) as { id: string }
@@ -715,7 +715,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 20,
           refundAmount: 20,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(200)
 
@@ -824,7 +824,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
           total: 10,
           refundAmount: 10,
           refundMethod: 'cash',
-        })
+        }, { 'Idempotency-Key': crypto.randomUUID() })
       )
       expect(returnRes.status).toBe(200)
 
