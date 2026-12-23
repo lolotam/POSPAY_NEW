@@ -470,8 +470,8 @@ export const createVehicleSaleSchema = z.object({
   downPayment: vehicleMoney.default(0),
   addOverpaymentToCredit: z.boolean().optional(),
   tender: z.discriminatedUnion('method', [
-    z.object({ method:z.literal('cash'), amount:vehicleMoney, openingId:uuidSchema }).strict(),
-    z.object({ method:z.literal('bank_transfer'), amount:vehicleMoney, reference:z.string().trim().min(1) }).strict(),
+    z.object({ method:z.literal('cash'), amount:vehicleMoney, posOpeningEntryId:uuidSchema }).strict(),
+    z.object({ method:z.literal('bank_transfer'), amount:vehicleMoney, settlementId:z.string().trim().min(1) }).strict(),
   ]).optional(),
   financingOptionId: optionalUuid,
   financeAmount: z.coerce.number().min(0).nullish(),

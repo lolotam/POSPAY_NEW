@@ -3,6 +3,7 @@ import { requireFreshPermission, type FreshPermissionRequest } from '@/lib/auth/
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { isUomError } from '@/lib/uom/errors'
 import { errorResponse } from '@/lib/errors/response'
+import { isErrorCode } from '@/lib/errors/catalogue'
 
 const decisions = {
   ON_ACCOUNT_NEEDS_CUSTOMER:400, CREDIT_REASON_REQUIRED:400, INVALID_CUSTOMER_POLICY:400,
@@ -27,15 +28,45 @@ export function customerDecision(e:unknown) {
   if (e instanceof CustomerError) return { status:decisions[e.code], body:{error:e.code,code:e.code} }
 }
 
+const refusalMessages: Record<Code,string> = {
+  ON_ACCOUNT_NEEDS_CUSTOMER: 'A customer must be selected for this sale.',
+  CREDIT_REASON_REQUIRED: 'A reason is required to change the customer credit policy.',
+  INVALID_CUSTOMER_POLICY: 'The customer credit policy is invalid.',
+  INVALID_CUSTOMER_TAG: 'The customer tag is invalid.',
+  INVALID_CUSTOMER_OPERATION: 'The customer operation is invalid.',
+  INVALID_ORDER_COVERAGE: 'The order prepayment coverage is invalid.',
+  CUSTOMER_CREDIT_FORBIDDEN: 'You are not allowed to change the customer credit policy.',
+  CUSTOMER_TAG_FORBIDDEN: 'You are not allowed to manage customer tags.',
+  CUSTOMER_REFERENCE_NOT_FOUND: 'The referenced record was not found.',
+  CUSTOMER_SOURCE_MISMATCH: 'The customer does not match the source document.',
+  CUSTOMER_SOURCE_STALE: 'The source document changed or is no longer available.',
+  CUSTOMER_POLICY_STALE: 'The customer credit policy changed. Reload and try again.',
+  CUSTOMER_REQUEST_CONFLICT: 'This request key was already used for a different request.',
+  CUSTOMER_FULLY_BLOCKED: 'This customer is fully blocked from new trade.',
+  CUSTOMER_CREDIT_BLOCKED: 'This customer is blocked from new credit.',
+  CUSTOMER_BLOCK_REVIEW: 'This work is under customer block review.',
+  CREDIT_LIMIT_EXCEEDED: "This sale would exceed the customer's credit limit.",
+  CUSTOMER_TAG_EXISTS: 'A customer tag with this name already exists.',
+  ORDER_FULFILMENT_REQUIRED: 'The order cannot be fulfilled in its current state.',
+  CUSTOMER_POLICY_ACTIVE: 'The customer has an active credit block.',
+  CUSTOMER_OPEN_ORDER: 'The customer has an open order.',
+  VEHICLE_PAYMENT_UNVERIFIED: 'The vehicle payment could not be verified.',
+  CREDIT_MISMATCH: 'The credit allocation does not match.',
+  CUSTOMER_COMMIT_FAILED: 'The customer operation could not be saved.',
+  GL_POSTING_FAILED: 'The payment could not be posted to the ledger, so nothing was saved. Please try again.',
+}
+
 export function customerRefusal(request:Request, e:unknown) {
   const d = customerDecision(e)
   if (!d) return
   const headers = { 'Cache-Control':'private, no-store' }
-  if (e instanceof CustomerError && e.code === 'CREDIT_LIMIT_EXCEEDED') {
-    const response = errorResponse(request,{ error:"This sale would exceed the customer's credit limit.",code:e.code },
-      {status:409,issue:{code:e.code}})
-    response.headers.set('Cache-Control', headers['Cache-Control'])
-    return response
+  if (e instanceof CustomerError) {
+    return errorResponse(request,{ error:refusalMessages[e.code],code:e.code },
+      { status:d.status,issue:{ code:e.code },headers })
+  }
+  if (isUomError(e)) {
+    return errorResponse(request,d.body,
+      { status:d.status,...(isErrorCode(e.code) ? { issue:{ code:e.code } } : {}),headers })
   }
   return NextResponse.json(d.body,{status:d.status,headers})
 }

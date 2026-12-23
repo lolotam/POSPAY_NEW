@@ -2,8 +2,6 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep } from '@/lib/money'
-import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormSelect, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -36,7 +34,6 @@ interface Customer {
   taxId: string | null
   taxExempt: boolean
   businessType: 'individual' | 'company'
-  creditLimit: string | null
   paymentTerms: string | null
   defaultPaymentMethod: string | null
   customerType: 'retail' | 'wholesale' | 'vip'
@@ -81,7 +78,6 @@ const initialFormData = {
   taxId: '',
   taxExempt: false,
   businessType: 'individual' as 'individual' | 'company',
-  creditLimit: '',
   paymentTerms: '',
   defaultPaymentMethod: '',
   customerType: 'retail' as 'retail' | 'wholesale' | 'vip',
@@ -94,10 +90,58 @@ const initialFormData = {
   paymentTermsTemplateId: '',
 }
 
+export type CustomerFormPayloadInput = typeof initialFormData
+
+/**
+ * The create/update payload of the customer profile.
+ *
+ * Every field is allow-listed one by one: the credit policy fields
+ * (creditLimit, credit_limit, blockStatus, displayReason, policyVersion) can
+ * never leak into a create or edit payload, even when one is present on the
+ * form object at runtime.
+ */
+export function buildCustomerPayload(formData: CustomerFormPayloadInput, name: string) {
+  return {
+    firstName: formData.firstName,
+    lastName: formData.lastName,
+    companyName: formData.companyName,
+    email: formData.email,
+    phone: formData.phone,
+    mobilePhone: formData.mobilePhone,
+    alternatePhone: formData.alternatePhone,
+    addressLine1: formData.addressLine1,
+    addressLine2: formData.addressLine2,
+    city: formData.city,
+    state: formData.state,
+    postalCode: formData.postalCode,
+    country: formData.country,
+    useSameBillingAddress: formData.useSameBillingAddress,
+    billingAddressLine1: formData.billingAddressLine1,
+    billingAddressLine2: formData.billingAddressLine2,
+    billingCity: formData.billingCity,
+    billingState: formData.billingState,
+    billingPostalCode: formData.billingPostalCode,
+    billingCountry: formData.billingCountry,
+    taxId: formData.taxId,
+    taxExempt: formData.taxExempt,
+    businessType: formData.businessType,
+    paymentTerms: formData.paymentTerms,
+    defaultPaymentMethod: formData.defaultPaymentMethod,
+    customerType: formData.customerType,
+    referralSource: formData.referralSource,
+    marketingOptIn: formData.marketingOptIn,
+    birthday: formData.birthday || null,
+    notes: formData.notes,
+    specialInstructions: formData.specialInstructions,
+    driverLicenseNumber: formData.driverLicenseNumber,
+    paymentTermsTemplateId: formData.paymentTermsTemplateId || null,
+    name,
+  }
+}
+
 type TabType = 'basic' | 'contact' | 'address' | 'business' | 'notes'
 
 export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, initialName = '' }: CustomerFormModalProps) {
-  const { currency } = useCurrency()
   const t = useTranslations('sales')
   const company = useCompanyOptional()
   const businessType = company?.businessType
@@ -163,7 +207,6 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
           taxId: editCustomer.taxId || '',
           taxExempt: editCustomer.taxExempt || false,
           businessType: editCustomer.businessType || 'individual',
-          creditLimit: editCustomer.creditLimit || '',
           paymentTerms: editCustomer.paymentTerms || '',
           defaultPaymentMethod: editCustomer.defaultPaymentMethod || '',
           customerType: editCustomer.customerType || 'retail',
@@ -222,13 +265,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          name,
-          creditLimit: formData.creditLimit ? parseFloat(formData.creditLimit) : null,
-          birthday: formData.birthday || null,
-          paymentTermsTemplateId: formData.paymentTermsTemplateId || null,
-        }),
+        body: JSON.stringify(buildCustomerPayload(formData, name)),
       })
 
       if (res.ok) {
@@ -558,15 +595,6 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
           {/* Business Tab */}
           {activeTab === 'business' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <FormLabel>{t('customerForm.creditLimit')}</FormLabel>
-                <FormInput
-                  type="number"
-                  step={moneyInputStep(currency)}
-                  value={formData.creditLimit}
-                  onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
-                />
-              </div>
               <div>
                 <FormLabel>{t('customerForm.paymentTerms')}</FormLabel>
                 <FormSelect

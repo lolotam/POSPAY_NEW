@@ -3,11 +3,23 @@ import { NextRequest } from 'next/server'
 import { sql } from 'drizzle-orm'
 import { asActor, customerFixture } from '@/lib/db/test-support/customer-credit'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
+import { login } from '@/lib/db/test-support/offline-fixture'
 import { creditCapacity, guardReservedInvoice } from '@/lib/customers/credit-limit'
-import { customerDecision, checkBuyer, protectedPolicyFields } from '@/lib/customers/policy'
+import { customerDecision, CustomerError, customerRefusal, checkBuyer, protectedPolicyFields } from '@/lib/customers/policy'
 import { customerPolicySchema } from '@/lib/validation/schemas/customers'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { uomError } from '@/lib/uom/errors'
+import { GLFiscalYearNotFoundError } from '@/lib/accounting/gl'
+import * as autoPost from '@/lib/accounting/auto-post'
 import * as outstanding from '@/lib/sales/outstanding'
 import { POST as vehicle } from '../vehicle-sales/route'
+import { POST as createSalesOrderInvoice } from '../sales-orders/[id]/create-invoice/route'
+import { POST as createWorkOrderInvoice } from '../work-orders/[id]/invoice/route'
+import { POST as createCustomer } from '../customers/route'
+import { PUT as updateCustomer } from '../customers/[id]/route'
+import { POST as importPreview } from '../import/preview/route'
+import { POST as importExecute } from '../import/execute/route'
 
 jest.setTimeout(90000)
 
@@ -107,9 +119,9 @@ it('refuses forged vehicle settlement and rolls cash and posting back before a s
       method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
       body:JSON.stringify({vehicleInventoryId,customerId,askingPrice:'30',downPayment:'10',...extra})
     }))
-    const cash = { tender:{method:'cash',amount:'10',openingId:scope.openingId} }
+    const cash = { tender:{method:'cash',amount:'10',posOpeningEntryId:scope.openingId} }
     const before = await effects()
-    expect(await (await post({tender:{method:'bank_transfer',amount:'10',reference:'claim'}})).json())
+    expect(await (await post({tender:{method:'bank_transfer',amount:'10',settlementId:'claim'}})).json())
       .toMatchObject({code:'VEHICLE_PAYMENT_UNVERIFIED'})
     expect(await (await post({})).json()).toMatchObject({code:'VEHICLE_PAYMENT_UNVERIFIED'})
     expect(await (await post({...cash,total:'29'})).json()).toMatchObject({code:'UOM_TOTAL_MISMATCH'})
@@ -134,4 +146,718 @@ it('refuses forged vehicle settlement and rolls cash and posting back before a s
     expect(await asActor(db => creditCapacity(db,{tenantId,customerId,currency:'KWD',mode:'sale',limit:'115',increase:'0'})))
       .toMatchObject({ remaining:'0.000' })
   } finally { await pg.close() }
+})
+
+it('AC-04d: refuses missing, closed, and wrong-branch shifts on vehicle sales with zero side effects', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, vehicleInventoryId, customerId, openings, effects } = f
+  try {
+    await ledger(f, true)
+    await pg.query('update customers set credit_limit=200 where tenant_id=$1 and id=$2', [tenantId, customerId])
+    const post = (posOpeningEntryId: string) => vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        vehicleInventoryId, customerId, askingPrice: '30', downPayment: '10',
+        tender: { method: 'cash', amount: '10', posOpeningEntryId },
+      }),
+    }))
+    const before = await effects()
+
+    // Missing shift
+    const missing = await post(crypto.randomUUID())
+    expect(missing.status).toBe(400)
+    expect(await missing.json()).toMatchObject({ code: 'OPEN_SHIFT_REQUIRED' })
+    expect(await effects()).toEqual(before)
+
+    // Wrong-branch shift (openings[2] belongs to a2 while vehicle is in a1)
+    const wrongBranch = await post(openings[2].id)
+    expect(wrongBranch.status).toBe(409)
+    expect(await wrongBranch.json()).toMatchObject({ code: 'SHIFT_NOT_OPEN' })
+    expect(await effects()).toEqual(before)
+
+    // Closed shift
+    const closedShiftId = openings[0].id
+    await pg.query(`update pos_opening_entries set status = 'closed' where tenant_id = $1 and id = $2`, [tenantId, closedShiftId])
+    const afterClose = await effects()
+    const closed = await post(closedShiftId)
+    expect(closed.status).toBe(409)
+    expect(await closed.json()).toMatchObject({ code: 'SHIFT_NOT_OPEN' })
+    expect(await effects()).toEqual(afterClose)
+  } finally { await pg.close() }
+})
+
+it('AC-04e: handles vehicle overpayment with autoPostSales on/off, missing authority, and unverified excess', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, vehicleInventoryId, customerId, a1, scope, effects, cashier } = f
+  try {
+    await ledger(f, true)
+    const post = (extra: object = {}, key = crypto.randomUUID(), headers: Record<string, string> = {}) =>
+      vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, ...headers },
+        body: JSON.stringify({
+          vehicleInventoryId, customerId, askingPrice: '30', downPayment: '30',
+          tender: { method: 'cash', amount: '32', posOpeningEntryId: scope.openingId },
+          ...extra,
+        }),
+      }))
+
+    const before = await effects()
+    // Without addOverpaymentToCredit: true -> 409 VEHICLE_PAYMENT_UNVERIFIED
+    const unverified = await post({}, crypto.randomUUID(), errorContractHeaders())
+    expect(unverified.status).toBe(409)
+    expect(unverified.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await unverified.json()).toMatchObject({
+      code: 'VEHICLE_PAYMENT_UNVERIFIED',
+      issue: { code: 'VEHICLE_PAYMENT_UNVERIFIED' },
+    })
+    expect(await effects()).toEqual(before)
+
+    // Actor lacking manageCustomerCredit -> 403 CUSTOMER_CREDIT_FORBIDDEN
+    const limitedCashier = (await pg.query<{ id: string }>(
+      `insert into users(tenant_id, full_name, email, password_hash, role, access_mode)
+       values($1, 'Limited Cashier', $2, 'fixture', 'cashier', 'company') returning id`,
+      [tenantId, 'limited-' + crypto.randomUUID() + '@kitchen-a.test'],
+    )).rows[0].id
+    const limitedShift = await a1.open(limitedCashier, 'A1-LIM')
+    const beforeLimited = await effects()
+    try {
+      login(limitedCashier, tenantId, 'cashier')
+      const forbidden = await vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), ...errorContractHeaders() },
+        body: JSON.stringify({
+          vehicleInventoryId, customerId, askingPrice: '30', downPayment: '30',
+          tender: { method: 'cash', amount: '32', posOpeningEntryId: limitedShift.id },
+          addOverpaymentToCredit: true,
+        }),
+      }))
+      expect(forbidden.status).toBe(403)
+      expect(forbidden.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await forbidden.json()).toMatchObject({
+        code: 'CUSTOMER_CREDIT_FORBIDDEN',
+        issue: { code: 'CUSTOMER_CREDIT_FORBIDDEN' },
+      })
+      expect(await effects()).toEqual(beforeLimited)
+    } finally {
+      login(cashier, tenantId)
+    }
+
+    // autoPostSales enabled -> 200, excess 2.000 credited once, GL includes Customer Advances (2300)
+    const overpayKey = crypto.randomUUID()
+    const issued = await post({ addOverpaymentToCredit: true }, overpayKey)
+    expect(issued.status).toBe(200)
+    expect(issued.headers.get('Cache-Control')).toBe('private, no-store')
+    const body = await issued.json()
+    expect(body.sale.paidAmount).toBe('30.000')
+    expect((await pg.query(
+      `select pos_opening_entry_id from sales where tenant_id = $1 and id = $2`,
+      [tenantId, body.sale.id],
+    )).rows).toEqual([{ pos_opening_entry_id: scope.openingId }])
+    expect((await pg.query(
+      `select amount, applied_amount, pos_opening_entry_id from payments where tenant_id = $1 and sale_id = $2`,
+      [tenantId, body.sale.id],
+    )).rows).toEqual([{ amount: '32.000', applied_amount: '30.000', pos_opening_entry_id: scope.openingId }])
+    expect((await pg.query(
+      `select amount, balance_after, type from customer_credit_transactions where tenant_id = $1 and reference_id = $2`,
+      [tenantId, body.sale.id],
+    )).rows).toEqual([{ amount: '2.000', balance_after: '11.000', type: 'overpayment' }])
+    expect((await pg.query(
+      `select balance from customers where tenant_id = $1 and id = $2`,
+      [tenantId, customerId],
+    )).rows).toEqual([{ balance: '11.000' }])
+    const gl = await pg.query(
+      `select a.account_number, sum(g.debit - g.credit)::numeric(14,3) net
+       from gl_entries g join chart_of_accounts a on a.tenant_id = g.tenant_id and a.id = g.account_id
+       where g.tenant_id = $1 and g.voucher_id = $2 group by a.account_number order by a.account_number`,
+      [tenantId, body.sale.id],
+    )
+    expect(gl.rows).toEqual([
+      { account_number: '1100', net: '0.000' },
+      { account_number: '1200', net: '32.000' },
+      { account_number: '2300', net: '-2.000' },
+      { account_number: '4100', net: '-30.000' },
+    ])
+
+    // Idempotent replay with same Idempotency-Key returns same 200 body with zero duplicate payment/credit/GL rows
+    const afterOverpay = await effects()
+    const replay = await post({ addOverpaymentToCredit: true }, overpayKey)
+    expect(replay.status).toBe(200)
+    expect(replay.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await replay.json()).toEqual(body)
+    expect(await effects()).toEqual(afterOverpay)
+  } finally { await pg.close() }
+})
+
+it('AC-04e: enforces credit capacity on financing-only vehicle sales without tender', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, vehicleInventoryId, customerId, effects } = f
+  try {
+    await ledger(f, true)
+    const financingOptionId = crypto.randomUUID()
+    await pg.query(
+      `insert into financing_options(tenant_id, id, lender_name) values($1, $2, 'Gulf Finance')`,
+      [tenantId, financingOptionId],
+    )
+    // Fixture exposure is 40 + 20 + 15 + 10 + 10 = 95.000; adding 30.000 needs 125.000.
+    await pg.query('update customers set credit_limit=124.999 where tenant_id=$1 and id=$2', [tenantId, customerId])
+    const post = () => vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), ...errorContractHeaders() },
+      body: JSON.stringify({
+        vehicleInventoryId, customerId, askingPrice: '30', downPayment: '0',
+        financingOptionId, financeAmount: 30,
+      }),
+    }))
+    const before = await effects()
+    const refused = await post()
+    expect(refused.status).toBe(409)
+    expect(refused.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await refused.json()).toMatchObject({ code: 'CREDIT_LIMIT_EXCEEDED' })
+    expect(await effects()).toEqual(before)
+
+    await pg.query('update customers set credit_limit=125 where tenant_id=$1 and id=$2', [tenantId, customerId])
+    const issued = await post()
+    expect(issued.status).toBe(200)
+    const result = await issued.json()
+    expect((await pg.query(
+      `select payment_method, paid_amount, pos_opening_entry_id from sales where tenant_id = $1 and id = $2`,
+      [tenantId, result.sale.id],
+    )).rows).toEqual([{ payment_method: 'credit', paid_amount: '0.000', pos_opening_entry_id: null }])
+    expect((await pg.query(
+      `select financing_option_id, finance_amount from vehicle_sale_details where tenant_id = $1 and sale_id = $2`,
+      [tenantId, result.sale.id],
+    )).rows).toEqual([{ financing_option_id: financingOptionId, finance_amount: '30.000' }])
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId, currency: 'KWD', mode: 'sale', limit: '125', increase: '0',
+    }))).toMatchObject({ remaining: '0.000' })
+  } finally { await pg.close() }
+})
+
+it('AC-04e: preserves vehicle overpayment allocations and balance with zero GL when autoPostSales is disabled', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, vehicleInventoryId, customerId, scope } = f
+  try {
+    await ledger(f, false)
+    const res = await vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        vehicleInventoryId, customerId, askingPrice: '30', downPayment: '30',
+        tender: { method: 'cash', amount: '32', posOpeningEntryId: scope.openingId },
+        addOverpaymentToCredit: true,
+      }),
+    }))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.sale.paidAmount).toBe('30.000')
+    expect((await pg.query(
+      `select amount, applied_amount from payments where tenant_id = $1 and sale_id = $2`,
+      [tenantId, body.sale.id],
+    )).rows).toEqual([{ amount: '32.000', applied_amount: '30.000' }])
+    expect((await pg.query(
+      `select amount, balance_after, type from customer_credit_transactions where tenant_id = $1 and reference_id = $2`,
+      [tenantId, body.sale.id],
+    )).rows).toEqual([{ amount: '2.000', balance_after: '11.000', type: 'overpayment' }])
+    expect((await pg.query(
+      `select id from gl_entries where tenant_id = $1 and voucher_id = $2`,
+      [tenantId, body.sale.id],
+    )).rows).toEqual([])
+  } finally { await pg.close() }
+})
+
+it('Neon 3: enforces vehicle Idempotency-Key validation, conflict 409 (never 422), and no-store replay', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, vehicleInventoryId, customerId, scope, effects } = f
+  try {
+    await ledger(f, true)
+    await pg.query('update customers set credit_limit=200 where tenant_id=$1 and id=$2', [tenantId, customerId])
+    const baseBody = {
+      vehicleInventoryId, customerId, askingPrice: '30', downPayment: '10',
+      tender: { method: 'cash', amount: '10', posOpeningEntryId: scope.openingId },
+    }
+    const send = (key: string | null, extra: object = {}) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', ...errorContractHeaders() }
+      if (key !== null) headers['Idempotency-Key'] = key
+      return vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+        method: 'POST', headers, body: JSON.stringify({ ...baseBody, ...extra }),
+      }))
+    }
+    const before = await effects()
+
+    for (const badKey of [null, 'not-a-uuid']) {
+      const bad = await send(badKey)
+      expect(bad.status).toBe(400)
+      expect(bad.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await bad.json()).toMatchObject({
+        code: 'INVALID_CUSTOMER_OPERATION',
+        issue: { code: 'INVALID_CUSTOMER_OPERATION' },
+      })
+    }
+    expect(await effects()).toEqual(before)
+
+    const key = crypto.randomUUID()
+    const first = await send(key)
+    expect(first.status).toBe(200)
+    expect(first.headers.get('Cache-Control')).toBe('private, no-store')
+    const body = await first.json()
+    const after = await effects()
+
+    const conflict = await send(key, { notes: 'mutated payload' })
+    expect(conflict.status).toBe(409)
+    expect(conflict.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await conflict.json()).toMatchObject({
+      code: 'CUSTOMER_REQUEST_CONFLICT',
+      issue: { code: 'CUSTOMER_REQUEST_CONFLICT' },
+    })
+    expect(await effects()).toEqual(after)
+
+    const replay = await send(key)
+    expect(replay.status).toBe(200)
+    expect(replay.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await replay.json()).toEqual(body)
+    expect(await effects()).toEqual(after)
+  } finally { await pg.close() }
+})
+
+it('Neon 4: enforces branch scope before locking or probing sold/mismatched vehicles in another branch', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, customerId, a1, a2, waiter, cashier } = f
+  try {
+    const soldVehicleA2 = crypto.randomUUID()
+    await pg.query(
+      `insert into vehicle_inventory(tenant_id, id, warehouse_id, asking_price, status)
+       values($1, $2, $3, 30, 'sold')`,
+      [tenantId, soldVehicleA2, a2.warehouseId],
+    )
+    login(waiter, tenantId, 'manager', { mode: 'scoped', branchIds: [a1.branchId] })
+    const post = (askingPrice: string) => vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({ vehicleInventoryId: soldVehicleA2, customerId, askingPrice, downPayment: '0' }),
+    }))
+    const withRecordedQueries = async (run: () => Promise<Response>) => {
+      const originalQuery = pg.query.bind(pg)
+      const recorded: string[] = []
+      pg.query = ((text: string, ...rest: unknown[]) => {
+        recorded.push(typeof text === 'string' ? text : String((text as { text?: string })?.text ?? ''))
+        return (originalQuery as (...args: unknown[]) => ReturnType<typeof pg.query>)(text, ...rest)
+      }) as typeof pg.query
+      try {
+        const res = await run()
+        expect(recorded.length).toBeGreaterThan(0)
+        expect(recorded.some((q) => /from\s+"?vehicle_inventory"?[\s\S]*\bfor\s+update\b/i.test(q))).toBe(false)
+        expect(recorded.some((q) => /from\s+"?warehouses"?[\s\S]*\bfor\s+share\b/i.test(q))).toBe(false)
+        return res
+      } finally {
+        pg.query = originalQuery
+      }
+    }
+    // Sold vehicle in a2 -> 403 BRANCH_OUT_OF_SCOPE before VEHICLE_ALREADY_SOLD / CUSTOMER_SOURCE_STALE or any lock
+    const soldProbe = await withRecordedQueries(() => post('30'))
+    expect(soldProbe.status).toBe(403)
+    const soldJson = await soldProbe.json()
+    expect(soldJson).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+    expect(soldJson.code).not.toBe('VEHICLE_ALREADY_SOLD')
+    expect(soldJson.code).not.toBe('CUSTOMER_SOURCE_STALE')
+
+    // Mismatched askingPrice on a2 vehicle -> 403 BRANCH_OUT_OF_SCOPE before UOM_TOTAL_MISMATCH or any lock
+    const priceProbe = await withRecordedQueries(() => post('999'))
+    expect(priceProbe.status).toBe(403)
+    const priceJson = await priceProbe.json()
+    expect(priceJson).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+    expect(priceJson.code).not.toBe('UOM_TOTAL_MISMATCH')
+
+    // Inactive branch a2 -> scoped a1 user still gets 403 BRANCH_OUT_OF_SCOPE (never 409 BRANCH_INACTIVE) with zero locks
+    await pg.query(`update branches set is_active = false where tenant_id = $1 and id = $2`, [tenantId, a2.branchId])
+    const inactiveProbe = await withRecordedQueries(() => post('30'))
+    expect(inactiveProbe.status).toBe(403)
+    const inactiveJson = await inactiveProbe.json()
+    expect(inactiveJson).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+    expect(inactiveJson.reason).not.toBe('BRANCH_INACTIVE')
+  } finally {
+    login(cashier, tenantId)
+    await pg.close()
+  }
+})
+
+it('Neon 6: posts vehicle taxBreakdown to component liability account and rolls back on typed glRefusal', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, vehicleInventoryId, customerId, effects } = f
+  try {
+    const led = await ledger(f, true)
+    await pg.query('update customers set credit_limit=200 where tenant_id=$1 and id=$2', [tenantId, customerId])
+    const taxAccountId = crypto.randomUUID()
+    const taxTemplateId = crypto.randomUUID()
+    await pg.query(
+      `insert into chart_of_accounts(id, tenant_id, name, account_number, root_type, account_type, currency)
+       values($1, $2, 'VAT Payable', '2200', 'liability', 'tax', 'KWD')`,
+      [taxAccountId, tenantId],
+    )
+    await pg.query(
+      `insert into tax_templates(id, tenant_id, name, is_active) values($1, $2, 'VAT 10%', true)`,
+      [taxTemplateId, tenantId],
+    )
+    await pg.query(
+      `insert into tax_template_items(tenant_id, tax_template_id, tax_name, rate, account_id, included_in_price)
+       values($1, $2, 'VAT', 10.00, $3, false)`,
+      [tenantId, taxTemplateId, taxAccountId],
+    )
+    await pg.query(
+      `update accounting_settings set default_tax_template_id = $1 where tenant_id = $2 and id = $3`,
+      [taxTemplateId, tenantId, led.settingsId],
+    )
+
+    const before = await effects()
+    const failRefusal = jest.spyOn(autoPost, 'postSaleToGL').mockRejectedValueOnce(new GLFiscalYearNotFoundError())
+    try {
+      const refused = await vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ vehicleInventoryId, customerId, askingPrice: '30', downPayment: '0' }),
+      }))
+      expect(refused.status).toBe(400)
+      expect(refused.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await refused.json()).toMatchObject({ code: 'GL_FISCAL_YEAR_NOT_FOUND' })
+      expect(await effects()).toEqual(before)
+    } finally {
+      failRefusal.mockRestore()
+    }
+
+    const postSpy = jest.spyOn(autoPost, 'postSaleToGL')
+    try {
+      const issued = await vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ vehicleInventoryId, customerId, askingPrice: '30', downPayment: '0' }),
+      }))
+      expect(issued.status).toBe(200)
+      const body = await issued.json()
+      expect(postSpy).toHaveBeenCalledTimes(1)
+      expect(postSpy.mock.calls[0][2].taxBreakdown).toEqual([
+        expect.objectContaining({ taxName: 'VAT', rate: 10, accountId: taxAccountId }),
+      ])
+      const gl = await pg.query(
+        `select a.account_number, sum(g.debit - g.credit)::numeric(14,3) net
+         from gl_entries g join chart_of_accounts a on a.tenant_id = g.tenant_id and a.id = g.account_id
+         where g.tenant_id = $1 and g.voucher_id = $2 group by a.account_number order by a.account_number`,
+        [tenantId, body.sale.id],
+      )
+      expect(gl.rows).toEqual([
+        { account_number: '1100', net: '33.000' },
+        { account_number: '2200', net: '-3.000' },
+        { account_number: '4100', net: '-30.000' },
+      ])
+    } finally {
+      postSpy.mockRestore()
+    }
+  } finally { await pg.close() }
+})
+
+it('blocks full and credit_only customers across vehicle, sales-order, and work-order invoice routes', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, customerId, vehicleInventoryId, order, work, line, scope, effects } = f
+  try {
+    await ledger(f, true)
+    const wipId = crypto.randomUUID()
+    await pg.query(
+      `insert into chart_of_accounts(id, tenant_id, name, account_number, root_type, account_type, currency)
+       values($1, $2, 'Work In Progress', '1170', 'asset', 'current_asset', 'KWD')`,
+      [wipId, tenantId],
+    )
+    await pg.query(
+      `update accounting_settings set default_wip_account_id = $1 where tenant_id = $2`,
+      [wipId, tenantId],
+    )
+    await pg.query(
+      `insert into sales_order_items(tenant_id, sales_order_id, item_id, item_name, quantity, unit_price, total)
+       values($1, $2, $3, 'Hummus', 1, 15, 15)`,
+      [tenantId, order, line.itemId],
+    )
+    await pg.query(`update work_orders set subtotal = 10, total = 10 where tenant_id = $1 and id = $2`, [tenantId, work])
+    await pg.query(
+      `insert into work_order_services(tenant_id, work_order_id, description, hours, rate, amount)
+       values($1, $2, 'Service', 1, 10, 10)`,
+      [tenantId, work],
+    )
+
+    const callVehicle = (downPayment: string) => vehicle(new NextRequest('https://kitchen-a.test/api/vehicle-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), ...errorContractHeaders() },
+      body: JSON.stringify({
+        vehicleInventoryId, customerId, askingPrice: '30', downPayment,
+        ...(downPayment !== '0'
+          ? { tender: { method: 'cash', amount: downPayment, posOpeningEntryId: scope.openingId } }
+          : {}),
+      }),
+    }))
+    const callSo = () => createSalesOrderInvoice(
+      new NextRequest(`https://kitchen-a.test/api/sales-orders/${order}/create-invoice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify({}),
+      }),
+      { params: Promise.resolve({ id: order }) },
+    )
+    const callWo = (paidAmount: number) => createWorkOrderInvoice(
+      new NextRequest(`https://kitchen-a.test/api/work-orders/${work}/invoice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify({ paidAmount, paymentMethod: 'cash' }),
+      }),
+      { params: Promise.resolve({ id: work }) },
+    )
+
+    // full block: refuses even fully paid invoices with zero side effects
+    await pg.query(
+      `update customers set block_status = 'full', display_reason = 'payment_review', credit_limit = 200 where tenant_id = $1 and id = $2`,
+      [tenantId, customerId],
+    )
+    const beforeFull = await effects()
+    for (const run of [() => callVehicle('30'), callSo, () => callWo(10)]) {
+      const res = await run()
+      expect(res.status).toBe(409)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({
+        code: 'CUSTOMER_FULLY_BLOCKED',
+        issue: { code: 'CUSTOMER_FULLY_BLOCKED' },
+      })
+      expect(await effects()).toEqual(beforeFull)
+    }
+
+    // credit_only block: refuses deferred debt with zero side effects, allows fully paid
+    await pg.query(
+      `update customers set block_status = 'credit_only', display_reason = 'contact_management' where tenant_id = $1 and id = $2`,
+      [tenantId, customerId],
+    )
+    const beforeCreditOnly = await effects()
+    for (const run of [() => callVehicle('10'), callSo, () => callWo(0)]) {
+      const res = await run()
+      expect(res.status).toBe(409)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({
+        code: 'CUSTOMER_CREDIT_BLOCKED',
+        issue: { code: 'CUSTOMER_CREDIT_BLOCKED' },
+      })
+      expect(await effects()).toEqual(beforeCreditOnly)
+    }
+    const paidWo = await callWo(10)
+    expect(paidWo.status).toBe(200)
+    expect(paidWo.headers.get('Cache-Control')).toBe('private, no-store')
+    const paidVehicle = await callVehicle('30')
+    expect(paidVehicle.status).toBe(200)
+    expect(paidVehicle.headers.get('Cache-Control')).toBe('private, no-store')
+  } finally { await pg.close() }
+})
+
+it('Neon 5 & 7: rejects protected policy fields on customer CRUD and import routes while allowing generic CRUD', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, customerId } = f
+  try {
+    const assertForbidden = async (res: Response) => {
+      expect(res.status).toBe(403)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toMatchObject({
+        code: 'CUSTOMER_CREDIT_FORBIDDEN',
+        issue: { code: 'CUSTOMER_CREDIT_FORBIDDEN' },
+      })
+    }
+    const forbiddenPayloads = [
+      { name: 'X', creditLimit: null },
+      { name: 'X', blockStatus: 'full' },
+      { name: 'X', displayReason: 'payment_review' },
+      { name: 'X', policyVersion: '0' },
+    ]
+    for (const payload of forbiddenPayloads) {
+      await assertForbidden(await createCustomer(new NextRequest('https://kitchen-a.test/api/customers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify(payload),
+      })))
+      await assertForbidden(await updateCustomer(
+        new NextRequest(`https://kitchen-a.test/api/customers/${customerId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+          body: JSON.stringify(payload),
+        }),
+        { params: Promise.resolve({ id: customerId }) },
+      ))
+    }
+
+    const importForm = (csv: string, mapping?: Record<string, string>) => {
+      const fd = new FormData()
+      fd.set('entity', 'customers')
+      fd.set('mode', 'insert')
+      fd.set('file', new File([csv], 'customers.csv', { type: 'text/csv' }))
+      if (mapping) fd.set('columnMapping', JSON.stringify(mapping))
+      return fd
+    }
+    for (const header of ['creditLimit', 'blockStatus', 'displayReason', 'policyVersion']) {
+      const csv = `name,${header}\nAlice,test\n`
+      await assertForbidden(await importPreview(new NextRequest('https://kitchen-a.test/api/import/preview', {
+        method: 'POST', headers: errorContractHeaders(), body: importForm(csv),
+      })))
+      await assertForbidden(await importExecute(new NextRequest('https://kitchen-a.test/api/import/execute', {
+        method: 'POST', headers: errorContractHeaders(), body: importForm(csv),
+      })))
+    }
+    await assertForbidden(await importPreview(new NextRequest('https://kitchen-a.test/api/import/preview', {
+      method: 'POST',
+      headers: errorContractHeaders(),
+      body: importForm('name,blank\nAlice,10\n', { name: 'name', blank: 'Credit Limit' }),
+    })))
+    await assertForbidden(await importExecute(new NextRequest('https://kitchen-a.test/api/import/execute', {
+      method: 'POST',
+      headers: errorContractHeaders(),
+      body: importForm('name,blank\nAlice,10\n', { name: 'name', blank: 'Credit Limit' }),
+    })))
+    expect((await pg.query(
+      `select id from customers where tenant_id = $1 and name = 'Alice'`,
+      [tenantId],
+    )).rows).toEqual([])
+
+    // Generic POST and PUT omitting creditLimit succeed with defaults
+    const createdRes = await createCustomer(new NextRequest('https://kitchen-a.test/api/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Plain Customer', phone: '99900011' }),
+    }))
+    expect(createdRes.status).toBe(200)
+    const created = await createdRes.json()
+    expect(created.creditLimit).toBeNull()
+    expect(created.blockStatus).toBe('active')
+
+    const updatedRes = await updateCustomer(
+      new NextRequest(`https://kitchen-a.test/api/customers/${created.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Plain Customer Renamed', phone: '99900011' }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(updatedRes.status).toBe(200)
+    const updated = await updatedRes.json()
+    expect(updated.creditLimit).toBeNull()
+    expect(updated.blockStatus).toBe('active')
+    expect((await pg.query(
+      `select credit_limit, block_status from customers where tenant_id = $1 and id = $2`,
+      [tenantId, created.id],
+    )).rows).toEqual([{ credit_limit: null, block_status: 'active' }])
+
+    // Generic PUT omitting policy fields must preserve non-default policy values unchanged
+    const fullBlockedId = crypto.randomUUID()
+    const creditBlockedId = crypto.randomUUID()
+    await pg.query(
+      `insert into customers(tenant_id, id, name, phone, credit_limit, block_status, display_reason)
+       values
+         ($1, $2, 'Full Blocked', '99900022', 0, 'full', 'payment_review'),
+         ($1, $3, 'Credit Blocked', '99900033', 5.000, 'credit_only', 'contact_management')`,
+      [tenantId, fullBlockedId, creditBlockedId],
+    )
+    for (const [id, name, phone, expected] of [
+      [fullBlockedId, 'Full Blocked Renamed', '99900022', { credit_limit: '0.000', block_status: 'full', display_reason: 'payment_review', policy_version: '0' }],
+      [creditBlockedId, 'Credit Blocked Renamed', '99900033', { credit_limit: '5.000', block_status: 'credit_only', display_reason: 'contact_management', policy_version: '0' }],
+    ] as const) {
+      const res = await updateCustomer(
+        new NextRequest(`https://kitchen-a.test/api/customers/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, phone }),
+        }),
+        { params: Promise.resolve({ id }) },
+      )
+      expect(res.status).toBe(200)
+      expect((await pg.query(
+        `select credit_limit, block_status, display_reason, policy_version::text as policy_version
+         from customers where tenant_id = $1 and id = $2`,
+        [tenantId, id],
+      )).rows).toEqual([expected])
+    }
+  } finally { await pg.close() }
+})
+
+it('Round 1A Neon 7: resolves customerRefusal error-contract bodies via resolveErrorDescriptor', async () => {
+  const req = () => new Request('https://kitchen-a.test/api/test', { headers: errorContractHeaders() })
+  for (const code of [
+    'CUSTOMER_CREDIT_FORBIDDEN',
+    'CUSTOMER_FULLY_BLOCKED',
+    'CUSTOMER_CREDIT_BLOCKED',
+    'VEHICLE_PAYMENT_UNVERIFIED',
+    'CUSTOMER_REQUEST_CONFLICT',
+    'ON_ACCOUNT_NEEDS_CUSTOMER',
+    'INVALID_CUSTOMER_OPERATION',
+  ] as const) {
+    const res = customerRefusal(req(), new CustomerError(code))
+    expect(res).toBeDefined()
+    expect(res!.headers.get('Cache-Control')).toBe('private, no-store')
+    const body = await res!.json()
+    expect(resolveErrorDescriptor(body)).toEqual({ code })
+  }
+
+  // UOM code present in ERROR_CATALOGUE emits issue and resolves cleanly
+  const cataloguedUom = customerRefusal(req(), uomError('OPEN_SHIFT_REQUIRED'))
+  expect(cataloguedUom).toBeDefined()
+  expect(cataloguedUom!.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(resolveErrorDescriptor(await cataloguedUom!.json())).toEqual({ code: 'OPEN_SHIFT_REQUIRED' })
+
+  // UOM code absent from ERROR_CATALOGUE omits issue and resolves to null (no unsafe cast)
+  const uncataloguedUom = customerRefusal(req(), uomError('UOM_TOTAL_MISMATCH'))
+  expect(uncataloguedUom).toBeDefined()
+  expect(uncataloguedUom!.headers.get('Cache-Control')).toBe('private, no-store')
+  const uomBody = await uncataloguedUom!.json()
+  expect(uomBody.code).toBe('UOM_TOTAL_MISMATCH')
+  expect(uomBody.issue).toBeUndefined()
+  expect(resolveErrorDescriptor(uomBody)).toBeNull()
+})
+
+it('Neon 7: validates customerPolicySchema reasons, versions, lengths, and combinations', () => {
+  const schema = customerPolicySchema('KWD')
+  const issuesOf = (input: unknown) => {
+    const res = schema.safeParse(input)
+    expect(res.success).toBe(false)
+    return res.success ? [] : res.error.issues
+  }
+  const codes = (input: unknown) => issuesOf(input).map((i) => i.message)
+  const expectCustomCode = (input: unknown, expected: 'CREDIT_REASON_REQUIRED' | 'INVALID_CUSTOMER_POLICY') => {
+    const matching = issuesOf(input).filter((i) => i.message === expected)
+    expect(matching.length).toBeGreaterThan(0)
+    expect(matching[0]).toMatchObject({ code: 'custom', message: expected, params: { code: expected } })
+  }
+
+  for (const reason of [undefined, 123, '   ']) {
+    expectCustomCode({ expectedVersion: '0', reason, creditLimit: null }, 'CREDIT_REASON_REQUIRED')
+  }
+  for (const expectedVersion of ['-1', '01', '9223372036854775807']) {
+    expectCustomCode({ expectedVersion, reason: 'ok', creditLimit: null }, 'INVALID_CUSTOMER_POLICY')
+  }
+  expectCustomCode({ expectedVersion: '0', reason: '😀'.repeat(501), creditLimit: null }, 'INVALID_CUSTOMER_POLICY')
+  expect(schema.safeParse({ expectedVersion: '0', reason: '😀'.repeat(500), creditLimit: null }).success).toBe(true)
+
+  for (const creditLimit of ['-1', '100000000000', true]) {
+    expectCustomCode({ expectedVersion: '0', reason: 'ok', creditLimit }, 'INVALID_CUSTOMER_POLICY')
+  }
+
+  for (const validTransition of [
+    { expectedVersion: '0', reason: 'ok', blockStatus: 'full', displayReason: 'payment_review' },
+    { expectedVersion: '1', reason: 'ok', blockStatus: 'active', displayReason: null },
+    { expectedVersion: '2', reason: 'ok', blockStatus: 'credit_only', displayReason: 'contact_management' },
+  ]) {
+    expect(schema.safeParse(validTransition).success).toBe(true)
+  }
+
+  const invalidCases = [
+    { expectedVersion: '0', reason: 'ok', blockStatus: 'paused', displayReason: 'payment_review' },
+    { expectedVersion: '0', reason: 'ok', blockStatus: 'full', displayReason: 'other' },
+    { expectedVersion: '0', reason: 'ok', blockStatus: 'active', displayReason: 'payment_review' },
+    { expectedVersion: '0', reason: 'ok', blockStatus: 'full', displayReason: null },
+    { expectedVersion: '0', reason: 'ok', blockStatus: 'credit_only', displayReason: null },
+    { expectedVersion: '0', reason: 'ok', creditLimit: '10', blockStatus: 'full', displayReason: 'payment_review' },
+    { expectedVersion: '0', reason: 'ok' },
+    { expectedVersion: '0', reason: 'ok', creditLimit: null, extraField: true },
+  ]
+  for (const invalid of invalidCases) {
+    expect(codes(invalid)).toContain('INVALID_CUSTOMER_POLICY')
+    expectCustomCode(invalid, 'INVALID_CUSTOMER_POLICY')
+  }
 })

@@ -1,4 +1,4 @@
-import { protectedPolicyFields } from '@/lib/customers/policy'
+import { CustomerError, customerRefusal, protectedPolicyFields } from '@/lib/customers/policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -170,7 +170,8 @@ export async function POST(request: NextRequest) {
 
     if (entityName === 'customers' && (protectedPolicyFields(rawRows[0], columnMapping ?? {}) ||
         rawRows.some(row => protectedPolicyFields(row)))) {
-      return NextResponse.json({ error:'CUSTOMER_CREDIT_FORBIDDEN', code:'CUSTOMER_CREDIT_FORBIDDEN' }, { status:403 })
+      const policyRefusal = customerRefusal(request, new CustomerError('CUSTOMER_CREDIT_FORBIDDEN'))
+      if (policyRefusal) return policyRefusal
     }
 
     // Validate rows

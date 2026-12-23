@@ -2,7 +2,7 @@ import { CustomerError, customerRefusal } from '@/lib/customers/policy'
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { withAuthTenantTransaction } from '@/lib/db'
+import { withTenantTransaction } from '@/lib/db'
 import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
@@ -67,10 +67,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
     // Execute with RLS tenant context
-    const actor = session.user
-    const outcome = await withAuthTenantTransaction(async (session, db) => {
-      if (session.user.tenantId !== actor.tenantId || session.user.id !== actor.id)
-        return NextResponse.json({ error:'Unauthorized' }, { status:401 })
+    const outcome = await withTenantTransaction(session, async (db) => {
       const denied = requirePermission(session,'manageWorkOrders')
       if (denied) return denied
       // Get work order with services and parts (RLS scopes to tenant)
@@ -894,6 +891,8 @@ export async function POST(
           .set({
             status: 'invoiced',
             saleId: newSale.id,
+            creditHeld: '0',
+            creditCurrency: null,
             updatedAt: new Date(),
           })
           .where(and(
@@ -963,7 +962,6 @@ export async function POST(
 
       return result
     })
-    if (!outcome) return NextResponse.json({ error:'Unauthorized' }, { status:401 })
     if (outcome instanceof NextResponse) return outcome
     const scope = { branchIds:[outcome.branchId] }
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, scope)
@@ -996,7 +994,10 @@ export async function POST(
     const glRefusalAnswer = glRefusal(error)
     if (glRefusalAnswer) {
       logGLRefusal('api/work-orders/[id]/invoice', error, requestTenantId)
-      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+      return NextResponse.json(glRefusalAnswer.body, {
+        status: glRefusalAnswer.status,
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
     }
 
     const message = error instanceof Error ? error.message : ''
