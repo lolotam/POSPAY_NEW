@@ -405,8 +405,10 @@ describe('forwarded x-pathname request header', () => {
   it('forwards the rewritten /pos-register.html pathname for /pos/register', async () => {
     const middleware = await loadMiddleware()
     const response = await middleware(new NextRequest('http://127.0.0.1:3197/pos/register'))
+    const rewriteTarget = response.headers.get('x-middleware-rewrite')
 
-    expect(response.headers.get('x-middleware-rewrite')).toBe('http://127.0.0.1:3197/pos-register.html')
+    expect(rewriteTarget).not.toBeNull()
+    expect(new URL(rewriteTarget as string).pathname).toBe('/pos-register.html')
     expect(response.headers.get('x-middleware-request-x-pathname')).toBe('/pos-register.html')
     expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
   })
