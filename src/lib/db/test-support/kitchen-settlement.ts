@@ -74,7 +74,7 @@ async function bill() {
   await pg.query('update items set track_stock=false where tenant_id=$1 and id=$2', [a.tenantId, itemId])
   const result = await pg.query<{ updated_at: Date }>(`insert into restaurant_orders
     (id,tenant_id,branch_id,order_no,order_type,status,subtotal,total,created_by)
-    values ($1,$2,$3,$4,'takeaway','closed',1.250,1.250,$5) returning updated_at`, [id, a.tenantId, a1.branchId, id, cashier])
+    values ($1,$2,$3,$4,'takeaway','closed',1.250,1.250,$5) returning updated_at AT TIME ZONE 'UTC' AS updated_at`, [id, a.tenantId, a1.branchId, id, cashier])
   await pg.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
     values ($1,$2,$3,$4,'Hummus',1,1.250)`, [lineId, a.tenantId, id, itemId])
   return {
