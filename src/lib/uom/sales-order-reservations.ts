@@ -10,7 +10,7 @@ import { parseConversionFactor } from './decimal'
 import { uomError } from './errors'
 import { uomErrorResponse } from './http'
 import { lockItems } from './purchase'
-import { parseBaseQuantityText, assertResultingBalance, convertToBaseExact, formatBaseQuantity, requireInventoryQuantity } from './quantity'
+import { parseBaseQuantityText, assertResultingBalance, convertToBaseExact, formatBaseQuantity, requireInventoryQuantity, exactRatioOfDecimal, parseQuantity } from './quantity'
 import { parseCommercialUomRequestWithClient, resolveItemUnits, type UomQueryable } from './resolve'
 import {
   assertBaseQuantityAssertion,
@@ -115,7 +115,13 @@ export async function resolveSalesOrderLineSnapshots(
 ): Promise<Array<StructuredUnitSnapshot | null>> {
   const snapshots: Array<StructuredUnitSnapshot | null> = lines.map(() => null)
   for (const line of lines) {
-    if (!line.itemId && hasUomMetadata(line)) throw uomError('UOM_SNAPSHOT_INVALID')
+    if (!line.itemId) {
+      if (hasUomMetadata(line)) throw uomError('UOM_SNAPSHOT_INVALID')
+      // sales_order_items.quantity is numeric(12,3), so the commercial
+      // quantity itself must fit three decimals without rounding even when
+      // conversionFactor makes baseQuantity representable (matches purchase.ts).
+      requireInventoryQuantity(exactRatioOfDecimal(parseQuantity(String(line.quantity))))
+    }
   }
   const itemIndexes = lines.map((line, index) => (line.itemId ? index : -1)).filter((index) => index >= 0)
   const itemLines = itemIndexes.map((index) => lines[index])
@@ -145,6 +151,12 @@ export async function resolveSalesOrderLineSnapshots(
       quantity: String(line.quantity),
       whole: item.requiresWholeQuantity || item.trackSerialNumbers,
     })
+    // sales_order_items.quantity is numeric(12,3), so the commercial
+    // quantity itself must fit three decimals without rounding even when
+    // conversionFactor makes baseQuantity representable (matches purchase.ts).
+    // Running after buildStructuredSnapshot preserves UOM_QTY_INCREMENT /
+    // UOM_QTY_NOT_DIVISIBLE precedence.
+    requireInventoryQuantity(exactRatioOfDecimal(parseQuantity(String(line.quantity))))
     if (versioned && !uomRequest.lines[position]?.legacy) {
       const selection = parseStructuredLineSelection(line)
       assertBaseQuantityAssertion(selection.baseQuantity, mills(snapshot.baseQuantity))

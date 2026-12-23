@@ -4,7 +4,9 @@ import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import {
   asAppUser,
+  captureTenantSnapshot,
   createUomTenant,
+  expectUnchanged,
   seedReferenceFixture,
   setStock,
   tableCount,
@@ -1503,5 +1505,154 @@ describe('sales orders UOM creation, draft edit and confirmation reservations (T
       sideEffects: { sales: 0, movements: 0, gl: 0 },
       visibleToB: [],
     })
+  })
+
+  it('refuses unrepresentable 4-decimal commercial quantity 0.0001 on catalogue POST, draft PUT, and non-catalogue POST with 400 UOM_QTY_NOT_REPRESENTABLE (PRRT_kwDOWEI51s7IG7qj)', async () => {
+    const fA = await seedReferenceFixture(pg, a, 'F')
+    await setStock(pg, a.tenantId, a.warehouseId, fA.itemId, '96.000', '0.000')
+
+    const box10Unit = await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar, is_active)
+       VALUES ($1, 'BOX10', 'Box of 10', 'صندوق 10', true)
+       RETURNING id`,
+      [a.tenantId],
+    )
+    const fineMapping = await pg.query<{ id: string }>(
+      `INSERT INTO item_units (
+         tenant_id, item_id, unit_id, conversion_factor, quantity_increment,
+         is_base, allow_purchase, allow_sale, allow_consumption,
+         is_default_purchase, is_default_sale, is_active, version
+       ) VALUES ($1, $2, $3, '10.000000000', '0.0001', false, false, true, false, false, false, true, 1)
+       RETURNING id`,
+      [a.tenantId, fA.itemId, box10Unit.rows[0].id],
+    )
+    const fineMappingId = fineMapping.rows[0].id
+
+    const snapshotTables = [
+      'sales_orders',
+      'sales_order_items',
+      'sales',
+      'warehouse_stock',
+      'stock_movements',
+      'gl_entries',
+    ] as const
+    const beforeB = await captureTenantSnapshot(pg, b.tenantId, snapshotTables)
+
+    const fineLine = {
+      itemId: fA.itemId,
+      itemName: 'F Fine Box',
+      itemUnitId: fineMappingId,
+      unitVersion: 1,
+      conversionFactor: '10.000000000',
+      quantity: 0.0001,
+      baseQuantity: '0.001',
+      unitPrice: 3.5,
+    }
+
+    mockSession = makeSession(a)
+    const postRes = await createSalesOrder(jsonRequest('http://localhost/api/sales-orders', 'POST', {
+      customerId: a.customerId,
+      warehouseId: a.warehouseId,
+      uomContractVersion: 1,
+      items: [fineLine],
+    }))
+    const postBody = (await postRes.json()) as { code?: unknown; error?: unknown }
+
+    expect({
+      status: postRes.status,
+      code: postBody.code,
+      usableError: hasUsableError(postBody),
+      ordersA: await tableCount(pg, 'sales_orders', a.tenantId),
+      orderLinesA: await tableCount(pg, 'sales_order_items', a.tenantId),
+      stock: await stockOf(fA.itemId),
+      sideEffects: await sideEffectsCount(),
+    }).toEqual({
+      status: UOM_ERROR_STATUS.UOM_QTY_NOT_REPRESENTABLE,
+      code: 'UOM_QTY_NOT_REPRESENTABLE',
+      usableError: true,
+      ordersA: 0,
+      orderLinesA: 0,
+      stock: { current: '96.000', reserved: '0.000' },
+      sideEffects: { sales: 0, movements: 0, gl: 0 },
+    })
+
+    const orderId = await createOrderForA({
+      uomContractVersion: 1,
+      items: [{
+        itemId: fA.itemId,
+        itemName: 'F Fine Box',
+        itemUnitId: fineMappingId,
+        unitVersion: 1,
+        conversionFactor: '10.000000000',
+        quantity: 1,
+        baseQuantity: '10.000',
+        unitPrice: 3.5,
+      }],
+    })
+    const orderBefore = await orderOf(orderId)
+    const linesBefore = await orderLinesOf(orderId)
+
+    const putRes = await putOrderForA(orderId, {
+      uomContractVersion: 1,
+      items: [fineLine],
+    })
+    const putBody = (await putRes.json()) as { code?: unknown; error?: unknown }
+
+    expect({
+      status: putRes.status,
+      code: putBody.code,
+      usableError: hasUsableError(putBody),
+      orderAfter: await orderOf(orderId),
+      linesAfter: await orderLinesOf(orderId),
+      ordersA: await tableCount(pg, 'sales_orders', a.tenantId),
+      orderLinesA: await tableCount(pg, 'sales_order_items', a.tenantId),
+      stock: await stockOf(fA.itemId),
+      sideEffects: await sideEffectsCount(),
+    }).toEqual({
+      status: UOM_ERROR_STATUS.UOM_QTY_NOT_REPRESENTABLE,
+      code: 'UOM_QTY_NOT_REPRESENTABLE',
+      usableError: true,
+      orderAfter: orderBefore,
+      linesAfter: linesBefore,
+      ordersA: 1,
+      orderLinesA: 1,
+      stock: { current: '96.000', reserved: '0.000' },
+      sideEffects: { sales: 0, movements: 0, gl: 0 },
+    })
+
+    mockSession = makeSession(a)
+    const nonCatalogueRes = await createSalesOrder(jsonRequest('http://localhost/api/sales-orders', 'POST', {
+      customerId: a.customerId,
+      warehouseId: a.warehouseId,
+      items: [{
+        itemId: null,
+        itemName: 'Non-catalogue Fine Service',
+        quantity: 0.0001,
+        unitPrice: 10,
+      }],
+    }))
+    const nonCatalogueBody = (await nonCatalogueRes.json()) as { code?: unknown; error?: unknown }
+
+    expect({
+      status: nonCatalogueRes.status,
+      code: nonCatalogueBody.code,
+      usableError: hasUsableError(nonCatalogueBody),
+      linesAfter: await orderLinesOf(orderId),
+      ordersA: await tableCount(pg, 'sales_orders', a.tenantId),
+      orderLinesA: await tableCount(pg, 'sales_order_items', a.tenantId),
+      stock: await stockOf(fA.itemId),
+      sideEffects: await sideEffectsCount(),
+    }).toEqual({
+      status: UOM_ERROR_STATUS.UOM_QTY_NOT_REPRESENTABLE,
+      code: 'UOM_QTY_NOT_REPRESENTABLE',
+      usableError: true,
+      linesAfter: linesBefore,
+      ordersA: 1,
+      orderLinesA: 1,
+      stock: { current: '96.000', reserved: '0.000' },
+      sideEffects: { sales: 0, movements: 0, gl: 0 },
+    })
+
+    await expectUnchanged(pg, b.tenantId, beforeB)
   })
 })
