@@ -78,7 +78,7 @@ it('refuses the cashier withdrawing the last sent line and leaves the order and 
     error: 'Only the station of the restaurant may cancel an order that was sent to the kitchen',
   })
   const { rows: orders } = await pg.query<{ status: string; updated_at: Date }>(
-    'select status,updated_at from restaurant_orders where id=$1', [order.id])
+    "select status, updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1", [order.id])
   expect(orders[0].status).toBe('open')
   expect(orders[0].updated_at.toISOString()).toBe(order.expectedUpdatedAt)
   const { rows: tables } = await pg.query<{ status: string; current_order_id: string | null }>(
