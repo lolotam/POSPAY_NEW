@@ -1,3 +1,4 @@
+import { compareMoneyExact, isSupportedCurrency, roundMoney } from '@/lib/money'
 import {
   GCC_SERVICE_CURRENCIES,
   SERVICE_CHARGE_BPS_MAX,
@@ -96,17 +97,39 @@ export interface OfflineBillEvidence {
   currency: string
 }
 
+/**
+ * Normalizes an evidence money string to the currency's own decimals, but only
+ * when the value is already exact at that scale. A sub-minor value (a tampered
+ * `10.004` in a 2-decimal currency) is kept verbatim, so the digest still
+ * differs between the client and the server replay instead of silently
+ * rounding the difference away.
+ */
+function canonicalEvidenceMoney(value: string, currency: string): string {
+  if (!isSupportedCurrency(currency)) return value
+  try {
+    const rounded = roundMoney(value, currency)
+    return compareMoneyExact(value, rounded) === 0 ? rounded : value
+  } catch {
+    return value
+  }
+}
+
 export function canonicalBillEvidence(input: OfflineBillEvidence): string {
   const items = [...input.items]
     .filter((item) => item.quantity > 0)
-    .map((item) => [item.id, item.itemId ?? null, item.quantity, item.unitPrice] as const)
+    .map((item) => [
+      item.id,
+      item.itemId ?? null,
+      item.quantity,
+      canonicalEvidenceMoney(item.unitPrice, input.currency),
+    ] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
   return JSON.stringify({
     v: input.v,
     clientOrderId: input.clientOrderId,
     orderType: input.orderType,
     items,
-    serviceBase: input.serviceBase,
+    serviceBase: canonicalEvidenceMoney(input.serviceBase, input.currency),
     serviceRateBps: input.serviceRateBps,
     policyRevision: input.policyRevision,
     currency: input.currency,

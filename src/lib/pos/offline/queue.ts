@@ -165,18 +165,36 @@ async function acceptServiceRemoval(db:IDBDatabase,q:QueueContext,input:LocalBil
  const [prior,bill,dependency,authority]=await Promise.all([
    requestValue(tx.objectStore('installation').get(installation)),
    requestValue(tx.objectStore('bills').get(billId)),
-   input.tail?requestValue(tx.objectStore('actions').get([...partition,input.tail])):undefined,
+   input.tail?requestValue<Stored|undefined>(tx.objectStore('actions').get([...partition,input.tail])):undefined,
    requestValue(tx.objectStore('authority').get(partition)),
  ])
  if(prior?.deviceId!==q.scope.deviceId||!Number.isSafeInteger(prior?.counters?.device+1))
    throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
  if(!authority||authority.snapshotId!==q.snapshotId||authority.suspended)
    throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
- const storedBill:LocalBill|undefined=bill
-   ?JSON.parse(await read(q.scope,'bill:'+input.clientOrderId,q.key,bill.record))
-   :q.snapshotBills?.get(input.clientOrderId)
- if(!bill&&(!storedBill||input.localRevision!==0||input.tail!==undefined||!input.restaurantOrderId||
-    !input.confirmedVersion||canonical(storedBill)!==canonical(input)))throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ let storedBill:LocalBill|undefined
+ if(!bill){
+   storedBill=q.snapshotBills?.get(input.clientOrderId)
+   if(!storedBill||input.localRevision!==0||input.tail!==undefined||!input.restaurantOrderId||
+      !input.confirmedVersion||canonical(storedBill)!==canonical(input))throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ }else if(bill.tail!==input.tail){
+   const previous:Stored|undefined=bill.tail
+     ?await requestValue<Stored|undefined>(db.transaction('actions').objectStore('actions').get([...partition,bill.tail]))
+     :undefined
+   const snapshot=q.snapshotBills?.get(input.clientOrderId)
+   if(input.tail!==undefined||!input.restaurantOrderId||!input.confirmedVersion||
+      !previous?.settledSnapshot||previous.settledSnapshot===q.snapshotId||
+      !['confirmed','resolved','rejected'].includes(previous.state)||!snapshot||bill.revision!==input.localRevision)
+     throw Error('SERVICE_CHARGE_BILL_CHANGED')
+   const refreshed:LocalBill={...snapshot,localRevision:bill.revision}
+   if(canonical(refreshed)!==canonical(input))throw Error('SERVICE_CHARGE_BILL_CHANGED')
+   storedBill=refreshed
+ }else{
+   if(dependency?.settledSnapshot&&dependency.settledSnapshot!==q.snapshotId&&
+     ['confirmed','resolved','rejected'].includes(dependency.state))
+     throw Error('SERVICE_CHARGE_BILL_CHANGED')
+   storedBill=JSON.parse(await read(q.scope,'bill:'+input.clientOrderId,q.key,bill.record))
+ }
  if(!storedBill||storedBill.clientOrderId!==input.clientOrderId||
     (bill?.revision??0)!==input.localRevision||storedBill.localRevision!==input.localRevision||
     storedBill.tail!==input.tail||(input.tail&&!dependency))
@@ -222,7 +240,7 @@ async function acceptServiceRemoval(db:IDBDatabase,q:QueueContext,input:LocalBil
       authorityRow.result?.snapshotId!==q.snapshotId||authorityRow.result.suspended){
      abortReason='SERVICE_CHARGE_BILL_CHANGED';return write.abort()
    }
-   if(bill ? guard.result?.revision!==input.localRevision||guard.result.tail!==input.tail : guard.result!==undefined){
+   if(bill ? guard.result?.revision!==bill.revision||guard.result.tail!==bill.tail : guard.result!==undefined){
      abortReason='SERVICE_CHARGE_BILL_CHANGED';return write.abort()
    }
    try{
@@ -260,7 +278,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  if(bill?.tail!==input.tail){
    const previous:Stored|undefined=bill?.tail?await requestValue(db.transaction('actions').objectStore('actions').get([...partition,bill.tail])):undefined
    if(input.tail||!input.restaurantOrderId||!input.confirmedVersion||!previous?.settledSnapshot||
-     previous.settledSnapshot===q.snapshotId||!['confirmed','resolved'].includes(previous.state))throw Error('Stale bill')
+     previous.settledSnapshot===q.snapshotId||!['confirmed','resolved','rejected'].includes(previous.state))throw Error('Stale bill')
  }
  if(prior?.deviceId!==q.scope.deviceId || (bill?.revision??0)!==input.localRevision ||
    (input.tail&&!dependency) || !Number.isSafeInteger(prior.counters.device+1))throw Error('Stale bill')
@@ -291,7 +309,17 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    ...(input.orderType==='dine_in'?{serviceState:'applied' as const}:{}),
    serviceRateBps: q.service.rateBps,servicePolicyRevision:String(q.service.revision),serviceCurrency:q.service.currency,
  }: {}
- const next={...(credit&&batch?withBatch(input,batch):input),...serviceStamp,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ const next:LocalBill={...(credit&&batch?withBatch(input,batch):input),...serviceStamp,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ if((operation==='line.add'||operation==='line.update'||operation==='line.remove'||operation==='order.update')&&
+   next.serviceState!=='pending_removal'&&next.serviceState!=='removed'){
+   delete next.serviceAmount
+   delete next.serviceBase
+ }
+ if(operation==='order.update'&&next.serviceState!=='pending_removal'&&next.serviceState!=='removed'&&
+   next.serviceState!=='removal_conflict'&&next.serviceRateBps!=null&&q.service?.eligible){
+   if(next.orderType==='dine_in')next.serviceState='applied'
+   else delete next.serviceState
+ }
  const [record,projection,recoveryEnvelope]=await Promise.all([seal(q.scope,'action:'+actionId,q.key,JSON.stringify(command)),
    seal(q.scope,'bill:'+input.clientOrderId,q.key,JSON.stringify(next)),sealCommand(q,command)])
  const size=record.bytes.byteLength+projection.bytes.byteLength+(balance?.bytes.byteLength??0)+(document?.bytes.byteLength??0)+bytes(JSON.stringify(recoveryEnvelope)).length

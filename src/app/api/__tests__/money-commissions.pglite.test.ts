@@ -1953,4 +1953,102 @@ describe('station 5.2: restaurant commission excludes service charge lines (T026
       await testDb.delete(schema.categories).where(eq(schema.categories.id, catId))
     }
   })
+
+  it('excludes the negative service_charge line (-1.000) from a positive POST /api/sales return total (11.000) in sale-level fallback', async () => {
+    const originalSale = await seedRestaurantSale('REST-ORIG-POS-RET-FALLBACK', '1.000')
+    const originalLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, originalSale.id))
+    const originalGoods = originalLines.find((line) => line.lineKind === 'goods')!
+    const originalService = originalLines.find((line) => line.lineKind === 'service_charge')!
+
+    const returnInvoiceNo = 'REST-POS-RET-FALLBACK-SERVICE'
+    const [returnSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: REST_TENANT_ID,
+        branchId: REST_BRANCH_ID,
+        originalBranchId: REST_BRANCH_ID,
+        isReturn: true,
+        returnAgainst: originalSale.id,
+        invoiceNo: returnInvoiceNo,
+        subtotal: '10.000',
+        total: '11.000',
+        paidAmount: '0.000',
+        status: 'completed',
+        restaurantOrderType: 'dine_in',
+        servicePolicyRevision: 1,
+        serviceRateBps: 1000,
+        serviceBase: '10.000',
+        serviceAmount: '1.000',
+        serviceRemovalId: null,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: REST_TENANT_ID,
+      saleId: returnSale.id,
+      itemId: REST_ITEM_ID,
+      itemName: DISH_NAME,
+      quantity: '-1.000',
+      unitPrice: '10.000',
+      total: '-10.000',
+      lineKind: 'goods',
+      serviceEligibleBase: '10.000',
+      originalSaleItemId: originalGoods.id,
+    })
+    await testDb
+      .insert(schema.saleItems)
+      .values(serviceChargeReturnSaleItemValues({
+        tenantId: REST_TENANT_ID,
+        saleId: returnSale.id,
+        amount: '1.000',
+        originalSaleItemId: originalService.id,
+      }))
+
+    const response = await calculateCommission(
+      postRequest('http://localhost/api/commissions/calculate', {
+        userId: REST_OWNER_ID,
+        saleId: returnSale.id,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      totalCommission: number
+      calculations: Array<{
+        itemName: string
+        amount: number
+        rate: number
+        rateType: string
+        commissionAmount: number
+      }>
+    }
+    expect(body.totalCommission).toBe(1)
+    expect(body.calculations).toHaveLength(1)
+    expect(body.calculations[0]).toMatchObject({
+      itemName: `Sale ${returnInvoiceNo}`,
+      amount: 10,
+      rate: 10,
+      rateType: 'percentage',
+      commissionAmount: 1,
+    })
+
+    const stored = await testDb
+      .select()
+      .from(schema.commissions)
+      .where(eq(schema.commissions.saleId, returnSale.id))
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      itemName: `Sale ${returnInvoiceNo}`,
+      saleId: returnSale.id,
+      userId: REST_OWNER_ID,
+      amount: '10.000',
+      rate: '10.000',
+      rateType: 'percentage',
+      commissionAmount: '1.000',
+    })
+    expect(stored.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+  })
 })

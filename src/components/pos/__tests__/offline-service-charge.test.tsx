@@ -9,7 +9,7 @@ import { OfflinePayment } from '../OfflinePayment'
 import { OfflineQueue } from '../OfflineQueue'
 import type { Unlocked } from '@/lib/pos/offline/local'
 import type { LocalBill, Receipt } from '@/lib/pos/offline/queue'
-import { receipts } from '@/lib/pos/offline/queue'
+import { canonical, receipts } from '@/lib/pos/offline/queue'
 import { billEvidenceDigest, billEvidenceFromBill, type OfflineServicePolicy } from '@/lib/pos/offline/service-evidence'
 import arPos from '../../../../messages/ar/pos.json'
 import enPos from '../../../../messages/en/pos.json'
@@ -131,6 +131,132 @@ it('requires a mandatory reason before saving the immutable removal command with
     policyRevision: '1', beforeTotal: '11.000', afterTotal: '10.000', localRevision: 1, billEvidenceDigest: digest,
   })
   await waitFor(() => expect(screen.queryByText('Confirm removal')).toBeNull())
+})
+
+it('preserves the unmodified 3-decimal SAR snapshot bill while submitting 2-decimal removal amounts', async () => {
+  const sarPolicy: OfflineServicePolicy = {
+    version: 1, enabled: true, percentage: '10.00', rateBps: 1000, revision: 1, currency: 'SAR', eligible: true,
+  }
+  const snapshotBill = bill({
+    localRevision: 0,
+    confirmedVersion: '2026-12-15T10:00:00.000Z',
+    serviceCurrency: 'SAR',
+    serviceBase: '10.000',
+    serviceAmount: '1.000',
+    items: [{ id: 'line-1', itemId: 'item-1', quantity: 1, unitPrice: '10.000' }],
+  })
+  const sarData: Partial<RegisterMenu> = {
+    currency: 'SAR',
+    service: sarPolicy,
+    menu: [{ id: 'item-1', name: 'Dinner', price: '10.000' }],
+  }
+  const save = jest.fn(async (next: LocalBill, _operation: string, _body: object) => next)
+  renderWithIntl(
+    <OfflineBills
+      locale="en"
+      data={data({ ...sarData, bills: [snapshotBill] })}
+      register={registerFor(['order.create', 'service.remove'], sarData)}
+      save={save}
+    />,
+  )
+  const user = userEvent.setup()
+  fireEvent.click(screen.getByText('Bill 1'))
+  await user.click(screen.getByText('Remove service charge'))
+  expect(screen.getByText('Remove 1.00 SAR service charge? The payable becomes 10.00 SAR.')).toBeVisible()
+  await user.type(screen.getByRole('textbox', { name: 'Reason for removal (required)' }), 'Guest complaint')
+  await user.click(screen.getByText('Confirm removal'))
+
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+  const [passedBill, operation, body] = save.mock.calls[0]
+  expect(operation).toBe('service.remove')
+  expect(passedBill).toMatchObject({ serviceAmount: '1.000', serviceBase: '10.000' })
+  expect(canonical(passedBill)).toBe(canonical(snapshotBill))
+  const expectedDigest = await billEvidenceDigest(billEvidenceFromBill(snapshotBill, {
+    base: '10.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+  }))
+  expect(body).toEqual({
+    reason: 'Guest complaint',
+    removedAmount: '1.00',
+    currency: 'SAR',
+    serviceBase: '10.00',
+    serviceRateBps: 1000,
+    policyRevision: '1',
+    beforeTotal: '11.00',
+    afterTotal: '10.00',
+    localRevision: 0,
+    billEvidenceDigest: expectedDigest,
+  })
+})
+
+it('clears stale snapshot service totals on offline line.add so subsequent removal quotes and submits the updated amount', async () => {
+  const sarPolicy: OfflineServicePolicy = {
+    version: 1, enabled: true, percentage: '10.00', rateBps: 1000, revision: 1, currency: 'SAR', eligible: true,
+  }
+  const snapshotBill = bill({
+    localRevision: 0,
+    confirmedVersion: '2026-12-15T10:00:00.000Z',
+    serviceCurrency: 'SAR',
+    serviceBase: '10.000',
+    serviceAmount: '1.000',
+    serviceRemovalId: null,
+    items: [{ id: 'line-1', itemId: 'item-1', quantity: 1, unitPrice: '10.000' }],
+  })
+  const sarData = data({
+    currency: 'SAR',
+    service: sarPolicy,
+    menu: [{ id: 'item-1', name: 'Dinner', price: '10.000' }],
+    bills: [snapshotBill],
+  })
+  const save = jest.fn(async (next: LocalBill, _operation: string, _body: object): Promise<LocalBill> => ({
+    ...next,
+    localRevision: next.localRevision + 1,
+    tail: `action-${next.localRevision + 1}`,
+  }))
+  renderWithIntl(
+    <OfflineBills
+      locale="en"
+      data={sarData}
+      register={registerFor(['order.create', 'line.add', 'service.remove'], sarData)}
+      save={save}
+    />,
+  )
+  const user = userEvent.setup()
+  await user.click(screen.getByText('Bill 1'))
+  await user.click(screen.getByRole('button', { name: 'Dinner' }))
+
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+  expect(save.mock.calls[0][1]).toBe('line.add')
+  expect(save.mock.calls[0][0].serviceAmount).toBeUndefined()
+  expect(save.mock.calls[0][0].serviceBase).toBeUndefined()
+  expect(save.mock.calls[0][0].items).toHaveLength(2)
+
+  await user.click(await screen.findByText('Remove service charge'))
+  expect(screen.getByText('Remove 2.00 SAR service charge? The payable becomes 20.00 SAR.')).toBeVisible()
+  await user.type(screen.getByRole('textbox', { name: 'Reason for removal (required)' }), 'Guest complaint')
+  await user.click(screen.getByText('Confirm removal'))
+
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+  const [passedBill, operation, body] = save.mock.calls[1]
+  expect(operation).toBe('service.remove')
+  expect(passedBill.localRevision).toBe(1)
+  expect(passedBill.serviceAmount).toBeUndefined()
+  expect(passedBill.serviceBase).toBeUndefined()
+  expect(passedBill.items).toHaveLength(2)
+  const expectedDigest = await billEvidenceDigest(billEvidenceFromBill(passedBill, {
+    base: '20.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+  }))
+  expect(body).toEqual({
+    reason: 'Guest complaint',
+    removedAmount: '2.00',
+    currency: 'SAR',
+    serviceBase: '20.00',
+    serviceRateBps: 1000,
+    policyRevision: '1',
+    beforeTotal: '22.00',
+    afterTotal: '20.00',
+    localRevision: 1,
+    billEvidenceDigest: expectedDigest,
+  })
 })
 
 it.each(['ar', 'en'] as const)('keeps the dialog open with the previous bill when local removal storage fails (%s)', async (locale) => {
@@ -558,4 +684,43 @@ it('shows PAYMENT_VERIFICATION_PENDING payment guidance only on the rejected rem
   expect(screen.getAllByText(guidance)).toHaveLength(1)
   expect(screen.getAllByText(enPos.offlineLabels.payment, { exact: false })).toHaveLength(2)
   expect(container.textContent).not.toMatch(/PAYMENT_VERIFICATION_PENDING/)
+})
+
+it('shows Remove service charge after switching an offline takeaway bill to dine_in via order.update', async () => {
+  const takeawayBill = bill({
+    orderType: 'takeaway',
+    tableId: undefined,
+    serviceState: undefined,
+    serviceRateBps: 1000,
+    servicePolicyRevision: '1',
+    serviceCurrency: 'KWD',
+    serviceBase: undefined,
+    serviceAmount: undefined,
+    localRevision: 1,
+    tail: 'action-1',
+  })
+  const save = jest.fn(async (next: LocalBill, _operation: string, _body: object): Promise<LocalBill> => ({
+    ...next,
+    localRevision: next.localRevision + 1,
+    tail: 'action-2',
+  }))
+  renderWithIntl(
+    <OfflineBills
+      locale="en"
+      data={data({ bills: [takeawayBill] })}
+      register={registerFor(['order.create', 'order.update', 'service.remove'])}
+      save={save}
+    />,
+  )
+  const user = userEvent.setup()
+  await user.click(screen.getByText('Bill 1'))
+  expect(screen.queryByText('Remove service charge')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: enPos.offlineBills.dine_in }))
+
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+  expect(save.mock.calls[0][1]).toBe('order.update')
+  expect(save.mock.calls[0][0].orderType).toBe('dine_in')
+  expect(save.mock.calls[0][0].serviceState).toBe('applied')
+  expect(await screen.findByText('Remove service charge')).toBeVisible()
 })

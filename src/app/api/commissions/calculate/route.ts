@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { commissions, commissionRates, sales, workOrders, users } from '@/lib/db/schema'
 import { eq, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { absMoney, addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/money-values'
 import { calculateCommissionAmount } from '@/lib/utils/commission'
@@ -245,16 +245,22 @@ export async function POST(request: NextRequest) {
 
         // If no item-level commissions, try sale-level commission
         if (calculations.length === 0) {
-          // T026: remove the stored service_charge line total (signed, so a
-          // linked return subtracts its negative line) from the fallback base.
+          // T026: exclude the stored service_charge line from the fallback base
+          // regardless of header sign convention: POST /api/sales linked returns
+          // store a positive sales.total with negative sale_items totals, while
+          // negative-header returns move toward zero when adding the magnitude.
+          const saleTotal = roundMoney(sale.total, currency)
           const serviceChargeTotal = sumMoney(
             sale.items
               .filter((saleItem) => saleItem.lineKind === 'service_charge')
               .map((saleItem) => roundMoney(saleItem.total, currency)),
             currency,
           )
+          const serviceChargeMagnitude = absMoney(serviceChargeTotal, currency)
           const totalAmount = Number(
-            subMoney(roundMoney(sale.total, currency), serviceChargeTotal, currency),
+            compareMoney(saleTotal, '0', currency) < 0
+              ? addMoney(saleTotal, serviceChargeMagnitude, currency)
+              : subMoney(saleTotal, serviceChargeMagnitude, currency),
           )
           const rateConfig = await findCommissionRate(db, userId, null, null)
 

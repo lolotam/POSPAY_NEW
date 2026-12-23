@@ -7,11 +7,11 @@ import { allowedOperations } from '@/lib/pos/offline/grant'
 import { quoteBill, quoteCash, type CashRules } from '@/lib/pos/offline/cash'
 import { receiptLines } from '@/lib/pos/offline/documents'
 import {
-  billEvidenceDigest, billEvidenceFromBill, buildOfflineServicePolicy, parseOfflineServicePolicy,
+  billEvidenceDigest, billEvidenceFromBill, billEvidenceFromOrder, buildOfflineServicePolicy, parseOfflineServicePolicy,
   type OfflineServicePolicy,
 } from '@/lib/pos/offline/service-evidence'
 import {
-  accept, confirmCash, mergeBills, prepareCash, receipts, restore, type LocalBill, type QueueContext,
+  accept, confirmCash, mergeBills, prepareCash, receipts, restore, type LocalBill, type QueueContext, type Stored,
 } from '@/lib/pos/offline/queue'
 
 jest.mock('@/lib/db/with-auth-tenant', () => ({ withAuthTenantTransaction: jest.fn() }))
@@ -702,4 +702,665 @@ it.each<readonly [string, () => { storage: Record<string, unknown>; estimate?: j
   ['storage object without estimate', () => ({ storage: {} })],
 ])('maps storage estimate failure (%s) during service.remove to SERVICE_CHARGE_REMOVAL_NOT_SAVED without partial state', async (_label, buildStorage) => {
   await expectSafeEstimateFailure(buildStorage)
+})
+
+it('accepts service.remove for an unmodified 3-decimal SAR snapshot bill and rejects a 2-decimal mutated copy', async () => {
+  const sarPolicy: OfflineServicePolicy = { ...POLICY, currency: 'SAR' }
+  const snapshotBill: LocalBill = {
+    clientOrderId: crypto.randomUUID(),
+    localRevision: 0,
+    tail: undefined,
+    restaurantOrderId: crypto.randomUUID(),
+    confirmedVersion: '2026-12-15T10:00:00.000Z',
+    orderType: 'dine_in',
+    tableId: crypto.randomUUID(),
+    items: [{ id: crypto.randomUUID(), itemId: crypto.randomUUID(), quantity: 1, unitPrice: '10.000' }],
+    serviceState: 'applied',
+    serviceRateBps: 1000,
+    servicePolicyRevision: '1',
+    serviceCurrency: 'SAR',
+    serviceBase: '10.000',
+    serviceAmount: '1.000',
+    serviceRemovalId: null,
+  }
+  const { db, q } = await serviceRegister(sarPolicy, {
+    snapshotBills: new Map([[snapshotBill.clientOrderId, snapshotBill]]),
+  })
+  try {
+    const expectedDigest = await billEvidenceDigest(billEvidenceFromBill(snapshotBill, {
+      base: '10.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+    }))
+    const sarBody = {
+      reason: 'Guest complaint',
+      removedAmount: '1.00',
+      currency: 'SAR',
+      serviceBase: '10.00',
+      serviceRateBps: 1000,
+      policyRevision: '1',
+      beforeTotal: '11.00',
+      afterTotal: '10.00',
+      localRevision: 0,
+      billEvidenceDigest: expectedDigest,
+    }
+    await expect(
+      accept(db, q, { ...snapshotBill, serviceAmount: '1.00', serviceBase: '10.00' }, 'service.remove', sarBody),
+    ).rejects.toThrow('SERVICE_CHARGE_BILL_CHANGED')
+
+    const next = await accept(db, q, snapshotBill, 'service.remove', sarBody)
+    expect(next).toMatchObject({
+      serviceState: 'pending_removal',
+      serviceAmount: '0.00',
+      serviceBase: '10.00',
+      serviceCurrency: 'SAR',
+      localRevision: 1,
+      serviceRemoval: expect.objectContaining({
+        removedAmount: '1.00',
+        currency: 'SAR',
+        beforeTotal: '11.00',
+        afterTotal: '10.00',
+        pending: true,
+      }),
+    })
+
+    const state = await restore(db, q)
+    expect(state.actions).toHaveLength(1)
+    expect(state.actions[0]).toMatchObject({ operation: 'service.remove', dependsOn: [] })
+  } finally {
+    db.close()
+  }
+})
+
+it('clears stale snapshot service amounts on line edits so a subsequent service.remove succeeds', async () => {
+  const sarPolicy: OfflineServicePolicy = { ...POLICY, currency: 'SAR' }
+  const snapshotBill: LocalBill = {
+    clientOrderId: crypto.randomUUID(),
+    localRevision: 0,
+    tail: undefined,
+    restaurantOrderId: crypto.randomUUID(),
+    confirmedVersion: '2026-12-15T10:00:00.000Z',
+    orderType: 'dine_in',
+    tableId: crypto.randomUUID(),
+    items: [{ id: crypto.randomUUID(), itemId: crypto.randomUUID(), quantity: 1, unitPrice: '10.000' }],
+    serviceState: 'applied',
+    serviceRateBps: 1000,
+    servicePolicyRevision: '1',
+    serviceCurrency: 'SAR',
+    serviceBase: '10.000',
+    serviceAmount: '1.000',
+    serviceRemovalId: null,
+  }
+  const { db, q } = await serviceRegister(sarPolicy, {
+    snapshotBills: new Map([[snapshotBill.clientOrderId, snapshotBill]]),
+  })
+  try {
+    const extra = {
+      id: crypto.randomUUID(),
+      itemId: snapshotBill.items[0].itemId,
+      quantity: 1,
+      unitPrice: '10.00',
+    }
+    const edited = await accept(db, q, { ...snapshotBill, items: [...snapshotBill.items, extra] }, 'line.add', extra)
+    expect(edited.localRevision).toBe(1)
+    expect(edited.serviceAmount).toBeUndefined()
+    expect(edited.serviceBase).toBeUndefined()
+    expect(edited.serviceState).toBe('applied')
+    expect(edited.serviceRateBps).toBe(1000)
+    expect(edited.serviceCurrency).toBe('SAR')
+    expect(q.snapshotBills?.get(snapshotBill.clientOrderId)).toMatchObject({
+      serviceAmount: '1.000',
+      serviceBase: '10.000',
+    })
+
+    const sarRemovalBody = {
+      reason: 'Guest complaint',
+      removedAmount: '2.00',
+      currency: 'SAR',
+      serviceBase: '20.00',
+      serviceRateBps: 1000,
+      policyRevision: '1',
+      beforeTotal: '22.00',
+      afterTotal: '20.00',
+      localRevision: 1,
+      billEvidenceDigest: await billEvidenceDigest(billEvidenceFromBill(edited, {
+        base: '20.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+      })),
+    }
+    await expect(accept(db, q, { ...edited, serviceAmount: '1.000', serviceBase: '10.000' }, 'service.remove', sarRemovalBody))
+      .rejects.toThrow('SERVICE_CHARGE_MISMATCH')
+    const removed = await accept(db, q, edited, 'service.remove', sarRemovalBody)
+    expect(removed).toMatchObject({
+      serviceState: 'pending_removal',
+      serviceAmount: '0.00',
+      serviceBase: '20.00',
+      serviceCurrency: 'SAR',
+      localRevision: 2,
+      serviceRemoval: expect.objectContaining({
+        removedAmount: '2.00',
+        currency: 'SAR',
+        beforeTotal: '22.00',
+        afterTotal: '20.00',
+        pending: true,
+      }),
+    })
+
+    const state = await restore(db, q)
+    expect(state.actions).toHaveLength(2)
+    expect(state.actions[0]).toMatchObject({ operation: 'line.add' })
+    expect(state.actions[1]).toMatchObject({ operation: 'service.remove', dependsOn: [edited.tail] })
+  } finally {
+    db.close()
+  }
+})
+
+it('produces identical billEvidenceDigest for 2dp offline unitPrice and 3dp DB unitPrice in SAR without masking sub-minor tampering', async () => {
+  const clientOrderId = crypto.randomUUID()
+  const serverOrderId = crypto.randomUUID()
+  const lineId = crypto.randomUUID()
+  const itemId = crypto.randomUUID()
+
+  const offlineBillWith2dp_10_00 = {
+    clientOrderId,
+    orderType: 'dine_in',
+    items: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.00' }],
+  }
+  const clientDigest = await billEvidenceDigest(billEvidenceFromBill(offlineBillWith2dp_10_00, {
+    base: '10.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+  }))
+  const serverDigest = await billEvidenceDigest(billEvidenceFromOrder(
+    { clientOrderId, id: serverOrderId, orderType: 'dine_in', servicePolicyRevision: 1 },
+    {
+      lines: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.000' }],
+      service: { base: '10.00', rateBps: 1000, policyRevision: 1, currency: 'SAR' },
+    },
+  ))
+  expect(clientDigest).toBe(serverDigest)
+
+  const serviceBase3dpServerDigest = await billEvidenceDigest(billEvidenceFromOrder(
+    { clientOrderId, id: serverOrderId, orderType: 'dine_in', servicePolicyRevision: 1 },
+    {
+      lines: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.000' }],
+      service: { base: '10.000', rateBps: 1000, policyRevision: 1, currency: 'SAR' },
+    },
+  ))
+  expect(serviceBase3dpServerDigest).toBe(clientDigest)
+
+  const tamperedDigest = await billEvidenceDigest(billEvidenceFromOrder(
+    { clientOrderId, id: serverOrderId, orderType: 'dine_in', servicePolicyRevision: 1 },
+    {
+      lines: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.004' }],
+      service: { base: '10.00', rateBps: 1000, policyRevision: 1, currency: 'SAR' },
+    },
+  ))
+  expect(tamperedDigest).not.toBe(clientDigest)
+
+  const kwdClientDigest = await billEvidenceDigest(billEvidenceFromBill(
+    {
+      clientOrderId,
+      orderType: 'dine_in',
+      items: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.000' }],
+    },
+    { base: '10.000', rateBps: 1000, policyRevision: '1', currency: 'KWD' },
+  ))
+  const kwdServerDigest = await billEvidenceDigest(billEvidenceFromOrder(
+    { clientOrderId, id: serverOrderId, orderType: 'dine_in', servicePolicyRevision: 1 },
+    {
+      lines: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.000' }],
+      service: { base: '10.000', rateBps: 1000, policyRevision: 1, currency: 'KWD' },
+    },
+  ))
+  expect(kwdClientDigest).toBe(kwdServerDigest)
+
+  const kwdTamperedDigest = await billEvidenceDigest(billEvidenceFromOrder(
+    { clientOrderId, id: serverOrderId, orderType: 'dine_in', servicePolicyRevision: 1 },
+    {
+      lines: [{ id: lineId, itemId, quantity: 1, unitPrice: '10.001' }],
+      service: { base: '10.000', rateBps: 1000, policyRevision: 1, currency: 'KWD' },
+    },
+  ))
+  expect(kwdTamperedDigest).not.toBe(kwdClientDigest)
+})
+
+it('accepts service.remove on a refreshed snapshot after an earlier local edit settled and rejects unsettled, same-snapshot, or tampered transitions', async () => {
+  const sarPolicy: OfflineServicePolicy = { ...POLICY, currency: 'SAR' }
+  const snapshotBill: LocalBill = {
+    clientOrderId: crypto.randomUUID(),
+    localRevision: 0,
+    tail: undefined,
+    restaurantOrderId: crypto.randomUUID(),
+    confirmedVersion: '2026-12-15T10:00:00.000Z',
+    orderType: 'dine_in',
+    tableId: crypto.randomUUID(),
+    items: [{ id: crypto.randomUUID(), itemId: crypto.randomUUID(), quantity: 1, unitPrice: '10.000' }],
+    serviceState: 'applied',
+    serviceRateBps: 1000,
+    servicePolicyRevision: '1',
+    serviceCurrency: 'SAR',
+    serviceBase: '10.000',
+    serviceAmount: '1.000',
+    serviceRemovalId: null,
+  }
+  const { db, q } = await serviceRegister(sarPolicy, {
+    snapshotBills: new Map([[snapshotBill.clientOrderId, snapshotBill]]),
+  })
+  try {
+    const extra = {
+      id: crypto.randomUUID(),
+      itemId: snapshotBill.items[0].itemId,
+      quantity: 1,
+      unitPrice: '10.00',
+    }
+    const edited = await accept(db, q, { ...snapshotBill, items: [...snapshotBill.items, extra] }, 'line.add', extra)
+    expect(edited.localRevision).toBe(1)
+    const previousTail = edited.tail
+    if (!previousTail) throw Error('Expected edited.tail after line.add')
+
+    const freshSnapshot: LocalBill = {
+      clientOrderId: snapshotBill.clientOrderId,
+      localRevision: 0,
+      tail: undefined,
+      restaurantOrderId: snapshotBill.restaurantOrderId,
+      confirmedVersion: '2026-12-15T10:05:00.000Z',
+      orderType: 'dine_in',
+      tableId: snapshotBill.tableId,
+      items: edited.items.map((item) => ({ ...item, unitPrice: '10.000' })),
+      serviceState: 'applied',
+      serviceRateBps: 1000,
+      servicePolicyRevision: '1',
+      serviceCurrency: 'SAR',
+      serviceBase: '20.000',
+      serviceAmount: '2.000',
+      serviceRemovalId: null,
+    }
+
+    const newSnapshotId = crypto.randomUUID()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('authority', 'readwrite')
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error ?? Error('authority update aborted'))
+      tx.onerror = () => reject(tx.error ?? Error('authority update failed'))
+      const store = tx.objectStore('authority')
+      const key = partitionKey(q.scope)
+      const req = store.get(key)
+      req.onsuccess = () => {
+        const existing = req.result as Record<string, unknown> | undefined
+        store.put({ ...(existing ?? {}), snapshotId: newSnapshotId }, key)
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+    const q2: QueueContext = {
+      ...q,
+      snapshotId: newSnapshotId,
+      snapshotBills: new Map([[freshSnapshot.clientOrderId, freshSnapshot]]),
+    }
+    const mergedCandidate: LocalBill = { ...freshSnapshot, localRevision: edited.localRevision }
+    const sarRemovalBody = {
+      reason: 'Guest complaint',
+      removedAmount: '2.00',
+      currency: 'SAR',
+      serviceBase: '20.00',
+      serviceRateBps: 1000,
+      policyRevision: '1',
+      beforeTotal: '22.00',
+      afterTotal: '20.00',
+      localRevision: 1,
+      billEvidenceDigest: await billEvidenceDigest(billEvidenceFromBill(mergedCandidate, {
+        base: '20.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+      })),
+    }
+
+    const setPreviousActionState = (state: Stored['state'], settledSnapshot?: string) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('actions', 'readwrite')
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error ?? Error('action update aborted'))
+        tx.onerror = () => reject(tx.error ?? Error('action update failed'))
+        const store = tx.objectStore('actions')
+        const key = [...partitionKey(q.scope), previousTail]
+        const req = store.get(key)
+        req.onsuccess = () => {
+          const existing = req.result as Stored | undefined
+          if (!existing) {
+            tx.abort()
+            reject(Error('Expected prior action record'))
+            return
+          }
+          store.put({ ...existing, state, settledSnapshot }, key)
+        }
+        req.onerror = () => reject(req.error)
+      })
+
+    // Guard 1: previous action is still queued (unsettled)
+    await expect(accept(db, q2, mergedCandidate, 'service.remove', sarRemovalBody))
+      .rejects.toThrow('SERVICE_CHARGE_BILL_CHANGED')
+
+    // Guard 2: previous action settled in the same snapshot
+    await setPreviousActionState('confirmed', newSnapshotId)
+    await expect(accept(db, q2, mergedCandidate, 'service.remove', sarRemovalBody))
+      .rejects.toThrow('SERVICE_CHARGE_BILL_CHANGED')
+
+    // Happy path setup: previous action settled in the older snapshot
+    await setPreviousActionState('confirmed', q.snapshotId)
+    const restoredBefore = await restore(db, q2)
+    const [mergedBill] = mergeBills([freshSnapshot], restoredBefore.bills, restoredBefore.actions, newSnapshotId)
+    expect(mergedBill).toEqual(mergedCandidate)
+
+    // Guard 3: tampered 2-decimal copy of the refreshed snapshot bill
+    await expect(accept(db, q2, { ...mergedBill, serviceAmount: '2.00', serviceBase: '20.00' }, 'service.remove', sarRemovalBody))
+      .rejects.toThrow('SERVICE_CHARGE_BILL_CHANGED')
+
+    // Happy path: service.remove succeeds on the refreshed snapshot
+    const removed = await accept(db, q2, mergedBill, 'service.remove', sarRemovalBody)
+    expect(removed).toMatchObject({
+      serviceState: 'pending_removal',
+      serviceAmount: '0.00',
+      serviceBase: '20.00',
+      serviceCurrency: 'SAR',
+      localRevision: 2,
+      serviceRemoval: expect.objectContaining({
+        removedAmount: '2.00',
+        currency: 'SAR',
+        beforeTotal: '22.00',
+        afterTotal: '20.00',
+        pending: true,
+      }),
+    })
+
+    const restoredAfter = await restore(db, q2)
+    const removalAction = restoredAfter.actions.find((action) => action.operation === 'service.remove')
+    expect(removalAction).toBeDefined()
+    expect(removalAction).toMatchObject({
+      operation: 'service.remove',
+      state: 'queued',
+      dependsOn: [],
+      baseVersion: freshSnapshot.confirmedVersion,
+    })
+  } finally {
+    db.close()
+  }
+})
+
+it('allows accept() on a refreshed snapshot after a rejected service.remove and rejects a stale tail settled in an older snapshot', async () => {
+  const setActionState = (
+    targetDb: IDBDatabase,
+    scope: QueueContext['scope'],
+    actionId: string,
+    state: Stored['state'],
+    settledSnapshot?: string,
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      const tx = targetDb.transaction('actions', 'readwrite')
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error ?? Error('action update aborted'))
+      tx.onerror = () => reject(tx.error ?? Error('action update failed'))
+      const store = tx.objectStore('actions')
+      const key = [...partitionKey(scope), actionId]
+      const req = store.get(key)
+      req.onsuccess = () => {
+        const existing = req.result as Stored | undefined
+        if (!existing) {
+          tx.abort()
+          reject(Error('Expected prior action record'))
+          return
+        }
+        store.put({ ...existing, state, settledSnapshot }, key)
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+  const setAuthoritySnapshot = (
+    targetDb: IDBDatabase,
+    scope: QueueContext['scope'],
+    snapshotId: string,
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      const tx = targetDb.transaction('authority', 'readwrite')
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error ?? Error('authority update aborted'))
+      tx.onerror = () => reject(tx.error ?? Error('authority update failed'))
+      const store = tx.objectStore('authority')
+      const key = partitionKey(scope)
+      const req = store.get(key)
+      req.onsuccess = () => {
+        const existing = req.result as Record<string, unknown> | undefined
+        store.put({ ...(existing ?? {}), snapshotId }, key)
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+  // Part 1: reject a stale tab sending an old tail that was already settled in an older snapshot
+  const sarPolicy: OfflineServicePolicy = { ...POLICY, currency: 'SAR' }
+  const snapshotBill: LocalBill = {
+    clientOrderId: crypto.randomUUID(),
+    localRevision: 0,
+    tail: undefined,
+    restaurantOrderId: crypto.randomUUID(),
+    confirmedVersion: '2026-12-15T10:00:00.000Z',
+    orderType: 'dine_in',
+    tableId: crypto.randomUUID(),
+    items: [{ id: crypto.randomUUID(), itemId: crypto.randomUUID(), quantity: 1, unitPrice: '10.000' }],
+    serviceState: 'applied',
+    serviceRateBps: 1000,
+    servicePolicyRevision: '1',
+    serviceCurrency: 'SAR',
+    serviceBase: '10.000',
+    serviceAmount: '1.000',
+    serviceRemovalId: null,
+  }
+  const { db, q } = await serviceRegister(sarPolicy, {
+    snapshotBills: new Map([[snapshotBill.clientOrderId, snapshotBill]]),
+  })
+  try {
+    const extra = {
+      id: crypto.randomUUID(),
+      itemId: snapshotBill.items[0].itemId,
+      quantity: 1,
+      unitPrice: '10.000',
+    }
+    const edited = await accept(db, q, { ...snapshotBill, items: [...snapshotBill.items, extra] }, 'line.add', extra)
+    expect(edited.localRevision).toBe(1)
+    const editedTail = edited.tail
+    if (!editedTail) throw Error('Expected edited.tail after line.add')
+
+    await setActionState(db, q.scope, editedTail, 'confirmed', q.snapshotId)
+
+    const snap2 = crypto.randomUUID()
+    await setAuthoritySnapshot(db, q.scope, snap2)
+
+    const freshSnapshot: LocalBill = {
+      clientOrderId: snapshotBill.clientOrderId,
+      localRevision: 0,
+      tail: undefined,
+      restaurantOrderId: snapshotBill.restaurantOrderId,
+      confirmedVersion: '2026-12-15T10:05:00.000Z',
+      orderType: 'dine_in',
+      tableId: snapshotBill.tableId,
+      items: edited.items.map((item) => ({ ...item, unitPrice: '10.000' })),
+      serviceState: 'applied',
+      serviceRateBps: 1000,
+      servicePolicyRevision: '1',
+      serviceCurrency: 'SAR',
+      serviceBase: '20.000',
+      serviceAmount: '2.000',
+      serviceRemovalId: null,
+    }
+    const q2: QueueContext = {
+      ...q,
+      snapshotId: snap2,
+      snapshotBills: new Map([[freshSnapshot.clientOrderId, freshSnapshot]]),
+    }
+    const bodyForEdited = {
+      reason: 'Guest complaint',
+      removedAmount: '2.00',
+      currency: 'SAR',
+      serviceBase: '20.00',
+      serviceRateBps: 1000,
+      policyRevision: '1',
+      beforeTotal: '22.00',
+      afterTotal: '20.00',
+      localRevision: edited.localRevision,
+      billEvidenceDigest: await billEvidenceDigest(billEvidenceFromBill(edited, {
+        base: '20.00', rateBps: 1000, policyRevision: '1', currency: 'SAR',
+      })),
+    }
+
+    await expect(accept(db, q2, edited, 'service.remove', bodyForEdited))
+      .rejects.toThrow('SERVICE_CHARGE_BILL_CHANGED')
+  } finally {
+    db.close()
+  }
+
+  // Part 2: allow accept() and prepareCash() on a refreshed snapshot after a rejected service.remove
+  const { db: db2, q: qA } = await serviceRegister()
+  try {
+    const { saved: created } = await createdBill(db2, qA)
+    const createTail = created.tail
+    if (!createTail) throw Error('Expected created.tail after order.create')
+
+    const removalBill = await accept(db2, qA, created, 'service.remove', await removalBody(created))
+    const removalTail = removalBill.tail
+    if (!removalTail) throw Error('Expected removalBill.tail after service.remove')
+
+    await setActionState(db2, qA.scope, createTail, 'confirmed', qA.snapshotId)
+    await setActionState(db2, qA.scope, removalTail, 'rejected', qA.snapshotId)
+
+    const snapB = crypto.randomUUID()
+    await setAuthoritySnapshot(db2, qA.scope, snapB)
+
+    const freshAfterReject: LocalBill = {
+      clientOrderId: created.clientOrderId,
+      restaurantOrderId: crypto.randomUUID(),
+      confirmedVersion: '2026-12-15T10:10:00.000Z',
+      localRevision: 0,
+      orderType: 'dine_in',
+      tableId: created.tableId,
+      items: created.items,
+      serviceState: 'applied',
+      serviceRateBps: 1000,
+      servicePolicyRevision: '1',
+      serviceCurrency: 'KWD',
+      serviceBase: '10.000',
+      serviceAmount: '1.000',
+      serviceRemovalId: null,
+    }
+    const qB: QueueContext = {
+      ...qA,
+      snapshotId: snapB,
+      snapshotBills: new Map([[freshAfterReject.clientOrderId, freshAfterReject]]),
+    }
+
+    const restored = await restore(db2, qB)
+    const [mergedAfterReject] = mergeBills([freshAfterReject], restored.bills, restored.actions, snapB)
+    expect(mergedAfterReject).toBeDefined()
+    expect(mergedAfterReject.tail).toBeUndefined()
+    expect(mergedAfterReject.localRevision).toBe(2)
+
+    const extraLine = {
+      id: crypto.randomUUID(),
+      itemId: created.items[0].itemId,
+      quantity: 1,
+      unitPrice: '1.250',
+    }
+    const afterEdit = await accept(
+      db2,
+      qB,
+      { ...mergedAfterReject, items: [...mergedAfterReject.items, extraLine] },
+      'line.add',
+      extraLine,
+    )
+    expect(afterEdit.localRevision).toBe(3)
+    expect(afterEdit.serviceAmount).toBeUndefined()
+    expect(afterEdit.serviceBase).toBeUndefined()
+
+    const restoredAfterEdit = await restore(db2, qB)
+    const addAction = restoredAfterEdit.actions.find((action) => action.operation === 'line.add')
+    expect(addAction).toBeDefined()
+    expect(addAction).toMatchObject({
+      dependsOn: [],
+      baseVersion: freshAfterReject.confirmedVersion,
+    })
+
+    const prepared = await prepareCash(db2, qB, afterEdit, quoteCash(afterEdit, rulesFor(afterEdit, POLICY)))
+    expect(prepared.protectedAttempt).toBe(true)
+    expect(prepared.localRevision).toBe(4)
+  } finally {
+    db2.close()
+  }
+})
+
+it('updates serviceState when order.update converts an offline takeaway bill to dine_in while preserving pending_removal and removed', async () => {
+  const { db, q } = await serviceRegister(POLICY, {
+    allowedActions: ['order.create', 'line.add', 'line.update', 'order.update', 'sale.create', 'order.complete', 'service.remove'],
+  })
+  try {
+    // Case 1: takeaway -> dine_in -> service.remove -> takeaway preserves pending_removal
+    const { saved: takeaway } = await createdBill(db, q, serviceBill({ orderType: 'takeaway', tableId: undefined }))
+    expect(takeaway.serviceState).toBeUndefined()
+    expect(takeaway.serviceRateBps).toBe(1000)
+
+    const tableId = crypto.randomUUID()
+    const dineIn = await accept(
+      db,
+      q,
+      { ...takeaway, orderType: 'dine_in', tableId },
+      'order.update',
+      { orderType: 'dine_in', tableId },
+    )
+    expect(dineIn.serviceState).toBe('applied')
+
+    const pending = await accept(db, q, dineIn, 'service.remove', await removalBody(dineIn))
+    expect(pending.serviceState).toBe('pending_removal')
+
+    const pendingTakeaway = await accept(
+      db,
+      q,
+      { ...pending, orderType: 'takeaway', tableId: undefined },
+      'order.update',
+      { orderType: 'takeaway', tableId: null },
+    )
+    expect(pendingTakeaway.serviceState).toBe('pending_removal')
+
+    // Case 2: dine_in -> takeaway clears applied serviceState while preserving serviceRateBps
+    const { saved: dineIn2 } = await createdBill(db, q, serviceBill())
+    expect(dineIn2.serviceState).toBe('applied')
+
+    const convertedTakeaway = await accept(
+      db,
+      q,
+      { ...dineIn2, orderType: 'takeaway', tableId: undefined },
+      'order.update',
+      { orderType: 'takeaway', tableId: null },
+    )
+    expect(convertedTakeaway.serviceState).toBeUndefined()
+    expect(convertedTakeaway.serviceRateBps).toBe(1000)
+
+    // Case 3: removed snapshot bill -> takeaway preserves removed
+    const removedSnapshot: LocalBill = {
+      clientOrderId: crypto.randomUUID(),
+      localRevision: 0,
+      tail: undefined,
+      restaurantOrderId: crypto.randomUUID(),
+      confirmedVersion: '2026-12-15T10:00:00.000Z',
+      orderType: 'dine_in',
+      tableId: crypto.randomUUID(),
+      items: [{ id: crypto.randomUUID(), itemId: crypto.randomUUID(), quantity: 8, unitPrice: '1.250' }],
+      serviceState: 'removed',
+      serviceAmount: '0.000',
+      serviceBase: '10.000',
+      serviceRateBps: 1000,
+      servicePolicyRevision: '1',
+      serviceCurrency: 'KWD',
+      serviceRemovalId: crypto.randomUUID(),
+    }
+    const removedTakeaway = await accept(
+      db,
+      q,
+      { ...removedSnapshot, orderType: 'takeaway', tableId: undefined },
+      'order.update',
+      { orderType: 'takeaway', tableId: null },
+    )
+    expect(removedTakeaway.serviceState).toBe('removed')
+  } finally {
+    db.close()
+  }
 })

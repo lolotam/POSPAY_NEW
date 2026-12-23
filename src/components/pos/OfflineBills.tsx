@@ -101,7 +101,21 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    try{
      // Replay prices every order edit, including intermediate states before payment.
      if(op.startsWith('line.')||op==='order.update')billDiscount(next,subtotal(next.items),data)
-     const saved=await save(next,op,body)
+     let draft=next
+     if((op.startsWith('line.')||op==='order.update')&&
+       next.serviceState!=='pending_removal'&&next.serviceState!=='removed'&&
+       (next.serviceAmount!==undefined||next.serviceBase!==undefined)){
+       draft={...next}
+       delete draft.serviceAmount
+       delete draft.serviceBase
+     }
+     if(op==='order.update'&&draft.serviceState!=='pending_removal'&&draft.serviceState!=='removed'&&
+       draft.serviceState!=='removal_conflict'&&draft.serviceRateBps!=null&&policy?.eligible){
+       if(draft===next)draft={...next}
+       if(draft.orderType==='dine_in')draft.serviceState='applied'
+       else delete draft.serviceState
+     }
+     const saved=await save(draft,op,body)
      setBills(rows=>rows.some(b=>b.clientOrderId===saved.clientOrderId)?rows.map(b=>b.clientOrderId===saved.clientOrderId?saved:b):[...rows,saved])
      window.dispatchEvent(new Event('offline-saved'))
      select(saved.clientOrderId);setNote('');choose([]);return saved
@@ -131,10 +145,8 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
        policyRevision,currency:priced.currency}))
      const body={reason:trimmed,removedAmount,currency:priced.currency,serviceBase,serviceRateBps:rateBps,
        policyRevision,beforeTotal,afterTotal,localRevision:bill.localRevision,billEvidenceDigest:evidenceDigest}
-     const next={...bill,serviceAmount:removedAmount,serviceBase,serviceRateBps:rateBps,
-       servicePolicyRevision:policyRevision,serviceCurrency:priced.currency}
      setRemovalError('')
-     const saved=await commit(next,'service.remove',body,true)
+     const saved=await commit(bill,'service.remove',body,true)
      if(saved){setRemoving(false);setReason('')}
    }catch(err){
      const code=err instanceof Error?err.message:''
