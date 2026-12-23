@@ -11,6 +11,7 @@ import type { CompanySession } from '@/lib/auth'
 
 let mockPool: unknown
 jest.mock('@/lib/db/pool', () => ({ getSharedPool: () => mockPool, getTenantPool: () => mockPool }))
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 
 interface RaceOutcome {
   label: string
