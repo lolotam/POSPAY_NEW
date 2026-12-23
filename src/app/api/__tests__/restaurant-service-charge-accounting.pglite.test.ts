@@ -1380,8 +1380,8 @@ describe('service charge accounting (US5)', () => {
       )
       await s.rows(
         `insert into activities (id, tenant_id, name, business_type, is_default)
-         values ($1,$2,$3,$3,true)`,
-        [activityId, tenantId, businessType],
+         values ($1,$2,$3,$4,true)`,
+        [activityId, tenantId, businessType, businessType],
       )
       await s.rows(
         `insert into users (id, tenant_id, full_name, email, password_hash, role, access_mode)

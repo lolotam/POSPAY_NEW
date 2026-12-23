@@ -121,7 +121,8 @@ test.each(['charged','removed'] as const)(
         status:'preparing',
         itemName:'Grilled Sea Bass',
         notes:'No garlic, extra lemon',
-        modifiers:[{name:'Mint',price:'9.456'}],
+        // Simulate a legacy DB modifier payload carrying a price field that kitchenDocument must not emit.
+        modifiers:[{name:'Mint',price:'9.456'}] as unknown as Parameters<typeof ticketState>[1]['items'][number]['modifiers'],
         remainingQuantity:2,
         voidedQuantity:1,
       }],

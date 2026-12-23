@@ -474,7 +474,12 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
        return {row:saved??held,replayed:false}
      }
    }
-   return {row:await hold(c,row,String(stableCode??reason).slice(0,80)),replayed:false}
+   const keepLegacyReason=row.operation!=='service.remove'&&(
+     (stableCode==='SHIFT_NOT_OPEN'&&reason==='Shift closed')||
+     (stableCode==='INSUFFICIENT_STOCK'&&/^Insufficient stock/i.test(reason))
+   )
+   const heldReason=keepLegacyReason?reason:(stableCode??reason)
+   return {row:await hold(c,row,String(heldReason).slice(0,80)),replayed:false}
  }
 }
 

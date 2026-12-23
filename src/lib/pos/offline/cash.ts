@@ -53,7 +53,7 @@ export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
  const taxes=entries.map((e,i)=>calculateItemTaxForCurrency(subMoney(e.row.total,shares[i],currency),currency,e.template,!!rules.taxExempt,'exact'))
  const tax=sumMoney(taxes.map(t=>t.totalTax),currency)
  const policy=rules.service
- const tracked=bill.serviceState!==undefined||bill.serviceRateBps!==undefined
+ const tracked=bill.serviceState!=null||bill.serviceRateBps!=null
  if(policy===null)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
  if(bill.serviceState==='removal_conflict')throw Error('SERVICE_CHARGE_BILL_CHANGED')
  if(tracked&&(!policy||policy.version!==1))throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
@@ -63,7 +63,7 @@ export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
    if(serviceCurrency!==currency)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
  }
  const rateBps=tracked?(bill.serviceRateBps??policy?.rateBps??0):0
- const policyRevision=tracked?(bill.servicePolicyRevision??(policy?String(policy.revision):null)):null
+ const policyRevision=tracked?(bill.servicePolicyRevision!=null?String(bill.servicePolicyRevision):(policy?String(policy.revision):null)):null
  const calculation=tracked?calculateServiceCharge({
    lines:entries.map((e,i)=>({gross:totals[i],discountShare:shares[i],taxBreakdown:taxes[i].breakdown,giftCard:false})),
    rateBps,eligible:bill.orderType==='dine_in'&&policy?.eligible===true,removed,currency,

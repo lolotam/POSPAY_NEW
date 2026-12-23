@@ -74,7 +74,7 @@ function labels(locale: 'ar' | 'en') {
       case 'HANDOFF_SUPERSEDED': return t('handoffSuperseded')
       case 'INSUFFICIENT_STOCK': return t('stock')
       case 'PAYMENT_VERIFICATION_PENDING': return t('payment')
-      default: return creditError(value) ?? t('review')
+      default: return /^Insufficient stock\b/i.test(value) ? t('stock') : (creditError(value) ?? t('review'))
     }
   }
 
