@@ -76,7 +76,6 @@ const UNCOVERED_BASELINE = [
   'payment_terms.payment_terms_tenant_id_fkey->tenants',
   'payment_terms_template_items.payment_terms_template_items_tenant_id_fk->tenants',
   'payment_terms_templates.payment_terms_templates_tenant_id_fkey->tenants',
-  'payroll_runs.payroll_runs_tenant_id_fkey->tenants',
   'period_closing_vouchers.period_closing_vouchers_tenant_id_fkey->tenants',
   // DT-OFFLINE-CREDIT: tenant erasure fails closed (RESTRICT, full rollback) for tenants with offline credit allocations; follow-up ticket
   'pos_offline_credit_allocations.offline_credit_archiver_fk->users',

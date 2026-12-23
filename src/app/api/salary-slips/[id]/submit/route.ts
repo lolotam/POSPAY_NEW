@@ -49,6 +49,7 @@ export async function POST(
         .for('update')
 
       if (!slip) throw new Error('NOT_FOUND')
+      if (slip.evidence !== null) throw new Error('SALON_PAYROLL_WORKFLOW_REQUIRED')
       // Check status AFTER acquiring lock to prevent race conditions
       if (slip.status !== 'draft') throw new Error('INVALID_STATUS')
 
@@ -160,6 +161,12 @@ export async function POST(
     }
     if (err?.message === 'INVALID_STATUS') {
       return NextResponse.json({ error: 'Only draft slips can be submitted' }, { status: 400 })
+    }
+    if (err?.message === 'SALON_PAYROLL_WORKFLOW_REQUIRED') {
+      return NextResponse.json(
+        { error: 'Salon salary slips require the salon payroll workflow', code: 'SALON_PAYROLL_WORKFLOW_REQUIRED' },
+        { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+      )
     }
     logError('api/salary-slips/[id]/submit', error)
     return NextResponse.json({ error: 'Failed to submit salary slip' }, { status: 500 })

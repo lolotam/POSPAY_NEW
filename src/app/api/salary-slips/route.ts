@@ -4,7 +4,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
-import { salarySlips, salarySlipComponents, employeeProfiles } from '@/lib/db/schema'
+import { salarySlips, salarySlipComponents, employeeProfiles, tenants } from '@/lib/db/schema'
 import { eq, and, sql, ilike } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -60,10 +60,13 @@ export async function GET(request: NextRequest) {
         offset,
       })
 
-      return NextResponse.json({
-        data: result,
-        pagination: { page, pageSize, total, totalPages },
-      })
+      return NextResponse.json(
+        {
+          data: result,
+          pagination: { page, pageSize, total, totalPages },
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      )
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
@@ -101,6 +104,18 @@ export async function POST(request: NextRequest) {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      const [storedTenant] = await db
+        .select({ businessType: tenants.businessType })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .limit(1)
+      if (storedTenant?.businessType === 'salon') {
+        return NextResponse.json(
+          { error: 'Salon salary slips require the salon payroll workflow', code: 'SALON_PAYROLL_WORKFLOW_REQUIRED' },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+        )
+      }
 
       const parsed = await validateBody(request, createSalarySlipSchema)
       if (!parsed.success) return parsed.response

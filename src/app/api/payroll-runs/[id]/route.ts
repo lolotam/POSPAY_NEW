@@ -45,7 +45,7 @@ export async function GET(
         orderBy: (s, { asc }) => [asc(s.employeeName)],
       })
 
-      return NextResponse.json({ ...run, salarySlips: slips })
+      return NextResponse.json({ ...run, salarySlips: slips }, { headers: { 'Cache-Control': 'private, no-store' } })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.

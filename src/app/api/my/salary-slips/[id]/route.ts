@@ -27,6 +27,7 @@ export async function GET(
           eq(salarySlips.userId, session.user.id),
           eq(salarySlips.status, 'submitted'),
         ),
+        columns: { evidence: false },
         with: {
           components: { orderBy: (c, { asc }) => [asc(c.sortOrder)] },
         },
@@ -36,7 +37,7 @@ export async function GET(
         return NextResponse.json({ error: 'Salary slip not found' }, { status: 404 })
       }
 
-      return NextResponse.json(slip)
+      return NextResponse.json(slip, { headers: { 'Cache-Control': 'private, no-store' } })
     })
   } catch (error) {
     logError('api/my/salary-slips/[id]', error)

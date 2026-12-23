@@ -61,6 +61,15 @@ export async function POST(
         return { error: NextResponse.json({ error: 'Payroll run not found' }, { status: 404 }) }
       }
 
+      if (run.reviewVersion !== null) {
+        return {
+          error: NextResponse.json(
+            { error: 'Salon payroll runs require the salon payroll workflow', code: 'SALON_PAYROLL_WORKFLOW_REQUIRED' },
+            { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+          ),
+        }
+      }
+
       if (run.status === 'cancelled') {
         return { error: NextResponse.json({ error: 'Payroll run is already cancelled' }, { status: 400 }) }
       }

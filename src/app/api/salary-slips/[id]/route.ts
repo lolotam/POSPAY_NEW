@@ -47,7 +47,7 @@ export async function GET(
         return NextResponse.json({ error: 'Salary slip not found' }, { status: 404 })
       }
 
-      return NextResponse.json(slip)
+      return NextResponse.json(slip, { headers: { 'Cache-Control': 'private, no-store' } })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
@@ -92,6 +92,13 @@ export async function PUT(
 
       if (!existing) {
         return NextResponse.json({ error: 'Salary slip not found' }, { status: 404 })
+      }
+
+      if (existing.evidence !== null) {
+        return NextResponse.json(
+          { error: 'Salon salary slips cannot be edited directly', code: 'SALON_PAYROLL_WORKFLOW_REQUIRED' },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+        )
       }
 
       if (existing.status !== 'draft') {

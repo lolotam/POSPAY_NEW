@@ -61,6 +61,13 @@ export async function POST(
         return NextResponse.json({ error: 'Salary slip not found' }, { status: 404 })
       }
 
+      if (slip.evidence !== null) {
+        return NextResponse.json(
+          { error: 'Salon salary slips require the salon payroll workflow', code: 'SALON_PAYROLL_WORKFLOW_REQUIRED' },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+        )
+      }
+
       if (slip.status === 'cancelled') {
         return NextResponse.json({ error: 'Salary slip is already cancelled' }, { status: 400 })
       }

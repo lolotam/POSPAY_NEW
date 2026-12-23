@@ -41,15 +41,19 @@ export async function GET(request: NextRequest) {
 
       const result = await db.query.salarySlips.findMany({
         where: whereClause,
+        columns: { evidence: false },
         orderBy: (s, { desc }) => [desc(s.payrollYear), desc(s.payrollMonth)],
         limit: pageSize,
         offset,
       })
 
-      return NextResponse.json({
-        data: result,
-        pagination: { page, pageSize, total, totalPages },
-      })
+      return NextResponse.json(
+        {
+          data: result,
+          pagination: { page, pageSize, total, totalPages },
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      )
     })
   } catch (error) {
     logError('api/my/salary-slips', error)

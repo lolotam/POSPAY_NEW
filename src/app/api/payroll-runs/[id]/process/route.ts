@@ -50,6 +50,13 @@ export async function POST(
         return NextResponse.json({ error: 'Payroll run not found' }, { status: 404 })
       }
 
+      if (run.reviewVersion !== null) {
+        return NextResponse.json(
+          { error: 'Salon payroll runs require the salon payroll workflow', code: 'SALON_PAYROLL_WORKFLOW_REQUIRED' },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+        )
+      }
+
       // Check status AFTER acquiring lock to prevent race conditions
       if (run.status !== 'draft') {
         return NextResponse.json({ error: 'Only draft payroll runs can be processed' }, { status: 400 })
