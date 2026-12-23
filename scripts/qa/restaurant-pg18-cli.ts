@@ -1121,7 +1121,10 @@ export async function runPg18Cli(options: {
     if (cancelled || expired) return
     if (reason === 'cancel') cancelled = true
     else expired = true
-    if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+    if (expiryTimer !== undefined) {
+      clearTimeout(expiryTimer)
+      expiryTimer = undefined
+    }
     stopAdmission()
     controller.abort()
     if (workerActive) {
@@ -1365,7 +1368,10 @@ export async function runPg18Cli(options: {
   } catch {
     runResult = null
   } finally {
-    if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+    if (expiryTimer !== undefined) {
+      clearTimeout(expiryTimer)
+      expiryTimer = undefined
+    }
     // Sweep every boundedAwait timer still open so no timer handle survives
     // the run — the process must be able to exit right after this returns.
     for (const timer of activeTimers) clearTimeout(timer)
@@ -1490,12 +1496,19 @@ const main = async (): Promise<void> => {
     // The worker may only ever connect to the disposable namespace.
     validateSafePgIdentifier(leaseDatabaseName, 'database')
     const jestEntry = path.resolve(repoRoot, 'node_modules', 'jest', 'bin', 'jest.js')
+    // `spawn` requires the full `ProcessEnv` shape (NODE_ENV included); the
+    // supervised builder intentionally produces a minimal key set, so the
+    // test-mode marker is added here without widening the builder itself.
+    const spawnEnv: NodeJS.ProcessEnv = {
+      ...workerEnv,
+      NODE_ENV: 'test',
+    }
     // No `signal` on the spawn options: `cancelWorker` solely owns child
     // termination, so the child never receives a double SIGTERM and the
     // parent never sees a spawn-induced AbortError race.
     const child = spawn(process.execPath, [jestEntry, '--ci', '--no-cache', '--runInBand', '--runTestsByPath', suite], {
       cwd: repoRoot,
-      env: workerEnv,
+      env: spawnEnv,
       shell: false,
       stdio: ['ignore', 'ignore', 'ignore'],
     })
@@ -1505,7 +1518,7 @@ const main = async (): Promise<void> => {
         child.once('error', () => {
           reject(new Error('The supervised Jest worker could not be started or lost its supervision channel.'))
         })
-        child.once('exit', (code) => {
+        child.once('exit', (code: number | null) => {
           resolve(typeof code === 'number' ? code : 1)
         })
       })
