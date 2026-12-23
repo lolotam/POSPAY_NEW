@@ -352,3 +352,62 @@ describe('password reset parameters', () => {
     expect(response.headers.get('x-middleware-rewrite')).toBe(`https://salon-a.pospay.test/c/salon-a${expected}`)
   })
 })
+
+describe('forwarded x-pathname request header', () => {
+  it.each([
+    '/c/acme/appointments',
+    '/c/acme/settings/commissions',
+    '/c/acme/my/commissions',
+  ])('forwards x-pathname as a request header for direct local path %s', async pathname => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(new NextRequest(`http://127.0.0.1:3197${pathname}`))
+
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBe(pathname)
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
+  })
+
+  it('forwards the rewritten tenant pathname as a request header and preserves the response header', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValueOnce({ id: 't1', slug: 'acme' })
+
+    const response = await middleware(new NextRequest('https://acme.pospay.test/appointments'))
+
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBe('/c/acme/appointments')
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
+    expect(response.headers.get('x-pathname')).toBe('/c/acme/appointments')
+  })
+
+  it('overwrites a client-spoofed x-pathname header on direct local tenant requests', async () => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(
+      new NextRequest('http://127.0.0.1:3197/c/acme/appointments', {
+        headers: { 'x-pathname': '/c/acme/login' },
+      }),
+    )
+
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBe('/c/acme/appointments')
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
+  })
+
+  it('overwrites a client-spoofed x-pathname header on app domain non-/c/ requests', async () => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(
+      new NextRequest('https://app.pospay.test/account', {
+        headers: { 'x-pathname': '/c/acme/dashboard' },
+      }),
+    )
+
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBe('/account')
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
+  })
+
+  it('forwards the rewritten /pos-register.html pathname for /pos/register', async () => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(new NextRequest('http://127.0.0.1:3197/pos/register'))
+
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://127.0.0.1:3197/pos-register.html')
+    expect(response.headers.get('x-middleware-request-x-pathname')).toBe('/pos-register.html')
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pathname')
+  })
+})
