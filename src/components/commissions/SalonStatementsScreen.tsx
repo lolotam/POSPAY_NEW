@@ -350,6 +350,8 @@ export function SalonStatementsScreen() {
         </>
       )}
 
+      {readOnce && !denied && (
+        <>
       <section className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field>
           <FieldLabel>{t('salonStatements.filters.employee')}</FieldLabel>
@@ -447,12 +449,14 @@ export function SalonStatementsScreen() {
           {t('salonStatements.actions.prepare')}
         </Button>
       </div>
+        </>
+      )}
 
-      {prepareFailed && (
+      {!denied && prepareFailed && (
         <p className="mt-3 text-sm text-destructive">{t('salonStatements.error.prepare')}</p>
       )}
 
-      {noActivity && (
+      {!denied && noActivity && (
         <section className="mt-6">
           <h2 className="text-lg font-semibold">{t('salonStatements.noActivity.title')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">

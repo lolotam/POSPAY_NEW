@@ -1124,6 +1124,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(await res.json()).toEqual({
         accessMode: 'scoped',
         grants: [{ activityId: ACT_1 }, { branchId: BRANCH_B }],
+        updatedAt: expect.any(String),
       })
 
       const [updatedUser, grants, auditRows] = await withoutTenant((tx) =>
@@ -1179,7 +1180,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
         idParams(USER_SCOPED_MGR)
       )
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ accessMode: 'company', grants: [] })
+      expect(await res.json()).toEqual({ accessMode: 'company', grants: [], updatedAt: expect.any(String) })
 
       const [updatedUser, remainingGrants, auditRows] = await withoutTenant((tx) =>
         Promise.all([
@@ -1342,7 +1343,7 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(res.status).toBe(200)
       // The answer of the write carries no grant either (station 1.9, fix
       // round 2, item 7): the request granted nothing that is written.
-      expect(await res.json()).toEqual({ accessMode: 'company', grants: [] })
+      expect(await res.json()).toEqual({ accessMode: 'company', grants: [], updatedAt: expect.any(String) })
 
       const remainingGrants = await withoutTenant((tx) =>
         tx.select().from(schema.userScopes).where(eq(schema.userScopes.userId, USER_SCOPED_MGR))

@@ -357,8 +357,27 @@ export default function StaffFile() {
     if (error === 'DOCUMENT_UNAVAILABLE') return t('messages.documentUnavailable')
     if (error === 'DOCUMENT_CONFLICT') return t('messages.conflict')
     if (error === 'FOREIGN_FILE_DEPENDENCIES') return t('messages.foreignDependencies')
+    if (error === 'INVALID_EXPIRY_DATE') return t('messages.invalidExpiryDate')
+    if (error === 'INVALID_DOCUMENT_TYPE') return t('messages.invalidDocumentType')
+    if (error === 'INVALID_FILE_TYPE') return t('messages.invalidFileType')
+    if (error === 'FILE_TYPE_MISMATCH') return t('messages.fileTypeMismatch')
+    if (error === 'EMPTY_FILE') return t('messages.emptyFile')
+    if (error === 'FILE_TOO_LARGE') return t('messages.fileTooLarge')
+    if (error === 'STORAGE_LIMIT') return t('messages.storageLimit')
+    if (error === 'STORAGE_UNAVAILABLE') return t('messages.storageUnavailable')
+    if (error === 'STAFF_INACTIVE') return t('messages.staffInactive')
     return t('messages.loadFailed')
   }, [error, t])
+
+  function formatFileSize(bytes: number) {
+    if (bytes < 1024) return `${bytes} ${t('sizeUnits.bytes')}`
+    const kb = bytes / 1024
+    if (kb < 1023.95) {
+      return `${kb.toFixed(1).replace(/\.0$/, '')} ${t('sizeUnits.kb')}`
+    }
+    const mb = bytes / (1024 * 1024)
+    return `${mb.toFixed(1).replace(/\.0$/, '')} ${t('sizeUnits.mb')}`
+  }
 
   return (
     <div className="flex flex-col gap-4" data-testid="staff-file">
@@ -402,7 +421,7 @@ export default function StaffFile() {
               setPage(1)
             }}
             aria-label={t('staffMember')}
-            className="h-10 rounded border border-pp-border bg-pp-surface px-2 text-pp-fg"
+            className="min-h-[44px] rounded border border-pp-border bg-pp-surface px-2 text-pp-fg"
           >
             <option value="active">{t('active')}</option>
             <option value="inactive">{t('inactive')}</option>
@@ -532,7 +551,7 @@ export default function StaffFile() {
                   <dt>{t('uploadedAt')}</dt>
                   <dd className="text-pp-fg">{slot.document.uploadedAt.slice(0, 10)}</dd>
                   <dt>{t('fileSize')}</dt>
-                  <dd className="text-pp-fg">{slot.document.fileSize}</dd>
+                  <dd className="text-pp-fg">{formatFileSize(slot.document.fileSize)}</dd>
                 </dl>
               ) : null}
 
@@ -567,7 +586,7 @@ export default function StaffFile() {
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png"
                   aria-label={t('chooseFile')}
-                  className="h-10 text-xs text-pp-fg"
+                  className="min-h-[44px] py-2 text-xs text-pp-fg"
                 />
 
                 <Button

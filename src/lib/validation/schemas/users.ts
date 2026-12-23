@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   emailSchema, passwordSchema, userRoleSchema, businessTypeSchema,
-  optimisticLockSchema, uuidSchema,
+  optimisticLockSchema, uuidSchema, isoDateTimeSchema,
 } from './common'
 import { MAX_COPIES, MAX_MARGIN, PAPER_SIZES, type PaperSize } from '@/lib/print/types'
 
@@ -105,6 +105,7 @@ export const updateUserScopeSchema = z.object({
   accessMode: z.enum(['company', 'scoped']),
   activityIds: z.array(uuidSchema).max(100).default([]),
   branchIds: z.array(uuidSchema).max(500).default([]),
+  expectedUpdatedAt: isoDateTimeSchema.optional(),
 }).strict()
 
 // PUT /api/users/[id]/warehouses

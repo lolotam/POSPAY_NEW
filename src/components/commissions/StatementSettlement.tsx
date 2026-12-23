@@ -6,9 +6,11 @@ import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { Label } from '@ui-sdk/react/label'
 import { toast } from '@/components/ui/toast'
+import { useFormatting } from '@/hooks/useFormatting'
 
 export interface StatementSettlementApproval {
   actorId: string
+  actorName?: string | null
   at: string
 }
 
@@ -54,6 +56,7 @@ export interface StatementSettlementProps {
 
 const PAID_MESSAGE = 'salonStatements.settlement.paid'
 const ERROR_MESSAGE = 'salonStatements.settlement.error.title'
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * The key of the sentence of the catalog of every reason a settlement can be
@@ -85,6 +88,8 @@ interface SettlementConfirmation {
   referenceMissing: boolean
   /** Whether the last attempt was refused. */
   failed: boolean
+  /** The code of the last refusal, when the answer carried one. */
+  errorCode: string | null
 }
 
 // One key per confirmed action (contracts/api.md section 2). The layout of
@@ -117,6 +122,7 @@ export function StatementSettlement({
   onRefresh,
 }: StatementSettlementProps) {
   const t = useTranslations('commissions')
+  const { formatInstant } = useFormatting()
   const referenceId = useId()
 
   // The confirmation and the recorded payment belong to the statement they
@@ -132,6 +138,7 @@ export function StatementSettlement({
   const reference = attempt?.reference ?? ''
   const referenceMissing = attempt?.referenceMissing ?? false
   const failed = attempt?.failed ?? false
+  const errorCode = attempt?.errorCode ?? null
 
   const recorded = settled !== null && settled.id === statement.id ? settled.body : null
   const paid = recorded !== null || statement.status === 'PAID'
@@ -155,6 +162,19 @@ export function StatementSettlement({
 
   const canPay = !paid && statement.canPay && statement.settlementEligible
 
+  const trimmedActorId = statement.approval?.actorId.trim() ?? ''
+  const approverDisplay = statement.approval
+    ? statement.approval.actorName?.trim() ||
+      (trimmedActorId.length > 0 && !UUID_PATTERN.test(trimmedActorId)
+        ? trimmedActorId
+        : t('salonStatements.settlement.approverFallback'))
+    : null
+
+  const failureMessageKey =
+    errorCode === 'ACCOUNTING_CONFIGURATION_REQUIRED'
+      ? 'salonStatements.settlement.error.accountingConfigRequired'
+      : ERROR_MESSAGE
+
   // The reason of an unavailable settlement is read in the language of the
   // reader: the code of the answer names it, and the catalog holds the
   // sentence. A client that knows no code still reads the sentence of the
@@ -174,6 +194,7 @@ export function StatementSettlement({
       reference: '',
       referenceMissing: false,
       failed: false,
+      errorCode: null,
     })
   }, [statement.id])
 
@@ -193,6 +214,7 @@ export function StatementSettlement({
         return {
           ...current,
           reference: value,
+          referenceMissing: value.trim().length > 0 ? false : current.referenceMissing,
           key: changed && current.failed ? newIdempotencyKey() : current.key,
         }
       })
@@ -245,15 +267,24 @@ export function StatementSettlement({
         return
       }
 
+      const code =
+        typeof (body as { code?: unknown } | null)?.code === 'string'
+          ? (body as { code: string }).code
+          : null
+
       // The confirmation stays open: the payer keeps the reference and the key,
       // so the retry is the same confirmed action.
       setConfirmation((current) =>
-        current === null ? current : { ...current, failed: true },
+        current === null ? current : { ...current, failed: true, errorCode: code },
       )
-      toast.error(t(ERROR_MESSAGE))
+      const msgKey =
+        code === 'ACCOUNTING_CONFIGURATION_REQUIRED'
+          ? 'salonStatements.settlement.error.accountingConfigRequired'
+          : ERROR_MESSAGE
+      toast.error(t(msgKey))
     } catch {
       setConfirmation((current) =>
-        current === null ? current : { ...current, failed: true },
+        current === null ? current : { ...current, failed: true, errorCode: null },
       )
       toast.error(t(ERROR_MESSAGE))
     }
@@ -268,7 +299,7 @@ export function StatementSettlement({
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
         <div className="flex gap-2">
           <dt className="text-muted-foreground">
-            {t('salonStatements.settlement.amount')}
+            {paid ? t('salonStatements.settlement.amount') : t('salonStatements.settlement.payableAmount')}
           </dt>
           <dd>{shownPayable}</dd>
         </div>
@@ -291,8 +322,8 @@ export function StatementSettlement({
             <dt className="text-muted-foreground">
               {t('salonStatements.settlement.approval')}
             </dt>
-            <dd>{statement.approval.actorId}</dd>
-            <dd>{statement.approval.at}</dd>
+            <dd>{approverDisplay}</dd>
+            <dd>{formatInstant(statement.approval.at)}</dd>
           </div>
         )}
       </dl>
@@ -339,7 +370,7 @@ export function StatementSettlement({
       )}
 
       {failed && (
-        <p className="mt-3 text-sm text-destructive">{t(ERROR_MESSAGE)}</p>
+        <p className="mt-3 text-sm text-destructive">{t(failureMessageKey)}</p>
       )}
 
       {referenceMissing && (

@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { toast } from '@/components/ui/toast'
+import { useFormatting } from '@/hooks/useFormatting'
 
 export interface StatementApprovalCarrySource {
   id: string
@@ -100,6 +101,7 @@ export function StatementApproval({
   showIdentity = true,
 }: StatementApprovalProps) {
   const t = useTranslations('commissions')
+  const { formatInstant } = useFormatting()
   const params = useParams<{ slug?: string }>()
   const slug = params?.slug ?? ''
 
@@ -319,7 +321,7 @@ export function StatementApproval({
               <dt className="text-muted-foreground">
                 {t('salonStatements.approval.cutoff')}
               </dt>
-              <dd>{cutoffAt}</dd>
+              <dd>{formatInstant(cutoffAt)}</dd>
             </div>
           </dl>
         </section>

@@ -33,7 +33,7 @@ interface PayableItem {
   currency: string
   amountDue: string
   payableAmount: string | null
-  approval: { actorId: string; at: string } | null
+  approval: { actorId: string; actorName?: string | null; at: string } | null
   settlementEligible: boolean
   unavailableReason: string | null
   /** The code of the reason, beside the sentence of the server. */
@@ -220,7 +220,7 @@ export function CommissionSettlementsScreen() {
                   {t('salonStatements.columns.due')}
                 </th>
                 <th scope="col" className="px-3 py-2 text-start font-medium">
-                  {t('salonStatements.settlement.amount')}
+                  {t('salonStatements.settlement.payableAmount')}
                 </th>
                 <th scope="col" className="px-3 py-2 text-start font-medium">
                   {t('salonStatements.actions.open')}

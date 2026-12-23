@@ -109,9 +109,16 @@ jest.mock('@/lib/staff-documents/documents', () => {
 import {
   readStaffDocumentObject,
   removeStaffDocumentObject,
+  staffDocumentInternalLocator,
+  staffDocumentObjectKey,
   storeStaffDocumentObject,
 } from '@/lib/staff-documents/storage'
 import { fileStaffDocument, StaffDocumentError } from '@/lib/staff-documents/documents'
+import {
+  STAFF_DOCUMENT_REMINDER_MESSAGE_KEY,
+  STAFF_DOCUMENT_REMINDER_TITLE_KEY,
+} from '@/lib/staff-documents/notification-copy'
+import { STAFF_DOCUMENT_NOTIFICATION_TYPE } from '@/lib/staff-documents/types'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 
 type RouteParams = { userId: string; documentId?: string }
@@ -1227,6 +1234,432 @@ describe('the download of a document of the staff file (station 4.13, T038)', ()
 })
 
 // The database of the suite closes after every describe of the file.
+describe('010 AC19 renewal failure matrix under 010 SC-008 (station 4.13, T079)', () => {
+  const STAFF_RENEW = '88888888-8888-4888-8888-888888888699'
+  const ORIGINAL_EXPIRY = '2028-06-15'
+  const SOON_EXPIRY = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
+
+  let originalDocId = ''
+  let originalObjectKey = ''
+  let originalFileSize = 0
+  let originalReminderId = ''
+  let originalNotificationId = ''
+  let baselineStorageBytes = 0
+
+  async function readRevisionSnapshot() {
+    const docs = await pglite.query<{
+      id: string
+      expires_on: string
+      object_key: string
+      file_size: number
+      mime_type: string
+    }>(
+      `SELECT id, expires_on::text AS expires_on, object_key, file_size, mime_type
+         FROM public.staff_documents
+        WHERE tenant_id = $1 AND user_id = $2 AND document_type = 'residence_permit'`,
+      [TENANT_A, STAFF_RENEW],
+    )
+    const reminders = await pglite.query<{ id: string; notification_id: string }>(
+      `SELECT id, notification_id FROM public.staff_document_reminders WHERE document_id = $1`,
+      [originalDocId],
+    )
+    const notifications = await pglite.query<{
+      id: string
+      account_id: string
+      type: string
+      title: string
+      message: string
+      link: string | null
+      is_read: boolean
+      metadata: Record<string, unknown>
+    }>(
+      `SELECT id, account_id, type, title, message, link, is_read, metadata
+         FROM public.account_notifications
+        WHERE id = $1`,
+      [originalNotificationId],
+    )
+    const usage = await pglite.query<{ file_storage_bytes: string }>(
+      `SELECT file_storage_bytes::text AS file_storage_bytes FROM public.tenant_usage WHERE tenant_id = $1`,
+      [TENANT_A],
+    )
+    return {
+      doc: docs.rows[0] ?? null,
+      reminderIds: reminders.rows.map((r) => r.id),
+      notificationIds: reminders.rows.map((r) => r.notification_id),
+      notifications: notifications.rows,
+      storageBytes: Number(usage.rows[0]?.file_storage_bytes ?? 0),
+    }
+  }
+
+  async function expectOriginalPreserved(expectedStorageBytes = baselineStorageBytes) {
+    const snap = await readRevisionSnapshot()
+    expect(snap.doc).toEqual({
+      id: originalDocId,
+      expires_on: ORIGINAL_EXPIRY,
+      object_key: originalObjectKey,
+      file_size: originalFileSize,
+      mime_type: 'application/pdf',
+    })
+    expect(snap.reminderIds).toEqual([originalReminderId])
+    expect(snap.notificationIds).toEqual([originalNotificationId])
+    expect(snap.notifications).toEqual([
+      {
+        id: originalNotificationId,
+        account_id: ACCOUNT_OWNER_A,
+        type: STAFF_DOCUMENT_NOTIFICATION_TYPE,
+        title: STAFF_DOCUMENT_REMINDER_TITLE_KEY,
+        message: STAFF_DOCUMENT_REMINDER_MESSAGE_KEY,
+        link: `/c/salon-a-4614/login?destination=staff-documents&company=${TENANT_A}`,
+        is_read: false,
+        metadata: { thresholdDays: '30' },
+      },
+    ])
+    expect(snap.storageBytes).toBe(expectedStorageBytes)
+  }
+
+  function expectStagedOrphanCleaned() {
+    expect(storeStaffDocumentObject).toHaveBeenCalledTimes(1)
+    const [storedTenantId, revisionId, extension] = (
+      storeStaffDocumentObject as jest.Mock
+    ).mock.calls[0] as [string, string, string]
+    expect(storedTenantId).toBe(TENANT_A)
+    const stagedKey = staffDocumentObjectKey(storedTenantId, revisionId, extension)
+    expect(stagedKey).not.toBe(originalObjectKey)
+
+    expect(deleteObjectIfUnreferenced).toHaveBeenCalledTimes(1)
+    const [deletedTenantId, deletedLocator, deletedSlug, deletedReason, deletedOptions] = (
+      deleteObjectIfUnreferenced as jest.Mock
+    ).mock.calls[0] as [string, string, string, string, { allowReservedKeySpace?: boolean }]
+    expect(deletedTenantId).toBe(TENANT_A)
+    expect(deletedLocator).toBe(staffDocumentInternalLocator(stagedKey))
+    expect(deletedLocator).not.toBe(staffDocumentInternalLocator(originalObjectKey))
+    expect(deletedSlug).toBe('')
+    expect(deletedReason).toBe('staff_documents.staged')
+    expect(deletedOptions).toEqual({ allowReservedKeySpace: true })
+    expect(removeStaffDocumentObject).not.toHaveBeenCalled()
+  }
+
+  function replacementForm(
+    file: File,
+    expiresOn = '2029-12-31',
+  ): FormData {
+    const form = new FormData()
+    form.set('documentType', 'residence_permit')
+    form.set('expiresOn', expiresOn)
+    form.set('expectedDocumentId', originalDocId)
+    form.set('confirmReplacement', 'true')
+    form.set('file', file)
+    return form
+  }
+
+  beforeAll(async () => {
+    await pglite.exec(
+      `INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+       VALUES ('${STAFF_RENEW}', '${TENANT_A}', 'renew-matrix@salon4614.test', 'h', 'Renew Matrix', 'technician', 'company', true)`,
+    )
+    currentSession = sessionOf(OWNER_A, TENANT_A, ACCOUNT_OWNER_A)
+
+    const initial = new FormData()
+    initial.set('documentType', 'residence_permit')
+    initial.set('expiresOn', ORIGINAL_EXPIRY)
+    initial.set('file', filePart('original.pdf', 'application/pdf', pdfBytes()))
+
+    const res = await callRoute(
+      UPLOAD_ROUTE,
+      'POST',
+      uploadRequest(`/api/hr/staff-documents/${STAFF_RENEW}/upload`, initial),
+      { userId: STAFF_RENEW },
+    )
+    expect(res.status).toBe(201)
+    const body = await res.json()
+    originalDocId = body.document.id
+    originalFileSize = body.document.fileSize
+
+    const row = await pglite.query<{ object_key: string }>(
+      `SELECT object_key FROM public.staff_documents WHERE id = $1`,
+      [originalDocId],
+    )
+    originalObjectKey = row.rows[0].object_key
+
+    const reminder = await pglite.transaction(async (tx) => {
+      await tx.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A])
+      return tx.query<{ id: string; notification_id: string }>(
+        `INSERT INTO public.staff_document_reminders
+           (id, tenant_id, document_id, recipient_user_id, recipient_account_id, threshold_days, message_key, message_params)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 30, 'staff.documents.expiryReminder', '{"thresholdDays":"30"}')
+         RETURNING id, notification_id`,
+        [TENANT_A, originalDocId, OWNER_A, ACCOUNT_OWNER_A],
+      )
+    })
+    originalReminderId = reminder.rows[0].id
+    originalNotificationId = reminder.rows[0].notification_id
+
+    const usage = await pglite.query<{ file_storage_bytes: string }>(
+      `SELECT file_storage_bytes::text AS file_storage_bytes FROM public.tenant_usage WHERE tenant_id = $1`,
+      [TENANT_A],
+    )
+    baselineStorageBytes = Number(usage.rows[0]?.file_storage_bytes ?? 0)
+  })
+
+  afterAll(async () => {
+    if (originalDocId) {
+      await pglite.exec(
+        `DELETE FROM public.account_notifications WHERE id IN (SELECT notification_id FROM public.staff_document_reminders WHERE document_id = '${originalDocId}')`,
+      )
+      await pglite.exec(`DELETE FROM public.staff_document_reminders WHERE document_id = '${originalDocId}'`)
+      await pglite.exec(`DELETE FROM public.file_audit_logs WHERE details->>'documentId' = '${originalDocId}'`)
+    }
+    if (originalNotificationId) {
+      await pglite.exec(`DELETE FROM public.account_notifications WHERE id = '${originalNotificationId}'`)
+    }
+    await pglite.exec(`DELETE FROM public.staff_documents WHERE user_id = '${STAFF_RENEW}'`)
+    await pglite.exec(`DELETE FROM public.users WHERE id = '${STAFF_RENEW}'`)
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    currentSession = sessionOf(OWNER_A, TENANT_A, ACCOUNT_OWNER_A)
+  })
+
+  it.each([
+    ['INVALID_FILE_TYPE', filePart('bad.html', 'text/html', htmlBytes()), 400],
+    ['FILE_TYPE_MISMATCH', filePart('bad.txt', 'text/plain', pdfBytes()), 400],
+    ['EMPTY_FILE', filePart('empty.pdf', 'application/pdf', new Uint8Array(0)), 400],
+  ] as const)(
+    'preserves old revision when renewal fails with %s before storage upload',
+    async (expectedCode, file, expectedStatus) => {
+      const res = await callRoute(
+        UPLOAD_ROUTE,
+        'POST',
+        uploadRequest(`/api/hr/staff-documents/${STAFF_RENEW}/upload`, replacementForm(file)),
+        { userId: STAFF_RENEW },
+      )
+
+      expect(res.status).toBe(expectedStatus)
+      expect((await res.json()).code).toBe(expectedCode)
+      expect(storeStaffDocumentObject).not.toHaveBeenCalled()
+      expect(deleteObjectIfUnreferenced).not.toHaveBeenCalled()
+      await expectOriginalPreserved()
+    },
+  )
+
+  it('preserves old revision when renewal exceeds the file size bound (FILE_TOO_LARGE)', async () => {
+    const req = new NextRequest(
+      `http://localhost/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'multipart/form-data; boundary=----renew-large',
+          'content-length': '999999999',
+        },
+      },
+    )
+
+    const res = await callRoute(UPLOAD_ROUTE, 'POST', req, { userId: STAFF_RENEW })
+
+    expect(res.status).toBe(413)
+    expect((await res.json()).code).toBe('FILE_TOO_LARGE')
+    expect(storeStaffDocumentObject).not.toHaveBeenCalled()
+    await expectOriginalPreserved()
+  })
+
+  it('preserves old revision when renewal exceeds tenant storage quota (STORAGE_LIMIT)', async () => {
+    await pglite.exec(
+      `UPDATE public.tenants SET file_storage_cap_override_bytes = 10 WHERE id = '${TENANT_A}'`,
+    )
+    try {
+      const res = await callRoute(
+        UPLOAD_ROUTE,
+        'POST',
+        uploadRequest(
+          `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+          replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes())),
+        ),
+        { userId: STAFF_RENEW },
+      )
+
+      expect(res.status).toBe(402)
+      expect((await res.json()).code).toBe('STORAGE_LIMIT')
+      expect(storeStaffDocumentObject).not.toHaveBeenCalled()
+      await expectOriginalPreserved()
+    } finally {
+      await pglite.exec(
+        `UPDATE public.tenants SET file_storage_cap_override_bytes = NULL WHERE id = '${TENANT_A}'`,
+      )
+    }
+  })
+
+  it('preserves old revision when private storage upload fails (STORAGE_UNAVAILABLE)', async () => {
+    ;(storeStaffDocumentObject as jest.Mock).mockRejectedValueOnce(new Error('R2 down'))
+
+    const res = await callRoute(
+      UPLOAD_ROUTE,
+      'POST',
+      uploadRequest(
+        `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+        replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes())),
+      ),
+      { userId: STAFF_RENEW },
+    )
+
+    expect(res.status).toBe(503)
+    expect((await res.json()).code).toBe('STORAGE_UNAVAILABLE')
+    expect(deleteObjectIfUnreferenced).not.toHaveBeenCalled()
+    await expectOriginalPreserved()
+  })
+
+  it('preserves old revision when actor lacks manageStaffDocuments permission', async () => {
+    currentSession = sessionOf(MANAGER_A, TENANT_A, ACCOUNT_MANAGER_A)
+
+    const res = await callRoute(
+      UPLOAD_ROUTE,
+      'POST',
+      uploadRequest(
+        `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+        replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes())),
+      ),
+      { userId: STAFF_RENEW },
+    )
+
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('PERMISSION_NOT_HELD')
+    expect(storeStaffDocumentObject).not.toHaveBeenCalled()
+    expect(deleteObjectIfUnreferenced).not.toHaveBeenCalled()
+    expect(removeStaffDocumentObject).not.toHaveBeenCalled()
+    await expectOriginalPreserved()
+  })
+
+  it('rolls back and cleans up the staged orphan on DB transaction failure', async () => {
+    ;(fileStaffDocument as jest.Mock).mockRejectedValueOnce(new Error('simulated db failure'))
+
+    const res = await callRoute(
+      UPLOAD_ROUTE,
+      'POST',
+      uploadRequest(
+        `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+        replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes())),
+      ),
+      { userId: STAFF_RENEW },
+    )
+
+    expect(res.status).toBe(500)
+    expectStagedOrphanCleaned()
+    await expectOriginalPreserved()
+  })
+
+  it('rolls back and cleans up the staged orphan on audit log write failure', async () => {
+    await pglite.exec(`
+      CREATE OR REPLACE FUNCTION public.fail_staff_doc_replace_audit()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.action = 'staff_document_replaced' THEN
+          RAISE EXCEPTION 'simulated audit write failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$;
+      DROP TRIGGER IF EXISTS trg_fail_staff_doc_replace_audit ON public.file_audit_logs;
+      CREATE TRIGGER trg_fail_staff_doc_replace_audit
+      BEFORE INSERT ON public.file_audit_logs
+      FOR EACH ROW EXECUTE FUNCTION public.fail_staff_doc_replace_audit();
+    `)
+    try {
+      const res = await callRoute(
+        UPLOAD_ROUTE,
+        'POST',
+        uploadRequest(
+          `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+          replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes())),
+        ),
+        { userId: STAFF_RENEW },
+      )
+
+      expect(res.status).toBe(500)
+      expectStagedOrphanCleaned()
+      await expectOriginalPreserved()
+    } finally {
+      await pglite.exec(`
+        DROP TRIGGER IF EXISTS trg_fail_staff_doc_replace_audit ON public.file_audit_logs;
+        DROP FUNCTION IF EXISTS public.fail_staff_doc_replace_audit();
+      `)
+    }
+  })
+
+  it('rolls back and cleans up the staged orphan on immediate reminder publication failure', async () => {
+    await pglite.exec(`
+      CREATE OR REPLACE FUNCTION public.fail_staff_doc_reminder_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'simulated reminder publication failure';
+      END;
+      $$;
+      DROP TRIGGER IF EXISTS trg_fail_staff_doc_reminder_insert ON public.staff_document_reminders;
+      CREATE TRIGGER trg_fail_staff_doc_reminder_insert
+      BEFORE INSERT ON public.staff_document_reminders
+      FOR EACH ROW EXECUTE FUNCTION public.fail_staff_doc_reminder_insert();
+    `)
+    try {
+      const res = await callRoute(
+        UPLOAD_ROUTE,
+        'POST',
+        uploadRequest(
+          `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+          replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes()), SOON_EXPIRY),
+        ),
+        { userId: STAFF_RENEW },
+      )
+
+      expect(res.status).toBe(500)
+      expectStagedOrphanCleaned()
+      await expectOriginalPreserved()
+    } finally {
+      await pglite.exec(`
+        DROP TRIGGER IF EXISTS trg_fail_staff_doc_reminder_insert ON public.staff_document_reminders;
+        DROP FUNCTION IF EXISTS public.fail_staff_doc_reminder_insert();
+      `)
+    }
+  })
+
+  it('rolls back and cleans up the staged orphan on FOREIGN_FILE_DEPENDENCIES refusal', async () => {
+    const fileId = '77777777-7777-4777-8777-777777784699'
+    const versionId = '77777777-7777-4777-8777-777777794699'
+    try {
+      await pglite.query(
+        `INSERT INTO public.files (id, tenant_id, file_name, file_url, file_size, file_type, uploaded_by, attached_to_type, attached_to_id)
+         VALUES ($1, $2, 'original.pdf', $3, 12, 'application/pdf', $4, 'staff_document', $5)`,
+        [fileId, TENANT_A, originalObjectKey, OWNER_A, originalDocId],
+      )
+      await pglite.query(
+        `INSERT INTO public.file_versions (id, tenant_id, file_id, version_number, file_url, file_size)
+         VALUES ($1, $2, $3, 1, $4, 12)`,
+        [versionId, TENANT_B, fileId, originalObjectKey],
+      )
+      const res = await callRoute(
+        UPLOAD_ROUTE,
+        'POST',
+        uploadRequest(
+          `/api/hr/staff-documents/${STAFF_RENEW}/upload`,
+          replacementForm(filePart('new.jpg', 'image/jpeg', jpegBytes())),
+        ),
+        { userId: STAFF_RENEW },
+      )
+
+      expect(res.status).toBe(409)
+      expect((await res.json()).code).toBe('FOREIGN_FILE_DEPENDENCIES')
+      const files = await pglite.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM public.files WHERE id = $1`,
+        [fileId],
+      )
+      expect(files.rows[0].count).toBe(1)
+      expectStagedOrphanCleaned()
+      await expectOriginalPreserved(baselineStorageBytes + 12)
+    } finally {
+      await pglite.exec(`DELETE FROM public.file_versions WHERE id = '${versionId}'`)
+      await pglite.exec(`DELETE FROM public.files WHERE id = '${fileId}'`)
+    }
+  })
+})
+
 afterAll(async () => {
   if (pglite) await pglite.close()
 })

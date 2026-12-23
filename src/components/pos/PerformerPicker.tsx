@@ -50,9 +50,23 @@ export function PerformerPicker({
 }: PerformerPickerProps) {
   const t = useTranslations('pos.cart')
   const [pending, setPending] = useState<string | null>(null)
+  const [draftShares, setDraftShares] = useState<Record<string, string>>({})
 
-  const total = performers.reduce((sum, performer) => sum + performer.shareBps, 0)
-  const complete = total === PERFORMER_SHARE_TOTAL_BPS
+  const total = performers.reduce((sum, performer) => {
+    if (performer.userId in draftShares) {
+      const raw = draftShares[performer.userId].trim()
+      const pct = raw === '' ? NaN : parseFloat(raw)
+      return sum + (Number.isFinite(pct) ? Math.round(pct * 100) : 0)
+    }
+    return sum + performer.shareBps
+  }, 0)
+  const hasInvalidDraft = performers.some((performer) => {
+    if (!(performer.userId in draftShares)) return false
+    const raw = draftShares[performer.userId].trim()
+    const pct = raw === '' ? NaN : parseFloat(raw)
+    return !Number.isFinite(pct) || pct < MIN_SHARE_PERCENT || pct > MAX_SHARE_PERCENT
+  })
+  const complete = !hasInvalidDraft && total === PERFORMER_SHARE_TOTAL_BPS
   const available = staff.filter((member) => !performers.some((p) => p.userId === member.id))
 
   // Station 4.3: the people of the line are shown with the biggest share
@@ -70,11 +84,13 @@ export function PerformerPicker({
     if (readOnly) return
     // Station 4.3: a line carries at most ten people.
     if (performers.length >= MAX_PERFORMERS_PER_LINE) return
+    setDraftShares({})
     onChange(splitPerformersEvenly([...performers, { userId, shareBps: 0 }]))
   }
 
   function removePerformer(userId: string) {
     if (readOnly) return
+    setDraftShares({})
     const next = performers.filter((performer) => performer.userId !== userId)
     // A line with one person left is served by that person alone.
     onChange(next.length === 1
@@ -89,11 +105,10 @@ export function PerformerPicker({
    * the field is clamped, so a share of 0% or of 110% never reaches the
    * server and never opens the payment.
    */
-  function setShare(userId: string, percent: number, field?: HTMLInputElement) {
+  function setShare(userId: string, percent: number) {
     if (readOnly) return
     const clamped = Math.min(Math.max(percent, MIN_SHARE_PERCENT), MAX_SHARE_PERCENT)
     const shareBps = Math.min(Math.max(Math.round(clamped * 100), 1), PERFORMER_SHARE_TOTAL_BPS)
-    if (field) field.value = (shareBps / 100).toFixed(2)
     onChange(performers.map((performer) =>
       performer.userId === userId ? { ...performer, shareBps } : performer,
     ))
@@ -137,18 +152,23 @@ export function PerformerPicker({
                     min={0.01}
                     max={100}
                     disabled={readOnly}
-                    key={`share-${performer.userId}-${performer.shareBps}`}
-                    defaultValue={performer.shareBps / 100}
+                    key={`share-${performer.userId}`}
+                    value={draftShares[performer.userId] ?? String(performer.shareBps / 100)}
+                    onChange={(e) => {
+                      const val = e.currentTarget.value
+                      setDraftShares((prev) => ({ ...prev, [performer.userId]: val }))
+                    }}
                     onBlur={(e) => {
                       const raw = e.currentTarget.value.trim()
+                      setDraftShares((prev) => {
+                        if (!(performer.userId in prev)) return prev
+                        const next = { ...prev }
+                        delete next[performer.userId]
+                        return next
+                      })
                       const percent = raw === '' ? NaN : parseFloat(raw)
-                      if (!Number.isFinite(percent)) {
-                        // The field was emptied: the share of the line stays
-                        // what it was, and the field shows it again.
-                        e.currentTarget.value = (performer.shareBps / 100).toFixed(2)
-                        return
-                      }
-                      setShare(performer.userId, percent, e.currentTarget)
+                      if (!Number.isFinite(percent)) return
+                      setShare(performer.userId, percent)
                     }}
                     onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                     aria-label={t('shareLabel', { name: member?.fullName ?? performer.fullName ?? performer.userId })}
@@ -206,6 +226,10 @@ export function PerformerPicker({
             </SelectContent>
           </Select>
         </div>
+      )}
+
+      {!readOnly && staff.length === 0 && (
+        <p className="mt-2 text-xs text-pp-fg-muted">{t('noBranchStaff')}</p>
       )}
     </div>
   )

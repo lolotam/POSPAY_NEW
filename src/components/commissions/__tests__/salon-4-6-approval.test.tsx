@@ -54,6 +54,7 @@
 
 import type { ComponentType } from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { createFormatting, FALLBACK_TIME_ZONE, resolveDateFormat } from '@/i18n/formatting'
 import { renderWithIntl } from '@/test-utils/intl'
 
 jest.mock('next/navigation', () => ({
@@ -75,6 +76,18 @@ const REVIEW_DIGEST = '313233343536373839303132333435363738393031323334353637383
 const CUTOFF = '2026-11-30T21:00:00.000Z'
 
 type Locale = 'ar' | 'en'
+
+function expectedInstant(locale: Locale, iso: string): string {
+  return createFormatting({
+    locale,
+    channel: 'screen',
+    dateFormat: resolveDateFormat(null, locale),
+    timeFormat: null,
+    timeZone: FALLBACK_TIME_ZONE,
+    currency: null,
+    referenceTime: new Date(),
+  }).formatInstant(iso)
+}
 
 /** The message of one key of the commissions catalog of a language. */
 function message(locale: Locale, path: string): string {
@@ -231,7 +244,10 @@ describe('station 4.6 US2: the approval interaction of the salon commission stat
     ).toBeInTheDocument()
     expect(screen.getByText(message('en', 'salonStatements.approval.cutoff'))).toBeInTheDocument()
     // The instant the server returned, as the screens of the station render dates.
-    expect(screen.getByText(/2026-11-30T21:00:00/)).toBeInTheDocument()
+    const cutoffLabel = screen.getByText(message('en', 'salonStatements.approval.cutoff'))
+    const cutoffValue = cutoffLabel.nextElementSibling?.textContent?.trim() ?? ''
+    expect(cutoffValue).toBe(expectedInstant('en', CUTOFF))
+    expect(cutoffValue).not.toMatch(/2026-11-30T21:00:00/)
 
     // Reading the explanation is not an approval: nothing was sent.
     expect(calls).toHaveLength(0)
@@ -254,7 +270,10 @@ describe('station 4.6 US2: the approval interaction of the salon commission stat
 
     await waitFor(() => expect(posts()).toHaveLength(1))
     expect(await screen.findByText(message('en', 'salonStatements.approval.monthOpen.title'))).toBeInTheDocument()
-    expect(screen.getByText(/2026-11-30T21:00:00/)).toBeInTheDocument()
+    const cutoffLabel = screen.getByText(message('en', 'salonStatements.approval.cutoff'))
+    const cutoffValue = cutoffLabel.nextElementSibling?.textContent?.trim() ?? ''
+    expect(cutoffValue).toBe(expectedInstant('en', CUTOFF))
+    expect(cutoffValue).not.toMatch(/2026-11-30T21:00:00/)
     expect(screen.queryByText(message('en', 'salonStatements.approval.approved'))).toBeNull()
     expect(onApproved).not.toHaveBeenCalled()
   })
