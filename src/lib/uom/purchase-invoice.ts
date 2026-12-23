@@ -283,40 +283,96 @@ export async function linkedDraft(db: TenantDb, session: CompanySession, id: str
   return { order, state, draft }
 }
 
+// The shared claim write of the PO-linked draft edit paths: both callers have
+// already taken the PO lock through linkedDraft and hold the tenant currency.
+async function applyClaimInTx(session: CompanySession, db: TenantDb, client: UomQueryable,
+  afterCommit: (effect: () => void) => void, linked: NonNullable<Awaited<ReturnType<typeof linkedDraft>>>,
+  c: string, id: string, claim: Claims[number], itemId?: string) {
+  const { tenantId, id: actor } = session.user
+  const branchScope = scopeOf(session)
+  const { state, draft, order } = linked
+  if (itemId) {
+    const old = state.billed.find(b => b.purchaseId === id && b.id === itemId)
+    check(old && old.purchaseReceiptItemId === claim.purchaseReceiptItemId)
+    state.billed = state.billed.filter(b => b !== old)
+  }
+  await parents(db, tenantId, actor, order.supplierId)
+  const locks = await prepareStock(db, client, order, state.lines.flatMap(l => l.itemId ? [l.itemId] : []), [], [])
+  const { lines: [line] } = await allocateClaims(client, order, state, locks, c, id, [claim], false)
+  const [saved] = itemId ? await db.update(purchaseItems).set({ ...line, id: itemId }).where(and(
+    eq(purchaseItems.tenantId, tenantId), eq(purchaseItems.purchaseId, id), eq(purchaseItems.id, itemId))).returning()
+    : await db.insert(purchaseItems).values(line).returning()
+  state.billed.push(saved)
+  const sums = totals(state.billed.filter(b => b.purchaseId === id).map(b => evidence(b.allocatedComponents, c, b.total)), c)
+  const [header] = await db.update(purchases).set({ ...sums, updatedAt: new Date() }).where(and(
+    eq(purchases.tenantId, tenantId), eq(purchases.branchId, draft.branchId), eq(purchases.id, id))).returning()
+  await progress(db, branchScope, order, state, c)
+  const branchId = draft.branchId
+  afterCommit(() => logAndBroadcast(tenantId, 'purchase', 'updated', id, { branchIds: [branchId] }))
+  afterCommit(() => logAndBroadcast(tenantId, 'purchase-order', 'updated', order.id, { branchIds: [branchId] }))
+  return NextResponse.json({ ...saved, success: true, purchaseUpdatedAt: header.updatedAt })
+}
+
 export async function editClaim(id: string, claim: Claims[number], itemId?: string) {
   const response = await purchaseTransaction(async (session, db, client, afterCommit) => {
     const denied = requirePermission(session, 'managePurchases')
     if (denied) return denied
-    const { tenantId, id: actor } = session.user
+    const { tenantId } = session.user
     const quota = await requireQuota(tenantId, 'standard', undefined, db)
     if (quota) return quota
-    const branchScope = scopeOf(session)
     const linked = await linkedDraft(db, session, id)
     check(linked)
-    const { state, draft, order } = linked
     const c = await getTenantCurrency(db, tenantId)
-    if (itemId) {
-      const old = state.billed.find(b => b.purchaseId === id && b.id === itemId)
-      check(old && old.purchaseReceiptItemId === claim.purchaseReceiptItemId)
-      state.billed = state.billed.filter(b => b !== old)
-    }
-    await parents(db, tenantId, actor, order.supplierId)
-    const locks = await prepareStock(db, client, order, state.lines.flatMap(l => l.itemId ? [l.itemId] : []), [], [])
-    const { lines: [line] } = await allocateClaims(client, order, state, locks, c, id, [claim], false)
-    const [saved] = itemId ? await db.update(purchaseItems).set({ ...line, id: itemId }).where(and(
-      eq(purchaseItems.tenantId, tenantId), eq(purchaseItems.purchaseId, id), eq(purchaseItems.id, itemId))).returning()
-      : await db.insert(purchaseItems).values(line).returning()
-    state.billed.push(saved)
-    const sums = totals(state.billed.filter(b => b.purchaseId === id).map(b => evidence(b.allocatedComponents, c, b.total)), c)
-    const [header] = await db.update(purchases).set({ ...sums, updatedAt: new Date() }).where(and(
-      eq(purchases.tenantId, tenantId), eq(purchases.branchId, draft.branchId), eq(purchases.id, id))).returning()
-    await progress(db, branchScope, order, state, c)
-    const branchId = draft.branchId
-    afterCommit(() => logAndBroadcast(tenantId, 'purchase', 'updated', id, { branchIds: [branchId] }))
-    afterCommit(() => logAndBroadcast(tenantId, 'purchase-order', 'updated', order.id, { branchIds: [branchId] }))
-    return NextResponse.json({ ...saved, success: true, purchaseUpdatedAt: header.updatedAt })
+    return applyClaimInTx(session, db, client, afterCommit, linked, c, id, claim, itemId)
   })
   return response ?? NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+}
+
+// A legacy-shaped PUT body (quantity / unitPrice / tax, no structured unit
+// selection) against a PO-linked draft. The saved line already carries the
+// receipt allocation, so the quantity converts to its stored base quantity
+// through the unit of the line; the price of a PO-linked line stays the
+// inherited receipt price unless the sent one matches it exactly.
+export type LegacyPurchaseItemEdit = {
+  itemUnitId?: unknown
+  unitVersion?: unknown
+  conversionFactor?: unknown
+  baseQuantity?: unknown
+  total?: string
+  unitCode?: unknown
+  quantityIncrement?: unknown
+  uomContractVersion?: unknown
+  quantity?: string
+  unitPrice?: string
+  tax?: string
+}
+
+export async function editLegacyLinkedClaim(session: CompanySession, db: TenantDb, client: UomQueryable,
+  afterCommit: (effect: () => void) => void, id: string, itemId: string, input: LegacyPurchaseItemEdit) {
+  const { tenantId } = session.user
+  const quota = await requireQuota(tenantId, 'standard', undefined, db)
+  if (quota) return quota
+  const parsedUom = await parseCommercialUomRequestWithClient(client, tenantId, { items: [input] })
+  check(parsedUom.version === 'legacy' && !parsedUom.lines[0]?.itemUnitId)
+  // linkedDraft acquires the purchaseOrders FOR UPDATE lock first, per LOCK_ORDER,
+  // and verifies the branch scope, the draft status and the receipt sources.
+  const linked = await linkedDraft(db, session, id)
+  check(linked)
+  const old = linked.state.billed.find(b => b.purchaseId === id && b.id === itemId)
+  if (!old) return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+  if (!old.purchaseReceiptItemId) return NextResponse.json({ error: 'Items can only be edited on draft purchases' }, { status: 400 })
+  const c = await getTenantCurrency(db, tenantId)
+  if (input.unitPrice !== undefined) assertAmount(input.unitPrice, old.unitPrice, c)
+  const nextQuantity = input.quantity ?? old.quantity
+  const base = requireInventoryQuantity(convertToBaseExact(parseQuantity(nextQuantity),
+    parseConversionFactor(old.conversionFactor ?? '1')))
+  const claim: Claims[number] = {
+    purchaseReceiptItemId: old.purchaseReceiptItemId,
+    baseQuantity: qty(base.mills),
+    ...(input.tax !== undefined ? { tax: input.tax } : {}),
+    ...(input.total !== undefined ? { total: input.total } : {}),
+  }
+  return await applyClaimInTx(session, db, client, afterCommit, linked, c, id, claim, itemId)
 }
 
 export async function submitLinked(db: TenantDb, scope: BranchScope,

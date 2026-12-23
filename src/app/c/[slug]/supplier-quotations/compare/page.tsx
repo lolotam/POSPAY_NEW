@@ -5,6 +5,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney } from '@/lib/money'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Home, ChevronRight, Loader2 } from 'lucide-react'
@@ -22,10 +23,24 @@ interface QuotationHeader {
   total: string
 }
 
+interface ComparisonOffer {
+  quotationId: string
+  unitPrice: string
+  quantity: string
+  tax: string
+  total: string
+  baseCost: string
+  unitCode?: string | null
+  conversionFactor?: string | null
+  baseQuantity?: string | null
+}
+
 interface ComparisonItem {
   itemName: string
   itemId: string | null
   bestPrice: string
+  bestQuotationId?: string
+  offers?: ComparisonOffer[]
   quotations: Record<string, {
     quotationId: string
     unitPrice: string
@@ -135,17 +150,34 @@ function QuotationComparePageInner() {
                     <td className="px-4 py-3 font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{item.itemName}</td>
                     {quotations.map(q => {
                       const data = item.quotations[q.id]
-                      if (!data) return <td key={q.id} className="px-4 py-3 text-center text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
+                      // `offers` is sorted ascending by exact base-unit cost in
+                      // the compare API, so the first match of this quotation
+                      // is its lowest-base-cost offer.
+                      const offer = item.offers?.find((o) => o.quotationId === q.id)
+                      if (!data && !offer) return <td key={q.id} className="px-4 py-3 text-center text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
 
-                      const isBest = data.unitPrice === item.bestPrice
+                      const displayUnitPrice = offer?.unitPrice ?? data?.unitPrice ?? '0'
+                      const displayQuantity = offer?.quantity ?? data?.quantity ?? '0'
+                      const displayTotal = offer?.total ?? data?.total ?? '0'
+                      const isBest = item.bestQuotationId ? q.id === item.bestQuotationId : compareMoney(displayUnitPrice, item.bestPrice, currency) === 0
                       return (
                         <td key={q.id} className="px-4 py-3 text-center text-[12px] md:text-sm whitespace-nowrap">
                           <span className={`font-medium ${isBest ? 'text-pp-success' : 'text-pp-fg'}`}>
-                            {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true, locale: moneyLocale })}
+                            {displayMoney(parseFloat(displayUnitPrice), currency, { symbol: true, locale: moneyLocale })}
                           </span>
+                          {offer?.unitCode && (
+                            <span className="text-xs text-pp-fg-muted ms-1"><bdi>{offer.unitCode}</bdi></span>
+                          )}
                           <div className="text-xs text-pp-fg-muted">
-                            x <bdi>{parseFloat(data.quantity)}</bdi> = {displayMoney(parseFloat(data.total), currency, { symbol: true, locale: moneyLocale })}
+                            x <bdi>{parseFloat(displayQuantity)}</bdi> = {displayMoney(parseFloat(displayTotal), currency, { symbol: true, locale: moneyLocale })}
                           </div>
+                          {offer?.baseCost && (compareMoney(offer.baseCost, displayUnitPrice, currency) !== 0 || (offer.conversionFactor != null && parseFloat(offer.conversionFactor) !== 1)) && (
+                            <div className="text-[11px] text-pp-fg-muted">
+                              {t('quotations.compare.baseUnitCost', {
+                                cost: displayMoney(parseFloat(offer.baseCost), currency, { symbol: true, locale: moneyLocale }),
+                              })}
+                            </div>
+                          )}
                           {isBest && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-success-soft text-pp-success mt-1">
                               {t('quotations.compare.bestPrice')}

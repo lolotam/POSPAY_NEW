@@ -596,3 +596,30 @@ test('Codex P1 #4 supplier return refuses consumed stock and serialised carton i
       serialPurchase.id,
     )).toEqual([])
   }), 240000)
+
+test('Codex P2 #2 PUT /api/purchases/[id]/items/[itemId] adapts legacy PO-linked draft edits and refuses repricing, over-claim, and UOM metadata', () =>
+  purchasing(async ({ po, line, doc, w, sql }) => {
+    const o = await po({ ...line, quantity: '2', unitPrice: '6' })
+    await result(o.accept({ ...o.entry, receivedQuantity: '2' }))
+    const { id } = await result(purchase(req({
+      ...doc,
+      purchaseOrderId: o.id,
+      items: [{ itemId: line.itemId, itemName: line.itemName, quantity: 2, unitPrice: 6, tax: 0 }],
+    })))
+    const [saved] = await sql('select id from purchase_items where tenant_id=$1 and purchase_id=$2', id)
+    const itemRowId = String(saved.id)
+    const params = Promise.resolve({ id, itemId: itemRowId })
+
+    const edited = await result(edit(req({ quantity: 1, unitPrice: 6, tax: 0 }), { params }))
+    expect(edited).toMatchObject({ quantity: '1.000', baseQuantity: '24.000', total: '6.000' })
+    expect(await sql('select total from purchases where tenant_id=$1 and id=$2', id))
+      .toEqual([{ total: '6.000' }])
+
+    await result(edit(req({ quantity: 1, unitPrice: 5, tax: 0 }), { params }), 400, 'UOM_TOTAL_MISMATCH')
+    await result(edit(req({ quantity: 3, unitPrice: 6, tax: 0 }), { params }), 400, 'UOM_INVOICE_OVER_QUANTITY')
+    await result(edit(req({ quantity: 1, itemUnitId: w.baseMappingId }), { params }), 400, 'UOM_SNAPSHOT_INVALID')
+
+    expect((await result(submit(req({ status: 'pending' }), ctx(id)))).total).toBe('6.000')
+    expect(await sql('select balance from suppliers where tenant_id=$1 and id=$2', doc.supplierId))
+      .toEqual([{ balance: '6.000' }])
+  }), 240000)

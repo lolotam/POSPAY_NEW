@@ -1,4 +1,4 @@
-import { editClaim } from '@/lib/uom/purchase-invoice'
+import { editClaim, editLegacyLinkedClaim } from '@/lib/uom/purchase-invoice'
 import { selections, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
@@ -42,6 +42,19 @@ export async function PUT(
     const result = await purchaseTransaction(async (session, db, client, afterCommit) => {
       const denied = requirePermission(session, 'managePurchases')
       if (denied) return denied
+
+      // A PO-linked draft routes to the claim editor: the purchaseOrders FOR
+      // UPDATE lock is taken first there, per LOCK_ORDER. Only the currency of
+      // the tenant decides the number of decimals of every amount below.
+      const [probe] = await db
+        .select({ purchaseOrderId: purchases.purchaseOrderId, branchId: purchases.branchId })
+        .from(purchases)
+        .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id)))
+      assertRowFoundInScope(scopeOf(session), probe)
+      if (probe.purchaseOrderId) {
+        return await editLegacyLinkedClaim(session, db, client, afterCommit, id, itemId, parsed.data)
+      }
+
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
