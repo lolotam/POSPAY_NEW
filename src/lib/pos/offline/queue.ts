@@ -309,7 +309,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    ...(input.orderType==='dine_in'?{serviceState:'applied' as const}:{}),
    serviceRateBps: q.service.rateBps,servicePolicyRevision:String(q.service.revision),serviceCurrency:q.service.currency,
  }: {}
- const next:LocalBill={...(credit&&batch?withBatch(input,batch):input),...serviceStamp,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ const next:LocalBill & {tail:string}={...(credit&&batch?withBatch(input,batch):input),...serviceStamp,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
  if((operation==='line.add'||operation==='line.update'||operation==='line.remove'||operation==='order.update')&&
    next.serviceState!=='pending_removal'&&next.serviceState!=='removed'){
    delete next.serviceAmount
