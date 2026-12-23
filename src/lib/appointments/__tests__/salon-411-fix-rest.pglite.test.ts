@@ -75,6 +75,7 @@ import { seedDepositCompany } from '@/lib/appointments/test-support/service-depo
 import { reserveFixture, seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
 import { appendDepositEvent } from '@/lib/appointments/deposits/posting'
 import { readDepositLiability } from '@/lib/appointments/deposits/liability'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -797,4 +798,195 @@ describe('F10 (P2): the reclass GL voucher carries the credit event id', () => {
     expect(eventIds).toHaveLength(1)
     expect({ voucherIds, eventIds }).toEqual({ voucherIds: eventIds, eventIds })
   }, 120000)
+})
+
+describe('016 SC-009: unposted receipt B cash continuation', () => {
+  it('settles posted receipt A against GL and continues with cash payout for unposted receipt B without GL', async () => {
+    const company = await seedCompany(true)
+    const appointmentId = await seedAppointment(company, { day: '2099-05-05', status: 'arrived' })
+    const depositId = await seedDeposit(company, appointmentId, [
+      { amount: '2.000', posted: true },
+      { amount: '2.000', posted: false },
+    ], '4.000')
+    await query("UPDATE items SET selling_price='4.000' WHERE id=$1", [company.item])
+    const warehouse = await warehouseOf(company)
+
+    const receipts = (await query(
+      `SELECT id, kind, amount, posting_state, advance_account_id
+       FROM service_deposit_events
+       WHERE deposit_id = $1 AND kind IN ('collect', 'adjust_in')
+       ORDER BY sequence`,
+      [depositId],
+    )).rows
+    expect(receipts).toHaveLength(2)
+    const receiptA = receipts[0].id as string
+    const receiptB = receipts[1].id as string
+    expect(receipts[0]).toMatchObject({ kind: 'collect', amount: '2.000', posting_state: 'posted', advance_account_id: company.advance })
+    expect(receipts[1]).toMatchObject({ kind: 'adjust_in', amount: '2.000', posting_state: 'disabled', advance_account_id: null })
+
+    const sold = await createSale(saleRequest({
+      appointment: { id: appointmentId, version: 1, depositVersion: 1 },
+      customerId: company.customer,
+      warehouseId: warehouse,
+      posOpeningEntryId: company.register.openingId,
+      cartItems: [{
+        itemId: company.item,
+        name: 'Service',
+        quantity: 1,
+        unitPrice: 4,
+        performers: [{ userId: company.staff, shareBps: 10000 }],
+      }],
+      subtotal: 4, discount: 0, tax: 0, total: 4,
+      paymentMethod: 'cash', amountPaid: 0,
+    }, randomUUID()))
+    expect(sold.status).toBe(200)
+    const saleId = (await sold.json() as { id: string }).id
+    const lineId = (await query('SELECT id FROM sale_items WHERE sale_id=$1', [saleId])).rows[0].id as string
+
+    const returnBody = (amount: number) => ({
+      customerId: company.customer,
+      warehouseId: warehouse,
+      posOpeningEntryId: company.register.openingId,
+      isReturn: true,
+      returnAgainst: saleId,
+      refundMethod: 'cash',
+      refundAmount: amount,
+      subtotal: -amount, discount: 0, tax: 0, total: -amount,
+      cartItems: [{
+        itemId: company.item,
+        name: 'Service',
+        unitPrice: 4,
+        originalSaleItemId: lineId,
+        quantity: '-0.5',
+      }],
+    })
+
+    const firstReturn = await createSale(saleRequest(returnBody(2), randomUUID()))
+    expect(firstReturn.status).toBe(200)
+    const firstRefunds = (await query(
+      `SELECT id, purpose, amount, state FROM service_deposit_refunds
+       WHERE deposit_id=$1 AND purpose='return' ORDER BY created_at`,
+      [depositId],
+    )).rows
+    expect(firstRefunds).toHaveLength(1)
+    expect(firstRefunds[0]).toMatchObject({ purpose: 'return', amount: '2.000', state: 'due' })
+    const firstRefundId = firstRefunds[0].id as string
+
+    const secondReturn = await createSale(saleRequest(returnBody(2), randomUUID()))
+    expect(secondReturn.status).toBe(200)
+    const allRefunds = (await query(
+      `SELECT id, purpose, amount, state FROM service_deposit_refunds
+       WHERE deposit_id=$1 AND purpose='return' ORDER BY created_at`,
+      [depositId],
+    )).rows
+    expect(allRefunds).toHaveLength(2)
+    const secondRefund = allRefunds.find(row => row.id !== firstRefundId)!
+    expect(secondRefund).toMatchObject({ purpose: 'return', amount: '2.000', state: 'due' })
+    const secondRefundId = secondRefund.id as string
+
+    const refundACtx = refundCtx(appointmentId, firstRefundId)
+    expect((await selectRefund(bookingRequest('POST', {
+      version: 1,
+      method: 'bank_transfer',
+      amount: '2.000',
+      destination: 'GB82WEST12345698765432',
+    }, randomUUID()), refundACtx)).status).toBe(200)
+    expect((await confirmRefund(bookingRequest('POST', {
+      version: 2,
+      reference: 'sc009-receipt-a-bank',
+      confirmed: true,
+    }, randomUUID()), refundACtx)).status).toBe(200)
+
+    const refundAEvent = (await query(
+      `SELECT id, source_event_id, posting_state
+       FROM service_deposit_events
+       WHERE deposit_id = $1 AND refund_id = $2 AND kind = 'refund'`,
+      [depositId, firstRefundId],
+    )).rows[0]
+    expect(refundAEvent).toMatchObject({ source_event_id: receiptA, posting_state: 'posted' })
+    const refundAGl = (await query(
+      `SELECT account_id, debit, credit FROM gl_entries WHERE tenant_id = $1 AND voucher_id = $2 ORDER BY debit DESC`,
+      [company.tenantId, refundAEvent.id],
+    )).rows
+    expect(refundAGl).toEqual([
+      { account_id: company.advance, debit: '2.000', credit: '0.000' },
+      { account_id: company.bank, debit: '0.000', credit: '2.000' },
+    ])
+
+    const afterA = await withTenant(company.session, async tx => {
+      const [deposit] = await tx.select().from(serviceDeposits).where(eq(serviceDeposits.id, depositId))
+      return readDepositLiability(tx, deposit)
+    })
+    const reservedOf = (eventId: string) =>
+      afterA.sources.find(source => source.event.id === eventId)?.reserved.toString() ?? null
+    expect({ A: reservedOf(receiptA), B: reservedOf(receiptB) }).toEqual({ A: '0', B: '2000' })
+
+    const drawerBefore = await withTenant(company.session, async tx => {
+      const entry = await loadShiftDrawerEntry(tx, company.tenantId, company.register.openingId)
+      return computeShiftDrawerSummary({ db: tx, tenantId: company.tenantId, entry: entry!, currency: CURRENCY })
+    })
+    expect(drawerBefore.expectedCash).toBe('20.000')
+
+    const refundBCtx = refundCtx(appointmentId, secondRefundId)
+    expect((await selectRefund(bookingRequest('POST', {
+      version: 1,
+      method: 'cash',
+      amount: '2.000',
+    }, randomUUID()), refundBCtx)).status).toBe(200)
+    const confirmedB = await confirmRefund(bookingRequest('POST', {
+      version: 2,
+      reference: 'sc009-receipt-b-cash',
+      confirmed: true,
+      openingId: company.register.openingId,
+      profileId: company.register.profileId,
+    }, randomUUID()), refundBCtx)
+    expect(confirmedB.status).toBe(200)
+    expect(await confirmedB.json()).toMatchObject({ id: secondRefundId, state: 'confirmed' })
+
+    const refundBEvent = (await query(
+      `SELECT id, source_event_id, method, amount, posting_state, advance_account_id
+       FROM service_deposit_events
+       WHERE deposit_id = $1 AND refund_id = $2 AND kind = 'refund'`,
+      [depositId, secondRefundId],
+    )).rows[0]
+    expect(refundBEvent).toMatchObject({
+      source_event_id: receiptB,
+      method: 'cash',
+      amount: '2.000',
+      posting_state: 'disabled',
+      advance_account_id: null,
+    })
+    const refundBGl = (await query(
+      `SELECT account_id, debit, credit FROM gl_entries WHERE tenant_id = $1 AND voucher_id = $2`,
+      [company.tenantId, refundBEvent.id],
+    )).rows
+    expect(refundBGl).toEqual([])
+
+    // Receipt A: collect (Cr 2.000), sale apply (Dr 2.000), return 1 unapply (Cr 2.000), refund A payout (Dr 2.000) -> nets to zero.
+    const advanceTotals = (await query(
+      `SELECT COALESCE(SUM(debit), 0)::numeric(14,3)::text AS debit,
+              COALESCE(SUM(credit), 0)::numeric(14,3)::text AS credit
+       FROM gl_entries WHERE tenant_id = $1 AND account_id = $2`,
+      [company.tenantId, company.advance],
+    )).rows[0]
+    expect(advanceTotals).toEqual({ debit: '4.000', credit: '4.000' })
+
+    const drawerAfter = await withTenant(company.session, async tx => {
+      const entry = await loadShiftDrawerEntry(tx, company.tenantId, company.register.openingId)
+      return computeShiftDrawerSummary({ db: tx, tenantId: company.tenantId, entry: entry!, currency: CURRENCY })
+    })
+    expect(drawerAfter.expectedCash).toBe('18.000')
+
+    const finalLiability = await withTenant(company.session, async tx => {
+      const [deposit] = await tx.select().from(serviceDeposits).where(eq(serviceDeposits.id, depositId))
+      const liability = await readDepositLiability(tx, deposit)
+      return { state: deposit.state, remaining: liability.remaining, reserved: liability.reserved, free: liability.free }
+    })
+    expect(finalLiability).toEqual({
+      state: 'settled',
+      remaining: BigInt(0),
+      reserved: BigInt(0),
+      free: BigInt(0),
+    })
+  }, 180000)
 })
