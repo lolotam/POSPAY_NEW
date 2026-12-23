@@ -229,6 +229,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'A valid Idempotency-Key header is required' },
         { status: 400, headers: { 'Cache-Control': 'private, no-store' } })
     }
+    const idempotencyKey = key.key
     const { tender, tradeInVehicleId } = parsed.data
     const tenantId = session.user.tenantId
     const userId = session.user.id
@@ -272,7 +273,7 @@ export async function POST(request: NextRequest) {
           preLockBranchId = preLockDefault?.id ?? null
         }
         requireBranchAccess(scopeOf(session), preLockBranchId)
-        const op = { key: key.key, tenantId, scope: 'vehicle.sale' }
+        const op = { key: idempotencyKey, tenantId, scope: 'vehicle.sale' }
         {
           const member = await resolveMembership(tx, session.user.accountId, tenantId)
           const attempt = await reserveOrReplay(tx, {

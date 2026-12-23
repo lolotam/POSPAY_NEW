@@ -617,6 +617,7 @@ it('blocks full and credit_only customers across vehicle, sales-order, and work-
     const beforeFull = await effects()
     for (const run of [() => callVehicle('30'), callSo, () => callWo(10)]) {
       const res = await run()
+      if (!res) throw new Error('Expected response')
       expect(res.status).toBe(409)
       expect(res.headers.get('Cache-Control')).toBe('private, no-store')
       expect(await res.json()).toMatchObject({
@@ -634,6 +635,7 @@ it('blocks full and credit_only customers across vehicle, sales-order, and work-
     const beforeCreditOnly = await effects()
     for (const run of [() => callVehicle('10'), callSo, () => callWo(0)]) {
       const res = await run()
+      if (!res) throw new Error('Expected response')
       expect(res.status).toBe(409)
       expect(res.headers.get('Cache-Control')).toBe('private, no-store')
       expect(await res.json()).toMatchObject({
