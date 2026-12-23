@@ -553,7 +553,18 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   'tenant_usage',
 ]
 
-const probeUrlRegistry = new WeakMap<EgressAuditLog, Set<string>>()
+interface ActiveProbeBinding {
+  readonly url: string
+  readonly page: Page
+  readonly matchedEvents: BlockedEgressEvent[]
+  readonly unexpectedBlockedEvents: BlockedEgressEvent[]
+}
+
+const activeProbeBindings = new WeakMap<EgressAuditLog, Set<ActiveProbeBinding>>()
+const guardedContextAudits = new WeakMap<
+  BrowserContext,
+  Map<EgressAuditLog, ReadonlySet<string>>
+>()
 
 function buildEphemeralPassword(): string {
   return randomBytes(18).toString('base64url')
@@ -1673,7 +1684,7 @@ export function createEgressAuditLog(allowedOrigins: readonly string[]): EgressA
     blocked: [],
     probes: [],
   }
-  probeUrlRegistry.set(audit, new Set<string>())
+  activeProbeBindings.set(audit, new Set<ActiveProbeBinding>())
   return audit
 }
 
@@ -1683,6 +1694,7 @@ function recordEgressEvent(
   rawUrl: string,
   resourceType: string,
   forceProbe = false,
+  sourcePage: Page | null = null,
 ): void {
   let origin = 'invalid-url'
   let pathname = '/'
@@ -1702,11 +1714,26 @@ function recordEgressEvent(
     resourceType,
     blockedAt: new Date().toISOString(),
   }
-  const activeProbes = probeUrlRegistry.get(audit)
-  if (forceProbe || activeProbes?.has(rawUrl)) {
+  const bindings = activeProbeBindings.get(audit)
+  let pageBinding: ActiveProbeBinding | null = null
+  if (bindings && sourcePage !== null) {
+    for (const binding of bindings) {
+      if (binding.page === sourcePage) {
+        pageBinding = binding
+        break
+      }
+    }
+  }
+  if (pageBinding !== null && pageBinding.url === rawUrl) {
+    audit.probes.push(event)
+    pageBinding.matchedEvents.push(event)
+  } else if (forceProbe) {
     audit.probes.push(event)
   } else {
     audit.blocked.push(event)
+    if (pageBinding !== null) {
+      pageBinding.unexpectedBlockedEvents.push(event)
+    }
   }
 }
 
@@ -1768,7 +1795,14 @@ export async function installLoopbackEgressGuard(
         parsedResUrl = null
       }
       if (!parsedResUrl || !allowed.has(parsedResUrl.origin)) {
-        recordEgressEvent(audit, res.request().method(), resUrl, res.request().resourceType())
+        recordEgressEvent(
+          audit,
+          res.request().method(),
+          resUrl,
+          res.request().resourceType(),
+          false,
+          page,
+        )
       }
       const resStatus = res.status()
       if (resStatus >= 300 && resStatus < 400 && resStatus !== 304) {
@@ -1786,6 +1820,8 @@ export async function installLoopbackEgressGuard(
               res.request().method(),
               resolvedLocation ? resolvedLocation.toString() : resLocation,
               res.request().resourceType(),
+              false,
+              page,
             )
           }
         }
@@ -1816,6 +1852,12 @@ export async function installLoopbackEgressGuard(
   await target.route('**/*', async (route: Route) => {
     const request = route.request()
     const rawUrl = request.url()
+    let sourcePage: Page | null = null
+    try {
+      sourcePage = request.frame().page()
+    } catch {
+      sourcePage = null
+    }
     if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:') || rawUrl.startsWith('about:')) {
       await route.continue()
       return
@@ -1829,7 +1871,14 @@ export async function installLoopbackEgressGuard(
     }
 
     if (!parsed || !allowed.has(parsed.origin)) {
-      recordEgressEvent(audit, request.method(), rawUrl, request.resourceType())
+      recordEgressEvent(
+        audit,
+        request.method(),
+        rawUrl,
+        request.resourceType(),
+        false,
+        sourcePage,
+      )
       await route.abort('blockedbyclient')
       return
     }
@@ -1872,6 +1921,8 @@ export async function installLoopbackEgressGuard(
           initialMethod,
           resolved0 ? resolved0.toString() : location0,
           request.resourceType(),
+          false,
+          sourcePage,
         )
         await initialResponse.dispose().catch(() => undefined)
         initialFulfilled = true
@@ -1973,6 +2024,8 @@ export async function installLoopbackEgressGuard(
             currentMethod,
             nextResolved ? nextResolved.toString() : probeLocation,
             request.resourceType(),
+            false,
+            sourcePage,
           )
           await initialResponse.dispose().catch(() => undefined)
           initialFulfilled = true
@@ -2045,6 +2098,15 @@ export async function installLoopbackEgressGuard(
       }
     }
   })
+
+  if (!('mainFrame' in target)) {
+    let contextAudits = guardedContextAudits.get(target)
+    if (!contextAudits) {
+      contextAudits = new Map<EgressAuditLog, ReadonlySet<string>>()
+      guardedContextAudits.set(target, contextAudits)
+    }
+    contextAudits.set(audit, allowed)
+  }
 }
 
 /**
@@ -2145,30 +2207,76 @@ export async function probeBlockedExternalEgress(
   audit: EgressAuditLog,
   probeUrl = 'https://egress-probe.invalid/closure-check',
 ): Promise<boolean> {
-  let probeSet = probeUrlRegistry.get(audit)
-  if (!probeSet) {
-    probeSet = new Set<string>()
-    probeUrlRegistry.set(audit, probeSet)
-  }
-  const beforeCount = audit.probes.length
-  probeSet.add(probeUrl)
+  let parsedProbe: URL
   try {
-    const failed = await page.evaluate(async (url: string) => {
-      try {
-        await fetch(url)
-        return false
-      } catch {
-        return true
-      }
-    }, probeUrl)
-    const recorded = audit.probes.length > beforeCount
-    if (!failed || !recorded) {
-      throw new Error('Loopback egress guard failed to block and record the external probe request.')
-    }
-    return true
-  } finally {
-    probeSet.delete(probeUrl)
+    parsedProbe = new URL(probeUrl)
+  } catch {
+    throw new Error('Cannot probe blocked external egress with an invalid URL.')
   }
+  if (parsedProbe.protocol !== 'http:' && parsedProbe.protocol !== 'https:') {
+    throw new Error(
+      `Cannot probe blocked external egress with unsupported protocol "${parsedProbe.protocol}".`,
+    )
+  }
+  parsedProbe.hash = ''
+  const normalizedProbeUrl = parsedProbe.toString()
+  const guardAllowedOrigins = guardedContextAudits.get(page.context())?.get(audit)
+  if (!guardAllowedOrigins) {
+    throw new Error(
+      'Cannot probe blocked external egress: browser context is not guarded by installLoopbackEgressGuard for this audit log.',
+    )
+  }
+  if (
+    guardAllowedOrigins.has(parsedProbe.origin) ||
+    audit.allowedOrigins.includes(parsedProbe.origin)
+  ) {
+    throw new Error(
+      `Cannot probe blocked external egress against an allowed origin "${parsedProbe.origin}".`,
+    )
+  }
+
+  const existingBindings = activeProbeBindings.get(audit)
+  let bindings: Set<ActiveProbeBinding>
+  if (existingBindings) {
+    bindings = existingBindings
+  } else {
+    bindings = new Set<ActiveProbeBinding>()
+    activeProbeBindings.set(audit, bindings)
+  }
+  const probePage = await page.context().newPage()
+  const binding: ActiveProbeBinding = {
+    url: normalizedProbeUrl,
+    page: probePage,
+    matchedEvents: [],
+    unexpectedBlockedEvents: [],
+  }
+  bindings.add(binding)
+  let blockedByClient = false
+  try {
+    try {
+      await probePage.goto(normalizedProbeUrl, { waitUntil: 'commit', timeout: 10_000 })
+      blockedByClient = false
+    } catch (error) {
+      const errMessage = error instanceof Error ? error.message : String(error)
+      blockedByClient = /ERR_BLOCKED_BY_CLIENT/i.test(errMessage)
+    }
+  } finally {
+    await probePage.close().catch(() => undefined)
+    bindings.delete(binding)
+  }
+  const recorded = binding.matchedEvents.some(
+    (event) =>
+      event.method === 'GET' &&
+      event.resourceType === 'document' &&
+      event.origin === parsedProbe.origin,
+  )
+  const leakedFromProbePage = binding.unexpectedBlockedEvents.length > 0
+  if (!blockedByClient || !recorded || leakedFromProbePage) {
+    throw new Error(
+      `Loopback egress guard failed to block and record the external probe request (blockedByClient=${blockedByClient}, recorded=${recorded}, leakedFromProbePage=${leakedFromProbePage}).`,
+    )
+  }
+  return true
 }
 
 interface SessionPayload {
