@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenantTransaction } from '@/lib/db'
 import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderServices, workOrderParts, warehouseStock, warehouses, items } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import { eq, and, sql, inArray, isNull } from 'drizzle-orm'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -21,7 +21,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, branchOfDefault } from '@/lib/branches/writers'
 import { workOrderInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import {
   lockReferences,
   normalizeReferenceId,
@@ -29,12 +29,12 @@ import {
   ReferenceUnavailableError,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
-import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { WORK_ORDER_RESERVING_STATUSES, loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { lockItems } from '@/lib/uom/purchase'
 import { prelockInventory } from '@/lib/uom/locks'
 import { type UomQueryable } from '@/lib/uom/resolve'
 import { checkAvailability } from '@/lib/uom/availability'
-import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { formatBaseQuantity, parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { isUomError, uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
 
@@ -81,7 +81,7 @@ function ownReservationMillsByItem(
     const quantityMills = line.quantity === null
       ? BigInt(0)
       : parseBaseQuantityText(line.quantity, { allowNegative: false }).mills
-    reserved.set(key, assertResultingBalance(reserved.get(key) ?? BigInt(0), quantityMills).mills)
+    reserved.set(key, (reserved.get(key) ?? BigInt(0)) + quantityMills)
   }
   return reserved
 }
@@ -131,11 +131,14 @@ async function loadAvailableMillsByItem(
       })
     }
   } else {
+    // Every row is validated by itself (the single-row storage bound) and the
+    // sums accumulate as unbounded bigints, so a sum of many rows never fails
+    // the bound of one row.
     const stockRows = await db
       .select({
         itemId: warehouseStock.itemId,
-        currentStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-        reservedStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
+        currentStock: warehouseStock.currentStock,
+        reservedStock: warehouseStock.reservedStock,
       })
       .from(warehouseStock)
       .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, input.tenantId)))
@@ -147,11 +150,12 @@ async function loadAvailableMillsByItem(
           warehouseBranchFilter(input.scope, warehouses.branchId),
         )
       )
-      .groupBy(warehouseStock.itemId)
     for (const row of stockRows) {
-      stockByItem.set(row.itemId.toLowerCase(), {
-        currentMills: parseBaseQuantityText(row.currentStock).mills,
-        reservedMills: parseBaseQuantityText(row.reservedStock, { allowNegative: false }).mills,
+      const key = row.itemId.toLowerCase()
+      const existing = stockByItem.get(key)
+      stockByItem.set(key, {
+        currentMills: (existing?.currentMills ?? BigInt(0)) + parseBaseQuantityText(row.currentStock).mills,
+        reservedMills: (existing?.reservedMills ?? BigInt(0)) + parseBaseQuantityText(row.reservedStock, { allowNegative: false }).mills,
       })
     }
   }
@@ -160,7 +164,7 @@ async function loadAvailableMillsByItem(
   const accumulate = (snapshotMills: ReadonlyMap<string, bigint>): void => {
     for (const [itemId, mills] of snapshotMills) {
       const key = itemId.toLowerCase()
-      dynamicByItem.set(key, assertResultingBalance(dynamicByItem.get(key) ?? BigInt(0), mills).mills)
+      dynamicByItem.set(key, (dynamicByItem.get(key) ?? BigInt(0)) + mills)
     }
   }
   if (input.warehouseId) {
@@ -186,6 +190,31 @@ async function loadAvailableMillsByItem(
         warehouseId: warehouse.id,
       })
       accumulate(snapshot.snapshotMills)
+    }
+    // Work orders without a stock location belong to no warehouse snapshot,
+    // so their commitments are read once here, in the same scope the stock
+    // above was aggregated with — even when no warehouse is visible.
+    const warehouseLessWorkOrders = await db
+      .select({
+        itemId: workOrderParts.itemId,
+        reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
+      })
+      .from(workOrderParts)
+      .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, input.tenantId)))
+      .where(and(
+        eq(workOrderParts.tenantId, input.tenantId),
+        eq(workOrders.tenantId, input.tenantId),
+        inArray(workOrderParts.itemId, [...input.itemIds]),
+        isNull(workOrders.warehouseId),
+        inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
+        branchFilter(input.scope, workOrders.branchId),
+      ))
+      .groupBy(workOrderParts.itemId)
+    for (const row of warehouseLessWorkOrders) {
+      if (!row.itemId) continue
+      const key = row.itemId.toLowerCase()
+      const mills = parseAggregateBaseQuantityMills(row.reservedQty, { allowNegative: false })
+      dynamicByItem.set(key, (dynamicByItem.get(key) ?? BigInt(0)) + mills)
     }
   }
 
@@ -456,7 +485,7 @@ export async function POST(
               : BigInt(0)
             cumulativeDemandMills.set(
               itemKey,
-              assertResultingBalance(priorMills, requiredMills).mills,
+              priorMills + requiredMills,
             )
 
             stockInfo.push({
@@ -687,7 +716,7 @@ export async function POST(
             const quantityMills = parseBaseQuantityText(finalQuantity, { allowNegative: false }).mills
             demandMillsByItem.set(
               key,
-              assertResultingBalance(demandMillsByItem.get(key) ?? BigInt(0), quantityMills).mills,
+              (demandMillsByItem.get(key) ?? BigInt(0)) + quantityMills,
             )
           }
           const lockedItemIds = [...demandMillsByItem.keys()].sort()

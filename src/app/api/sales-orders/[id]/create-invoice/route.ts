@@ -570,8 +570,8 @@ export async function POST(
   // Broadcast changes. The publishes run only after the transaction above
   // committed cleanly: the branch of the events is the branch the invoice
   // itself was stamped with.
-  logAndBroadcast(preSession.user.tenantId, 'sale', 'created', result.data.sale.id, { branchIds: [result.data.sale.branchId] })
-  logAndBroadcast(preSession.user.tenantId, 'sales-order', 'updated', id)
-  logAndBroadcast(preSession.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.data.sale.branchId] })
+  logAndBroadcast(result.data.sale.tenantId, 'sale', 'created', result.data.sale.id, { branchIds: [result.data.sale.branchId] })
+  logAndBroadcast(result.data.sale.tenantId, 'sales-order', 'updated', id)
+  logAndBroadcast(result.data.sale.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.data.sale.branchId] })
   return NextResponse.json(result.data)
 }

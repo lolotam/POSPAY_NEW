@@ -4,7 +4,7 @@ import { uomErrorResponse as refusal } from './http'
 import { chartOfAccounts, purchaseItems, purchases } from '@/lib/db/schema'
 import { check, evidence } from './cost'
 import { hasUomMetadata } from './snapshot'
-import { and, eq, inArray } from 'drizzle-orm'
+import { asc, and, eq, inArray } from 'drizzle-orm'
 import { withAuthTenantTransaction, type TenantDb } from '@/lib/db'
 import { flushEffects } from '@/lib/effects/scope'
 import type { CompanySession } from '@/lib/auth'
@@ -79,10 +79,18 @@ export async function lockItems(db: TenantDb, client: UomQueryable, tenantId: st
   const itemIds = [...new Set(ids.map(id => id.toLowerCase()))]
   const locked = await prelockInventory(client, { tenantId, itemIds })
   if (locked.itemIds.length !== itemIds.length) throw uomError('UOM_REFERENCE_INVALID')
+  // Lock order 11a: the item rows are read FOR UPDATE in identifier order
+  // before the vocabulary and mappings (11b) and the stock rows (11c), so two
+  // writers of the same items always meet every row in one order.
+  const rows = await db
+    .select()
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+    .orderBy(asc(items.id))
+    .for('update')
   const units = await db.select().from(itemUnits).where(and(eq(itemUnits.tenantId, tenantId), inArray(itemUnits.itemId, itemIds)))
   await prelockInventory(client, { tenantId, itemIds: [], unitIds: units.map(u => u.unitId),
     itemUnitIds: units.map(u => u.id), stockPairs: warehouseId ? itemIds.map(itemId => ({ itemId, warehouseId })) : [] })
-  const rows = await db.select().from(items).where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
   return new Map(rows.map(r => [r.id, r]))
 }
 

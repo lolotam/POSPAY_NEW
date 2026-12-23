@@ -21,7 +21,7 @@ import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
 import { uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
-import { assertResultingBalance, exactRatioOfDecimal, parseBaseQuantityText, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
+import { exactRatioOfDecimal, parseAggregateBaseQuantityMills, parseBaseQuantityText, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
 
 /** The available count of a refusal or warning message: the clamped available base units, rounded to whole units. */
 function availableText(availableMills: bigint): string {
@@ -88,15 +88,17 @@ async function lockStockAndLoadAvailableMills(db: TenantDb, tenantId: string, wa
 async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: string, scope: BranchScope): Promise<bigint> {
   let committedMills = BigInt(0)
   const addCommittedMills = (mills: bigint): void => {
-    committedMills = assertResultingBalance(committedMills, mills).mills
+    committedMills += mills
   }
 
   // 1. The stock and its persistent reservation, over the warehouses of the
-  // branches of the person, counted once.
-  const [stockData] = await db
+  // branches of the person, counted once. Every row is validated by itself
+  // (the single-row storage bound) and the sums accumulate as unbounded
+  // bigints, so a sum of many rows never fails the bound of one row.
+  const stockRows = await db
     .select({
-      totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-      totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
+      currentStock: warehouseStock.currentStock,
+      reservedStock: warehouseStock.reservedStock,
     })
     .from(warehouseStock)
     .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
@@ -107,8 +109,12 @@ async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: 
         warehouseBranchFilter(scope, warehouses.branchId)
       )
     )
-  const currentMills = parseBaseQuantityText(stockData?.totalStock ?? '0').mills
-  const reservedMills = parseBaseQuantityText(stockData?.totalReserved ?? '0', { allowNegative: false }).mills
+  let currentMills = BigInt(0)
+  let reservedMills = BigInt(0)
+  for (const row of stockRows) {
+    currentMills += parseBaseQuantityText(row.currentStock).mills
+    reservedMills += parseBaseQuantityText(row.reservedStock, { allowNegative: false }).mills
+  }
 
   // 2. The parts of the active work orders of the branches of the person.
   const reservedFromWorkOrders = await db
@@ -125,7 +131,7 @@ async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: 
         branchFilter(scope, workOrders.branchId)
       )
     )
-  addCommittedMills(parseBaseQuantityText(reservedFromWorkOrders[0]?.reservedQty ?? '0', { allowNegative: false }).mills)
+  addCommittedMills(parseAggregateBaseQuantityMills(reservedFromWorkOrders[0]?.reservedQty ?? '0', { allowNegative: false }))
 
   // 3. The holds that are still alive on the branches of the person.
   const heldSalesData = await db.query.heldSales.findMany({
@@ -168,7 +174,7 @@ async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: 
         sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`
       )
     )
-  addCommittedMills(parseBaseQuantityText(reservedFromEstimates[0]?.reservedQty ?? '0', { allowNegative: false }).mills)
+  addCommittedMills(parseAggregateBaseQuantityMills(reservedFromEstimates[0]?.reservedQty ?? '0', { allowNegative: false }))
 
   return currentMills - reservedMills - committedMills
 }
@@ -662,7 +668,7 @@ export async function PUT(
             ? await lockStockAndLoadAvailableMills(db, session.user.tenantId, estimate.warehouseId, partItem.id)
             : await loadScopedAvailableMills(db, session.user.tenantId, partItem.id, scopeOf(session))
           const storedLineMills = parseBaseQuantityText(currentItem.quantity ?? '0', { allowNegative: false }).mills
-          const adjustedMills = assertResultingBalance(availableMills, storedLineMills).mills
+          const adjustedMills = availableMills + storedLineMills
           if (quantityEditMills > adjustedMills) {
             return { error: NextResponse.json({
               error: `Insufficient stock. Available: ${availableText(adjustedMills)}`,

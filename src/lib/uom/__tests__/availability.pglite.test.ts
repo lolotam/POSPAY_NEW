@@ -727,4 +727,41 @@ describe('shared reservation reader red slice (T064)', () => {
       ownerDetail: { status: 200, id: wA.itemId, current: 70, totalReserved: 53, available: 17, holds: [{ type: 'held_sale', quantity: 24 }, { type: 'held_sale', quantity: 24 }] },
     })
   })
+
+  it('aggregates valid per-row warehouse stock above single-row numeric(12,3) max in item GETs (PRRT_kwDOWEI51s7IFkYk)', async () => {
+    const aggItem = await seedReferenceFixture(pg, a, 'F')
+    const warehouse2Id = (
+      await pg.query<{ id: string }>(
+        `INSERT INTO warehouses (tenant_id, branch_id, code, name, is_default, is_active)
+         VALUES ($1, $2, 'W2-AGG', 'Warehouse 2 Aggregate', false, true)
+         RETURNING id`,
+        [a.tenantId, a.branchId],
+      )
+    ).rows[0].id
+    await setStock(pg, a.tenantId, a.warehouseId, aggItem.itemId, '600000000.000', '0.000')
+    await setStock(pg, a.tenantId, warehouse2Id, aggItem.itemId, '600000000.000', '0.000')
+
+    mockSession = makeSession(a)
+    const listRes = await listItems(
+      new NextRequest(`http://localhost/api/items?ids=${aggItem.itemId}`),
+    )
+    expect(listRes.status).toBe(200)
+    const listBody = (await listRes.json()) as ListBody
+    const item = Array.isArray(listBody.data)
+      ? listBody.data.find((row) => row.id === aggItem.itemId)
+      : undefined
+    expect(item).toBeDefined()
+    expect(Number(item?.currentStock)).toBe(1200000000)
+    expect(Number(item?.availableStock)).toBe(1200000000)
+
+    mockSession = makeSession(a)
+    const detailRes = await getItemReservations(
+      new NextRequest(`http://localhost/api/items/${aggItem.itemId}/reservations`),
+      { params: Promise.resolve({ id: aggItem.itemId }) },
+    )
+    expect(detailRes.status).toBe(200)
+    const detailBody = (await detailRes.json()) as DetailBody
+    expect(Number(detailBody.item?.currentStock)).toBe(1200000000)
+    expect(detailBody.availableStock).toBe(1200000000)
+  })
 })

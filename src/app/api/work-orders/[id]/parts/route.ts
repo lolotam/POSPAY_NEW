@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction, TenantDb } from '@/lib/db'
 import { workOrderParts, workOrders, items, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses } from '@/lib/db/schema'
-import { eq, and, asc, inArray, sql } from 'drizzle-orm'
+import { eq, and, asc, inArray, ne, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
@@ -16,7 +16,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { recalculateWorkOrderTotals } from '@/lib/work-orders/server-totals'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
-import { parseBaseQuantityText, parseQuantity, exactRatioOfDecimal, requireInventoryQuantity } from '@/lib/uom/quantity'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText, parseQuantity, exactRatioOfDecimal, requireInventoryQuantity } from '@/lib/uom/quantity'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
 import { uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
@@ -27,14 +27,15 @@ import { uomErrorResponse } from '@/lib/uom/http'
  * estimate reads. The stock rows are locked first (FOR UPDATE), and the
  * balance is the current stock minus the persistent `reserved_stock` column
  * (the approved transfers among others), minus the commitments: the active
- * work orders of the branches of the person — including the order being
- * edited, whose stored line stays in the commitments so an increase is judged
- * on its increment alone (matching `lockStockAndLoadAvailableMills`) —, the
+ * work orders of the branches of the person — every active order stays
+ * subtracted except the single line being edited (`excludePartId`), so the
+ * sibling lines of the same order remain committed and the final target
+ * quantity is compared against the available balance —, the
  * estimates that hold their stock, and the alive holds, read with the
  * exact held-line parser so a corrupt hold refuses the request instead of
  * being counted as zero.
  */
-async function loadCompanyWideAvailableMills(db: TenantDb, tenantId: string, itemId: string, scope: BranchScope): Promise<bigint> {
+async function loadCompanyWideAvailableMills(db: TenantDb, tenantId: string, itemId: string, excludePartId: string, scope: BranchScope): Promise<bigint> {
   // 1. The stock and its persistent reservation over the visible stock
   // locations, locked one by one: PostgreSQL refuses FOR UPDATE on an
   // aggregate, so the sum is computed here.
@@ -58,12 +59,13 @@ async function loadCompanyWideAvailableMills(db: TenantDb, tenantId: string, ite
   }
 
   // 2. Reserved from non-invoiced/non-cancelled work orders of the branches
-  // of the person, including the work order this request edits: the edited
-  // line keeps its stored quantity here and the caller subtracts it from the
-  // target first, so an increase is judged on its increment alone (matching
-  // lockStockAndLoadAvailableMills).
+  // of the person. Only the single line being edited (`excludePartId`) is
+  // excluded: every sibling line of the same work order and every other
+  // active work order stays subtracted, so the caller compares the final
+  // target quantity against the available balance (not an increment alone).
   const workOrderReservedWhere = and(
     eq(workOrderParts.itemId, itemId),
+    ne(workOrderParts.id, excludePartId),
     sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
     // Station 1.9b, B5: without a stock location the reservation is read
     // across the company, so a scoped person reads only the work orders
@@ -77,7 +79,7 @@ async function loadCompanyWideAvailableMills(db: TenantDb, tenantId: string, ite
     .from(workOrderParts)
     .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
     .where(and(eq(workOrderParts.tenantId, tenantId), workOrderReservedWhere))
-  availableMills -= parseBaseQuantityText(reservedFromWorkOrders[0]?.reservedQty ?? '0', { allowNegative: false }).mills
+  availableMills -= parseAggregateBaseQuantityMills(reservedFromWorkOrders[0]?.reservedQty ?? '0', { allowNegative: false })
 
   // 3. Reserved from non-expired held sales of the visible stock locations
   // (JSONB cart items). Station 1.9b, B5: the warehouses of the branches of
@@ -137,7 +139,7 @@ async function loadCompanyWideAvailableMills(db: TenantDb, tenantId: string, ite
       sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
       estimatesBranch
     ))
-  availableMills -= parseBaseQuantityText(reservedFromEstimates[0]?.reservedQty ?? '0', { allowNegative: false }).mills
+  availableMills -= parseAggregateBaseQuantityMills(reservedFromEstimates[0]?.reservedQty ?? '0', { allowNegative: false })
 
   return availableMills
 }
@@ -490,9 +492,12 @@ export async function PUT(
     // Check stock for an increase, compared in exact base mills (T071 §5.4):
     // the target comes from the user-quantity parser, the stored line from the
     // stored-snapshot parser, so stored corruption stays a distinct integrity
-    // failure. The edited line keeps its current quantity in the commitments,
-    // and so does every sibling line of the same item, so an increase is
-    // judged on its increment alone, with no credit for either.
+    // failure. At a stock location the edited line keeps its current quantity
+    // in the commitments, and so does every sibling line of the same item, so
+    // an increase is judged on its increment alone. Without a stock location
+    // only the single line being edited is excluded from the commitments, so
+    // every sibling line and every other active work order stays subtracted
+    // and the final target quantity is compared against the available balance.
     const raiseMills = targetMills - parseBaseQuantityText(currentPart.quantity).mills
     if (raiseMills > BigInt(0) && currentPart.itemId) {
       // Ticket A (T040): an increase consumes the stored item of the line.
@@ -515,9 +520,12 @@ export async function PUT(
           }
         } else {
           // Without a stock location the availability stays the company-wide
-          // reading it has always been, exact at base mills.
-          const availableMills = await loadCompanyWideAvailableMills(db, session.user.tenantId, currentPart.itemId, scopeOf(session))
-          if (raiseMills > availableMills) {
+          // reading it has always been, exact at base mills. Only the line
+          // being edited is excluded from the commitments, so the stored
+          // quantity of every sibling line and of every other active work
+          // order stays subtracted and the final target is what is compared.
+          const availableMills = await loadCompanyWideAvailableMills(db, session.user.tenantId, currentPart.itemId, currentPart.id, scopeOf(session))
+          if (targetMills > availableMills) {
             return { error: NextResponse.json({
               error: `Insufficient stock. Available: ${availableText(availableMills)}`
             }, { status: 400 }) }

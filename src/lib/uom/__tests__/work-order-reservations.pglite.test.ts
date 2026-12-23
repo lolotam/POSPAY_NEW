@@ -5,7 +5,9 @@ import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import {
   asAppUser,
+  captureTenantSnapshot,
   createUomTenant,
+  expectUnchanged,
   seedReferenceFixture,
   setStock,
   tableCount,
@@ -45,6 +47,7 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({
 
 import { GET as listItems } from '@/app/api/items/route'
 import { GET as getItemReservations } from '@/app/api/items/[id]/reservations/route'
+import { POST as createWorkOrder } from '@/app/api/work-orders/route'
 import { POST as invoiceWorkOrderRoute } from '@/app/api/work-orders/[id]/invoice/route'
 
 jest.setTimeout(300000)
@@ -550,5 +553,77 @@ describe('work-order active status reservations across shared resolver and item 
         },
       ],
     })
+  })
+
+  it('refuses POST /api/work-orders when a draft work order with warehouse_id = NULL reserves all 10 units (PRRT_kwDOWEI51s7IFkYZ)', async () => {
+    await setStock(pg, a.tenantId, a.warehouseId, wA.itemId, '10.000', '0.000')
+    const tenantBSnapshot = await captureTenantSnapshot(pg, b.tenantId, [
+      'work_orders',
+      'work_order_parts',
+      'warehouse_stock',
+    ])
+
+    const wo = await pg.query<{ id: string }>(
+      `INSERT INTO work_orders (
+         tenant_id, order_no, customer_id, vehicle_id, warehouse_id, branch_id,
+         status, priority, odometer_in, subtotal, tax_amount, total, created_by
+       ) VALUES ($1, $2, $3, $4, NULL, $5, 'draft', 'normal', 12000, $6, '0.000', $6, $7)
+       RETURNING id`,
+      [
+        a.tenantId,
+        `WO-A-NULL-WH-${caseSeq}`,
+        a.customerId,
+        vehicleIdA,
+        a.branchId,
+        lineTotalText(10),
+        a.userId,
+      ],
+    )
+    const nullWarehouseWorkOrderId = wo.rows[0].id
+    await pg.query(
+      `INSERT INTO work_order_parts (tenant_id, work_order_id, item_id, quantity, unit_price, discount, total)
+       VALUES ($1, $2, $3, '10.000', '0.350', '0.000', $4)`,
+      [a.tenantId, nullWarehouseWorkOrderId, wA.itemId, lineTotalText(10)],
+    )
+
+    mockSession = makeSession(a)
+    const res = requireResponse(
+      await createWorkOrder(
+        jsonPost('http://localhost/api/work-orders', {
+          customerId: a.customerId,
+          vehicleId: vehicleIdA,
+          warehouseId: a.warehouseId,
+          odometerIn: 12000,
+          priority: 'normal',
+          services: [],
+          parts: [{ itemId: wA.itemId, quantity: 1, unitPrice: '0.350', discount: '0' }],
+        }),
+      ),
+      'createWorkOrder',
+    )
+    const body = (await res.json()) as { code?: unknown; error?: unknown }
+
+    expect(res.status).toBe(400)
+    expect(body.code).toBe('INSUFFICIENT_STOCK')
+    expect(typeof body.error).toBe('string')
+    expect(body.error).toContain('Insufficient stock')
+    expect(body.error).toContain('Available: 0.000')
+    expect(await tableCount(pg, 'work_orders', a.tenantId)).toBe(1)
+    expect(await tableCount(pg, 'work_order_parts', a.tenantId)).toBe(1)
+    expect(await stockOf(a.tenantId, a.warehouseId, wA.itemId)).toEqual({
+      current: '10.000',
+      reserved: '0.000',
+    })
+
+    const visibleToB = await asAppUser(pg, b.tenantId, async () =>
+      (
+        await pg.query(
+          'SELECT id FROM work_orders WHERE tenant_id = $1 AND id = $2',
+          [a.tenantId, nullWarehouseWorkOrderId],
+        )
+      ).rows,
+    )
+    expect(visibleToB).toEqual([])
+    await expectUnchanged(pg, b.tenantId, tenantBSnapshot)
   })
 })

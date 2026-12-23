@@ -9,7 +9,7 @@ import { branchFilter, scopeOf, warehouseBranchFilter } from '@/lib/branches/sco
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
 import { isWorkOrderReservingStatus } from '@/lib/sales/stock-reservations'
 import { uomError } from '@/lib/uom/errors'
-import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { uomErrorResponse } from '@/lib/uom/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
@@ -85,7 +85,7 @@ export async function GET(
           const customer = workOrder ? (Array.isArray(workOrder.customer) ? workOrder.customer[0] : workOrder.customer) : null
           const vehicle = workOrder ? (Array.isArray(workOrder.vehicle) ? workOrder.vehicle[0] : workOrder.vehicle) : null
           const quantityMills = parseBaseQuantityText(r.quantity, { allowNegative: false }).mills
-          totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
+          totalReservedMills += quantityMills
           return {
             id: r.id,
             type: 'work_order' as const,
@@ -137,7 +137,7 @@ export async function GET(
           if (typeof heldItemId === 'string' && heldItemId.length > 0 &&
             heldItemId.toLowerCase() === itemId.toLowerCase()) {
             const quantityMills = readHeldLineBaseMills(cartItem)
-            totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
+            totalReservedMills += quantityMills
             heldSaleReservations.push({
               id: `held-${held.id}`,
               type: 'held_sale',
@@ -190,7 +190,7 @@ export async function GET(
           const customer = estimate ? (Array.isArray(estimate.customer) ? estimate.customer[0] : estimate.customer) : null
           const vehicle = estimate ? (Array.isArray(estimate.vehicle) ? estimate.vehicle[0] : estimate.vehicle) : null
           const quantityMills = parseBaseQuantityText(r.quantity || '0', { allowNegative: false }).mills
-          totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
+          totalReservedMills += quantityMills
           return {
             id: r.id,
             type: 'estimate' as const,
@@ -212,11 +212,14 @@ export async function GET(
         ...holdStockEstimateReservations,
       ]
 
-      // Get aggregated stock and persistent reservations from visible warehouses (RLS scopes)
-      const [stockData] = await db
+      // Get aggregated stock and persistent reservations from visible warehouses (RLS scopes).
+      // Every row is validated by itself (the single-row storage bound) and the
+      // sums accumulate as unbounded bigints, so a sum of many rows never fails
+      // the bound of one row.
+      const stockRows = await db
         .select({
-          totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-          warehouseReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
+          currentStock: warehouseStock.currentStock,
+          reservedStock: warehouseStock.reservedStock,
         })
         .from(warehouseStock)
         .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
@@ -225,10 +228,14 @@ export async function GET(
           eq(warehouseStock.itemId, itemId),
           warehouseBranchFilter(scope, warehouses.branchId)
         ))
-      const currentStock = stockData?.totalStock || '0'
-      const currentMills = parseBaseQuantityText(currentStock).mills
-      const persistentReservedMills = parseBaseQuantityText(stockData?.warehouseReserved || '0', { allowNegative: false }).mills
-      totalReservedMills = assertResultingBalance(totalReservedMills, persistentReservedMills).mills
+      let currentMills = BigInt(0)
+      let persistentReservedMills = BigInt(0)
+      for (const row of stockRows) {
+        currentMills += parseBaseQuantityText(row.currentStock).mills
+        persistentReservedMills += parseBaseQuantityText(row.reservedStock || '0', { allowNegative: false }).mills
+      }
+      const currentStock = stockRows.length > 0 ? formatBaseQuantity(currentMills) : '0'
+      totalReservedMills += persistentReservedMills
       const totalReserved = Number(totalReservedMills) / 1000
       const availableMills = currentMills > totalReservedMills
         ? currentMills - totalReservedMills

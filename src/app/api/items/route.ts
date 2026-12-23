@@ -31,7 +31,7 @@ import { uomErrorResponse } from '@/lib/uom/http'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
 import { WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
 import { uomError } from '@/lib/uom/errors'
-import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -225,12 +225,12 @@ export async function GET(request: NextRequest) {
       const reservedMap = new Map<string, bigint>()
       const addReservedMills = (itemId: string, mills: bigint): void => {
         const current = reservedMap.get(itemId) ?? BigInt(0)
-        reservedMap.set(itemId, assertResultingBalance(current, mills).mills)
+        reservedMap.set(itemId, current + mills)
       }
 
       // Add work order reservations
       for (const r of reservedFromWorkOrders) {
-        addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
+        addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
       }
 
       // Add held sales reservations (parse JSONB cart items)
@@ -255,7 +255,7 @@ export async function GET(request: NextRequest) {
       // Add estimate reservations (with holdStock enabled)
       for (const r of reservedFromEstimates) {
         if (r.itemId) {
-          addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
+          addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
         }
       }
 
@@ -296,13 +296,16 @@ export async function GET(request: NextRequest) {
             })
           }
         } else {
-          // Aggregate stock across ALL warehouses
+          // Aggregate stock across ALL warehouses. Every row is validated by
+          // itself (the single-row storage bound) and the sums accumulate as
+          // unbounded bigints, so a sum of many rows never fails the bound of
+          // one row.
           const aggregatedStockData = await db
             .select({
               itemId: warehouseStock.itemId,
-              totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-              totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
-              maxMinStock: sql<string>`COALESCE(MAX(CAST(${warehouseStock.minStock} AS DECIMAL)), 0)`,
+              currentStock: warehouseStock.currentStock,
+              reservedStock: warehouseStock.reservedStock,
+              minStock: warehouseStock.minStock,
             })
             .from(warehouseStock)
             .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
@@ -311,13 +314,14 @@ export async function GET(request: NextRequest) {
               inArray(warehouseStock.itemId, itemIds),
               warehouseBranchFilter(scopeOf(session), warehouses.branchId)
             ))
-            .groupBy(warehouseStock.itemId)
 
           for (const ws of aggregatedStockData) {
-            const currentMills = parseBaseQuantityText(ws.totalStock).mills
-            const reservedMills = parseBaseQuantityText(ws.totalReserved || '0', { allowNegative: false }).mills
+            const existing = warehouseStockMap.get(ws.itemId)
+            const currentMills = (existing?.currentMills ?? BigInt(0)) + parseBaseQuantityText(ws.currentStock).mills
+            const reservedMills = (existing?.reservedMills ?? BigInt(0)) +
+              parseBaseQuantityText(ws.reservedStock || '0', { allowNegative: false }).mills
             warehouseStockMap.set(ws.itemId, {
-              minStock: parseFloat(ws.maxMinStock || '0'),
+              minStock: Math.max(existing?.minStock ?? 0, parseFloat(ws.minStock || '0')),
               binLocation: null, // No single bin location when aggregating
               currentMills,
               reservedMills,
@@ -348,7 +352,7 @@ export async function GET(request: NextRequest) {
         const otherReservedMills = reservedMap.get(item.id) ?? BigInt(0)
         const warehouseStockInfo = warehouseStockMap.get(item.id)
         const transferReservedMills = warehouseStockInfo?.reservedMills ?? BigInt(0)
-        const reservedMills = assertResultingBalance(otherReservedMills, transferReservedMills).mills
+        const reservedMills = otherReservedMills + transferReservedMills
         const currentMills = warehouseStockInfo?.currentMills ?? BigInt(0)
         const current = Number(currentMills) / 1000
         const otherReserved = Number(otherReservedMills) / 1000

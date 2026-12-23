@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant, withTenantTransaction } from '@/lib/db'
 import { workOrders, workOrderServices, workOrderParts, items, vehicles, customers, warehouseStock, warehouses, sales } from '@/lib/db/schema'
-import { eq, desc, and, sql, or, ilike, inArray, type SQL } from 'drizzle-orm'
+import { eq, desc, and, sql, or, ilike, inArray, isNull, type SQL } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
@@ -28,12 +28,12 @@ import {
   ReferenceUnavailableError,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
-import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { loadSaleStockReservations, WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
 import { lockItems } from '@/lib/uom/purchase'
 import { prelockInventory } from '@/lib/uom/locks'
 import { type UomQueryable } from '@/lib/uom/resolve'
 import { checkAvailability } from '@/lib/uom/availability'
-import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { formatBaseQuantity, parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { isUomError, uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
 
@@ -77,12 +77,16 @@ async function loadVisibleWarehouseIds(
  * commitments: the parts of the draft work orders, the active holds and the
  * stock-holding estimates of that location. Every commitment belongs to one
  * location, so each visible reservation is counted once (FR-044, T071).
+ * The active work orders that carry no stock location are added once: they
+ * belong to no location, so they are read once for the branches the person
+ * may see instead of per warehouse.
  */
 async function loadAvailableStockMills(
   db: TenantDb,
   tenantId: string,
   warehouseIds: string[],
   itemIds: string[],
+  scope: BranchScope,
 ): Promise<Map<string, bigint>> {
   const available = new Map<string, bigint>()
   if (itemIds.length === 0) return available
@@ -109,8 +113,10 @@ async function loadAvailableStockMills(
       const key = row.itemId.toLowerCase()
       const currentMills = parseBaseQuantityText(row.currentStock).mills
       const reservedMills = parseBaseQuantityText(row.reservedStock, { allowNegative: false }).mills
-      currentByItem.set(key, assertResultingBalance(currentByItem.get(key) ?? BigInt(0), currentMills).mills)
-      reservedByItem.set(key, assertResultingBalance(reservedByItem.get(key) ?? BigInt(0), reservedMills).mills)
+      // Aggregates are readings over rows, so they accumulate without the
+      // single-row storage cap.
+      currentByItem.set(key, (currentByItem.get(key) ?? BigInt(0)) + currentMills)
+      reservedByItem.set(key, (reservedByItem.get(key) ?? BigInt(0)) + reservedMills)
     }
   }
 
@@ -119,8 +125,34 @@ async function loadAvailableStockMills(
     const reservations = await loadSaleStockReservations(db, { tenantId, warehouseId })
     for (const [itemId, mills] of reservations.snapshotMills) {
       const key = itemId.toLowerCase()
-      dynamicByItem.set(key, assertResultingBalance(dynamicByItem.get(key) ?? BigInt(0), mills).mills)
+      dynamicByItem.set(key, (dynamicByItem.get(key) ?? BigInt(0)) + mills)
     }
+  }
+
+  // The active work orders that carry no stock location commit stock of no
+  // warehouse, so they are added once over the whole scope — even when no
+  // warehouse is visible — for the branches the person may see.
+  const warehouseLessWorkOrders = await db
+    .select({
+      itemId: workOrderParts.itemId,
+      reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
+    })
+    .from(workOrderParts)
+    .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
+    .where(and(
+      eq(workOrderParts.tenantId, tenantId),
+      eq(workOrders.tenantId, tenantId),
+      inArray(workOrderParts.itemId, itemIds),
+      isNull(workOrders.warehouseId),
+      inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
+      branchFilter(scope, workOrders.branchId),
+    ))
+    .groupBy(workOrderParts.itemId)
+  for (const row of warehouseLessWorkOrders) {
+    if (!row.itemId) continue
+    const key = row.itemId.toLowerCase()
+    const mills = parseAggregateBaseQuantityMills(row.reservedQty, { allowNegative: false })
+    dynamicByItem.set(key, (dynamicByItem.get(key) ?? BigInt(0)) + mills)
   }
 
   for (const itemId of itemIds) {
@@ -139,7 +171,7 @@ function partDemandMills(parts: Array<{ itemId: string; quantity: number }>): Ma
   for (const part of parts) {
     const key = part.itemId.toLowerCase()
     const quantityMills = parseBaseQuantityText(String(part.quantity), { allowNegative: false }).mills
-    demand.set(key, assertResultingBalance(demand.get(key) ?? BigInt(0), quantityMills).mills)
+    demand.set(key, (demand.get(key) ?? BigInt(0)) + quantityMills)
   }
   return demand
 }
@@ -477,7 +509,7 @@ export async function POST(request: NextRequest) {
         ? await loadVisibleWarehouseIds(db, session.user.tenantId, scope)
         : []
       if (demandItemIds.length > 0) {
-        const availableByItem = await loadAvailableStockMills(db, session.user.tenantId, visibleWarehouseIds, demandItemIds)
+        const availableByItem = await loadAvailableStockMills(db, session.user.tenantId, visibleWarehouseIds, demandItemIds, scope)
         assertDemandCovered(demandMillsByItem, availableByItem, itemRowsById)
       }
 
@@ -546,7 +578,7 @@ export async function POST(request: NextRequest) {
             ),
           })
         }
-        const lockedAvailable = await loadAvailableStockMills(db, session.user.tenantId, lockedWarehouseIds, demandItemIds)
+        const lockedAvailable = await loadAvailableStockMills(db, session.user.tenantId, lockedWarehouseIds, demandItemIds, scope)
         assertDemandCovered(demandMillsByItem, lockedAvailable, itemRowsById)
       }
 

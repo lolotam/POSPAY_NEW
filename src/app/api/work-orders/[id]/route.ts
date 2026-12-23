@@ -49,7 +49,7 @@ import { releaseDocumentFiles } from '@/lib/utils/file-cleanup'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
 import { uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
-import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
 
 /**
@@ -270,7 +270,7 @@ export async function GET(
       const reservedMills = new Map<string, bigint>()
       const addReservedMills = (itemId: string, mills: bigint): void => {
         const current = reservedMills.get(itemId) ?? BigInt(0)
-        reservedMills.set(itemId, assertResultingBalance(current, mills).mills)
+        reservedMills.set(itemId, current + mills)
       }
       if (warehouseId) {
         const stockData = await tenantDb
@@ -296,11 +296,14 @@ export async function GET(
         // stock was summed across every warehouse of the company, so the answer
         // of a scoped person carried the stock of the branches outside their
         // scope. A scoped person reads the warehouses of their own branches only.
+        // Every row is validated by itself (the single-row storage bound) and the
+        // sums accumulate as unbounded bigints, so a sum of many rows never
+        // fails the bound of one row.
         const stockData = await tenantDb
           .select({
             itemId: warehouseStock.itemId,
-            totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-            totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
+            currentStock: warehouseStock.currentStock,
+            reservedStock: warehouseStock.reservedStock,
           })
           .from(warehouseStock)
           .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
@@ -309,10 +312,9 @@ export async function GET(
             inArray(warehouseStock.itemId, stockItemIds),
             scopedWarehouseBranches
           ))
-          .groupBy(warehouseStock.itemId)
         for (const s of stockData) {
-          currentStockMills.set(s.itemId, parseBaseQuantityText(s.totalStock).mills)
-          addReservedMills(s.itemId, parseBaseQuantityText(s.totalReserved, { allowNegative: false }).mills)
+          currentStockMills.set(s.itemId, (currentStockMills.get(s.itemId) ?? BigInt(0)) + parseBaseQuantityText(s.currentStock).mills)
+          addReservedMills(s.itemId, parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
         }
       }
 
@@ -342,7 +344,7 @@ export async function GET(
         .where(and(eq(workOrderParts.tenantId, tenantId), woReservedWhere))
         .groupBy(workOrderParts.itemId)
       for (const r of woReserved) {
-        addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
+        addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
       }
 
       // 3. Reservations from held sales
@@ -407,7 +409,7 @@ export async function GET(
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
         if (r.itemId) {
-          addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
+          addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
         }
       }
 

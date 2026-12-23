@@ -43,7 +43,7 @@ import { lockItems } from '@/lib/uom/purchase'
 import { resolveItemUnits, type ResolvedItemUnit, type UomQueryable } from '@/lib/uom/resolve'
 import { buildStructuredSnapshot } from '@/lib/uom/snapshot'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
-import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
 
 /**
  * The exact base-mill balances the parts availability of an invoice is judged
@@ -352,11 +352,14 @@ export async function POST(
             // Station 1.9b, review round 2 (finding 3): a scoped person reads the
             // warehouses of their own branches only, so the stock of the other
             // branches neither allows the invoice nor reaches the answer.
+            // Every row is validated by itself (the single-row storage bound) and
+            // the sums accumulate as unbounded bigints, so a sum of many rows
+            // never fails the bound of one row.
             const stockData = await handle
               .select({
                 itemId: warehouseStock.itemId,
-                totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-                totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
+                currentStock: warehouseStock.currentStock,
+                reservedStock: warehouseStock.reservedStock,
               })
               .from(warehouseStock)
               .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
@@ -365,11 +368,12 @@ export async function POST(
                 sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`,
                 warehouseBranchFilter(scopeOf(session), warehouses.branchId)
               ))
-              .groupBy(warehouseStock.itemId)
 
             for (const s of stockData) {
-              stockMills.set(s.itemId.toLowerCase(), parseBaseQuantityText(s.totalStock).mills)
-              reservedColumnMills.set(s.itemId.toLowerCase(), parseBaseQuantityText(s.totalReserved, { allowNegative: false }).mills)
+              const key = s.itemId.toLowerCase()
+              stockMills.set(key, (stockMills.get(key) ?? BigInt(0)) + parseBaseQuantityText(s.currentStock).mills)
+              reservedColumnMills.set(key, (reservedColumnMills.get(key) ?? BigInt(0)) +
+                parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
             }
           }
         }
@@ -403,7 +407,7 @@ export async function POST(
         for (const r of reservedFromOtherWorkOrders) {
           if (!r.itemId) continue
           const key = r.itemId.toLowerCase()
-          persistentMills.set(key, assertResultingBalance(persistentMills.get(key) ?? BigInt(0), parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills).mills)
+          persistentMills.set(key, (persistentMills.get(key) ?? BigInt(0)) + parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
         }
 
         // Only count non-expired held sales for stock reservation. A corrupt
@@ -434,7 +438,7 @@ export async function POST(
             const itemId = item.itemId
             if (typeof itemId !== 'string' || itemId.length === 0) continue
             const key = itemId.toLowerCase()
-            heldMills.set(key, assertResultingBalance(heldMills.get(key) ?? BigInt(0), readHeldLineBaseMills(item)).mills)
+            heldMills.set(key, (heldMills.get(key) ?? BigInt(0)) + readHeldLineBaseMills(item))
           }
         }
 
@@ -476,7 +480,7 @@ export async function POST(
         for (const r of reservedFromEstimates) {
           if (!r.itemId) continue
           const key = r.itemId.toLowerCase()
-          persistentMills.set(key, assertResultingBalance(persistentMills.get(key) ?? BigInt(0), parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills).mills)
+          persistentMills.set(key, (persistentMills.get(key) ?? BigInt(0)) + parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
         }
 
         return { stockMills, reservedColumnMills, persistentMills, heldMills }
@@ -490,7 +494,7 @@ export async function POST(
         const key = part.itemId.toLowerCase()
         requiredMillsByItem.set(
           key,
-          assertResultingBalance(requiredMillsByItem.get(key) ?? BigInt(0), parseBaseQuantityText(part.quantity, { allowNegative: false }).mills).mills,
+          (requiredMillsByItem.get(key) ?? BigInt(0)) + parseBaseQuantityText(part.quantity, { allowNegative: false }).mills,
         )
       }
 

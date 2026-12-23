@@ -29,7 +29,7 @@ import {
 } from '@/lib/db/schema'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
 import { uomError } from '@/lib/uom/errors'
-import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { parseAggregateBaseQuantityMills } from '@/lib/uom/quantity'
 
 /**
  * Work-order statuses whose parts still commit stock. The parts of an active
@@ -76,9 +76,12 @@ export async function loadSaleStockReservations(
   const snapshotMills = new Map<string, bigint>()
   const heldMills = new Map<string, bigint>()
 
+  // Aggregates are readings over rows, so they accumulate without the
+  // single-row storage cap: the per-source sums were parsed from unbounded
+  // SQL aggregates in the first place.
   const addMills = (target: Map<string, bigint>, itemId: string, mills: bigint): void => {
     const current = target.get(itemId) ?? BigInt(0)
-    target.set(itemId, assertResultingBalance(current, mills).mills)
+    target.set(itemId, current + mills)
   }
 
   // 1. The parts of the active work orders of the location.
@@ -129,7 +132,7 @@ export async function loadSaleStockReservations(
 
   for (const row of reservedFromWorkOrders) {
     if (!row.itemId) continue
-    addMills(snapshotMills, row.itemId, parseBaseQuantityText(row.reservedQty, { allowNegative: false }).mills)
+    addMills(snapshotMills, row.itemId, parseAggregateBaseQuantityMills(row.reservedQty, { allowNegative: false }))
   }
 
   for (const held of heldSalesData) {
@@ -155,7 +158,7 @@ export async function loadSaleStockReservations(
 
   for (const row of reservedFromEstimates) {
     if (!row.itemId) continue
-    addMills(snapshotMills, row.itemId, parseBaseQuantityText(row.reservedQty, { allowNegative: false }).mills)
+    addMills(snapshotMills, row.itemId, parseAggregateBaseQuantityMills(row.reservedQty, { allowNegative: false }))
   }
 
   for (const [itemId, mills] of heldMills) {
