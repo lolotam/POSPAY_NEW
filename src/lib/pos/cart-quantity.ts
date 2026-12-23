@@ -14,7 +14,7 @@
  */
 
 import { parseQuantityMills, quantityMillsToNumber } from '@/lib/utils/quantity-values'
-import { parseConversionFactor, parseQuantityIncrement } from '@/lib/uom/decimal'
+import { parseConversionFactor, parseQuantityIncrement, pow10 } from '@/lib/uom/decimal'
 import { uomError } from '@/lib/uom/errors'
 import {
   assertQuantityIncrement,
@@ -230,5 +230,51 @@ export function assertScanEligibleForCart(input: ScanCartEligibilityInput): void
         throw uomError('UOM_SERIAL_COUNT_MISMATCH')
       }
     }
+  }
+}
+
+// ==================== Packaging-unit scan gate (station 6.1 review fix) ====================
+
+/**
+ * The fields of an exact barcode lookup (`GET /api/items/barcode-lookup`)
+ * that decide how a scan enters the cart. They ride beside the legacy `Item`
+ * shape of the response, so a caller types its item as `Item &
+ * BarcodeScanLookupResult`.
+ */
+export interface BarcodeScanLookupResult {
+  isBase?: boolean | null
+  conversionFactor?: string | null
+  allowSale?: boolean | null
+  isActive?: boolean | null
+  itemUnitId?: string | null
+  unitCode?: string | null
+  quantityIncrement?: string | null
+  isWeighable?: boolean | null
+  trackSerialNumbers?: boolean | null
+  requiresWholeQuantity?: boolean | null
+}
+
+/**
+ * True when a scan resolved to a packaging unit of the item (a carton of 24,
+ * a box of 12) rather than the base item itself. Until unit-aware checkout
+ * exists the POS must not add such a scan as its own cart line: the price
+ * and the stock of a packaging unit are not the price and the stock of one
+ * base piece (station 6.1, FR-073). A base-unit scan — or a legacy lookup
+ * that names no factor at all — returns false. A factor that cannot be read
+ * exactly is never trusted as the base unit: the scan fails closed as a
+ * packaging unit.
+ */
+export function isNonBasePackagingScan(
+  lookup: Pick<BarcodeScanLookupResult, 'isBase' | 'conversionFactor'>,
+): boolean {
+  if (lookup.isBase === false) return true
+  if (lookup.conversionFactor === undefined || lookup.conversionFactor === null) return false
+  if (typeof lookup.conversionFactor !== 'string') return true
+  const factor = lookup.conversionFactor.trim()
+  if (factor === '') return true
+  try {
+    return parseConversionFactor(factor).scaled9 !== pow10(9)
+  } catch {
+    return true
   }
 }

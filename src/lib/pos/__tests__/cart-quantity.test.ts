@@ -4,6 +4,7 @@ import {
   assertScanEligibleForCart,
   commercialCartLineKey,
   computeScannedLineBaseQuantity,
+  isNonBasePackagingScan,
   normalizeCartQuantity,
   sumCartQuantities,
 } from '../cart-quantity'
@@ -174,5 +175,46 @@ describe('POS exact scan selection helpers (T116, FR-070..FR-076)', () => {
       quantity: '1',
       serialCount: 12,
     })).not.toThrow()
+  })
+})
+
+describe('isNonBasePackagingScan (station 6.1 review fix, FR-073)', () => {
+  it('treats isBase: false as a packaging scan even when conversionFactor is 1, null, or omitted', () => {
+    expect(isNonBasePackagingScan({ isBase: false, conversionFactor: '1' })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: false, conversionFactor: null })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: false })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: false, conversionFactor: '24' })).toBe(true)
+  })
+
+  it('treats non-unit conversion factors such as 24 and 0.001 as packaging scans', () => {
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '24' })).toBe(true)
+    expect(isNonBasePackagingScan({ conversionFactor: '24' })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '0.001' })).toBe(true)
+    expect(isNonBasePackagingScan({ conversionFactor: '0.001' })).toBe(true)
+  })
+
+  it('allows base-unit scans with factor 1, 1.000000000, null, or omitted', () => {
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '1' })).toBe(false)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '1.000000000' })).toBe(false)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: null })).toBe(false)
+    expect(isNonBasePackagingScan({ isBase: true })).toBe(false)
+  })
+
+  it('allows legacy lookups with neither isBase nor conversionFactor', () => {
+    expect(isNonBasePackagingScan({})).toBe(false)
+    expect(isNonBasePackagingScan({ isBase: null, conversionFactor: null })).toBe(false)
+  })
+
+  it('fails closed as a packaging scan for malformed or non-positive conversion factors', () => {
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: 'bad' })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '0' })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '-1' })).toBe(true)
+  })
+
+  it('fails closed as a packaging scan for blank, whitespace, or non-string conversion factors', () => {
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '' })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '   ' })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: 1 as unknown as string })).toBe(true)
+    expect(isNonBasePackagingScan({ isBase: true, conversionFactor: 24 as unknown as string })).toBe(true)
   })
 })

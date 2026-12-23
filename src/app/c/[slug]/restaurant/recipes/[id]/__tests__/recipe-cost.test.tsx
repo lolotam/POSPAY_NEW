@@ -300,3 +300,68 @@ it('links a searched menu item by ID when editing a recipe', async () => {
     expect(JSON.parse(put?.[1].body ?? '{}')).toMatchObject({ itemId: BUTTER_ID })
   })
 })
+
+describe('Recipe cost using baseQuantity (PR #427 Codex P2)', () => {
+  it('prices 250 g of flour from baseQuantity instead of raw quantity and shows 30% food cost', async () => {
+    const gramRecipe = {
+      id: 'recipe-1',
+      name: 'Flatbread',
+      description: null,
+      itemId: 'menu-1',
+      item: { id: 'menu-1', name: 'Flatbread', sellingPrice: '1.000' },
+      yieldQuantity: '1.00',
+      yieldUnit: 'batch',
+      preparationTime: 15,
+      instructions: null,
+      isActive: true,
+      createdAt: '2026-01-01T09:00:00.000Z',
+      updatedAt: null,
+      ingredients: [
+        {
+          id: 'ing-flour-g',
+          recipeId: 'recipe-1',
+          ingredientItemId: FLOUR_ID,
+          quantity: '250.0000',
+          unit: 'g',
+          wastePercentage: '0.00',
+          baseQuantity: '0.2500000000000',
+          totalCost: '0.300',
+          notes: null,
+          sortOrder: 0,
+          ingredientItem: { id: FLOUR_ID, name: 'Flour', costPrice: '1.200', unit: 'kg' },
+        },
+      ],
+      totalCost: '0.300',
+    }
+
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/recipes/recipe-1') {
+        return { ok: true, status: 200, json: async () => gramRecipe } as Response
+      }
+      return originalFetch(input)
+    })
+
+    const params = Promise.resolve({ slug: 'acme', id: 'recipe-1' })
+    let container!: HTMLElement
+    await act(async () => {
+      const result = renderWithIntl(
+        <CompanyContextProvider value={KWD_COMPANY}>
+          <React.Suspense fallback={null}>
+            <RecipeDetailPage params={params} />
+          </React.Suspense>
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      container = result.container
+    })
+    await screen.findByRole('heading', { name: 'Flatbread' })
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('0.300')
+    })
+    expect(container.textContent).not.toContain('300.000')
+    expect(container.textContent).toContain('30%')
+    expect(container.textContent).not.toContain('30,000%')
+  })
+})

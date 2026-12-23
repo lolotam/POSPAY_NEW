@@ -36,7 +36,8 @@ import {
   computeWeightedLinePrice,
   normalizeCartPrice,
 } from '@/lib/pos/cart-money'
-import { addCartQuantity, normalizeCartQuantity, sumCartQuantities } from '@/lib/pos/cart-quantity'
+import { addCartQuantity, assertScanEligibleForCart, isNonBasePackagingScan, normalizeCartQuantity, sumCartQuantities, type BarcodeScanLookupResult } from '@/lib/pos/cart-quantity'
+import { isUomError } from '@/lib/uom/errors'
 import { useRouter, useParams } from 'next/navigation'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { Clock, Loader2 } from 'lucide-react'
@@ -1252,27 +1253,106 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   useRealtimeData(refreshRestaurantVersion,
     {entityType:'restaurant-order',enabled:!!restaurantOrderId,refreshOnMount:false,reconcile:true})
 
+  const addToCartRef = useRef(addToCart)
+  useLayoutEffect(() => {
+    addToCartRef.current = addToCart
+  })
+
   // Supermarket: barcode auto-add effect
-  useEffect(() => {
-    if (!config.enableBarcodeAutoAdd || !debouncedItemSearch || !posWarehouse || isReturnMode) return
-    const barcode = debouncedItemSearch.trim()
+  useLayoutEffect(() => {
+    if (!config.enableBarcodeAutoAdd || !search || !posWarehouse || isReturnMode) return
+    const barcode = search.trim()
     if (!barcode || barcode.length < 3) return
+    const warehouseId = posWarehouse.id
+    let cancelled = false
+    const controller = new AbortController()
+    const isStale = () => cancelled || controller.signal.aborted
 
     async function tryBarcodeAutoAdd() {
+      if (isStale()) return
       try {
-        const res = await fetch(`/api/items/barcode-lookup?barcode=${encodeURIComponent(barcode)}&warehouseId=${posWarehouse!.id}`)
+        const res = await fetch(
+          `/api/items/barcode-lookup?barcode=${encodeURIComponent(barcode)}&warehouseId=${warehouseId}`,
+          { signal: controller.signal },
+        )
+        if (isStale()) return
         if (res.ok) {
-          const item: Item = await res.json()
-          addToCart(item)
+          const item: Item & BarcodeScanLookupResult = await res.json()
+          if (isStale()) return
+          // A packaging unit (a carton of 24, a box of 12) is never added as
+          // its own cart line before unit-aware checkout exists: the cashier
+          // is told to pick the base item instead (station 6.1, FR-073).
+          if (isNonBasePackagingScan(item)) {
+            toast.warning(t('posPage.packagingScanUnsupported', { unit: item.unitCode || '' }))
+            setSearch('')
+            return
+          }
+          try {
+            // A weighable item is priced from the scale and a serial item
+            // from its picker: the scan carries no quantity yet, so the
+            // eligibility is checked without one and the picker opens below.
+            assertScanEligibleForCart({
+              context: 'sale',
+              item: {
+                isActive: item.isActive ?? true,
+                isWeighable: item.isWeighable ?? false,
+                trackSerialNumbers: item.trackSerialNumbers ?? false,
+                requiresWholeQuantity: item.requiresWholeQuantity ?? false,
+              },
+              mapping: item.itemUnitId != null
+                ? {
+                    isActive: true,
+                    allowSale: item.allowSale ?? true,
+                    conversionFactor: item.conversionFactor ?? '1',
+                    quantityIncrement: item.quantityIncrement ?? null,
+                  }
+                : null,
+              ...(item.isWeighable || item.trackSerialNumbers ? {} : { quantity: '1' }),
+            })
+          } catch (error) {
+            if (isUomError(error)) {
+              toast.error(error.message)
+              setSearch('')
+              return
+            }
+            throw error
+          }
+          addToCartRef.current(item)
           setSearch('')
+        } else if (res.status === 400 || res.status === 409) {
+          // A named refusal of the lookup (a unit that is inactive, a context
+          // that is not allowed, an ambiguous code) is shown with its stable
+          // message. A 404 stays silent, so typing an item name into the same
+          // field keeps working.
+          const data: unknown = await res.json().catch(() => null)
+          if (isStale()) return
+          if (typeof data === 'object' && data !== null) {
+            const code = (data as { code?: unknown }).code
+            const error = (data as { error?: unknown }).error
+            if (typeof code === 'string' && code.startsWith('UOM_') && typeof error === 'string') {
+              toast.error(error)
+              setSearch('')
+            }
+          }
         }
       } catch {
         // Not a barcode match, ignore
       }
     }
-    tryBarcodeAutoAdd()
+
+    const timer = setTimeout(() => {
+      if (!isStale()) {
+        void tryBarcodeAutoAdd()
+      }
+    }, 300)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      controller.abort()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.enableBarcodeAutoAdd, debouncedItemSearch, posWarehouse?.id, isReturnMode])
+  }, [config.enableBarcodeAutoAdd, search, posWarehouse?.id, isReturnMode])
 
   // Return search effect
   useEffect(() => {
