@@ -20,9 +20,10 @@ it('installs registration only at replay and preserves staffless overlapping aut
       VALUES ($1,$2,$3,'2026-12-20','09:00',NULL,'weekly'),($1,$2,$3,'2026-12-20','09:00',60,'none')`,
     [tenantId, east, customer])
     const before = await db.query('SELECT * FROM appointments ORDER BY id')
+    const beforeCols = before.fields.map((f) => `"${f.name}"`).join(', ')
     await applyPendingMigrations(db, predecessor)
     expect((await db.query(extension)).rows).toEqual([{ extname: 'btree_gist' }])
-    expect((await db.query('SELECT * FROM appointments ORDER BY id')).rows).toEqual(before.rows)
+    expect((await db.query(`SELECT ${beforeCols} FROM appointments ORDER BY id`)).rows).toEqual(before.rows)
     expect(await readExclusionInventory(db)).toEqual(expectedExclusionInventory)
   } finally {
     await db.close()

@@ -963,10 +963,9 @@ export async function POST(
       return result
     })
     if (outcome instanceof NextResponse) return outcome
-    const scope = { branchIds:[outcome.branchId] }
-    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, scope)
-    logAndBroadcast(session.user.tenantId, 'sale', 'created', outcome.id, scope)
-    logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', scope)
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { branchIds: [outcome.branchId] })
+    logAndBroadcast(session.user.tenantId, 'sale', 'created', outcome.id, { branchIds: [outcome.branchId] })
+    logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', { branchIds: [outcome.branchId] })
     auditWorkOrderInvoiceIntegrity(workOrderId, session.user.tenantId)
     return NextResponse.json(outcome, { headers:{ 'Cache-Control':'private, no-store' } })
   } catch (error) {

@@ -197,15 +197,19 @@ BEGIN
     EXECUTE format('CREATE POLICY tenant_isolation_policy ON %I FOR ALL TO app_user
       USING (tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid)
       WITH CHECK (tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid)',t);
-    IF t IN ('customer_order_operations','customer_source_reviews','pos_offline_policy_receipts') THEN
-      EXECUTE format('CREATE POLICY branch_scope_policy ON %I AS RESTRICTIVE FOR ALL TO app_user
-        USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
-        WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))',t);
-    END IF;
     EXECUTE format('REVOKE ALL ON %I FROM PUBLIC,app_user',t);
     EXECUTE format('GRANT SELECT,INSERT ON %I TO app_user',t);
     EXECUTE format('CREATE TRIGGER track_storage AFTER INSERT OR DELETE ON %I
       FOR EACH ROW EXECUTE FUNCTION track_storage_bytes()',t);
   END LOOP;
 END $$;
+CREATE POLICY branch_scope_policy ON customer_order_operations AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
+CREATE POLICY branch_scope_policy ON customer_source_reviews AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
+CREATE POLICY branch_scope_policy ON pos_offline_policy_receipts AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
 GRANT DELETE ON customer_tag_links TO app_user;

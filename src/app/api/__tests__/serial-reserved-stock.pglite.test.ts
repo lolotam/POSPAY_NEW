@@ -8,7 +8,7 @@ import { POST as invoiceOrder } from '@/app/api/sales-orders/[id]/create-invoice
 import { POST as createTransfer } from '@/app/api/stock-transfers/route'
 import { PUT as updateTransfer } from '@/app/api/stock-transfers/[id]/route'
 import { GET as lookupBarcode } from '@/app/api/items/barcode-lookup/route'
-import { items, itemSerialNumbers, warehouseStock } from '@/lib/db/schema'
+import { customers, items, itemSerialNumbers, warehouseStock } from '@/lib/db/schema'
 
 
 function request(path: string, method: 'POST' | 'PUT', body: object) {
@@ -45,10 +45,12 @@ async function scenario(trackSerialNumbers: boolean, quantity: number) {
 
 it('refuses an ordinary checkout for the last reserved serial unit and lets the sales order invoice it', async () => {
   const { db, rows, tenantId, warehouseId, item, stock, checkout } = await scenario(true, 1)
+  const [buyer] = await db.insert(customers).values({ tenantId, name: 'Serial Buyer' }).returning()
   const [serial] = await db.insert(itemSerialNumbers).values({
     tenantId, warehouseId, itemId: item.id, serialNumber: item.id,
   }).returning()
   const created = await createOrder(request('sales-orders', 'POST', {
+    customerId: buyer.id,
     warehouseId, items: [{ itemId: item.id, itemName: item.name, quantity: 1, unitPrice: '1.000' }],
   }))
   expect(created?.status).toBe(200)

@@ -573,7 +573,7 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
   // ==================== 2. POLICY CATALOG ====================
 
   describe('2. Policy catalog (pg_policies & pg_class)', () => {
-    it('has branch_scope_policy as RESTRICTIVE FOR ALL TO app_user on exactly the 27 branch-RLS tables (0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180)', async () => {
+    it('has branch_scope_policy as RESTRICTIVE FOR ALL TO app_user on exactly the 30 branch-RLS tables (0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0185)', async () => {
       const res = await pglite.query<{
         tablename: string
         policyname: string
@@ -590,6 +590,8 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
 
       expect(res.rows.map((r) => r.tablename)).toEqual([
         'appointments',
+        'customer_order_operations',
+        'customer_source_reviews',
         'day_end_sessions',
         'held_sales',
         'payments',
@@ -601,6 +603,7 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
         'pos_offline_credit_allocations', 'pos_offline_credit_decisions',
         'pos_offline_devices',
         'pos_offline_grants',
+        'pos_offline_policy_receipts',
         'pos_offline_reviews',
         'pos_opening_entries',
         // Migration 0180 (pos payment attempts): the attempt of a terminal is
