@@ -25,6 +25,7 @@ import {
   classifyPeriodSliceDetailed,
   planSliceReplacement,
   readLockedPeriodSlice,
+  type DetailedClassifiedPeriodSlice,
   type PeriodSlice,
 } from '@/lib/payroll/period'
 import {
@@ -42,6 +43,11 @@ import type { Reference } from '@/lib/leave/period-facts'
 import { fromMinor, isSupportedCurrency, toDbAmount, toMinor, type CurrencyCode } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { lastDayOfMonth } from '@/lib/commissions/statements/prepare'
+import {
+  lockCommissionStreams,
+  selectSalonCommissionStatements,
+  type SalonCommissionSelection,
+} from '@/lib/payroll/statements'
 
 // The salon payroll drafts (032 US2 / 033 T048-T050).
 //
@@ -143,6 +149,8 @@ export interface PreparedSalonSlip {
   /** The digest the evidence is pinned with, for a caller that compares editions. */
   sourceDigest: string
   evidence: Record<string, unknown>
+  /** The salon commission statements selected for the period of the slip. */
+  commissions: SalonCommissionSelection
 }
 
 /** The actor and the audit of one salon payroll write, inside the caller's transaction. */
@@ -224,22 +232,55 @@ function revisionRefsOf(evidence: unknown): Reference[] {
   return refs
 }
 
+/** The HR inputs of one salon slip, loaded and locked before commission locks. */
+interface LoadedSalonSlipInputs {
+  profile: SalonProfileRow
+  slice: PeriodSlice
+  classified: DetailedClassifiedPeriodSlice
+  componentInputs: Array<{
+    abbreviation: string
+    componentType: 'earning' | 'deduction'
+    amount: string
+    formula?: string
+    isBasic?: boolean
+    doNotIncludeInTotal?: boolean
+    isPayableByEmployer?: boolean
+    sortOrder: number
+  }>
+  structureRows: Array<{
+    componentId: string
+    componentName: string
+    componentType: 'earning' | 'deduction'
+    abbreviation: string
+    formulaUsed: string | null
+    isStatutory: boolean
+    doNotIncludeInTotal: boolean
+    isPayableByEmployer: boolean
+    sortOrder: number
+  }>
+  structureId: string | null
+  structureName: string | null
+  advanceLines: Array<{ id: string; amount: string }>
+  advanceMinor: bigint
+}
+
 /**
- * Prepare one salon slip inside the caller's transaction.
+ * Phase 1 of preparing one salon slip inside the caller's transaction: load and
+ * lock every HR input of the employee — the locked period slice, the locked
+ * salary structure and components, and the locked salary-deduction advances.
  *
- * The preparation is read-only over the drafts: it reads the locked period slice
- * and the locked salary structure of the employee, computes the exact amounts,
- * locks the outstanding salary-deduction advances, and checks every capacity —
- * so the caller writes only after the whole slip is known to fit. The evidence
- * is sanitized: no raw visits, no GPS coordinates, no QR tokens, no leave
- * reasons and no bank details ever enter it, while `confirmableAbsenceIds`
- * names the absence rows a processor may confirm.
+ * This is the last place any HR lock is taken. It never touches commission
+ * streams or payout rows, so every caller finishes all Phase 1 loads before
+ * locking the commission streams once for the whole write. The evidence is
+ * sanitized: no raw visits, no GPS coordinates, no QR tokens, no leave reasons
+ * and no bank details ever enter it, while `confirmableAbsenceIds` names the
+ * absence rows a processor may confirm.
  */
-async function prepareSingleSalonSlip(
+async function loadSalonSlipInputs(
   tx: TenantDb,
   session: TenantSessionContext,
   input: SalonSlipPreparationInput,
-): Promise<PreparedSalonSlip> {
+): Promise<LoadedSalonSlipInputs> {
   const { tenantId, currency, profile } = input
 
   if (profile.salaryFrequency !== 'monthly') {
@@ -259,27 +300,8 @@ async function prepareSingleSalonSlip(
   // The salary structure and its components, locked and resolved to the exact
   // input the monthly calculation expects. `isBasic` is stamped only on the
   // earning whose abbreviation names the basic salary.
-  const componentInputs: Array<{
-    abbreviation: string
-    componentType: 'earning' | 'deduction'
-    amount: string
-    formula?: string
-    isBasic?: boolean
-    doNotIncludeInTotal?: boolean
-    isPayableByEmployer?: boolean
-    sortOrder: number
-  }> = []
-  const structureRows: Array<{
-    componentId: string
-    componentName: string
-    componentType: 'earning' | 'deduction'
-    abbreviation: string
-    formulaUsed: string | null
-    isStatutory: boolean
-    doNotIncludeInTotal: boolean
-    isPayableByEmployer: boolean
-    sortOrder: number
-  }> = []
+  const componentInputs: LoadedSalonSlipInputs['componentInputs'] = []
+  const structureRows: LoadedSalonSlipInputs['structureRows'] = []
   let structureId: string | null = null
   let structureName: string | null = null
   if (profile.salaryStructureId !== null) {
@@ -363,34 +385,10 @@ async function prepareSingleSalonSlip(
     })
   }
 
-  let calc: MonthlyPayrollResult
-  try {
-    calc = calculateMonthlyPayroll({
-      currency,
-      payrollYear: input.payrollYear,
-      payrollMonth: input.payrollMonth,
-      basic: profile.baseSalary,
-      confirmedAbsenceDates: classified.confirmedAbsenceDates,
-      unpaidLeaveDates: classified.unpaidLeaveDates,
-      overtime: classified.overtimeShifts.map((shift) => ({
-        occurrenceId: shift.occurrenceId,
-        approvedMinutes: shift.approvedMinutes,
-      })),
-      commissionPayables: [],
-      components: componentInputs,
-    })
-  } catch (error) {
-    if (error instanceof PayrollCalculationError) {
-      throw new AbortWrite(
-        NextResponse.json({ error: error.message, code: error.code }, { status: 400 }),
-      )
-    }
-    throw error
-  }
-
   // Outstanding salary-deduction advances, locked in id order to serialize with
-  // concurrent advance writers, then recovered oldest first. Each is capped at
-  // its balance.
+  // concurrent advance writers, before the commission streams and payout rows
+  // are taken (global payroll lock order: profiles -> structures -> advances
+  // -> commission streams -> payout rows).
   const advanceRows = await tx
     .select({
       id: employeeAdvances.id,
@@ -408,6 +406,9 @@ async function prepareSingleSalonSlip(
     ))
     .orderBy(asc(employeeAdvances.id))
     .for('update')
+
+  // The locked advances are recovered oldest first. Each is capped at its
+  // balance.
   const advances = [...advanceRows].sort((left, right) => {
     const byDate = left.createdAt.getTime() - right.createdAt.getTime()
     if (byDate !== 0) return byDate
@@ -437,6 +438,68 @@ async function prepareSingleSalonSlip(
     advanceLines.push({ id: advance.id, amount: dbAmount11(fromMinor(deductMinor, currency), currency) })
   }
 
+  return {
+    profile,
+    slice,
+    classified,
+    componentInputs,
+    structureRows,
+    structureId,
+    structureName,
+    advanceLines,
+    advanceMinor,
+  }
+}
+
+/**
+ * Phase 2 of preparing one salon slip: compute the exact amounts and evidence
+ * from the loaded HR inputs and the selected commission statements.
+ *
+ * Purely in memory — it opens no query and takes no lock, so it can run after
+ * the commission streams are locked without ever reacquiring an HR lock.
+ */
+function finalizeSalonSlip(
+  loaded: LoadedSalonSlipInputs,
+  input: SalonSlipPreparationInput,
+  commissions: SalonCommissionSelection,
+): PreparedSalonSlip {
+  const { currency, profile } = input
+  const {
+    slice,
+    classified,
+    componentInputs,
+    structureRows,
+    structureId,
+    structureName,
+    advanceLines,
+    advanceMinor,
+  } = loaded
+
+  let calc: MonthlyPayrollResult
+  try {
+    calc = calculateMonthlyPayroll({
+      currency,
+      payrollYear: input.payrollYear,
+      payrollMonth: input.payrollMonth,
+      basic: profile.baseSalary,
+      confirmedAbsenceDates: classified.confirmedAbsenceDates,
+      unpaidLeaveDates: classified.unpaidLeaveDates,
+      overtime: classified.overtimeShifts.map((shift) => ({
+        occurrenceId: shift.occurrenceId,
+        approvedMinutes: shift.approvedMinutes,
+      })),
+      commissionPayables: commissions.eligible.map((item) => item.payable),
+      components: componentInputs,
+    })
+  } catch (error) {
+    if (error instanceof PayrollCalculationError) {
+      throw new AbortWrite(
+        NextResponse.json({ error: error.message, code: error.code }, { status: 400 }),
+      )
+    }
+    throw error
+  }
+
   const calcNetMinor = toMinor(calc.netPay, currency)
   if (calcNetMinor - advanceMinor < BigInt(0)) {
     throw new AbortWrite(
@@ -455,7 +518,7 @@ async function prepareSingleSalonSlip(
     totalDeductions: dbAmount11(fromMinor(deductionsWithAdvanceMinor, currency), currency),
     totalEmployerContributions: dbAmount11(calc.totalEmployerContributions, currency),
     netPay: dbAmount11(fromMinor(netAfterAdvanceMinor, currency), currency),
-    commissionAmount: dbAmount11('0', currency),
+    commissionAmount: dbAmount11(commissions.totalPayableDb, currency),
     advanceDeduction: dbAmount11(fromMinor(advanceMinor, currency), currency),
   }
 
@@ -485,6 +548,14 @@ async function prepareSingleSalonSlip(
     .map((confirmation) => [confirmation.factId, confirmation.revision] as const)
     .sort((left, right) => left[0].localeCompare(right[0]) || left[1].localeCompare(right[1]))
 
+  const commissionsEvidence = {
+    totalPayable: commissions.totalPayableDb,
+    totalApprovedDue: commissions.totalApprovedDueDb,
+    totalDifference: commissions.totalDifferenceDb,
+    editions: commissions.eligible,
+    excluded: commissions.excluded,
+  }
+
   const plan = planSliceReplacement([], slice, {
     currency,
     baseSalary: dbHeader.baseSalary,
@@ -498,6 +569,7 @@ async function prepareSingleSalonSlip(
     reviewFlags: classified.reviewFlags,
     confirmations: confirmationPairs,
     storedComponents: slipDbComponents,
+    commissions: commissionsEvidence,
   })
 
   const evidence: Record<string, unknown> = {
@@ -554,6 +626,7 @@ async function prepareSingleSalonSlip(
     })),
     confirmableAbsenceIds: classified.confirmableAbsenceIds,
     reviewFlags: classified.reviewFlags,
+    commissions: commissionsEvidence,
   }
 
   return {
@@ -565,6 +638,7 @@ async function prepareSingleSalonSlip(
     dbComponents: slipDbComponents,
     sourceDigest: plan.digest,
     evidence,
+    commissions,
   }
 }
 
@@ -712,9 +786,8 @@ export async function createSalonPayrollRunInTx(
     eligible.push(profile)
   }
 
-  const slips: PreparedSalonSlip[] = []
   let hasLiveSlipExclusion = false
-  const totals = { gross: BigInt(0), deductions: BigInt(0), employer: BigInt(0), net: BigInt(0), commission: BigInt(0) }
+  const loadedInputs: Array<{ input: SalonSlipPreparationInput; loaded: LoadedSalonSlipInputs }> = []
 
   for (const profile of eligible) {
     // Any live slip of the period — standalone, legacy or of another run — excludes
@@ -736,7 +809,9 @@ export async function createSalonPayrollRunInTx(
       continue
     }
 
-    const prepared = await prepareSingleSalonSlip(tx, session, {
+    // Phase 1 loads and locks every HR input before any commission stream or
+    // payout row is locked; the commission selection is added afterwards.
+    const slipInput: SalonSlipPreparationInput = {
       tenantId,
       currency,
       companyName: input.companyName,
@@ -749,20 +824,14 @@ export async function createSalonPayrollRunInTx(
       previousRefs: [],
       confirmedAbsenceIds: [],
       confirmations: [],
-    })
-    slips.push(prepared)
-
-    const slipNetMinor = toMinor(prepared.calc.netPay, currency) -
-      toMinor(prepared.dbHeader.advanceDeduction, currency)
-    totals.gross += toMinor(prepared.calc.grossPay, currency)
-    totals.deductions += toMinor(prepared.dbHeader.totalDeductions, currency)
-    totals.employer += toMinor(prepared.calc.totalEmployerContributions, currency)
-    totals.net += slipNetMinor
+    }
+    const loaded = await loadSalonSlipInputs(tx, session, slipInput)
+    loadedInputs.push({ input: slipInput, loaded })
   }
 
   // An empty run is a conflict, not an empty success: no run row, no slip,
   // no reservation and no number is spent on it.
-  if (slips.length === 0) {
+  if (loadedInputs.length === 0) {
     throw new AbortWrite(
       NextResponse.json(
         {
@@ -772,6 +841,40 @@ export async function createSalonPayrollRunInTx(
         { status: 409 },
       ),
     )
+  }
+
+  // One lock of every (userId, currency) stream, after all HR inputs are held.
+  await lockCommissionStreams(
+    tx,
+    tenantId,
+    loadedInputs.map((entry) => ({
+      userId: entry.input.profile.userId,
+      currency,
+      periodStart: startDate,
+    })),
+  )
+
+  const slips: PreparedSalonSlip[] = []
+  const totals = { gross: BigInt(0), deductions: BigInt(0), employer: BigInt(0), net: BigInt(0), commission: BigInt(0) }
+  for (const entry of loadedInputs) {
+    const commissions = await selectSalonCommissionStatements(tx, {
+      tenantId,
+      userId: entry.input.profile.userId,
+      startDate,
+      endDate,
+      currency,
+      lockMode: 'share',
+    })
+    const prepared = finalizeSalonSlip(entry.loaded, entry.input, commissions)
+    slips.push(prepared)
+
+    const slipNetMinor = toMinor(prepared.calc.netPay, currency) -
+      toMinor(prepared.dbHeader.advanceDeduction, currency)
+    totals.gross += toMinor(prepared.calc.grossPay, currency)
+    totals.deductions += toMinor(prepared.dbHeader.totalDeductions, currency)
+    totals.employer += toMinor(prepared.calc.totalEmployerContributions, currency)
+    totals.net += slipNetMinor
+    totals.commission += toMinor(prepared.dbHeader.commissionAmount, currency)
   }
 
   // Run-level totals must fit the wide run columns before anything is written.
@@ -1013,7 +1116,7 @@ export async function createSalonIndividualSlipInTx(
     )
   }
 
-  const prepared = await prepareSingleSalonSlip(tx, session, {
+  const slipInput: SalonSlipPreparationInput = {
     tenantId,
     currency,
     companyName: input.companyName,
@@ -1034,7 +1137,17 @@ export async function createSalonIndividualSlipInTx(
     previousRefs: [],
     confirmedAbsenceIds: [],
     confirmations: [],
+  }
+  const loaded = await loadSalonSlipInputs(tx, session, slipInput)
+  const commissions = await selectSalonCommissionStatements(tx, {
+    tenantId,
+    userId: slipInput.profile.userId,
+    startDate,
+    endDate,
+    currency,
+    lockMode: 'share',
   })
+  const prepared = finalizeSalonSlip(loaded, slipInput, commissions)
 
   // The authority that opened this transaction must still be the authority
   // that commits it.
@@ -1288,6 +1401,26 @@ export async function reviewSalonPayrollRun(
         return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
       })
 
+      // Lock the employee profiles in ascending id order before Phase 1 loads
+      // the remaining HR inputs of every slip.
+      const runProfileIds = Array.from(
+        new Set(slips.map((slip) => slip.employeeProfileId)),
+      ).sort()
+      await tx
+        .select({ id: employeeProfiles.id })
+        .from(employeeProfiles)
+        .where(and(
+          eq(employeeProfiles.tenantId, tenantId),
+          inArray(employeeProfiles.id, runProfileIds),
+        ))
+        .orderBy(asc(employeeProfiles.id))
+        .for('update')
+      const loadedSlips: Array<{
+        slip: (typeof slips)[number]
+        input: SalonSlipPreparationInput
+        loaded: LoadedSalonSlipInputs
+      }> = []
+
       for (const slip of slipsByProfileOrder) {
         const requested = confirmationsBySlip.get(slip.id) ?? []
 
@@ -1413,7 +1546,7 @@ export async function reviewSalonPayrollRun(
         }
 
         const calendarDays = Number(slip.endDate.slice(8, 10))
-        const prepared = await prepareSingleSalonSlip(tx, session, {
+        const slipInput: SalonSlipPreparationInput = {
           tenantId,
           currency,
           companyName: storedTenant.name,
@@ -1435,7 +1568,36 @@ export async function reviewSalonPayrollRun(
           confirmedAbsenceIds: validated.map((confirmation) => confirmation.factId),
           confirmations: validated,
           slice,
+        }
+        const loaded = await loadSalonSlipInputs(tx, session, slipInput)
+        loadedSlips.push({ slip, input: slipInput, loaded })
+      }
+
+      // One lock of every (userId, currency) stream, after all HR inputs of the
+      // whole run are held.
+      await lockCommissionStreams(
+        tx,
+        tenantId,
+        loadedSlips.map((entry) => ({
+          userId: entry.slip.userId,
+          currency,
+          periodStart: entry.slip.startDate,
+        })),
+      )
+
+      for (const entry of loadedSlips) {
+        const { slip, input: slipInput, loaded } = entry
+        const profile = slipInput.profile
+        const calendarDays = slipInput.calendarDays
+        const commissions = await selectSalonCommissionStatements(tx, {
+          tenantId,
+          userId: slip.userId,
+          startDate: slip.startDate,
+          endDate: slip.endDate,
+          currency,
+          lockMode: 'share',
         })
+        const prepared = finalizeSalonSlip(loaded, slipInput, commissions)
 
         // A slip changed when its digest moved or any stored column would move.
         const priorDigest = isPlainRecord(slip.evidence) && typeof slip.evidence.sourceDigest === 'string'
@@ -1558,6 +1720,7 @@ export async function reviewSalonPayrollRun(
         totals.deductions += toMinor(prepared.dbHeader.totalDeductions, currency)
         totals.employer += toMinor(prepared.calc.totalEmployerContributions, currency)
         totals.net += slipNetMinor
+        totals.commission += toMinor(prepared.dbHeader.commissionAmount, currency)
       }
 
       // Run-level totals must fit the wide run columns before anything is written.

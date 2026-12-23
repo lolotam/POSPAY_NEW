@@ -335,6 +335,16 @@
       "status": "Status",
       "events": "Events"
     },
+    "payrollAllocation": {
+      "title": "Payroll allocation",
+      "description": "This statement is allocated to a live salary slip and is paid through payroll.",
+      "runNumber": "Payroll run",
+      "slipNumber": "Salary slip",
+      "payable": "Payable amount",
+      "difference": "Rounding difference",
+      "allocatedAt": "Allocated at",
+      "bankBlocked": "This statement is allocated to payroll and cannot be settled by bank transfer. Release the allocation from the salary slip before settling it by bank transfer."
+    },
     "summary": {
       "title": "The totals of the statement",
       "gross": "Gross",
@@ -417,7 +427,8 @@
         "reason": "Reason",
         "reasons": {
           "currencyMismatch": "The currency of the company cannot settle this statement.",
-          "notPayable": "The approved amount does not settle to a payable amount."
+          "notPayable": "The approved amount does not settle to a payable amount.",
+          "inPayroll": "This statement is allocated to a live salary slip and is paid through payroll."
         }
       },
       "denied": {
@@ -426,7 +437,8 @@
       },
       "error": {
         "title": "The statement could not be settled",
-        "accountingConfigRequired": "Accounting setup is incomplete. Open an active fiscal year and configure the required commission accounts, then try again."
+        "accountingConfigRequired": "Accounting setup is incomplete. Open an active fiscal year and configure the required commission accounts, then try again.",
+        "inPayroll": "This statement is allocated to payroll and cannot be settled by bank transfer. Refresh to see the salary slip that owns it."
       }
     },
     "export": {

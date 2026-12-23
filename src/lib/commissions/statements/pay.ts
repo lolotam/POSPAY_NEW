@@ -73,6 +73,16 @@ export type PaySalonStatementResult =
   | { kind: 'invalid_transition' }
   | { kind: 'not_payable' }
   | { kind: 'currency_mismatch' }
+  | { kind: 'allocated_to_payroll'; allocation: SalonStatementPayrollReference }
+
+/** The live payroll allocation that owns an approved statement, when present. */
+export interface SalonStatementPayrollReference {
+  slipId: string
+  slipNo: string
+  runId: string | null
+  runNo: string | null
+  allocatedAt: string
+}
 
 export interface PaySalonStatementInput {
   tenantId: string
@@ -120,6 +130,40 @@ export async function paySalonStatement(
   // are terminal for this operation.
   if (header.status !== 'approved') return { kind: 'invalid_transition' }
   if (header.disposition !== 'payable') return { kind: 'not_payable' }
+
+  // A statement allocated to a live salary slip belongs to payroll: bank
+  // transfer settlement is refused before sampling the clock or touching the
+  // accounting settings.
+  const [allocation] = await rowsOf<{
+    slip_id: string
+    slip_no: string
+    run_id: string | null
+    run_no: string | null
+    allocated_at: string
+  }>(
+    db,
+    sql`
+      SELECT spa.slip_id, s.slip_no, s.payroll_run_id AS run_id, r.run_no,
+             to_char(spa.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS allocated_at
+        FROM salon_payroll_allocations spa
+        JOIN salary_slips s ON s.tenant_id = spa.tenant_id AND s.id = spa.slip_id
+        LEFT JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+       WHERE spa.tenant_id = ${tenantId} AND spa.payout_id = ${statementId} AND spa.released_at IS NULL
+       LIMIT 1
+    `,
+  )
+  if (allocation) {
+    return {
+      kind: 'allocated_to_payroll',
+      allocation: {
+        slipId: allocation.slip_id,
+        slipNo: allocation.slip_no,
+        runId: allocation.run_id,
+        runNo: allocation.run_no,
+        allocatedAt: allocation.allocated_at,
+      },
+    }
+  }
 
   // The company settles in its own currency (FR-022).
   const [company] = await rowsOf<{ currency: string | null }>(

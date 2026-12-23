@@ -152,6 +152,17 @@ export async function POST(
             )
           }
 
+          if (result.kind === 'allocated_to_payroll') {
+            return NextResponse.json(
+              {
+                error: 'This statement is allocated to payroll and cannot be settled by bank transfer.',
+                code: 'STATEMENT_IN_PAYROLL',
+                payrollReference: result.allocation,
+              },
+              { status: 409, headers: NO_STORE },
+            )
+          }
+
           if (result.kind === 'currency_mismatch') {
             return settlementRefusal(
               'CURRENCY_MISMATCH',

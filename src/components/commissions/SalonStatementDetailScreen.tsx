@@ -91,6 +91,17 @@ interface StatementDetail {
     autoPosted: boolean | null
     postingNote: string | null
   } | null
+  /** The live payroll allocation that owns the statement, when present. */
+  payrollAllocation?: {
+    slipId: string
+    slipNo: string
+    runId: string | null
+    runNo: string | null
+    currency: string
+    payable: string
+    difference: string
+    allocatedAt: string
+  } | null
   reviewDigest: string
 }
 
@@ -449,6 +460,77 @@ export function SalonStatementDetailScreen() {
                 {payment?.autoPosted
                   ? t('salonStatements.settlement.posting.on')
                   : t('salonStatements.settlement.posting.off')}
+              </p>
+            </section>
+          )}
+
+          {/* An approved statement allocated to a live salary slip belongs to
+              payroll: the screen names the run, the slip and the allocated
+              amounts, and explains that a bank transfer cannot settle it. */}
+          {detail.status === 'APPROVED' && detail.payrollAllocation && (
+            <section className="mt-6">
+              <h2 className="text-lg font-semibold">
+                {t('salonStatements.payrollAllocation.title')}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('salonStatements.payrollAllocation.description')}
+              </p>
+              <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                {detail.payrollAllocation.runNo && (
+                  <div className="flex gap-2">
+                    <dt className="text-muted-foreground">
+                      {t('salonStatements.payrollAllocation.runNumber')}
+                    </dt>
+                    <dd>
+                      <bdi dir="ltr">{detail.payrollAllocation.runNo}</bdi>
+                    </dd>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <dt className="text-muted-foreground">
+                    {t('salonStatements.payrollAllocation.slipNumber')}
+                  </dt>
+                  <dd>
+                    <bdi dir="ltr">{detail.payrollAllocation.slipNo}</bdi>
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-muted-foreground">
+                    {t('salonStatements.payrollAllocation.payable')}
+                  </dt>
+                  <dd>
+                    <bdi dir="ltr">
+                      {formatting.formatMoney(detail.payrollAllocation.payable, {
+                        currency: detail.payrollAllocation.currency,
+                        symbol: true,
+                        decimals: STATEMENT_SCALE,
+                      })}
+                    </bdi>
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-muted-foreground">
+                    {t('salonStatements.payrollAllocation.difference')}
+                  </dt>
+                  <dd>
+                    <bdi dir="ltr">
+                      {formatting.formatMoney(detail.payrollAllocation.difference, {
+                        currency: detail.payrollAllocation.currency,
+                        symbol: true,
+                        decimals: STATEMENT_SCALE,
+                      })}
+                    </bdi>
+                  </dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-muted-foreground">
+                    {t('salonStatements.payrollAllocation.allocatedAt')}
+                  </dt>
+                  <dd>{formatting.formatInstant(detail.payrollAllocation.allocatedAt)}</dd>
+                </div>
+              </dl>
+              <p className="mt-2 text-sm">
+                {t('salonStatements.payrollAllocation.bankBlocked')}
               </p>
             </section>
           )}

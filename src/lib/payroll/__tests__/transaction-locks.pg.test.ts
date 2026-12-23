@@ -560,4 +560,29 @@ describePg('runPayrollWrite PostgreSQL 18 lock ordering', () => {
     }));
     await assertLocksReleased(r.cfg, fix);
   }, TIMEOUT_MS);
+
+  it('acquires legacy commission cutover lock after period barrier and before locking payroll run or reserving idempotency key', async () => {
+    const r = ready(); const fix = await seedFixture(r.admin);
+    const cutoverLockSql = "SELECT pg_advisory_xact_lock(hashtext('salon_legacy_cutover_'::text || $1))";
+    const out = await withWriterBlocked(r.cfg, fix, writerPid, cutoverLockSql, [fix.tenantId], 'legacy commission cutover lock', () =>
+      withAdmin(r.cfg, 'probe', (probe) => withTx(probe, async () => {
+        const periodProbe = await probe.query<{ locked: boolean }>(
+          'SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) AS locked',
+          [fix.periodKey],
+        );
+        expect(periodProbe.rows[0]?.locked).toBe(false);
+        expect((await probe.query<{ id: string }>(`${RUN_LOCK_SQL} NOWAIT`, [fix.tenantId, fix.runId])).rows).toEqual([{ id: fix.runId }]);
+        await probe.query(PROBE_LOCK_TIMEOUT_SQL);
+        expect((await probe.query(IDEMP_INSERT_SQL, [fix.tenantId, fix.key, fix.actorId])).rowCount).toBe(1);
+      })));
+    await expectSuccess(out.settled, fix, out.entered);
+    await assertLocksReleased(r.cfg, fix);
+    await withAdmin(r.cfg, 'verify', (c) => withTx(c, async () => {
+      const cutoverReleased = await c.query<{ locked: boolean }>(
+        "SELECT pg_try_advisory_xact_lock(hashtext('salon_legacy_cutover_'::text || $1)) AS locked",
+        [fix.tenantId],
+      );
+      expect(cutoverReleased.rows[0]?.locked).toBe(true);
+    }));
+  }, TIMEOUT_MS);
 });
