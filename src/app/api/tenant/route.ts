@@ -80,7 +80,7 @@ export async function PUT(request: NextRequest) {
       // a scoped person is refused before the body is read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      const parsed = await validateBody(request, updateTenantSchema)
+      const parsed = await validateBody(request, updateTenantSchema, { preserveNullFields: ['salonWamdMobile'] })
       if (!parsed.success) return parsed.response
       const { businessType, timezone, aiEnabled, taxRate, taxInclusive, salonWamdMobile } = parsed.data
       const tenantId = session.user.tenantId
