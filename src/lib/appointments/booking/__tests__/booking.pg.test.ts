@@ -57,7 +57,7 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
       try {
         await admin.query('BEGIN')
         await deleteServiceAppointments(admin, company.tenantId)
-        for (const table of ['attendance_occurrences', 'attendance_shift_definitions', 'activity_logs', 'employee_profiles', 'users', 'customers', 'items', 'branches', 'activities']) {
+        for (const table of ['attendance_occurrences', 'attendance_shift_definitions', 'activity_logs', 'employee_profiles', 'users', 'customers', 'items', 'item_units', 'units_of_measure', 'branches', 'activities']) {
           await admin.query(`DELETE FROM public.${table} WHERE tenant_id = $1`, [company.tenantId])
         }
         await admin.query('DELETE FROM tenants WHERE id = $1', [company.tenantId])

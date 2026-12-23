@@ -252,8 +252,9 @@ function extractPgCode(error: unknown): string | undefined {
 
 async function seedHeldDeposit(pool: Pool): Promise<HeldFixture> {
   const { eligible: a } = await seedDepositTenants(pool.query.bind(pool))
-  const appointmentId = await reserveFixture(pool.query.bind(pool), a, { day: '2099-01-02', status: 'arrived' })
+  const appointmentId = await reserveFixture(pool.query.bind(pool), a, { day: '2099-01-02' })
   await seedBookingEvidence(pool.query.bind(pool), a, appointmentId)
+  await pool.query("UPDATE service_appointments SET status = 'arrived' WHERE id = $1", [appointmentId])
   const depositId = randomUUID()
   const collectId = randomUUID()
   const client = await pool.connect()
@@ -673,8 +674,9 @@ run('the cap of the money of a deposit', () => {
           try {
             if (deduction === 'reserved') {
               // Phase A: mutated liability view omits reserved (free=2.000, sources[0].spendable=2.000),
-              // so real prepareDepositCheckout plans 1.501 applied + 0.499 credit excess and DB guard
-              // (23514/P4012) rejects at COMMIT.
+              // so real prepareDepositCheckout plans 1.501 applied + 0.499 credit excess and the DB guard
+              // (guard_service_deposit_state BEFORE UPDATE P4012/23514) rejects during finishDepositCheckout
+              // (stage = 'finish'), not at COMMIT.
               const mutatedCheckout = await runConcurrentCheckout(pool, f, {
                 bill: '1.501',
                 excess: { method: 'credit', amount: '0.499' },
@@ -682,7 +684,7 @@ run('the cap of the money of a deposit', () => {
               })
               expect(spy).toHaveBeenCalled()
               expect(mutatedCheckout.context?.plan.applied).toBe(BigInt(1501))
-              expect(mutatedCheckout.failedStage).toBe('commit')
+              expect(mutatedCheckout.failedStage).toBe('finish')
               expect(mutatedCheckout.refusal).not.toBeNull()
               expect(['23514', 'P4012']).toContain(extractPgCode(mutatedCheckout.refusal))
               const mapped = depositRouteError(mutatedCheckout.refusal)
@@ -695,6 +697,7 @@ run('the cap of the money of a deposit', () => {
             } else {
               const reason = `Cap decrease ${deduction} mutated`
               const approvalId = await issueDecreaseApproval(pool, f, '1.501', reason)
+              spy.mockClear()
               const { response, row } = await runConcurrentDecrease(pool, f, deduction, '1.501', approvalId, reason)
               expect(spy).toHaveBeenCalled()
               // Mutated app check sees free=2.000 so 1.501 slips past delta > free;
