@@ -195,7 +195,7 @@ it('allows only the owner and authorised system manager to write Wamd and record
       tenantSlug: a.tenantId, role: value, accessMode: 'company' },
     } as unknown as Awaited<ReturnType<typeof authWithCompany>>)
   }
-  const put = (mobile: string) => saveSettings(request('PUT', { salonWamdMobile: mobile }))
+  const put = (mobile: string | null) => saveSettings(request('PUT', { salonWamdMobile: mobile }))
   await role('owner')
   expect((await put('+96512345678')).status).toBe(200)
   expect(await (await readSettings()).json()).toMatchObject({ salonWamdChangedAt: expect.any(String) })
@@ -206,11 +206,46 @@ it('allows only the owner and authorised system manager to write Wamd and record
   expect((await put('+96587654321')).status).toBe(403)
   await role('system_manager')
   expect((await put('+96587654321')).status).toBe(200)
-  expect((await pg.query(`SELECT user_id, metadata FROM activity_logs WHERE tenant_id = $1 AND entity_type = 'salon-wamd-setting'
-    ORDER BY created_at`, [a.tenantId])).rows).toEqual([
+  await role('manager')
+  const managerClear = await put(null)
+  expect(managerClear.status).toBe(403)
+  expect(await managerClear.json()).toMatchObject({ error: 'Insufficient permissions' })
+  expect(await (await readSettings()).json()).toMatchObject({ salonWamdMobile: '+96587654321' })
+  await role('cashier')
+  const cashierClear = await put(null)
+  expect(cashierClear.status).toBe(403)
+  expect(await cashierClear.json()).toMatchObject({ error: 'Insufficient permissions' })
+  expect(await (await readSettings()).json()).toMatchObject({ salonWamdMobile: '+96587654321' })
+  // Stale system_manager session with downgraded DB role exercises the inner Wamd guard on explicit null.
+  await pg.query("UPDATE users SET role = 'manager' WHERE id = $1", [a.actor])
+  jest.mocked(authWithCompany).mockResolvedValue({ user: { id: a.actor, tenantId: a.tenantId,
+    tenantSlug: a.tenantId, role: 'system_manager', accessMode: 'company' },
+  } as unknown as Awaited<ReturnType<typeof authWithCompany>>)
+  const staleClear = await put(null)
+  expect(staleClear.status).toBe(403)
+  expect(await staleClear.json()).toMatchObject({ code: 'SALON_WAMD_WRITE_FORBIDDEN' })
+  expect(await (await readSettings()).json()).toMatchObject({ salonWamdMobile: '+96587654321' })
+  await role('owner')
+  const clearRes = await put(null)
+  expect(clearRes.status).toBe(200)
+  expect(await clearRes.json()).toMatchObject({ success: true, salonWamdMobile: null, salonWamdChanged: true })
+  expect(await (await readSettings()).json()).toMatchObject({ salonWamdMobile: null })
+  const repeatClearRes = await put(null)
+  expect(repeatClearRes.status).toBe(200)
+  expect(await repeatClearRes.json()).toMatchObject({ success: true, salonWamdMobile: null, salonWamdChanged: false })
+  const blankRes = await saveSettings(request('PUT', { salonWamdMobile: '' }))
+  expect(blankRes.status).toBe(400)
+  expect(await blankRes.json()).toMatchObject({ error: 'No valid fields to update' })
+  const auditRows = (await pg.query(
+    `SELECT user_id, metadata FROM activity_logs WHERE tenant_id = $1 AND entity_type = 'salon-wamd-setting'`,
+    [a.tenantId],
+  )).rows
+  expect(auditRows).toHaveLength(3)
+  expect(auditRows).toEqual(expect.arrayContaining([
     { user_id: a.actor, metadata: { previous: null, next: '+96512345678' } },
     { user_id: a.actor, metadata: { previous: '+96512345678', next: '+96587654321' } },
-  ])
+    { user_id: a.actor, metadata: { previous: '+96587654321', next: null } },
+  ]))
 })
 
 it.each([
@@ -308,7 +343,7 @@ it('collects Wamd at destination branch after transfer, replays idempotently, an
   const { previewRevision } = await quoted.json() as { previewRevision: string }
   expect((await move(request('POST', { ...target, previewRevision }, randomUUID()), ctx(a.appointment))).status).toBe(200)
 
-  const setWamdAsOwner = async (salonWamdMobile: string) => {
+  const setWamdAsOwner = async (salonWamdMobile: string | null) => {
     const previousRole = (await pg.query<{ role: string }>('SELECT role FROM users WHERE id = $1', [a.actor])).rows[0]?.role ?? 'manager'
     await pg.query("UPDATE users SET role = 'owner' WHERE id = $1", [a.actor])
     jest.mocked(authWithCompany).mockResolvedValue({
@@ -404,8 +439,7 @@ it('collects Wamd at destination branch after transfer, replays idempotently, an
   }, staleRetryKey), ctx(a.otherAppointment))
   expect(changedAttempt.status).toBe(409)
   expect(await changedAttempt.json()).toMatchObject({ code: 'DEPOSIT_WAMD_CHANGED' })
-  // Clearing via SQL directly (PUT /api/tenant currently strips null without preserveNullFields — tracked separately).
-  await pg.query('UPDATE tenants SET salon_wamd_mobile = NULL WHERE id = $1', [a.tenantId])
+  await setWamdAsOwner(null)
   const clearedAttempt = await collect(request('POST', {
     method: 'wamd',
     amount: '2.000',
