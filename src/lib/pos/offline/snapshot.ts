@@ -19,6 +19,7 @@ import type { downloadRequest, readyRequest, gapRequest } from '@/lib/validation
 import { audit, consume, type Context, deviceWhere, digest, fail, locked, orderingAccess, profile, retry } from './device'
 import { signedPayload } from './credential'
 import { keyRing, signed } from './signing'
+import { buildOfflineServicePolicy, OFFLINE_SERVICE_EVIDENCE_VERSION } from './service-evidence'
 
 async function facts(c:Context,input:z.infer<typeof downloadRequest>){
   const {db,tenantId,userId}=c
@@ -49,7 +50,9 @@ async function facts(c:Context,input:z.infer<typeof downloadRequest>){
     eq(warehouses.id,shift.warehouseId),eq(warehouses.branchId,branchId),eq(warehouses.isActive,true)))
   const [company]=await db.select({name:tenants.name,currency:tenants.currency,dateFormat:tenants.dateFormat,
     timeFormat:tenants.timeFormat,timezone:tenants.timezone,taxRate:tenants.taxRate,taxInclusive:tenants.taxInclusive,
-    revision:tenants.posOfflineSettingsRevision}).from(tenants).where(eq(tenants.id,tenantId))
+    revision:tenants.posOfflineSettingsRevision,businessType:tenants.businessType,
+    serviceChargeEnabled:tenants.serviceChargeEnabled,serviceChargeRateBps:tenants.serviceChargeRateBps,
+    serviceChargeRevision:tenants.serviceChargeRevision}).from(tenants).where(eq(tenants.id,tenantId))
   if(!warehouse || !company || !['KWD','BHD','OMR','SAR','AED','QAR'].includes(company.currency))return fail(409,'SNAPSHOT_INCOMPLETE')
   return {d,grant,shift:{...shift,entryNumber:warehouse.entryNumber},company}
 }
@@ -120,13 +123,20 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     assignments:assigned.filter(row=>eligible.has(row.customerId)).map(row=>({customerId:row.customerId,allocationId:row.id,
       amount:subMoney(row.assignedAmount,row.consumedAmount,company.currency)})),
   }:undefined
+  const service=buildOfflineServicePolicy({businessType:company.businessType,enabled:company.serviceChargeEnabled,
+    rateBps:company.serviceChargeRateBps,revision:company.serviceChargeRevision,currency:company.currency})
+  if(!service)return fail(409,'SNAPSHOT_INCOMPLETE')
+  const {businessType:tenantBusinessType,serviceChargeEnabled:tenantServiceEnabled,serviceChargeRateBps:tenantServiceRate,
+    serviceChargeRevision:tenantServiceRevision,...companyFacts}=company
+  void tenantBusinessType;void tenantServiceEnabled;void tenantServiceRate;void tenantServiceRevision
   const content={credit,receiptPrefix:d.receiptPrefix,format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
-    deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company,rules,payments,groups,
+    deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company:companyFacts,rules,payments,groups,
     menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,
     // The order types the person may take, as the server decided them: the
     // register works without a connection, so it cannot ask the server.
     allowedOrderTypes:allowedTypes,
-    prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
+    serviceEvidenceVersion:OFFLINE_SERVICE_EVIDENCE_VERSION,servicePolicy:service,
+    prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links,service}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,
     revision:company.revision,currency:company.currency,contentDigest:digest(JSON.stringify(content))}).token
   return NextResponse.json({snapshotId,content,manifest,serverTime:new Date()})

@@ -12,8 +12,9 @@ import {
   posClosingReconciliation,
   users,
   accounts,
+  sales,
 } from '@/lib/db/schema'
-import { eq, and, inArray, notInArray, isNotNull, sql } from 'drizzle-orm'
+import { eq, and, inArray, notInArray, isNotNull, ne, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
@@ -485,6 +486,23 @@ export async function POST(
       const netSales = Number(shiftResult.netSales)
       const totalTransactions = shiftResult.transactionCount
 
+      // Station 5.2: the service of the shift, read once per invoice from the
+      // stored header. A linked return reverses service in the same shift.
+      const [serviceTotals] = await db.select({
+        gross: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+        reversed: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+      }).from(sales).where(and(
+        eq(sales.tenantId, session.user.tenantId),
+        eq(sales.branchId, openingEntry.branchId),
+        eq(sales.posOpeningEntryId, id),
+        ne(sales.status, 'void'),
+      ))
+      const serviceGrossText = roundMoney(serviceTotals?.gross ?? '0', currency)
+      const serviceReversedText = roundMoney(serviceTotals?.reversed ?? '0', currency)
+      const serviceGross = Number(serviceGrossText)
+      const serviceReversed = Number(serviceReversedText)
+      const serviceNet = Number(subMoney(serviceGrossText, serviceReversedText, currency))
+
       // Calculate expected amounts and variances for opening payment methods
       const zeroText = roundMoney('0', currency)
       const reconciliationValues = reconciledPaymentMethods.map(method => {
@@ -664,6 +682,9 @@ export async function POST(
           netSales,
           totalTransactions,
           totalVariance,
+          serviceGross,
+          serviceReversed,
+          serviceNet,
         },
         paymentMethodBreakdown: {
           openingBalances: openingBalanceMap,

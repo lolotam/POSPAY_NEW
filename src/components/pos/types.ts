@@ -196,6 +196,9 @@ export interface ReturnLineData {
   discount: string | null
   taxAmount: string | null
   taxBreakdown?: unknown
+  /** Station 5.2: the classification of the line and its eligible base. */
+  lineKind?: string | null
+  serviceEligibleBase?: string | null
   /**
    * Station 4.3: the id of the line. The screen matches a return line on the
    * line of the original sale it comes from, and not on the item and the price.
@@ -223,6 +226,12 @@ export interface ReturnSaleData {
   splitRefundBasis?:import('@/lib/sales/split-return').SplitRefundBasis
   /** The total of the original sale. */
   total: string
+  /** Station 5.2: the stored service of the original sale and its accepted evidence. */
+  serviceAmount?: string | null
+  serviceBase?: string | null
+  serviceRateBps?: number | null
+  servicePolicyRevision?: number | null
+  serviceRemovalId?: string | null
   /** The subtotal of the original sale. */
   subtotal: string
   /** The discount of the invoice of the original sale. */
@@ -270,6 +279,8 @@ export interface ReturnSaleData {
      */
     subtotal?: string | null
     discountAmount: string | null
+    /** Station 5.2: the service reversed by this earlier return. */
+    serviceAmount?: string | null
     items: ReturnLineData[]
   }[]
 }

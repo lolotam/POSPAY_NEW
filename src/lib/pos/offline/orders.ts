@@ -14,6 +14,8 @@ import {resolveSalePosProfileRules} from '../profile-rules'
 import {locked,orderingAccess,profile,type Context} from './device'
 import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import {canActOnStoredOrderType,canTakeOrderType} from '../restaurant-order-type-access'
+import {captureServicePolicy} from '../restaurant-service-charge'
+import type {OfflineServicePolicy} from './service-evidence'
 
 export interface OrderInput {
  tenantId:string,branchId:string,deviceId:string,openingId:string,posProfileId:string,warehouseId:string,
@@ -28,7 +30,7 @@ export async function resolveOfflineShift(db:Context['db'],tenantId:string,userI
  }
 }
 
-export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,itemId:string,price:string}[]){
+export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,itemId:string,price:string}[],service?:OfflineServicePolicy|null){
  const {db,userId,tenantId}=c
  const {branchId,openingId,posProfileId,deviceId}=input
  orderingAccess(c)
@@ -42,11 +44,11 @@ export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,i
  // opening lock on the first access for all operations, including line edits.
  const shift=await resolveOfflineShift(db,tenantId,userId,openingId)
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==input.warehouseId)refuse('Register mismatch',409)
- return applyOrder(c,input,userId,prices)
+ return applyOrder(c,input,userId,prices,service)
 }
 
 // Only after the caller has locked and authorized the original register and opening.
-export async function applyOrder(c:Context,input:OrderInput,userId:string,prices?:{id:string,itemId:string,price:string}[]){
+export async function applyOrder(c:Context,input:OrderInput,userId:string,prices?:{id:string,itemId:string,price:string}[],service?:OfflineServicePolicy|null){
  const {db,tenantId}=c
  const {branchId,openingId,clientOrderId,deviceId}=input
  const scope=scopeOf(c.session)
@@ -65,8 +67,12 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    if(input.restaurantOrderId||input.baseVersion)refuse('Invalid creation')
    const {items, ...header}=cmd.body
    const orderNo=await nextCounterNumber(db,tenantId,'RO')
+   // Ring-time service policy comes from the signed historical evidence, never
+   // from the current restaurant configuration (plan section 6.4).
+   const serviceFields=service&&service.eligible?captureServicePolicy({enabled:service.enabled,rateBps:service.rateBps,
+     revision:service.revision,currency:service.currency}):null
    ;[order]=await db.insert(restaurantOrders).values(restaurantOrderInsert({tenantId,branchId,orderNo,createdBy:userId,
-     clientOrderId,originDeviceId:deviceId,subtotal:'0',total:'0',...header})).returning()
+     clientOrderId,originDeviceId:deviceId,subtotal:'0',total:'0',...(serviceFields??{}),...header})).returning()
    const values=[]
    for(const item of items)values.push({id:item.id,...await acceptedLine(db,order,item,rules,false,prices)})
    await db.insert(restaurantOrderItems).values(values)
@@ -88,13 +94,15 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
      if(prior.tableId!==order.tableId && prior.tableId){requireCompanyScreen(scope);await releaseTable(db,prior)}
    }else if(cmd.operation==='line.add'){
      await db.insert(restaurantOrderItems).values({id:cmd.body.id,...await acceptedLine(db,order,cmd.body,rules,false,prices)})
-   }else{
+   }else if(cmd.operation==='line.update'||cmd.operation==='line.remove'){
      const current=await kitchenProjection(db,order,true)
      const line=current.items.find(i=>i.id===cmd.body.id)
      const quantity=cmd.operation==='line.remove'?0:cmd.body.quantity
      if(!line||line.sentQuantity>quantity)refuse('Submitted portion protected',409)
      await db.update(restaurantOrderItems).set({quantity}).where(and(eq(restaurantOrderItems.tenantId,tenantId),
        eq(restaurantOrderItems.orderId,order.id),eq(restaurantOrderItems.id,line.id)))
+   }else{
+     refuse('Unsupported offline operation',409)
    }
  }
  if(order.customerId){

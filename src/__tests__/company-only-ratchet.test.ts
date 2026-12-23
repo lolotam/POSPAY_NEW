@@ -157,6 +157,8 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/suppliers/[id]/route.ts',
   'src/app/api/suppliers/route.ts',
   'src/app/api/tenant/route.ts',
+  // /settings stays visible to scoped staff. Only its company-only service-charge policy panel calls this API (019).
+  'src/app/api/tenant/service-charge/route.ts',
   'src/app/api/units-of-measure/[id]/route.ts',
   'src/app/api/units-of-measure/route.ts',
   // POSPAY #6b: revoking the sessions of a person. The staff screen that

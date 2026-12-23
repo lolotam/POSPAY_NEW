@@ -51,24 +51,33 @@ export async function sendBatch(ids:string[],send:()=>Promise<{actionId:string,o
  return Object.fromEntries(ids.map(id=>[id,responses.find(row=>row.actionId===id)?.outcome??'unknown']))
 }
 
-import {activePreparation,accept,freezeBatch,type LocalBatch,hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
+import {activePreparation,accept,freezeBatch,type LocalBatch,type LocalBill,type LocalServiceRemoval,hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
 import {partitionKey,seal,type Envelope} from './crypto'
 import {completed} from './store'
+import {roundMoney} from '@/lib/money'
+import type {OfflineRemovalEvidence} from './service-evidence'
 
-type Pending=Command & {settledSnapshot?:string,manifest?:string,state:string,reason?:string}
-type Result={saleId?:string,restaurantOrderId?:string,updatedAt?:string,actionId:string,outcome:string,reason?:string}
+type Pending=Command & {settledSnapshot?:string,manifest?:string,state:string,reason?:string,serviceRemoval?:OfflineRemovalEvidence}
+type Result={saleId?:string,restaurantOrderId?:string,updatedAt?:string,actionId:string,outcome:string,reason?:string,serviceRemoval?:OfflineRemovalEvidence}
 const retryable=new Set(['queued','uploading','unknown','retry','blocked'])
+function isRecord(value:unknown):value is Record<string,unknown>{
+ return !!value&&typeof value==='object'&&!Array.isArray(value)
+}
+function evidenceObject(value:unknown){
+ return isRecord(value)?value:undefined
+}
 
 export function pendingBatch(actions:Pending[]){
  const blocked=new Set<string>()
- const settled=new Set(actions.filter(a=>a.state==='confirmed'||a.state==='resolved').map(a=>a.actionId))
+ const settled=new Set(actions.filter(a=>['confirmed','resolved','rejected'].includes(a.state)).map(a=>a.actionId))
  const ready:Command[]=[]
  let size=0
  for(const row of actions){
    // A rejected parent still needs its descendants uploaded for server review.
    if(settled.has(row.actionId))continue
+   const waitForParent=row.operation==='kitchen.handoff'||(row.operation==='service.remove'&&row.state==='blocked')
    if(!retryable.has(row.state)||row.dependsOn.some(id=>blocked.has(id)||
-      (row.operation==='kitchen.handoff'&&!settled.has(id)))){
+      (waitForParent&&!settled.has(id)))){
      blocked.add(row.actionId);continue
    }
    const item:Partial<Pending>={...row}
@@ -76,11 +85,123 @@ export function pendingBatch(actions:Pending[]){
    delete item.manifest
    delete item.state
    delete item.reason
+   delete item.serviceRemoval
    size+=new TextEncoder().encode(JSON.stringify(item)).length+1024
    if(size>2000000||ready.length===50)break
    ready.push(item as Command)
  }
  return ready
+}
+
+type RemovalPatch={key:IDBValidKey,expected:number,nextRevision:number,record:Envelope}
+
+async function removalBillPatches(db:IDBDatabase,q:QueueContext,rows:Result[]){
+ const patches=new Map<string,RemovalPatch>()
+ const seenBills=new Set<string>()
+ if(!rows.some(r=>r.serviceRemoval))return patches
+ const saved=await restore(db,q)
+ for(const r of rows){
+   if(!r.serviceRemoval)continue
+   const action=saved.actions.find(a=>a.actionId===r.actionId)
+   if(!action||action.operation!=='service.remove'||seenBills.has(action.clientOrderId))continue
+   const bill=saved.bills.find(b=>b.clientOrderId===action.clientOrderId)
+   if(!bill)continue
+   const evidence=evidenceObject(r.serviceRemoval)??{}
+   const evidenceReason=typeof evidence.reasonCode==='string'?evidence.reasonCode:undefined
+   const evidenceCurrency=typeof evidence.currency==='string'?evidence.currency:undefined
+   const evidenceUpdated=typeof evidence.updatedAt==='string'?evidence.updatedAt:undefined
+   const confirmed=['confirmed','replayed'].includes(r.outcome)&&evidence.confirmed===true
+   const reasonCode=r.reason??evidenceReason
+   if(confirmed){
+     const removalId=typeof evidence.removalId==='string'?evidence.removalId:bill.serviceRemovalId
+     if(bill.serviceState==='removed'&&(!removalId||bill.serviceRemovalId===removalId)&&bill.serviceRemoval?.confirmed)continue
+     const currency=bill.serviceCurrency??evidenceCurrency
+     const next:LocalBill={...bill,serviceState:'removed',
+       serviceAmount:currency?roundMoney('0',currency):bill.serviceAmount??'0.000',
+       serviceRemovalId:removalId??null,
+       ...(evidenceUpdated?{confirmedVersion:evidenceUpdated}:{}),
+       serviceRemoval:{...bill.serviceRemoval,
+         ...(typeof evidence.removedAmount==='string'?{removedAmount:evidence.removedAmount}:{}),
+         ...(evidenceCurrency?{currency:evidenceCurrency}:{}),
+         ...(typeof evidence.beforeTotal==='string'?{beforeTotal:evidence.beforeTotal}:{}),
+         ...(typeof evidence.afterTotal==='string'?{afterTotal:evidence.afterTotal}:{}),
+         ...(removalId?{removalId}:{}),confirmed:true,rejection:undefined},
+       localRevision:bill.localRevision+1}
+     seenBills.add(action.clientOrderId)
+     patches.set(r.actionId,{key:[...partitionKey(q.scope),bill.clientOrderId],expected:bill.localRevision,
+       nextRevision:next.localRevision,
+       record:await seal(q.scope,'bill:'+bill.clientOrderId,q.key,JSON.stringify(next))})
+     continue
+   }
+   const attempted=evidenceObject(evidence.attempted)
+   const current=evidenceObject(evidence.current)
+   const removedElsewhere=reasonCode==='SERVICE_CHARGE_ALREADY_REMOVED'
+   const restricted=evidence.restricted===true
+   if(bill.serviceRemoval?.rejection?.reasonCode===reasonCode&&
+      (removedElsewhere?bill.serviceState==='removed':bill.serviceState==='removal_conflict'))continue
+   const currency=bill.serviceCurrency??evidenceCurrency
+   const attemptedAmount=attempted&&typeof attempted.removedAmount==='string'?attempted.removedAmount:undefined
+   const attemptedReason=attempted&&typeof attempted.reason==='string'?attempted.reason:undefined
+   const attemptedBefore=attempted&&typeof attempted.beforeTotal==='string'?attempted.beforeTotal:undefined
+   const attemptedAfter=attempted&&typeof attempted.afterTotal==='string'?attempted.afterTotal:undefined
+   const attemptedCurrency=attempted&&typeof attempted.currency==='string'?attempted.currency:undefined
+   const currentService=current&&typeof current.serviceAmount==='string'?current.serviceAmount:undefined
+   const currentTotal=current&&typeof current.total==='string'?current.total:undefined
+   const currentRate=current&&typeof current.serviceRateBps==='number'?current.serviceRateBps:undefined
+   const currentBase=current&&typeof current.serviceBase==='string'?current.serviceBase:undefined
+   const currentCurrency=current&&typeof current.currency==='string'?current.currency:undefined
+   const currentUpdated=current&&typeof current.updatedAt==='string'?current.updatedAt:undefined
+   const currentRemovalId=current&&typeof current.removalId==='string'?current.removalId:undefined
+   const rawRevision=current?current.policyRevision:undefined
+   const currentRevision=typeof rawRevision==='string'?rawRevision:rawRevision===null?null:undefined
+   const payment=bill.paymentId?saved.actions.find(a=>a.actionId===bill.paymentId):undefined
+   const paymentBody=payment?evidenceObject(payment.body):undefined
+   const paymentAmount=paymentBody&&typeof paymentBody.amount==='string'?paymentBody.amount:undefined
+   const capturedAmount=bill.protectedAttempt&&payment&&['sale.create','payment.verify'].includes(payment.operation)
+     ?paymentAmount:undefined
+   const rejection:LocalServiceRemoval['rejection']={
+     ...(reasonCode?{reasonCode}:{}),
+     ...(attemptedAmount?{attemptedAmount}:bill.serviceRemoval?.removedAmount?{attemptedAmount:bill.serviceRemoval.removedAmount}:{}),
+     ...(currentService!==undefined?{currentService}:removedElsewhere?{currentService:'0.000'}:{}),
+     ...(currentTotal!==undefined?{currentTotal}:{}),
+     ...(attemptedCurrency?{currentCurrency:attemptedCurrency}:
+       evidenceCurrency?{currentCurrency:evidenceCurrency}:currency?{currentCurrency:currency}:{}),
+     ...(currentRate!==undefined?{currentRateBps:currentRate}:{}),
+     ...(currentBase!==undefined?{currentServiceBase:currentBase}:{}),
+     ...(currentRevision!==undefined?{currentPolicyRevision:currentRevision}:{}),
+     ...(currentUpdated?{updatedAt:currentUpdated}:{}),
+     ...(capturedAmount?{capturedAmount}:{}),
+     ...(restricted?{restricted:true}:{}),
+     reviewRequired:reasonCode==='SERVICE_CHARGE_MISMATCH'||(!!capturedAmount&&!removedElsewhere),
+   }
+   const next:LocalBill={...bill,
+     serviceState:removedElsewhere?'removed':'removal_conflict',
+     serviceRemoval:{...bill.serviceRemoval,
+       ...(attemptedAmount?{removedAmount:attemptedAmount}:{}),
+       ...(attemptedReason?{reason:attemptedReason}:{}),
+       ...(attemptedBefore?{beforeTotal:attemptedBefore}:{}),
+       ...(attemptedAfter?{afterTotal:attemptedAfter}:{}),
+       ...(attemptedCurrency?{currency:attemptedCurrency}:{}),
+       rejection},
+     ...(removedElsewhere?{
+       serviceAmount:currency?roundMoney('0',currency):bill.serviceAmount??'0.000',
+       serviceRemovalId:currentRemovalId??bill.serviceRemovalId,
+     }:(current?{
+       ...(currentRate!==undefined?{serviceRateBps:currentRate}:{}),
+       ...(currentBase!==undefined?{serviceBase:currentBase}:{}),
+       ...(currentService!==undefined?{serviceAmount:currentService}:{}),
+       ...(currentRevision!==undefined?{servicePolicyRevision:currentRevision}:{}),
+       ...(currentCurrency?{serviceCurrency:currentCurrency}:{}),
+       ...(currentTotal!==undefined?{total:currentTotal}:{}),
+       ...(currentUpdated?{confirmedVersion:currentUpdated}:{}),
+     }: {})),
+     localRevision:bill.localRevision+1}
+   seenBills.add(action.clientOrderId)
+   patches.set(r.actionId,{key:[...partitionKey(q.scope),bill.clientOrderId],expected:bill.localRevision,
+     nextRevision:next.localRevision,
+     record:await seal(q.scope,'bill:'+bill.clientOrderId,q.key,JSON.stringify(next))})
+ }
+ return patches
 }
 export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>,revisions?:Map<string,number>){
  const releases=new Map<string,{id:string,revision:number,record:Envelope}>()
@@ -109,7 +230,8 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
        {saleId:r.saleId,status:'completed',skipSaleCreation:true,expectedUpdatedAt:r.updatedAt},payment.actionId)
    }
  }
- const tx=db.transaction(revisions||releases.size?['actions','bills']:['actions'],'readwrite',{durability:'strict'})
+ const billPatches=await removalBillPatches(db,q,rows)
+ const tx=db.transaction(revisions||releases.size||billPatches.size?['actions','bills']:['actions'],'readwrite',{durability:'strict'})
  // A new handoff between signing and publication invalidates the whole freeze.
  for(const [id,revision] of revisions??[]){
    const check=tx.objectStore('bills').get([...partitionKey(q.scope),id])
@@ -121,7 +243,7 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
    const get=store.get(key)
    get.onsuccess=()=>{
      const old:Stored=get.result
-     if(!old||old.state==='confirmed'||old.state==='resolved')return
+     if(!old||old.state==='confirmed'||old.state==='resolved'||old.state==='rejected')return
      const release=releases.get(row.actionId)
      if(release){
        const bills=tx.objectStore('bills')
@@ -132,7 +254,18 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
          bills.put({...bill.result,revision:release.revision+1,record:release.record},billKey)
        }
      }
-     store.put({...old,settledSnapshot:['confirmed','resolved','replayed'].includes(row.outcome)?q.snapshotId:undefined,manifest:old.manifest??manifests?.get(row.actionId),state:row.outcome==='replayed'?'confirmed':row.outcome,reason:row.reason??undefined},key)
+     const patch=billPatches.get(row.actionId)
+     if(patch){
+       const bills=tx.objectStore('bills')
+       const bill=bills.get(patch.key)
+       bill.onsuccess=()=>{
+         if(bill.result?.revision!==patch.expected)return tx.abort()
+         bills.put({...bill.result,revision:patch.nextRevision,record:patch.record},patch.key)
+       }
+     }
+     store.put({...old,settledSnapshot:['confirmed','resolved','replayed','rejected'].includes(row.outcome)?q.snapshotId:undefined,
+       manifest:old.manifest??manifests?.get(row.actionId),state:row.outcome==='replayed'?'confirmed':row.outcome,
+       reason:row.reason??undefined,...(row.serviceRemoval?{serviceRemoval:row.serviceRemoval}:{})},key)
    }
  }
  await completed(tx)
@@ -165,12 +298,12 @@ export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,
      cursor=page.nextCursor
    }while(cursor)
    if(!matches()||!await q.check())throw Error('Register changed')
-   const pending=new Set(saved.actions.filter(a=>!['confirmed','resolved'].includes(a.state)).map(a=>a.actionId))
+   const pending=new Set(saved.actions.filter(a=>!['confirmed','resolved','rejected'].includes(a.state)).map(a=>a.actionId))
    const updates=outcomes.filter(row=>pending.has(row.actionId))
    await record(db,q,updates)
  }
  if(!ready.length){
-   if(saved.actions.some(a=>!['resolved','confirmed'].includes(a.state)))await refresh()
+   if(saved.actions.some(a=>!['resolved','confirmed','rejected'].includes(a.state)))await refresh()
    return false
  }
  const stored=new Map(saved.actions.map(a=>[a.actionId,a.manifest]))

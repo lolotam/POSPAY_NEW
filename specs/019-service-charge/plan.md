@@ -35,7 +35,7 @@ Compute service refunds from original invoice-line evidence independently of his
 | Offline | `src/lib/pos/offline/` |
 | Validation | `src/lib/validation/schemas/` |
 | Tests | Jest, React component tests, PGlite, narrowly scoped throwaway PostgreSQL concurrency tests |
-| Migration | `drizzle/0184_restaurant_service_charge.sql`, assigned by PM |
+| Migration | `drizzle/0185_restaurant_service_charge.sql` (provisional until T074) |
 
 No new infrastructure, framework or external dependency is required.
 
@@ -46,7 +46,7 @@ No new infrastructure, framework or external dependency is required.
 | I | Tenant data requires explicit tenant filters and RLS | Every proposed read/write uses scoped transactions and two-tenant coverage |
 | II | Monetary transitions require exact arithmetic | Shared bigint calculation, immutable invoice lines, cumulative refunds and balanced classification |
 | III | Persistence requires real PGlite tests | Test-first tasks cover all 90 ACs and both settlement writers |
-| IV | Migration numbers assigned by PM | Migration 0184 and matching journal/snapshot, no chart or financial backfill |
+| IV | Migration numbers assigned by PM | Migration 0185 and matching journal/snapshot, no chart or financial backfill |
 | V | Arabic-first UI and ui-sdk | Translated controls, financial rows, offline conflict states and accounting markers |
 | VI | Production remains read-only | No production changes or credentials in scope |
 | VII | Product questions must be settled | Owner decisions Q1–Q6 and D1–D4 and PM integration decisions recorded |
@@ -71,9 +71,9 @@ Research, data model, contracts and validation guidance are embedded below.
 
 ```text
 drizzle/
-  0184_restaurant_service_charge.sql
+  0185_restaurant_service_charge.sql
   meta/
-    0184_snapshot.json
+    0185_snapshot.json
     _journal.json
 
 src/
@@ -198,11 +198,11 @@ Physical SQL names use snake case. Proposed application field names below form t
 
 Create:
 
-- `drizzle/0184_restaurant_service_charge.sql`
-- `drizzle/meta/0184_snapshot.json`
+- `drizzle/0185_restaurant_service_charge.sql`
+- `drizzle/meta/0185_snapshot.json`
 - A corresponding entry in `drizzle/meta/_journal.json`
 
-The PM assigned `0184`. Preserve contiguous ordering and a journal timestamp greater than its predecessor.
+The branch journal records `0185_restaurant_service_charge` at `idx` 185. Inventory uses `0184`. Recheck the number with the PM in merge order at T074. Preserve contiguous ordering and a journal timestamp greater than its predecessor.
 
 Use a transactional schema migration compatible with the existing migration runner. No standalone transaction statements, direct production SQL or changes to earlier migrations.
 
@@ -351,7 +351,7 @@ Extend `GLEntryInput` in `src/lib/accounting/gl.ts`.
 
 Use existing voucher indexes initially. Add a scoped reporting index only where the actual query requires it.
 
-Do not implement inventory station 028's classification in migration 0184.
+Do not implement inventory station 028's classification in migration 0185.
 
 No new account, accounting setting, chart seed or historical financial backfill.
 
@@ -456,7 +456,7 @@ No separate exception table is necessary for the specified behavior.
 
 ### 1.9 Offline persistence compatibility
 
-Extend the existing `posOfflineActions.operation` validation in Drizzle and migration 0184 to include `service.remove`.
+Extend the existing `posOfflineActions.operation` validation in Drizzle and migration 0185 to include `service.remove`.
 
 The database currently restricts the operation list through `pos_offline_actions_rule_1`. Extend the current supported list, preserving `payment.verify` and all existing operations.
 
@@ -768,7 +768,7 @@ Bind protected payment snapshots to accepted order ID, version and service terms
 
 `pos_payment_attempts` currently carries JSON terms without a dedicated restaurant order foreign key.
 
-Establish reliable server-side association between a protected attempt and the bill. Use validated persisted terms with shared locking if they provide reliable lookup. Otherwise include a scoped order reference and appropriate index in migration 0184.
+Establish reliable server-side association between a protected attempt and the bill. Use validated persisted terms with shared locking if they provide reliable lookup. Otherwise include a scoped order reference and appropriate index in migration 0185.
 
 Removal, offline replay, attempt creation and settlement must serialize against the same bill identity.
 
@@ -1480,7 +1480,7 @@ Heavy-tier independent review, debate, findings disposition, GitHub Codex review
 
 ## Recorded decisions — 2026-12-19
 
-- Migration number is `0184`.
+- Confirm the provisional migration number `0185` against merge order at T074.
 - Station 019 introduces generic `lineKind` with `'goods' | 'service_charge'`.
 - Station 028 later extends GL classification with `'cogs_rounding_settlement'`.
 - D1 permits offline removal with durable queueing, server-side audit and authoritative server conflict resolution.

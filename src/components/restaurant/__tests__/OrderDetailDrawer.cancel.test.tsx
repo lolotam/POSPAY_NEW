@@ -16,6 +16,8 @@ let mockPermissions: Record<string, boolean> = {}
 jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: () => ({}) }))
 jest.mock('@/hooks/usePermission', () => ({
   usePermission: (permission: string) => mockPermissions[permission] ?? false,
+  useResolvedPermission: (permission: string) => mockPermissions[permission] ?? false,
+  usePermissionsPending: () => false,
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
 }))
 jest.mock('@/components/ui/modal', () => ({

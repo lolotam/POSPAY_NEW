@@ -23,6 +23,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { lockBranchTableBills, lockTableBillWrites, canChangeTableBillAmount } from '@/lib/pos/open-table-bills'
 import { appliedSettlementResult,managerResolutions,reviewOrigins,type Attempt,type ClosedAttempt,terminalCommand,updateAttempt } from '@/lib/pos/split-terminal'
 import { splitOrderSchema } from '@/lib/validation/schemas/restaurant'
+import { splitPartServiceTerms } from '@/lib/pos/split-service'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await authWithCompany()
@@ -79,6 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           posOpeningEntryId:terms.posOpeningEntryId,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,
           tipAmount:part.tipAmount,total:terms.total,additionalTipAmount:terms.additionalTipAmount,
           creditAmount:terms.creditAmount,loyaltyPointsRedeemed:terms.loyaltyPointsRedeemed,payments,
+          ...splitPartServiceTerms(order,selected,selected.lines,order.splitCurrency??order.serviceCurrency??'KWD'),
           cartItems:selected.lines.map(l=>{
             const line=order.items.find(i=>i.id===l.restaurantOrderItemId)!
             return {itemId:line.itemId,name:line.itemName,unitPrice:line.unitPrice,total:l.grossAmount,
@@ -204,9 +206,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const sources = await splitBillSources(db, order, priced)
       const basis=residual ? residualSources(currency,sources,unpaid.flatMap(p=>p.lines)) : sources
       const tip=residual ? sumMoney(unpaid.map(p=>p.tipAmount),currency) : order.tipAmount
+      // Station 5.1: accepted service is allocated with the split. A residual
+      // allocation carries exactly the unpaid service; issued shares stay fixed.
+      const serviceTracked = priced.service.available
+      const serviceInput = serviceTracked
+        ? (residual ? sumMoney(unpaid.map(p=>p.serviceAmount??'0'),currency) : priced.service.amount)
+        : undefined
       const reserved=new Set(issued.map(p=>p.partNo))
       let number=1
-      const allocated=allocateBill(currency,basis,tip,'mode' in input?input:{mode:'equal',partCount:1},merge)
+      const allocated=allocateBill(currency,basis,tip,'mode' in input?input:{mode:'equal',partCount:1},merge,serviceInput)
         .map(p=>{
           while(reserved.has(number))number++
           return {...p,mode,partNo:number++}
@@ -223,12 +231,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           compareMoneyExact(exactTotal, withFee(order.total)) !== 0) {
         refuse('SPLIT_TOTAL_CHANGED', 409)
       }
+      if (serviceTracked) {
+        const exactService = sumDecimals([...live, ...parts].map(part => part.serviceAmount ?? '0'))
+        const partsService = sumDecimals(parts.map(part => part.serviceAmount ?? '0'))
+        if (compareMoneyExact(exactService, priced.service.amount) !== 0 ||
+            compareMoneyExact(partsService, serviceInput ?? '0') !== 0) {
+          refuse('SPLIT_TOTAL_CHANGED', 409)
+        }
+      }
       const expectedUpdatedAt = order.updatedAt.toISOString()
       const digest = (operation: string, version: string) => splitAllocationDigest({
         tenantId, branchId, orderId: id, operation, version,
         edit: merge ? 'merge' : residual ? 'resplit' : previous ? 'replace' : 'confirm',
         previousDigest: order.splitAllocationDigest, tableId: order.tableId, customerId: order.customerId,
         currency, sources, header, tip: order.tipAmount, parts,
+        ...(serviceTracked ? { service: {
+          policyRevision: order.servicePolicyRevision, rateBps: order.serviceRateBps,
+          base: priced.service.base, amount: priced.service.amount, currency: priced.service.currency,
+          removed: priced.service.removed, removalId: order.serviceRemovalId,
+        } } : {}),
         discountType: order.discountType, discountValue: order.discountValue, discountReason: order.discountReason,
       })
       const previewDigest = digest('preview', expectedUpdatedAt)

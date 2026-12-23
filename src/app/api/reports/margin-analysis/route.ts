@@ -55,6 +55,7 @@ export async function GET(request: NextRequest) {
           LEFT JOIN items i ON i.id = si.item_id
           LEFT JOIN categories c ON c.id = i.category_id
           WHERE si.tenant_id = ${session.user.tenantId}
+            AND (si.line_kind IS NULL OR si.line_kind <> 'service_charge')
             AND sales.created_at >= ${fromDate}::date
             AND sales.created_at < (${toDate}::date + interval '1 day')
             AND sales.status != 'void'
@@ -75,6 +76,7 @@ export async function GET(request: NextRequest) {
           JOIN sales ON sales.id = si.sale_id
           LEFT JOIN items i ON i.id = si.item_id
           WHERE si.tenant_id = ${session.user.tenantId}
+            AND (si.line_kind IS NULL OR si.line_kind <> 'service_charge')
             AND sales.created_at >= ${fromDate}::date
             AND sales.created_at < (${toDate}::date + interval '1 day')
             AND sales.status != 'void'

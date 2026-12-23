@@ -103,6 +103,8 @@ export const ROLE_PERMISSIONS = {
   // this but must not drive the kitchen station.
   takeRestaurantOrders: ['owner', 'manager', 'chef', 'waiter', 'cashier'],
   manageTables: ['owner', 'manager', 'chef', 'waiter'],
+  // Full removal of the automatic service charge of one bill (station 5.2).
+  removeServiceCharge: ['owner', 'manager', 'cashier'],
 
   // Insurance (auto_service)
   manageInsuranceEstimates: ['owner', 'manager'],
@@ -175,7 +177,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
     'manageWorkOrders', 'deleteWorkOrders', 'invoiceWorkOrders',
     'manageInspectionTemplates', 'manageInsuranceEstimates', 'manageInsuranceCompanies',
   ],
-  'Restaurant': ['manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments'],
+  'Restaurant': ['manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments', 'removeServiceCharge'],
   'Accounting': ['viewAccounting', 'manageAccounting'],
   'HR & Payroll': [
     'manageEmployees', 'displayAttendanceQr', 'correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
@@ -221,6 +223,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manageRestaurantOrders: 'Manage Restaurant Orders',
   takeRestaurantOrders: 'Take Restaurant Orders',
   manageTables: 'Manage Tables',
+  removeServiceCharge: 'Remove Service Charge',
   manageInsuranceEstimates: 'Manage Insurance Estimates',
   manageInsuranceCompanies: 'Manage Insurance Companies',
   manageFiles: 'Manage Files',

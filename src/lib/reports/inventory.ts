@@ -292,7 +292,9 @@ export async function getItemProfitability(
     .from(saleItems)
     .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
     .leftJoin(items, and(eq(saleItems.itemId, items.id), eq(items.tenantId, tenantId)))
-    .where(and(...conditions))
+    .where(and(...conditions,
+      // Station 5.2: a dedicated service_charge line is not merchandise.
+      sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`))
     .groupBy(saleItems.itemId, saleItems.itemName, items.sku, items.costPrice, items.sellingPrice)
     .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)
 

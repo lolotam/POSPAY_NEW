@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import {addMoney} from '@/lib/money'
 import {COMPANY_SCOPE} from '@/lib/branches/scope'
-import {getSalesSummary,getSalesByItem,getPaymentCollection} from '@/lib/reports/sales'
+import {getSalesSummary,getSalesByItem,getPaymentCollection,type SalesByItemRow} from '@/lib/reports/sales'
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
 
 it('restaurant bill split reporting',async()=>{
@@ -18,7 +18,7 @@ it('reconciles twenty orders independently of sixty invoices and multiple tender
   const filters={fromDate:'2020-01-01',toDate:'2099-12-31'}
   const baseline=await getSalesSummary(db,f.a.tenantId,filters,'KWD',COMPANY_SCOPE)
   const before=await getSalesByItem(db,f.a.tenantId,filters,'KWD',COMPANY_SCOPE)
-  const burgers=before.find((item:{itemName:string;qtySold:number})=>item.itemName==='Burger')?.qtySold??0
+  const burgers=before.find((item:SalesByItemRow)=>item.itemName==='Burger')?.qtySold??0
   const ids:string[]=[]
   for(let i=0;i<20;i++){
     const {t7,confirm,sale,partBody}=await freshSplitScenario()

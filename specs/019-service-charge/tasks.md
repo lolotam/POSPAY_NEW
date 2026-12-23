@@ -4,7 +4,7 @@
 
 **Tier**: Heavy
 
-**Migration**: `0184_restaurant_service_charge.sql`
+**Migration**: `0185_restaurant_service_charge.sql` (provisional on this branch; recheck at T074).
 
 **Tests**: Required. Write the relevant failing tests before implementation. Persistence tests use two-tenant PGlite fixtures.
 
@@ -17,7 +17,7 @@ Completed documentation decisions are distinguished from unexecuted implementati
 ## Phase 1 — Setup and decision closure
 
 - [x] T001 Record the owner decisions Q1–Q6 and D1–D4 dated 2026-12-19 in `specs/019-service-charge/spec.md` and reconcile their contracts in `plan.md`, `tasks.md` and `analyze.md`.
-- [x] T002 Record PM assignment of migration `0184` and station 019 ownership of generic `lineKind` on sale and GL lines with `'goods' | 'service_charge'`. Record future extension by inventory station 028.
+- [x] T002 Record the original PM assignment of migration `0184` (superseded by provisional `0185`) and station 019 ownership of generic `lineKind` on sale and GL lines with `'goods' | 'service_charge'`. Record future extension by inventory station 028.
 - [ ] T003 [P] Inventory settlement, return, reporting, sale-item consumers and offline entry points. Confirm the implementation guides in `node_modules/next/dist/docs/` and `.agents/skills/ui-sdk/SKILL.md` before coding.
 - [ ] T004 [P] Establish the AC fixtures and expected-value matrix in `src/lib/db/test-support/service-charge-fixture.ts`, extending restaurant, split and offline fixtures with historical posting variants, register dependencies, independent server changes and accounting access.
 
@@ -30,7 +30,7 @@ Completed documentation decisions are distinguished from unexecuted implementati
 - [ ] T007 [P] Write pure rate, calculation, eligibility, discount, tax and rounding tests in `src/lib/pos/__tests__/restaurant-service-charge.test.ts`.
 - [ ] T008 [P] Write strict input and refusal contract tests in `src/lib/validation/schemas/__tests__/service-charge.test.ts`. Cover online and offline command shapes, reason boundaries, amount evidence, prohibited overrides, stable refusal codes and separation of accounting markers from refusals.
 - [ ] T009 Implement the canonical tenant, order, part, merchandise contribution, sale, return, generic `lineKind`, GL and exception fields from `plan.md` §§1.2–1.9 in `src/lib/db/schema.ts`. Extend the offline operation check.
-- [ ] T010 Create `drizzle/0184_restaurant_service_charge.sql` and matching `drizzle/meta/0184_snapshot.json` and `_journal.json` changes. Implement constraints, immutable evidence protection, service-line uniqueness, preserved merchandise and split ancestry, accounting marker validation and the extended `pos_offline_actions_rule_1`.
+- [ ] T010 Create `drizzle/0185_restaurant_service_charge.sql` and matching `drizzle/meta/0185_snapshot.json` and `_journal.json` changes. Implement constraints, immutable evidence protection, service-line uniqueness, preserved merchandise and split ancestry, accounting marker validation and the extended `pos_offline_actions_rule_1`.
 - [ ] T011 Update `src/lib/db/test-support/replay-migrations.ts`, `src/lib/db/test-support/replay-pglite.ts` and affected fixture helpers for the additive schema and extended operation list.
 - [ ] T012 Implement exact shared service arithmetic, policy validation, effective removal calculation and invoice-based cumulative entitlement in `src/lib/pos/restaurant-service-charge.ts` using `src/lib/money/`.
 - [ ] T013 Implement strict schemas and stable refusal serialization in `src/lib/validation/schemas/service-charge.ts`, `restaurant.ts`, `sales.ts`, `offline-pos.ts` and `src/lib/pos/refusal.ts`.
@@ -170,9 +170,9 @@ Completed documentation decisions are distinguished from unexecuted implementati
 
 - [ ] T070 [P] Add real race tests in `src/lib/pos/__tests__/restaurant-service-charge-concurrency.pg.test.ts` for removal versus removal, settlement, split confirmation, payment protection, offline replay versus independent edits and concurrent over-refunds. Use only local throwaway PostgreSQL where PGlite cannot establish the race.
 - [ ] T071 [P] Complete the 60-bill consistency matrix and failure-injection tests in `src/app/api/__tests__/restaurant-service-charge-regression.pglite.test.ts`. Include legacy orders, historical invoices, two tenants, scoped branches, service-line consumer compatibility, offline conflicts, missing-posting exceptions and atomic failures.
-- [ ] T072 [P] Complete Arabic/English component and browser coverage for changed screens in `e2e/restaurant-service-charge.spec.ts`. Verify 390, 820, 1024 and 1440 px, touch targets, dialogs, RTL/LTR, receipt readability, offline rejection explanations, accountant markers and no extra ordinary checkout step.
+- [ ] T072 [P] Complete Arabic/English component and browser coverage for changed screens in `e2e/tests/restaurant-service-charge.spec.ts`. Verify 390, 820, 1024 and 1440 px, touch targets, dialogs, RTL/LTR, receipt readability, offline rejection explanations, accountant markers and no extra ordinary checkout step.
 - [ ] T073 Audit translations, scope predicates, serialized values, absence of guest-facing reasons, service-line exclusions, existing account configuration, report permissions, protected offline recovery and migration compatibility across `src/`, `messages/` and `drizzle/`.
-- [ ] T074 Reconcile the final AC matrix, implementation evidence, risk disposition and constitution check in `specs/019-service-charge/analyze.md`. Verify the assigned migration `0184`, generic classification and all owner decisions against the delivered implementation.
+- [ ] T074 Reconcile the final AC matrix, implementation evidence, risk disposition and constitution check in `specs/019-service-charge/analyze.md`. Confirm the final migration number with the PM in merge order (currently `0185` on this branch), check the SQL, snapshot and journal entry, and verify generic classification and all owner decisions against the delivered implementation.
 - [ ] T075 Complete the four constitutional gates, independent heavy-tier review, debate, findings resolution and GitHub Codex review under `docs/pospay/PIPELINE.md`. The orchestrator owns commits and the PM coordinates merge.
 
 ## Acceptance Criteria → Test Task Mapping

@@ -23,6 +23,7 @@ const mockPermissions: Record<string, boolean> = {
   manageRestaurantOrders: true,
   createSales: true,
   processReturns: true,
+  removeServiceCharge: false,
 }
 let mockPermissionsPending = false
 let mockPermissionsStale = false
@@ -33,6 +34,7 @@ let orderHasSent = false
 let orderType = 'dine_in'
 let orderTableId: string | null = 'table-1'
 let orderGetUpdatedAt = ORDER_UPDATED_AT
+let orderOverride: Record<string, unknown> | null = null
 let orderOverrides: Record<string, unknown> = {}
 let cancelFailure: { status: number; body: unknown } | null = null
 let cancelNetworkFailures = 0
@@ -193,6 +195,7 @@ function orderResponse() {
     discountReason: null,
     tipAmount: '0',
     customer: null,
+    ...orderOverride,
     ...orderOverrides,
   }
 }
@@ -244,6 +247,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
     orderType = 'dine_in'
     orderTableId = 'table-1'
     orderGetUpdatedAt = ORDER_UPDATED_AT
+    orderOverride = null
     cancelFailure = null
     cancelNetworkFailures = 0
     cancelPutDelay = null
@@ -253,6 +257,7 @@ describe('clearing a cart bound to a server restaurant order', () => {
     mockAllowedOrderTypes = ['dine_in', 'takeaway', 'delivery', 'drive_through']
     mockPermissions.takeRestaurantOrders = true
     mockPermissions.manageRestaurantOrders = true
+    mockPermissions.removeServiceCharge = false
     jest.clearAllMocks()
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
@@ -307,6 +312,30 @@ describe('clearing a cart bound to a server restaurant order', () => {
         cancelGetCount += 1
         return ok(orderResponse())
       }
+      if (url === '/api/restaurant-orders/' + ORDER_ID + '/service-charge/remove' && init?.method === 'POST') {
+        orderGetUpdatedAt = ORDER_LATEST_UPDATED_AT
+        orderOverride = {
+          ...(orderOverride ?? {}),
+          updatedAt: ORDER_LATEST_UPDATED_AT,
+          total: '10.000',
+          serviceAmount: '0.000',
+          serviceRemovedAt: ORDER_LATEST_UPDATED_AT,
+          serviceRemovedAmount: '1.000',
+          serviceRemovalId: 'removal-1',
+        }
+        return ok({
+          id: ORDER_ID,
+          updatedAt: ORDER_LATEST_UPDATED_AT,
+          serviceCharge: {
+            percentage: '10.00',
+            base: '10.000',
+            amount: '0.000',
+            removed: true,
+            removalId: 'removal-1',
+          },
+          total: '10.000',
+        })
+      }
       if (url.startsWith('/api/cancellation-reasons')) return ok([{ reason: 'Customer request' }])
       if (url.startsWith('/api/restaurant-tables')) return ok([])
       if (url.startsWith('/api/pos/performers')) return ok([{ id: 'staff-1', name: 'Amina' }])
@@ -356,6 +385,14 @@ describe('clearing a cart bound to a server restaurant order', () => {
       ([url, init]) =>
         String(url) === '/api/restaurant-orders/' + ORDER_ID &&
         (init as RequestInit | undefined)?.method === 'PUT',
+    )
+  }
+
+  function removalPosts() {
+    return fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        String(url) === '/api/restaurant-orders/' + ORDER_ID + '/service-charge/remove' &&
+        (init as RequestInit | undefined)?.method === 'POST',
     )
   }
 
@@ -974,5 +1011,190 @@ describe('clearing a cart bound to a server restaurant order', () => {
     expect(reasonRequests).toBe(2)
     const [, init] = cancelPuts()[0] as [RequestInfo | URL, RequestInit]
     expect(JSON.parse(String(init.body)).cancellationReason).toBe('Kitchen closed')
+  }, 30000)
+
+  const REMOVAL_ACTION_NAME = /remove service charge/i
+
+  function serviceChargeBillOverride() {
+    return {
+      items: [
+        {
+          id: 'line-1',
+          itemId: ITEM_ID,
+          itemName: 'Shawarma',
+          quantity: 1,
+          unitPrice: '10.000',
+          sentQuantity: 0,
+          unsentQuantity: 1,
+          voidedQuantity: 0,
+        },
+      ],
+      subtotal: '10.000',
+      total: '11.000',
+      servicePolicyRevision: 1,
+      serviceRateBps: 1000,
+      serviceBase: '10.000',
+      serviceAmount: '1.000',
+      serviceCurrency: 'KWD',
+      serviceRemovedAt: null,
+      serviceRemovedAmount: null,
+      serviceRemovalId: null,
+    }
+  }
+
+  it('removes the service charge through the real dialog on an open unpaid unsplit dine-in bill', async () => {
+    const user = userEvent.setup({ delay: null })
+    orderHasSent = false
+    orderType = 'dine_in'
+    orderTableId = 'table-1'
+    orderOverride = serviceChargeBillOverride()
+    mockPermissions.takeRestaurantOrders = true
+    mockPermissions.manageRestaurantOrders = false
+    mockPermissions.removeServiceCharge = true
+    await renderBoundOrder()
+
+    const serviceRowBefore = await screen.findByTestId('service-charge-row')
+    expect(within(serviceRowBefore).getByTestId('service-charge-amount')).toHaveTextContent(/1\.000/)
+    expect(screen.getByText(/^total(?:\s+payable)?:?$/i).parentElement).toHaveTextContent(/11\.000/)
+
+    await user.click(screen.getByRole('button', { name: REMOVAL_ACTION_NAME }))
+    const dialog = await screen.findByTestId('remove-service-charge-dialog')
+    expect(within(dialog).getByTestId('service-charge-removal-current')).toHaveTextContent(/1\.000/)
+    expect(within(dialog).getByTestId('service-charge-removal-rate')).toHaveTextContent(/10(\.00)?%/)
+    expect(within(dialog).getByTestId('service-charge-removal-payable')).toHaveTextContent(/10\.000/)
+
+    await user.type(within(dialog).getByTestId('service-charge-removal-reason'), '  Guest complaint  ')
+    await user.click(within(dialog).getByTestId('service-charge-removal-submit'))
+
+    await waitFor(() => expect(removalPosts()).toHaveLength(1))
+    const [, init] = removalPosts()[0] as [RequestInfo | URL, RequestInit]
+    expect(init.method).toBe('POST')
+    expect(init.headers).toMatchObject({ 'Content-Type': 'application/json' })
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy()
+    expect(JSON.parse(String(init.body))).toEqual({
+      expectedUpdatedAt: ORDER_UPDATED_AT,
+      reason: 'Guest complaint',
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: REMOVAL_ACTION_NAME })).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId('remove-service-charge-dialog')).not.toBeInTheDocument(),
+    )
+    await waitFor(() => expect(screen.queryByText(/11\.000/)).not.toBeInTheDocument())
+    const serviceRowAfter = await screen.findByTestId('service-charge-row')
+    expect(serviceRowAfter).toHaveTextContent(/removed/i)
+    const removedAmount = within(serviceRowAfter).getByTestId('service-charge-amount')
+    expect(removedAmount).toHaveTextContent(/(^|\D)1\.000(\D|$)/)
+    expect(removedAmount).not.toHaveTextContent(/(^|\D)0\.000(\D|$)/)
+    expect(serviceRowAfter).not.toHaveTextContent(/\(10(\.00)?%\)/)
+    expect(screen.getByText(/^total(?:\s+payable)?:?$/i).parentElement).toHaveTextContent(/10\.000/)
+  }, 30000)
+
+  it('hides the service charge removal action while permissions are pending', async () => {
+    orderHasSent = false
+    orderType = 'dine_in'
+    orderTableId = 'table-1'
+    orderOverride = serviceChargeBillOverride()
+    mockPermissions.takeRestaurantOrders = true
+    mockPermissions.manageRestaurantOrders = false
+    mockPermissions.removeServiceCharge = true
+    mockPermissionsPending = true
+    await renderBoundOrder()
+
+    expect(await screen.findByTestId('service-charge-row')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: REMOVAL_ACTION_NAME })).not.toBeInTheDocument()
+    expect(removalPosts()).toHaveLength(0)
+  }, 30000)
+
+  it('blocks service charge removal while cancellation is pending or unresolved and re-enables it after a 403 refusal', async () => {
+    const user = userEvent.setup({ delay: null })
+    let releasePut!: () => void
+    cancelPutDelay = new Promise<void>((resolve) => { releasePut = resolve })
+    try {
+      cancelNetworkFailures = 1
+      orderHasSent = false
+      orderType = 'dine_in'
+      orderTableId = 'table-1'
+      orderOverride = serviceChargeBillOverride()
+      mockPermissions.takeRestaurantOrders = true
+      mockPermissions.manageRestaurantOrders = false
+      mockPermissions.removeServiceCharge = true
+      await renderBoundOrder()
+
+      const serviceRow = await screen.findByTestId('service-charge-row')
+      expect(within(serviceRow).getByTestId('service-charge-amount')).toHaveTextContent(/(^|\D)1\.000(\D|$)/)
+      expect(screen.getByRole('button', { name: REMOVAL_ACTION_NAME })).toBeEnabled()
+
+      await user.click(screen.getByRole('button', { name: 'Clear' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+      await choose(user, dialog)
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }))
+      await waitFor(() => expect(cancelPuts()).toHaveLength(1))
+      const [firstUrl, firstInit] = cancelPuts()[0] as [RequestInfo | URL, RequestInit]
+      const firstHeaders = firstInit.headers as Record<string, string>
+      expect(String(firstUrl)).toBe('/api/restaurant-orders/' + ORDER_ID)
+      expect(firstHeaders['Idempotency-Key']).toBeTruthy()
+      expect(JSON.parse(String(firstInit.body))).toEqual({
+        status: 'cancelled',
+        cancellationReason: 'Customer request',
+        expectedUpdatedAt: ORDER_UPDATED_AT,
+      })
+
+      const pendingRemoval = screen.queryByRole('button', { name: REMOVAL_ACTION_NAME, hidden: true })
+      if (pendingRemoval) {
+        expect(pendingRemoval).toBeDisabled()
+        act(() => { pendingRemoval.click() })
+      }
+      expect(screen.queryByTestId('remove-service-charge-dialog')).not.toBeInTheDocument()
+      expect(removalPosts()).toHaveLength(0)
+
+      releasePut()
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not cancel the order')
+      await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keep or cancel this order?' })).toBeNull())
+
+      const unresolvedRemoval = screen.queryByRole('button', { name: REMOVAL_ACTION_NAME })
+      if (unresolvedRemoval) {
+        expect(unresolvedRemoval).toBeDisabled()
+        act(() => { unresolvedRemoval.click() })
+      }
+      expect(screen.queryByTestId('remove-service-charge-dialog')).not.toBeInTheDocument()
+      expect(removalPosts()).toHaveLength(0)
+
+      cancelPutDelay = null
+      cancelFailure = {
+        status: 403,
+        body: {
+          error: 'Only the station of the restaurant may cancel an order that was sent to the kitchen',
+          code: 'INSUFFICIENT_PERMISSIONS',
+        },
+      }
+      await user.click(screen.getByRole('button', { name: 'Clear' }))
+      const reopenedDialog = await screen.findByRole('dialog', { name: 'Keep or cancel this order?' })
+      await user.click(within(reopenedDialog).getByRole('button', { name: 'Cancel order' }))
+      await waitFor(() => expect(cancelPuts()).toHaveLength(2))
+      const [, secondInit] = cancelPuts()[1] as [RequestInfo | URL, RequestInit]
+      const secondHeaders = secondInit.headers as Record<string, string>
+      expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key'])
+      expect(secondInit.body).toBe(firstInit.body)
+      expect(await within(reopenedDialog).findByRole('alert')).toHaveTextContent('You do not have permission to cancel this order.')
+      await user.click(within(reopenedDialog).getByRole('button', { name: 'Close dialog' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keep or cancel this order?' })).toBeNull())
+
+      const removalButton = screen.getByRole('button', { name: REMOVAL_ACTION_NAME })
+      expect(removalButton).toBeEnabled()
+      expect(screen.getByText('Shawarma')).toBeInTheDocument()
+      expect(removalPosts()).toHaveLength(0)
+
+      await user.click(removalButton)
+      const removalDialog = await screen.findByTestId('remove-service-charge-dialog')
+      expect(within(removalDialog).getByTestId('service-charge-removal-current')).toHaveTextContent(/(^|\D)1\.000(\D|$)/)
+      expect(within(removalDialog).getByTestId('service-charge-removal-payable')).toHaveTextContent(/(^|\D)10\.000(\D|$)/)
+      expect(removalPosts()).toHaveLength(0)
+    } finally {
+      releasePut()
+    }
   }, 30000)
 })

@@ -47,6 +47,7 @@ export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
     terms: row.terms as z.infer<typeof posSaleProtection>,
     results: (row.results as AttemptResults).evidence ?? {},
     saleId: row.saleId,
+    ...(row.restaurantOrderId ? { restaurantOrderId: row.restaurantOrderId } : {}),
     canResolve,
   }
 }
@@ -72,6 +73,13 @@ export function verifyPaymentAttempt(row: AttemptRow, sale: {
   credit: string
   currency: string
   points: number
+  /** Station 5.2: the accepted restaurant bill the sale settles. */
+  orderId?: string
+  serviceAmount?: string
+  serviceBase?: string
+  serviceRateBps?: number
+  servicePolicyRevision?: string
+  serviceRemovalId?: string
   legs: readonly { method: string; amount: string | number; giftCardId?: string | null; reference?: string | null }[]
 }) {
   const { terms, results } = paymentAttemptView(row, false)
@@ -83,6 +91,14 @@ export function verifyPaymentAttempt(row: AttemptRow, sale: {
   if (sale.currency !== row.currency || compareMoneyExact(sale.depositApplied, termsDeposit) !== 0 ||
     compareMoneyExact(due, row.amount) !== 0 ||
     compareMoneyExact(sale.credit, terms.creditAmount) !== 0 || sale.points !== terms.loyaltyPointsRedeemed ||
+    (terms.restaurantOrderId !== undefined && sale.orderId !== terms.restaurantOrderId) ||
+    (terms.serviceAmount !== undefined && (sale.serviceAmount === undefined ||
+      compareMoneyExact(sale.serviceAmount, terms.serviceAmount) !== 0)) ||
+    (terms.serviceBase !== undefined && (sale.serviceBase === undefined ||
+      compareMoneyExact(sale.serviceBase, terms.serviceBase) !== 0)) ||
+    (terms.serviceRateBps !== undefined && sale.serviceRateBps !== terms.serviceRateBps) ||
+    (terms.servicePolicyRevision !== undefined && sale.servicePolicyRevision !== terms.servicePolicyRevision) ||
+    (terms.serviceRemovalId !== undefined && sale.serviceRemovalId !== terms.serviceRemovalId) ||
     sale.legs.length !== terms.payments.length || terminalState(terms.payments, results, row.currency) !== 'approved' ||
     sale.legs.some((leg, index) => {
       const expected = terms.payments[index]

@@ -94,6 +94,7 @@
     "configuration": "Configuration",
     "costCenters": "Cost Centers",
     "serviceAppointments": "Service Appointments",
+    "serviceChargeExceptions": "Service Charge Exceptions",
     "customers": "Customers",
     "customerVehicles": "Customer Vehicles",
     "dailySales": "Daily Sales",

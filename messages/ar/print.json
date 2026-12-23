@@ -8,6 +8,8 @@
     "discount": "الخصم",
     "tax": "الضريبة",
     "tip": "الإكرامية",
+    "service": "رسوم الخدمة",
+    "serviceRemoved": "تمت إزالة رسوم الخدمة",
     "total": "الإجمالي",
     "cash": "النقد المستلم",
     "change": "الباقي"
@@ -73,6 +75,8 @@
     "discount": "الخصم",
     "subtotal": "المجموع قبل الضريبة",
     "tax": "الضريبة",
+    "serviceCharge": "رسوم الخدمة ({rate})",
+    "serviceChargeGeneric": "رسوم الخدمة",
     "total": "الإجمالي",
     "payment": "الدفع",
     "paymentDetails": "تفاصيل الدفع",

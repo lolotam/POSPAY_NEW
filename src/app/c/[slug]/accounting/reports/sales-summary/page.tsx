@@ -17,6 +17,7 @@ import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLa
 import { toast } from '@/components/ui/toast'
 import type { ExportColumn } from '@/lib/reports/export'
 import { parseTenantDate } from '@/lib/utils/date-format'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import BarChart from '@/components/workspace/charts/BarChart'
 
 interface SalesSummaryData {
@@ -31,12 +32,15 @@ interface SalesSummaryData {
     totalSales: number
     totalReturns: number
     netSales: number
+    serviceGross: number
+    serviceReversed: number
+    serviceNet: number
     avgOrderValue: number
     orderCount: number
     returnCount: number
   }
   groupLabel: string
-  data: { group: string; totalSales: number; totalReturns: number; netSales: number; orderCount: number }[]
+  data: { group: string; totalSales: number; totalReturns: number; netSales: number; serviceGross: number; serviceReversed: number; serviceNet: number; orderCount: number }[]
 }
 
 interface ReportDateFieldProps {
@@ -195,6 +199,9 @@ export default function SalesSummaryPage() {
   const formatting = useFormatting()
   const formatMoney = (amount: number) => formatting.formatMoney(amount, { symbol: true })
   const { locale, referenceTime, timeZone } = formatting.context
+  // The currency of the report's amounts; the formatting layer falls back to
+  // the default currency the report API uses when the tenant has none.
+  const reportCurrency = formatting.context.currency ?? DEFAULT_CURRENCY_CODE
   const dateLocale = new Intl.Locale(intlLocaleOf(locale), { calendar: 'gregory' }).toString()
   const businessDay = formatting.formatDayNumber(referenceTime)
   const today = businessDay === null ? undefined : new Date(businessDay * 86_400_000).toISOString().slice(0, 10)
@@ -310,9 +317,12 @@ export default function SalesSummaryPage() {
 
   const exportColumns: ExportColumn[] = [
     { key: 'group', header: t('columns.period'), width: 20 },
-    { key: 'totalSales', header: t('columns.totalSales'), format: 'currency', width: 15 },
-    { key: 'totalReturns', header: t('columns.returns'), format: 'currency', width: 15 },
-    { key: 'netSales', header: t('columns.netSales'), format: 'currency', width: 15 },
+    { key: 'totalSales', header: t('columns.totalSales'), format: 'currency', currencyCode: reportCurrency, width: 15 },
+    { key: 'totalReturns', header: t('columns.returns'), format: 'currency', currencyCode: reportCurrency, width: 15 },
+    { key: 'netSales', header: t('columns.netSales'), format: 'currency', currencyCode: reportCurrency, width: 15 },
+    { key: 'serviceGross', header: t('columns.serviceGross'), format: 'currency', currencyCode: reportCurrency, width: 15 },
+    { key: 'serviceReversed', header: t('columns.serviceReversed'), format: 'currency', currencyCode: reportCurrency, width: 15 },
+    { key: 'serviceNet', header: t('columns.serviceNet'), format: 'currency', currencyCode: reportCurrency, width: 15 },
     { key: 'orderCount', header: t('columns.orders'), format: 'number', width: 10 },
   ]
 
@@ -355,6 +365,7 @@ export default function SalesSummaryPage() {
         <SummaryCard label={t('summary.totalSales')} value={formatMoney(data.summary.totalSales)} color="blue" />
         <SummaryCard label={t('summary.returns')} value={formatMoney(data.summary.totalReturns)} color="red" />
         <SummaryCard label={t('summary.netSales')} value={formatMoney(data.summary.netSales)} color="green" />
+        <SummaryCard label={t('summary.serviceNet')} value={formatMoney(data.summary.serviceNet ?? 0)} color="blue" />
         <SummaryCard label={t('summary.avgOrderValue')} value={formatMoney(data.summary.avgOrderValue)} color="purple" />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
@@ -382,6 +393,9 @@ export default function SalesSummaryPage() {
                   <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.sales')}</th>
                   <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.returns')}</th>
                   <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.netSales')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.serviceGross')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.serviceReversed')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.serviceNet')}</th>
                   <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.orders')}</th>
                 </tr>
               </thead>
@@ -392,6 +406,9 @@ export default function SalesSummaryPage() {
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatMoney(row.totalSales)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatMoney(row.totalReturns)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatMoney(row.netSales)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatMoney(row.serviceGross ?? 0)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatMoney(row.serviceReversed ?? 0)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatMoney(row.serviceNet ?? 0)}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{formatting.formatCount(row.orderCount)}</td>
                   </tr>
                 ))}

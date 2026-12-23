@@ -6,7 +6,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import {invoiceAfterRedemption} from '@/lib/sales/invoice-total'
-import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,activityLogs, restaurantBillParts, restaurantOrders, sales } from '@/lib/db/schema'
+import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,activityLogs, restaurantBillParts, restaurantBillPartLines, restaurantOrders, sales } from '@/lib/db/schema'
 import { compareMoneyExact, toMinor, subMoney } from '@/lib/money'
 import { branchFilter, requireBranchAccess, type BranchScope, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
@@ -14,6 +14,7 @@ import { AbortWrite, hashRequest } from '@/lib/idempotency'
 import { planSplitTenders } from '@/lib/sales/tenders'
 import { type Bill, nextBillVersion, readSplit, refuse, splitSettlementResult, unsettledSplitParts } from './restaurant-bill'
 import { partReservationError, partReservationIssue } from './split-issuance'
+import { splitPartServiceEvidence, splitPartServiceTerms, verifySplitPartService } from './split-service'
 
 import { terminalLeg, recordEvidence, resolvePayment, applyTerminalCommand, physical, type Evidence, type Resolution } from './terminal-attempt-core'
 
@@ -24,6 +25,10 @@ const protection=z.object({action:z.literal('protect_payment'),attemptKey:key,
   restaurantBillPartId:key.optional(),saleId:key.optional(),expectedOutstanding:money.optional(),posOpeningEntryId:key.optional(),
   allocationDigest:z.string().regex(/^[a-f0-9]{64}$/),currency:z.string().length(3),allocatedTotal:money.optional(),
   additionalTipAmount:money.default('0'),creditAmount:money.default('0'),loyaltyPointsRedeemed:z.number().int().nonnegative().default(0),
+  serviceAmount:money.optional(),serviceBase:money.optional(),
+  serviceRateBps:z.number().int().min(0).max(10000).optional(),
+  servicePolicyRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),
+  serviceRemovalId:key.optional(),
   total:money,payments:z.array(terminalLeg).min(1).max(20)}).strict()
 export const terminalCommand=z.discriminatedUnion('action',[protection,recordEvidence,resolvePayment])
 type Terms=z.infer<typeof protection>
@@ -73,6 +78,16 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
     if(!part || (later ? !invoice||!input.expectedOutstanding||input.payments.length!==1||
       compareMoneyExact(input.total,input.expectedOutstanding)>0 : !input.expectedUpdatedAt||!input.allocatedTotal||
       compareMoneyExact(part.total,input.allocatedTotal)!==0||invoices.some(i=>i.restaurantBillPartId===part.id)))refuse('SPLIT_CHANGED',409)
+    // The accepted service of the part is bound to the protected terms: the
+    // client cannot substitute a share, and a legacy part carries no service.
+    const partLines=await db.select({serviceEligibleBase:restaurantBillPartLines.serviceEligibleBase})
+      .from(restaurantBillPartLines).where(and(eq(restaurantBillPartLines.tenantId,tenantId),
+        eq(restaurantBillPartLines.branchId,branchId),eq(restaurantBillPartLines.orderId,id),
+        eq(restaurantBillPartLines.partId,part.id)))
+    const expectedService=splitPartServiceEvidence(order,part,partLines,input.currency)
+    const serviceIssue=verifySplitPartService(expectedService,order.orderType==='dine_in',input)
+    if(serviceIssue)refuse(serviceIssue.message,serviceIssue.status,serviceIssue.code)
+    const serviceTerms=splitPartServiceTerms(order,part,partLines,input.currency)
     if(later && invoice){
       const [locked]=await db.select().from(sales).where(and(eq(sales.tenantId,tenantId),
         eq(sales.id,invoice.id),eq(sales.branchId,branchId))).for('update')
@@ -108,8 +123,9 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
       const code = await partReservationIssue(db, order, partId, { shiftId: opening?.id })
       if (code) throw new AbortWrite(partReservationError(request, code))
     }
-    attempt={openingId:opening?.id,actor,redemption,terms:input,revision:1,results:{},state:'pending',version:'',
-      intentDigest:hashRequest('restaurant.split.protect',{tenantId,id,partId},input)}
+    const terms={...input,...serviceTerms}
+    attempt={openingId:opening?.id,actor,redemption,terms,revision:1,results:{},state:'pending',version:'',
+      intentDigest:hashRequest('restaurant.split.protect',{tenantId,id,partId},terms)}
   }else{
     if(!current||current.pendingAttemptKey!==input.attemptKey)refuse('SPLIT_ATTEMPT_CHANGED',409)
     partId=current.id

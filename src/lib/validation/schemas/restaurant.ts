@@ -113,7 +113,7 @@ export const createRestaurantOrderSchema = z.object({
   discountReason: z.string().trim().max(500).optional(),
   total: restaurantMoney.optional(),
   items: z.array(restaurantLine).min(1).max(500),
-}).refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
+}).strict().refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
   .refine(data => !!data.discountType === (data.discountValue !== undefined), { message: 'Invalid discount' })
 
 export const issuePartSchema=z.object({

@@ -38,8 +38,10 @@ import { POST as issue } from '../pos/offline/challenges/route'
 import { POST as register } from '../pos/offline/credentials/route'
 import { POST as verify } from '../pos/offline/credentials/[credentialId]/verify/route'
 import { signedPayload } from '@/lib/pos/offline/credential'
+import { invalidatePermissionCache,loadPermissionsForRequest } from '@/lib/auth/permission-cache'
 
-it('issues one bounded grant after actual ES256 registration and assertion, never a second from the same login',async()=>{
+async function runGrantScenario(options:{role?:'owner'|'cashier';orderEntry?:true;withdrawTakeOrders?:boolean;check?:'stored'|'claims'}={}){
+ const role=options.role??'owner'
  const f=await setup()
  try{
    const key=pair(),personal=pair(),server=pair()
@@ -50,7 +52,12 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    process.env.POS_OFFLINE_RECOVERY_PUBLIC=generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({format:'pem',type:'spki'}).toString()
    const {deviceId}=await enroll(f,key)
    const proof=crypto.randomUUID()
-   login(f.cashier,f.a.tenantId,'owner',{offlineSignIn:{deviceId,proof,issuedAt:Date.now()}})
+   if(role==='cashier')await f.pg.query("update users set role='cashier' where tenant_id=$1 and id=$2",[f.a.tenantId,f.cashier])
+   login(f.cashier,f.a.tenantId,role,{offlineSignIn:{deviceId,proof,issuedAt:Date.now()},...(role==='cashier'?{businessType:'restaurant'}:{})})
+   if(role==='cashier'){
+     invalidatePermissionCache(f.a.tenantId)
+     expect(await loadPermissionsForRequest(f.a.tenantId)).toBe(true)
+   }
    const hash=(s:Buffer|string)=>createHash('sha256').update(s).digest()
    const id=hash('fixture credential')
    const common={id:id.toString('base64url'),rawId:id.toString('base64url'),type:'public-key'}
@@ -103,11 +110,32 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    const replacement=await call(issue,{deviceId,purpose:'credential_register',replace:credentialId})
    expect(replacement.status).toBe(200)
    expect((await replacement.json()).options.excludeCredentials[0].id).toBe(common.id)
-   const grant=async()=>call(POST,{deviceId,credentialId,signInProof:proof,...await prove(key,{deviceId,purpose:'grant_issue'})})
+   const grant=async()=>call(POST,{deviceId,credentialId,signInProof:proof,...(options.orderEntry?{orderEntry:true}:{}),...await prove(key,{deviceId,purpose:'grant_issue'})})
+   if(options.withdrawTakeOrders){
+     await f.pg.query(
+       `insert into role_permission_overrides (id, tenant_id, role, custom_role_id, permission_key, is_granted)
+        values ($1,$2,'cashier',null,'takeRestaurantOrders',false)`,
+       [crypto.randomUUID(),f.a.tenantId],
+     )
+   }
    const res=await grant()
    expect(res.status).toBe(201)
    const data=await res.json()
-   const claims=await signedPayload<{iat:number,exp:number}>(data.grant,data.publicKeys,'offline-pos',origin)
+   const claims=await signedPayload<{iat:number,exp:number,allowedActions:string[]}>(data.grant,data.publicKeys,'offline-pos',origin)
+   if(role==='cashier'){
+     if(options.check!=='claims'){
+       const [stored]=(await f.pg.query('select permissions from pos_offline_grants where tenant_id=$1 and id=$2',[f.a.tenantId,data.grantId])).rows as Array<{permissions:string[]}>
+       expect(Array.isArray(stored?.permissions)).toBe(true)
+       if(options.withdrawTakeOrders)expect(stored.permissions).not.toContain('service.remove')
+       else expect(stored.permissions).toContain('service.remove')
+     }
+     if(options.check!=='stored'){
+       expect(Array.isArray(claims.allowedActions)).toBe(true)
+       if(options.withdrawTakeOrders)expect(claims.allowedActions).not.toContain('service.remove')
+       else expect(claims.allowedActions).toContain('service.remove')
+     }
+     return
+   }
    expect(data.recoveryKey.kty).toBe('RSA')
    expect((await current(data.grantId)).status).toBe(200)
    await denied(await current(crypto.randomUUID()),403,'REGISTER_UNAVAILABLE')
@@ -177,6 +205,18 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    expect(history.rows).toEqual([{version:1,active:false},{version:2,active:true}])
    expect((await f.pg.query('select id from pos_offline_grants where tenant_id=$1',[f.a.tenantId])).rows).toHaveLength(1)
  }finally{await f.pg.close()}
+}
+it('issues one bounded grant after actual ES256 registration and assertion, never a second from the same login',async()=>{
+ await runGrantScenario()
+},120000)
+it('does not persist service.remove when a cashier loses takeRestaurantOrders before grant issuance',async()=>{
+ await runGrantScenario({role:'cashier',orderEntry:true,withdrawTakeOrders:true,check:'stored'})
+},120000)
+it('does not advertise service.remove in grant claims when a cashier loses takeRestaurantOrders before grant issuance',async()=>{
+ await runGrantScenario({role:'cashier',orderEntry:true,withdrawTakeOrders:true,check:'claims'})
+},120000)
+it('persists and advertises service.remove for an eligible cashier with orderEntry',async()=>{
+ await runGrantScenario({role:'cashier',orderEntry:true})
 },120000)
 it('includes settlement only on prepared order grants with cash',async()=>{
  const {allowedOperations}=await import('@/lib/pos/offline/grant')

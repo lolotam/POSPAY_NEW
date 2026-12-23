@@ -29,6 +29,14 @@ type SaleBody = {
   customerId?: string
   /** The tip the sale collects: the pre-tip cap is counted without it. */
   tipAmount?: number | string
+  /** Station 5.2: the accepted restaurant bill and service terms of the sale. */
+  restaurantOrderId?: string
+  expectedUpdatedAt?: string
+  serviceAmount?: string
+  serviceBase?: string
+  serviceRateBps?: number
+  servicePolicyRevision?: string
+  serviceRemovalId?: string
 }
 type View = ReturnType<typeof paymentAttemptView> & { created?: boolean }
 const endpoint = '/api/pos/payment-attempts'
@@ -193,6 +201,17 @@ export function TerminalAttemptDialog({ attemptKey, checkout, currency, processi
       ...(sale.customerId ? { customerId: sale.customerId } : {}),
       // The tip of the sale: the pre-tip cap is counted without it.
       tipAmount: moneyText(sale.tipAmount ?? 0, currency),
+      // Station 5.2: the protected attempt is bound to the accepted bill,
+      // its version and its service terms.
+      ...(sale.restaurantOrderId ? { restaurantOrderId: sale.restaurantOrderId } : {}),
+      ...(sale.expectedUpdatedAt ? { restaurantOrderVersion: sale.expectedUpdatedAt } : {}),
+      ...(sale.serviceAmount !== undefined ? {
+        serviceAmount: sale.serviceAmount,
+        ...(sale.serviceBase !== undefined ? { serviceBase: sale.serviceBase } : {}),
+        ...(sale.serviceRateBps !== undefined ? { serviceRateBps: sale.serviceRateBps } : {}),
+        ...(sale.servicePolicyRevision !== undefined ? { servicePolicyRevision: sale.servicePolicyRevision } : {}),
+        ...(sale.serviceRemovalId !== undefined ? { serviceRemovalId: sale.serviceRemovalId } : {}),
+      } : {}),
       // The request of the sale the terminal is charged for. The server keeps
       // it with the terms, once, and creates the sale from it when a manager
       // verifies the approval: the sale that is recorded is the sale the

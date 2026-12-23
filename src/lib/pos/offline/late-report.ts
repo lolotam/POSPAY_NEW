@@ -13,6 +13,7 @@ export async function lateSales(db:Context['db'],session:Context['session'],clos
  const canViewLedger=scopeOf(session).mode==='company'&&!requirePermission(session,'manageAccounting')
  const rows=await db.select({
    saleId:sales.id,invoiceNo:sales.invoiceNo,offlineReceiptNo:sales.offlineReceiptNo,
+   serviceAmount:sales.serviceAmount,
    openingEntryId:closings.openingEntryId,closingEntryId:closings.id,branchId:closings.branchId,
    amount:events.saleAmount,currency:events.currency,cashAlreadyCounted:events.cashAlreadyCounted,
    cashReceivedSeparately:events.cashReceivedSeparately,adjustmentVoucherId:events.adjustmentVoucherId,
@@ -29,6 +30,7 @@ export async function lateSales(db:Context['db'],session:Context['session'],clos
  // belongs to the receipt opening even when its invoice is from another day.
  const reviewed=await db.select({
    saleId:sales.id,invoiceNo:sales.invoiceNo,offlineReceiptNo:sales.offlineReceiptNo,
+   serviceAmount:sales.serviceAmount,
    openingEntryId:closings.openingEntryId,closingEntryId:closings.id,branchId:closings.branchId,
    decidedAt:logs.createdAt,decidedBy:logs.userId,metadata:logs.metadata,
  }).from(logs).innerJoin(closings,and(eq(closings.tenantId,tenantId),inArray(closings.id,closingIds),
@@ -42,10 +44,12 @@ export async function lateSales(db:Context['db'],session:Context['session'],clos
  const split=reviewed.map(({metadata,...row})=>{
    const {late,attempt,command,closed}=metadata as {
      late:{amount:string;cashAlreadyCounted:string;cashReceivedSeparately:string;autoPostSales:boolean;adjustmentVoucherId:string|null}
-     attempt:{actor:string;terms:{currency:string;payments:{method:string}[]}}
-     command:{evidenceReference:string;terminalResults:{reference:string}[]};closed:{paymentId?:string}}
+     attempt:{actor:string;terms:{currency:string;operation?:string;payments:{method:string}[]}}
+     command:{evidenceReference:string;terminalResults:{reference:string}[]};closed:{paymentId?:string|null}}
+   const isLaterCollection=Boolean(closed.paymentId)||attempt.terms.operation==='later_collection'
    return {...row,...late,canViewLedger,currency:attempt.terms.currency,historicalCashier:attempt.actor,
-     paymentId:closed.paymentId,tender:attempt.terms.payments.map(p=>p.method).join(' + '),
+     serviceAmount:isLaterCollection?null:row.serviceAmount,
+     paymentId:closed.paymentId||undefined,tender:attempt.terms.payments.map(p=>p.method).join(' + '),
      terminalReference:command.terminalResults.map(p=>p.reference).join(', '),evidenceReference:command.evidenceReference}
  })
  return [...split,...rows.map(({details,...row})=>({...row,canViewLedger,tender:(details as {tender:string}).tender,

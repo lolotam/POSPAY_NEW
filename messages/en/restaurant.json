@@ -1,4 +1,34 @@
 {
+  "serviceCharge": {
+    "label": "Service charge",
+    "removed": "Service charge removed",
+    "removal": {
+      "action": "Remove service charge",
+      "title": "Remove service charge",
+      "description": "The whole service charge of this bill will be removed. A reason is required and no restore action exists.",
+      "currentAmount": "Current service charge",
+      "rate": "Accepted rate",
+      "revisedPayable": "Revised payable",
+      "reason": "Reason for removal",
+      "reasonPlaceholder": "e.g. Guest complaint",
+      "reasonRequired": "A reason is required.",
+      "reasonTooLong": "The reason must be 500 characters or fewer.",
+      "cancel": "Cancel",
+      "confirm": "Remove service charge",
+      "submitting": "Removing...",
+      "removed": "Service charge removed.",
+      "failed": "Could not remove the service charge. Refresh the bill and try again.",
+      "forbidden": "You do not have permission to remove the service charge.",
+      "alreadyRemoved": "Service charge was already removed from this bill.",
+      "conflict": "The bill changed. Refresh it and try again.",
+      "paymentStarted": "Payment or invoicing has started. Removal cannot be applied.",
+      "splitActive": "The bill was split. Undo the unpaid split before removing the service charge.",
+      "billClosed": "The bill is no longer open for removal.",
+      "notApplied": "No service charge is applied to this bill.",
+      "ineligible": "Service charge is not available for this order.",
+      "pendingPermission": "Checking permissions..."
+    }
+  },
   "offlineKitchen": {
     "history": "Recovered tickets",
     "outstanding": "Outstanding kitchen delivery",

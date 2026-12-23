@@ -255,6 +255,8 @@ export async function getCategorySales(
     .leftJoin(categories, eq(items.categoryId, categories.id))
     .where(and(
       eq(saleItems.tenantId, tenantId),
+      // Station 5.2: a dedicated service_charge line is not merchandise.
+      sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
       gte(sales.createdAt, new Date(filters.fromDate)),
       lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${sales.status} != 'void'`,

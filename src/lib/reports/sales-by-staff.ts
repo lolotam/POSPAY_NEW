@@ -200,6 +200,8 @@ export async function getSalesByStaff(
     // A voided sale is not a sale: the report leaves it out, like the other
     // reports of the company.
     sql`${sales.status} != 'void'`,
+    // Station 5.2: a dedicated service_charge line is not merchandise.
+    sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
   ]
 
   if (filters.branchId) {

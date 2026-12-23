@@ -1,6 +1,7 @@
 import {resolveTimeZone} from '@/i18n/formatting'
 import {intlLocaleOf} from '@/i18n/config'
 import {offlineLabels,shortRef} from './labels'
+import {servicePercentageLabel} from '@/lib/pos/restaurant-service-charge'
 import type {LocalBatch} from './queue'
 import en from '../../../../messages/en/print.json'
 import ar from '../../../../messages/ar/print.json'
@@ -50,7 +51,9 @@ export function handoffRecord(entry:{batchId?:string,revision?:number,reportedAt
 }
 export {receiptReference} from './queue'
 export type PrintedReceipt={allocationId?:string,receiptReference:string,clientOrderId:string,capturedAt:string,currency:string,amount:string,change:string,cashTendered:string,
- request:{subtotal?:string,discount?:string,tax?:string,tipAmount?:string,cartItems:object[]}}
+ request:{subtotal?:string,discount?:string,tax?:string,tipAmount?:string,serviceAmount?:string,serviceBase?:string,
+   serviceRateBps?:number,servicePolicyRevision?:string,serviceRemovalId?:string,serviceRemovalActionId?:string,
+   cartItems:object[]}}
 export function terminalAcknowledgement(command:import('./queue').Command,locale:string){
  if(command.operation!=='payment.verify')throw Error('Terminal attempt required')
  const label=(locale==='ar'?ar:en).offlineTerminal
@@ -69,8 +72,15 @@ export function receiptLines(row:PrintedReceipt,locale:string,timeZone?:string):
    const line=item as {name:string,quantity:number,unitPrice:string}
    rows.push({text:line.quantity+' × '+line.name+' · '+line.unitPrice+' '+currency})
  }
- for(const [label,value] of [[t.subtotal,request.subtotal],[t.discount,request.discount],[t.tax,request.tax],[t.tip,request.tipAmount],
-    [t.total,row.amount],...(row.allocationId?[[t.debt,row.amount]]:[]),[t.cash,row.cashTendered],[t.change,row.change]])
+ for(const [label,value] of [[t.subtotal,request.subtotal],[t.discount,request.discount],[t.tax,request.tax],[t.tip,request.tipAmount]])
+   rows.push({text:label+' '+(value??'0')+' '+currency})
+ const serviceAmount=typeof request.serviceAmount==='string'?request.serviceAmount:undefined
+ if(serviceAmount!==undefined&&!/^0+(?:\.0+)?$/.test(serviceAmount)){
+   const rate=typeof request.serviceRateBps==='number'&&request.serviceRateBps>0
+     ?' ('+servicePercentageLabel(request.serviceRateBps)+'%)':''
+   rows.push({text:t.service+rate+' '+serviceAmount+' '+currency})
+ }
+ for(const [label,value] of [[t.total,row.amount],...(row.allocationId?[[t.debt,row.amount]]:[]),[t.cash,row.cashTendered],[t.change,row.change]])
    rows.push({text:label+' '+(value??'0')+' '+currency})
  return rows
 }

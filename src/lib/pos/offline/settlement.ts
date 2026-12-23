@@ -10,7 +10,7 @@ import {and,eq,isNull} from 'drizzle-orm'
 import {posProfilePaymentMethods as methods,posOpeningEntries as openings,restaurantOrders as orders,sales,type posOfflineActions} from '@/lib/db/schema'
 import {terminalBody,cashBody,completionBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {compareMoneyExact,toMinor} from '@/lib/money'
-import {refuse} from '../restaurant-bill'
+import {priceBill,refuse} from '../restaurant-bill'
 import {canActOnStoredOrderType} from '../restaurant-order-type-access'
 import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import type {Context} from './device'
@@ -92,6 +92,12 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
    }catch{refuse('CASH_MISMATCH',409)}
    const tenders=request.payments as {method:string,amount:string}[]
    if(payment.status!=='received'&&!cmd.collection&&!approval)refuse('PAYMENT_VERIFICATION_PENDING',409)
+   if(order.orderType==='dine_in'&&order.servicePolicyRevision!==null&&
+      typeof request.total==='string'&&compareMoneyExact(request.total,amount)!==0){
+     const priced=await priceBill(db,order)
+     if(compareMoneyExact(request.total,priced.header.total)!==0)
+       refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+   }
    if(request.restaurantOrderId&&request.restaurantOrderId!==id||!parent&&!cmd.dependsOn.length&&request.expectedUpdatedAt!==version||request.posOpeningEntryId!==openingId||
       request.warehouseId!==warehouseId||(request.customerId??null)!==order.customerId||request.isReturn||request.loyaltyPointsRedeemed||
       !Array.isArray(tenders)||tenders.length!==1||tenders[0]?.method!=='cash'||typeof tenders[0].amount!=='string'||

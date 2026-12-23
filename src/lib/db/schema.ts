@@ -313,6 +313,10 @@ export const accountSessions = pgTable('account_sessions', {
 // Tenants (Your customers - the businesses)
 export const tenants = pgTable('tenants', {
   posOfflineSettingsRevision: bigint('pos_offline_settings_revision', { mode: 'number' }).notNull().default(0),
+  serviceChargeEnabled: boolean('service_charge_enabled').notNull().default(false),
+  serviceChargeRateBps: integer('service_charge_rate_bps'),
+  serviceChargeRevision: bigint('service_charge_revision', { mode: 'number' }).notNull().default(0),
+  serviceChargeUpdatedAt: timestamp('service_charge_updated_at', { withTimezone: true }),
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 255 }).notNull(),
   slug: varchar('slug', { length: 100 }).notNull().unique(), // subdomain
@@ -352,6 +356,8 @@ export const tenants = pgTable('tenants', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   check('tenants_offline_revision_check', sql`pos_offline_settings_revision>=0`),
+  check('tenants_service_charge_rate_check', sql`(NOT service_charge_enabled AND service_charge_rate_bps IS NULL) OR (service_charge_enabled AND service_charge_rate_bps IS NOT NULL AND service_charge_rate_bps BETWEEN 1 AND 10000)`),
+  check('tenants_service_charge_revision_check', sql`service_charge_revision >= 0`),
   check('tenants_salon_wamd_mobile_check', sql`salon_wamd_mobile IS NULL
     OR (country = 'KW' AND currency = 'KWD' AND salon_wamd_mobile ~ '^[+]965[0-9]{8}$')`),
   index('idx_tenants_deletion_scheduled').on(table.deletionScheduledAt).where(sql`${table.deletionScheduledAt} IS NOT NULL`),
@@ -2709,6 +2715,14 @@ export const sales = pgTable('sales', {
   salonPostingEpoch: smallint('salon_posting_epoch').notNull().default(0),
   salonPostingWriter: text('salon_posting_writer'),
   salonCommissionOwner: text('salon_commission_owner'),
+  servicePolicyRevision: bigint('service_policy_revision', { mode: 'number' }),
+  serviceRateBps: integer('service_rate_bps'),
+  serviceBase: decimal('service_base', { precision: 14, scale: 3 }),
+  serviceAmount: decimal('service_amount', { precision: 14, scale: 3 }),
+  serviceRemovalId: uuid('service_removal_id'),
+  servicePostingException: varchar('service_posting_exception', { length: 64 }),
+  servicePostingEvidenceStatus: varchar('service_posting_evidence_status', { length: 32 }),
+  serviceReturnPostingBasis: varchar('service_return_posting_basis', { length: 32 }),
 }, (table) => [
   check('offline_sale_format', sql`offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$'`),
   uniqueIndex('offline_sale_receipt').on(table.tenantId, table.offlineReceiptNo).where(sql`offline_receipt_no IS NOT NULL`),
@@ -2802,6 +2816,8 @@ export const sales = pgTable('sales', {
   index('sc_sale_work_order_idx')
     .on(table.tenantId, table.workOrderId)
     .where(sql`${table.workOrderId} IS NOT NULL`),
+  check('sales_service_amounts_check', sql`(service_rate_bps IS NULL OR service_rate_bps BETWEEN 0 AND 10000) AND (service_policy_revision IS NULL OR service_policy_revision >= 0) AND (service_base IS NULL OR (service_base >= 0 AND service_base < 'Infinity'::numeric)) AND (service_amount IS NULL OR (service_amount >= 0 AND service_amount < 'Infinity'::numeric))`),
+  check('sales_service_posting_exception_check', sql`(service_return_posting_basis IS NULL OR service_return_posting_basis IN ('original_posting','current_income_mapping','posting_disabled')) AND ((service_posting_exception IS NULL AND service_posting_evidence_status IS NULL) OR (service_posting_exception IS NOT NULL AND service_posting_evidence_status IS NOT NULL AND service_return_posting_basis IS NOT NULL AND service_posting_exception = 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING' AND service_posting_evidence_status IN ('missing','unusable') AND service_return_posting_basis IN ('current_income_mapping','posting_disabled') AND is_return))`),
 ])
 
 /** One person a line of a salon invoice was expected to earn for (station 4.5). */
@@ -2854,6 +2870,8 @@ export const saleItems = pgTable('sale_items', {
   // any other invoice carries no mark.
   salonCommissionExpectedCount: smallint('salon_commission_expected_count'),
   salonCommissionExpectedStaff: jsonb('salon_commission_expected_staff').$type<SalonExpectedStaffMember[]>(),
+  lineKind: varchar('line_kind', { length: 40 }),
+  serviceEligibleBase: decimal('service_eligible_base', { precision: 14, scale: 3 }),
 }, (table) => [
   // Station 4.3: the target of the composite foreign key of sale_item_performers.
   // The line and the performer of a line always belong to the same tenant.
@@ -2888,6 +2906,10 @@ export const saleItems = pgTable('sale_items', {
   uniqueIndex('sc_line_item_uq').on(table.tenantId, table.id, table.itemId),
   // Station 4.5: the mark of a line agrees with its own shape: the staff is
   // an array as long as the count, and a line carries at most ten people.
+  check('sale_items_line_kind_check', sql`line_kind IS NULL OR line_kind IN ('goods','service_charge')`),
+  check('sale_items_service_eligible_base_check', sql`service_eligible_base >= 0 AND service_eligible_base < 'Infinity'::numeric`),
+  check('sale_items_service_line_check', sql`line_kind IS DISTINCT FROM 'service_charge' OR (item_id IS NULL AND discount = 0 AND tax = 0 AND tax_amount = 0 AND tax_rate = 0 AND tax_template_id IS NULL AND serial_number_ids IS NULL AND restaurant_modifiers IS NULL AND restaurant_bill_part_id IS NULL AND restaurant_order_item_id IS NULL AND restaurant_bill_part_line_id IS NULL)`),
+  uniqueIndex('sale_items_service_line_once').on(table.tenantId, table.saleId).where(sql`${table.lineKind} = 'service_charge'`),
   check(
     'sc_line_expectation_ck',
     sql`(${table.salonCommissionExpectedCount} IS NULL
@@ -3221,6 +3243,14 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   pendingOfflineActionId: uuid('pending_offline_action_id'),
   clientOrderId: uuid('client_order_id'),
   originDeviceId: uuid('origin_device_id'),
+  servicePolicyRevision: bigint('service_policy_revision', { mode: 'number' }),
+  serviceRateBps: integer('service_rate_bps'),
+  serviceBase: decimal('service_base', { precision: 14, scale: 3 }),
+  serviceAmount: decimal('service_amount', { precision: 14, scale: 3 }),
+  serviceCurrency: varchar('service_currency', { length: 3 }),
+  serviceRemovedAt: timestamp('service_removed_at', { withTimezone: true }),
+  serviceRemovedAmount: decimal('service_removed_amount', { precision: 14, scale: 3 }),
+  serviceRemovalId: uuid('service_removal_id'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   orderNo: varchar('order_no', { length: 50 }).notNull(),
@@ -3267,6 +3297,9 @@ export const restaurantOrders = pgTable('restaurant_orders', {
     foreignColumns: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId, kitchenOrders.id] }),
   check('restaurant_orders_check', sql`CASE WHEN split_mode IS NULL THEN num_nonnulls(split_currency,split_allocation_digest,split_automatic_batch_id)=0 ELSE split_mode IN ('item','equal','remaining') AND ((order_type='dine_in' AND table_id IS NOT NULL) OR (order_type='delivery' AND table_id IS NULL)) AND sale_id IS NULL AND split_currency IS NOT NULL AND split_currency IN ('KWD','BHD','OMR','AED','SAR','QAR') AND split_allocation_digest IS NOT NULL AND split_allocation_digest ~ '^[0-9a-f]{64}$' END`),
   check('ro_discount_valid', sql`${table.discountAmount} >= 0 AND ${table.discountValue} >= 0`),
+  check('restaurant_orders_service_snapshot_check', sql`num_nonnulls(service_policy_revision, service_rate_bps, service_base, service_amount, service_currency) = 0 OR (num_nonnulls(service_policy_revision, service_rate_bps, service_base, service_amount, service_currency) = 5 AND service_policy_revision >= 0 AND service_rate_bps BETWEEN 0 AND 10000 AND service_base >= 0 AND service_base < 'Infinity'::numeric AND service_amount >= 0 AND service_amount < 'Infinity'::numeric AND service_currency IN ('KWD','BHD','OMR','AED','SAR','QAR'))`),
+  check('restaurant_orders_service_removal_check', sql`(service_removed_at IS NULL AND service_removed_amount IS NULL AND service_removal_id IS NULL) OR (service_removed_at IS NOT NULL AND service_removed_amount IS NOT NULL AND service_removal_id IS NOT NULL AND service_removed_amount > 0 AND service_removed_amount < 'Infinity'::numeric AND service_amount IS NOT NULL AND service_amount = 0)`),
+  uniqueIndex('ro_service_removal_uidx').on(table.tenantId, table.serviceRemovalId).where(sql`${table.serviceRemovalId} IS NOT NULL`),
   foreignKey({ name: 'ro_table_fk', columns: [table.tenantId, table.tableId], foreignColumns: [restaurantTables.tenantId, restaurantTables.id] }),
   uniqueIndex('offline_restaurant_orders_parent').on(table.tenantId, table.branchId, table.id),
   uniqueIndex('offline_client_order').on(table.tenantId, table.clientOrderId).where(sql`client_order_id IS NOT NULL`),
@@ -3313,6 +3346,7 @@ export const posPaymentAttempts = pgTable('pos_payment_attempts', {
   tenantId: uuid('tenant_id').notNull(),
   id: uuid('id').defaultRandom().primaryKey(),
   branchId: uuid('branch_id').notNull(),
+  restaurantOrderId: uuid('restaurant_order_id'),
   attemptKey: uuid('attempt_key').notNull(),
   actor: uuid('actor').notNull(),
   terms: jsonb('terms').notNull(),
@@ -3333,6 +3367,10 @@ export const posPaymentAttempts = pgTable('pos_payment_attempts', {
     foreignColumns: [branches.tenantId, branches.id] }),
   foreignKey({ name: 'pos_payment_attempts_sale_fk', columns: [table.tenantId, table.saleId],
     foreignColumns: [sales.tenantId, sales.id] }),
+  foreignKey({ name: 'pos_payment_attempts_order_fk', columns: [table.tenantId, table.branchId, table.restaurantOrderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  index('pos_payment_attempts_order_idx').on(table.tenantId, table.branchId, table.restaurantOrderId)
+    .where(sql`${table.restaurantOrderId} IS NOT NULL`),
   check('pos_payment_attempts_state_check', sql`${table.state} IN ('pending', 'review', 'approved', 'declined', 'compensated', 'settled')
     AND (${table.state} = 'settled') = (${table.saleId} IS NOT NULL)`),
   // The predicate is written the way the catalog stores it: PostgreSQL turns
@@ -3356,6 +3394,7 @@ export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   taxBreakdown: jsonb('tax_breakdown').notNull(),
   tipAmount: decimal('tip_amount', { precision: 14, scale: 3 }).notNull(),
   deliveryFee: decimal('delivery_fee', { precision: 14, scale: 3 }).notNull().default('0'),
+  serviceAmount: decimal('service_amount', { precision: 14, scale: 3 }),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
   pendingAttemptKey: uuid('pending_attempt_key'),
   pendingAttempt: jsonb('pending_attempt'),
@@ -3376,6 +3415,7 @@ export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   check('restaurant_bill_parts_discount_amount_check', sql`discount_amount >= 0 AND discount_amount < 'Infinity'::numeric`),
   check('restaurant_bill_parts_tax_amount_check', sql`tax_amount >= 0 AND tax_amount < 'Infinity'::numeric`),
   check('restaurant_bill_parts_tip_amount_check', sql`tip_amount >= 0 AND tip_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_service_amount_check', sql`service_amount >= 0 AND service_amount < 'Infinity'::numeric`),
   check('restaurant_bill_parts_delivery_fee_check', sql`delivery_fee >= 0 AND delivery_fee <= total`),
   check('restaurant_bill_parts_total_check', sql`total >= 0 AND total < 'Infinity'::numeric`),
   check('restaurant_bill_parts_check', sql`mode IN ('item','equal','remaining') AND discount_amount<=subtotal`),
@@ -3394,6 +3434,7 @@ export const restaurantBillPartLines = pgTable('restaurant_bill_part_lines', {
   postingQuantity: decimal('posting_quantity', { precision: 12, scale: 3 }).notNull(),
   grossAmount: decimal('gross_amount', { precision: 14, scale: 3 }).notNull(),
   discountAmount: decimal('discount_amount', { precision: 14, scale: 3 }).notNull(),
+  serviceEligibleBase: decimal('service_eligible_base', { precision: 14, scale: 3 }),
   taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull(),
   taxBreakdown: jsonb('tax_breakdown').notNull(),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
@@ -3407,6 +3448,7 @@ export const restaurantBillPartLines = pgTable('restaurant_bill_part_lines', {
   check('restaurant_bill_part_lines_tax_amount_check', sql`tax_amount >= 0 AND tax_amount < 'Infinity'::numeric`),
   check('restaurant_bill_part_lines_total_check', sql`total >= 0 AND total < 'Infinity'::numeric`),
   check('restaurant_bill_part_lines_allocated_cost_check', sql`allocated_cost >= 0 AND allocated_cost < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_service_eligible_base_check', sql`service_eligible_base >= 0 AND service_eligible_base < 'Infinity'::numeric`),
   check('restaurant_bill_part_lines_check', sql`split_fraction_valid(quantity_numerator,quantity_denominator) AND discount_amount<=gross_amount`),
   unique('rbpl_owner').on(t.tenantId, t.id),
   unique('rbpl_source').on(t.tenantId, t.partId, t.restaurantOrderItemId),
@@ -7605,6 +7647,7 @@ export const glEntries = pgTable('gl_entries', {
   voucherType: varchar('voucher_type', { length: 50 }).notNull(), // 'sale','purchase','payment','payment_entry','journal_entry','refund','stock_adjustment'
   voucherId: uuid('voucher_id').notNull(),
   voucherNumber: varchar('voucher_number', { length: 100 }),
+  lineKind: varchar('line_kind', { length: 40 }),
   // Against voucher fields - for tracking which invoice a payment settles
   againstVoucherType: varchar('against_voucher_type', { length: 50 }), // 'sale','purchase'
   againstVoucherId: uuid('against_voucher_id'),
@@ -7619,6 +7662,8 @@ export const glEntries = pgTable('gl_entries', {
   index('idx_gl_entries_tenant_account').on(table.tenantId, table.accountId),
   index('idx_gl_entries_tenant_date').on(table.tenantId, table.postingDate),
   index('idx_gl_entries_tenant_voucher').on(table.tenantId, table.voucherType, table.voucherId),
+  check('gl_entries_line_kind_check', sql`line_kind IS NULL OR line_kind IN ('goods','service_charge')`),
+  check('gl_entries_service_line_check', sql`line_kind IS DISTINCT FROM 'service_charge' OR (((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0)) AND voucher_type IN ('sale','refund','journal_entry'))`),
 ])
 
 export const glEntriesRelations = relations(glEntries, ({ one }) => ({
@@ -9403,7 +9448,7 @@ export const posOfflineActions = pgTable('pos_offline_actions', {
   foreignKey({ name: 'pos_offline_actions_warehouse_fk', columns: [table.tenantId, table.branchId, table.warehouseId], foreignColumns: [warehouses.tenantId, warehouses.branchId, warehouses.id] }),
   foreignKey({ name: 'pos_offline_actions_order_fk', columns: [table.tenantId, table.branchId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
   check('pos_offline_actions_rule_0', sql`device_sequence > 0`),
-  check('pos_offline_actions_rule_1', sql`operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify')`),
+  check('pos_offline_actions_rule_1', sql`operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify','service.remove')`),
   check('pos_offline_actions_rule_2', sql`origin IN ('online','offline')`),
   check('pos_offline_actions_rule_3', sql`command_digest ~ '^[0-9a-f]{64}$' AND (request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$')`),
   check('pos_offline_actions_rule_4', sql`jsonb_typeof(depends_on)='array' AND jsonb_typeof(request_body)='object'`),

@@ -37,7 +37,7 @@ import { builtinReasonKey, salesInvoiceReasonKey } from '@/components/modals/can
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { Button } from '@/components/ui/button'
 import { PrintPreview, ReceiptTemplate } from '@/components/print'
-import { returnReceiptSummary } from '@/lib/sales/presentation-total'
+import { returnReceiptSummary, serviceChargePresentation } from '@/lib/sales/presentation-total'
 
 /**
  * The reason the server writes for a return: the number of the invoice of the
@@ -79,6 +79,8 @@ interface SaleData {
   restaurantOrderId?:string|null
   restaurantReceiptEvidence?:ReceiptShares|null
   restaurantDeliveryFee?: string
+  serviceAmount?: string | null
+  serviceRateBps?: number | null
   id: string
   invoiceNo: string
   branchTimeZone?: string | null
@@ -1115,6 +1117,18 @@ export default function SalesInvoiceDetailPage() {
   // out: the invoice was paid with what was left of the money.
   const changeAmount = parseFloat(sale.changeAmount ?? '0') || 0
   const cashTendered = parseFloat(sale.cashTendered ?? '0') || 0
+  // Station 5.2: the single financial service row of the invoice detail.
+  const servicePresentation = serviceChargePresentation(
+    sale.serviceAmount,
+    sale.serviceRateBps,
+    sale.isReturn,
+    currency,
+  )
+  const serviceLabel = servicePresentation
+    ? servicePresentation.ratePercent
+      ? tCheckout('service.serviceCharge', { rate: servicePresentation.ratePercent })
+      : tCheckout('service.serviceChargeGeneric')
+    : ''
   // Station 1.9c.ii (review round 2): a scoped person reads the money from the
   // latest answer of the detail of the sale. The screen never falls back to a
   // figure it worked out itself for a scoped person: the answer of
@@ -1422,6 +1436,12 @@ export default function SalesInvoiceDetailPage() {
                         <div className="flex justify-between text-sm">
                           <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
                           <span>{displayMoney(parseFloat(sale.taxAmount), currency)}</span>
+                        </div>
+                      )}
+                      {servicePresentation && (
+                        <div className="flex justify-between text-sm">
+                          <span className="text-pp-fg-muted">{serviceLabel}</span>
+                          <bdi>{formatting.formatMoney(servicePresentation.amount, { symbol: true })}</bdi>
                         </div>
                       )}
                       {sale.restaurantDeliveryFee && (

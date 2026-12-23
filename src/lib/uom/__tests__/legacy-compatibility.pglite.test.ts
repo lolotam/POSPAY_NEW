@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
-import { createMigratedPglite, applyJournaledMigration, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite, applyPendingMigrations, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { allocateFixture, issueFixture } from '@/lib/db/test-support/split-ancestry'
 import {
   asAppUser,
@@ -65,8 +65,6 @@ jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 import { PUT as voidSaleRoute } from '@/app/api/sales/[id]/route'
 
 jest.setTimeout(300000)
-
-const MIGRATION = '0183_units_of_measure'
 
 function one<T>(result: { rows: T[] }, label: string): T {
   const [row] = result.rows
@@ -361,9 +359,7 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
       [tenant.tenantId, itemF],
     ), 'waste gram').id
 
-    await pg.transaction(async (tx) => {
-      await applyJournaledMigration(tx, MIGRATION)
-    })
+    await applyPendingMigrations(pg, '0182_service_deposits')
 
     baseW = await baseMapping(itemW)
     baseH = await baseMapping(itemH)

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { activityLogs } from '@/lib/db/schema'
+import { activityLogs, users } from '@/lib/db/schema'
 import { eq, and, desc, gte, lte, sql, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation'
@@ -33,9 +33,9 @@ export async function GET(request: NextRequest) {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      // Build where conditions (RLS handles tenantId filtering)
+      // Build where conditions; the explicit tenant predicate stays alongside RLS (WSR-012).
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const conditions: any[] = []
+      const conditions: any[] = [eq(activityLogs.tenantId, session.user.tenantId)]
 
       if (entityType) {
         conditions.push(eq(activityLogs.entityType, entityType))
@@ -65,17 +65,40 @@ export async function GET(request: NextRequest) {
         .from(activityLogs)
         .where(whereClause)
 
-      // Get paginated results
-      const logs = await db.query.activityLogs.findMany({
-        where: whereClause,
-        with: {
-          user: {
-            columns: { id: true, fullName: true, email: true }
-          }
-        },
-        orderBy: [desc(activityLogs.createdAt)],
-        limit,
-        offset,
+      // Get paginated results. The user of a row is joined with its tenant
+      // predicate as well, so no relationship lookup crosses the company.
+      const rows = await db.select({
+        id: activityLogs.id,
+        tenantId: activityLogs.tenantId,
+        userId: activityLogs.userId,
+        action: activityLogs.action,
+        entityType: activityLogs.entityType,
+        entityId: activityLogs.entityId,
+        entityName: activityLogs.entityName,
+        description: activityLogs.description,
+        metadata: activityLogs.metadata,
+        ipAddress: activityLogs.ipAddress,
+        userAgent: activityLogs.userAgent,
+        createdAt: activityLogs.createdAt,
+        userFullName: users.fullName,
+        userEmail: users.email,
+      }).from(activityLogs)
+        .leftJoin(users, and(
+          eq(users.id, activityLogs.userId),
+          eq(users.tenantId, session.user.tenantId),
+        ))
+        .where(whereClause)
+        .orderBy(desc(activityLogs.createdAt))
+        .limit(limit)
+        .offset(offset)
+      const logs = rows.map((row) => {
+        const { userFullName, userEmail, ...log } = row
+        return {
+          ...log,
+          user: log.userId && userFullName !== null
+            ? { id: log.userId, fullName: userFullName, email: userEmail }
+            : null,
+        }
       })
 
       return NextResponse.json({
