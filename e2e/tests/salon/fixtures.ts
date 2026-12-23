@@ -705,7 +705,7 @@ function buildCompanyBlueprint(
     personas[tpl.key] = {
       key: tpl.key,
       id: randomUUID(),
-      email: `${tpl.key}@${emailDomain}`,
+      email: `${tpl.key.toLowerCase()}@${emailDomain}`,
       fullName: tpl.fullName,
       role: tpl.role,
       accessMode: tpl.accessMode,
