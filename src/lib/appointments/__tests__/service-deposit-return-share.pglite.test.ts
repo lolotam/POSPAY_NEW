@@ -8,6 +8,21 @@ import { sales } from '@/lib/db/schema'
 import { depositReturnAllocations, readDepositReturnShare, readSaleDepositApplied,
   restoreDepositOnReturn } from '@/lib/appointments/deposits/return'
 import { depositReturnShareMinor } from '@/lib/appointments/deposits/return-share'
+import { fromMinor, subMoney, toMinor } from '@/lib/money/money'
+import { computeReturnRefundPlan } from '@/lib/sales/tenders'
+import {
+  RETURN_SHARE_RECEIPT_TYPES,
+  ReturnShareControlError,
+  applyReturnShareMutation,
+  assertReturnShareSplitInvariant,
+  getActiveReturnShareMutation,
+  resetReturnShareControls,
+  withReturnShareMutation,
+} from '@/lib/appointments/test-support/return-share-controls'
+
+afterEach(() => {
+  resetReturnShareControls()
+})
 
 /**
  * A deposit that was collected in two receipts: the first one was booked (the
@@ -76,18 +91,22 @@ async function seedOneReceiptDeposit(company: {
   actor: string
   east: string
   bank: string
-}, options: { saleTotal: string; applied: string }) {
+  advance?: string
+}, options: { saleTotal: string; applied: string; posted?: boolean }) {
   const depositId = randomUUID()
   const collect = randomUUID()
   const saleId = randomUUID()
+  const posted = options.posted === true
+  const advanceAccountId = posted ? (company.advance ?? null) : null
   await pg.transaction(async tx => {
     await tx.query(`INSERT INTO service_deposits (id,tenant_id,appointment_id,customer_id,quote_lines,quoted_total,
       agreed_amount,currency,state,created_by) VALUES ($1,$2,$3,$4,'[]',8,2,'KWD','awaiting',$5)`,
     [depositId, company.tenantId, company.appointmentId, company.customer, company.actor])
     await tx.query(`INSERT INTO service_deposit_events (id,tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
-      branch_id,actor_id,actor_kind,method,tender_account_id,transfer_reference,posting_state,occurred_at)
-      VALUES ($1,$2,$3,1,gen_random_uuid(),'collect',$4,'KWD',$5,$6,'staff','bank_transfer',$7,'receipt-1','disabled',now())`,
-    [collect, company.tenantId, depositId, options.applied, company.east, company.actor, company.bank])
+      branch_id,actor_id,actor_kind,method,tender_account_id,transfer_reference,posting_state,occurred_at,advance_account_id)
+      VALUES ($1,$2,$3,1,gen_random_uuid(),'collect',$4,'KWD',$5,$6,'staff','bank_transfer',$7,'receipt-1',$8,now(),$9)`,
+    [collect, company.tenantId, depositId, options.applied, company.east, company.actor, company.bank,
+      posted ? 'posted' : 'disabled', advanceAccountId])
     await tx.query('UPDATE service_deposits SET collected=$3, state=\'held\', collecting_branch_id=$2 WHERE id=$1',
       [depositId, company.east, options.applied])
   })
@@ -96,9 +115,9 @@ async function seedOneReceiptDeposit(company: {
       VALUES ($1,$2,$3,$4,'S-2',$5,$5,$5,'completed')`,
     [saleId, company.tenantId, company.east, company.customer, options.saleTotal])
     await tx.query(`INSERT INTO service_deposit_events (tenant_id,deposit_id,sequence,operation_id,kind,amount,currency,
-      branch_id,actor_id,actor_kind,posting_state,occurred_at,sale_id,source_event_id)
-      VALUES ($1,$2,2,gen_random_uuid(),'apply',$3,'KWD',$4,$5,'staff','not_applicable',now(),$6,$7)`,
-    [company.tenantId, depositId, options.applied, company.east, company.actor, saleId, collect])
+      branch_id,actor_id,actor_kind,posting_state,occurred_at,sale_id,source_event_id,advance_account_id)
+      VALUES ($1,$2,2,gen_random_uuid(),'apply',$3,'KWD',$4,$5,'staff','not_applicable',now(),$6,$7,$8)`,
+    [company.tenantId, depositId, options.applied, company.east, company.actor, saleId, collect, advanceAccountId])
     await tx.query("UPDATE service_deposits SET state='settled' WHERE id=$1", [depositId])
   })
   return { depositId, collect, saleId }
@@ -305,3 +324,152 @@ it('records the liability of a return with the money the customer is owed again,
     { beforeLiability: '2.000', afterLiability: '4.000' },
   ])
 }, 60000)
+
+function extractPgCode(error: unknown): string | undefined {
+  let current: unknown = error
+  const seen = new Set<object>()
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current)
+    const candidate = (current as { code?: unknown; cause?: unknown })
+    if (typeof candidate.code === 'string') return candidate.code
+    current = candidate.cause
+  }
+  return undefined
+}
+
+it.each(RETURN_SHARE_RECEIPT_TYPES)(
+  'NEG-RETURN-SHARE (%s): rejects whole-return substitution through restoreDepositOnReturn and passes once reset',
+  async receiptType => {
+    const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+    const id = await reserveFixture(pg.query.bind(pg), a, { day: receiptType === 'posted' ? '2099-04-06' : '2099-04-07' })
+    await seedBookingEvidence(pg.query.bind(pg), a, id)
+    // 8.000 KWD sale funded by a single 2.000 KWD deposit receipt (posted or unposted) + 6.000 KWD cash.
+    const { saleId, depositId } = await seedOneReceiptDeposit(
+      { ...a, appointmentId: id },
+      { saleTotal: '8.000', applied: '2.000', posted: receiptType === 'posted' },
+    )
+    const session = { user: { id: a.actor, tenantId: a.tenantId } }
+    const returnTotalMinor = toMinor('4.000', 'KWD')
+    const returnBasis = {
+      rows: [{ method: 'cash', amount: '6.000', appliedAmount: '6.000' }],
+      saleTotal: '8.000',
+      creditedOverpayment: '0.000',
+      refundedByMethod: [],
+      receivableOutstanding: '0.000',
+      currency: 'KWD',
+    }
+
+    await withReturnShareMutation(receiptType, async manifestEntry => {
+      expect(manifestEntry.id).toBe(`NEG-RETURN-SHARE:${receiptType}`)
+      let dbError: unknown = null
+      try {
+        await withTenant(session, async tx => {
+          const share = await readDepositReturnShare(tx, a.tenantId, saleId, {
+            returnTotal: '4.000', saleTotal: '8.000', currency: 'KWD',
+          })
+          expect(share.share).toBe(BigInt(1000))
+          const mutated = applyReturnShareMutation(share.allocations, returnTotalMinor)
+          expect(mutated).toHaveLength(1)
+          expect(mutated[0].amount).toBe(returnTotalMinor)
+          const mutatedShare = fromMinor(
+            mutated.reduce((total, part) => total + part.amount, BigInt(0)),
+            'KWD',
+          )
+          const mutatedPlan = computeReturnRefundPlan({
+            ...returnBasis,
+            returnTotal: subMoney('4.000', mutatedShare, 'KWD'),
+          })
+          expect(mutatedPlan.ok).toBe(true)
+          if (mutatedPlan.ok) {
+            expect(mutatedPlan.plan.moneyTotal).toBe('0.000')
+          }
+
+          const mutatedLegs = await depositReturnAllocations(tx, a.tenantId, 'KWD', mutated)
+          expect(mutatedLegs).toEqual([{
+            accountId: receiptType === 'posted' ? a.advance : a.bank,
+            amount: '4.000',
+            posted: receiptType === 'posted',
+          }])
+
+          // Separate control check verifies pre-write guard detects the substitution without masking DB rejection.
+          let controlError: unknown = null
+          try {
+            assertReturnShareSplitInvariant({
+              allocations: mutated,
+              expectedShareMinor: share.share,
+              returnTotalMinor,
+              currency: 'KWD',
+              mutation: receiptType,
+            })
+          } catch (error) {
+            controlError = error
+          }
+          expect(controlError).toBeInstanceOf(ReturnShareControlError)
+          expect(controlError).toMatchObject({ code: 'NEG_RETURN_SHARE_DETECTED', receiptType })
+
+          // Pass the mutated allocations directly into the REAL production writer.
+          const returnSaleId = randomUUID()
+          await tx.insert(sales).values({
+            id: returnSaleId, tenantId: a.tenantId, customerId: null, branchId: a.east,
+            invoiceNo: 'R-mut-' + returnSaleId.slice(0, 6), subtotal: '4.000', total: '4.000',
+            paidAmount: '0.000', status: 'completed', isReturn: true, returnAgainst: saleId,
+            originalBranchId: a.east,
+          })
+          await restoreDepositOnReturn(tx, {
+            tenantId: a.tenantId, deposit: share.deposit!, allocations: mutated,
+            saleId: returnSaleId, branchId: a.east, actorId: a.actor, now: new Date(), currency: 'KWD',
+          })
+        })
+      } catch (error) {
+        dbError = error
+      }
+
+      // Real DB guard rejects the 4.000 unapply/refund against the 2.000 deposit and rolls back.
+      expect(dbError).not.toBeNull()
+      expect(['23514', 'P4012']).toContain(extractPgCode(dbError))
+
+      // Rollback leaves database state completely untouched.
+      expect((await pg.query("SELECT count(*)::int AS count FROM service_deposit_events WHERE deposit_id=$1 AND kind='unapply'",
+        [depositId])).rows).toEqual([{ count: 0 }])
+      expect((await pg.query('SELECT count(*)::int AS count FROM service_deposit_refunds WHERE deposit_id=$1',
+        [depositId])).rows).toEqual([{ count: 0 }])
+      expect((await pg.query('SELECT applied, refund_reserved, state FROM service_deposits WHERE id=$1',
+        [depositId])).rows).toEqual([{ applied: '2.000', refund_reserved: '0.000', state: 'settled' }])
+    })
+
+    // Phase B: after controls reset, the real return executes cleanly with 1.000 deposit + 3.000 cash split.
+    resetReturnShareControls()
+    expect(getActiveReturnShareMutation()).toBeNull()
+    const restored = await returnAgainst(
+      { tenantId: a.tenantId, depositId, saleId, branchId: a.east, actorId: a.actor, currency: 'KWD' },
+      { returnTotal: '4.000', saleTotal: '8.000' },
+    )
+    expect(restored.share).toBe(BigInt(1000))
+    expect(returnTotalMinor - restored.share).toBe(BigInt(3000))
+    expect(fromMinor(returnTotalMinor - restored.share, 'KWD')).toBe('3.000')
+    const planned = computeReturnRefundPlan({
+      ...returnBasis,
+      returnTotal: subMoney('4.000', fromMinor(restored.share, 'KWD'), 'KWD'),
+    })
+    expect(planned.ok).toBe(true)
+    if (planned.ok) {
+      expect(planned.plan.moneyTotal).toBe('3.000')
+    }
+    expect(restored.legs).toEqual([{
+      accountId: receiptType === 'posted' ? a.advance : a.bank,
+      amount: '1.000',
+      posted: receiptType === 'posted',
+    }])
+    expect((await pg.query(
+      "SELECT amount FROM service_deposit_events WHERE deposit_id=$1 AND kind='unapply' ORDER BY sequence",
+      [depositId],
+    )).rows).toEqual([{ amount: '1.000' }])
+    expect((await pg.query(
+      'SELECT amount, purpose, state FROM service_deposit_refunds WHERE deposit_id=$1',
+      [depositId],
+    )).rows).toEqual([{ amount: '1.000', purpose: 'return', state: 'due' }])
+    expect((await pg.query('SELECT applied, refund_reserved, state FROM service_deposits WHERE id=$1',
+      [depositId])).rows).toEqual([{ applied: '1.000', refund_reserved: '1.000', state: 'refund_due' }])
+  },
+  60000,
+)

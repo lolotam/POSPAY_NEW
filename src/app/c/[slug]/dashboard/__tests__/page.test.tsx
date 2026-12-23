@@ -411,7 +411,11 @@ describe('DashboardPage', () => {
       { entityType: 'item', refreshOnMount: false },
     )
 
-    const [realtimeCallback] = mockUseRealtimeData.mock.calls[0] as [() => Promise<void>]
+    const itemCall = mockUseRealtimeData.mock.calls.find(
+      ([, options]) => (options as { entityType?: string } | undefined)?.entityType === 'item',
+    )
+    expect(itemCall).toBeDefined()
+    const [realtimeCallback] = itemCall as [() => Promise<void>]
     await act(async () => {
       await realtimeCallback()
     })

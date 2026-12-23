@@ -23,7 +23,14 @@
     "create": "إنشاء رابط دفع",
     "gross": "إجمالي العربون عبر الإنترنت {amount}",
     "payouts": "مبالغ العربون المصروفة يدويًا {amount}",
-    "reviewCount": "عربون قيد المراجعة ({count})"
+    "reviewCount": "عربون قيد المراجعة ({count})",
+    "receipts": "مقبوضات العربون {amount}",
+    "netByMethod": "صافي حركة العربون حسب الوسيلة {amount}",
+    "netTotal": "صافي حركة العربون {amount}",
+    "pendingCount": "محاولات دفع العربون المفتوحة ({count})",
+    "pendingItems": "محاولات مفتوحة",
+    "reviewItems": "قيد المراجعة",
+    "limited": "أحدث 100 حركة"
   },
   "authority": {
     "unavailable": "خارج نطاق فروعك",

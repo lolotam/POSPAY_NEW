@@ -61,6 +61,13 @@ interface DailySummaryData extends VoidTotals {
   depositReceipts?: { method: string | null; currency: string; amount: string | null }[]
   depositRefunds?: { method: string | null; currency: string; amount: string | null }[]
   depositProviderReviews?: { branchId: string | null; branch: string | null; provider: string; count: number }[]
+  depositProviderPending?: { branchId: string | null; branch: string | null; provider: string; count: number }[]
+  depositProviderItems?: { kind: 'pending' | 'review'; branchId: string | null; branch: string | null; provider: string;
+    reference: string | null; occurredAt: string; amount: string | null; currency: string }[]
+  depositProviderItemMeta?: { pending: { count: number; truncated: boolean }; review: { count: number; truncated: boolean } }
+  depositProviderReceipts?: { branchId: string; branch: string | null; provider: string; currency: string; amount: string | null }[]
+  depositNetByMethod?: { method: string | null; currency: string; amount: string }[]
+  depositNetTotals?: { currency: string; amount: string }[]
   shifts: ShiftSummary[]
 }
 
@@ -293,6 +300,18 @@ export default function DailySummaryPage() {
 
   const summary = visibleData?.summary
 
+  // FR-015 / FR-024: the follow-up list carries the newest 100 items per kind
+  // with the same scope and filter as the provider totals. The truncation flag
+  // comes from the server metadata; the uncapped count is the fallback.
+  const pendingTotal = (visibleData?.depositProviderPending ?? []).reduce((total, row) => total + row.count, 0)
+  const reviewTotal = (visibleData?.depositProviderReviews ?? []).reduce((total, row) => total + row.count, 0)
+  const pendingItems = visibleData?.depositProviderItems?.filter(row => row.kind === 'pending') ?? []
+  const reviewItems = visibleData?.depositProviderItems?.filter(row => row.kind === 'review') ?? []
+  const pendingTruncated =
+    visibleData?.depositProviderItemMeta?.pending.truncated ?? (pendingTotal > pendingItems.length)
+  const reviewTruncated =
+    visibleData?.depositProviderItemMeta?.review.truncated ?? (reviewTotal > reviewItems.length)
+
   // The amounts are decimal text, so a comparison against zero goes through the
   // money module instead of a float comparison.
   const totalVariance = summary?.totalVariance ?? '0'
@@ -353,21 +372,50 @@ export default function DailySummaryPage() {
         {visibleData && <SentItemVoids data={visibleData} currency={currency} symbol="code"/>}
         <LateSales entries={visibleData?.lateSales}/>
         {!!(visibleData?.depositMovements?.length || visibleData?.depositRefundsDue?.length ||
-            visibleData?.depositProviderReviews?.length) &&
-          <section className="grid gap-2 rounded border border-pp-border p-4">
+            visibleData?.depositProviderReviews?.length || visibleData?.depositProviderPending?.length ||
+            visibleData?.depositProviderItems?.length || visibleData?.depositProviderReceipts?.length ||
+            visibleData?.depositReceipts?.length || visibleData?.depositRefunds?.length ||
+            visibleData?.depositNetByMethod?.length || visibleData?.depositNetTotals?.length) &&
+          <section className="grid gap-2 rounded border border-pp-border p-4 min-w-0 wrap-anywhere">
             <h2 className="font-semibold">{depositText('authority.movements')}</h2>
-            {visibleData?.depositReceipts?.filter(row => row.method === 'online').map(row => <p key={row.currency}>
+            {visibleData?.depositReceipts?.filter(row => row.method === 'online').map(row => <p key={`${row.method ?? ''}|${row.currency}`}>
               {depositText('depositLink.gross', { amount: displayMoney(row.amount ?? '0', row.currency,
                 { symbol: 'code', locale: moneyLocale }) })}
             </p>)}
-            {visibleData?.depositRefunds?.map(row => <p key={row.method + row.currency}>
+            {visibleData?.depositProviderReceipts?.length ? (
+              <ul className="ms-4 grid gap-1 text-sm text-pp-fg-muted">
+                {visibleData.depositProviderReceipts.map(row => (
+                  <li key={`${row.branchId ?? ''}|${row.provider}|${row.currency}`} className="flex flex-wrap gap-x-2">
+                    <bdi>{row.branch ?? depositText('authority.unavailable')}</bdi>
+                    <bdi>{row.provider}</bdi>
+                    <bdi>{displayMoney(row.amount ?? '0', row.currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {visibleData?.depositReceipts?.filter(row => row.method !== 'online').map(row => <p key={`${row.method ?? ''}|${row.currency}`}>
+              {depositText('depositLink.receipts', { amount: displayMoney(row.amount ?? '0', row.currency,
+                { symbol: 'code', locale: moneyLocale }) })}{row.method && ` · ${methodLabel(row.method)}`}
+            </p>)}
+            {visibleData?.depositRefunds?.map(row => <p key={`${row.method ?? ''}|${row.currency}`}>
               {depositText('depositLink.payouts', { amount: displayMoney(row.amount ?? '0', row.currency,
                 { symbol: 'code', locale: moneyLocale }) })}{row.method && ` · ${methodLabel(row.method)}`}
             </p>)}
-            {visibleData?.depositProviderReviews?.map(row => <p key={row.branchId + row.provider}>
+            {visibleData?.depositNetByMethod?.map(row => <p key={`${row.method ?? ''}|${row.currency}`}>
+              {depositText('depositLink.netByMethod', { amount: displayMoney(row.amount, row.currency,
+                { symbol: 'code', locale: moneyLocale }) })}{row.method && ` · ${methodLabel(row.method)}`}
+            </p>)}
+            {visibleData?.depositNetTotals?.map(row => <p key={row.currency}>
+              {depositText('depositLink.netTotal', { amount: displayMoney(row.amount, row.currency,
+                { symbol: 'code', locale: moneyLocale }) })}
+            </p>)}
+            {visibleData?.depositProviderReviews?.map(row => <p key={`${row.branchId ?? ''}|${row.provider}`}>
               {row.branch && `${row.branch} · `}{row.provider} · {depositText('depositLink.reviewCount', { count: row.count })}
             </p>)}
-            {visibleData?.depositRefundsDue?.map(row => <p key={row.branchId + row.currency}>
+            {visibleData?.depositProviderPending?.map(row => <p key={`${row.branchId ?? ''}|${row.provider}`}>
+              {row.branch && `${row.branch} · `}{row.provider} · {depositText('depositLink.pendingCount', { count: row.count })}
+            </p>)}
+            {visibleData?.depositRefundsDue?.map(row => <p key={`${row.branchId ?? ''}|${row.currency}`}>
               {row.branch && `${row.branch} · `}{depositText('refund.amount', { amount: displayMoney(row.amount ?? '0',
                 row.currency, { locale: moneyLocale }), currency: row.currency })}
             </p>)}
@@ -384,6 +432,44 @@ export default function DailySummaryPage() {
               {row.earnedBy && <span>{depositText('authority.earned', { branch: row.earnedBy })}</span>}
               {row.reference && <bdi>{row.reference}</bdi>}
             </div>)}
+            {pendingItems.length > 0 && (
+              <div className="grid gap-1">
+                <h3 className="font-medium">{depositText('depositLink.pendingItems')}</h3>
+                {pendingTruncated && (
+                  <p className="text-sm text-pp-fg-muted">{depositText('depositLink.limited')}</p>
+                )}
+                <ul className="ms-4 grid gap-1 text-sm text-pp-fg-muted">
+                  {pendingItems.map((row, index) => (
+                    <li key={`pending|${row.branchId ?? ''}|${row.provider}|${row.occurredAt}|${row.reference ?? ''}|${index}`} className="flex flex-wrap gap-x-2">
+                      <time dateTime={row.occurredAt}>{formatting.formatDateTime(row.occurredAt)}</time>
+                      <bdi>{row.branch ?? depositText('authority.unavailable')}</bdi>
+                      <bdi>{row.provider}</bdi>
+                      {row.reference && <bdi>{row.reference}</bdi>}
+                      <bdi>{displayMoney(row.amount ?? '0', row.currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {reviewItems.length > 0 && (
+              <div className="grid gap-1">
+                <h3 className="font-medium">{depositText('depositLink.reviewItems')}</h3>
+                {reviewTruncated && (
+                  <p className="text-sm text-pp-fg-muted">{depositText('depositLink.limited')}</p>
+                )}
+                <ul className="ms-4 grid gap-1 text-sm text-pp-fg-muted">
+                  {reviewItems.map((row, index) => (
+                    <li key={`review|${row.branchId ?? ''}|${row.provider}|${row.occurredAt}|${row.reference ?? ''}|${index}`} className="flex flex-wrap gap-x-2">
+                      <time dateTime={row.occurredAt}>{formatting.formatDateTime(row.occurredAt)}</time>
+                      <bdi>{row.branch ?? depositText('authority.unavailable')}</bdi>
+                      <bdi>{row.provider}</bdi>
+                      {row.reference && <bdi>{row.reference}</bdi>}
+                      <bdi>{displayMoney(row.amount ?? '0', row.currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>}
         {/* Summary Cards */}
         {summary && (
