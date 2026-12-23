@@ -34,6 +34,7 @@ import {
 import { uomErrorResponse } from '@/lib/uom/http'
 import { uomError } from '@/lib/uom/errors'
 import { lockItems } from '@/lib/uom/purchase'
+import type { UomQueryable } from '@/lib/uom/resolve'
 import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 
@@ -290,7 +291,7 @@ export async function POST(
       .filter((itemId): itemId is string => itemId != null)
       .map(itemId => itemId.toLowerCase()))]
     const itemCatalogue: Awaited<ReturnType<typeof lockItems>> = fulfilmentItemIds.length > 0
-      ? await lockItems(tx, client, session.user.tenantId, fulfilmentItemIds, order.warehouseId)
+      ? await lockItems(tx, client as unknown as UomQueryable, session.user.tenantId, fulfilmentItemIds, order.warehouseId)
       : new Map()
     const stockRows: Array<typeof warehouseStock.$inferSelect> = fulfilmentItemIds.length > 0
       ? await tx
@@ -335,6 +336,16 @@ export async function POST(
         warehouseId: order.warehouseId,
       })
       : null
+    // The dynamic commitments are keyed by the identifiers the shared reader
+    // read them with; the grouped demand below is keyed by the lowercase
+    // identifier, so the availability check reads a lowercase-normalized view.
+    const dynamicMillsByItem = new Map<string, bigint>()
+    if (reservations) {
+      for (const [key, mills] of reservations.snapshotMills) {
+        const itemKey = key.toLowerCase()
+        dynamicMillsByItem.set(itemKey, (dynamicMillsByItem.get(itemKey) ?? BigInt(0)) + mills)
+      }
+    }
     const backedRelease = new Map<string, bigint>()
     for (const [itemId, demand] of stockDemand) {
       const itemRecord = itemCatalogue.get(itemId)
@@ -342,7 +353,7 @@ export async function POST(
       const stockRow = stockByItem.get(itemId)
       const currentMills = stockRow ? parseBaseQuantityText(stockRow.currentStock).mills : BigInt(0)
       const persistentReservedMills = stockRow ? parseBaseQuantityText(stockRow.reservedStock).mills : BigInt(0)
-      const dynamicMills = reservations?.snapshotMills.get(itemId) ?? BigInt(0)
+      const dynamicMills = dynamicMillsByItem.get(itemId.toLowerCase()) ?? BigInt(0)
       const freeMills = currentMills - persistentReservedMills - dynamicMills
       const ownBacked = persistentReservedMills >= demand.demandMills
       const availableMills = ownBacked ? freeMills + demand.demandMills : freeMills
@@ -503,7 +514,8 @@ export async function POST(
       ))
 
     const allFulfilled = updatedItems.every(item =>
-      parseFloat(item.fulfilledQuantity || '0') >= parseFloat(item.quantity)
+      parseBaseQuantityText(item.fulfilledQuantity || '0', { allowNegative: false }).mills >=
+      parseBaseQuantityText(item.quantity, { allowNegative: false }).mills
     )
 
     const newStatus = allFulfilled ? 'fulfilled' : 'partially_fulfilled'
@@ -515,11 +527,9 @@ export async function POST(
         eq(salesOrders.tenantId, session.user.tenantId),
       ))
 
-    // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'sale', 'created', newSale.id, { branchIds: [newSale.branchId] })
-    logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [saleBranchId] })
-
+    // The publishes of this handler fire only after the transaction commits
+    // (see below): a rollback must never leave the clients hearing about an
+    // invoice it took back. The payloads travel on the result.
     return {
       data: {
         sale: newSale,
@@ -557,5 +567,11 @@ export async function POST(
   if ('error' in result) {
     return result.error
   }
+  // Broadcast changes. The publishes run only after the transaction above
+  // committed cleanly: the branch of the events is the branch the invoice
+  // itself was stamped with.
+  logAndBroadcast(preSession.user.tenantId, 'sale', 'created', result.data.sale.id, { branchIds: [result.data.sale.branchId] })
+  logAndBroadcast(preSession.user.tenantId, 'sales-order', 'updated', id)
+  logAndBroadcast(preSession.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.data.sale.branchId] })
   return NextResponse.json(result.data)
 }

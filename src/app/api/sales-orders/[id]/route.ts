@@ -24,6 +24,7 @@ import {
   type SalesOrderPhysicalLine,
 } from '@/lib/uom/sales-order-reservations'
 import type { StructuredUnitSnapshot } from '@/lib/uom/types'
+import type { UomQueryable } from '@/lib/uom/resolve'
 
 // Valid status transitions
 const validTransitions: Record<string, string[]> = {
@@ -185,6 +186,22 @@ export async function PUT(
     const permError = requirePermission(session, 'manageSales')
     if (permError) return { error: permError }
 
+    // The publishes of this handler fire only after the transaction commits:
+    // a rollback must never leave the clients hearing about a change it took
+    // back. The payloads are collected here and broadcast below, after
+    // withAuthTenantTransaction resolves with data.
+    const broadcast = {
+      tenantId: session.user.tenantId,
+      reservedStockBranchId: null as string | null,
+      releasedStockBranchId: null as string | null,
+      salesOrder: null as null | {
+        userId: string
+        entityName: string
+        activityAction: 'cancel' | 'update'
+        description: string
+      },
+    }
+
     const currency = await getTenantCurrency(tx, session.user.tenantId)
 
     // Get current order with lock (RLS filters by tenant)
@@ -272,15 +289,20 @@ export async function PUT(
           }, { status: 400 }) }
         }
 
-        const itemCount = await tx
-          .select({ count: sql<number>`count(*)` })
-          .from(salesOrderItems)
-          .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
+        // The stored lines decide only when the request carries no replacement:
+        // a simultaneous edit that supplies its items in the same request
+        // confirms those lines, whatever the draft used to hold.
+        if (items === undefined) {
+          const itemCount = await tx
+            .select({ count: sql<number>`count(*)` })
+            .from(salesOrderItems)
+            .where(and(eq(salesOrderItems.salesOrderId, id), eq(salesOrderItems.tenantId, session.user.tenantId)))
 
-        if (Number(itemCount[0].count) === 0) {
-          return { error: NextResponse.json({
-            error: 'Cannot confirm a sales order with no items. Please add at least one item.'
-          }, { status: 400 }) }
+          if (Number(itemCount[0].count) === 0) {
+            return { error: NextResponse.json({
+              error: 'Cannot confirm a sales order with no items. Please add at least one item.'
+            }, { status: 400 }) }
+          }
         }
       }
 
@@ -327,7 +349,7 @@ export async function PUT(
     let itemUomSnapshots: Array<StructuredUnitSnapshot | null> = []
     if (items !== undefined && isDraftOrder && items.length > 0) {
       try {
-        itemUomSnapshots = await resolveSalesOrderLineSnapshots(tx, client, session.user.tenantId, parsed.data, items)
+        itemUomSnapshots = await resolveSalesOrderLineSnapshots(tx, client as unknown as UomQueryable, session.user.tenantId, parsed.data, items)
       } catch (error) {
         const uomRefusal = uomErrorResponse(error)
         if (uomRefusal) return { error: uomRefusal }
@@ -379,7 +401,7 @@ export async function PUT(
         }
 
         try {
-          await reserveSalesOrderStock(tx, client, {
+          await reserveSalesOrderStock(tx, client as unknown as UomQueryable, {
             tenantId: session.user.tenantId,
             warehouseId: effectiveWarehouseId,
             scope,
@@ -393,10 +415,9 @@ export async function PUT(
         }
 
         // The broadcast announces the branch of the pinned location, never a
-        // preflight read a concurrent reassignment may have moved.
-        if (reserveWarehouse.branchId) {
-          logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [reserveWarehouse.branchId] })
-        }
+        // preflight read a concurrent reassignment may have moved. It fires
+        // after the commit, from the payload collected here.
+        broadcast.reservedStockBranchId = reserveWarehouse.branchId
       }
 
       if (status === 'cancelled') {
@@ -414,7 +435,7 @@ export async function PUT(
           }
 
           try {
-            await releaseSalesOrderStock(tx, client, {
+            await releaseSalesOrderStock(tx, client as unknown as UomQueryable, {
               tenantId: session.user.tenantId,
               warehouseId: currentOrder.warehouseId,
               scope,
@@ -427,10 +448,9 @@ export async function PUT(
             throw error
           }
 
-          // The broadcast announces the branch of the pinned location.
-          if (releaseWarehouse.branchId) {
-            logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [releaseWarehouse.branchId] })
-          }
+          // The broadcast announces the branch of the pinned location. It
+          // fires after the commit, from the payload collected here.
+          broadcast.releasedStockBranchId = releaseWarehouse.branchId
         }
       }
     }
@@ -542,14 +562,14 @@ export async function PUT(
       ? `${entityName}: ${changes.join('; ')}`
       : `Saved ${entityName}`
 
-    logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', id, {
+    broadcast.salesOrder = {
       userId: session.user.id,
       entityName,
       activityAction: status === 'cancelled' ? 'cancel' : 'update',
       description,
-    })
+    }
 
-    return { data: updated }
+    return { data: updated, broadcast }
   })
 
   if (!result) {
@@ -557,6 +577,21 @@ export async function PUT(
   }
   if ('error' in result) {
     return result.error
+  }
+  // The publishes run only after the transaction above committed cleanly.
+  if (result.broadcast.reservedStockBranchId) {
+    logAndBroadcast(result.broadcast.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.broadcast.reservedStockBranchId] })
+  }
+  if (result.broadcast.releasedStockBranchId) {
+    logAndBroadcast(result.broadcast.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.broadcast.releasedStockBranchId] })
+  }
+  if (result.broadcast.salesOrder) {
+    logAndBroadcast(result.broadcast.tenantId, 'sales-order', 'updated', id, {
+      userId: result.broadcast.salesOrder.userId,
+      entityName: result.broadcast.salesOrder.entityName,
+      activityAction: result.broadcast.salesOrder.activityAction,
+      description: result.broadcast.salesOrder.description,
+    })
   }
   return NextResponse.json(result.data)
   } catch (error) {
@@ -620,9 +655,8 @@ export async function DELETE(
     await tx.delete(salesOrders)
       .where(and(eq(salesOrders.id, id), eq(salesOrders.tenantId, session.user.tenantId)))
 
-    logAndBroadcast(session.user.tenantId, 'sales-order', 'deleted', id)
-
-    return { data: { success: true } }
+    // The publish fires after the commit, from the payload collected here.
+    return { data: { success: true }, broadcast: { tenantId: session.user.tenantId } }
   })
 
   if (!result) {
@@ -631,6 +665,7 @@ export async function DELETE(
   if ('error' in result) {
     return result.error
   }
+  logAndBroadcast(result.broadcast.tenantId, 'sales-order', 'deleted', id)
   return NextResponse.json(result.data)
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

@@ -10,7 +10,7 @@ import { parseConversionFactor } from './decimal'
 import { uomError } from './errors'
 import { uomErrorResponse } from './http'
 import { lockItems } from './purchase'
-import { parseBaseQuantityText, assertResultingBalance, formatBaseQuantity } from './quantity'
+import { parseBaseQuantityText, assertResultingBalance, convertToBaseExact, formatBaseQuantity, requireInventoryQuantity } from './quantity'
 import { parseCommercialUomRequestWithClient, resolveItemUnits, type UomQueryable } from './resolve'
 import {
   assertBaseQuantityAssertion,
@@ -20,7 +20,10 @@ import {
   parseStructuredLineSelection,
   UOM_METADATA_KEYS,
 } from './snapshot'
-import type { StructuredUnitSnapshot } from './types'
+import type { ExactDecimal, StructuredUnitSnapshot } from './types'
+
+/** The stored scale of a commercial or physical quantity, in decimals. */
+const QUANTITY_SCALE = 3
 
 /**
  * Station 6.1 (T074/T075) helpers of the sales-order routes: the raw UOM
@@ -168,7 +171,11 @@ function salesOrderLineFulfilledMills(line: SalesOrderLifecycleLine): bigint {
   const fulfilled = parseBaseQuantityText(line.fulfilledQuantity ?? '0', { allowNegative: false }).mills
   if (fulfilled === BigInt(0) || !line.conversionFactor) return fulfilled
   const factor = parseConversionFactor(line.conversionFactor)
-  return (fulfilled * factor.scaled9) / BigInt('1000000000')
+  // The derived base counter is the EXACT conversion of the stored commercial
+  // counter by the accepted factor — the same conversion the fulfilment plan
+  // uses (fulfilment.ts) — never a silent truncation.
+  const fulfilledExact: ExactDecimal = { coefficient: fulfilled, scale: QUANTITY_SCALE }
+  return requireInventoryQuantity(convertToBaseExact(fulfilledExact, factor), { allowNegative: false }).mills
 }
 
 /**
@@ -274,12 +281,21 @@ export async function reserveSalesOrderStock(
     tenantId: input.tenantId,
     warehouseId: input.warehouseId,
   })
+  // The dynamic commitments are keyed by the identifiers the shared reader
+  // read them with (held cart lines may spell an identifier in any case);
+  // the grouped demand below is keyed by the lowercase identifier, so the
+  // availability check reads a lowercase-normalized view.
+  const dynamicMillsByItem = new Map<string, bigint>()
+  for (const [key, mills] of dynamic.snapshotMills) {
+    const itemKey = key.toLowerCase()
+    dynamicMillsByItem.set(itemKey, (dynamicMillsByItem.get(itemKey) ?? BigInt(0)) + mills)
+  }
   const stockRows = await db.select().from(warehouseStock).where(and(
     eq(warehouseStock.tenantId, input.tenantId),
     eq(warehouseStock.warehouseId, input.warehouseId),
     inArray(warehouseStock.itemId, itemIds),
   ))
-  const stockByItem = new Map(stockRows.map((row) => [row.itemId, row]))
+  const stockByItem = new Map(stockRows.map((row) => [row.itemId.toLowerCase(), row]))
   const applied: Array<{ stockId: string; reservedMills: bigint }> = []
   for (const itemId of itemIds) {
     const item = catalogue.get(itemId)
@@ -291,7 +307,7 @@ export async function reserveSalesOrderStock(
     }
     const currentMills = parseBaseQuantityText(stock.currentStock, { allowNegative: false }).mills
     const reservedMills = parseBaseQuantityText(stock.reservedStock, { allowNegative: true }).mills
-    const dynamicMills = dynamic.snapshotMills.get(itemId) ?? BigInt(0)
+    const dynamicMills = dynamicMillsByItem.get(itemId) ?? BigInt(0)
     const demandMills = demand.get(itemId)!
     checkAvailability(currentMills - reservedMills - dynamicMills, demandMills)
     applied.push({ stockId: stock.id, reservedMills: assertResultingBalance(reservedMills, demandMills).mills })

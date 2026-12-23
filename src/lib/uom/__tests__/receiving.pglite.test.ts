@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { usePool, purchasing, result, ctx, req } from '../test-support/purchasing'
+import { usePool, purchasing, result, ctx, req, v1 } from '../test-support/purchasing'
 import { GET as receipt, DELETE as cancelReceipt } from '@/app/api/purchase-receipts/[id]/route'
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
@@ -7,6 +7,8 @@ import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay
 import { createUomTenant, seedReferenceFixture, setStock, asAppUser } from '../test-support/fixtures'
 import { POST as order } from '@/app/api/purchase-orders/route'
 import { GET as reload, PUT as change } from '@/app/api/purchase-orders/[id]/route'
+import { POST as addOrderItem } from '@/app/api/purchase-orders/[id]/items/route'
+import { PUT as editOrderItem } from '@/app/api/purchase-orders/[id]/items/[itemId]/route'
 import { POST as receive } from '@/app/api/purchase-orders/[id]/receive/route'
 import { POST as bill } from '@/app/api/purchase-orders/[id]/create-invoice/route'
 import { POST as purchase } from '@/app/api/purchases/route'
@@ -338,4 +340,120 @@ test('Codex P1 #5 DELETE /api/purchase-receipts/[id] refuses when stock is consu
       'select received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
       o2.entry.itemId,
     )).toEqual([{ received_base_quantity: '48.000' }])
+  }), 240000)
+
+test('PRRT_kwDOWEI51s7ICrZx partial edit and legacy add on multi-line pre-upgrade draft PO stays pure legacy, refuses v1 mixing, and submits/receives cleanly', () =>
+  purchasing(async ({ doc, w, foreign, sql }) => {
+    const [legacyOrder] = await sql(
+      `insert into purchase_orders(tenant_id,branch_id,order_no,supplier_id,warehouse_id,status)
+       select $1,branch_id,'legacy-multi-draft',$2,id,'draft' from warehouses where tenant_id=$1 and id=$3 returning id`,
+      doc.supplierId,
+      doc.warehouseId,
+    )
+    const legacyOrderId = String(legacyOrder.id)
+    const [line1] = await sql(
+      `insert into purchase_order_items(tenant_id,purchase_order_id,item_id,item_name,quantity,unit_price,total,item_unit_id,base_quantity,ordered_components,received_base_quantity)
+       values ($1,$2,$3,'Legacy Line 1',2,1,2,null,null,null,null) returning id`,
+      legacyOrderId,
+      w.itemId,
+    )
+    const [line2] = await sql(
+      `insert into purchase_order_items(tenant_id,purchase_order_id,item_id,item_name,quantity,unit_price,total,item_unit_id,base_quantity,ordered_components,received_base_quantity)
+       values ($1,$2,$3,'Legacy Line 2',3,1,3,null,null,null,null) returning id`,
+      legacyOrderId,
+      w.itemId,
+    )
+    const line1Id = String(line1.id)
+    const line2Id = String(line2.id)
+
+    const editRes = await editOrderItem(
+      req({ quantity: 4 }),
+      { params: Promise.resolve({ id: legacyOrderId, itemId: line1Id }) },
+    )
+    if (!editRes) throw new Error('Expected response')
+    expect(editRes.status).toBe(200)
+    expect(await sql(
+      'select quantity, item_unit_id, base_quantity, ordered_components from purchase_order_items where tenant_id=$1 and id=$2',
+      line1Id,
+    )).toEqual([{ quantity: '4.000', item_unit_id: null, base_quantity: null, ordered_components: null }])
+
+    const addRes = await addOrderItem(
+      req({ itemId: w.itemId, itemName: 'Legacy Added', quantity: 1, unitPrice: 1 }),
+      ctx(legacyOrderId),
+    )
+    if (!addRes) throw new Error('Expected response')
+    expect(addRes.status).toBe(200)
+    const linesAfterAdd = await sql(
+      'select id, quantity, item_unit_id, base_quantity, ordered_components from purchase_order_items where tenant_id=$1 and purchase_order_id=$2 order by id',
+      legacyOrderId,
+    )
+    expect(linesAfterAdd).toHaveLength(3)
+    for (const row of linesAfterAdd) {
+      expect({
+        item_unit_id: row.item_unit_id,
+        base_quantity: row.base_quantity,
+        ordered_components: row.ordered_components,
+      }).toEqual({ item_unit_id: null, base_quantity: null, ordered_components: null })
+    }
+    const addedLine = linesAfterAdd.find((row) => String(row.id) !== line1Id && String(row.id) !== line2Id)
+    if (!addedLine) throw new Error('Expected added legacy line')
+    const line3Id = String(addedLine.id)
+
+    await result(
+      addOrderItem(
+        v1({ itemId: w.itemId, itemName: 'Mixed V1', itemUnitId: w.cartonMappingId, quantity: '1', unitPrice: '6' }),
+        ctx(legacyOrderId),
+      ),
+      400,
+      'UOM_SNAPSHOT_INVALID',
+    )
+    await result(
+      editOrderItem(
+        req({ quantity: 3, itemUnitId: w.cartonMappingId }),
+        { params: Promise.resolve({ id: legacyOrderId, itemId: line2Id }) },
+      ),
+      400,
+      'UOM_SNAPSHOT_INVALID',
+    )
+    await result(
+      editOrderItem(
+        req({ quantity: 3, itemUnitId: foreign.cartonMappingId }),
+        { params: Promise.resolve({ id: legacyOrderId, itemId: line2Id }) },
+      ),
+      400,
+      'UOM_REFERENCE_INVALID',
+    )
+
+    const linesAfterRefusals = await sql(
+      'select id, quantity, item_unit_id, base_quantity, ordered_components from purchase_order_items where tenant_id=$1 and purchase_order_id=$2 order by id',
+      legacyOrderId,
+    )
+    expect(linesAfterRefusals).toEqual(linesAfterAdd)
+
+    const submitRes = await change(req({ status: 'submitted' }), ctx(legacyOrderId))
+    if (!submitRes) throw new Error('Expected response')
+    expect(submitRes.status).toBe(200)
+
+    const confirmRes = await change(req({ status: 'confirmed' }), ctx(legacyOrderId))
+    if (!confirmRes) throw new Error('Expected response')
+    expect(confirmRes.status).toBe(200)
+
+    const receiveRes = await receive(
+      req({
+        updateStock: true,
+        items: [
+          { itemId: line1Id, receivedQuantity: 4 },
+          { itemId: line2Id, receivedQuantity: 3 },
+          { itemId: line3Id, receivedQuantity: 1 },
+        ],
+      }),
+      ctx(legacyOrderId),
+    )
+    if (!receiveRes) throw new Error('Expected response')
+    expect(receiveRes.status).toBe(200)
+
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '8.000' }])
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', legacyOrderId))
+      .toEqual([{ status: 'fully_received' }])
   }), 240000)

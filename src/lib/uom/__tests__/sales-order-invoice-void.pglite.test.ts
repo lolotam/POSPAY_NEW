@@ -605,4 +605,63 @@ describe('sales order invoice void on same-item multi-line carton fulfilment (T0
     })
     await expectUnchanged(pg, b.tenantId, beforeB)
   })
+
+  it('audit MEDIUM #8 voids an invoice for a confirmed sales order with only a non-catalogue line, restoring fulfilled_quantity to 0.000 and status to confirmed', async () => {
+    const beforeB = await captureTenantSnapshot(pg, b.tenantId, SNAPSHOT_TABLES)
+
+    const orderId = await createAndConfirmOrder(a, [
+      { itemId: null, itemName: 'Custom Non-Catalogue Service', quantity: '2.000', unitPrice: 5 },
+    ])
+    const linesAtConfirm = await orderLinesOf(a.tenantId, orderId)
+    expect(linesAtConfirm).toHaveLength(1)
+    const [serviceLine] = linesAtConfirm
+    expect(serviceLine.item_id).toBeNull()
+    expect(serviceLine.quantity).toBe('2.000')
+    expect(serviceLine.fulfilled_quantity).toBe('0.000')
+    // Migration 0183's uom_sales_order_items_counter_sync_trg mirrors fulfilled_quantity into fulfilled_base_quantity when item_unit_id IS NULL.
+    expect(serviceLine.fulfilled_base_quantity).toBe('0.000')
+    expect(await orderStatusOf(a.tenantId, orderId)).toBe('confirmed')
+    expect(await stockOf(a, wdA.itemId)).toEqual({ current: '120.000', reserved: '0.000' })
+
+    const invoiceRes = await invoiceOrder(orderId, {
+      fulfilledQuantities: { [serviceLine.id]: 2 },
+    })
+    expect(invoiceRes.status).toBe(200)
+    const saleId = requireSaleId((await invoiceRes.json()) as { sale?: { id?: unknown; salesOrderId?: unknown } | null })
+
+    const [lineAfterInvoice] = await orderLinesOf(a.tenantId, orderId)
+    expect(lineAfterInvoice.fulfilled_quantity).toBe('2.000')
+    expect(lineAfterInvoice.fulfilled_base_quantity).toBe('2.000')
+    expect(await orderStatusOf(a.tenantId, orderId)).toBe('fulfilled')
+    const [saleItemBeforeVoid] = await saleItemsOf(a.tenantId, saleId)
+    expect(saleItemBeforeVoid.item_id).toBeNull()
+    expect(saleItemBeforeVoid.sales_order_item_id).toBe(serviceLine.id)
+    expect(saleItemBeforeVoid.quantity).toBe('2.000')
+
+    const voidRes = await voidInvoice(saleId, 'Void non-catalogue service invoice')
+    const [lineAfterVoid] = await orderLinesOf(a.tenantId, orderId)
+
+    expect({
+      voidStatus: voidRes.status,
+      saleStatus: (await saleOf(a.tenantId, saleId)).status,
+      orderStatus: await orderStatusOf(a.tenantId, orderId),
+      fulfilledQuantity: lineAfterVoid.fulfilled_quantity,
+      fulfilledBaseQuantity: lineAfterVoid.fulfilled_base_quantity,
+      stockAfterVoid: await stockOf(a, wdA.itemId),
+      movements: await movementsOfSale(a.tenantId, saleId),
+      orderVisibleToB: await visibleIdsInB('sales_orders', orderId),
+      saleVisibleToB: await visibleIdsInB('sales', saleId),
+    }).toEqual({
+      voidStatus: 200,
+      saleStatus: 'void',
+      orderStatus: 'confirmed',
+      fulfilledQuantity: '0.000',
+      fulfilledBaseQuantity: '0.000',
+      stockAfterVoid: { current: '120.000', reserved: '0.000' },
+      movements: [],
+      orderVisibleToB: [],
+      saleVisibleToB: [],
+    })
+    await expectUnchanged(pg, b.tenantId, beforeB)
+  })
 })

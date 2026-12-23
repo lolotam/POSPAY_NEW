@@ -99,7 +99,7 @@ async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: 
       totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
     })
     .from(warehouseStock)
-    .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+    .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
     .where(
       and(
         eq(warehouseStock.tenantId, tenantId),
@@ -145,7 +145,8 @@ async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: 
         throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
       }
       const heldItemId = cartItem.itemId
-      if (typeof heldItemId !== 'string' || heldItemId.length === 0 || heldItemId !== itemId) continue
+      if (typeof heldItemId !== 'string' || heldItemId.length === 0 ||
+        heldItemId.toLowerCase() !== itemId.toLowerCase()) continue
       addCommittedMills(readHeldLineBaseMills(cartItem))
     }
   }

@@ -130,7 +130,12 @@ export async function GET(
           if (typeof cartItem !== 'object' || cartItem === null || Array.isArray(cartItem)) {
             throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
           }
-          if (cartItem.itemId === itemId) {
+          // The held line matches in the canonical lower-case form of the
+          // identifier, so a hold that spells its item in another letter
+          // case is still the reservation of this item.
+          const heldItemId = cartItem.itemId
+          if (typeof heldItemId === 'string' && heldItemId.length > 0 &&
+            heldItemId.toLowerCase() === itemId.toLowerCase()) {
             const quantityMills = readHeldLineBaseMills(cartItem)
             totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
             heldSaleReservations.push({

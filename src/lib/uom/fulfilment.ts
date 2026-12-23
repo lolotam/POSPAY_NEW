@@ -474,8 +474,18 @@ export function planSalesOrderInvoiceVoid(input: SalesOrderInvoiceVoidInput): Sa
     const restoredQuantity = formatBaseQuantity(saleQuantityMills)
 
     if (itemId === null) {
-      if (saleLine.baseQuantity !== null || orderLine.baseQuantity !== null || orderLine.fulfilledBaseQuantity !== null) {
+      if (saleLine.baseQuantity !== null || orderLine.baseQuantity !== null) {
         throw uomError('UOM_SNAPSHOT_INVALID', 'A non-catalogue order line carries no base quantity')
+      }
+      // Migration 0183 trigger uom_sales_order_items_counter_sync_trg mirrors
+      // fulfilled_quantity into fulfilled_base_quantity on every row where
+      // item_unit_id IS NULL (including non-catalogue lines on a mixed SO).
+      // Accept null or the exact mirrored counter; reject any diverged value.
+      if (orderLine.fulfilledBaseQuantity !== null) {
+        const fulfilledBaseMills = storedNonNegativeMills(orderLine.fulfilledBaseQuantity)
+        if (fulfilledBaseMills !== fulfilledQuantityMills) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'A non-catalogue order line carries a diverged base fulfilment counter')
+        }
       }
       lines.push({
         salesOrderItemId: orderLine.id,

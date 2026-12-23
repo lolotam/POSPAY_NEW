@@ -47,6 +47,7 @@ import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { releaseDocumentFiles } from '@/lib/utils/file-cleanup'
 import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { uomError } from '@/lib/uom/errors'
 import { uomErrorResponse } from '@/lib/uom/http'
 import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
@@ -355,13 +356,23 @@ export async function GET(
       )
       const heldSalesData = await tenantDb.query.heldSales.findMany({ where: heldSalesWhere })
       for (const held of heldSalesData) {
-        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-        if (Array.isArray(cartItems)) {
-          for (const ci of cartItems) {
-            if (ci.itemId && stockItemIds.includes(ci.itemId)) {
-              addReservedMills(ci.itemId, readHeldLineBaseMills(ci))
-            }
+        const cartItems = held.cartItems as unknown
+        if (!Array.isArray(cartItems)) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+        }
+        for (const ci of cartItems) {
+          if (typeof ci !== 'object' || ci === null || Array.isArray(ci)) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
           }
+          const itemId = ci.itemId
+          if (typeof itemId !== 'string' || itemId.length === 0) continue
+          // The identifiers of the parts of the work order are the
+          // identifiers of the database (lower case), so a held line that
+          // spells its item in another letter case is still a reservation of
+          // that item.
+          const itemKey = itemId.toLowerCase()
+          if (!stockItemIds.includes(itemKey)) continue
+          addReservedMills(itemKey, readHeldLineBaseMills(ci))
         }
       }
 

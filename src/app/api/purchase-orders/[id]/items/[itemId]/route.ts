@@ -1,4 +1,4 @@
-import { selections, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { draftOrderLineSelection, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { TenantDb } from '@/lib/db'
@@ -84,7 +84,8 @@ export async function PUT(
     const [existingItem] = await db
       .select()
       .from(purchaseOrderItems)
-      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, itemId))).for('update')
+      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, itemId),
+        eq(purchaseOrderItems.purchaseOrderId, id))).for('update')
 
     if (!existingItem || existingItem.purchaseOrderId !== id) {
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
@@ -94,7 +95,7 @@ export async function PUT(
       ...parsed.data, itemId: existingItem.itemId, quantity: quantity ?? existingItem.quantity,
       unitPrice: unitPrice ?? existingItem.unitPrice, tax: tax ?? existingItem.tax,
     }
-    const [snapshot] = await selections(db, client, session.user.tenantId, next, [next], existingItem.itemUnitId)
+    const snapshot = await draftOrderLineSelection(db, client, session.user.tenantId, id, next, next, existingItem.itemUnitId)
     const updateData = { ...snapshot, quantity: next.quantity, unitPrice: next.unitPrice, tax: next.tax,
       total: toDbAmount(addMoney(mulMoney(next.unitPrice, next.quantity, currency), next.tax, currency),
         currency, { integerDigits: 11 }) }

@@ -32,6 +32,7 @@ import {
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { lockItems } from '@/lib/uom/purchase'
 import { prelockInventory } from '@/lib/uom/locks'
+import { type UomQueryable } from '@/lib/uom/resolve'
 import { checkAvailability } from '@/lib/uom/availability'
 import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { isUomError, uomError } from '@/lib/uom/errors'
@@ -691,15 +692,13 @@ export async function POST(
           }
           const lockedItemIds = [...demandMillsByItem.keys()].sort()
           if (lockedItemIds.length > 0) {
-            const lockedItemRows = await tx
-              .select()
-              .from(items)
-              .where(and(eq(items.tenantId, session.user.tenantId), inArray(items.id, lockedItemIds)))
-              .orderBy(items.id)
-              .for('update')
+            // The catalogue of the rows comes from the prelock itself:
+            // lockItems locks the items (11a) FOR UPDATE and returns their
+            // full rows, so a separate FOR UPDATE read of the same rows in
+            // front of it would only lock them a second time.
+            const lockedCatalogue = await lockItems(tx as unknown as TenantDb, client as unknown as UomQueryable, session.user.tenantId, lockedItemIds, estimate.warehouseId ?? undefined)
             const lockedItemsById = new Map<string, { name: string; trackStock: boolean }>()
-            for (const row of lockedItemRows) lockedItemsById.set(row.id.toLowerCase(), row)
-            await lockItems(tx as unknown as TenantDb, client, session.user.tenantId, lockedItemIds, estimate.warehouseId ?? undefined)
+            for (const [itemId, row] of lockedCatalogue) lockedItemsById.set(itemId.toLowerCase(), row)
             if (estimate.warehouseId === null) {
               const visibleWarehouses = await tx
                 .select({ id: warehouses.id })
@@ -712,7 +711,7 @@ export async function POST(
                 )
                 .orderBy(warehouses.id)
               if (visibleWarehouses.length > 0) {
-                await prelockInventory(client, {
+                await prelockInventory(client as unknown as UomQueryable, {
                   tenantId: session.user.tenantId,
                   itemIds: [],
                   stockPairs: lockedItemIds.flatMap((itemId) =>

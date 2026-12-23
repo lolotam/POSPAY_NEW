@@ -128,6 +128,51 @@ export async function selections(db: TenantDb, client: UomQueryable, tenantId: s
   })
 }
 
+/**
+ * Snapshot of one line of a draft purchase order that keeps pre-upgrade legacy
+ * draft orders pure legacy: when every stored line of the order carries a plain
+ * quantity without a UOM snapshot, a partial line edit or an added line is
+ * validated as a legacy line instead of silently turning the order into a
+ * mixed v1/UOM document that could no longer submit and receive. The caller
+ * must already hold the order row FOR UPDATE (LOCK_ORDER); the line lock here
+ * orders after it.
+ */
+export async function draftOrderLineSelection(db: TenantDb, client: UomQueryable, tenantId: string,
+  orderId: string, root: unknown, line: Line, draftMapping?: string | null) {
+  const existingLines = await db.select().from(purchaseOrderItems)
+    .where(and(eq(purchaseOrderItems.tenantId, tenantId), eq(purchaseOrderItems.purchaseOrderId, orderId)))
+    .orderBy(purchaseOrderItems.id).for('update')
+  const hasLegacyStock = existingLines.some(l => l.itemId != null && !l.itemUnitId && !l.baseQuantity)
+  const hasStructured = existingLines.some(l => l.itemUnitId != null || l.orderedComponents != null)
+  if (hasLegacyStock && hasStructured) throw uomError('UOM_SNAPSHOT_INVALID')
+  if (!hasLegacyStock) return (await selections(db, client, tenantId, root, [line], draftMapping))[0]
+  // A legacy draft must never adopt a v1/UOM selection: resolve the line first
+  // so a foreign or invalid itemUnitId fails as UOM_REFERENCE_INVALID on legacy
+  // requests exactly as on v1 ones, then refuse the contract marker on the
+  // request and any UOM metadata on the line.
+  const entry = line === root
+    ? { ...line } as Line & { uomContractVersion?: unknown }
+    : line as Line & { uomContractVersion?: unknown }
+  if (entry !== line) delete entry.uomContractVersion
+  await parseCommercialUomRequestWithClient(client, tenantId, { items: [entry] })
+  if (typeof root === 'object' && root !== null && 'uomContractVersion' in root &&
+    (root as { uomContractVersion?: unknown }).uomContractVersion !== undefined) {
+    throw uomError('UOM_SNAPSHOT_INVALID')
+  }
+  check(!hasUomMetadata(line))
+  const c = await getTenantCurrency(db, tenantId)
+  const catalogue = line.itemId ? await lockItems(db, client, tenantId, [line.itemId]) : null
+  const item = line.itemId ? catalogue?.get(line.itemId.toLowerCase()) : undefined
+  if (item && !item.isActive) throw uomError('UOM_REFERENCE_INVALID')
+  const quantity = parseQuantity(line.quantity)
+  requireInventoryQuantity(exactRatioOfDecimal(quantity), { whole: Boolean(item && (item.requiresWholeQuantity || item.trackSerialNumbers)) })
+  const price = minor(line.unitPrice ?? '0', c)
+  const { minor: net } = lineTotalFromRate({ numerator: price, denominator: BigInt(1) }, quantity, c)
+  const amount = toDbAmount(money(net + minor(line.tax ?? '0', c), c), c, { integerDigits: 11 })
+  assertAmount(line.total, amount, c)
+  return {}
+}
+
 export function historical(line: { itemUnitId: string | null; quantity: string }) {
   return line.itemUnitId ? validateAcceptedSnapshot(line, { quantity: line.quantity }).snapshot : {}
 }

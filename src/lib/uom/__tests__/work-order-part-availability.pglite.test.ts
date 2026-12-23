@@ -723,4 +723,59 @@ describe('work-orders/[id]/parts availability bounds and own-line credits (T071,
       await expectUnrepresentableRefusal(run, beforeA, beforeB)
     },
   )
+
+  it('PUT allows increasing quantity on a non-stock part of a warehouse-bound work order with no warehouse_stock row (audit HIGH #4)', async () => {
+    const nonStock = await pg.query<{ id: string }>(
+      `INSERT INTO items (
+         tenant_id, name, sku, unit, selling_price, cost_price,
+         track_stock, requires_whole_quantity, track_serial_numbers, is_weighable, is_active
+       ) VALUES ($1, 'Workshop Consumable Fee', $2, 'pcs', '0.350', '0.000', false, false, false, false, true)
+       RETURNING id`,
+      [a.tenantId, `NONSTOCK-WO-PUT-${caseSeq}`],
+    )
+    const nonStockItemId = nonStock.rows[0].id
+    expect(await readStock(pg, a.tenantId, a.warehouseId, nonStockItemId)).toBeNull()
+
+    const own = await seedWorkOrder(pg, a, vehicleIdA, 'WO-A-NONSTOCK', 'draft', [
+      { itemId: nonStockItemId, quantity: 2, unitPriceFils: BASE_UNIT_PRICE_FILS },
+    ])
+    const beforeB = await captureTenantSnapshot(pg, b.tenantId, SNAPSHOT_TABLES)
+
+    const res = await putPart(own.workOrderId, {
+      partId: own.partIds[0],
+      quantity: 5,
+      unitPrice: filsToText(BASE_UNIT_PRICE_FILS),
+    })
+    const body = (await res.json()) as PartResponseBody
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({
+      id: own.partIds[0],
+      itemId: nonStockItemId,
+      quantity: '5.000',
+      unitPrice: filsToText(BASE_UNIT_PRICE_FILS),
+      discount: '0.000',
+      total: '1.750',
+    })
+    expect(typeof body.workOrderUpdatedAt).toBe('string')
+    expect(await readOrderParts(pg, a.tenantId, own.workOrderId)).toEqual([
+      {
+        id: own.partIds[0],
+        item_id: nonStockItemId,
+        quantity: '5.000',
+        unit_price: filsToText(BASE_UNIT_PRICE_FILS),
+        discount: '0.000',
+        total: '1.750',
+      },
+    ])
+    expect(await readWorkOrderTotals(pg, a.tenantId, own.workOrderId)).toEqual({
+      subtotal: '1.750',
+      tax_amount: '0.000',
+      total: '1.750',
+    })
+    expect(await readStock(pg, a.tenantId, a.warehouseId, nonStockItemId)).toBeNull()
+    expect(await tableCount(pg, 'stock_movements', a.tenantId)).toBe(0)
+    await expectUnchanged(pg, b.tenantId, beforeB)
+    expectWorkOrderBroadcast(a, own.workOrderId)
+  })
 })

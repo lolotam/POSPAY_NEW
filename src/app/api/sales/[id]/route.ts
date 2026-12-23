@@ -1189,6 +1189,13 @@ export async function PUT(
             if (presentColumns === snapshotColumns.length) snapshottedSaleLineCount += 1
           }
         }
+        // Only an invoice carrying at least one accepted UOM snapshot takes
+        // planSalesOrderInvoiceVoid. Legacy pre-upgrade invoices and pure
+        // non-catalogue invoices (zero UOM snapshots) take the legacy reversal
+        // branch below, where salesOrderItemId is matched first so non-catalogue
+        // lines also restore fulfilledQuantity and salesOrders.status while
+        // migration 0183's uom_sales_order_items_counter_sync_trg keeps
+        // fulfilled_base_quantity synced.
         if (sale.salesOrderId && snapshottedSaleLineCount > 0) {
           const sourceSalesOrderId = sale.salesOrderId
           if (!linkedOrder) {
@@ -1237,46 +1244,76 @@ export async function PUT(
           })
         }
 
-        // Station 6.1 (T110): restore the saved physical base quantity of every
-        // tracked catalogue item once, grouped, before the serials and the order
-        // counters. Legacy invoices without a snapshot keep the loop below.
-        if (salesOrderVoidPlan && sale.warehouseId) {
-          for (const [itemKey, restoreMills] of [...salesOrderVoidPlan.stockRestore.entries()].sort(([left], [right]) => left.localeCompare(right))) {
-            const target = saleItemStockTargets.get(itemKey)
-            if (!target?.trackStock || restoreMills <= BigInt(0)) continue
-            const qty = formatBaseQuantity(restoreMills)
+        // Station 6.1 (T110): the physical restore of the void is planned once
+        // and written once, grouped, before the serials and the order counters.
+        // A snapshotted (or line-linked) invoice restores the saved base
+        // quantity of every tracked catalogue item from its reversal plan; a
+        // legacy invoice restores the stored quantity of every tracked line.
+        // Both run through the single loop below: one stock read, one stock
+        // update or insert and one movement per item.
+        const stockRestores: Array<{ itemId: string; qty: string }> = []
+        if (sale.warehouseId) {
+          const voidWarehouseId = sale.warehouseId
+          if (salesOrderVoidPlan) {
+            for (const [itemKey, restoreMills] of [...salesOrderVoidPlan.stockRestore.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+              const target = saleItemStockTargets.get(itemKey)
+              if (!target?.trackStock || restoreMills <= BigInt(0)) continue
+              stockRestores.push({ itemId: target.itemId, qty: formatBaseQuantity(restoreMills) })
+            }
+          } else {
+            // Station 4.5, section 1.6: a stored quantity is decimal text at
+            // scale three. It is read as integer thousandths and written back
+            // as decimal text, never through a binary float.
+            for (const saleItem of saleItemsList) {
+              const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
+              if (!item?.trackStock || !saleItem.itemId) continue
+              const qtyMinor = parseMoney(saleItem.quantity)
+              if (qtyMinor <= BigInt(0)) continue
+              stockRestores.push({ itemId: saleItem.itemId, qty: formatMinorUnits(qtyMinor) })
+            }
+          }
+
+          for (const restore of stockRestores) {
+            // Lock and get warehouse stock (RLS scopes the query)
             const [existingStock] = await tx
               .select()
               .from(warehouseStock)
               .where(and(
                 eq(warehouseStock.tenantId, session.user.tenantId),
-                eq(warehouseStock.itemId, target.itemId),
-                eq(warehouseStock.warehouseId, sale.warehouseId)
+                eq(warehouseStock.itemId, restore.itemId),
+                eq(warehouseStock.warehouseId, voidWarehouseId)
               ))
               .for('update')
+
             if (existingStock) {
+              // Update existing warehouse stock
               await tx.update(warehouseStock)
                 .set({
-                  currentStock: sql`${warehouseStock.currentStock} + ${qty}::numeric`,
+                  currentStock: sql`${warehouseStock.currentStock} + ${restore.qty}::numeric`,
                   updatedAt: new Date(),
                 })
                 .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
             } else {
+              // Create warehouse stock record
               await tx.insert(warehouseStock).values({
                 tenantId: session.user.tenantId,
-                warehouseId: sale.warehouseId,
-                itemId: target.itemId,
-                currentStock: qty,
+                warehouseId: voidWarehouseId,
+                itemId: restore.itemId,
+                currentStock: restore.qty,
                 minStock: '0',
               })
             }
+
+            // Create stock movement record
             await tx.insert(stockMovements).values(stockMovementInsert({
               tenantId: session.user.tenantId,
-              warehouseId: sale.warehouseId,
+              warehouseId: voidWarehouseId,
+              // Station 1.8: the movement carries the branch of the invoice it
+              // undoes.
               branchId: sale.branchId,
-              itemId: target.itemId,
+              itemId: restore.itemId,
               type: 'in',
-              quantity: qty,
+              quantity: restore.qty,
               referenceType: 'sale_void',
               referenceId: id,
               notes: `Stock restored from voided sale ${sale.invoiceNo}`,
@@ -1286,62 +1323,9 @@ export async function PUT(
         }
 
         // The active-return guard ran under the invoice lock, so the void restores the entire quantity.
+        // The physical stock restore above already covered every line; this loop keeps the serials.
         for (const saleItem of saleItemsList) {
           const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
-          if (!salesOrderVoidPlan && item?.trackStock && sale.warehouseId) {
-            // Station 4.5, section 1.6: a stored quantity is decimal text at
-            // scale three. It is read as integer thousandths and written back
-            // as decimal text, never through a binary float.
-            const qtyMinor = parseMoney(saleItem.quantity)
-            if (qtyMinor <= BigInt(0)) continue
-            const qty = formatMinorUnits(qtyMinor)
-
-            // Lock and get warehouse stock (RLS scopes the query)
-            const [existingStock] = await tx
-              .select()
-              .from(warehouseStock)
-              .where(and(
-                eq(warehouseStock.tenantId, session.user.tenantId),
-                eq(warehouseStock.itemId, saleItem.itemId!),
-                eq(warehouseStock.warehouseId, sale.warehouseId)
-              ))
-              .for('update')
-
-            if (existingStock) {
-              // Update existing warehouse stock
-              await tx.update(warehouseStock)
-                .set({
-                  currentStock: sql`${warehouseStock.currentStock} + ${qty}::numeric`,
-                  updatedAt: new Date(),
-                })
-                .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
-            } else {
-              // Create warehouse stock record
-              await tx.insert(warehouseStock).values({
-                tenantId: session.user.tenantId,
-                warehouseId: sale.warehouseId,
-                itemId: saleItem.itemId!,
-                currentStock: qty,
-                minStock: '0',
-              })
-            }
-
-            // Create stock movement record
-            await tx.insert(stockMovements).values(stockMovementInsert({
-              tenantId: session.user.tenantId,
-              warehouseId: sale.warehouseId,
-              // Station 1.8: the movement carries the branch of the invoice it
-              // undoes.
-              branchId: sale.branchId,
-              itemId: saleItem.itemId!,
-              type: 'in',
-              quantity: qty,
-              referenceType: 'sale_void',
-              referenceId: id,
-              notes: `Stock restored from voided sale ${sale.invoiceNo}`,
-              createdBy: userId,
-            }))
-          }
 
           // Restore serial numbers to 'available' status
           const serialIds = saleItem.serialNumberIds as string[] | null
@@ -1439,97 +1423,55 @@ export async function PUT(
           ))
           .returning({ id: payments.id })
 
-        // Restore SO state when voiding an SO-linked invoice
+        // Restore SO state when voiding an SO-linked invoice. Both contracts
+        // plan their writes first and write them through one update per table:
+        // the exact plan of a snapshotted (or line-linked) invoice restores
+        // both counters of each invoiced source line, the exact eligible
+        // reservation and (only for an eligible order) the order status, with
+        // no itemId matching and no clamping; a legacy invoice keeps its
+        // itemId matching, its clamp to zero and its current-stock cap.
         let restoredSalesOrderId: string | null = null
-        if (sale.salesOrderId && salesOrderVoidPlan) {
-          // Station 6.1 (T110): restore both counters of each invoiced source
-          // line, the exact eligible reservation and (only for an eligible
-          // order) the order status. No itemId matching and no clamping.
-          for (const line of salesOrderVoidPlan.lines) {
-            const updatedLines = await tx.update(salesOrderItems)
-              .set({
-                fulfilledQuantity: line.newFulfilledQuantity,
-                ...(line.newFulfilledBaseQuantity !== null ? { fulfilledBaseQuantity: line.newFulfilledBaseQuantity } : {}),
-              })
-              .where(and(
-                eq(salesOrderItems.tenantId, session.user.tenantId),
-                eq(salesOrderItems.id, line.salesOrderItemId),
-                eq(salesOrderItems.salesOrderId, sale.salesOrderId),
-              ))
-              .returning({ id: salesOrderItems.id })
-            if (updatedLines.length !== 1) {
-              throw uomError('UOM_REFERENCE_INVALID', 'The invoiced source order line is no longer available')
-            }
-          }
+        if (sale.salesOrderId && (salesOrderVoidPlan || linkedOrder)) {
+          const voidSalesOrderId = sale.salesOrderId
+          const soLineUpdates: Array<{
+            salesOrderItemId: string
+            set: { fulfilledQuantity: string; fulfilledBaseQuantity?: string }
+          }> = []
+          const reservationRestores: Array<{ itemId: string; qty: string; capToCurrentStock: boolean }> = []
 
-          if (salesOrderVoidPlan.orderEligible) {
-            if (sale.warehouseId) {
+          if (salesOrderVoidPlan) {
+            for (const line of salesOrderVoidPlan.lines) {
+              soLineUpdates.push({
+                salesOrderItemId: line.salesOrderItemId,
+                set: {
+                  fulfilledQuantity: line.newFulfilledQuantity,
+                  ...(line.newFulfilledBaseQuantity !== null ? { fulfilledBaseQuantity: line.newFulfilledBaseQuantity } : {}),
+                },
+              })
+            }
+            if (salesOrderVoidPlan.orderEligible && sale.warehouseId) {
               for (const [itemKey, restoreMills] of [...salesOrderVoidPlan.reservationRestore.entries()].sort(([left], [right]) => left.localeCompare(right))) {
                 const target = saleItemStockTargets.get(itemKey)
                 if (!target?.trackStock || restoreMills <= BigInt(0)) continue
-                const qty = formatBaseQuantity(restoreMills)
-                const [stock] = await tx
-                  .select()
-                  .from(warehouseStock)
-                  .where(and(
-                    eq(warehouseStock.tenantId, session.user.tenantId),
-                    eq(warehouseStock.itemId, target.itemId),
-                    eq(warehouseStock.warehouseId, sale.warehouseId)
-                  ))
-                  .for('update')
-                if (stock) {
-                  await tx.update(warehouseStock)
-                    .set({
-                      reservedStock: sql`${warehouseStock.reservedStock} + ${qty}::numeric`,
-                      updatedAt: new Date(),
-                    })
-                    .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, stock.id)))
-                }
+                reservationRestores.push({ itemId: target.itemId, qty: formatBaseQuantity(restoreMills), capToCurrentStock: false })
               }
             }
-
-            const updatedSoItems = await tx
-              .select()
-              .from(salesOrderItems)
-              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
-              .orderBy(asc(salesOrderItems.id))
-
-            // A fulfilled quantity is a count, not money: compare the stored
-            // scale-three quantities as exact thousandths, never as floats.
-            const allZero = updatedSoItems.every(item =>
-              parseBaseQuantityText(item.fulfilledQuantity || '0', { allowNegative: false }).mills === BigInt(0)
-            )
-            const allFulfilled = updatedSoItems.every(item =>
-              parseBaseQuantityText(item.fulfilledQuantity || '0', { allowNegative: false }).mills >=
-              parseBaseQuantityText(item.quantity, { allowNegative: false }).mills
-            )
-            let newStatus: 'confirmed' | 'partially_fulfilled' | 'fulfilled'
-            if (allZero) {
-              newStatus = 'confirmed'
-            } else if (allFulfilled) {
-              newStatus = 'fulfilled'
-            } else {
-              newStatus = 'partially_fulfilled'
-            }
-
-            await tx.update(salesOrders)
-              .set({ status: newStatus, updatedAt: new Date() })
-              .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, sale.salesOrderId)))
-          }
-
-          restoredSalesOrderId = sale.salesOrderId
-        } else if (sale.salesOrderId) {
-          if (linkedOrder) {
-            // Get SO items for matching, in a stable order
+          } else {
+            // Get SO items for matching, locked in a stable id order (LOCK_ORDER:
+            // every writer of the source lines locks them FOR UPDATE in id order)
             const soItems = await tx
               .select()
               .from(salesOrderItems)
-              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
+              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, voidSalesOrderId)))
               .orderBy(asc(salesOrderItems.id))
+              .for('update')
 
-            // For each voided sale item, decrement fulfilledQuantity and re-reserve stock
+            // For each voided sale item, decrement fulfilledQuantity and plan
+            // the re-reservation. A non-catalogue line (itemId null) matches
+            // its source line by the stored salesOrderItemId alone.
+            const pendingSoFulfilled = new Map<string, string>()
             for (const saleItem of saleItemsList) {
-              if (!saleItem.itemId) continue
+              if (!saleItem.itemId && !saleItem.salesOrderItemId) continue
 
               // Station 4.5, section 1.6: the stored quantity is decimal text
               // at scale three; the arithmetic below stays exact.
@@ -1538,8 +1480,11 @@ export async function PUT(
               if (restoreMinor <= BigInt(0)) continue
               const restoreQty = formatMinorUnits(restoreMinor)
 
-              // Find matching SO item by itemId
-              const soItem = soItems.find(si => si.itemId === saleItem.itemId)
+              // Match the source line by its stored identifier first; itemId
+              // matching stays only for a line that lost its link.
+              const soItem = saleItem.salesOrderItemId
+                ? soItems.find(si => si.id === saleItem.salesOrderItemId)
+                : (saleItem.itemId ? soItems.find(si => si.itemId === saleItem.itemId) : undefined)
               if (soItem) {
                 const currentFulfilled = parseMoney(soItem.fulfilledQuantity || '0')
                 const rawNewFulfilled = currentFulfilled - restoreMinor
@@ -1547,48 +1492,103 @@ export async function PUT(
                   console.warn(`Data inconsistency: fulfilledQuantity would go negative for SO item ${soItem.id} (current: ${currentFulfilled}, restore: ${restoreMinor}). Clamping to 0.`)
                 }
                 const newFulfilled = rawNewFulfilled < BigInt(0) ? BigInt(0) : rawNewFulfilled
-                await tx.update(salesOrderItems)
-                  .set({ fulfilledQuantity: formatMinorUnits(newFulfilled) })
-                  .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.id, soItem.id)))
+                const nextFulfilled = formatMinorUnits(newFulfilled)
+                soItem.fulfilledQuantity = nextFulfilled
+                pendingSoFulfilled.set(soItem.id, nextFulfilled)
               }
 
-              // Re-reserve stock on warehouseStock (cap to currentStock to prevent over-reservation)
-              if (sale.warehouseId) {
-                const [stock] = await tx
-                  .select()
-                  .from(warehouseStock)
-                  .where(and(
-                    eq(warehouseStock.tenantId, session.user.tenantId),
-                    eq(warehouseStock.itemId, saleItem.itemId),
-                    eq(warehouseStock.warehouseId, sale.warehouseId)
-                  ))
-                  .for('update')
-
-                if (stock) {
-                  await tx.update(warehouseStock)
-                    .set({
-                      reservedStock: sql`LEAST(${warehouseStock.reservedStock} + ${restoreQty}::numeric, ${warehouseStock.currentStock})`,
-                      updatedAt: new Date(),
-                    })
-                    .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, stock.id)))
-                }
+              // Re-reserve stock on warehouseStock (cap to currentStock to
+              // prevent over-reservation); a non-catalogue line holds no stock.
+              if (sale.warehouseId && saleItem.itemId) {
+                reservationRestores.push({ itemId: saleItem.itemId, qty: restoreQty, capToCurrentStock: true })
               }
             }
 
-            // Recalculate SO status based on updated fulfilled quantities
+            // One update per source line, in the stable id order, however many
+            // invoice lines referenced the same source line.
+            for (const soItem of soItems) {
+              const nextFulfilled = pendingSoFulfilled.get(soItem.id)
+              if (nextFulfilled !== undefined) {
+                soLineUpdates.push({
+                  salesOrderItemId: soItem.id,
+                  set: { fulfilledQuantity: nextFulfilled },
+                })
+              }
+            }
+          }
+
+          // One update writes every restored source-line counter. The plan
+          // verified its lines before any write; a legacy line that lost its
+          // source row between the read above and this write is refused the
+          // same way.
+          for (const line of soLineUpdates) {
+            const updatedLines = await tx.update(salesOrderItems)
+              .set(line.set)
+              .where(and(
+                eq(salesOrderItems.tenantId, session.user.tenantId),
+                eq(salesOrderItems.id, line.salesOrderItemId),
+                eq(salesOrderItems.salesOrderId, voidSalesOrderId),
+              ))
+              .returning({ id: salesOrderItems.id })
+            if (updatedLines.length !== 1) {
+              throw uomError('UOM_REFERENCE_INVALID', 'The invoiced source order line is no longer available')
+            }
+          }
+
+          // One locked read and one update restore every eligible reservation:
+          // the plan path adds the exact restored base quantity, the legacy
+          // path caps the addition at the current stock.
+          if (sale.warehouseId) {
+            const voidWarehouseId = sale.warehouseId
+            for (const restore of reservationRestores) {
+              const [stock] = await tx
+                .select()
+                .from(warehouseStock)
+                .where(and(
+                  eq(warehouseStock.tenantId, session.user.tenantId),
+                  eq(warehouseStock.itemId, restore.itemId),
+                  eq(warehouseStock.warehouseId, voidWarehouseId)
+                ))
+                .for('update')
+              if (!stock) continue
+              await tx.update(warehouseStock)
+                .set({
+                  reservedStock: restore.capToCurrentStock
+                    ? sql`LEAST(${warehouseStock.reservedStock} + ${restore.qty}::numeric, ${warehouseStock.currentStock})`
+                    : sql`${warehouseStock.reservedStock} + ${restore.qty}::numeric`,
+                  updatedAt: new Date(),
+                })
+                .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, stock.id)))
+            }
+          }
+
+          // Recalculate SO status based on updated fulfilled quantities: the
+          // exact plan path (only for an eligible order) and the legacy path
+          // both read the counters they just wrote.
+          const applySoStatusRestore = salesOrderVoidPlan
+            ? salesOrderVoidPlan.orderEligible
+            : true
+          if (applySoStatusRestore) {
             const updatedSoItems = await tx
               .select()
               .from(salesOrderItems)
-              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
+              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, voidSalesOrderId)))
+              .orderBy(asc(salesOrderItems.id))
 
-            // A fulfilled quantity is a count, not money.
+            // A fulfilled quantity is a count, not money: the plan path
+            // compares the stored scale-three quantities as exact thousandths,
+            // never as floats.
             const allZero = updatedSoItems.every(item =>
-              parseFloat(item.fulfilledQuantity || '0') === 0
+              salesOrderVoidPlan
+                ? parseBaseQuantityText(item.fulfilledQuantity || '0', { allowNegative: false }).mills === BigInt(0)
+                : parseFloat(item.fulfilledQuantity || '0') === 0
             )
             const allFulfilled = updatedSoItems.every(item =>
-              parseFloat(item.fulfilledQuantity || '0') >= parseFloat(item.quantity)
+              salesOrderVoidPlan
+                ? parseBaseQuantityText(item.fulfilledQuantity || '0', { allowNegative: false }).mills >=
+                  parseBaseQuantityText(item.quantity, { allowNegative: false }).mills
+                : parseFloat(item.fulfilledQuantity || '0') >= parseFloat(item.quantity)
             )
-
             let newStatus: 'confirmed' | 'partially_fulfilled' | 'fulfilled'
             if (allZero) {
               newStatus = 'confirmed'
@@ -1600,10 +1600,10 @@ export async function PUT(
 
             await tx.update(salesOrders)
               .set({ status: newStatus, updatedAt: new Date() })
-              .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, sale.salesOrderId)))
-
-            restoredSalesOrderId = sale.salesOrderId
+              .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, voidSalesOrderId)))
           }
+
+          restoredSalesOrderId = voidSalesOrderId
         }
 
         // The ledger writes of this transaction span every fiscal year of the

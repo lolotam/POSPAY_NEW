@@ -245,7 +245,10 @@ export async function GET(request: NextRequest) {
           }
           const itemId = item.itemId
           if (typeof itemId !== 'string' || itemId.length === 0) continue
-          addReservedMills(itemId, readHeldLineBaseMills(item))
+          // The keys of the reservation map are the identifiers of the
+          // database (lower case), so a held line that spells its item in
+          // another letter case joins the same reservation.
+          addReservedMills(itemId.toLowerCase(), readHeldLineBaseMills(item))
         }
       }
 

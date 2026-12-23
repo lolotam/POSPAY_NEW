@@ -31,6 +31,7 @@ import {
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { lockItems } from '@/lib/uom/purchase'
 import { prelockInventory } from '@/lib/uom/locks'
+import { type UomQueryable } from '@/lib/uom/resolve'
 import { checkAvailability } from '@/lib/uom/availability'
 import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { isUomError, uomError } from '@/lib/uom/errors'
@@ -530,16 +531,14 @@ export async function POST(request: NextRequest) {
       // are rechecked under these locks.
       if (demandItemIds.length > 0) {
         const lockedWarehouseIds = await loadVisibleWarehouseIds(db, session.user.tenantId, scope)
-        const lockedItemRows = await db
-          .select()
-          .from(items)
-          .where(and(eq(items.tenantId, session.user.tenantId), inArray(items.id, demandItemIds)))
-          .orderBy(items.id)
-          .for('update')
-        for (const row of lockedItemRows) itemRowsById.set(row.id.toLowerCase(), row)
-        await lockItems(db, client, session.user.tenantId, demandItemIds)
+        // The catalogue of the rows comes from the prelock itself: lockItems
+        // locks the items (11a) FOR UPDATE and returns their full rows, so a
+        // separate FOR UPDATE read of the same rows in front of it would only
+        // lock them a second time.
+        const lockedCatalogue = await lockItems(db, client as unknown as UomQueryable, session.user.tenantId, demandItemIds)
+        for (const [itemId, row] of lockedCatalogue) itemRowsById.set(itemId.toLowerCase(), row)
         if (lockedWarehouseIds.length > 0) {
-          await prelockInventory(client, {
+          await prelockInventory(client as unknown as UomQueryable, {
             tenantId: session.user.tenantId,
             itemIds: [],
             stockPairs: demandItemIds.flatMap((itemId) =>

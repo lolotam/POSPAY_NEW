@@ -88,7 +88,7 @@ export async function loadSaleStockReservations(
       reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
     })
     .from(workOrderParts)
-    .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
+    .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, input.tenantId)))
     .where(and(
       eq(workOrders.tenantId, input.tenantId),
       inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
@@ -115,7 +115,7 @@ export async function loadSaleStockReservations(
       reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
     })
     .from(insuranceEstimateItems)
-    .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
+    .innerJoin(insuranceEstimates, and(eq(insuranceEstimateItems.estimateId, insuranceEstimates.id), eq(insuranceEstimates.tenantId, input.tenantId)))
     .where(
       and(
         eq(insuranceEstimates.tenantId, input.tenantId),
@@ -141,8 +141,12 @@ export async function loadSaleStockReservations(
       if (typeof item !== 'object' || item === null || Array.isArray(item)) {
         throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
       }
-      const itemId = item.itemId
-      if (typeof itemId !== 'string' || itemId.length === 0) continue
+      const rawItemId = item.itemId
+      if (typeof rawItemId !== 'string' || rawItemId.length === 0) continue
+      // The canonical form of the item identifier: the keys of the snapshot
+      // are the identifiers of the database (lower case), so a held line that
+      // spells its item in another letter case joins the same commitment.
+      const itemId = rawItemId.toLowerCase()
       const mills = readHeldLineBaseMills(item)
       addMills(heldMills, itemId, mills)
       addMills(snapshotMills, itemId, mills)

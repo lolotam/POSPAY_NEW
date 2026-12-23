@@ -1445,4 +1445,63 @@ describe('sales orders UOM creation, draft edit and confirmation reservations (T
       tenantBOrders: 0,
     })
   })
+
+  it('audit MEDIUM #7 confirms a draft sales order created with empty items when items are supplied in the same PUT', async () => {
+    const cartonId = requireCartonMappingId(wA, 'W')
+    const orderId = await createOrderForA({
+      uomContractVersion: 1,
+      items: [],
+    })
+    const draftOrder = await orderOf(orderId)
+    expect(draftOrder.status).toBe('draft')
+    expect(await orderLinesOf(orderId)).toEqual([])
+    expect(await stockOf(wA.itemId)).toEqual({ current: '96.000', reserved: '0.000' })
+
+    const res = await putOrderForA(orderId, {
+      status: 'confirmed',
+      uomContractVersion: 1,
+      items: [cartonLine(3, cartonId)],
+    })
+    const confirmedOrder = await orderOf(orderId)
+
+    expect({
+      status: res.status,
+      order: {
+        status: confirmedOrder.status,
+        subtotal: confirmedOrder.subtotal,
+        total: confirmedOrder.total,
+        hasConfirmedAt: confirmedOrder.confirmed_at !== null,
+      },
+      lines: await orderLinesOf(orderId),
+      stock: await stockOf(wA.itemId),
+      sideEffects: await sideEffectsCount(),
+      visibleToB: await visibleOrderIdsInB(orderId),
+    }).toEqual({
+      status: 200,
+      order: {
+        status: 'confirmed',
+        subtotal: '25.200',
+        total: '25.200',
+        hasConfirmedAt: true,
+      },
+      lines: [{
+        item_id: wA.itemId,
+        item_name: 'Fixture W Carton',
+        item_unit_id: cartonId,
+        unit_code: 'carton',
+        base_unit_code: 'pcs',
+        conversion_factor: '24.000000000',
+        quantity_increment: '1.0000',
+        unit_version: 1,
+        quantity: '3.000',
+        base_quantity: '72.000',
+        fulfilled_quantity: '0.000',
+        unit_price: '8.400',
+        total: '25.200',
+      }],
+      stock: { current: '96.000', reserved: '72.000' },
+      sideEffects: { sales: 0, movements: 0, gl: 0 },
+      visibleToB: [],
+    })
+  })
 })

@@ -1039,4 +1039,76 @@ describe('work-order invoice factor-one snapshot and historical COGS (T071)', ()
 
     await expectNoHeldSales()
   })
+
+  it('audit HIGH #5 refuses invoicing when reserved_stock and duplicate part lines for the same tracked item exceed available stock', async () => {
+    const workOrderId = await createOrderForA({
+      parts: [
+        { itemId: wA.itemId, quantity: 3, unitPrice: '0.350' },
+        { itemId: wA.itemId, quantity: 2, unitPrice: '0.350' },
+      ],
+    })
+    const partRows = (
+      await pg.query<{ quantity: string }>(
+        'SELECT quantity::text AS quantity FROM work_order_parts WHERE tenant_id = $1 AND work_order_id = $2 ORDER BY quantity DESC',
+        [a.tenantId, workOrderId],
+      )
+    ).rows
+    expect(partRows).toEqual([{ quantity: '3.000' }, { quantity: '2.000' }])
+
+    // 10 physical - 6 reserved = 4 available: each line fits alone (3 <= 4, 2 <= 4)
+    // while their combined demand (5) exceeds available.
+    await setStock(pg, a.tenantId, a.warehouseId, wA.itemId, '10.000', '6.000')
+
+    mockSession = makeSession(a)
+    const invoiceRes = await invoiceWorkOrder(
+      jsonRequest(`http://localhost/api/work-orders/${workOrderId}/invoice`, {
+        paymentMethod: 'cash',
+        paidAmount: 1.75,
+      }),
+      { params: Promise.resolve({ id: workOrderId }) },
+    )
+    const body = (await invoiceRes.json()) as { error?: unknown; insufficientStockParts?: unknown }
+    const woRow = (
+      await pg.query<{ status: string; sale_id: string | null }>(
+        'SELECT status, sale_id FROM work_orders WHERE tenant_id = $1 AND id = $2',
+        [a.tenantId, workOrderId],
+      )
+    ).rows[0]
+    const invCounter = (
+      await pg.query<{ last_value: string }>(
+        "SELECT last_value::text AS last_value FROM document_counters WHERE tenant_id = $1 AND series = 'INV'",
+        [a.tenantId],
+      )
+    ).rows[0]
+
+    expect({
+      status: invoiceRes.status,
+      hasInsufficientError: typeof body.error === 'string' && /insufficient stock/i.test(body.error),
+      reportsAggregatedDemand: typeof body.error === 'string' && /need:\s*5,\s*available:\s*4\.00/.test(body.error),
+      hasInsufficientParts: Array.isArray(body.insufficientStockParts) && body.insufficientStockParts.length > 0,
+      workOrder: woRow,
+      invCounter: invCounter?.last_value ?? null,
+      sales: await tableCount(pg, 'sales', a.tenantId),
+      saleItems: await tableCount(pg, 'sale_items', a.tenantId),
+      payments: await tableCount(pg, 'payments', a.tenantId),
+      movements: await tableCount(pg, 'stock_movements', a.tenantId),
+      glEntries: await tableCount(pg, 'gl_entries', a.tenantId),
+      stock: await stockOf(a.tenantId, a.warehouseId, wA.itemId),
+    }).toEqual({
+      status: 400,
+      hasInsufficientError: true,
+      reportsAggregatedDemand: true,
+      hasInsufficientParts: true,
+      workOrder: { status: 'draft', sale_id: null },
+      invCounter: null,
+      sales: 0,
+      saleItems: 0,
+      payments: 0,
+      movements: 0,
+      glEntries: 0,
+      stock: { current: '10.000', reserved: '6.000' },
+    })
+
+    await expectNoHeldSales()
+  })
 })

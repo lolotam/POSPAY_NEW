@@ -271,8 +271,12 @@ export async function GET(
           }
           const itemId = ci.itemId
           if (typeof itemId !== 'string' || itemId.length === 0) continue
-          if (!stockItemIds.includes(itemId)) continue
-          addReservedMills(itemId, readHeldLineBaseMills(ci))
+          // The identifiers of the items of the estimate are the identifiers
+          // of the database (lower case), so a held line that spells its item
+          // in another letter case is still a reservation of that item.
+          const itemKey = itemId.toLowerCase()
+          if (!stockItemIds.includes(itemKey)) continue
+          addReservedMills(itemKey, readHeldLineBaseMills(ci))
         }
       }
 

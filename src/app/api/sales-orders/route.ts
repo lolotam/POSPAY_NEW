@@ -23,6 +23,7 @@ import {
   salesOrderBodyOptions,
 } from '@/lib/uom/sales-order-reservations'
 import type { StructuredUnitSnapshot } from '@/lib/uom/types'
+import type { UomQueryable } from '@/lib/uom/resolve'
 
 // GET all sales orders for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -226,6 +227,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Generate order number with lock. LOCK_ORDER puts the counter (10)
+    // before the inventory prelock of the lines (11a), so the number of the
+    // order is reserved the way every writer of the set reserves it.
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.salesOrder, `SO-${dateStr}-`)
+
     // Station 6.1 (T074): the UOM contract of every catalogue line is
     // validated and its accepted snapshot is built before the first write,
     // so a refused request leaves no partial order behind. A legacy
@@ -233,17 +240,13 @@ export async function POST(request: NextRequest) {
     let itemUomSnapshots: Array<StructuredUnitSnapshot | null> = []
     if (items && items.length > 0) {
       try {
-        itemUomSnapshots = await resolveSalesOrderLineSnapshots(tx, client, session.user.tenantId, parsed.data, items)
+        itemUomSnapshots = await resolveSalesOrderLineSnapshots(tx, client as unknown as UomQueryable, session.user.tenantId, parsed.data, items)
       } catch (error) {
         const uomRefusal = uomErrorResponse(error)
         if (uomRefusal) return { error: uomRefusal }
         throw error
       }
     }
-
-    // Generate order number with lock
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.salesOrder, `SO-${dateStr}-`)
 
     // Create sales order
     const [newOrder] = await tx.insert(salesOrders).values({
