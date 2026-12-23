@@ -38,7 +38,7 @@
     "duration": "{hours} h {minutes} min",
     "invalidMinutes": "Enter a whole number below the proposed minutes.",
     "history": {
-      "cancellationCredit": "Leave cancelled. {daysReturned} days returned to {calendarYear}. Balance changed from {balanceBefore} to {balanceAfter} days."
+      "cancellationCredit": "Leave cancelled. {daysReturned, plural, =0 {0 days} one {1 day} other {{daysReturned} days}} returned to {calendarYear}. Balance changed from {balanceBefore} to {balanceAfter, plural, =0 {0 days} one {1 day} other {{balanceAfter} days}}."
     },
     "catalog": "Leave allowances",
     "newType": "Type name",
@@ -88,7 +88,7 @@
     "next": "Next page",
     "empty": "No requests",
     "noTypes": "No active leave types. Contact HR.",
-    "quantity": "{days} days",
+    "quantity": "{days, plural, =0 {0 days} one {1 day} other {{days} days}}",
     "available": "Available · {value}",
     "opening": "Opening · {value}",
     "reserved": "Pending · {value} (not deducted)",
@@ -106,6 +106,7 @@
     "pageLimit": "Choose up to 50 rows.",
     "bookingDependency": "A live service appointment overlaps this leave.",
     "lookback": "Start no earlier than seven local dates ago.",
+    "dateOrder": "End date must be on or after the start date.",
     "conflict": "These dates are already claimed. Choose different dates.",
     "stale": "Details changed. Refresh and review again.",
     "roster": "Check the latest roster and preview again. Request each branch separately.",
@@ -820,7 +821,7 @@
     },
     "confirmProcess": {
       "title": "Process Payroll Run",
-      "message": "Process {runNo}? This will submit all {count} draft salary slips.",
+      "message": "Process {runNo}? This will submit {count, plural, =0 {no draft salary slips} one {1 draft salary slip} other {all {count} draft salary slips}}.",
       "confirm": "Process"
     },
     "cancelModal": {

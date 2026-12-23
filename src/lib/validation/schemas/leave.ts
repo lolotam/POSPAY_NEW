@@ -12,17 +12,19 @@ export const reason = z.string().trim().min(1).refine(value =>
   [...value].length <= 500 && !/[\u0000\ud800-\udfff]/u.test(value))
 const id = z.uuid().transform(value => value.toLowerCase())
 const date = z.iso.date().refine(value => !value.startsWith('0000'))
+const validOrder = (from: string, to: string) =>
+  !date.safeParse(from).success || !date.safeParse(to).success || from <= to
 const intent = z.strictObject({
   branchId: id, typeId: id, startDate: date, endDate: date, reason: reason.optional(),
 })
-const ordered = (v: z.infer<typeof intent>) => v.startDate <= v.endDate
+const ordered = (v: z.infer<typeof intent>) => validOrder(v.startDate, v.endDate)
 const bounded = (v: z.infer<typeof intent>) => !exceedsRosterDays({ from: v.startDate, to: v.endDate })
-export const previewSchema = intent.refine(ordered).refine(bounded, 'ROSTER_DAY_LIMIT')
+export const previewSchema = intent.refine(ordered, 'DATE_ORDER').refine(bounded, 'ROSTER_DAY_LIMIT')
 export const submissionSchema = intent.extend({ previewRevision: z.string().regex(/^[a-f0-9]{64}$/) })
-  .refine(ordered).refine(bounded, 'ROSTER_DAY_LIMIT')
+  .refine(ordered, 'DATE_ORDER').refine(bounded, 'ROSTER_DAY_LIMIT')
 
 export const personalQuery = page.extend({ from:date, to:date, branchId:id.optional() })
-  .refine(q=>q.from<=q.to)
+  .refine(q => validOrder(q.from, q.to), 'DATE_ORDER')
 export const balanceQuery = page.extend({ year:z.string().regex(/^(?!0000)\d{4}$/).transform(Number), typeId:id.optional() })
 export const withdrawSchema = z.strictObject({ expectedVersion:z.int().positive() })
 export const requestId = id
@@ -35,7 +37,7 @@ export const detailQuery = z.strictObject({})
 export const queueQuery = page.extend({
   from:date, to:date, branchId:id.optional(), userId:id.optional(),
   state:z.enum(['pending','approved','rejected','withdrawn','cancelled']).optional(),
-}).refine(q=>q.from<=q.to)
+}).refine(q => validOrder(q.from, q.to), 'DATE_ORDER')
 export const decisionSchema = z.discriminatedUnion('action',[
   withdrawSchema.extend({action:z.literal('approve')}),
   withdrawSchema.extend({action:z.literal('reject'),reason}),
@@ -70,7 +72,7 @@ const overtimeFilters = page.extend({
   cursor: z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).optional(),
   branchId: id.optional(), from: date, to: date,
 })
-export const ownOvertimeQuery = overtimeFilters.refine(q => q.from <= q.to)
+export const ownOvertimeQuery = overtimeFilters.refine(q => validOrder(q.from, q.to), 'DATE_ORDER')
   .refine(q => !exceedsRosterDays(q), 'ROSTER_DAY_LIMIT')
 export const overtimeQuery = ownOvertimeQuery.safeExtend({ userId: id.optional(),
   state: z.enum(['pending','approved','partial','rejected','review','without_shift','covered','blocked','superseded']).optional() })

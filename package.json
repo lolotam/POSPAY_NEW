@@ -33,6 +33,7 @@
     "stress:setup-data": "npx tsx stress-tests/scripts/setup-test-data.ts",
     "stress:simple": "node stress-tests/scripts/simple-test.js",
     "validate:migrations": "node scripts/validate-migration-numbers.js",
+    "check:attendance-bundle": "node scripts/check-attendance-bundle.mjs",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:e2e": "npx playwright test",

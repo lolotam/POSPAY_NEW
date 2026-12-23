@@ -18,7 +18,7 @@ export function queryInput(request: Request) {
 }
 
 export function invalid(error?: { issues: { message:string }[] }) {
-  const code = error?.issues.find(issue => ['ROSTER_DAY_LIMIT','ATTENDANCE_PAGE_SIZE_LIMIT'].includes(issue.message))
+  const code = error?.issues.find(issue => ['ROSTER_DAY_LIMIT','ATTENDANCE_PAGE_SIZE_LIMIT','DATE_ORDER'].includes(issue.message))
   return failure(code?.message ?? 'INVALID_REQUEST',400)
 }
 

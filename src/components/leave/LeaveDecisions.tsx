@@ -39,10 +39,16 @@ export function LeaveDecisions() {
   }, [])
   const load = useCallback(async (cursor = '', mode: 'auto' | 'manual' | 'afterWrite' = 'auto') => {
     const range = mode === 'afterWrite' ? appliedRange.current : filters
-    if (!range || range.from === null || range.to === null || (range.from && range.to && range.from > range.to)) {
+    if (!range || range.from === null || range.to === null) {
       if (active.current?.signal.aborted !== false) setLoadingQueue(false)
       if (mode === 'afterWrite') setData(undefined)
       if (mode === 'manual') setError('invalid')
+      return
+    }
+    if (range.from && range.to && range.from > range.to) {
+      if (active.current?.signal.aborted !== false) setLoadingQueue(false)
+      if (mode === 'afterWrite') setData(undefined)
+      if (mode === 'manual') setError('dateOrder')
       return
     }
     active.current?.abort()
@@ -158,7 +164,7 @@ export function LeaveDecisions() {
         {branch && <span>{branchLabel(branch, locale)}</span>}
         <bdi>{format.formatCivilDate(r.startDate)} – {format.formatCivilDate(r.endDate)}</bdi>
         {r.state === 'pending' ? <Projection slices={r.slices} /> : r.slices.map(s =>
-          <span key={s.year}>{s.year} · {t('quantity', { days: String(s.days) })}</span>)}
+          <span key={s.year}>{s.year} · {t('quantity', { days: s.days })}</span>)}
         {r.conflict && <strong>{t(errorKey(Error(r.conflict)))}</strong>}
         {r.requestReason && <p>{r.requestReason}</p>}{r.reason && <p>{r.reason}</p>}
         <Button className={button} disabled={disabled} onClick={() => inspect(r.id)}>{t('details')}</Button>

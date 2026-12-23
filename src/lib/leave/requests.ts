@@ -94,7 +94,7 @@ async function projection(tx: TenantDb, session: TenantSessionContext, scope: Br
   if (!type) return hidden()
   const c = { ...input, userId, tenantId }
   const calendar = await branchCalendar(tx, tenantId, branchId, now)
-  if (now && input.startDate < calendar.earliest) return failure('DATE_LIMIT', 409)
+  if (input.startDate < calendar.earliest) return failure('DATE_LIMIT', 409)
   const roster = await rosterEvidence(tx, c)
   if (roster.conflict) return failure(roster.conflict, 409)
   const slices = await quantities(tx, c)

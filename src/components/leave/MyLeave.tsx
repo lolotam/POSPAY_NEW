@@ -60,6 +60,7 @@ export function MyLeave() {
   const input = { branchId, typeId, startDate: start, endDate: end, ...(reason.trim() && { reason: reason.trim() }) }
   const disabled = action.disabled || loading
   async function preview() {
+    if (start && end && start > end) { setView(undefined); setError('dateOrder'); return }
     const signal = active.current?.signal
     setLoading(true)
     setView(undefined)
@@ -132,7 +133,7 @@ export function MyLeave() {
     {list?.requests.map(r => <article key={r.id} className={card}>
       <strong>{r.typeName} · {t(r.paid ? 'paid' : 'unpaid')} · {t(r.state)}</strong>
       <bdi>{format.formatCivilDate(r.startDate)} – {format.formatCivilDate(r.endDate)}</bdi>
-      {r.slices?.map(s => <span key={s.year}>{s.year} · {t('quantity', { days: String(s.days) })}</span>)}
+      {r.slices?.map(s => <span key={s.year}>{s.year} · {t('quantity', { days: s.days })}</span>)}
       {r.requestReason && <p>{r.requestReason}</p>}{r.reason && <p>{r.reason}</p>}
       {r.canWithdraw && <Button className={button} disabled={disabled} onClick={() => action.write(url + '/' + r.id + '/withdraw', { expectedVersion: r.version })}>{t('withdraw')}</Button>}
     </article>)}
