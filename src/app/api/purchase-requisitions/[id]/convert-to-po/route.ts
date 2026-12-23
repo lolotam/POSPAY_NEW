@@ -1,10 +1,11 @@
+import { formatBaseQuantity } from '@/lib/uom/quantity'
+import { mills } from '@/lib/uom/cost'
+import { selections, parents, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseRequisitions, purchaseRequisitionItems, purchaseOrders, purchaseOrderItems, suppliers } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { and, eq } from 'drizzle-orm'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { convertRequisitionToPOSchema } from '@/lib/validation/schemas/purchases'
@@ -22,7 +23,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
       // Station 1.9b, review round 2 (finding 1): a purchase requisition carries
       // no branch, so the conversion is a company-wide screen (OD-3). A scoped
       // person is refused before any read (B7): otherwise they could convert a
@@ -47,7 +48,7 @@ export async function POST(
 
     const [requisition] = await tx.select()
       .from(purchaseRequisitions)
-      .where(eq(purchaseRequisitions.id, id))
+      .where(and(eq(purchaseRequisitions.tenantId, session.user.tenantId), eq(purchaseRequisitions.id, id)))
       .for('update')
 
     if (!requisition) return { error: NextResponse.json({ error: 'Requisition not found' }, { status: 404 }) }
@@ -58,22 +59,21 @@ export async function POST(
     // Validate supplier
     const [supplier] = await tx.select({ id: suppliers.id })
       .from(suppliers)
-      .where(eq(suppliers.id, body.supplierId))
+      .where(and(eq(suppliers.tenantId, session.user.tenantId), eq(suppliers.id, body.supplierId)))
 
     if (!supplier) return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
 
     // Get items to convert
     const reqItems = await tx.select()
       .from(purchaseRequisitionItems)
-      .where(eq(purchaseRequisitionItems.requisitionId, id))
+      .where(and(eq(purchaseRequisitionItems.tenantId, session.user.tenantId), eq(purchaseRequisitionItems.requisitionId, id)))
 
     // Filter to only unordered/partially ordered items
     const itemsToConvert = reqItems.filter(item => {
       if (body.itemIds?.length) {
         if (!body.itemIds.includes(item.id)) return false
       }
-      const remaining = parseFloat(item.quantity) - parseFloat(item.orderedQuantity)
-      return remaining > 0
+      return mills(item.quantity) > mills(item.orderedQuantity)
     })
 
     if (itemsToConvert.length === 0) {
@@ -103,8 +103,13 @@ export async function POST(
     requireBranchAccess(scopeOf(session), orderBranchId)
 
     // Create PO
+    await parents(tx, session.user.tenantId, session.user.id, body.supplierId)
     const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
+    const remainingQty = (l: typeof itemsToConvert[number]) => formatBaseQuantity(mills(l.quantity) - mills(l.orderedQuantity))
+    const snapshots = await selections(tx, client, session.user.tenantId, {}, itemsToConvert.map(l => ({
+      itemId: l.itemId, quantity: remainingQty(l), unitPrice: l.estimatedUnitPrice,
+    })))
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
       orderNo,
@@ -120,8 +125,8 @@ export async function POST(
 
     // Create PO items from requisition items
     const lineTotals: string[] = []
-    const poItems = itemsToConvert.map(item => {
-      const remaining = parseFloat(item.quantity) - parseFloat(item.orderedQuantity)
+    const poItems = itemsToConvert.map((item, index) => {
+      const remaining = remainingQty(item)
       const itemTotal = mulMoney(item.estimatedUnitPrice, remaining, currency)
       lineTotals.push(itemTotal)
 
@@ -130,7 +135,8 @@ export async function POST(
         purchaseOrderId: newOrder.id,
         itemId: item.itemId,
         itemName: item.itemName,
-        quantity: remaining.toString(),
+        ...snapshots[index],
+        quantity: remaining,
         unitPrice: toDbAmount(item.estimatedUnitPrice, currency, { integerDigits: 11 }),
         tax: toDbAmount('0', currency, { integerDigits: 11 }),
         total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
@@ -149,25 +155,24 @@ export async function POST(
         total: subtotalDb,
         updatedAt: new Date(),
       })
-      .where(eq(purchaseOrders.id, newOrder.id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, newOrder.id)))
 
     // Update ordered quantities on requisition items
     for (const item of itemsToConvert) {
-      const remaining = parseFloat(item.quantity) - parseFloat(item.orderedQuantity)
       await tx.update(purchaseRequisitionItems)
         .set({
-          orderedQuantity: (parseFloat(item.orderedQuantity) + remaining).toFixed(3),
+          orderedQuantity: item.quantity,
         })
-        .where(eq(purchaseRequisitionItems.id, item.id))
+        .where(and(eq(purchaseRequisitionItems.tenantId, session.user.tenantId), eq(purchaseRequisitionItems.id, item.id)))
     }
 
     // Check if all items are fully ordered
     const updatedItems = await tx.select()
       .from(purchaseRequisitionItems)
-      .where(eq(purchaseRequisitionItems.requisitionId, id))
+      .where(and(eq(purchaseRequisitionItems.tenantId, session.user.tenantId), eq(purchaseRequisitionItems.requisitionId, id)))
 
     const allOrdered = updatedItems.every(
-      item => parseFloat(item.orderedQuantity) >= parseFloat(item.quantity)
+      item => mills(item.orderedQuantity) >= mills(item.quantity)
     )
 
     await tx.update(purchaseRequisitions)
@@ -175,7 +180,7 @@ export async function POST(
         status: allOrdered ? 'ordered' : 'partially_ordered',
         updatedAt: new Date(),
       })
-      .where(eq(purchaseRequisitions.id, id))
+      .where(and(eq(purchaseRequisitions.tenantId, session.user.tenantId), eq(purchaseRequisitions.id, id)))
 
     logAndBroadcast(session.user.tenantId, 'purchase-requisition', 'updated', id)
     logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, { branchIds: [newOrder.branchId] })
@@ -187,6 +192,8 @@ export async function POST(
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

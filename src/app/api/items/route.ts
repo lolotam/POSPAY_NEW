@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { withTenant } from '@/lib/db'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { items, workOrderParts, workOrders, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, stockMovements, suppliers } from '@/lib/db/schema'
 import { eq, and, sql, or, ilike, inArray, lte, isNotNull } from 'drizzle-orm'
@@ -19,6 +19,15 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
+import { normalizeIdentifier } from '@/lib/uom/barcode'
+import {
+  assertItemIdentifierClaims,
+  ensureItemBaseForEffectiveWhole,
+  prelockItemNamespaces,
+  writeItemIdentifierAudit,
+} from '@/lib/uom/catalogue'
+import type { UomQueryable } from '@/lib/uom/resolve'
+import { uomErrorResponse } from '@/lib/uom/http'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -379,7 +388,7 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     let serviceCreated = false
-    const response = await withTenant(session!, async (db) => {
+    const response = await withTenantTransaction(session!, async (db, client) => {
       // Station 1.9b (review round 3, finding 1): the item catalog is shared
       // master data of the company, so the screen is company-only. A scoped
       // person is refused before the quota, before the body is read and
@@ -392,7 +401,7 @@ export async function POST(request: NextRequest) {
       const parsed = await validateBody(request, createItemSchema)
       if (!parsed.success) return parsed.response
       const {
-        name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers,
+        name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers, requiresWholeQuantity,
         // Salon station 4.2
         kind, durationMinutes,
         // Auto parts fields
@@ -425,6 +434,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: kindResult.error }, { status: 400 })
       }
       const isService = kindResult.kind === 'service'
+      // Station 6.1: serial tracking always requires whole physical quantities.
+      const effectiveWhole = isService ? false : Boolean(trackSerialNumbers || requiresWholeQuantity)
+      const normalizedBarcode = normalizeIdentifier(barcode)
+      const normalizedPlu = normalizeIdentifier(pluCode)
 
       // The currency of the tenant decides the number of decimals of every price below.
       const currency = await getTenantCurrency(db, session!.user.tenantId)
@@ -459,15 +472,6 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Pre-check barcode uniqueness for fast UX feedback (RLS scopes the query)
-      if (barcode) {
-        const existingBarcode = await db.query.items.findFirst({
-          where: eq(items.barcode, barcode),
-        })
-        if (existingBarcode) {
-          return NextResponse.json({ error: 'An item with this barcode already exists' }, { status: 400 })
-        }
-      }
 
       // Create item in transaction with re-verification to prevent race conditions
       const newItem = await db.transaction(async (tx) => {
@@ -481,15 +485,22 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // Re-verify barcode uniqueness inside transaction
-        if (barcode) {
-          const existingBarcodeInTx = await tx.query.items.findFirst({
-            where: eq(items.barcode, barcode),
-          })
-          if (existingBarcodeInTx) {
-            throw new Error('DUPLICATE_BARCODE')
-          }
-        }
+        // Station 6.1 (FR-073..FR-076): the tenant identifier namespace is
+        // locked in sorted order before the item is inserted, and all three
+        // identifier sources are rechecked under the lock.
+        await prelockItemNamespaces(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          [normalizedBarcode, normalizedPlu],
+          [unit || 'pcs'],
+        )
+        await assertItemIdentifierClaims(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          null,
+          normalizedBarcode,
+          normalizedPlu,
+        )
 
         // QA-021 (fix round 3): the supplier of an item has to be a supplier of
         // this company. A picker that showed another kind of record (a customer,
@@ -555,7 +566,7 @@ export async function POST(request: NextRequest) {
           tenantId: session!.user.tenantId,
           name,
           sku: sku || null,
-          barcode: barcode || null,
+          barcode: normalizedBarcode,
           categoryId: finalCategoryId,
           costPrice: costPriceAmount ? toDbAmount(costPriceAmount.value, currency, { integerDigits: 11 }) : '0',
           sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
@@ -564,6 +575,7 @@ export async function POST(request: NextRequest) {
           trackStock: isService ? false : (trackStock !== undefined ? trackStock : true),
           trackBatches: isService ? false : (trackBatches || false),
           trackSerialNumbers: isService ? false : (trackSerialNumbers || false),
+          requiresWholeQuantity: effectiveWhole,
           // Salon station 4.2
           kind: kindResult.kind,
           durationMinutes: kindResult.durationMinutes,
@@ -592,7 +604,7 @@ export async function POST(request: NextRequest) {
           availableFrom: availableFrom || null,
           availableTo: availableTo || null,
           // Supermarket fields
-          pluCode: pluCode || null,
+          pluCode: normalizedPlu,
           shelfLifeDays: shelfLifeDays || null,
           storageTemp: storageTemp || null,
           expiryDate: expiryDate || null,
@@ -601,6 +613,15 @@ export async function POST(request: NextRequest) {
           // Tax template
           taxTemplateId: taxTemplateId || null,
         }).returning()
+
+        // Station 6.1: an item that requires whole quantities starts with a
+        // whole base increment, whichever trigger created its base mapping.
+        await ensureItemBaseForEffectiveWhole(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          item.id,
+          effectiveWhole,
+        )
 
         if (defaultWarehouse) {
           await tx.insert(warehouseStock).values({
@@ -611,6 +632,20 @@ export async function POST(request: NextRequest) {
             minStock: String(initialMinStock),
             reorderQty: initialReorderQty ? String(initialReorderQty) : null,
             binLocation: initialBinLocation,
+          })
+        }
+
+        // Station 6.1 (FR-012/FR-076): identifier assignments are audited
+        // with actor, time and previous/new values.
+        if (normalizedBarcode || normalizedPlu) {
+          await writeItemIdentifierAudit(client as unknown as UomQueryable, {
+            tenantId: session!.user.tenantId,
+            userId: session!.user.id ?? null,
+            action: 'create',
+            itemId: item.id,
+            itemName: item.name,
+            previous: { barcode: null, pluCode: null },
+            next: { barcode: normalizedBarcode, pluCode: normalizedPlu },
           })
         }
 
@@ -630,6 +665,8 @@ export async function POST(request: NextRequest) {
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/items', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -649,9 +686,6 @@ export async function POST(request: NextRequest) {
     // Handle specific race condition errors
     if (message === 'DUPLICATE_SKU') {
       return NextResponse.json({ error: 'An item with this SKU already exists' }, { status: 400 })
-    }
-    if (message === 'DUPLICATE_BARCODE') {
-      return NextResponse.json({ error: 'An item with this barcode already exists' }, { status: 400 })
     }
     if (message === 'INVALID_SUPPLIER') {
       return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })

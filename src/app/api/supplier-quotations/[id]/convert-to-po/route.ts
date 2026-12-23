@@ -1,10 +1,9 @@
+import { historical, lockItems, parents, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems, purchaseOrders, purchaseOrderItems } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { and, eq } from 'drizzle-orm'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
@@ -25,7 +24,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
       // Station 1.9b, review round 2 (finding 1): a supplier quotation carries no
       // branch, so the conversion is a company-wide screen (OD-3). A scoped person
       // is refused before any read (B7): otherwise they could convert a quotation
@@ -50,7 +49,7 @@ export async function POST(
 
     const [quotation] = await tx.select()
       .from(supplierQuotations)
-      .where(eq(supplierQuotations.id, id))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
       .for('update')
 
     if (!quotation) return { error: NextResponse.json({ error: 'Quotation not found' }, { status: 404 }) }
@@ -60,7 +59,7 @@ export async function POST(
 
     const qItems = await tx.select()
       .from(supplierQuotationItems)
-      .where(eq(supplierQuotationItems.quotationId, id))
+      .where(and(eq(supplierQuotationItems.tenantId, session.user.tenantId), eq(supplierQuotationItems.quotationId, id)))
 
     if (qItems.length === 0) {
       return { error: NextResponse.json({ error: 'Quotation has no items' }, { status: 400 }) }
@@ -109,9 +108,11 @@ export async function POST(
     // location, so that branch has to be inside the scope of the person. The
     // check runs before the counter, so a refused request burns no order number.
     requireBranchAccess(scopeOf(session), orderBranchId)
+    await parents(tx, session.user.tenantId, session.user.id, quotation.supplierId)
 
     const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
+    await lockItems(tx, client, session.user.tenantId, qItems.flatMap(l => l.itemId ? [l.itemId] : []))
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
       orderNo,
@@ -137,6 +138,7 @@ export async function POST(
           purchaseOrderId: newOrder.id,
           itemId: item.itemId,
           itemName: item.itemName,
+          ...historical(item),
           quantity: item.quantity,
           unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
           tax: toDbAmount(item.tax, currency, { integerDigits: 11 }), // Keep legacy flat amount
@@ -159,7 +161,7 @@ export async function POST(
         convertedToPOId: newOrder.id,
         updatedAt: new Date(),
       })
-      .where(eq(supplierQuotations.id, id))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
 
     logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id)
     logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, { branchIds: [newOrder.branchId] })
@@ -171,6 +173,8 @@ export async function POST(
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

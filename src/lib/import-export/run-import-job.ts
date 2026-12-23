@@ -10,9 +10,19 @@ import { LookupCache, type LookupConfig } from './lookup-cache'
 import { type ParsedRow } from './import-utils'
 import { getJob, updateJob } from './import-job-store'
 import * as schema from '@/lib/db/schema'
-import { sql, and, eq } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { sql, and, eq, inArray, or } from 'drizzle-orm'
+import { applyItemBaseLabelChange, bumpDerivedPrices, lockItemUnits } from '@/lib/uom/catalogue'
+import { uomError } from '@/lib/uom/errors'
+import type { UomQueryable } from '@/lib/uom/resolve'
+import { isValidUuid } from '@/lib/uom/snapshot'
 import type { EntityType } from '@/lib/websocket/events'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { uomErrorCodeOf } from '@/lib/uom/error-code'
+import { identifierNamespaceEntries } from '@/lib/uom/barcode'
+import { unitCodeNamespaceEntries } from '@/lib/uom/unit-label'
+import { sortedNamespaceKeys, type UomNamespaceKind } from '@/lib/uom/locks'
+import { formatQuantityIncrement, parseQuantityIncrement } from '@/lib/uom/decimal'
 
 const BATCH_SIZE = 500
 
@@ -35,6 +45,7 @@ export interface ImportJobParams {
 interface ExistingItemState {
   id: string
   kind: 'product' | 'service'
+  trackSerialNumbers: boolean
   durationMinutes: number | null
 }
 
@@ -106,6 +117,7 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
       for (const field of lookupFields) {
         const lookup = field.lookup!
         const config: LookupConfig = {
+          tenantId,
           entity: lookup.entity,
           table: lookup.table,
           matchField: lookup.matchField,
@@ -174,11 +186,15 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
     const schemaTable = getSchemaTable(entityConfig.table)
     if (!schemaTable) throw new Error('Schema table not found')
 
+    let retried = -1
     for (let batchIdx = 0; batchIdx < batches.length; batchIdx++) {
       const batch = batches[batchIdx]
 
       try {
-        await withTenantTransaction(systemTenant(tenantId, 'the import job reads every branch'), async (db) => {
+        await withTenantTransaction(systemTenant(tenantId, 'the import job reads every branch'), async (db, client) => {
+          const targets = new Map<ParsedRow, string>()
+          if (isItemsImport) await stageItems(batch)
+
           // Auto-create helpers scoped to this transaction's db
           async function autoCreateLookup(field: EntityFieldConfig, rawValue: string): Promise<string | null> {
             const lookup = field.lookup!
@@ -203,42 +219,152 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             return null
           }
 
-          // Salon station 4.2: lock the item an update row points at and read
-          // the state the rules of a service need: the kind it has today and
-          // the duration it has today.
-          async function lockItemState(row: ParsedRow): Promise<ExistingItemState | null> {
-            const itemId = row.data.id as string | undefined
-            if (itemId) {
-              const [found] = await db
-                .select({
-                  id: schema.items.id,
-                  kind: schema.items.kind,
-                  durationMinutes: schema.items.durationMinutes,
-                })
-                .from(schema.items)
-                .where(eq(schema.items.id, itemId))
-                .for('update')
-              return found ?? null
+          let savepointSequence = 0
+          async function withSavepoint<T>(work: () => Promise<T>): Promise<T> {
+            const name = `uom_import_${batchIdx}_${savepointSequence++}`
+            await db.execute(sql.raw(`SAVEPOINT ${name}`))
+            try {
+              const result = await work()
+              await db.execute(sql.raw(`RELEASE SAVEPOINT ${name}`))
+              return result
+            } catch (error) {
+              try {
+                await db.execute(sql.raw(`ROLLBACK TO SAVEPOINT ${name}`))
+                await db.execute(sql.raw(`RELEASE SAVEPOINT ${name}`))
+              } catch {
+                // The outer transaction is already unusable; report the original failure.
+              }
+              throw error
             }
+          }
 
-            for (const matchField of entityConfig.uniqueMatchFields ?? []) {
-              const matchValue = row.data[matchField] as string | undefined
-              if (!matchValue) continue
-              const dbField = schema.items[matchField as keyof typeof schema.items]
-              if (!dbField) continue
-              const [found] = await db
-                .select({
-                  id: schema.items.id,
-                  kind: schema.items.kind,
-                  durationMinutes: schema.items.durationMinutes,
-                })
-                .from(schema.items)
-                .where(sql`${dbField} = ${matchValue}`)
-                .for('update')
-              if (found) return found
+          // T044: acquire the sorted identifier and unit namespace locks of the
+          // whole batch before auto-creating lookups or writing tracked rows.
+          async function stageItems(rows: ParsedRow[]) {
+            const entries: Array<{ kind: UomNamespaceKind; value: string }> = []
+            const labels = new Set<string>()
+            const values = (key: string) => rows.map(r => String(r.data[key] ?? '')).filter(Boolean)
+            const { items } = schema
+            const discover = () => db.select({
+              id: items.id, sku: items.sku, barcode: items.barcode, plu: items.pluCode, unit: items.unit,
+            }).from(items).where(and(eq(items.tenantId, tenantId), or(
+              inArray(items.id, values('id').filter(isValidUuid)),
+              inArray(items.sku, values('sku')), inArray(items.barcode, values('barcode')),
+            ))).orderBy(items.id)
+            const found = mode === 'update' ? await discover() : []
+            for (const old of found) {
+              entries.push(...identifierNamespaceEntries([old.barcode, old.plu]))
+              if (old.sku) entries.push({ kind: 'item-match', value: old.sku })
+              labels.add(old.unit || 'pcs')
             }
+            for (const field of lookupFields) {
+              for (const name of values(field.key)) {
+                entries.push({ kind: 'lookup', value: field.lookup!.table + ':' + name.trim().toLowerCase() })
+              }
+            }
+            for (const row of rows) {
+              const barcode = row.data.barcode == null ? null : String(row.data.barcode)
+              const pluCode = row.data.pluCode == null ? null : String(row.data.pluCode)
+              entries.push(...identifierNamespaceEntries([barcode, pluCode]))
+              const unitRaw = row.data.unit == null ? '' : String(row.data.unit).trim()
+              if (unitRaw || mode === 'insert') labels.add(unitRaw || 'pcs')
+              if (row.data.sku) entries.push({ kind: 'item-match', value: String(row.data.sku) })
+              if (mode === 'insert') {
+                targets.set(row, randomUUID())
+                continue
+              }
+              const match = row.data.id
+                ? found.find(x => x.id === String(row.data.id).toLowerCase())
+                : (row.data.sku ? found.find(x => x.sku === row.data.sku) : undefined)
+                  || (barcode && found.find(x => x.barcode === barcode))
+              if (match) targets.set(row, match.id)
+            }
+            for (const label of labels) entries.push(...unitCodeNamespaceEntries(label))
+            for (const key of sortedNamespaceKeys(tenantId, entries)) {
+              await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`)
+            }
+            const ids = [...new Set(targets.values())]
+            if (mode === 'update') {
+              await db.select({ id: items.id }).from(items)
+                .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids)))
+                .orderBy(items.id).for('update')
+              if (JSON.stringify(await discover()) !== JSON.stringify(found)) throw uomError('UOM_CONFIG_STALE')
+            }
+            await lockItemUnits(db, tenantId, mode === 'update' ? ids : [], [...labels])
+            if (mode === 'update' && ids.length && values('unit').length) {
+              const stock = schema.warehouseStock
+              const serial = schema.itemSerialNumbers
+              await db.select({ id: stock.id }).from(stock)
+                .where(and(eq(stock.tenantId, tenantId), inArray(stock.itemId, ids)))
+                .orderBy(stock.itemId, stock.warehouseId).for('update')
+              await db.select({ id: serial.id }).from(serial)
+                .where(and(eq(serial.tenantId, tenantId), inArray(serial.itemId, ids)))
+                .orderBy(serial.id).for('update')
+            }
+            // Another batch could have created a missing name since phase one.
+            const fresh = new LookupCache(getSchemaTable)
+            for (const field of lookupFields) {
+              const names = values(field.key)
+              if (names.length) resolvedLookups.set(field.key,
+                await fresh.getBatch(lookupConfigs.get(field.key)!, names, db))
+            }
+          }
 
-            return null
+          // T044: a whole-quantity item keeps a whole base increment, which the
+          // compatibility insert trigger does not derive from the flag.
+          async function ensureImportedWholeBases(insertedRows: Array<Record<string, unknown>>): Promise<void> {
+            if (!isItemsImport) return
+            for (const insertedRow of insertedRows) {
+              const flag = insertedRow.requiresWholeQuantity
+              const wantsWhole = flag === true || flag === 'true'
+              const itemId = typeof insertedRow.id === 'string' ? insertedRow.id : null
+              if (!wantsWhole || !itemId) continue
+              const [base] = await db
+                .select({
+                  id: schema.itemUnits.id,
+                  unitId: schema.itemUnits.unitId,
+                  quantityIncrement: schema.itemUnits.quantityIncrement,
+                })
+                .from(schema.itemUnits)
+                .where(and(
+                  eq(schema.itemUnits.tenantId, tenantId),
+                  eq(schema.itemUnits.itemId, itemId),
+                  eq(schema.itemUnits.isBase, true),
+                  eq(schema.itemUnits.isActive, true),
+                ))
+                .limit(1)
+              if (!base) continue
+              if (formatQuantityIncrement(parseQuantityIncrement(base.quantityIncrement)) === '1.0000') continue
+              await db.delete(schema.itemUnits).where(and(
+                eq(schema.itemUnits.tenantId, tenantId),
+                eq(schema.itemUnits.id, base.id),
+                eq(schema.itemUnits.itemId, itemId),
+              ))
+              await db.insert(schema.itemUnits).values({
+                tenantId,
+                itemId,
+                unitId: base.unitId,
+                conversionFactor: '1',
+                quantityIncrement: '1.0000',
+                isBase: true,
+                allowPurchase: true,
+                allowSale: true,
+                allowConsumption: true,
+                isDefaultPurchase: false,
+                isDefaultSale: false,
+                isActive: true,
+                version: 1,
+              })
+            }
+          }
+
+          // A repeated row sees earlier writes, but can only address its locked ID.
+          async function readTarget(row: ParsedRow) {
+            const id = targets.get(row)
+            if (!id) return null
+            const [item] = await db.select().from(schema.items)
+              .where(and(eq(schema.items.tenantId, tenantId), eq(schema.items.id, id)))
+            return item
           }
 
           // Salon station 4.2: a product that becomes a service may not keep
@@ -314,7 +440,7 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
 
               if (field.type === 'lookup' && field.lookup) {
                 const resolvedMap = resolvedLookups.get(field.key)
-                let resolved = resolvedMap?.get(String(rawValue).toLowerCase())
+                let resolved = resolvedMap?.get(String(rawValue).trim().toLowerCase())
                 if (!resolved) {
                   const createdId = await autoCreateLookup(field, String(rawValue))
                   if (createdId) resolved = createdId
@@ -343,6 +469,9 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
                 skipped++
                 return { values: null, compatRaw: '' }
               }
+              if (mode === 'insert') values.id = targets.get(parsedRow)
+              const serial = values.trackSerialNumbers ?? existingItem?.trackSerialNumbers
+              if (serial === true || serial === 'true') values.requiresWholeQuantity = true
             }
 
             return { values, compatRaw }
@@ -395,17 +524,24 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             // Batch insert plain rows
             if (plainRows.length > 0) {
               try {
-                await db.insert(schemaTable).values(plainRows.map(r => r.values))
+                await withSavepoint(async () => {
+                  const inserted = await db.insert(schemaTable).values(plainRows.map(r => r.values)).returning() as Array<Record<string, unknown>>
+                  if (isItemsImport) await ensureImportedWholeBases(inserted)
+                })
                 imported += plainRows.length
               } catch {
-                // Fallback to row-by-row
+                // Fallback to row-by-row. Each row runs in its own savepoint so
+                // a refused row does not abort the batch transaction.
                 for (const row of plainRows) {
                   try {
-                    await db.insert(schemaTable).values(row.values)
+                    await withSavepoint(async () => {
+                      const inserted = await db.insert(schemaTable).values(row.values).returning() as Array<Record<string, unknown>>
+                      if (isItemsImport) await ensureImportedWholeBases(inserted)
+                    })
                     imported++
                   } catch (rowErr) {
                     skipped++
-                    errors.push({ row: row.rowIndex, message: 'Insert failed' })
+                    errors.push({ row: row.rowIndex, message: failureMessage('Insert failed', rowErr) })
                     if (!skipErrors) throw rowErr
                   }
                 }
@@ -415,14 +551,18 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             // Row-by-row for rows with compatibility data
             for (const row of rowsWithCompat) {
               try {
-                const insertResult = await db.insert(schemaTable).values(row.values).returning() as { id: string }[]
+                const insertResult = await withSavepoint(async () => {
+                  const inserted = await db.insert(schemaTable).values(row.values).returning() as Array<{ id: string; requiresWholeQuantity?: unknown }>
+                  if (isItemsImport) await ensureImportedWholeBases(inserted as Array<Record<string, unknown>>)
+                  return inserted
+                })
                 imported++
                 if (row.compatRaw && insertResult[0]?.id) {
                   await insertCompatibility(insertResult[0].id, row.compatRaw, row.rowIndex)
                 }
               } catch (rowErr) {
                 skipped++
-                errors.push({ row: row.rowIndex, message: 'Insert failed' })
+                errors.push({ row: row.rowIndex, message: failureMessage('Insert failed', rowErr) })
                 if (!skipErrors) throw rowErr
               }
             }
@@ -430,68 +570,100 @@ export async function runImportJob(params: ImportJobParams): Promise<void> {
             // Update mode: row-by-row
             for (const parsedRow of batch) {
               try {
-                // Salon station 4.2: the rules of a service need the state of
-                // the item the row points at, so the row is locked and read
-                // before the values are built.
-                const existingItem = isItemsImport ? await lockItemState(parsedRow) : null
-                const { values } = await buildRowValues(parsedRow, existingItem)
-                if (!values) continue
+                const outcome = await withSavepoint(async () => {
+                  const existingItem = isItemsImport ? await readTarget(parsedRow) : null
+                  if (isItemsImport && !existingItem) return 'not-found' as const
+                  const { values } = await buildRowValues(parsedRow, existingItem)
+                  if (!values) return 'handled' as const
 
-                // A product that becomes a service may not keep a stock, a
-                // batch or a serial number. The row is skipped with an error.
-                if (
-                  isItemsImport &&
-                  existingItem &&
-                  existingItem.kind === 'product' &&
-                  values.kind === 'service' &&
-                  await blocksServiceConversion(existingItem.id)
-                ) {
+                  // A product that becomes a service may not keep a stock, a
+                  // batch or a serial number. The row is skipped with an error.
+                  if (
+                    isItemsImport &&
+                    existingItem &&
+                    existingItem.kind === 'product' &&
+                    values.kind === 'service' &&
+                    await blocksServiceConversion(existingItem.id)
+                  ) {
+                    return 'service-blocked' as const
+                  }
+                  let switched = false
+                  if (existingItem && typeof values.unit === 'string' && values.unit !== existingItem.unit) {
+                    const whole = values.requiresWholeQuantity ?? existingItem.requiresWholeQuantity
+                    const change = await applyItemBaseLabelChange(client as unknown as UomQueryable,
+                      { tenantId, userId }, {
+                        itemId: existingItem.id, itemName: existingItem.name, desiredLabel: values.unit,
+                        effectiveWhole: whole === true || whole === 'true',
+                        previousUnitLabel: existingItem.unit || 'pcs',
+                        previousRequiresWholeQuantity: existingItem.requiresWholeQuantity,
+                      })
+                    switched = change.switched
+                  }
+                  const id = existingItem?.id ?? (parsedRow.data.id as string)
+                  if (id) {
+                    const updatedRows = await db.update(schemaTable)
+                      .set(values)
+                      .where(and(
+                        eq(schemaTable.tenantId, tenantId),
+                        sql`${schemaTable['id' as keyof typeof schemaTable]} = ${id}`
+                      ))
+                      .returning() as Array<Record<string, unknown>>
+                    if (updatedRows.length === 0) return 'not-found' as const
+                    if (existingItem && !switched) {
+                      await bumpDerivedPrices(db, tenantId, id, existingItem.sellingPrice, String(updatedRows[0].sellingPrice))
+                    }
+                    return 'imported' as const
+                  }
+                  if (entityConfig.uniqueMatchFields) {
+                    for (const matchField of entityConfig.uniqueMatchFields) {
+                      const matchValue = parsedRow.data[matchField] as string
+                      if (!matchValue) continue
+                      const dbField = schemaTable[matchField as keyof typeof schemaTable]
+                      if (!dbField) continue
+                      const result = await db.update(schemaTable)
+                        .set(values)
+                        .where(and(
+                          eq(schemaTable.tenantId, tenantId),
+                          sql`${dbField} = ${matchValue}`
+                        ))
+                        .returning() as Array<Record<string, unknown>>
+                      if (result.length > 0) {
+                        return 'imported' as const
+                      }
+                    }
+                    return 'not-found' as const
+                  }
+                  return 'handled' as const
+                })
+                if (outcome === 'imported') {
+                  imported++
+                } else if (outcome === 'not-found') {
+                  skipped++
+                  errors.push({ row: parsedRow.rowIndex, message: 'No matching record found' })
+                } else if (outcome === 'service-blocked') {
                   skipped++
                   errors.push({
                     row: parsedRow.rowIndex,
                     message: 'The item still has stock, batches or serial numbers, so it cannot become a service',
                   })
-                  continue
-                }
-                const id = parsedRow.data.id as string
-                if (id) {
-                  await db.update(schemaTable)
-                    .set(values)
-                    .where(sql`${schemaTable['id' as keyof typeof schemaTable]} = ${id}`)
-                  imported++
-                } else if (entityConfig.uniqueMatchFields) {
-                  let matched = false
-                  for (const matchField of entityConfig.uniqueMatchFields) {
-                    const matchValue = parsedRow.data[matchField] as string
-                    if (matchValue) {
-                      const dbField = schemaTable[matchField as keyof typeof schemaTable]
-                      if (dbField) {
-                        const result = await db.update(schemaTable)
-                          .set(values)
-                          .where(sql`${dbField} = ${matchValue}`)
-                          .returning()
-                        if ((result as unknown[]).length > 0) {
-                          matched = true
-                          imported++
-                          break
-                        }
-                      }
-                    }
-                  }
-                  if (!matched) {
-                    skipped++
-                    errors.push({ row: parsedRow.rowIndex, message: 'No matching record found' })
-                  }
                 }
               } catch (err) {
                 skipped++
-                errors.push({ row: parsedRow.rowIndex, message: 'Update failed' })
+                errors.push({ row: parsedRow.rowIndex, message: failureMessage('Update failed', err) })
                 if (!skipErrors) throw err
               }
             }
           }
         })
       } catch (batchErr) {
+        if (uomErrorCodeOf(batchErr) === 'UOM_CONFIG_STALE') {
+          if (retried !== batchIdx) {
+            retried = batchIdx
+            batchIdx--
+            continue
+          }
+          throw batchErr
+        }
         // If skipErrors is false, the batch threw — stop processing
         if (!skipErrors) {
           updateJob(jobId, {
@@ -683,6 +855,11 @@ function parseCompatibleModels(raw: string): { makeName: string; modelName?: str
     const modelName = parts.slice(1).join(' ') || undefined
     return { makeName, modelName, yearFrom, yearTo }
   }).filter(e => e.makeName)
+}
+
+function failureMessage(prefix: 'Insert failed' | 'Update failed', error: unknown): string {
+  const code = uomErrorCodeOf(error)
+  return code ? `${prefix}: ${code}` : prefix
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {

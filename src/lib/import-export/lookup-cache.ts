@@ -1,6 +1,7 @@
 // Lookup cache for import operations - optimized for batch resolution
 // Uses in-memory cache with TTL and automatic batching to reduce database queries
 import { logError } from '@/lib/ai/error-logger'
+import { eq } from 'drizzle-orm'
 
 export interface LookupCacheOptions {
   ttl?: number // Cache TTL in milliseconds (default: 5 minutes)
@@ -8,6 +9,7 @@ export interface LookupCacheOptions {
 }
 
 export interface LookupConfig {
+  tenantId: string
   entity: string // e.g., 'categories'
   table: string // DB table name
   matchField: string // Field to match against (e.g., 'name')
@@ -191,7 +193,7 @@ export class LookupCache {
   }
 
   private getCacheKey(config: LookupConfig): string {
-    return `${config.table}:${config.matchField}:${config.valueField}`
+    return `${config.tenantId}:${config.table}:${config.matchField}:${config.valueField}`
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -274,8 +276,8 @@ export class LookupCache {
       const results = await db.select({
         matchValue: matchField,
         resolvedValue: schemaTable[config.valueField as keyof typeof schemaTable]
-      }).from(schemaTable)
-      
+      }).from(schemaTable).where(eq(schemaTable.tenantId, config.tenantId))
+
       // Build result map
       const result = new Map<string, string>()
       const normalizedResults = new Map<string, string>()

@@ -98,8 +98,6 @@
   "app/api/items/[id]/reservations/route.ts": 1,
   "app/api/items/[id]/route.ts": 1,
   "app/api/items/[id]/serial-numbers/route.ts": 1,
-  "app/api/items/[id]/warehouse-stock/route.ts": 1,
-  "app/api/items/bulk-price-update/route.ts": 1,
   "app/api/label-settings/route.ts": 1,
   "app/api/labor-guides/[id]/route.ts": 4,
   "app/api/labor-guides/route.ts": 1,

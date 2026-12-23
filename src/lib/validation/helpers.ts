@@ -7,7 +7,7 @@ import type { FieldIssue } from '@/lib/errors/contract'
 type ValidationSuccess<T> = { success: true; data: T }
 type ValidationFailure = { success: false; response: NextResponse }
 type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
-type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[]; preserveNullFields?: readonly string[]; preserveIdentifierFields?: readonly string[]; strictBody?: boolean }
+type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[]; preserveNullFields?: readonly string[]; preserveIdentifierFields?: readonly string[]; strictBody?: boolean; checkRaw?: (body: unknown) => NextResponse | null }
 
 /** The refusal of the validator, as the contract describes it. */
 type ZodIssue = ZodError['issues'][number]
@@ -76,6 +76,10 @@ export async function validateBody<T>(
       ),
     }
   }
+
+  const refusal = options?.checkRaw?.(rawBody)
+  if (refusal) return { success: false, response: refusal }
+
 
   // Strip empty strings and (unless keepNulls is true) null values before Zod parses
   const preprocessed = options?.strictBody ? rawBody : stripNullValues(rawBody, options)

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { withTenant } from '@/lib/db'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers, commissionServiceOverrides } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -24,6 +24,19 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { lockKeysOfUrls, lockRowsNamingUrl } from '@/lib/files/reuse-lock'
+import { normalizeIdentifier } from '@/lib/uom/barcode'
+import {
+  applyItemBaseLabelChange,
+  assertItemIdentifierClaims,
+  assertWholeQuantityMappings,
+  bumpDerivedPrices,
+  lockItemUnits,
+  prelockItemNamespaces,
+  writeItemIdentifierAudit,
+} from '@/lib/uom/catalogue'
+import type { UomQueryable } from '@/lib/uom/resolve'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { uomError } from '@/lib/uom/errors'
 
 // GET single item
 export async function GET(
@@ -104,7 +117,7 @@ export async function PUT(
     // the whole request (withTenant is the outer transaction).
     let releasedImage: { url: string; size: number } | null = null
     let serviceChanged = false
-    const response = await withTenant(session!, async (db) => {
+    const response = await withTenantTransaction(session!, async (db, client) => {
       // Station 1.9b (review round 3, finding 1): the item catalog is shared
       // master data of the company, so the screen is company-only. A scoped
       // person is refused before the body is read and before any query
@@ -117,7 +130,7 @@ export async function PUT(
       const parsed = await validateBody(request, updateItemSchema, { preserveBlankFields: ['imageUrl'] })
       if (!parsed.success) return parsed.response
       const {
-        name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackBatches, trackSerialNumbers, expectedUpdatedAt,
+        name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackBatches, trackSerialNumbers, requiresWholeQuantity, expectedUpdatedAt,
         // Stock fields: they are read to refuse a service, never written for a product.
         currentStock, minStock, reorderQty, binLocation,
         // Salon station 4.2
@@ -175,6 +188,27 @@ export async function PUT(
           await lockKeysOfUrls(tx as unknown as TenantDb, session!.user.tenantId, [imageUrl])
         }
 
+        // Station 6.1 (LOCK_ORDER 10a then 11a): discover the identifiers and
+        // unit labels this update touches, lock their namespaces in sorted
+        // order, then lock the item row and verify the discovery is current.
+        const [discovery] = await tx
+          .select()
+          .from(items)
+          .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
+        if (!discovery) {
+          throw new Error('NOT_FOUND')
+        }
+        const discoveryBarcode = normalizeIdentifier(discovery.barcode)
+        const discoveryPlu = normalizeIdentifier(discovery.pluCode)
+        const finalBarcode = normalizeIdentifier(barcode)
+        const finalPlu = pluCode === undefined ? discoveryPlu : normalizeIdentifier(pluCode)
+        await prelockItemNamespaces(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          [discoveryBarcode, discoveryPlu, finalBarcode, finalPlu],
+          unit === undefined ? [discovery.unit] : [discovery.unit, unit],
+        )
+
         // Lock and get current item (RLS scopes the query)
         const [currentItem] = await tx
           .select()
@@ -184,6 +218,12 @@ export async function PUT(
 
         if (!currentItem) {
           throw new Error('NOT_FOUND')
+        }
+        if (
+          normalizeIdentifier(currentItem.barcode) !== discoveryBarcode
+          || normalizeIdentifier(currentItem.pluCode) !== discoveryPlu
+        ) {
+          throw uomError('UOM_CONFIG_STALE')
         }
 
         // Store old prices for post-update anomaly detection
@@ -305,18 +345,53 @@ export async function PUT(
           }
         }
 
-        // Check for duplicate barcode (excluding current item) - RLS scopes
-        if (barcode) {
-          const existingBarcode = await tx.query.items.findFirst({
-            where: and(
-              eq(items.barcode, barcode),
-              ne(items.id, id)
-            ),
-          })
-          if (existingBarcode) {
-            throw new Error('DUPLICATE_BARCODE')
-          }
+        // Station 6.1: identifier claims are checked under the tenant locks;
+        // a base label change replaces only an unused single-mapping base.
+        const finalTrackSerialNumbers = kindResult.kind === 'service'
+          ? false
+          : (trackSerialNumbers !== undefined ? Boolean(trackSerialNumbers) : Boolean(currentItem.trackSerialNumbers))
+        const finalRequiresWholeQuantity = kindResult.kind === 'service'
+          ? false
+          : Boolean(finalTrackSerialNumbers || (requiresWholeQuantity !== undefined
+            ? requiresWholeQuantity
+            : currentItem.requiresWholeQuantity))
+
+        if (finalBarcode !== discoveryBarcode || finalPlu !== discoveryPlu) {
+          await assertItemIdentifierClaims(
+            client as unknown as UomQueryable,
+            session!.user.tenantId,
+            id,
+            finalBarcode,
+            finalPlu,
+          )
         }
+
+        let finalUnitLabel = currentItem.unit || 'pcs'
+        const tenantDb = tx as unknown as TenantDb
+        await lockItemUnits(tenantDb, session!.user.tenantId, [id], unit === undefined ? [] : [unit || 'pcs'])
+        let switched = false
+        if (unit !== undefined) {
+          finalUnitLabel = unit || 'pcs'
+          const change = await applyItemBaseLabelChange(
+            client as unknown as UomQueryable,
+            { tenantId: session!.user.tenantId, userId: session!.user.id ?? null },
+            {
+              itemId: id,
+              itemName: currentItem.name,
+              desiredLabel: finalUnitLabel,
+              effectiveWhole: finalRequiresWholeQuantity,
+              previousUnitLabel: currentItem.unit || 'pcs',
+              previousRequiresWholeQuantity: Boolean(currentItem.requiresWholeQuantity),
+            },
+          )
+          switched = change.switched
+        }
+        await assertWholeQuantityMappings(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          id,
+          finalRequiresWholeQuantity,
+        )
 
         // QA-021 (fix round 3): the supplier of an item has to be a supplier of
         // this company. A picker that showed another kind of record (a customer,
@@ -341,16 +416,17 @@ export async function PUT(
           .set({
             name,
             sku: sku || null,
-            barcode: barcode || null,
+            barcode: finalBarcode,
             categoryId: categoryId || null,
             costPrice: costPriceAmount ? toDbAmount(costPriceAmount.value, currency, { integerDigits: 11 }) : '0',
             sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
-            unit: unit || 'pcs',
+            unit: finalUnitLabel,
             isActive: isActive !== undefined ? isActive : true,
             // A service is never stock-tracked, so the three flags are forced off.
             trackStock: kindResult.kind === 'service' ? false : (trackStock !== undefined ? trackStock : true),
             trackBatches: kindResult.kind === 'service' ? false : (trackBatches !== undefined ? trackBatches : undefined),
-            trackSerialNumbers: kindResult.kind === 'service' ? false : (trackSerialNumbers !== undefined ? trackSerialNumbers : undefined),
+            trackSerialNumbers: finalTrackSerialNumbers,
+            requiresWholeQuantity: finalRequiresWholeQuantity,
             // Salon station 4.2
             kind: kindResult.kind,
             // A service that becomes a product loses its duration.
@@ -380,7 +456,7 @@ export async function PUT(
             availableFrom: availableFrom !== undefined ? (availableFrom || null) : undefined,
             availableTo: availableTo !== undefined ? (availableTo || null) : undefined,
             // Supermarket fields
-            pluCode: pluCode !== undefined ? (pluCode || null) : undefined,
+            pluCode: finalPlu,
             shelfLifeDays: shelfLifeDays !== undefined ? (shelfLifeDays || null) : undefined,
             storageTemp: storageTemp !== undefined ? (storageTemp || null) : undefined,
             expiryDate: expiryDate !== undefined ? (expiryDate || null) : undefined,
@@ -392,6 +468,23 @@ export async function PUT(
           })
           .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
           .returning()
+        if (!switched) {
+          await bumpDerivedPrices(tenantDb, session!.user.tenantId, id, currentItem.sellingPrice, updated.sellingPrice)
+        }
+
+        // Station 6.1 (FR-012/FR-076): an identifier change is audited with
+        // actor, time and previous/new values.
+        if (finalBarcode !== discoveryBarcode || finalPlu !== discoveryPlu) {
+          await writeItemIdentifierAudit(client as unknown as UomQueryable, {
+            tenantId: session!.user.tenantId,
+            userId: session!.user.id ?? null,
+            action: 'update',
+            itemId: id,
+            itemName: currentItem.name,
+            previous: { barcode: discoveryBarcode, pluCode: discoveryPlu },
+            next: { barcode: finalBarcode, pluCode: finalPlu },
+          })
+        }
 
         // Log cost change if costPrice was manually adjusted
         const newCostPriceText = costPriceAmount ? costPriceAmount.value : '0'
@@ -485,6 +578,8 @@ export async function PUT(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/items/[id]', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -517,9 +612,6 @@ export async function PUT(
     }
     if (message === 'DUPLICATE_SKU') {
       return NextResponse.json({ error: 'An item with this SKU already exists' }, { status: 400 })
-    }
-    if (message === 'DUPLICATE_BARCODE') {
-      return NextResponse.json({ error: 'An item with this barcode already exists' }, { status: 400 })
     }
     if (message === 'INVALID_SUPPLIER') {
       return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })

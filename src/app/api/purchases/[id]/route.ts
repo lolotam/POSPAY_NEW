@@ -1,3 +1,9 @@
+import { linkedDraft, submitLinked } from '@/lib/uom/purchase-invoice'
+import { costCenters } from '@/lib/db/schema'
+import { postStock, prepareStock, supplierCosts } from '@/lib/uom/purchase-stock'
+import { basis, check } from '@/lib/uom/cost'
+import { commercial, totals, historical, parents, purchaseTransaction, uomErrorResponse } from '@/lib/uom/purchase'
+import { getTableColumns } from 'drizzle-orm'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
@@ -9,12 +15,11 @@ import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
-import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { parseSerialNumberInput, checkDuplicateSerials } from '@/lib/inventory/serial-numbers'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
@@ -90,8 +95,7 @@ export async function GET(
     // Get items
     const items = await db
       .select({
-        id: purchaseItems.id,
-        itemId: purchaseItems.itemId,
+        ...getTableColumns(purchaseItems),
         itemName: purchaseItems.itemName,
         catalogItemName: itemsTable.name,
         itemSku: itemsTable.sku,
@@ -285,6 +289,7 @@ export async function PUT(
         .select({ id: stockMovements.id })
         .from(stockMovements)
         .where(and(
+          eq(stockMovements.tenantId, session.user.tenantId),
           eq(stockMovements.referenceType, 'purchase'),
           eq(stockMovements.referenceId, id),
           eq(stockMovements.type, 'in')
@@ -394,6 +399,7 @@ export async function PUT(
                     updatedAt: new Date(),
                   })
                   .where(and(
+                    eq(itemSupplierCosts.tenantId, session.user.tenantId),
                     eq(itemSupplierCosts.itemId, item.itemId),
                     eq(itemSupplierCosts.supplierId, currentPurchase.supplierId)
                   ))
@@ -526,7 +532,7 @@ export async function PUT(
   if (status === 'pending') {
     let result
     try {
-      result = await withAuthTenantTransaction(async (session, tx) => {
+      result = await purchaseTransaction(async (session, tx, client) => {
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
       requestTenantId = session.user.tenantId
@@ -543,6 +549,7 @@ export async function PUT(
       const acctError = await requireAccountingConfig(tx, session.user.tenantId, 'purchase', { readThroughHandle: true })
       if (acctError) return { error: acctError }
 
+      const linked = await linkedDraft(tx, session, id)
       // Issue #39: Lock purchase row with FOR UPDATE to prevent race conditions
       const [currentPurchase] = await tx
         .select()
@@ -573,6 +580,8 @@ export async function PUT(
         return { error: NextResponse.json({ error: 'Only draft purchases can be submitted' }, { status: 400 }) }
       }
 
+      check(!currentPurchase.purchaseOrderId || linked)
+      await parents(tx, session.user.tenantId, session.user.id, currentPurchase.supplierId)
       // Station 1.8: the movements of this submission come from the stock
       // location that receives the goods, and that stock location has to sit
       // on the branch of the invoice itself.
@@ -597,11 +606,19 @@ export async function PUT(
         throw error
       }
 
+      if (linked) {
+        check(!Object.keys(itemSerials).length && (!supplierId || supplierId === currentPurchase.supplierId)
+          && (!warehouseId || warehouseId === currentPurchase.warehouseId))
+        const data = await submitLinked(tx, linked, session.user.id, currency)
+        return { data, tenantId: session.user.tenantId, userId: session.user.id, supplierId: data.supplierId }
+      }
+
       // Recalculate totals from items (dual mode: template or manual flat tax)
       const purchaseItemsList = await tx
         .select()
         .from(purchaseItems)
         .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
+        .orderBy(purchaseItems.id).for('update')
 
       // Salon 4.2: services carry no stock.
       const purchasedItemIds = purchaseItemsList
@@ -618,35 +635,36 @@ export async function PUT(
       // Try template-based tax calculation
       const lineItems = purchaseItemsList.map(item => ({
         itemId: item.itemId,
-        lineTotal: parseFloat(item.quantity) * parseFloat(item.unitPrice),
+        lineTotal: commercial(item, item.quantity, currency),
       }))
-      const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
+      const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase', result: 'exact' })
 
-      let subtotal: number, taxAmount: number, total: number
-      let purchaseTaxBreakdown: typeof taxResult.taxBreakdown | null = null
-
-      if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
-        subtotal = taxResult.subtotal
-        taxAmount = taxResult.totalTax
-        total = taxResult.total
-        purchaseTaxBreakdown = taxResult.taxBreakdown
-      } else {
-        // Manual flat tax fallback
-        const subtotalStr = sumMoney(
-          purchaseItemsList.map((item) => mulMoney(item.unitPrice, item.quantity, currency)),
-          currency,
-        )
-        const taxStr = sumMoney(
-          purchaseItemsList.map((item) => moneyText(item.tax, currency)),
-          currency,
-        )
-        subtotal = Number(subtotalStr)
-        taxAmount = Number(taxStr)
-        total = Number(addMoney(subtotalStr, taxStr, currency))
+      const { tenantId, id: actor } = session.user
+      const direct = purchaseItemsList.map((line, index) => {
+        historical(line)
+        const tax = taxResult.perItemTax[index]
+        const serialNumbers = (itemSerials[line.id] || (line.itemId && itemSerials[line.itemId]) || '')
+          .split(/[,\n]/).flatMap(parseSerialNumberInput)
+        const value = basis(commercial(line, line.quantity, currency), currency,
+          tax.taxTemplateId != null ? tax.taxAmount : line.tax, tax.taxBreakdown)
+        return { itemId: line.itemId, purchaseItemId: line.id, quantity: line.baseQuantity ?? line.quantity, value, serialNumbers }
+      })
+      const { subtotal, taxAmount, total, taxBreakdown } = totals(direct.map(row => row.value), currency)
+      const structured = purchaseItemsList.some(l => l.itemUnitId)
+      if (currentPurchase.warehouseId && structured) {
+        const site = { ...currentPurchase, warehouseId: currentPurchase.warehouseId }
+        const locks = await prepareStock(tx, client, site, purchasedItemIds, direct.flatMap(l => l.serialNumbers), [])
+        const posted = direct.filter(l => l.itemId && locks.catalogue.get(l.itemId)?.trackStock)
+        for (const line of direct) {
+          const amounts = totals([line.value], currency)
+          await tx.update(purchaseItems).set({ stockPosted: posted.includes(line), allocatedComponents: line.value,
+            total: line.value.total, taxAmount: amounts.taxAmount, taxBreakdown: amounts.taxBreakdown }).where(and(eq(purchaseItems.tenantId, tenantId), eq(purchaseItems.id, line.purchaseItemId)))
+        }
+        await postStock(tx, site, locks, posted, id, currentPurchase.purchaseNo, actor)
+        await supplierCosts(tx, tenantId, currentPurchase.supplierId, id, direct)
       }
-
       // Update supplier balance with audit trail (increase what we owe them)
-      if (currentPurchase.supplierId && total > 0) {
+      if (currentPurchase.supplierId && compareMoney(total, '0', currency) > 0) {
         // Get current supplier balance BEFORE update
         const [currentSupplier] = await tx
           .select({ balance: suppliers.balance })
@@ -679,7 +697,7 @@ export async function PUT(
 
       // Update warehouse stock for each item
       const effectiveWarehouseId = currentPurchase.warehouseId
-      if (effectiveWarehouseId) {
+      if (effectiveWarehouseId && !structured) {
         for (const item of purchaseItemsList) {
           if (item.itemId) {
             const qty = parseFloat(item.quantity)
@@ -826,6 +844,7 @@ export async function PUT(
                   .select()
                   .from(itemSupplierCosts)
                   .where(and(
+                    eq(itemSupplierCosts.tenantId, session.user.tenantId),
                     eq(itemSupplierCosts.itemId, item.itemId),
                     eq(itemSupplierCosts.supplierId, currentPurchase.supplierId)
                   ))
@@ -863,7 +882,7 @@ export async function PUT(
           status: 'pending',
           subtotal: toDbAmount(moneyText(subtotal, currency), currency, { integerDigits: 11 }),
           taxAmount: toDbAmount(moneyText(taxAmount, currency), currency, { integerDigits: 11 }),
-          taxBreakdown: purchaseTaxBreakdown ? toTaxBreakdownJson(purchaseTaxBreakdown) : null,
+          taxBreakdown,
           total: toDbAmount(moneyText(total, currency), currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
@@ -877,7 +896,7 @@ export async function PUT(
         purchaseDate: new Date().toISOString().split('T')[0],
         subtotal,
         tax: taxAmount,
-        taxBreakdown: purchaseTaxBreakdown || undefined,
+        taxBreakdown: taxBreakdown ?? undefined,
         discount: 0,
         total,
         amountPaid: 0,
@@ -912,7 +931,9 @@ export async function PUT(
     if (result.supplierId) {
       logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId, { userId: result.userId })
     }
-    logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
+    if (result.data.purchaseOrderId) {
+      logAndBroadcast(result.tenantId, 'purchase-order', 'updated', result.data.purchaseOrderId, { branchIds: [result.data.branchId] })
+    } else logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { userId: result.userId, branchIds: [result.data.branchId] })
 
     return NextResponse.json(result.data)
   }
@@ -956,6 +977,14 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Only draft purchases can be edited' }, { status: 400 }) }
     }
 
+    if (currentPurchase.purchaseOrderId) check((!supplierId || supplierId === currentPurchase.supplierId) &&
+      (!warehouseId || warehouseId === currentPurchase.warehouseId))
+    if (supplierId) await parents(tx, session.user.tenantId, session.user.id, supplierId)
+    if (costCenterId) {
+      const [center] = await tx.select().from(costCenters).where(and(eq(costCenters.tenantId, session.user.tenantId),
+        eq(costCenters.id, costCenterId)))
+      check(center)
+    }
     // Station 1.8: a stock location may only be replaced by one on the
     // branch of the invoice itself. A draft cannot be moved to another
     // branch either: the invoice keeps the site it was stamped with.
@@ -1045,6 +1074,8 @@ export async function PUT(
   })
   return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station R36: the ledger refused the posting of the money (a KNET amount
     // needs a bank account of the company, and a mode of payment that points
     // at an account that cannot carry the voucher is refused). The refusal
@@ -1167,6 +1198,7 @@ export async function DELETE(
       .select({ id: stockMovements.id })
       .from(stockMovements)
       .where(and(
+        eq(stockMovements.tenantId, session.user.tenantId),
         eq(stockMovements.referenceType, 'purchase'),
         eq(stockMovements.referenceId, id),
         eq(stockMovements.type, 'in')
@@ -1187,6 +1219,7 @@ export async function DELETE(
             .select()
             .from(warehouseStock)
             .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
               eq(warehouseStock.warehouseId, currentPurchase.warehouseId),
               eq(warehouseStock.itemId, item.itemId)
             ))
@@ -1236,6 +1269,7 @@ export async function DELETE(
     // Delete stock movements for this purchase
     await tx.delete(stockMovements)
       .where(and(
+        eq(stockMovements.tenantId, session.user.tenantId),
         eq(stockMovements.referenceType, 'purchase'),
         eq(stockMovements.referenceId, id)
       ))

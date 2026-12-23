@@ -1,5 +1,6 @@
+import { purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { guard, processOrder } from '@/lib/uom/purchase-invoice'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems, purchases, purchaseItems, suppliers, warehouseStock, stockMovements } from '@/lib/db/schema'
@@ -8,7 +9,6 @@ import { addMoney, compareMoney, mulDivMoney, mulMoney, toDbAmount } from '@/lib
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
@@ -37,7 +37,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, createPurchaseInvoiceSchema)
+  const parsed = await validateBody(request, createPurchaseInvoiceSchema, purchaseBody)
   if (!parsed.success) return parsed.response
   const { supplierInvoiceNo, supplierBillDate, paymentTerm, notes, costCenterId, updateStock, receivedQuantities } = parsed.data
 
@@ -48,10 +48,11 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    const command = await guard(tx, client, session, id, request, parsed.data)
     // Get purchase order with lock to prevent double invoicing (explicit
     // tenant predicate, WSR-012)
     const [order] = await tx
@@ -65,6 +66,8 @@ export async function POST(
 
     // Station 1.9b, B27: fail when RLS hides the purchase order.
     assertRowFoundInScope(scopeOf(session), order)
+    const handled = await processOrder(tx, client, session, order, parsed.data, command)
+    if (handled) return handled
 
     // Station 1.8: this invoice belongs to the order it comes from. The
     // invoice and its movements use the stock location of the order, and that
@@ -101,6 +104,7 @@ export async function POST(
       .select({ id: purchases.id, purchaseNo: purchases.purchaseNo, status: purchases.status })
       .from(purchases)
       .where(and(
+        eq(purchases.tenantId, session.user.tenantId), eq(purchases.branchId, order.branchId),
         eq(purchases.purchaseOrderId, id),
         sql`${purchases.status} != 'cancelled'`
       ))
@@ -118,6 +122,7 @@ export async function POST(
         .select({ id: stockMovements.id })
         .from(stockMovements)
         .where(and(
+          eq(stockMovements.tenantId, session.user.tenantId), eq(stockMovements.branchId, order.branchId),
           eq(stockMovements.referenceType, 'purchase_order_receive'),
           eq(stockMovements.referenceId, id)
         ))
@@ -135,7 +140,7 @@ export async function POST(
     const orderItems = await tx
       .select()
       .from(purchaseOrderItems)
-      .where(eq(purchaseOrderItems.purchaseOrderId, id))
+      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, id)))
 
     if (orderItems.length === 0) {
       return { error: NextResponse.json({ error: 'Purchase order has no items' }, { status: 400 }) }
@@ -282,7 +287,7 @@ export async function POST(
     if (compareMoney(total, '0', currency) > 0) {
       await tx.update(suppliers)
         .set({ balance: sql`${suppliers.balance} + ${total}` })
-        .where(eq(suppliers.id, order.supplierId))
+        .where(and(eq(suppliers.tenantId, session.user.tenantId), eq(suppliers.id, order.supplierId)))
     }
 
     // Post purchase GL entries (Dr Stock/Inventory, Dr Tax, Cr Accounts Payable)
@@ -322,7 +327,7 @@ export async function POST(
                 currentStock: sql`${warehouseStock.currentStock} + ${qty}`,
                 updatedAt: new Date(),
               })
-              .where(eq(warehouseStock.id, existingStock.id))
+              .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
           } else {
             await tx.insert(warehouseStock).values({
               tenantId: session.user.tenantId,
@@ -363,13 +368,13 @@ export async function POST(
 
       await tx.update(purchaseOrderItems)
         .set({ receivedQuantity: newCumulative.toString() })
-        .where(eq(purchaseOrderItems.id, item.id))
+        .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, item.id)))
     }
 
     // Update PO status
     await tx.update(purchaseOrders)
       .set({ status: 'invoice_created', updatedAt: new Date() })
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
     // Broadcast changes
     logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id, { branchIds: [newPurchase.branchId] })
@@ -393,8 +398,11 @@ export async function POST(
   if ('error' in result) {
     return result.error
   }
+  if ('notify' in result) result.notify?.()
   return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station R36: the ledger refused the posting of the money (a KNET amount
     // needs a bank account of the company, and a mode of payment that points
     // at an account that cannot carry the voucher is refused). The refusal

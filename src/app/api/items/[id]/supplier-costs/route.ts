@@ -1,3 +1,4 @@
+import { lastPurchaseLines } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { hasPermission } from '@/lib/auth/roles'
@@ -48,7 +49,7 @@ export async function GET(
       // (B7).
       requireCompanyScreen(scopeOf(session))
 
-      const conditions = [eq(itemSupplierCosts.itemId, id)]
+      const conditions = [eq(itemSupplierCosts.tenantId, session.user.tenantId), eq(itemSupplierCosts.itemId, id)]
 
       if (supplierId) {
         conditions.push(eq(itemSupplierCosts.supplierId, supplierId))
@@ -69,12 +70,12 @@ export async function GET(
           updatedAt: itemSupplierCosts.updatedAt,
         })
         .from(itemSupplierCosts)
-        .leftJoin(suppliers, eq(itemSupplierCosts.supplierId, suppliers.id))
-        .leftJoin(purchases, eq(itemSupplierCosts.lastPurchaseId, purchases.id))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(itemSupplierCosts.supplierId, suppliers.id)))
+        .leftJoin(purchases, and(eq(purchases.tenantId, session.user.tenantId), eq(itemSupplierCosts.lastPurchaseId, purchases.id)))
         .where(and(...conditions))
         .orderBy(suppliers.name)
 
-      return NextResponse.json(costs)
+      return NextResponse.json(await lastPurchaseLines(db, session.user.tenantId, costs))
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable

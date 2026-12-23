@@ -1,6 +1,11 @@
+import { guard, lockedOrder, processOrder } from '@/lib/uom/purchase-invoice'
+import { check } from '@/lib/uom/cost'
+import { costCenters } from '@/lib/db/schema'
+import { assertAmount } from '@/lib/uom/cost'
+import { selections, draftTax, parents, purchaseTransaction, purchaseBody, uomErrorResponse } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenant } from '@/lib/db'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { purchases, purchaseItems, suppliers, warehouses, users, purchaseOrders } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
@@ -11,14 +16,12 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { auditPurchaseIntegrity } from '@/lib/audit/realtime-hooks'
 import { checkPurchaseAnomalies } from '@/lib/ai/anomaly-detector'
 import { logError } from '@/lib/ai/error-logger'
-import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { purchasesListSchema, createPurchaseSchema } from '@/lib/validation/schemas/purchases'
 import { addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
+import { branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
@@ -39,7 +42,7 @@ export async function GET(request: NextRequest) {
       if (permError) return { error: permError }
 
       // Build where conditions - RLS handles tenant filtering
-      const conditions: ReturnType<typeof eq>[] = []
+      const conditions: ReturnType<typeof eq>[] = [eq(purchases.tenantId, session.user.tenantId)]
 
       // Station 1.9b, disposition F: the list is filtered by the branches of
       // the person, on the count as well as on the rows (B10).
@@ -112,9 +115,9 @@ export async function GET(request: NextRequest) {
           updatedAt: purchases.updatedAt,
         })
         .from(purchases)
-        .leftJoin(suppliers, eq(purchases.supplierId, suppliers.id))
-        .leftJoin(warehouses, eq(purchases.warehouseId, warehouses.id))
-        .leftJoin(users, eq(purchases.createdBy, users.id))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchases.supplierId, suppliers.id)))
+        .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchases.warehouseId, warehouses.id)))
+        .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchases.createdBy, users.id)))
         .where(whereClause)
         .orderBy(orderByClause)
         .limit(1000)
@@ -126,7 +129,7 @@ export async function GET(request: NextRequest) {
     const [{ count }] = await db
       .select({ count: sql<number>`count(*)` })
       .from(purchases)
-      .leftJoin(suppliers, eq(purchases.supplierId, suppliers.id))
+      .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchases.supplierId, suppliers.id)))
       .where(whereClause)
 
     const total = Number(count)
@@ -162,10 +165,10 @@ export async function GET(request: NextRequest) {
         updatedAt: purchases.updatedAt,
       })
       .from(purchases)
-      .leftJoin(suppliers, eq(purchases.supplierId, suppliers.id))
-      .leftJoin(warehouses, eq(purchases.warehouseId, warehouses.id))
-      .leftJoin(users, eq(purchases.createdBy, users.id))
-      .leftJoin(purchaseOrders, eq(purchases.purchaseOrderId, purchaseOrders.id))
+      .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchases.supplierId, suppliers.id)))
+      .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchases.warehouseId, warehouses.id)))
+      .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchases.createdBy, users.id)))
+      .leftJoin(purchaseOrders, and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchases.purchaseOrderId, purchaseOrders.id)))
       .where(whereClause)
       .orderBy(orderByClause)
       .limit(pageSize)
@@ -207,41 +210,50 @@ export async function POST(request: NextRequest) {
   const quotaError = await requireQuota(preSession.user.tenantId, 'standard')
   if (quotaError) return quotaError
 
-  const parsed = await validateBody(request, createPurchaseSchema)
+  const parsed = await validateBody(request, createPurchaseSchema, purchaseBody)
   if (!parsed.success) return parsed.response
-  const { supplierId, warehouseId, purchaseOrderId, supplierInvoiceNo, supplierBillDate, paymentTerm, notes, costCenterId, items } = parsed.data
-
+  if (parsed.data.purchaseOrderId != null) {
+    const input = { ...parsed.data, updateStock: false }
+    const orderId = parsed.data.purchaseOrderId
+    try {
+      const result = await purchaseTransaction(async (session, db, client) => {
+        const denied = requirePermission(session, 'managePurchases')
+        if (denied) return { error: denied }
+        const command = await guard(db, client, session, orderId, request, input, true)
+        const order = await lockedOrder(db, session, orderId)
+        check(input.supplierId === order.supplierId && input.warehouseId === order.warehouseId)
+        const created = await processOrder(db, client, session, order, input, command)
+        check(created)
+        return created
+      })
+      if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      if ('error' in result) return result.error
+      result.notify?.()
+      return NextResponse.json(result.data)
+    } catch (error) {
+      const response = uomErrorResponse(error) ?? hierarchyErrorResponse(error)
+      if (response) return response
+      throw error
+    }
+  }
+  const { supplierId, warehouseId, supplierInvoiceNo, supplierBillDate, paymentTerm, notes, costCenterId, items } = parsed.data
   const effectivePaymentTerm = paymentTerm || 'cash'
 
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await purchaseTransaction(async (session, tx, client) => {
       // Issue #94: Verify permission to manage purchases
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
 
+      await parents(tx, session.user.tenantId, session.user.id, supplierId)
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
-
-      // Calculate totals from items
-      const lineTotals: string[] = []
-      const taxAmounts: string[] = []
-
-      if (items && items.length > 0) {
-        items.forEach((item) => {
-          lineTotals.push(mulMoney(toAmountText(item.unitPrice), item.quantity, currency))
-          taxAmounts.push(moneyText(Math.max(0, item.tax || 0), currency))
-        })
-      }
-
-      const subtotal = sumMoney(lineTotals, currency)
-      const taxAmount = sumMoney(taxAmounts, currency)
-      const total = addMoney(subtotal, taxAmount, currency)
 
       // Validate supplier exists (RLS filters by tenant)
       const [supplier] = await tx
         .select({ id: suppliers.id })
         .from(suppliers)
-        .where(eq(suppliers.id, supplierId))
+        .where(and(eq(suppliers.tenantId, session.user.tenantId), eq(suppliers.id, supplierId)))
 
       if (!supplier) {
         return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
@@ -289,28 +301,10 @@ export async function POST(request: NextRequest) {
         warehouseId
       )
 
-      // Station 1.8 (K5): an invoice that names a purchase order has to sit
-      // on the same branch as that order. Two different branches are a
-      // conflict, not a silent re-stamp of the invoice.
-      if (purchaseOrderId) {
-        const [linkedOrder] = await tx
-          .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
-          .from(purchaseOrders)
-          .where(and(
-            eq(purchaseOrders.id, purchaseOrderId),
-            eq(purchaseOrders.tenantId, session.user.tenantId)
-          ))
-          .for('share')
-
-        if (!linkedOrder) {
-          return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
-        }
-
-        assertStampsAgree(
-          purchaseBranchId,
-          linkedOrder.branchId,
-          'The purchase order of this invoice belongs to another branch than the stock location that receives the goods.'
-        )
+      if (costCenterId) {
+        const [center] = await tx.select().from(costCenters).where(and(eq(costCenters.tenantId, session.user.tenantId),
+          eq(costCenters.id, costCenterId)))
+        check(center)
       }
 
       // Create purchase invoice
@@ -323,10 +317,14 @@ export async function POST(request: NextRequest) {
       // Generate purchase number from daily counter
       const purchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PI', new Date())
 
+      const snapshots = await selections(tx, client, session.user.tenantId, parsed.data, items ?? [])
+      const subtotal = sumMoney((items ?? []).map(item => mulMoney(item.unitPrice, item.quantity, currency)), currency)
+      const taxAmount = sumMoney((items ?? []).map(item => item.tax ?? '0'), currency)
+      const total = addMoney(subtotal, taxAmount, currency)
       const [newPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
         purchaseNo,
-        purchaseOrderId: purchaseOrderId || null,
+        purchaseOrderId: null,
         supplierId,
         warehouseId,
         // Station 1.8: the branch of the receiving stock location.
@@ -350,9 +348,9 @@ export async function POST(request: NextRequest) {
       // Add items if provided
       let finalTotal = total
       if (items && items.length > 0) {
-        const purchaseItemsData = items.map((item) => {
+        const purchaseItemsData = items.map((item, index) => {
           const itemTotal = mulMoney(toAmountText(item.unitPrice), item.quantity, currency)
-          const itemTax = moneyText(Math.max(0, item.tax || 0), currency)
+          const itemTax = moneyText(item.tax ?? '0', currency)
 
           return {
             tenantId: session.user.tenantId,
@@ -360,6 +358,7 @@ export async function POST(request: NextRequest) {
             itemId: item.itemId || null,
             itemName: item.itemId ? catalogueNameOf(itemNames, item.itemId) ?? item.itemName : item.itemName,
             quantity: item.quantity.toString(),
+            ...snapshots[index],
             unitPrice: toDbAmount(toAmountText(item.unitPrice), currency, { integerDigits: 11 }),
             tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
             total: toDbAmount(addMoney(itemTotal, itemTax, currency), currency, { integerDigits: 11 }),
@@ -373,22 +372,24 @@ export async function POST(request: NextRequest) {
           itemId: item.itemId || null,
           lineTotal: mulMoney(toAmountText(item.unitPrice), item.quantity, currency),
         }))
-        const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
+        const taxResult = await draftTax(tx, session.user.tenantId, lineItems, items)
 
         if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
           // Template configured — use computed values
           finalTotal = moneyText(taxResult.total, currency)
-          await tx.update(purchases)
+          const [priced] = await tx.update(purchases)
             .set({
               subtotal: toDbAmount(moneyText(taxResult.subtotal, currency), currency, { integerDigits: 11 }),
               taxAmount: toDbAmount(moneyText(taxResult.totalTax, currency), currency, { integerDigits: 11 }),
-              taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+              taxBreakdown: taxResult.taxBreakdown,
               total: toDbAmount(finalTotal, currency, { integerDigits: 11 }),
             })
-            .where(eq(purchases.id, newPurchase.id))
+            .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, newPurchase.id))).returning()
+          Object.assign(newPurchase, priced)
         }
       }
 
+      assertAmount(parsed.data.total, finalTotal, currency)
       return { data: newPurchase, tenantId: session.user.tenantId, total: Number(finalTotal) }
     })
 
@@ -413,14 +414,16 @@ export async function POST(request: NextRequest) {
         total: result.total,
         items: items.map(item => ({
           itemName: item.itemName,
-          unitPrice: item.unitPrice,
-          quantity: item.quantity,
+          unitPrice: Number(item.unitPrice),
+          quantity: Number(item.quantity),
         })),
       })
     }
 
     return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal is a 403.
     const hierarchyResponse = hierarchyErrorResponse(error)

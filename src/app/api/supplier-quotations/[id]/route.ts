@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems, suppliers, users, purchaseRequisitions } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { and, eq } from 'drizzle-orm'
+import { purchaseTransaction } from '@/lib/uom/purchase'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateSupplierQuotationSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -55,16 +55,16 @@ export async function GET(
       updatedAt: supplierQuotations.updatedAt,
     })
       .from(supplierQuotations)
-      .leftJoin(suppliers, eq(supplierQuotations.supplierId, suppliers.id))
-      .leftJoin(users, eq(supplierQuotations.createdBy, users.id))
-      .leftJoin(purchaseRequisitions, eq(supplierQuotations.requisitionId, purchaseRequisitions.id))
-      .where(eq(supplierQuotations.id, id))
+      .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(supplierQuotations.supplierId, suppliers.id)))
+      .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(supplierQuotations.createdBy, users.id)))
+      .leftJoin(purchaseRequisitions, and(eq(purchaseRequisitions.tenantId, session.user.tenantId), eq(supplierQuotations.requisitionId, purchaseRequisitions.id)))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
 
     if (!quotation) return { notFound: true }
 
     const items = await db.select()
       .from(supplierQuotationItems)
-      .where(eq(supplierQuotationItems.quotationId, id))
+      .where(and(eq(supplierQuotationItems.tenantId, session.user.tenantId), eq(supplierQuotationItems.quotationId, id)))
 
     return { data: { ...quotation, items } }
   })
@@ -86,7 +86,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -105,7 +105,7 @@ export async function PUT(
 
     const [existing] = await tx.select()
       .from(supplierQuotations)
-      .where(eq(supplierQuotations.id, id))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
       .for('update')
 
     if (!existing) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) }
@@ -138,7 +138,7 @@ export async function PUT(
 
     const [updated] = await tx.update(supplierQuotations)
       .set(updates)
-      .where(eq(supplierQuotations.id, id))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
       .returning()
 
     logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id)
@@ -161,7 +161,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -176,14 +176,14 @@ export async function DELETE(
 
       const [existing] = await tx.select()
         .from(supplierQuotations)
-        .where(eq(supplierQuotations.id, id))
+        .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
 
     if (!existing) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) }
     if (existing.status !== 'draft') {
       return { error: NextResponse.json({ error: 'Only draft quotations can be deleted' }, { status: 400 }) }
     }
 
-    await tx.delete(supplierQuotations).where(eq(supplierQuotations.id, id))
+    await tx.delete(supplierQuotations).where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
     logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'deleted', id)
     return { success: true }
   })

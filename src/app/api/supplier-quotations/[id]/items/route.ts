@@ -1,9 +1,8 @@
+import { selections, parents, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { and, eq } from 'drizzle-orm'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addQuotationItemSchema } from '@/lib/validation/schemas/purchases'
@@ -19,7 +18,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -29,7 +28,7 @@ export async function POST(
       if (!paramsParsed.success) return { error: paramsParsed.response }
       const { id } = paramsParsed.data
 
-      const parsed = await validateBody(request, addQuotationItemSchema)
+      const parsed = await validateBody(request, addQuotationItemSchema, purchaseBody)
       if (!parsed.success) return { error: parsed.response }
       const body = parsed.data
 
@@ -43,7 +42,7 @@ export async function POST(
 
     const [quotation] = await tx.select()
       .from(supplierQuotations)
-      .where(eq(supplierQuotations.id, id))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
       .for('update')
 
     if (!quotation) return { error: NextResponse.json({ error: 'Quotation not found' }, { status: 404 }) }
@@ -51,6 +50,8 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Can only modify items on draft or received quotations' }, { status: 400 }) }
     }
 
+    await parents(tx, session.user.tenantId, session.user.id, quotation.supplierId)
+    const snapshots = await selections(tx, client, session.user.tenantId, body, [body])
     const unitPriceText = toAmountText(body.unitPrice || 0)
     const itemTotal = mulMoney(unitPriceText, body.quantity || 0, currency)
     const itemTax = roundMoney(toAmountText(body.tax || 0), currency)
@@ -61,6 +62,7 @@ export async function POST(
       itemId: body.itemId || null,
       itemName: body.itemName,
       quantity: body.quantity.toString(),
+      ...snapshots[0],
       unitPrice: toDbAmount(unitPriceText, currency, { integerDigits: 11 }),
       tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
       total: toDbAmount(addMoney(itemTotal, itemTax, currency), currency, { integerDigits: 11 }),
@@ -77,7 +79,7 @@ export async function POST(
         total: supplierQuotationItems.total,
       })
       .from(supplierQuotationItems)
-      .where(eq(supplierQuotationItems.quotationId, id))
+      .where(and(eq(supplierQuotationItems.tenantId, session.user.tenantId), eq(supplierQuotationItems.quotationId, id)))
 
     const subtotal = sumMoney(allItems.map((i) => mulMoney(i.unitPrice, i.quantity, currency)), currency)
     const taxAmount = sumMoney(allItems.map((i) => i.tax), currency)
@@ -90,7 +92,7 @@ export async function POST(
         total: toDbAmount(total, currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
-      .where(eq(supplierQuotations.id, id))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
 
     logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id)
     return { data: item }
@@ -100,6 +102,8 @@ export async function POST(
   if ('error' in result) return result.error
   return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal

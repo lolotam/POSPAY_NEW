@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { getTableColumns, eq, and, sql } from 'drizzle-orm'
+import { purchaseTransaction } from '@/lib/uom/purchase'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { deletePurchaseReceiptSchema } from '@/lib/validation/schemas/purchases'
@@ -29,7 +29,7 @@ export async function GET(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
-    const conditions = [eq(purchaseReceipts.id, id)]
+    const conditions = [eq(purchaseReceipts.tenantId, session.user.tenantId), eq(purchaseReceipts.id, id)]
 
     // Station 1.9b, disposition W: a receipt carries a stock location and no
     // branch of its own, so it is visible only when the branch of that stock
@@ -59,15 +59,15 @@ export async function GET(
         updatedAt: purchaseReceipts.updatedAt,
       })
       .from(purchaseReceipts)
-      .leftJoin(users, eq(purchaseReceipts.receivedBy, users.id))
-      .leftJoin(warehouses, eq(purchaseReceipts.warehouseId, warehouses.id))
+      .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchaseReceipts.receivedBy, users.id)))
+      .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchaseReceipts.warehouseId, warehouses.id)))
       .where(and(...conditions))
 
     if (!receipt) return { notFound: true }
 
     const items = await db
       .select({
-        id: purchaseReceiptItems.id,
+        ...getTableColumns(purchaseReceiptItems),
         purchaseOrderItemId: purchaseReceiptItems.purchaseOrderItemId,
         itemId: purchaseReceiptItems.itemId,
         itemName: purchaseReceiptItems.itemName,
@@ -78,7 +78,7 @@ export async function GET(
         notes: purchaseReceiptItems.notes,
       })
       .from(purchaseReceiptItems)
-      .where(eq(purchaseReceiptItems.receiptId, id))
+      .where(and(eq(purchaseReceiptItems.tenantId, session.user.tenantId), eq(purchaseReceiptItems.receiptId, id)))
 
     return { data: { ...receipt, items } }
   })
@@ -112,7 +112,7 @@ export async function DELETE(
   if (!parsed.success) return parsed.response
   const body = parsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -190,7 +190,7 @@ export async function DELETE(
     const receiptItems = await tx
       .select()
       .from(purchaseReceiptItems)
-      .where(eq(purchaseReceiptItems.receiptId, id))
+      .where(and(eq(purchaseReceiptItems.tenantId, session.user.tenantId), eq(purchaseReceiptItems.receiptId, id)))
 
     // Reverse receivedQuantity on PO items
     for (const item of receiptItems) {
@@ -199,7 +199,7 @@ export async function DELETE(
           .set({
             receivedQuantity: sql`GREATEST(0, ${purchaseOrderItems.receivedQuantity}::numeric - ${parseFloat(item.quantityReceived)})`,
           })
-          .where(eq(purchaseOrderItems.id, item.purchaseOrderItemId))
+          .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, item.purchaseOrderItemId)))
       }
 
       // Reverse stock if warehouse was set
@@ -220,7 +220,7 @@ export async function DELETE(
               currentStock: sql`GREATEST(0, ${warehouseStock.currentStock}::numeric - ${parseFloat(item.quantityAccepted)})`,
               updatedAt: new Date(),
             })
-            .where(eq(warehouseStock.id, existingStock.id))
+            .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
         }
 
         // Create reversal stock movement
@@ -249,7 +249,7 @@ export async function DELETE(
         cancelledAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(eq(purchaseReceipts.id, id))
+      .where(and(eq(purchaseReceipts.tenantId, session.user.tenantId), eq(purchaseReceipts.id, id)))
 
     // Recalculate PO status if linked
     if (receipt.purchaseOrderId) {
@@ -259,7 +259,7 @@ export async function DELETE(
           receivedQuantity: purchaseOrderItems.receivedQuantity,
         })
         .from(purchaseOrderItems)
-        .where(eq(purchaseOrderItems.purchaseOrderId, receipt.purchaseOrderId))
+        .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, receipt.purchaseOrderId)))
 
       let totalOrdered = 0
       let totalReceived = 0
@@ -280,7 +280,7 @@ export async function DELETE(
 
       await tx.update(purchaseOrders)
         .set({ status: newStatus, updatedAt: new Date() })
-        .where(eq(purchaseOrders.id, receipt.purchaseOrderId))
+        .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, receipt.purchaseOrderId)))
 
       // Station 1.9b, review round 2: the order event is published only when
       // the branch of the order is known, so no event of a branch-bound type

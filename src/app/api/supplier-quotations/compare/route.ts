@@ -1,9 +1,10 @@
+import { commercial, historical, uomErrorResponse } from '@/lib/uom/purchase'
+import { unitCost, basis } from '@/lib/uom/cost'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems, suppliers } from '@/lib/db/schema'
-import { eq, inArray } from 'drizzle-orm'
-import { compareMoney, roundMoney } from '@/lib/money'
+import { eq, and, inArray } from 'drizzle-orm'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
     if (requisitionId) {
       const quotations = await db.select({ id: supplierQuotations.id })
         .from(supplierQuotations)
-        .where(eq(supplierQuotations.requisitionId, requisitionId))
+        .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.requisitionId, requisitionId)))
 
       qIds = quotations.map(q => q.id)
     }
@@ -71,16 +72,17 @@ export async function GET(request: NextRequest) {
       total: supplierQuotations.total,
     })
       .from(supplierQuotations)
-      .leftJoin(suppliers, eq(supplierQuotations.supplierId, suppliers.id))
-      .where(inArray(supplierQuotations.id, qIds))
+      .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(supplierQuotations.supplierId, suppliers.id)))
+      .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), inArray(supplierQuotations.id, qIds)))
 
     // Get all items across all quotations
     const allItems = await db.select()
       .from(supplierQuotationItems)
-      .where(inArray(supplierQuotationItems.quotationId, qIds))
+      .where(and(eq(supplierQuotationItems.tenantId, session.user.tenantId), inArray(supplierQuotationItems.quotationId, qIds)))
 
     // Build comparison matrix: group by itemName
     const itemMap = new Map<string, {
+      offers: Array<typeof allItems[number] & { baseCost: string }>
       itemName: string
       itemId: string | null
       quotations: Record<string, {
@@ -99,9 +101,13 @@ export async function GET(request: NextRequest) {
         itemMap.set(key, {
           itemName: item.itemName,
           itemId: item.itemId,
-          quotations: {},
+          quotations: {}, offers: [],
         })
       }
+      historical(item)
+      const cost = unitCost({ quantity: item.baseQuantity ?? item.quantity,
+        value: basis(commercial(item, item.quantity, currency), currency) })
+      itemMap.get(key)!.offers.push({ ...item, baseCost: cost.amount })
       itemMap.get(key)!.quotations[item.quotationId] = {
         quotationId: item.quotationId,
         unitPrice: item.unitPrice,
@@ -114,13 +120,16 @@ export async function GET(request: NextRequest) {
 
     // Mark best prices
     const comparison = Array.from(itemMap.values()).map(row => {
-      const prices = Object.values(row.quotations).map(q => q.unitPrice)
-      const bestPrice = prices.length > 0
-        ? prices.reduce((min, p) => (compareMoney(p, min, currency) < 0 ? p : min))
-        : '0'
+      const ratio = (item: typeof allItems[number]) => unitCost({
+        quantity: item.baseQuantity ?? item.quantity, value: basis(commercial(item, item.quantity, currency), currency),
+      }).exactRate
+      row.offers.sort((a, b) => {
+        const x = ratio(a), y = ratio(b)
+        const d = x.numerator * y.denominator - y.numerator * x.denominator
+        return d < 0 ? -1 : d > 0 ? 1 : 0
+      })
       return {
-        ...row,
-        bestPrice: roundMoney(bestPrice, currency),
+        ...row, currency, bestPrice: row.offers[0].baseCost, bestQuotationId: row.offers[0].quotationId,
       }
     })
 
@@ -131,6 +140,8 @@ export async function GET(request: NextRequest) {
   if ('error' in result) return result.error
   return NextResponse.json(result)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal

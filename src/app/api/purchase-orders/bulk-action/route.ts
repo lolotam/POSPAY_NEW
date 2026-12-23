@@ -1,10 +1,9 @@
+import { freezeOrders, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { purchaseOrders, purchaseOrderItems } from '@/lib/db/schema'
-import { eq, inArray, sql } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { validateBody } from '@/lib/validation/helpers'
 import { purchaseOrderBulkActionSchema } from '@/lib/validation/schemas/purchases'
 import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
@@ -30,7 +29,7 @@ export async function POST(request: NextRequest) {
 
   let result
   try {
-  result = await withAuthTenantTransaction(async (session, tx) => {
+  result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -45,7 +44,8 @@ export async function POST(request: NextRequest) {
       branchId: purchaseOrders.branchId,
     })
       .from(purchaseOrders)
-      .where(inArray(purchaseOrders.id, orderIds))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), inArray(purchaseOrders.id, orderIds)))
+      .orderBy(purchaseOrders.id).for('update')
 
     // Station 1.9b (spec 4.6, backlog 2, B27): every requested order of the
     // batch must exist (not hidden by RLS) and be in scope BEFORE any order is
@@ -56,6 +56,7 @@ export async function POST(request: NextRequest) {
       assertRowFoundInScope(scopeOf(session), ordersById.get(orderId))
     }
 
+    if (action === 'submit') await freezeOrders(tx, session.user.tenantId, orders.filter(o => o.status === 'draft').map(o => o.id))
     let processed = 0
     const errors: string[] = []
     const skipped: string[] = []
@@ -75,9 +76,9 @@ export async function POST(request: NextRequest) {
           }
 
           await tx.delete(purchaseOrderItems)
-            .where(eq(purchaseOrderItems.purchaseOrderId, order.id))
+            .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, order.id)))
           await tx.delete(purchaseOrders)
-            .where(eq(purchaseOrders.id, order.id))
+            .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, order.id)))
 
           logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id, { branchIds: [order.branchId] })
           processed++
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
         if (action === 'submit') {
           const [{ count }] = await tx.select({ count: sql<number>`count(*)` })
             .from(purchaseOrderItems)
-            .where(eq(purchaseOrderItems.purchaseOrderId, order.id))
+            .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, order.id)))
           if (Number(count) === 0) {
             errors.push(`${order.orderNo}: no items`)
             continue
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
 
         await tx.update(purchaseOrders)
           .set(updateData)
-          .where(eq(purchaseOrders.id, order.id))
+          .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, order.id)))
 
         logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', order.id, {
           userId: session.user.id,
@@ -157,6 +158,8 @@ export async function POST(request: NextRequest) {
     return { data: { processed, total: orderIds.length, errors, skipped } }
   })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)

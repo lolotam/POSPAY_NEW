@@ -196,6 +196,7 @@ export async function POST(request: NextRequest) {
       for (const field of lookupFields) {
         const lookup = field.lookup!
         const config: LookupConfig = {
+          tenantId: session.user.tenantId,
           entity: lookup.entity,
           table: lookup.table,
           matchField: lookup.matchField,

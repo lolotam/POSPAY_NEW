@@ -1,8 +1,10 @@
+import { balances } from '@/lib/uom/receiving'
+import { getTableColumns } from 'drizzle-orm'
+import { freezeOrders, parents, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenant } from '@/lib/db'
 import { purchaseOrders, purchaseOrderItems, purchases, suppliers, warehouses, users, items as itemsTable, branches } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
@@ -17,9 +19,9 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 const validTransitions: Record<string, string[]> = {
   'draft': ['submitted', 'cancelled'],
   'submitted': ['confirmed', 'cancelled'],  // Issue #45: Removed draft (no submitted→draft)
-  'confirmed': ['invoice_created', 'cancelled'],  // Can also go to partially_received/fully_received via /receive endpoint
-  'partially_received': ['invoice_created', 'cancelled'],  // Can receive more or create invoice
-  'fully_received': ['invoice_created', 'cancelled'],  // All received, can create invoice
+  'confirmed': ['cancelled'],  // Can also go to partially_received/fully_received via /receive endpoint
+  'partially_received': ['cancelled'],  // Can receive more or create invoice
+  'fully_received': ['cancelled'],  // All received, can create invoice
   'invoice_created': ['cancelled'],  // Issue #41: Allow cancellation from invoice_created
   'cancelled': [],
 }
@@ -84,8 +86,7 @@ export async function GET(
     // Get items
     const items = await db
       .select({
-        id: purchaseOrderItems.id,
-        itemId: purchaseOrderItems.itemId,
+        ...getTableColumns(purchaseOrderItems),
         itemName: purchaseOrderItems.itemName,
         itemSku: itemsTable.sku,
         itemBarcode: itemsTable.barcode,
@@ -110,10 +111,11 @@ export async function GET(
         total: purchases.total,
       })
       .from(purchases)
-      .where(and(eq(purchases.purchaseOrderId, id), eq(purchases.tenantId, tenantId)))
+      .where(and(eq(purchases.purchaseOrderId, id), eq(purchases.branchId, order.branchId), eq(purchases.tenantId, tenantId)))
 
     const currencyCode = await getTenantCurrency(db, tenantId)
-    return { data: { ...order, items, linkedInvoices, currencyCode } }
+    const detail = await balances(db, tenantId, id, order.branchId, currencyCode, items)
+    return { data: { ...order, items: detail, linkedInvoices, currencyCode } }
   })
 
   if (!result) {
@@ -155,7 +157,7 @@ export async function PUT(
     changesSummary
   } = parsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -210,6 +212,7 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Supplier can only be changed on draft orders' }, { status: 400 }) }
     }
 
+    if (supplierId) await parents(tx, session.user.tenantId, session.user.id, supplierId)
     // Warehouse can be changed only on draft or submitted orders
     const lockedStatuses = ['confirmed', 'partially_received', 'fully_received', 'invoice_created', 'cancelled']
     if (lockedStatuses.includes(currentOrder.status) && warehouseId !== undefined) {
@@ -261,6 +264,7 @@ export async function PUT(
       }
     }
 
+    if (status === 'submitted' && currentOrder.status === 'draft') await freezeOrders(tx, session.user.tenantId, [id])
     const [updated] = await tx.update(purchaseOrders)
       .set(updateData)
       .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
@@ -317,6 +321,8 @@ export async function PUT(
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -335,7 +341,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
