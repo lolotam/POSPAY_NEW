@@ -2,7 +2,28 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import type { APIResponse, Browser, Page } from '@playwright/test'
 import type pg from 'pg'
-import { assertClosureRuntimeReady } from '../../salon-closure.config'
+import {
+  assertClosureRuntimeReady,
+  getClosurePaymentSecretsKey,
+} from '../../salon-closure.config'
+import {
+  assertProviderMocksReady,
+  buildMyfatoorahDisputeWebhook,
+  buildMyfatoorahSignedWebhook,
+  buildPaymentConnectionAad,
+  buildTapSignedChargeWebhook,
+  buildTapSignedRefundWebhook,
+  buildUpaymentsSignedWebhook,
+  CLOSURE_PROVIDER_NAMES,
+  configureProviderMock,
+  encryptClosurePaymentSecret,
+  postSignedProviderWebhook,
+  readProviderMockTraffic,
+  resetProviderMocks,
+  runClosureDepositWorkOnce,
+  type ClosureProviderName,
+  type SignedWebhookEnvelope,
+} from './provider-mocks'
 import {
   assertControlCompanyUnchanged,
   assertDenialsVerifiedBeforeJourney,
@@ -2796,6 +2817,2035 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
 
       assertZeroExternalEgress(egressAudit)
     } finally {
+      await poolHandle.end()
+    }
+  })
+
+  // ===========================================================================
+  // T032 (OQ-12): Loopback provider simulation matrix (MyFatoorah, Tap, UPayments)
+  // ===========================================================================
+  test('T032 (OQ-12): Local loopback provider simulation matrix (MyFatoorah, Tap, UPayments) with isolation proof', async ({
+    browser,
+    closureBoundary,
+    egressAudit,
+    createLayoutHarness,
+  }, testInfo) => {
+    test.setTimeout(300_000)
+
+    const endpoints = closureBoundary.mocks.endpoints
+    const allowedOrigins = closureBoundary.allowedOrigins
+    const baseURL = closureBoundary.baseURL
+    const gatewayAppOrigin = closureBoundary.gatewayAppOrigin
+
+    await assertProviderMocksReady(endpoints, allowedOrigins)
+    await resetProviderMocks(endpoints, allowedOrigins)
+
+    const runtime = assertClosureRuntimeReady(process.env)
+    const paymentSecretsKey = getClosurePaymentSecretsKey(process.env)
+    const layout = SALON_CLOSURE_LAYOUTS[0]
+    const harness = createLayoutHarness(layout)
+
+    let seededDataset: SalonClosureDataset | null = null
+    let seededTenantId: string | null = null
+    let seededControlTenantId: string | null = null
+
+    const poolHandle: ValidatedClosurePool = createValidatedClosurePool(runtime)
+
+    try {
+      const dataset = await harness.seed()
+      seededDataset = dataset
+      const seed = await seedDepositContext(poolHandle.pool, dataset)
+      const tenantId = dataset.companyA.id
+      const controlTenantId = dataset.companyB.id
+      seededTenantId = tenantId
+      seededControlTenantId = controlTenantId
+      const slug = dataset.companyA.slug
+      const eastId = dataset.companyA.branches.east.id
+      const westId = dataset.companyA.branches.west.id
+      const { actors, futureDay } = seed
+
+      const dubaiOffsetMinutes = 240
+      const currentCivilDateInTz = (timeZone: string): string =>
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date())
+      const dubaiDateNow = currentCivilDateInTz('Asia/Dubai')
+      const dubaiInstantIso = (civilDate: string, hhmm: string): string => {
+        const [y, m, d] = civilDate.split('-').map(Number)
+        const [hh, mm] = hhmm.split(':').map(Number)
+        return new Date(Date.UTC(y, m - 1, d, hh, mm, 0) - dubaiOffsetMinutes * 60_000).toISOString()
+      }
+
+      const emailDomain = `${slug}.t032.e2e.test`
+      const syntheticPassword = randomBytes(18).toString('base64url')
+      const westPerformer: SalonPersonaAccount = {
+        key: 'self',
+        id: randomUUID(),
+        email: `west-perf@${emailDomain}`,
+        fullName: 'OP-A-WEST-PERF',
+        role: 'technician',
+        accessMode: 'scoped',
+        branchId: westId,
+        password: syntheticPassword,
+      }
+      const service2000Id = randomUUID()
+      const salonWamdNumber = '+96550000001'
+
+      const providerCreds: Record<ClosureProviderName, {
+        readonly connectionId: string
+        readonly apiKey: string
+        readonly webhookSecret: string
+      }> = {
+        myfatoorah: {
+          connectionId: randomUUID(),
+          apiKey: 'mf-closure-api-key-1001',
+          webhookSecret: 'mf-closure-webhook-secret-1001',
+        },
+        tap: {
+          connectionId: randomUUID(),
+          apiKey: 'sk_test_closure_tap_key',
+          webhookSecret: 'sk_test_closure_tap_key',
+        },
+        upayments: {
+          connectionId: randomUUID(),
+          apiKey: 'upay-closure-api-key-1001',
+          webhookSecret: 'upay-closure-webhook-secret-1001',
+        },
+      }
+      const companyBProviderCreds: Record<ClosureProviderName, {
+        readonly connectionId: string
+        readonly apiKey: string
+        readonly webhookSecret: string
+      }> = {
+        myfatoorah: {
+          connectionId: randomUUID(),
+          apiKey: 'mf-company-b-api-key-2002',
+          webhookSecret: 'mf-company-b-webhook-secret-2002',
+        },
+        tap: {
+          connectionId: randomUUID(),
+          apiKey: 'sk_test_closure_tap_b_key',
+          webhookSecret: 'sk_test_closure_tap_b_key',
+        },
+        upayments: {
+          connectionId: randomUUID(),
+          apiKey: 'upay-company-b-api-key-2002',
+          webhookSecret: 'upay-company-b-webhook-secret-2002',
+        },
+      }
+
+      const customerPhoneById = new Map<string, string>()
+      const createT032Customer = async (tag: string, index: number): Promise<string> => {
+        const id = randomUUID()
+        const phone = `+96551${String(200000 + index).slice(-6)}`
+        await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+          await client.query(
+            `INSERT INTO public.customers (id, tenant_id, name, first_name, last_name, email, phone, mobile_phone, balance)
+             VALUES ($1, $2, $3, 'T032', $4, $5, $6, $6, '0.000')`,
+            [id, tenantId, `T032-${tag}`, tag, `${tag}@${emailDomain}`, phone],
+          )
+        })
+        customerPhoneById.set(id, phone)
+        return id
+      }
+
+      const rawSecretsToHide: string[] = [
+        paymentSecretsKey,
+        'CV-T032-CASH',
+        'WIRE-T032-BANK',
+        'WAMD-T032-PAY',
+      ]
+      for (const provider of CLOSURE_PROVIDER_NAMES) {
+        rawSecretsToHide.push(
+          companyBProviderCreds[provider].apiKey,
+          companyBProviderCreds[provider].webhookSecret,
+        )
+      }
+      const rawRefsToHide = new Set<string>()
+      const rawUrlsToHide = new Set<string>()
+      let webhookPostCount = 0
+      const sendWebhook = async (
+        requestCtx: Page['request'],
+        provider: ClosureProviderName,
+        connectionId: string,
+        envelope: SignedWebhookEnvelope,
+      ) => {
+        webhookPostCount += 1
+        return postSignedProviderWebhook({
+          request: requestCtx,
+          baseURL,
+          allowedOrigins,
+          audit: egressAudit,
+          provider,
+          connectionId,
+          envelope,
+        })
+      }
+
+      const slotCursorByPerformer = new Map<string, number>()
+      const nextSlot = (performerIndex: number): { readonly staffUserId: string; readonly scheduledTime: string } => {
+        const perf = actors.performers[performerIndex]
+        const idx = slotCursorByPerformer.get(perf.id) ?? 0
+        slotCursorByPerformer.set(perf.id, idx + 1)
+        const hour = 8 + idx
+        if (hour > 20) {
+          throw new Error(`Ran out of non-overlapping slots for performer index ${performerIndex}`)
+        }
+        return {
+          staffUserId: perf.id,
+          scheduledTime: `${String(hour).padStart(2, '0')}:00`,
+        }
+      }
+
+      let controlBefore: Awaited<ReturnType<typeof captureControlCompanySnapshot>> | null = null
+      let egressProbeBlocked = false
+      const providerOutcomes: Record<string, Record<string, unknown>> = {}
+      const expectedEastGrossByProvider = new Map<ClosureProviderName, bigint>([
+        ['myfatoorah', BigInt(0)],
+        ['tap', BigInt(0)],
+        ['upayments', BigInt(0)],
+      ])
+      const addExpectedGross = (provider: ClosureProviderName, minor: bigint): void => {
+        expectedEastGrossByProvider.set(provider, (expectedEastGrossByProvider.get(provider) ?? BigInt(0)) + minor)
+      }
+
+      // Seed encrypted payment_connections, West performer shift, and 2.000 KWD excess service.
+      await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+        for (const provider of CLOSURE_PROVIDER_NAMES) {
+          const creds = providerCreds[provider]
+          rawSecretsToHide.push(creds.apiKey, creds.webhookSecret)
+          const aad = buildPaymentConnectionAad({
+            tenantId,
+            connectionId: creds.connectionId,
+            provider,
+            mode: 'sandbox',
+          })
+          const encrypted = encryptClosurePaymentSecret(
+            JSON.stringify({ apiKey: creds.apiKey, webhookSecret: creds.webhookSecret }),
+            aad,
+            paymentSecretsKey,
+          )
+          await client.query(
+            `INSERT INTO public.payment_connections (
+              id, tenant_id, provider, mode, label, sandbox_secret_enc, sandbox_secret_last4,
+              base_currency, created_by
+            ) VALUES ($1, $2, $3, 'sandbox', $4, $5, $6, 'KWD', $7)`,
+            [
+              creds.connectionId,
+              tenantId,
+              provider,
+              `T032 ${provider}`,
+              encrypted,
+              creds.apiKey.slice(-4),
+              dataset.companyA.personas.owner.id,
+            ],
+          )
+        }
+
+        const westHash = await bcrypt.hash(syntheticPassword, 10)
+        await client.query(
+          `INSERT INTO public.users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+           VALUES ($1, $2, $3, $4, $5, 'technician', 'scoped', true)`,
+          [westPerformer.id, tenantId, westPerformer.email, westHash, westPerformer.fullName],
+        )
+        await client.query(
+          `INSERT INTO public.user_scopes (id, tenant_id, user_id, activity_id, branch_id, created_by)
+           VALUES ($1, $2, $3, NULL, $4, $5)`,
+          [randomUUID(), tenantId, westPerformer.id, westId, dataset.companyA.personas.owner.id],
+        )
+        await client.query(
+          `INSERT INTO public.employee_profiles (
+            id, tenant_id, user_id, employee_code, employment_type, employment_status, base_salary, salary_frequency
+          ) VALUES ($1, $2, $3, 'T032-WEST-PERF', 'full_time', 'active', '1000.000', 'monthly')`,
+          [randomUUID(), tenantId, westPerformer.id],
+        )
+        const westDefId = randomUUID()
+        await client.query(
+          `INSERT INTO public.attendance_shift_definitions (
+            id, tenant_id, branch_id, name, start_time, end_time, retired, version, updated_by
+          ) VALUES ($1, $2, $3, 'T032 West Shift', '08:00', '22:00', false, 1, $4)`,
+          [westDefId, tenantId, westId, dataset.companyA.personas.owner.id],
+        )
+        await client.query(
+          `INSERT INTO public.attendance_occurrences (
+            id, tenant_id, definition_id, definition_version, branch_id, user_id, name,
+            working_date, end_date, time_zone, start_time, end_time,
+            start_offset_minutes, end_offset_minutes, starts_at, ends_at,
+            grace_minutes, policy_version, published_by, published_at
+          ) VALUES (
+            $1, $2, $3, 1, $4, $5, 'T032 West Shift',
+            $6::date, $6::date, 'Asia/Dubai', '08:00', '22:00',
+            $7, $7, $8::timestamptz, $9::timestamptz,
+            0, 1, $10, clock_timestamp()
+          )`,
+          [
+            randomUUID(),
+            tenantId,
+            westDefId,
+            westId,
+            westPerformer.id,
+            futureDay,
+            dubaiOffsetMinutes,
+            dubaiInstantIso(futureDay, '08:00'),
+            dubaiInstantIso(futureDay, '22:00'),
+            dataset.companyA.personas.owner.id,
+          ],
+        )
+
+        // Dedicated 2.000 KWD service for excess check (2.000 link deposit vs 1.500 bill after 0.500 discount).
+        await client.query(
+          `INSERT INTO public.items (
+            id, tenant_id, name, selling_price, cost_price, kind, duration_minutes,
+            track_stock, track_batches, track_serial_numbers, is_active
+          ) VALUES ($1, $2, 'SVC-T032-2000', '2.000', '0.000', 'service', 30, false, false, false, true)`,
+          [service2000Id, tenantId],
+        )
+        await client.query(
+          `INSERT INTO public.service_booking_buffers (tenant_id, item_id, updated_by, buffer_minutes, version)
+           VALUES ($1, $2, $3, $4, 1)`,
+          [tenantId, service2000Id, dataset.companyA.personas.owner.id, BUFFER_MINUTES],
+        )
+      })
+
+      // Seed synthetic Company B payment_connections for all 3 providers for cross-tenant refusal.
+      await withTenantClient(poolHandle.pool, controlTenantId, async (client) => {
+        for (const provider of CLOSURE_PROVIDER_NAMES) {
+          const creds = companyBProviderCreds[provider]
+          const aad = buildPaymentConnectionAad({
+            tenantId: controlTenantId,
+            connectionId: creds.connectionId,
+            provider,
+            mode: 'sandbox',
+          })
+          const encrypted = encryptClosurePaymentSecret(
+            JSON.stringify({ apiKey: creds.apiKey, webhookSecret: creds.webhookSecret }),
+            aad,
+            paymentSecretsKey,
+          )
+          await client.query(
+            `INSERT INTO public.payment_connections (
+              id, tenant_id, provider, mode, label, sandbox_secret_enc, sandbox_secret_last4,
+              base_currency, created_by
+            ) VALUES ($1, $2, $3, 'sandbox', $4, $5, $6, 'KWD', $7)`,
+            [
+              creds.connectionId,
+              controlTenantId,
+              provider,
+              `T032 Control ${provider}`,
+              encrypted,
+              creds.apiKey.slice(-4),
+              dataset.companyB.personas.owner.id,
+            ],
+          )
+        }
+      })
+
+      controlBefore = await captureControlCompanySnapshot(poolHandle.pool, controlTenantId)
+
+      // Set salon WAMD mobile via owner API + verify blocked external egress probe.
+      await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, dataset.companyA.personas.owner, 'en', async (page) => {
+        egressProbeBlocked = await probeBlockedExternalEgress(page, egressAudit)
+        expect(egressProbeBlocked).toBe(true)
+
+        const wamdRes = await apiJson(page, 'PUT', `${baseURL}/api/tenant`, allowedOrigins, egressAudit, {
+          data: { salonWamdMobile: salonWamdNumber },
+        })
+        expect(wamdRes.status).toBe(200)
+      })
+
+      const readAttempt = async (attemptId: string): Promise<{
+        readonly orderRef: string
+        readonly status: string
+        readonly providerRef: string | null
+        readonly providerSessionId: string | null
+        readonly providerTransactionId: string | null
+        readonly paymentUrl: string | null
+        readonly reviewRequired: boolean
+        readonly reviewReason: string | null
+        readonly depositId: string
+      }> => {
+        return withTenantClient(poolHandle.pool, tenantId, async (client) => {
+          const res = await client.query<{
+            order_ref: string
+            status: string
+            provider_ref: string | null
+            provider_session_id: string | null
+            provider_transaction_id: string | null
+            payment_url: string | null
+            review_required: boolean
+            review_reason: string | null
+            deposit_id: string
+          }>(
+            `SELECT order_ref, status, provider_ref, provider_session_id, provider_transaction_id,
+                    payment_url, review_required, review_reason, deposit_id
+             FROM public.gateway_transactions
+             WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, attemptId],
+          )
+          const row = res.rows[0]
+          if (!row) throw new Error(`Missing gateway_transactions row for attempt ${attemptId}`)
+          rawRefsToHide.add(row.order_ref)
+          if (row.provider_ref) rawRefsToHide.add(row.provider_ref)
+          if (row.provider_session_id) rawRefsToHide.add(row.provider_session_id)
+          if (row.provider_transaction_id) rawRefsToHide.add(row.provider_transaction_id)
+          if (row.payment_url) rawUrlsToHide.add(row.payment_url)
+          return {
+            orderRef: row.order_ref,
+            status: row.status,
+            providerRef: row.provider_ref,
+            providerSessionId: row.provider_session_id,
+            providerTransactionId: row.provider_transaction_id,
+            paymentUrl: row.payment_url,
+            reviewRequired: row.review_required,
+            reviewReason: row.review_reason,
+            depositId: row.deposit_id,
+          }
+        })
+      }
+
+      const drainDepositWorkForAttempt = async (
+        attemptId: string,
+      ): Promise<{ readonly state: string; readonly resultCode: string | null }> => {
+        for (let sweep = 0; sweep < 8; sweep += 1) {
+          await runClosureDepositWorkOnce({
+            tenantId,
+            storageDir: closureBoundary.storageDir,
+            databaseUrl: runtime.databaseUrl,
+            privilegedDatabaseUrl: runtime.privilegedDatabaseUrl,
+            appMode: closureBoundary.appMode,
+            gatewayAppOrigin,
+            paymentSecretsKey,
+            endpoints,
+            r2MockEndpoint: closureBoundary.r2MockEndpoint,
+          })
+          const row = await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+            const res = await client.query<{ state: string; result_code: string | null }>(
+              `SELECT state, result_code
+               FROM public.service_deposit_work
+               WHERE tenant_id = $1 AND gateway_transaction_id = $2 AND kind = 'link_create'
+               ORDER BY created_at DESC
+               LIMIT 1`,
+              [tenantId, attemptId],
+            )
+            return res.rows[0] ?? null
+          })
+          if (!row) {
+            throw new Error(`Missing service_deposit_work link_create row for attempt ${attemptId}`)
+          }
+          if (row.state !== 'pending' && row.state !== 'processing') {
+            return { state: row.state, resultCode: row.result_code }
+          }
+        }
+        throw new Error(`service_deposit_work link_create row for attempt ${attemptId} did not settle within 8 sweeps`)
+      }
+
+      const readBranchDepositDates = async (
+        branchId: string,
+        timeZone: string,
+        fallbackDates: readonly string[],
+      ): Promise<readonly string[]> => {
+        const dates = new Set<string>(fallbackDates)
+        dates.add(currentCivilDateInTz(timeZone))
+        await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+          const res = await client.query<{ day: string }>(
+            `SELECT DISTINCT day FROM (
+               SELECT (e.occurred_at AT TIME ZONE $3)::date::text AS day
+               FROM public.service_deposit_events e
+               WHERE e.tenant_id = $1 AND e.branch_id = $2
+               UNION
+               SELECT (r.confirmed_at AT TIME ZONE $3)::date::text AS day
+               FROM public.service_deposit_refunds r
+               WHERE r.tenant_id = $1 AND r.branch_id = $2 AND r.confirmed_at IS NOT NULL
+             ) d
+             ORDER BY day`,
+            [tenantId, branchId, timeZone],
+          )
+          for (const row of res.rows) {
+            if (row.day) dates.add(row.day)
+          }
+        })
+        return Array.from(dates).sort()
+      }
+
+      const assertSummaryMaskedAndClean = (summaryJson: Record<string, unknown>, label: string): void => {
+        for (const listName of ['depositProviderItems', 'depositMovements'] as const) {
+          const items = asArray(summaryJson[listName], `${label}.${listName}`).map(asRecord)
+          for (const item of items) {
+            if (item.reference !== null && item.reference !== undefined) {
+              expect(asString(item.reference, `${label}.${listName}.reference`).startsWith('••••')).toBe(true)
+            }
+          }
+        }
+        const serialized = JSON.stringify(summaryJson)
+        for (const secret of rawSecretsToHide) {
+          if (secret) expect(serialized).not.toContain(secret)
+        }
+        for (const rawRef of rawRefsToHide) {
+          if (rawRef) expect(serialized).not.toContain(rawRef)
+        }
+        for (const rawUrl of rawUrlsToHide) {
+          if (rawUrl) expect(serialized).not.toContain(rawUrl)
+        }
+      }
+
+      const readDepositCollectStats = async (depositId: string): Promise<{
+        readonly collectCount: number
+        readonly glCreditCount: number
+        readonly glCreditSum: string
+        readonly refundRowCount: number
+        readonly depositState: string
+        readonly collectingBranchId: string | null
+      }> => {
+        return withTenantClient(poolHandle.pool, tenantId, async (client) => {
+          const depRes = await client.query<{ state: string; collecting_branch_id: string | null }>(
+            `SELECT state, collecting_branch_id FROM public.service_deposits WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, depositId],
+          )
+          const collectRes = await client.query<{ count: number }>(
+            `SELECT count(*)::int AS count FROM public.service_deposit_events
+             WHERE tenant_id = $1 AND deposit_id = $2 AND kind = 'collect'`,
+            [tenantId, depositId],
+          )
+          const refRes = await client.query<{ count: number }>(
+            `SELECT count(*)::int AS count FROM public.service_deposit_refunds
+             WHERE tenant_id = $1 AND deposit_id = $2`,
+            [tenantId, depositId],
+          )
+          const glRes = await client.query<{ count: number; credit_sum: string }>(
+            `SELECT count(*)::int AS count, COALESCE(SUM(gl.credit), 0)::text AS credit_sum
+             FROM public.gl_entries gl
+             JOIN public.service_deposit_events e ON e.tenant_id = gl.tenant_id AND e.id = gl.voucher_id
+             WHERE gl.tenant_id = $1 AND e.deposit_id = $2 AND e.kind = 'collect'
+               AND gl.account_id = $3 AND gl.credit > 0`,
+            [tenantId, depositId, dataset.companyA.accounts.advanceReceivedId],
+          )
+          return {
+            collectCount: collectRes.rows[0]?.count ?? 0,
+            glCreditCount: glRes.rows[0]?.count ?? 0,
+            glCreditSum: fromMinorKwd(toMinorKwd(glRes.rows[0]?.credit_sum ?? '0.000')),
+            refundRowCount: refRes.rows[0]?.count ?? 0,
+            depositState: depRes.rows[0]?.state ?? '',
+            collectingBranchId: depRes.rows[0]?.collecting_branch_id ?? null,
+          }
+        })
+      }
+
+      const buildMockStatusBody = (params: {
+        readonly provider: ClosureProviderName
+        readonly status: 'pending' | 'paid' | 'failed'
+        readonly providerRef: string
+        readonly paymentId: string | null
+        readonly orderRef: string
+        readonly amount: string
+        readonly currency: string
+        readonly includeFailedAttempt?: boolean
+      }): unknown => {
+        if (params.provider === 'myfatoorah') {
+          const invoiceStatus = params.status === 'paid' ? 'Paid' : params.status === 'pending' ? 'Pending' : 'Canceled'
+          const transactions: Array<Record<string, unknown>> = []
+          if (params.includeFailedAttempt) {
+            transactions.push({
+              TransactionStatus: 'Failed',
+              PaymentId: `${params.paymentId ?? params.providerRef}-failed`,
+              TransactionDate: new Date(Date.now() - 30_000).toISOString(),
+            })
+          }
+          if (params.paymentId !== null) {
+            transactions.push({
+              TransactionStatus: params.status === 'paid' ? 'Succss' : params.status === 'pending' ? 'InProgress' : 'Failed',
+              PaymentId: params.paymentId,
+              TransactionDate: new Date().toISOString(),
+            })
+          }
+          return {
+            IsSuccess: true,
+            Data: {
+              InvoiceId: params.providerRef,
+              InvoiceStatus: invoiceStatus,
+              CustomerReference: params.orderRef,
+              InvoiceValue: params.amount,
+              Currency: params.currency,
+              InvoiceTransactions: transactions,
+            },
+          }
+        }
+        if (params.provider === 'tap') {
+          const chargeStatus = params.status === 'paid' ? 'CAPTURED' : params.status === 'pending' ? 'INITIATED' : 'FAILED'
+          return {
+            id: params.paymentId === null ? '' : params.providerRef,
+            object: 'charge',
+            status: chargeStatus,
+            amount: params.amount,
+            currency: params.currency,
+            reference: { order: params.orderRef },
+            activities: params.status === 'paid' ? [{ status: 'CAPTURED', created: Date.now() }] : [],
+          }
+        }
+        const upayResult = params.status === 'paid' ? 'CAPTURED' : params.status === 'pending' ? 'PENDING' : 'NOT CAPTURED'
+        return {
+          status: true,
+          data: {
+            transaction: {
+              ...(params.paymentId !== null ? { track_id: params.paymentId } : {}),
+              merchant_requested_order_id: params.orderRef,
+              result: upayResult,
+              total_price: params.amount,
+              currency_type: params.currency,
+              transaction_date: new Date().toISOString(),
+            },
+          },
+        }
+      }
+
+      const buildSignedPaymentEnvelope = (params: {
+        readonly provider: ClosureProviderName
+        readonly connectionId: string
+        readonly webhookSecret: string
+        readonly eventId: string
+        readonly providerRef: string
+        readonly paymentId: string
+        readonly orderRef: string
+        readonly status: 'paid' | 'failed'
+        readonly amount: string
+        readonly currency: string
+        readonly forged?: boolean
+      }): SignedWebhookEnvelope => {
+        if (params.provider === 'myfatoorah') {
+          return buildMyfatoorahSignedWebhook({
+            webhookSecret: params.webhookSecret,
+            eventId: params.eventId,
+            invoiceId: params.providerRef,
+            invoiceStatus: params.status === 'paid' ? 'Paid' : 'Canceled',
+            transactionStatus: params.status === 'paid' ? 'SUCCESS' : 'FAILED',
+            paymentId: params.paymentId,
+            orderRef: params.orderRef,
+            forged: params.forged,
+          })
+        }
+        if (params.provider === 'tap') {
+          return buildTapSignedChargeWebhook({
+            webhookSecret: params.webhookSecret,
+            eventId: params.eventId,
+            chargeId: params.providerRef,
+            orderRef: params.orderRef,
+            status: params.status === 'paid' ? 'CAPTURED' : 'FAILED',
+            amount: params.amount,
+            currency: params.currency,
+            forged: params.forged,
+          })
+        }
+        return buildUpaymentsSignedWebhook({
+          webhookSecret: params.webhookSecret,
+          gatewayAppOrigin,
+          connectionId: params.connectionId,
+          eventId: params.eventId,
+          trackId: params.paymentId,
+          orderRef: params.orderRef,
+          result: params.status === 'paid' ? 'CAPTURED' : 'NOT CAPTURED',
+          amount: params.amount,
+          currency: params.currency,
+          forged: params.forged,
+        })
+      }
+
+      const createLinkBooking = async (
+        page: Page,
+        provider: ClosureProviderName,
+        customerId: string,
+        performerIndex: number,
+        itemId: string = seed.service40Price12Id,
+      ) => {
+        const slot = nextSlot(performerIndex)
+        const created = await previewAndCreateBooking(page, baseURL, allowedOrigins, egressAudit, {
+          branchId: eastId,
+          staffUserId: slot.staffUserId,
+          customerId,
+          serviceItemIds: [itemId],
+          scheduledDate: futureDay,
+          scheduledTime: slot.scheduledTime,
+          depositAmount: '2.000',
+        })
+        expect(created.status).toBe(201)
+        const appointmentId = asString(created.json.id, `t032.${provider}.apptId`)
+        const appointmentVersion = asNumber(created.json.version, `t032.${provider}.apptVer`)
+        const depRead = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${appointmentId}/deposit`, allowedOrigins, egressAudit)
+        expect(depRead.status).toBe(200)
+        const depositVersion = asNumber(readDepositRecord(depRead.json).version, `t032.${provider}.depVer`)
+
+        const linkRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${appointmentId}/deposit/payment-link`, allowedOrigins, egressAudit, {
+          idempotencyKey: randomUUID(),
+          data: {
+            branchId: eastId,
+            provider,
+            expectedDepositVersion: depositVersion,
+            expectedAppointmentVersion: appointmentVersion,
+          },
+        })
+        expect(linkRes.status).toBe(202)
+        expect(linkRes.json.state).toBe('preparing')
+        const attemptId = asString(linkRes.json.id, `t032.${provider}.attemptId`)
+        const attempt = await readAttempt(attemptId)
+        expect(attempt.paymentUrl).toBeNull()
+        return { appointmentId, appointmentVersion, depositVersion, attemptId, attempt }
+      }
+
+      let customerCounter = 0
+      const nextCustomer = (tag: string): Promise<string> => {
+        customerCounter += 1
+        return createT032Customer(tag, customerCounter)
+      }
+
+      const fetchPublicPayPage = async (page: Page, orderRef: string): Promise<{ readonly status: number; readonly html: string }> => {
+        const res = await isolatedApiRequest(page.request, 'GET', `${baseURL}/pay/${orderRef}`, allowedOrigins, egressAudit)
+        return { status: res.status(), html: await res.text() }
+      }
+
+      let mfMainInfo: { readonly invoiceId: string; readonly paymentId: string; readonly orderRef: string; readonly depositId: string; readonly attemptId: string } | null = null
+      let tapMainInfo: { readonly chargeId: string; readonly orderRef: string; readonly depositId: string; readonly attemptId: string } | null = null
+
+      // =======================================================================
+      // Matrix across all 3 providers (MyFatoorah, Tap, UPayments)
+      // =======================================================================
+      for (let pIdx = 0; pIdx < CLOSURE_PROVIDER_NAMES.length; pIdx += 1) {
+        const provider = CLOSURE_PROVIDER_NAMES[pIdx]
+        const creds = providerCreds[provider]
+        const endpoint = endpoints[provider]
+        const tag = `${provider}-main`
+        let mainOrderRef = ''
+        let mainDepositId = ''
+        let mainAttemptId = ''
+        let mainProviderRef = ''
+        let mainPaymentId = ''
+        let crossTenantStatus = 0
+
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.reception, 'en', async (page) => {
+          // 1. Create link with NO open shift -> 202 preparing, zero pre-sale invoice, neutral /pay/[orderRef]
+          const mainCustId = await nextCustomer(`${provider}-main`)
+          const main = await createLinkBooking(page, provider, mainCustId, pIdx)
+          mainOrderRef = main.attempt.orderRef
+          mainDepositId = main.attempt.depositId
+          mainAttemptId = main.attemptId
+          mainProviderRef = provider === 'myfatoorah'
+            ? `mf-inv-${pIdx}-main`
+            : provider === 'tap'
+              ? `chg_t032_${pIdx}_main`
+              : `upay_track_${pIdx}_main`
+          mainPaymentId = provider === 'myfatoorah'
+            ? `mf-pay-${pIdx}-main`
+            : mainProviderRef
+          rawRefsToHide.add(mainProviderRef)
+          rawRefsToHide.add(mainPaymentId)
+
+          await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+            const saleCount = await client.query<{ count: number }>(
+              `SELECT count(*)::int AS count FROM public.sales WHERE tenant_id = $1 AND customer_id = $2`,
+              [tenantId, mainCustId],
+            )
+            expect(saleCount.rows[0]?.count ?? 0).toBe(0)
+          })
+
+          const linkGet = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${main.appointmentId}/deposit/payment-link`, allowedOrigins, egressAudit)
+          expect(linkGet.status).toBe(200)
+          expect(asArray(linkGet.json.providers, `${provider}.providers`)).toContain(provider)
+          const linkGetText = JSON.stringify(linkGet.json)
+          expect(linkGetText).not.toContain(creds.apiKey)
+          expect(linkGetText).not.toContain(creds.webhookSecret)
+
+          const payProcessing = await fetchPublicPayPage(page, mainOrderRef)
+          expect(payProcessing.status).toBe(200)
+          expect(payProcessing.html).toContain('2.000')
+          expect(payProcessing.html.toLowerCase()).toContain('processing')
+          expect(payProcessing.html).not.toContain(`T032-${provider}-main`)
+          expect(payProcessing.html).not.toContain(`${provider}-main@${emailDomain}`)
+          expect(payProcessing.html).not.toContain(customerPhoneById.get(mainCustId) ?? '+96551')
+
+          // Configure mock sequence: [pending, paid]
+          await configureProviderMock(endpoint, provider, allowedOrigins, {
+            key: mainProviderRef,
+            kind: 'status',
+            sequence: [
+              {
+                statusCode: 200,
+                body: buildMockStatusBody({
+                  provider,
+                  status: 'pending',
+                  providerRef: mainProviderRef,
+                  paymentId: mainPaymentId,
+                  orderRef: mainOrderRef,
+                  amount: '2.000',
+                  currency: 'KWD',
+                }),
+              },
+              {
+                statusCode: 200,
+                body: buildMockStatusBody({
+                  provider,
+                  status: 'paid',
+                  providerRef: mainProviderRef,
+                  paymentId: mainPaymentId,
+                  orderRef: mainOrderRef,
+                  amount: '2.000',
+                  currency: 'KWD',
+                  includeFailedAttempt: provider === 'myfatoorah',
+                }),
+              },
+            ],
+          })
+
+          // 2. Forged signature -> 401, 0 new mock traffic calls, 0 collect/GL
+          const trafficBeforeForged = (await readProviderMockTraffic(endpoints, allowedOrigins))[provider].count
+          const forgedRes = await sendWebhook(
+            page.request,
+            provider,
+            creds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: creds.connectionId,
+              webhookSecret: creds.webhookSecret,
+              eventId: `${tag}-forged`,
+              providerRef: mainProviderRef,
+              paymentId: mainPaymentId,
+              orderRef: mainOrderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+              forged: true,
+            }),
+          )
+          expect(forgedRes.status).toBe(401)
+          const trafficAfterForged = (await readProviderMockTraffic(endpoints, allowedOrigins))[provider].count
+          expect(trafficAfterForged).toBe(trafficBeforeForged)
+          const afterForgedStats = await readDepositCollectStats(mainDepositId)
+          expect(afterForgedStats.collectCount).toBe(0)
+          expect(afterForgedStats.glCreditCount).toBe(0)
+
+          // 3. Cross-tenant connection mismatch (Company B matching provider connection ID) -> 401
+          const crossCreds = companyBProviderCreds[provider]
+          const crossRes = await sendWebhook(
+            page.request,
+            provider,
+            crossCreds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: crossCreds.connectionId,
+              webhookSecret: crossCreds.webhookSecret,
+              eventId: `${tag}-cross-tenant`,
+              providerRef: mainProviderRef,
+              paymentId: mainPaymentId,
+              orderRef: mainOrderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          )
+          crossTenantStatus = crossRes.status
+          expect(crossRes.status).toBe(401)
+          expect((await readProviderMockTraffic(endpoints, allowedOrigins))[provider].count).toBe(trafficBeforeForged)
+          const afterCrossStats = await readDepositCollectStats(mainDepositId)
+          expect(afterCrossStats.collectCount).toBe(0)
+          expect(afterCrossStats.glCreditCount).toBe(0)
+
+          // 4. First valid webhook -> mock inquiry returns pending (stays pending & visible in daily summary)
+          const pendingRes = await sendWebhook(
+            page.request,
+            provider,
+            creds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: creds.connectionId,
+              webhookSecret: creds.webhookSecret,
+              eventId: `${tag}-pending`,
+              providerRef: mainProviderRef,
+              paymentId: mainPaymentId,
+              orderRef: mainOrderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          )
+          expect(pendingRes.status).toBe(200)
+          expect(pendingRes.json).toEqual({ status: 'pending' })
+          const pendingStats = await readDepositCollectStats(mainDepositId)
+          expect(pendingStats.collectCount).toBe(0)
+
+          // 5. Second valid webhook -> mock inquiry returns paid (early capture before paymentUrl persistence)
+          const paidRes = await sendWebhook(
+            page.request,
+            provider,
+            creds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: creds.connectionId,
+              webhookSecret: creds.webhookSecret,
+              eventId: `${tag}-paid`,
+              providerRef: mainProviderRef,
+              paymentId: mainPaymentId,
+              orderRef: mainOrderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          )
+          expect(paidRes.status).toBe(200)
+          expect(paidRes.json).toEqual({ status: 'applied' })
+          addExpectedGross(provider, BigInt(2000))
+
+          const paidAttempt = await readAttempt(mainAttemptId)
+          expect(paidAttempt.status).toBe('success')
+          expect(paidAttempt.providerRef).toBe(mainProviderRef)
+          expect(paidAttempt.providerTransactionId).toBe(mainPaymentId)
+          const paidStats = await readDepositCollectStats(mainDepositId)
+          expect(paidStats.collectCount).toBe(1)
+          expect(paidStats.glCreditCount).toBe(1)
+          expect(paidStats.glCreditSum).toBe('2.000')
+          expect(paidStats.depositState).toBe('held')
+
+          const payReceived = await fetchPublicPayPage(page, mainOrderRef)
+          expect(payReceived.status).toBe(200)
+          expect(payReceived.html.toLowerCase()).toContain('received')
+          expect(payReceived.html).not.toContain(`T032-${provider}-main`)
+
+          // Reconfigure static paid response for idempotent replays.
+          await configureProviderMock(endpoint, provider, allowedOrigins, {
+            key: mainProviderRef,
+            kind: 'status',
+            statusCode: 200,
+            body: buildMockStatusBody({
+              provider,
+              status: 'paid',
+              providerRef: mainProviderRef,
+              paymentId: mainPaymentId,
+              orderRef: mainOrderRef,
+              amount: '2.000',
+              currency: 'KWD',
+              includeFailedAttempt: provider === 'myfatoorah',
+            }),
+          })
+
+          // 6. Replay with SAME eventId and CHANGED eventId -> 200 duplicate, 1 collect / 1 GL credit
+          for (const replayEventId of [`${tag}-paid`, `${tag}-paid-retry`]) {
+            const replayRes = await sendWebhook(
+              page.request,
+              provider,
+              creds.connectionId,
+              buildSignedPaymentEnvelope({
+                provider,
+                connectionId: creds.connectionId,
+                webhookSecret: creds.webhookSecret,
+                eventId: replayEventId,
+                providerRef: mainProviderRef,
+                paymentId: mainPaymentId,
+                orderRef: mainOrderRef,
+                status: 'paid',
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            )
+            expect(replayRes.status).toBe(200)
+            expect(replayRes.json).toEqual({ status: 'duplicate' })
+          }
+          const afterReplayStats = await readDepositCollectStats(mainDepositId)
+          expect(afterReplayStats.collectCount).toBe(1)
+          expect(afterReplayStats.glCreditCount).toBe(1)
+
+          // 7. Mismatch amount (2.001 KWD), wrong currency (USD), absent transaction ID -> needs_review
+          const reviewCases: ReadonlyArray<{
+            readonly label: string
+            readonly amount: string
+            readonly currency: string
+            readonly paymentId: string | null
+            readonly expectedReason: string
+          }> = [
+            { label: 'mismatch-amt', amount: '2.001', currency: 'KWD', paymentId: `pay-${pIdx}-amt`, expectedReason: 'amount_mismatch' },
+            { label: 'wrong-curr', amount: '2.000', currency: 'USD', paymentId: `pay-${pIdx}-cur`, expectedReason: 'currency_mismatch' },
+            { label: 'missing-tx', amount: '2.000', currency: 'KWD', paymentId: null, expectedReason: 'payment_id_missing' },
+          ]
+          for (const rc of reviewCases) {
+            const custId = await nextCustomer(`${provider}-${rc.label}`)
+            const booking = await createLinkBooking(page, provider, custId, pIdx)
+            const ref = `${provider}-rev-${rc.label}-${pIdx}`
+            const webhookPayId = rc.paymentId ?? `${provider}-wh-pay-${rc.label}-${pIdx}`
+            rawRefsToHide.add(ref)
+            rawRefsToHide.add(webhookPayId)
+            await configureProviderMock(endpoint, provider, allowedOrigins, {
+              key: provider === 'upayments' ? webhookPayId : ref,
+              kind: 'status',
+              statusCode: 200,
+              body: buildMockStatusBody({
+                provider,
+                status: 'paid',
+                providerRef: ref,
+                paymentId: rc.paymentId,
+                orderRef: booking.attempt.orderRef,
+                amount: rc.amount,
+                currency: rc.currency,
+              }),
+            })
+            const revRes = await sendWebhook(
+              page.request,
+              provider,
+              creds.connectionId,
+              buildSignedPaymentEnvelope({
+                provider,
+                connectionId: creds.connectionId,
+                webhookSecret: creds.webhookSecret,
+                eventId: `${provider}-${rc.label}`,
+                providerRef: ref,
+                paymentId: webhookPayId,
+                orderRef: booking.attempt.orderRef,
+                status: 'paid',
+                amount: rc.amount,
+                currency: rc.currency,
+              }),
+            )
+            expect(revRes.status).toBe(200)
+            expect(revRes.json).toEqual({ status: 'needs_review' })
+            const revAttempt = await readAttempt(booking.attemptId)
+            expect(revAttempt.reviewRequired).toBe(true)
+            expect(revAttempt.reviewReason).toBe(rc.expectedReason)
+            const revStats = await readDepositCollectStats(booking.attempt.depositId)
+            expect(revStats.collectCount).toBe(0)
+            expect(revStats.glCreditCount).toBe(0)
+          }
+
+          // 8. Cancelled link receiving late signed paid webhook -> closed + review_required
+          const cancelCustId = await nextCustomer(`${provider}-cancel`)
+          const cancelBooking = await createLinkBooking(page, provider, cancelCustId, pIdx)
+          const cancelLinkRes = await apiJson(
+            page,
+            'POST',
+            `${baseURL}/api/service-appointments/${cancelBooking.appointmentId}/deposit/payment-link/${cancelBooking.attemptId}/cancel`,
+            allowedOrigins,
+            egressAudit,
+            { idempotencyKey: randomUUID(), data: { branchId: eastId } },
+          )
+          expect(cancelLinkRes.status).toBe(200)
+          expect(cancelLinkRes.json.state).toBe('cancelled')
+          const cancelRef = `${provider}-cancelled-${pIdx}`
+          rawRefsToHide.add(cancelRef)
+          await configureProviderMock(endpoint, provider, allowedOrigins, {
+            key: cancelRef,
+            kind: 'status',
+            statusCode: 200,
+            body: buildMockStatusBody({
+              provider,
+              status: 'paid',
+              providerRef: cancelRef,
+              paymentId: cancelRef,
+              orderRef: cancelBooking.attempt.orderRef,
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          })
+          const lateCancelRes = await sendWebhook(
+            page.request,
+            provider,
+            creds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: creds.connectionId,
+              webhookSecret: creds.webhookSecret,
+              eventId: `${provider}-late-cancel`,
+              providerRef: cancelRef,
+              paymentId: cancelRef,
+              orderRef: cancelBooking.attempt.orderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          )
+          expect(lateCancelRes.status).toBe(200)
+          expect(lateCancelRes.json).toEqual({ status: 'needs_review' })
+          const lateCancelAttempt = await readAttempt(cancelBooking.attemptId)
+          expect(lateCancelAttempt.status).toBe('cancelled')
+          expect(lateCancelAttempt.reviewRequired).toBe(true)
+          expect((await readDepositCollectStats(cancelBooking.attempt.depositId)).collectCount).toBe(0)
+
+          // 9. Expired link receiving late signed paid webhook -> closed + review_required
+          const expCustId = await nextCustomer(`${provider}-expired`)
+          const expBooking = await createLinkBooking(page, provider, expCustId, pIdx)
+          await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+            await client.query(
+              `UPDATE public.gateway_transactions
+               SET created_at = now() - interval '2 hours',
+                   deposit_expires_at = now() - interval '1 hour'
+               WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, expBooking.attemptId],
+            )
+          })
+          const expRef = `${provider}-expired-${pIdx}`
+          rawRefsToHide.add(expRef)
+          await configureProviderMock(endpoint, provider, allowedOrigins, {
+            key: expRef,
+            kind: 'status',
+            statusCode: 200,
+            body: buildMockStatusBody({
+              provider,
+              status: 'paid',
+              providerRef: expRef,
+              paymentId: expRef,
+              orderRef: expBooking.attempt.orderRef,
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          })
+          const lateExpRes = await sendWebhook(
+            page.request,
+            provider,
+            creds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: creds.connectionId,
+              webhookSecret: creds.webhookSecret,
+              eventId: `${provider}-late-expired`,
+              providerRef: expRef,
+              paymentId: expRef,
+              orderRef: expBooking.attempt.orderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          )
+          expect(lateExpRes.status).toBe(200)
+          expect(lateExpRes.json).toEqual({ status: 'needs_review' })
+          const lateExpAttempt = await readAttempt(expBooking.attemptId)
+          expect(lateExpAttempt.status).toBe('cancelled')
+          expect(lateExpAttempt.reviewRequired).toBe(true)
+          expect((await readDepositCollectStats(expBooking.attempt.depositId)).collectCount).toBe(0)
+        })
+
+        // 10. Pending & review visibility check in pos-daily-summary (after step 4 pending -> now pending item is cancelled/closed?
+        //     Create a fresh pending link to verify depositProviderPending + depositProviderItems kind='pending' explicitly).
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, dataset.companyA.personas.owner, 'en', async (page) => {
+          const pendCustId = await nextCustomer(`${provider}-pend-vis`)
+          const pendBooking = await createLinkBooking(page, provider, pendCustId, pIdx)
+          const pendDayKuwait = await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+            const res = await client.query<{ day: string }>(
+              `SELECT (created_at AT TIME ZONE 'Asia/Kuwait')::date::text AS day
+               FROM public.gateway_transactions
+               WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, pendBooking.attemptId],
+            )
+            const day = res.rows[0]?.day
+            if (!day) {
+              throw new Error(`Missing gateway_transactions created_at day for attempt ${pendBooking.attemptId}`)
+            }
+            return day
+          })
+          const sumPend = await apiJson(page, 'GET', `${baseURL}/api/pos-daily-summary?date=${pendDayKuwait}&branchId=${eastId}`, allowedOrigins, egressAudit)
+          expect(sumPend.status).toBe(200)
+          const pendingGroups = asArray(sumPend.json.depositProviderPending, `${provider}.pendingGroups`).map(asRecord)
+          expect(pendingGroups.some((g) => g.branchId === eastId && g.provider === provider && asNumber(g.count, 'count') >= 1)).toBe(true)
+          const pendingItems = asArray(sumPend.json.depositProviderItems, `${provider}.providerItems`).map(asRecord)
+          const matchedPending = pendingItems.find((item) => item.kind === 'pending' && item.provider === provider)
+          expect(matchedPending).toBeDefined()
+          expect(asString(matchedPending?.reference, `${provider}.pendingRef`).startsWith('••••')).toBe(true)
+
+          // Cancel temporary visibility link so queue stays clean.
+          await apiJson(
+            page,
+            'POST',
+            `${baseURL}/api/service-appointments/${pendBooking.appointmentId}/deposit/payment-link/${pendBooking.attemptId}/cancel`,
+            allowedOrigins,
+            egressAudit,
+            { idempotencyKey: randomUUID(), data: { branchId: eastId } },
+          )
+
+          // Check review items visible & masked.
+          const reviewGroups = asArray(sumPend.json.depositProviderReviews, `${provider}.reviewGroups`).map(asRecord)
+          expect(reviewGroups.some((g) => g.branchId === eastId && g.provider === provider && asNumber(g.count, 'count') >= 3)).toBe(true)
+          const matchedReview = pendingItems.find((item) => item.kind === 'review' && item.provider === provider)
+          expect(matchedReview).toBeDefined()
+          expect(asString(matchedReview?.reference, `${provider}.reviewRef`).startsWith('••••')).toBe(true)
+
+          // 11. Transfer attribution (East -> West) using company-scoped owner
+          const xferCustId = await nextCustomer(`${provider}-xfer`)
+          const xferBooking = await createLinkBooking(page, provider, xferCustId, pIdx)
+          const moveTarget = {
+            appointmentId: xferBooking.appointmentId,
+            expectedVersion: xferBooking.appointmentVersion,
+            branchId: westId,
+            staffUserId: westPerformer.id,
+            scheduledDate: futureDay,
+            scheduledTime: `${String(10 + pIdx).padStart(2, '0')}:00`,
+          }
+          const xferPreview = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/preview`, allowedOrigins, egressAudit, {
+            data: moveTarget,
+          })
+          expect(xferPreview.status).toBe(200)
+          const xferMove = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${xferBooking.appointmentId}/move`, allowedOrigins, egressAudit, {
+            idempotencyKey: randomUUID(),
+            data: { ...moveTarget, previewRevision: asString(xferPreview.json.previewRevision, `${provider}.xferRev`) },
+          })
+          expect(xferMove.status).toBe(200)
+
+          const xferRef = `${provider}-xfer-${pIdx}`
+          rawRefsToHide.add(xferRef)
+          await configureProviderMock(endpoint, provider, allowedOrigins, {
+            key: xferRef,
+            kind: 'status',
+            statusCode: 200,
+            body: buildMockStatusBody({
+              provider,
+              status: 'paid',
+              providerRef: xferRef,
+              paymentId: xferRef,
+              orderRef: xferBooking.attempt.orderRef,
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          })
+          const xferPaid = await sendWebhook(
+            page.request,
+            provider,
+            creds.connectionId,
+            buildSignedPaymentEnvelope({
+              provider,
+              connectionId: creds.connectionId,
+              webhookSecret: creds.webhookSecret,
+              eventId: `${provider}-xfer-paid`,
+              providerRef: xferRef,
+              paymentId: xferRef,
+              orderRef: xferBooking.attempt.orderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          )
+          expect(xferPaid.status).toBe(200)
+          expect(xferPaid.json).toEqual({ status: 'applied' })
+          addExpectedGross(provider, BigInt(2000))
+
+          const xferStats = await readDepositCollectStats(xferBooking.attempt.depositId)
+          expect(xferStats.collectingBranchId).toBe(eastId)
+
+          const eastDates = await readBranchDepositDates(eastId, 'Asia/Kuwait', [seed.todayKuwait])
+          let eastProviderMinor = BigInt(0)
+          for (const day of eastDates) {
+            const eastSum = await apiJson(page, 'GET', `${baseURL}/api/pos-daily-summary?date=${day}&branchId=${eastId}`, allowedOrigins, egressAudit)
+            expect(eastSum.status).toBe(200)
+            assertSummaryMaskedAndClean(eastSum.json, `xfer.east.${provider}.${day}`)
+            const dayRow = asArray(eastSum.json.depositProviderReceipts, `east.${day}.depositProviderReceipts`)
+              .map(asRecord)
+              .find((r) => r.branchId === eastId && r.provider === provider)
+            if (dayRow && dayRow.amount !== undefined && dayRow.amount !== null) {
+              eastProviderMinor += toMinorKwd(asString(dayRow.amount, `${provider}.${day}.eastGross`))
+            }
+          }
+          expect(fromMinorKwd(eastProviderMinor)).toBe(
+            fromMinorKwd(expectedEastGrossByProvider.get(provider) ?? BigInt(0)),
+          )
+
+          const westDates = await readBranchDepositDates(westId, 'Asia/Dubai', [dubaiDateNow])
+          for (const day of westDates) {
+            const westSum = await apiJson(page, 'GET', `${baseURL}/api/pos-daily-summary?date=${day}&branchId=${westId}`, allowedOrigins, egressAudit)
+            expect(westSum.status).toBe(200)
+            assertSummaryMaskedAndClean(westSum.json, `xfer.west.${provider}.${day}`)
+            const westProviderRows = asArray(westSum.json.depositProviderReceipts, `west.${day}.depositProviderReceipts`)
+              .map(asRecord)
+              .filter((r) => r.provider === provider)
+            expect(westProviderRows).toEqual([])
+          }
+
+          // 12. Real deposit worker checkout (`preparing -> ready`) for MyFatoorah and Tap.
+          //     UPayments runs the real worker on the dedicated `upay-multi` booking below.
+          if (provider === 'myfatoorah' || provider === 'tap') {
+            const workerCustId = await nextCustomer(`${provider}-worker`)
+            const workerBooking = await createLinkBooking(page, provider, workerCustId, pIdx)
+            const workerProviderRef = provider === 'myfatoorah' ? 'mf-inv-worker-0' : 'chg_t032_worker_1'
+            const workerPaymentId = provider === 'myfatoorah' ? 'mf-pay-worker-0' : workerProviderRef
+            const workerCheckoutUrl = provider === 'myfatoorah'
+              ? `https://sandbox.myfatoorah.mock/pay/${workerProviderRef}`
+              : `https://sandbox.tap.mock/pay/${workerProviderRef}`
+            rawRefsToHide.add(workerProviderRef)
+            rawRefsToHide.add(workerPaymentId)
+            rawUrlsToHide.add(workerCheckoutUrl)
+
+            await configureProviderMock(endpoint, provider, allowedOrigins, {
+              key: workerBooking.attempt.orderRef,
+              kind: 'checkout',
+              statusCode: 200,
+              body: provider === 'myfatoorah'
+                ? {
+                    IsSuccess: true,
+                    Data: {
+                      InvoiceId: workerProviderRef,
+                      InvoiceURL: workerCheckoutUrl,
+                    },
+                  }
+                : {
+                    id: workerProviderRef,
+                    object: 'charge',
+                    status: 'INITIATED',
+                    amount: 2,
+                    currency: 'KWD',
+                    reference: { order: workerBooking.attempt.orderRef },
+                    transaction: { url: workerCheckoutUrl },
+                  },
+            })
+
+            const workerTrafficBefore = (await readProviderMockTraffic(endpoints, allowedOrigins))[provider].entries.length
+            const workResult = await drainDepositWorkForAttempt(workerBooking.attemptId)
+            expect(workResult).toEqual({ state: 'sent', resultCode: 'ready' })
+
+            const workerLinkGet = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${workerBooking.appointmentId}/deposit/payment-link`, allowedOrigins, egressAudit)
+            expect(workerLinkGet.status).toBe(200)
+            const workerAttemptView = asRecord(workerLinkGet.json.attempt)
+            const workerViewUrl = asString(workerAttemptView.url, `${provider}.worker.url`)
+            expect(workerViewUrl.startsWith('https://')).toBe(true)
+            expect(workerViewUrl).toBe(workerCheckoutUrl)
+
+            const workerRePost = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${workerBooking.appointmentId}/deposit/payment-link`, allowedOrigins, egressAudit, {
+              idempotencyKey: randomUUID(),
+              data: {
+                branchId: eastId,
+                provider,
+                expectedDepositVersion: workerBooking.depositVersion,
+                expectedAppointmentVersion: workerBooking.appointmentVersion,
+              },
+            })
+            expect(workerRePost.status).toBe(200)
+            expect(workerRePost.json.state).toBe('ready')
+            expect(workerRePost.json.id).toBe(workerBooking.attemptId)
+
+            const workerAttempt = await readAttempt(workerBooking.attemptId)
+            expect(workerAttempt.paymentUrl).toBe(workerCheckoutUrl)
+            expect(workerAttempt.providerRef).toBe(workerProviderRef)
+            rawUrlsToHide.add(workerAttempt.paymentUrl ?? '')
+            rawRefsToHide.add(workerAttempt.providerRef ?? '')
+
+            const workerTrafficAfter = (await readProviderMockTraffic(endpoints, allowedOrigins))[provider].entries.slice(workerTrafficBefore)
+            const expectedCheckoutPath = provider === 'myfatoorah' ? '/v2/SendPayment' : '/v2/charges'
+            expect(workerTrafficAfter.some((item) => (
+              item.method === 'POST' &&
+              item.path === expectedCheckoutPath &&
+              item.status === 200 &&
+              item.authorizationRedacted === true
+            ))).toBe(true)
+
+            await configureProviderMock(endpoint, provider, allowedOrigins, {
+              key: workerProviderRef,
+              kind: 'status',
+              statusCode: 200,
+              body: buildMockStatusBody({
+                provider,
+                status: 'paid',
+                providerRef: workerProviderRef,
+                paymentId: workerPaymentId,
+                orderRef: workerBooking.attempt.orderRef,
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            })
+            const workerPaid = await sendWebhook(
+              page.request,
+              provider,
+              creds.connectionId,
+              buildSignedPaymentEnvelope({
+                provider,
+                connectionId: creds.connectionId,
+                webhookSecret: creds.webhookSecret,
+                eventId: `${provider}-worker-paid`,
+                providerRef: workerProviderRef,
+                paymentId: workerPaymentId,
+                orderRef: workerBooking.attempt.orderRef,
+                status: 'paid',
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            )
+            expect(workerPaid.status).toBe(200)
+            expect(workerPaid.json).toEqual({ status: 'applied' })
+            addExpectedGross(provider, BigInt(2000))
+          }
+        })
+
+        if (provider === 'myfatoorah') {
+          mfMainInfo = { invoiceId: mainProviderRef, paymentId: mainPaymentId, orderRef: mainOrderRef, depositId: mainDepositId, attemptId: mainAttemptId }
+        } else if (provider === 'tap') {
+          tapMainInfo = { chargeId: mainProviderRef, orderRef: mainOrderRef, depositId: mainDepositId, attemptId: mainAttemptId }
+        }
+
+        providerOutcomes[provider] = {
+          crossTenantStatus,
+          forgedStatus: 401,
+          earlyCapture: 'applied',
+          duplicateReplayVerified: true,
+          reviewCasesVerified: ['amount_mismatch', 'currency_mismatch', 'payment_id_missing'],
+          cancelledAndExpiredLatePaidVerified: true,
+          transferAttributionVerified: true,
+          ...(provider === 'myfatoorah' || provider === 'tap' ? { workerCheckoutReady: true } : {}),
+        }
+      }
+
+      // =======================================================================
+      // Provider-specific checks
+      // =======================================================================
+      await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.reception, 'en', async (page) => {
+        // MyFatoorah: Invoice ID != Payment ID + signed Dispute (Event.Code: 6) -> recorded, review_required, 0 refunds
+        if (!mfMainInfo) throw new Error('Missing MyFatoorah main capture info.')
+        expect(mfMainInfo.invoiceId).not.toBe(mfMainInfo.paymentId)
+        const disputeEnvelope = buildMyfatoorahDisputeWebhook({
+          webhookSecret: providerCreds.myfatoorah.webhookSecret,
+          eventId: 'mf-dispute-1',
+          disputeId: 'mf-disp-t032-1',
+          disputeStatus: 'OPEN',
+          invoiceId: mfMainInfo.invoiceId,
+          invoiceStatus: 'Paid',
+          transactionStatus: 'SUCCESS',
+          paymentId: mfMainInfo.paymentId,
+          orderRef: mfMainInfo.orderRef,
+        })
+        const disputeRes = await sendWebhook(page.request, 'myfatoorah', providerCreds.myfatoorah.connectionId, disputeEnvelope)
+        expect(disputeRes.status).toBe(200)
+        expect(disputeRes.json).toEqual({ status: 'recorded' })
+        const mfAttempt = await readAttempt(mfMainInfo.attemptId)
+        expect(mfAttempt.status).toBe('success')
+        expect(mfAttempt.reviewRequired).toBe(true)
+        const mfStats = await readDepositCollectStats(mfMainInfo.depositId)
+        expect(mfStats.collectCount).toBe(1)
+        expect(mfStats.refundRowCount).toBe(0)
+
+        // Tap: Signed refund webhook resolving GET /v2/refunds/:id -> recorded, review_required, 0 payouts
+        if (!tapMainInfo) throw new Error('Missing Tap main capture info.')
+        const tapRefundId = 're_t032_1'
+        rawRefsToHide.add(tapRefundId)
+        await configureProviderMock(endpoints.tap, 'tap', allowedOrigins, {
+          key: tapRefundId,
+          kind: 'refund',
+          statusCode: 200,
+          body: {
+            id: tapRefundId,
+            object: 'refund',
+            charge_id: tapMainInfo.chargeId,
+            status: 'REFUNDED',
+            amount: '2.000',
+            currency: 'KWD',
+          },
+        })
+        const tapRefundEnvelope = buildTapSignedRefundWebhook({
+          webhookSecret: providerCreds.tap.webhookSecret,
+          eventId: 'tap-refund-1',
+          refundId: tapRefundId,
+          chargeId: tapMainInfo.chargeId,
+          status: 'REFUNDED',
+          amount: '2.000',
+          currency: 'KWD',
+        })
+        const tapRefundRes = await sendWebhook(page.request, 'tap', providerCreds.tap.connectionId, tapRefundEnvelope)
+        expect(tapRefundRes.status).toBe(200)
+        expect(tapRefundRes.json).toEqual({ status: 'recorded' })
+        const tapAttempt = await readAttempt(tapMainInfo.attemptId)
+        expect(tapAttempt.status).toBe('success')
+        expect(tapAttempt.reviewRequired).toBe(true)
+        const tapStats = await readDepositCollectStats(tapMainInfo.depositId)
+        expect(tapStats.collectCount).toBe(1)
+        expect(tapStats.refundRowCount).toBe(0)
+
+        // UPayments: Real worker checkout (`preparing -> ready`, session_id only, no track_id),
+        //            then multiple attempts in one session + late failed webhook ignored after paid.
+        const upayCustId = await nextCustomer('upay-multi')
+        const upayBooking = await createLinkBooking(page, 'upayments', upayCustId, 3)
+        const upaySessionId = 'upay_sess_t032_multi'
+        const upayCheckoutUrl = `https://sandbox.upayments.com/pay?session_id=${upaySessionId}`
+        rawRefsToHide.add(upaySessionId)
+        rawUrlsToHide.add(upayCheckoutUrl)
+
+        await configureProviderMock(endpoints.upayments, 'upayments', allowedOrigins, {
+          key: upayBooking.attempt.orderRef,
+          kind: 'checkout',
+          statusCode: 200,
+          body: {
+            status: true,
+            data: {
+              link: upayCheckoutUrl,
+              session_id: upaySessionId,
+            },
+          },
+        })
+
+        const upayTrafficBefore = (await readProviderMockTraffic(endpoints, allowedOrigins)).upayments.entries.length
+        const upayWorkResult = await drainDepositWorkForAttempt(upayBooking.attemptId)
+        expect(upayWorkResult).toEqual({ state: 'sent', resultCode: 'ready' })
+
+        const upayLinkGet = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${upayBooking.appointmentId}/deposit/payment-link`, allowedOrigins, egressAudit)
+        expect(upayLinkGet.status).toBe(200)
+        const upayAttemptView = asRecord(upayLinkGet.json.attempt)
+        expect(asString(upayAttemptView.url, 'upayments.worker.url')).toContain(`session_id=${upaySessionId}`)
+
+        const upayRePost = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${upayBooking.appointmentId}/deposit/payment-link`, allowedOrigins, egressAudit, {
+          idempotencyKey: randomUUID(),
+          data: {
+            branchId: eastId,
+            provider: 'upayments',
+            expectedDepositVersion: upayBooking.depositVersion,
+            expectedAppointmentVersion: upayBooking.appointmentVersion,
+          },
+        })
+        expect(upayRePost.status).toBe(200)
+        expect(upayRePost.json.state).toBe('ready')
+        expect(upayRePost.json.id).toBe(upayBooking.attemptId)
+
+        const upayReadyAttempt = await readAttempt(upayBooking.attemptId)
+        expect(upayReadyAttempt.paymentUrl).toBe(upayCheckoutUrl)
+        expect(upayReadyAttempt.providerSessionId).toBe(upaySessionId)
+        expect(upayReadyAttempt.providerRef).toBeNull()
+        rawRefsToHide.add(upaySessionId)
+        rawUrlsToHide.add(upayCheckoutUrl)
+
+        const upayTrafficAfter = (await readProviderMockTraffic(endpoints, allowedOrigins)).upayments.entries.slice(upayTrafficBefore)
+        expect(upayTrafficAfter.some((item) => (
+          item.method === 'POST' &&
+          item.path === '/api/v1/charge' &&
+          item.status === 200 &&
+          item.authorizationRedacted === true
+        ))).toBe(true)
+
+        const track1 = 'upay_multi_t1_fail'
+        const track2 = 'upay_multi_t2_paid'
+        const track3 = 'upay_multi_t3_late_fail'
+        rawRefsToHide.add(track1)
+        rawRefsToHide.add(track2)
+        rawRefsToHide.add(track3)
+
+        await configureProviderMock(endpoints.upayments, 'upayments', allowedOrigins, {
+          entries: [
+            {
+              key: track1,
+              kind: 'status',
+              statusCode: 200,
+              body: buildMockStatusBody({
+                provider: 'upayments',
+                status: 'failed',
+                providerRef: track1,
+                paymentId: track1,
+                orderRef: upayBooking.attempt.orderRef,
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            },
+            {
+              key: track2,
+              kind: 'status',
+              statusCode: 200,
+              body: buildMockStatusBody({
+                provider: 'upayments',
+                status: 'paid',
+                providerRef: track2,
+                paymentId: track2,
+                orderRef: upayBooking.attempt.orderRef,
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            },
+            {
+              key: track3,
+              kind: 'status',
+              statusCode: 200,
+              body: buildMockStatusBody({
+                provider: 'upayments',
+                status: 'failed',
+                providerRef: track3,
+                paymentId: track3,
+                orderRef: upayBooking.attempt.orderRef,
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            },
+          ],
+        })
+
+        const t1Res = await sendWebhook(page.request, 'upayments', providerCreds.upayments.connectionId, buildSignedPaymentEnvelope({
+          provider: 'upayments',
+          connectionId: providerCreds.upayments.connectionId,
+          webhookSecret: providerCreds.upayments.webhookSecret,
+          eventId: 'upay-multi-1',
+          providerRef: track1,
+          paymentId: track1,
+          orderRef: upayBooking.attempt.orderRef,
+          status: 'failed',
+          amount: '2.000',
+          currency: 'KWD',
+        }))
+        expect(t1Res.status).toBe(200)
+        expect(t1Res.json).toEqual({ status: 'pending' })
+        expect((await readDepositCollectStats(upayBooking.attempt.depositId)).collectCount).toBe(0)
+
+        const t2Res = await sendWebhook(page.request, 'upayments', providerCreds.upayments.connectionId, buildSignedPaymentEnvelope({
+          provider: 'upayments',
+          connectionId: providerCreds.upayments.connectionId,
+          webhookSecret: providerCreds.upayments.webhookSecret,
+          eventId: 'upay-multi-2',
+          providerRef: track2,
+          paymentId: track2,
+          orderRef: upayBooking.attempt.orderRef,
+          status: 'paid',
+          amount: '2.000',
+          currency: 'KWD',
+        }))
+        expect(t2Res.status).toBe(200)
+        expect(t2Res.json).toEqual({ status: 'applied' })
+        addExpectedGross('upayments', BigInt(2000))
+
+        const t3Res = await sendWebhook(page.request, 'upayments', providerCreds.upayments.connectionId, buildSignedPaymentEnvelope({
+          provider: 'upayments',
+          connectionId: providerCreds.upayments.connectionId,
+          webhookSecret: providerCreds.upayments.webhookSecret,
+          eventId: 'upay-multi-3',
+          providerRef: track3,
+          paymentId: track3,
+          orderRef: upayBooking.attempt.orderRef,
+          status: 'failed',
+          amount: '2.000',
+          currency: 'KWD',
+        }))
+        expect(t3Res.status).toBe(200)
+        expect(t3Res.json).toEqual({ status: 'pending' })
+
+        const upayMultiAttempt = await readAttempt(upayBooking.attemptId)
+        expect(upayMultiAttempt.status).toBe('success')
+        expect(upayMultiAttempt.providerSessionId).toBe(upaySessionId)
+        expect(upayMultiAttempt.providerTransactionId).toBe(track2)
+        expect((await readDepositCollectStats(upayBooking.attempt.depositId)).collectCount).toBe(1)
+
+        providerOutcomes.upayments = {
+          ...(providerOutcomes.upayments ?? {}),
+          workerCheckoutReady: true,
+          workerSessionIdVerified: true,
+        }
+      })
+
+      // =======================================================================
+      // Paid 2.000 KWD link -> Cancel -> Full manual payout (cash, bank_transfer, wamd)
+      // =======================================================================
+      const payoutShift = await openDedicatedShift(poolHandle.pool, dataset, actors.reception.id, '20.000', 'T032PAY')
+      try {
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.reception, 'en', async (page) => {
+          const payoutSpecs: ReadonlyArray<{
+            readonly method: 'cash' | 'bank_transfer' | 'wamd'
+            readonly proof: string
+            readonly expectedDrawer: string
+          }> = [
+            { method: 'cash', proof: 'CV-T032-CASH', expectedDrawer: '18.000' },
+            { method: 'bank_transfer', proof: 'WIRE-T032-BANK', expectedDrawer: '18.000' },
+            { method: 'wamd', proof: 'WAMD-T032-PAY', expectedDrawer: '18.000' },
+          ]
+          for (const spec of payoutSpecs) {
+            const custId = await nextCustomer(`payout-${spec.method}`)
+            const booking = await createLinkBooking(page, 'tap', custId, 4)
+            const ref = `chg_t032_payout_${spec.method}`
+            rawRefsToHide.add(ref)
+            await configureProviderMock(endpoints.tap, 'tap', allowedOrigins, {
+              key: ref,
+              kind: 'status',
+              statusCode: 200,
+              body: buildMockStatusBody({
+                provider: 'tap',
+                status: 'paid',
+                providerRef: ref,
+                paymentId: ref,
+                orderRef: booking.attempt.orderRef,
+                amount: '2.000',
+                currency: 'KWD',
+              }),
+            })
+            const payRes = await sendWebhook(page.request, 'tap', providerCreds.tap.connectionId, buildSignedPaymentEnvelope({
+              provider: 'tap',
+              connectionId: providerCreds.tap.connectionId,
+              webhookSecret: providerCreds.tap.webhookSecret,
+              eventId: `tap-payout-${spec.method}`,
+              providerRef: ref,
+              paymentId: ref,
+              orderRef: booking.attempt.orderRef,
+              status: 'paid',
+              amount: '2.000',
+              currency: 'KWD',
+            }))
+            expect(payRes.status).toBe(200)
+            expect(payRes.json).toEqual({ status: 'applied' })
+            addExpectedGross('tap', BigInt(2000))
+
+            const cancelRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/status`, allowedOrigins, egressAudit, {
+              idempotencyKey: randomUUID(),
+              data: { action: 'cancel', expectedVersion: booking.appointmentVersion, reason: `T032 payout ${spec.method}` },
+            })
+            expect(cancelRes.status).toBe(200)
+
+            const queueRes = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/deposit-refunds?branchId=${eastId}&appointmentId=${booking.appointmentId}`, allowedOrigins, egressAudit)
+            const row = asRecord(asArray(queueRes.json.rows, `payout.${spec.method}.queue`)[0])
+            const refundId = asString(row.id, `payout.${spec.method}.refundId`)
+            const custPhone = customerPhoneById.get(custId) ?? ''
+            expect(custPhone).not.toBe(salonWamdNumber)
+
+            const selRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/deposit/refunds/${refundId}/select`, allowedOrigins, egressAudit, {
+              idempotencyKey: randomUUID(),
+              data: {
+                version: asNumber(row.version, `payout.${spec.method}.ver`),
+                method: spec.method,
+                amount: '2.000',
+                ...(spec.method === 'bank_transfer' ? { destination: 'GB82WEST12345698765432' } : {}),
+                ...(spec.method === 'wamd' ? { destination: custPhone } : {}),
+              },
+            })
+            expect(selRes.status).toBe(200)
+            const selVer = asNumber(selRes.json.version, `payout.${spec.method}.selVer`)
+
+            const confirmPayload = {
+              version: selVer,
+              reference: spec.proof,
+              confirmed: true,
+              ...(spec.method === 'cash' ? { openingId: payoutShift.openingId, profileId: payoutShift.profileId } : {}),
+            }
+            const confirmRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/deposit/refunds/${refundId}/confirm`, allowedOrigins, egressAudit, {
+              idempotencyKey: randomUUID(),
+              data: confirmPayload,
+            })
+            expect(confirmRes.status).toBe(200)
+            expect(confirmRes.json.state).toBe('confirmed')
+            expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, payoutShift.openingId))).toBe(spec.expectedDrawer)
+
+            // Duplicate confirm refused 409 (drawer unchanged).
+            const replayConfirm = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/deposit/refunds/${refundId}/confirm`, allowedOrigins, egressAudit, {
+              idempotencyKey: randomUUID(),
+              data: confirmPayload,
+            })
+            expect(replayConfirm.status).toBe(409)
+            expect(replayConfirm.json.code).toBe('DEPOSIT_REFUND_CHANGED')
+            expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, payoutShift.openingId))).toBe(spec.expectedDrawer)
+          }
+        })
+      } finally {
+        await closeShift(poolHandle.pool, tenantId, payoutShift.openingId)
+      }
+
+      // =======================================================================
+      // Link excess on 1.500 KWD bill (2.000 KWD link deposit -> 0.500 KWD credit)
+      // =======================================================================
+      const excessShift = await openDedicatedShift(poolHandle.pool, dataset, actors.cashier.id, '20.000', 'T032EXC')
+      try {
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.cashier, 'en', async (page) => {
+          const excCustId = await nextCustomer('excess-credit')
+          const excSlot = nextSlot(5)
+          const excBooking = await previewAndCreateBooking(page, baseURL, allowedOrigins, egressAudit, {
+            branchId: eastId,
+            staffUserId: excSlot.staffUserId,
+            customerId: excCustId,
+            serviceItemIds: [service2000Id],
+            scheduledDate: futureDay,
+            scheduledTime: excSlot.scheduledTime,
+            depositAmount: '2.000',
+          })
+          expect(excBooking.status).toBe(201)
+          const excApptId = asString(excBooking.json.id, 't032.exc.apptId')
+          const excVer = asNumber(excBooking.json.version, 't032.exc.apptVer')
+          const excDepRead = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${excApptId}/deposit`, allowedOrigins, egressAudit)
+          const excLinkRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${excApptId}/deposit/payment-link`, allowedOrigins, egressAudit, {
+            idempotencyKey: randomUUID(),
+            data: {
+              branchId: eastId,
+              provider: 'myfatoorah',
+              expectedDepositVersion: asNumber(readDepositRecord(excDepRead.json).version, 't032.exc.depVer'),
+              expectedAppointmentVersion: excVer,
+            },
+          })
+          expect(excLinkRes.status).toBe(202)
+          const excAttempt = await readAttempt(asString(excLinkRes.json.id, 't032.exc.attemptId'))
+          const excInvId = 'mf-inv-excess-0500'
+          const excPayId = 'mf-pay-excess-0500'
+          rawRefsToHide.add(excInvId)
+          rawRefsToHide.add(excPayId)
+          await configureProviderMock(endpoints.myfatoorah, 'myfatoorah', allowedOrigins, {
+            key: excInvId,
+            kind: 'status',
+            statusCode: 200,
+            body: buildMockStatusBody({
+              provider: 'myfatoorah',
+              status: 'paid',
+              providerRef: excInvId,
+              paymentId: excPayId,
+              orderRef: excAttempt.orderRef,
+              amount: '2.000',
+              currency: 'KWD',
+            }),
+          })
+          const excPaid = await sendWebhook(page.request, 'myfatoorah', providerCreds.myfatoorah.connectionId, buildSignedPaymentEnvelope({
+            provider: 'myfatoorah',
+            connectionId: providerCreds.myfatoorah.connectionId,
+            webhookSecret: providerCreds.myfatoorah.webhookSecret,
+            eventId: 'mf-excess-paid',
+            providerRef: excInvId,
+            paymentId: excPayId,
+            orderRef: excAttempt.orderRef,
+            status: 'paid',
+            amount: '2.000',
+            currency: 'KWD',
+          }))
+          expect(excPaid.status).toBe(200)
+          expect(excPaid.json).toEqual({ status: 'applied' })
+          addExpectedGross('myfatoorah', BigInt(2000))
+
+          const excConfirm = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${excApptId}/status`, allowedOrigins, egressAudit, {
+            idempotencyKey: randomUUID(),
+            data: { action: 'confirm', expectedVersion: excVer },
+          })
+          expect(excConfirm.status).toBe(200)
+          const excArrive = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${excApptId}/status`, allowedOrigins, egressAudit, {
+            idempotencyKey: randomUUID(),
+            data: { action: 'arrive', expectedVersion: asNumber(excConfirm.json.version, 't032.exc.confirmVer') },
+          })
+          expect(excArrive.status).toBe(200)
+          const excHeldRead = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${excApptId}/deposit`, allowedOrigins, egressAudit)
+          const excHeldDepVer = asNumber(readDepositRecord(excHeldRead.json).version, 't032.exc.heldDepVer')
+
+          const baseSaleData = {
+            customerId: excCustId,
+            warehouseId: dataset.companyA.warehouses.eastId,
+            posOpeningEntryId: excessShift.openingId,
+            cartItems: [
+              {
+                itemId: service2000Id,
+                name: 'SVC-T032-2000',
+                quantity: 1,
+                unitPrice: 2,
+                total: 2,
+                performers: [{ userId: excSlot.staffUserId, shareBps: 10000 }],
+              },
+            ],
+            subtotal: 2,
+            discount: 0.5,
+            discountType: 'fixed',
+            discountReason: 'T032 excess check',
+            tax: 0,
+            total: 1.5,
+          }
+
+          // Without explicit excess choice -> 422 DEPOSIT_EXCESS_REQUIRED.
+          const missingExcess = await apiJson(page, 'POST', `${baseURL}/api/sales`, allowedOrigins, egressAudit, {
+            idempotencyKey: randomUUID(),
+            data: {
+              ...baseSaleData,
+              appointment: {
+                id: excApptId,
+                version: asNumber(excArrive.json.version, 't032.exc.arriveVer'),
+                depositVersion: excHeldDepVer,
+              },
+            },
+          })
+          expect(missingExcess.status).toBe(422)
+          expect(missingExcess.json.code).toBe('DEPOSIT_EXCESS_REQUIRED')
+
+          // Measure drawer cash BEFORE excess credit checkout.
+          expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, excessShift.openingId))).toBe('20.000')
+
+          // Settle 0.500 KWD excess as customer credit (zero payments / zero drawer change).
+          const excSale = await apiJson(page, 'POST', `${baseURL}/api/sales`, allowedOrigins, egressAudit, {
+            idempotencyKey: randomUUID(),
+            data: {
+              ...baseSaleData,
+              appointment: {
+                id: excApptId,
+                version: asNumber(excArrive.json.version, 't032.exc.arriveVer'),
+                depositVersion: excHeldDepVer,
+                excess: { method: 'credit', amount: '0.500' },
+              },
+            },
+          })
+          expect(excSale.status).toBe(200)
+          const excSaleId = asString(excSale.json.id, 't032.exc.saleId')
+          expect(excSale.json.appointmentAdvance).toBe('1.500')
+          expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, excessShift.openingId))).toBe('20.000')
+
+          await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+            const cust = await client.query<{ balance: string }>(
+              `SELECT balance::text AS balance FROM public.customers WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, excCustId],
+            )
+            expect(cust.rows[0]?.balance).toBe('0.500')
+            const dep = await client.query<{ state: string }>(
+              `SELECT state FROM public.service_deposits WHERE tenant_id = $1 AND appointment_id = $2`,
+              [tenantId, excApptId],
+            )
+            expect(dep.rows[0]?.state).toBe('settled')
+            const excPayments = await client.query<{ count: number }>(
+              `SELECT count(*)::int AS count FROM public.payments WHERE tenant_id = $1 AND sale_id = $2`,
+              [tenantId, excSaleId],
+            )
+            expect(excPayments.rows[0]?.count ?? -1).toBe(0)
+            const excSaleRow = await client.query<{ paid_amount: string }>(
+              `SELECT paid_amount::text AS paid_amount FROM public.sales WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, excSaleId],
+            )
+            expect(fromMinorKwd(toMinorKwd(excSaleRow.rows[0]?.paid_amount ?? '0.000'))).toBe('1.500')
+          })
+        })
+      } finally {
+        await closeShift(poolHandle.pool, tenantId, excessShift.openingId)
+      }
+
+      // =======================================================================
+      // Final pos-daily-summary masking, mock traffic audit, control & egress proof
+      // =======================================================================
+      await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, dataset.companyA.personas.owner, 'en', async (page) => {
+        const finalEastDates = await readBranchDepositDates(eastId, 'Asia/Kuwait', [seed.todayKuwait])
+        const finalGrossByProvider = new Map<ClosureProviderName, bigint>([
+          ['myfatoorah', BigInt(0)],
+          ['tap', BigInt(0)],
+          ['upayments', BigInt(0)],
+        ])
+        const finalRefundsByKey = new Map<string, bigint>()
+
+        for (const day of finalEastDates) {
+          const finalSummary = await apiJson(page, 'GET', `${baseURL}/api/pos-daily-summary?date=${day}&branchId=${eastId}`, allowedOrigins, egressAudit)
+          expect(finalSummary.status).toBe(200)
+
+          const providerReceipts = asArray(finalSummary.json.depositProviderReceipts, `final.${day}.depositProviderReceipts`).map(asRecord)
+          for (const provider of CLOSURE_PROVIDER_NAMES) {
+            const row = providerReceipts.find((r) => r.branchId === eastId && r.provider === provider)
+            if (row && row.amount !== undefined && row.amount !== null) {
+              finalGrossByProvider.set(
+                provider,
+                (finalGrossByProvider.get(provider) ?? BigInt(0)) + toMinorKwd(asString(row.amount, `final.${day}.${provider}.gross`)),
+              )
+            }
+          }
+
+          const refunds = asArray(finalSummary.json.depositRefunds, `final.${day}.depositRefunds`).map(asRecord)
+          for (const item of refunds) {
+            const method = typeof item.method === 'string' ? item.method : ''
+            const currency = typeof item.currency === 'string' ? item.currency : ''
+            if (method !== '' && currency !== '' && item.amount !== undefined && item.amount !== null) {
+              const key = `${method}:${currency}`
+              finalRefundsByKey.set(
+                key,
+                (finalRefundsByKey.get(key) ?? BigInt(0)) + toMinorKwd(asString(item.amount, `final.${day}.refund.${key}`)),
+              )
+            }
+          }
+
+          assertSummaryMaskedAndClean(finalSummary.json, `final.${day}`)
+        }
+
+        // Verify gross online receipts match exact expected totals (gross stays unchanged after full payouts).
+        for (const provider of CLOSURE_PROVIDER_NAMES) {
+          expect(fromMinorKwd(finalGrossByProvider.get(provider) ?? BigInt(0))).toBe(
+            fromMinorKwd(expectedEastGrossByProvider.get(provider) ?? BigInt(0)),
+          )
+        }
+
+        // Verify refunds recorded for all 3 payout methods (cash/bank_transfer/wamd = 2.000 each => 0.000 net from payout trio).
+        for (const method of ['cash', 'bank_transfer', 'wamd'] as const) {
+          expect(fromMinorKwd(finalRefundsByKey.get(`${method}:${CURRENCY_KWD}`) ?? BigInt(0))).toBe('2.000')
+        }
+      })
+
+      const mockTraffic = await readProviderMockTraffic(endpoints, allowedOrigins)
+      const trafficSummary: Record<string, { readonly count: number; readonly allAuthorizationRedacted: boolean }> = {}
+      const sanitizedMockTraffic: Record<string, {
+        readonly origin: string | null
+        readonly count: number
+        readonly allAuthorizationRedacted: boolean
+        readonly requests: ReadonlyArray<{
+          readonly method: string
+          readonly pathTemplate: string
+          readonly status: number
+          readonly queryKeys: readonly string[]
+          readonly authorizationRedacted: boolean
+        }>
+      }> = {}
+      for (const provider of CLOSURE_PROVIDER_NAMES) {
+        const entry = mockTraffic[provider]
+        expect(entry.count).toBeGreaterThan(0)
+        expect(entry.entries.every((item) => item.authorizationRedacted === true)).toBe(true)
+        for (const item of entry.entries) {
+          expect(item.path.startsWith('/v2/') || item.path.startsWith('/api/v1/')).toBe(true)
+          for (const rawRef of rawRefsToHide) {
+            if (rawRef) expect(item.path).not.toContain(rawRef)
+          }
+        }
+        trafficSummary[provider] = {
+          count: entry.count,
+          allAuthorizationRedacted: entry.entries.every((item) => item.authorizationRedacted === true),
+        }
+        sanitizedMockTraffic[provider] = {
+          origin: endpoints[provider],
+          count: entry.count,
+          allAuthorizationRedacted: entry.entries.every((item) => item.authorizationRedacted === true),
+          requests: entry.entries.map((item) => ({
+            method: item.method,
+            pathTemplate: item.path,
+            status: item.status,
+            queryKeys: item.queryKeys,
+            authorizationRedacted: item.authorizationRedacted,
+          })),
+        }
+      }
+
+      if (controlBefore !== null) {
+        await assertControlCompanyUnchanged(poolHandle.pool, controlBefore)
+      }
+      assertZeroExternalEgress(egressAudit)
+
+      expect(webhookPostCount).toBeLessThan(120)
+      const evidence = {
+        station: STATION_ID,
+        caseId: 'T032',
+        openQuestion: 'OQ-12',
+        baselineSha: resolveBaselineSha(),
+        generatedAt: new Date().toISOString(),
+        egressProbeBlocked,
+        blockedExternalEgressCount: egressAudit.blocked.length,
+        webhookPostCount,
+        loopbackBindings: {
+          mode: closureBoundary.mocks.mode,
+          appOrigin: baseURL,
+          gatewayAppOrigin,
+          providers: {
+            myfatoorah: endpoints.myfatoorah,
+            tap: endpoints.tap,
+            upayments: endpoints.upayments,
+          },
+        },
+        providers: providerOutcomes,
+        expectedEastGrossByProvider: {
+          myfatoorah: fromMinorKwd(expectedEastGrossByProvider.get('myfatoorah') ?? BigInt(0)),
+          tap: fromMinorKwd(expectedEastGrossByProvider.get('tap') ?? BigInt(0)),
+          upayments: fromMinorKwd(expectedEastGrossByProvider.get('upayments') ?? BigInt(0)),
+        },
+        mockTrafficSummary: trafficSummary,
+        mockTraffic: sanitizedMockTraffic,
+        payoutMethodsVerified: ['cash', 'bank_transfer', 'wamd'],
+        excessCreditVerified: { bill: '1.500', deposit: '2.000', excessCredit: '0.500' },
+        companyBUnchanged: true,
+      }
+      const evidenceJson = JSON.stringify(evidence, null, 2)
+      for (const secret of rawSecretsToHide) {
+        if (secret) expect(evidenceJson).not.toContain(secret)
+      }
+      for (const rawRef of rawRefsToHide) {
+        if (rawRef) expect(evidenceJson).not.toContain(rawRef)
+      }
+      for (const rawUrl of rawUrlsToHide) {
+        if (rawUrl) expect(evidenceJson).not.toContain(rawUrl)
+      }
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(testInfo.outputPath('salon-411-t032-provider-evidence.json'), evidenceJson, 'utf8')
+    } finally {
+      if (seededTenantId !== null) {
+        await withTenantClient(poolHandle.pool, seededTenantId, async (client) => {
+          await client.query(`DELETE FROM public.payment_connections WHERE tenant_id = $1`, [seededTenantId])
+        }).catch(() => undefined)
+      }
+      if (seededControlTenantId !== null) {
+        await withTenantClient(poolHandle.pool, seededControlTenantId, async (client) => {
+          await client.query(`DELETE FROM public.payment_connections WHERE tenant_id = $1`, [seededControlTenantId])
+        }).catch(() => undefined)
+      }
+      if (seededDataset !== null) {
+        await harness.teardown(seededDataset).catch(() => undefined)
+      }
       await poolHandle.end()
     }
   })
