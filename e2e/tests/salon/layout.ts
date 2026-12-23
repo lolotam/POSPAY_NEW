@@ -199,6 +199,7 @@ const HIJRI_DATE_PATTERN = new RegExp(
   'i',
 )
 
+const BIDI_MARKS_PATTERN = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 const MALFORMED_AMOUNT_TOKEN_PATTERN = /(?:^|[\s(:])(?:-?Infinity|NaN)(?=$|[\s).,;:])/i
 const GREGORIAN_ISO_DATE_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
@@ -285,7 +286,13 @@ function escapeRegExp(raw: string): string {
 function buildCurrencyTokenGroup(currency: GccCurrency): string {
   const tokens = [currency, ...GCC_CURRENCY_SYMBOLS[currency]]
     .sort((a, b) => b.length - a.length)
-    .map(escapeRegExp)
+    .map((token) => {
+      const escaped = escapeRegExp(token)
+      if (/^[A-Za-z]+$/.test(token)) {
+        return `(?<![A-Za-z])${escaped}(?![A-Za-z])`
+      }
+      return `(?<![A-Za-z\\u0621-\\u064A])${escaped}(?![A-Za-z\\u0621-\\u064A])`
+    })
   return `(?:${tokens.join('|')})`
 }
 
@@ -401,6 +408,47 @@ export function resolveBaselineSha(options: ResolveBaselineShaOptions = {}): str
   return actualHead
 }
 
+export function validateLangTagForLocale(
+  htmlLang: string,
+  locale: ClosureLocale,
+  expectedLangTag?: string,
+): { readonly matches: boolean; readonly reason: string | null } {
+  const bcp47ForLocale = new RegExp(
+    `^${locale}(?:-(?:[a-z]{4}(?:-(?:[a-z]{2}|[0-9]{3}))?|[a-z]{2}|[0-9]{3}))?$`,
+    'i',
+  )
+
+  if (expectedLangTag !== undefined) {
+    if (!bcp47ForLocale.test(expectedLangTag)) {
+      return {
+        matches: false,
+        reason: `expectedLangTag "${expectedLangTag}" is not a valid BCP-47 tag for locale "${locale}".`,
+      }
+    }
+    if (!bcp47ForLocale.test(htmlLang)) {
+      return {
+        matches: false,
+        reason: `Expected html[lang] matching strict BCP-47 tag "${locale}[-(Script)?][-(Region)?]", got "${htmlLang}".`,
+      }
+    }
+    if (htmlLang.toLowerCase() !== expectedLangTag.toLowerCase()) {
+      return {
+        matches: false,
+        reason: `Expected exact html[lang] "${expectedLangTag}", got "${htmlLang}".`,
+      }
+    }
+    return { matches: true, reason: null }
+  }
+
+  if (!bcp47ForLocale.test(htmlLang)) {
+    return {
+      matches: false,
+      reason: `Expected html[lang] matching strict BCP-47 tag "${locale}[-(Script)?][-(Region)?]", got "${htmlLang}".`,
+    }
+  }
+  return { matches: true, reason: null }
+}
+
 /**
  * Verifies the document locale (strict BCP-47 match or exact `expectedLangTag`)
  * and computed CSS direction and full ancestor visibility of both `<html>` and
@@ -458,11 +506,7 @@ export async function checkRtlAndLocale(
     }
   }, rootSelector)
 
-  const trimmedLang = snapshot.htmlLang.trim()
-  const langMatches =
-    expectedLangTag !== undefined
-      ? trimmedLang.toLowerCase() === expectedLangTag.trim().toLowerCase()
-      : new RegExp(`^${locale}(?:-(?:[a-z]{4}-)?(?:[a-z]{2}|[0-9]{3}))?$`, 'i').test(trimmedLang)
+  const langCheck = validateLangTagForLocale(snapshot.htmlLang, locale, expectedLangTag)
   const dirMatches = snapshot.htmlDir === expectedDir && snapshot.rootDir === expectedDir
 
   let reason: string | null = null
@@ -470,17 +514,14 @@ export async function checkRtlAndLocale(
     reason = `RTL root selector "${rootSelector}" was not found.`
   } else if (snapshot.rootHidden) {
     reason = `RTL root selector "${rootSelector ?? 'html'}" is not visible.`
-  } else if (!langMatches) {
-    reason =
-      expectedLangTag !== undefined
-        ? `Expected exact html[lang] "${expectedLangTag}", got "${snapshot.htmlLang}".`
-        : `Expected html[lang] matching strict BCP-47 tag "${locale}[-(Script-)?(Region)]", got "${snapshot.htmlLang}".`
+  } else if (!langCheck.matches) {
+    reason = langCheck.reason
   } else if (!dirMatches) {
     reason = `Expected computed direction "${expectedDir}", got html="${snapshot.htmlDir}", root="${snapshot.rootDir}".`
   }
 
   return {
-    passed: !snapshot.rootMissing && !snapshot.rootHidden && langMatches && dirMatches,
+    passed: !snapshot.rootMissing && !snapshot.rootHidden && langCheck.matches && dirMatches,
     expectedLocale: locale,
     expectedDir,
     htmlLang: snapshot.htmlLang,
@@ -799,29 +840,52 @@ export async function checkKeyboardNavigation(
     dialogChecked = true
     const trigger: Locator = page.locator(options.dialogTrigger).first()
     const dialog: Locator = page.locator(options.dialogSelector ?? '[role="dialog"]').first()
-    await trigger.focus()
-    await page.keyboard.press('Enter')
+    await page.evaluate(() => {
+      const active = document.activeElement
+      if (active instanceof HTMLElement) {
+        active.blur()
+      }
+    })
 
-    try {
-      await dialog.waitFor({ state: 'visible', timeout: 5_000 })
-      dialogOpenedWithEnter = true
-    } catch {
-      reason = reason ?? `Dialog did not open after pressing Enter on ${options.dialogTrigger}.`
+    let reachedTrigger = false
+    for (let i = 0; i < maxTabs; i += 1) {
+      await page.keyboard.press('Tab')
+      reachedTrigger = await trigger.evaluate((el) => document.activeElement === el)
+      if (reachedTrigger) break
     }
 
-    if (dialogOpenedWithEnter) {
-      await page.keyboard.press('Escape')
+    if (!reachedTrigger) {
+      reason =
+        reason ??
+        `Dialog trigger ${options.dialogTrigger} was not reached via Tab within ${maxTabs} press(es).`
+    } else if (await dialog.isVisible()) {
+      reason =
+        reason ??
+        `Dialog ${options.dialogSelector ?? '[role="dialog"]'} was already visible before pressing Enter on ${options.dialogTrigger}.`
+    } else {
+      await page.keyboard.press('Enter')
+
       try {
-        await dialog.waitFor({ state: 'hidden', timeout: 5_000 })
-        dialogClosedWithEscape = true
+        await dialog.waitFor({ state: 'visible', timeout: 5_000 })
+        dialogOpenedWithEnter = true
       } catch {
-        reason = reason ?? 'Dialog did not close after pressing Escape.'
+        reason = reason ?? `Dialog did not open after pressing Enter on ${options.dialogTrigger}.`
       }
 
-      if (dialogClosedWithEscape) {
-        focusRestoredToTrigger = await trigger.evaluate((el) => document.activeElement === el)
-        if (!focusRestoredToTrigger) {
-          reason = reason ?? `Focus was not restored to ${options.dialogTrigger} after closing dialog.`
+      if (dialogOpenedWithEnter) {
+        await page.keyboard.press('Escape')
+        try {
+          await dialog.waitFor({ state: 'hidden', timeout: 5_000 })
+          dialogClosedWithEscape = true
+        } catch {
+          reason = reason ?? 'Dialog did not close after pressing Escape.'
+        }
+
+        if (dialogClosedWithEscape) {
+          focusRestoredToTrigger = await trigger.evaluate((el) => document.activeElement === el)
+          if (!focusRestoredToTrigger) {
+            reason = reason ?? `Focus was not restored to ${options.dialogTrigger} after closing dialog.`
+          }
         }
       }
     }
@@ -880,14 +944,27 @@ export async function checkScrollableTableColumns(
 
     const metrics = await tableLocator.evaluate(
       (tableEl, containerSel) => {
+        const scrollingEl = document.scrollingElement
+        const isExcluded = (node: Element): boolean =>
+          node === document.body || node === document.documentElement || node === scrollingEl
+
         const findNearestScrollContainer = (el: Element): Element | null => {
           let current = el.parentElement
-          while (current && current !== document.body && current !== document.documentElement) {
+          while (current && !isExcluded(current)) {
             const overflowX = window.getComputedStyle(current).overflowX
             if (overflowX === 'auto' || overflowX === 'scroll') return current
             current = current.parentElement
           }
-          return el.parentElement
+          return el.parentElement && !isExcluded(el.parentElement) ? el.parentElement : null
+        }
+
+        const resolveAncestorContainer = (el: Element, sel: string): Element | null => {
+          let current = el.parentElement
+          while (current && !isExcluded(current)) {
+            if (current.matches(sel)) return current
+            current = current.parentElement
+          }
+          return null
         }
 
         const headers = Array.from(
@@ -900,7 +977,7 @@ export async function checkScrollableTableColumns(
         })
 
         const container = containerSel
-          ? document.querySelector(containerSel)
+          ? resolveAncestorContainer(tableEl, containerSel)
           : findNearestScrollContainer(tableEl)
         const containerStyle = container ? window.getComputedStyle(container) : null
         return {
@@ -922,22 +999,61 @@ export async function checkScrollableTableColumns(
 
     const clipCheck = await tableLocator.evaluate(
       (tableEl, containerSel) => {
+        const scrollingEl = document.scrollingElement
+        const isExcluded = (node: Element): boolean =>
+          node === document.body || node === document.documentElement || node === scrollingEl
+
         const findNearestScrollContainer = (el: Element): Element | null => {
           let current = el.parentElement
-          while (current && current !== document.body && current !== document.documentElement) {
+          while (current && !isExcluded(current)) {
             const overflowX = window.getComputedStyle(current).overflowX
             if (overflowX === 'auto' || overflowX === 'scroll') return current
             current = current.parentElement
           }
-          return el.parentElement
+          return el.parentElement && !isExcluded(el.parentElement) ? el.parentElement : null
+        }
+
+        const resolveAncestorContainer = (el: Element, sel: string): Element | null => {
+          let current = el.parentElement
+          while (current && !isExcluded(current)) {
+            if (current.matches(sel)) return current
+            current = current.parentElement
+          }
+          return null
         }
 
         const container = containerSel
-          ? document.querySelector(containerSel)
+          ? resolveAncestorContainer(tableEl, containerSel)
           : findNearestScrollContainer(tableEl)
+        const containerOverflowX = container ? window.getComputedStyle(container).overflowX : null
+        const canScrollContainer =
+          container !== null &&
+          (containerOverflowX === 'auto' || containerOverflowX === 'scroll')
+
+        const scrollTargetIntoContainer = (target: Element) => {
+          if (!canScrollContainer || !container) return
+          const cRect = container.getBoundingClientRect()
+          const portLeft = cRect.left + container.clientLeft
+          const portRight = portLeft + container.clientWidth
+          const rect = target.getBoundingClientRect()
+          let delta = 0
+          if (rect.left < portLeft) {
+            delta = rect.left - portLeft
+          } else if (rect.right > portRight) {
+            delta = rect.right - portRight
+          }
+          if (delta !== 0) {
+            if (typeof container.scrollTo === 'function') {
+              container.scrollTo({ left: container.scrollLeft + delta, behavior: 'instant' })
+            } else {
+              container.scrollLeft += delta
+            }
+          }
+        }
+
         const getClipBounds = () => {
           let left = 0
-          let right = window.innerWidth
+          let right = document.documentElement.clientWidth
           const clipElements: Element[] = []
           let current: Element | null = tableEl.parentElement
           while (current && current !== document.documentElement) {
@@ -952,8 +1068,10 @@ export async function checkScrollableTableColumns(
           }
           for (const el of clipElements) {
             const cRect = el.getBoundingClientRect()
-            left = Math.max(left, cRect.left)
-            right = Math.min(right, cRect.right)
+            const portLeft = cRect.left + el.clientLeft
+            const portRight = portLeft + el.clientWidth
+            left = Math.max(left, portLeft)
+            right = Math.min(right, portRight)
           }
           return { left, right }
         }
@@ -969,7 +1087,7 @@ export async function checkScrollableTableColumns(
         const unclippedHeaders: number[] = []
         for (let i = 0; i < visibleHeaders.length; i += 1) {
           const th = visibleHeaders[i]
-          th.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+          scrollTargetIntoContainer(th)
           const clip = getClipBounds()
           const rect = th.getBoundingClientRect()
           if (rect.left < clip.left - 1 || rect.right > clip.right + 1) {
@@ -988,7 +1106,7 @@ export async function checkScrollableTableColumns(
 
         let lastCellReachable = true
         if (lastTarget) {
-          lastTarget.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+          scrollTargetIntoContainer(lastTarget)
           const clip = getClipBounds()
           const rect = lastTarget.getBoundingClientRect()
           lastCellReachable =
@@ -1050,6 +1168,35 @@ export interface ValidateFormattingOptions {
   readonly timeZone?: string
 }
 
+export function validateSingleAmountText(
+  rawValue: string,
+  currency: GccCurrency,
+  expectedDecimals: number,
+): { readonly valid: boolean; readonly precisionViolation: boolean } {
+  const cleaned = rawValue.replace(BIDI_MARKS_PATTERN, '').trim()
+  if (cleaned === '') {
+    return { valid: false, precisionViolation: false }
+  }
+  if (
+    ARABIC_INDIC_DIGIT_PATTERN.test(cleaned) ||
+    EASTERN_ARABIC_INDIC_DIGIT_PATTERN.test(cleaned)
+  ) {
+    return { valid: false, precisionViolation: false }
+  }
+  const tokenGroup = buildCurrencyTokenGroup(currency)
+  const strictNum = `[+-]?(?:0|[1-9]\\d{0,2}(?:,\\d{3})*|[1-9]\\d*)\\.\\d{${expectedDecimals}}`
+  const genericNum = '[+-]?(?:0|[1-9]\\d{0,2}(?:,\\d{3})*|[1-9]\\d*)(?:\\.\\d+)?'
+  const strictFull = new RegExp(`^(?:${tokenGroup}\\s*${strictNum}|${strictNum}\\s*${tokenGroup})$`)
+  if (strictFull.test(cleaned)) {
+    return { valid: true, precisionViolation: false }
+  }
+  const genericFull = new RegExp(`^(?:${tokenGroup}\\s*${genericNum}|${genericNum}\\s*${tokenGroup})$`)
+  if (genericFull.test(cleaned)) {
+    return { valid: false, precisionViolation: true }
+  }
+  return { valid: false, precisionViolation: false }
+}
+
 function collectCurrencyMatches(
   text: string,
   currency: GccCurrency,
@@ -1064,9 +1211,13 @@ function collectCurrencyMatches(
     `^-?(?:0|[1-9]\\d{0,2}(?:,\\d{3})*|[1-9]\\d*)\\.\\d{${expectedDecimals}}$`,
   )
   const genericGroupedOrPlainPattern = /^-?(?:0|[1-9]\d{0,2}(?:,\d{3})*|[1-9]\d*)(?:\.\d+)?$/
-  const numberToken = '([+-]?[\\d\\u0660-\\u0669\\u06F0-\\u06F9.,]+)'
+  const digitAtom = '[\\d\\u0660-\\u0669\\u06F0-\\u06F9]'
+  const attachedSuffix = '(?:[eE][+-]?[\\w.-]*|[A-Za-z_][\\w.-]*)?'
+  const spacedGrouped = `${digitAtom}+(?:[ \\u00A0\\u202F]${digitAtom}+)+(?:[.,]${digitAtom}*)*`
+  const plainNumber = `[\\d\\u0660-\\u0669\\u06F0-\\u06F9.,]+`
+  const numberToken = `([+-]?(?:${spacedGrouped}|${plainNumber})${attachedSuffix})`
   const currencyPattern = new RegExp(
-    `(?:${tokenGroup}\\s*${numberToken}(?![\\d.,])|(?<![\\d.,])${numberToken}\\s*${tokenGroup})`,
+    `(?:${tokenGroup}\\s*${numberToken}(?![\\d.,])|(?<![\\d\\u0660-\\u0669\\u06F0-\\u06F9.,:/-])${numberToken}\\s*${tokenGroup})`,
     'g',
   )
 
@@ -1331,22 +1482,18 @@ export async function checkPageFormatting(
       continue
     }
     for (const value of entry.values) {
-      const scan = collectCurrencyMatches(value, options.currency, baseResult.expectedDecimals)
-      currencyMatchesCount = Math.max(currencyMatchesCount, scan.count)
-      if (
-        scan.count === 0 ||
-        MALFORMED_AMOUNT_TOKEN_PATTERN.test(value) ||
-        ARABIC_INDIC_DIGIT_PATTERN.test(value) ||
-        EASTERN_ARABIC_INDIC_DIGIT_PATTERN.test(value)
-      ) {
-        malformedAmounts.push(`${entry.selector}:${sanitizeText(value, 32)}`)
-      }
-      for (const bad of scan.malformedAmounts) {
-        if (!malformedAmounts.includes(bad)) malformedAmounts.push(bad)
-      }
-      for (const badPrecision of scan.precisionViolations) {
-        if (!currencyPrecisionViolations.includes(badPrecision)) {
-          currencyPrecisionViolations.push(badPrecision)
+      const single = validateSingleAmountText(value, options.currency, baseResult.expectedDecimals)
+      if (single.valid) {
+        currencyMatchesCount = Math.max(currencyMatchesCount, 1)
+      } else if (single.precisionViolation) {
+        const item = `${entry.selector}:${sanitizeText(value, 32)}`
+        if (!currencyPrecisionViolations.includes(item)) {
+          currencyPrecisionViolations.push(item)
+        }
+      } else {
+        const item = `${entry.selector}:${sanitizeText(value, 32)}`
+        if (!malformedAmounts.includes(item)) {
+          malformedAmounts.push(item)
         }
       }
     }
@@ -1582,31 +1729,22 @@ export interface ViewportMatrixCompletenessResult {
   readonly missingScreenshotsByScreen: Readonly<Record<string, readonly string[]>>
 }
 
-function canonicalTouchPolicy(policy: TouchTargetPolicy): string {
-  if (typeof policy === 'string') return policy
-  return JSON.stringify({
-    kind: policy.kind,
-    appliesAtWidths: [...policy.appliesAtWidths].sort((a, b) => a - b),
-    minPx: policy.minPx,
-  })
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value)
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`
+  }
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )
+  return `{${entries.map(([key, val]) => `${JSON.stringify(key)}:${stableStringify(val)}`).join(',')}}`
 }
 
 function viewportRecordSignature(entry: ViewportMeasurementRecord): string {
-  return JSON.stringify({
-    station: entry.station,
-    role: entry.role,
-    dir: entry.dir,
-    height: entry.height,
-    touchPolicy: canonicalTouchPolicy(entry.touchPolicy),
-    status: entry.status,
-    screenshotPath: entry.screenshotPath,
-    rtlPassed: entry.rtl.passed,
-    overflowPassed: entry.overflow.passed,
-    touchTargetsPassed: entry.touchTargets.passed,
-    keyboardPassed: entry.keyboard.passed,
-    formattingPassed: entry.formatting.passed,
-    tables: entry.tables.map((t) => `${t.name}:${t.passed}`).join(','),
-  })
+  const { capturedAt: _capturedAt, ...rest } = entry
+  return stableStringify(rest)
 }
 
 /**
@@ -1652,6 +1790,22 @@ export function evaluateViewportMatrixCompleteness(
               : `${layout.key}:conflicting-records(${distinctSignatures.size})`,
           )
         }
+      }
+
+      let layoutMismatched = false
+      for (const entry of matching) {
+        if (
+          entry.dir !== layout.dir ||
+          entry.height !== layout.height ||
+          entry.rtl.expectedDir !== layout.dir ||
+          entry.overflow.expectedWidth !== layout.width
+        ) {
+          nonPassing.push(`${layout.key}:layout-mismatch(dir=${entry.dir},height=${entry.height})`)
+          layoutMismatched = true
+        }
+      }
+      if (layoutMismatched) {
+        continue
       }
 
       const nonPassingEntry = matching.find((entry) => entry.status !== 'passed')

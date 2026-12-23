@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
+import pg from 'pg'
 import {
   assertLocalDatabaseUrl,
   isLocalHost,
@@ -135,12 +136,53 @@ export const FORBIDDEN_AMBIENT_PG_ENV_VARS = [
   'PGDATABASE',
 ] as const
 
-export type SalonClosureMockMode = 'in-process' | 'loopback'
+export type SalonClosureMockMode = 'loopback'
 export type SalonClosureAppMode = 'start' | 'dev'
 
 export interface SalonClosureMockBindings {
   readonly mode: SalonClosureMockMode
-  readonly endpoints: Readonly<Record<SalonClosureProvider, 'in-process' | string>>
+  readonly endpoints: Readonly<Record<SalonClosureProvider, string | null>>
+}
+
+export interface PreflightQueryRow {
+  readonly db?: string
+  readonly r?: string
+  readonly rolsuper?: boolean
+  readonly rolbypassrls?: boolean
+  readonly exists?: string | null
+}
+
+export interface PreflightQueryResult {
+  readonly rows: readonly PreflightQueryRow[]
+}
+
+export interface PreflightClientLike {
+  connect?: () => Promise<unknown>
+  query: (sql: string) => Promise<PreflightQueryResult>
+  end?: () => Promise<unknown>
+}
+
+export type QueryableClient = {
+  query: pg.Client['query']
+}
+
+interface ClosureDatabasePreflightCoreOptions {
+  readonly Client?: new (config: { connectionString: string; options: string }) => PreflightClientLike
+  readonly databaseUrl: string
+  readonly privilegedDatabaseUrl: string | null
+  readonly appMode: SalonClosureAppMode
+  readonly expectedDatabaseName: string
+  readonly tenantClient?: PreflightClientLike
+  readonly privilegedClient?: PreflightClientLike
+}
+
+export interface VerifyClosureDatabasePreflightOptions {
+  readonly databaseUrl: string
+  readonly privilegedDatabaseUrl: string | null
+  readonly appMode: SalonClosureAppMode
+  readonly expectedDatabaseName: string
+  readonly tenantClient?: QueryableClient
+  readonly privilegedClient?: QueryableClient
 }
 
 export interface SalonClosureDatabaseTarget {
@@ -434,46 +476,248 @@ export function assertIsolatedDatabasePair(
   return { tenant, privileged }
 }
 
+function getEnvCaseInsensitive(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(env, name)) {
+    return env[name]
+  }
+  const target = name.toUpperCase()
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toUpperCase() === target) {
+      return value
+    }
+  }
+  return undefined
+}
+
+/**
+ * Plain-JS-body core preflight shared between `verifyClosureDatabasePreflight`
+ * and the `webServer.command` launcher (`closure-db-preflight.cjs`).
+ * Keep the function body strictly free of TypeScript-only syntax so
+ * `.toString()` emits valid plain Node.js code.
+ */
+async function runClosureDatabasePreflightCore(
+  opts: ClosureDatabasePreflightCoreOptions,
+): Promise<void> {
+  const databaseUrl = opts.databaseUrl
+  const privilegedDatabaseUrl = opts.privilegedDatabaseUrl
+  const appMode = opts.appMode
+  const expectedDatabaseName = opts.expectedDatabaseName
+  const ClientCtor = opts.Client
+  const providedTenantClient = opts.tenantClient
+  const providedPrivilegedClient = opts.privilegedClient
+
+  if (appMode === 'start' && !privilegedDatabaseUrl) {
+    throw new Error(
+      'SALON_CLOSURE_PRIVILEGED_DATABASE_URL is required when SALON_CLOSURE_APP_MODE is "start".',
+    )
+  }
+
+  const mustBeNonPrivilegedTenant = appMode === 'start' || privilegedDatabaseUrl !== null
+  const roleQuery =
+    'SELECT current_database() AS db, current_user AS r, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user'
+
+  let tenantClient = providedTenantClient
+  const ownsTenantClient = !tenantClient
+  if (!tenantClient) {
+    if (!ClientCtor) {
+      throw new Error('pg Client constructor is required when tenantClient is not provided.')
+    }
+    tenantClient = new ClientCtor({
+      connectionString: databaseUrl,
+      options: '-c timezone=UTC',
+    })
+  }
+
+  try {
+    if (ownsTenantClient && typeof tenantClient.connect === 'function') {
+      await tenantClient.connect()
+    }
+    const tenantRes = await tenantClient.query(roleQuery)
+    const tenantInfo = tenantRes.rows[0]
+    if (!tenantInfo || tenantInfo.db !== expectedDatabaseName) {
+      const gotDb = tenantInfo && tenantInfo.db ? tenantInfo.db : 'unknown'
+      throw new Error(
+        'Tenant connection target "' +
+          gotDb +
+          '" does not match expected database "' +
+          expectedDatabaseName +
+          '".',
+      )
+    }
+    if (
+      mustBeNonPrivilegedTenant &&
+      (tenantInfo.rolsuper !== false || tenantInfo.rolbypassrls !== false)
+    ) {
+      throw new Error(
+        'Tenant role "' +
+          (tenantInfo.r || 'unknown') +
+          '" must have rolsuper=false and rolbypassrls=false when running in "start" mode or with a separate privileged login.',
+      )
+    }
+
+    await tenantClient.query('BEGIN')
+    try {
+      await tenantClient.query('SET LOCAL ROLE app_user')
+      const appRoleRes = await tenantClient.query(
+        'SELECT current_user AS r, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+      )
+      const appRole = appRoleRes.rows[0]
+      if (
+        !appRole ||
+        appRole.r !== 'app_user' ||
+        appRole.rolsuper !== false ||
+        appRole.rolbypassrls !== false
+      ) {
+        throw new Error(
+          'SET LOCAL ROLE app_user check failed: got role="' +
+            (appRole && appRole.r ? appRole.r : 'unknown') +
+            '" rolsuper=' +
+            String(appRole && appRole.rolsuper) +
+            ' rolbypassrls=' +
+            String(appRole && appRole.rolbypassrls) +
+            '.',
+        )
+      }
+    } finally {
+      await tenantClient.query('ROLLBACK').catch(() => undefined)
+    }
+
+    let provClient = providedPrivilegedClient
+    let ownsProvClient = false
+    if (privilegedDatabaseUrl === null) {
+      if (!provClient) {
+        provClient = tenantClient
+      }
+    } else if (!provClient) {
+      if (!ClientCtor) {
+        throw new Error(
+          'pg Client constructor is required when privilegedClient is not provided.',
+        )
+      }
+      provClient = new ClientCtor({
+        connectionString: privilegedDatabaseUrl,
+        options: '-c timezone=UTC',
+      })
+      ownsProvClient = true
+    }
+
+    try {
+      if (ownsProvClient && typeof provClient.connect === 'function') {
+        await provClient.connect()
+      }
+      const provRes = await provClient.query(roleQuery)
+      const provInfo = provRes.rows[0]
+      if (!provInfo || provInfo.db !== expectedDatabaseName) {
+        const gotProvDb = provInfo && provInfo.db ? provInfo.db : 'unknown'
+        throw new Error(
+          'Provisioning connection target "' +
+            gotProvDb +
+            '" does not match expected database "' +
+            expectedDatabaseName +
+            '".',
+        )
+      }
+      if (provInfo.rolsuper !== true && provInfo.rolbypassrls !== true) {
+        throw new Error(
+          'Provisioning role "' +
+            (provInfo.r || 'unknown') +
+            '" must have rolsuper or rolbypassrls for closure setup and teardown.',
+        )
+      }
+      const tableRes = await provClient.query(
+        "SELECT to_regclass('public.salon_commission_activations') AS exists",
+      )
+      if (!tableRes.rows[0] || !tableRes.rows[0].exists) {
+        throw new Error(
+          'Required table "public.salon_commission_activations" is missing from the closure database.',
+        )
+      }
+      if (privilegedDatabaseUrl !== null && provInfo.r === tenantInfo.r) {
+        throw new Error(
+          'Provisioning role "' +
+            (provInfo.r || 'unknown') +
+            '" must be distinct from tenant role "' +
+            (tenantInfo.r || 'unknown') +
+            '".',
+        )
+      }
+    } finally {
+      if (ownsProvClient && typeof provClient.end === 'function') {
+        await provClient.end().catch(() => undefined)
+      }
+    }
+  } finally {
+    if (ownsTenantClient && typeof tenantClient.end === 'function') {
+      await tenantClient.end().catch(() => undefined)
+    }
+  }
+}
+
+export function buildClosureDatabasePreflightSource(): string {
+  return `'use strict';\nmodule.exports = ${runClosureDatabasePreflightCore.toString()};\n`
+}
+
+/**
+ * Verifies the PostgreSQL tenant and provisioning connections share the
+ * expected isolated database, enforce `app_user` non-privileged execution,
+ * and verify `public.salon_commission_activations` exists on the provisioning
+ * connection in both `'start'` and `'dev'` modes.
+ */
+export async function verifyClosureDatabasePreflight(
+  options: VerifyClosureDatabasePreflightOptions,
+): Promise<void> {
+  await runClosureDatabasePreflightCore({
+    Client: pg.Client,
+    databaseUrl: options.databaseUrl,
+    privilegedDatabaseUrl: options.privilegedDatabaseUrl,
+    appMode: options.appMode,
+    expectedDatabaseName: options.expectedDatabaseName,
+    tenantClient: options.tenantClient,
+    privilegedClient: options.privilegedClient,
+  })
+}
+
 /**
  * Validates mock provider bindings for MyFatoorah, Tap, and UPayments.
- * Fails closed if live credentials are present, if the mock mode is invalid,
- * or if any configured mock endpoint is not `'in-process'` or a loopback HTTP origin.
+ * Fails closed if live credentials are present, if `'in-process'` mode is
+ * requested, or if any configured mock endpoint is not a loopback HTTP origin.
+ * Individual mock URLs may be `null` at config-load discovery time and are
+ * enforced as required loopback HTTP origins at runtime.
  */
 export function assertLocalMockBindings(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): SalonClosureMockBindings {
   assertNoLiveCredentials(env)
 
-  const rawMode = (env.SALON_CLOSURE_PROVIDER_MOCK_MODE ?? 'in-process').trim()
-  if (rawMode !== 'in-process' && rawMode !== 'loopback') {
+  const rawMode = (env.SALON_CLOSURE_PROVIDER_MOCK_MODE ?? 'loopback').trim()
+  if (rawMode === 'in-process') {
     throw new Error(
-      `SALON_CLOSURE_PROVIDER_MOCK_MODE must be "in-process" or "loopback"; received "${rawMode}".`,
+      'SALON_CLOSURE_PROVIDER_MOCK_MODE="in-process" is not supported: the preload guard requires real loopback HTTP mock servers so provider calls receive mock responses.',
+    )
+  }
+  if (rawMode !== 'loopback') {
+    throw new Error(
+      `SALON_CLOSURE_PROVIDER_MOCK_MODE must be "loopback"; received "${rawMode}".`,
     )
   }
 
-  const endpoints = {} as Record<SalonClosureProvider, 'in-process' | string>
+  const endpoints = {} as Record<SalonClosureProvider, string | null>
   for (const provider of SALON_CLOSURE_PROVIDERS) {
     const envName = `SALON_CLOSURE_${provider.toUpperCase()}_MOCK_URL`
     const rawEndpoint = (env[envName] ?? '').trim()
 
     if (rawEndpoint === '') {
-      if (rawMode === 'loopback') {
-        throw new Error(
-          `${envName} is required when SALON_CLOSURE_PROVIDER_MOCK_MODE is "loopback".`,
-        )
-      }
-      endpoints[provider] = 'in-process'
+      endpoints[provider] = null
       continue
     }
 
     if (rawEndpoint === 'in-process') {
-      if (rawMode === 'loopback') {
-        throw new Error(
-          `${envName} must be a loopback http:// origin when SALON_CLOSURE_PROVIDER_MOCK_MODE is "loopback".`,
-        )
-      }
-      endpoints[provider] = 'in-process'
-      continue
+      throw new Error(
+        `${envName}="in-process" is not supported: the preload guard requires real loopback HTTP mock servers so provider calls receive mock responses.`,
+      )
     }
 
     const parsed = assertLoopbackHttpOrigin(rawEndpoint, envName)
@@ -532,7 +776,7 @@ export function resolveSalonClosureBoundary(
   }
   const baseURL = parsedBaseUrl.origin
 
-  const rawTestBaseUrl = (env.TEST_BASE_URL ?? '').trim()
+  const rawTestBaseUrl = (getEnvCaseInsensitive(env, 'TEST_BASE_URL') ?? '').trim()
   if (rawTestBaseUrl !== '') {
     const parsedTestBaseUrl = assertLoopbackHttpOrigin(rawTestBaseUrl, 'TEST_BASE_URL', {
       ipv4LoopbackOnly: true,
@@ -544,8 +788,8 @@ export function resolveSalonClosureBoundary(
     }
   }
 
-  const rawTenantSlug = (env.E2E_TENANT_SLUG ?? '').trim()
-  if (rawTenantSlug !== '' && !rawTenantSlug.includes('e2e')) {
+  const effectiveTenantSlug = getEnvCaseInsensitive(env, 'E2E_TENANT_SLUG') ?? 'e2e-demo'
+  if (!effectiveTenantSlug.includes('e2e')) {
     throw new Error(
       'E2E_TENANT_SLUG must include the lowercase isolated synthetic marker "e2e".',
     )
@@ -581,7 +825,7 @@ export function resolveSalonClosureBoundary(
   const originSet = new Set<string>([baseURL])
   for (const provider of SALON_CLOSURE_PROVIDERS) {
     const endpoint = mocks.endpoints[provider]
-    if (endpoint !== 'in-process') {
+    if (endpoint !== null) {
       originSet.add(endpoint)
     }
   }
@@ -589,7 +833,7 @@ export function resolveSalonClosureBoundary(
     originSet.add(r2MockEndpoint)
   }
 
-  const rawSubdomainUrl = (env.E2E_SALON_SUBDOMAIN_URL ?? '').trim()
+  const rawSubdomainUrl = (getEnvCaseInsensitive(env, 'E2E_SALON_SUBDOMAIN_URL') ?? '').trim()
   if (rawSubdomainUrl !== '') {
     const parsedSubdomainUrl = assertLoopbackHttpOrigin(
       rawSubdomainUrl,
@@ -603,7 +847,8 @@ export function resolveSalonClosureBoundary(
     }
   }
   for (const [key, value] of Object.entries(env)) {
-    if (key === 'E2E_SALON_SUBDOMAIN_URL' || !/^E2E_.*_URL$/.test(key)) continue
+    const upperKey = key.toUpperCase()
+    if (upperKey === 'E2E_SALON_SUBDOMAIN_URL' || !/^E2E_.*_URL$/.test(upperKey)) continue
     if (typeof value !== 'string' || value.trim() === '') continue
     const parsedE2eUrl = assertLoopbackHttpOrigin(value, key)
     if (!originSet.has(parsedE2eUrl.origin)) {
@@ -657,6 +902,16 @@ export function assertClosureRuntimeReady(
       'SALON_CLOSURE_PRIVILEGED_DATABASE_URL is required when SALON_CLOSURE_APP_MODE is "start".',
     )
   }
+  for (const provider of SALON_CLOSURE_PROVIDERS) {
+    const envName = `SALON_CLOSURE_${provider.toUpperCase()}_MOCK_URL`
+    const endpoint = boundary.mocks.endpoints[provider]
+    if (endpoint === null) {
+      throw new Error(
+        `${envName} is required at runtime and must be a loopback http:// origin.`,
+      )
+    }
+    assertLoopbackHttpOrigin(endpoint, envName)
+  }
   const egressDenyProof = (env.SALON_CLOSURE_EGRESS_DENY_PROOF ?? '').trim()
   if (egressDenyProof === '') {
     throw new Error(
@@ -673,10 +928,13 @@ export function assertClosureRuntimeReady(
 
 /**
  * Generates the CommonJS preload guard written to `<storageDir>/closure-transport-guard.cjs`
- * and loaded into the Next.js server via `NODE_OPTIONS='--require <relPath>'`.
+ * and loaded into the Next.js server via `NODE_OPTIONS='--require "<absPosix>"'`.
  * Intercepts `globalThis.fetch` and `http`/`https` `.request`/`.get`.
  */
-export function buildTransportGuardSource(mocks: SalonClosureMockBindings): string {
+export function buildTransportGuardSource(
+  mocks: SalonClosureMockBindings,
+  allowedOrigins: readonly string[],
+): string {
   const gatewaysJson = JSON.stringify(
     REAL_GATEWAY_BASES.map(({ provider, base }) => {
       const parsed = new URL(base)
@@ -688,7 +946,7 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     }),
   )
   const endpointsJson = JSON.stringify(mocks.endpoints)
-  const modeJson = JSON.stringify(mocks.mode)
+  const allowedOriginsJson = JSON.stringify(Array.from(new Set(allowedOrigins)))
 
   return [
     "'use strict';",
@@ -696,23 +954,19 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     'globalThis.__SALON_CLOSURE_TRANSPORT_GUARD__ = true;',
     "const http = require('node:http');",
     "const https = require('node:https');",
-    `const MOCK_MODE = ${modeJson};`,
+    "const { urlToHttpOptions } = require('node:url');",
+    "const nodeModule = require('node:module');",
     `const MOCK_ENDPOINTS = ${endpointsJson};`,
+    `const ALLOWED_ORIGINS = new Set(${allowedOriginsJson});`,
     `const GATEWAYS = ${gatewaysJson};`,
+    'const MAX_REDIRECTS = 10;',
+    'const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);',
+    "const SAFE_REWRITE_KEYS = ['method', 'headers', 'auth', 'timeout', 'signal', 'maxHeaderSize', 'joinDuplicateHeaders'];",
     'const origFetch = globalThis.fetch;',
     'const origHttpRequest = http.request;',
     'const origHttpGet = http.get;',
     'const origHttpsRequest = https.request;',
     'const origHttpsGet = https.get;',
-    'function normalizeHost(host) {',
-    "  const trimmed = String(host || '').trim().toLowerCase();",
-    "  if (trimmed.startsWith('[') && trimmed.endsWith(']')) return trimmed.slice(1, -1);",
-    '  return trimmed;',
-    '}',
-    'function isLoopbackHost(host) {',
-    '  const h = normalizeHost(host);',
-    "  return h === '127.0.0.1' || h === 'localhost' || h === '::1';",
-    '}',
     'function matchGateway(parsed) {',
     '  for (const gw of GATEWAYS) {',
     "    if (parsed.origin === gw.origin && (parsed.pathname === gw.pathname || parsed.pathname.startsWith(gw.pathname + '/'))) {",
@@ -722,20 +976,18 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     '  return null;',
     '}',
     'function classifyUrl(parsed) {',
-    '  if (isLoopbackHost(parsed.hostname)) {',
+    '  if (ALLOWED_ORIGINS.has(parsed.origin)) {',
     "    return { action: 'allow', url: parsed };",
     '  }',
     '  const gw = matchGateway(parsed);',
     '  if (gw) {',
-    "    if (MOCK_MODE === 'loopback') {",
-    '      const mockOrigin = MOCK_ENDPOINTS[gw.provider];',
-    "      if (mockOrigin && mockOrigin !== 'in-process') {",
-    '        const target = new URL(mockOrigin);',
-    '        target.pathname = parsed.pathname;',
-    '        target.search = parsed.search;',
-    '        target.hash = parsed.hash;',
-    "        return { action: 'rewrite', url: target, provider: gw.provider };",
-    '      }',
+    '    const mockOrigin = MOCK_ENDPOINTS[gw.provider];',
+    "    if (typeof mockOrigin === 'string' && ALLOWED_ORIGINS.has(mockOrigin)) {",
+    '      const target = new URL(mockOrigin);',
+    '      target.pathname = parsed.pathname;',
+    '      target.search = parsed.search;',
+    '      target.hash = parsed.hash;',
+    "      return { action: 'rewrite', url: target, provider: gw.provider };",
     '    }',
     "    return { action: 'block-provider', provider: gw.provider, origin: parsed.origin };",
     '  }',
@@ -747,8 +999,14 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     '  }',
     "  return new Error('CLOSURE_EGRESS_BLOCKED: ' + decision.origin);",
     '}',
+    'function cloneHeaders(input, init, isRequestLike) {',
+    "  if (init && init.headers) return new Headers(init.headers);",
+    "  if (isRequestLike && input.headers) return new Headers(input.headers);",
+    '  return new Headers();',
+    '}',
     "if (typeof origFetch === 'function') {",
     '  globalThis.fetch = function guardedFetch(input, init) {',
+    '    const self = this;',
     '    let rawUrl = null;',
     "    const isRequestLike = input && typeof input === 'object' && !(input instanceof URL) && typeof input.url === 'string';",
     "    if (typeof input === 'string' || input instanceof URL) {",
@@ -763,67 +1021,170 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     '    try { parsed = new URL(rawUrl); } catch {',
     "      return Promise.reject(new Error('CLOSURE_EGRESS_BLOCKED: invalid fetch URL'));",
     '    }',
-    '    const decision = classifyUrl(parsed);',
-    "    if (decision.action === 'allow') {",
-    '      return origFetch.call(this, input, init);',
+    '    const initialDecision = classifyUrl(parsed);',
+    "    if (initialDecision.action !== 'allow' && initialDecision.action !== 'rewrite') {",
+    '      return Promise.reject(decisionError(initialDecision));',
     '    }',
-    "    if (decision.action === 'rewrite') {",
+    "    const effectiveRedirect = (init && init.redirect) ? init.redirect : (isRequestLike && input.redirect ? input.redirect : 'follow');",
+    "    let currentMethod = String((init && init.method) || (isRequestLike && input.method) || 'GET').toUpperCase();",
+    '    let currentUrl = initialDecision.url.toString();',
+    '    let currentOrigin = initialDecision.url.origin;',
+    '    const firstInit = Object.assign({}, init || {}, { redirect: \'manual\' });',
+    '    const baseFollowInit = Object.assign({}, init || {});',
+    '    delete baseFollowInit.redirect;',
+    '    let currentBody = init && Object.prototype.hasOwnProperty.call(init, \'body\') ? init.body : undefined;',
+    '    let hasBody = Boolean(init && Object.prototype.hasOwnProperty.call(init, \'body\'));',
+    '    let currentHeaders = typeof Headers === \'function\' ? cloneHeaders(input, init, isRequestLike) : null;',
+    '    const startFetch = () => {',
     "      if (isRequestLike && typeof Request === 'function') {",
-    '        return origFetch.call(this, new Request(decision.url.toString(), input), init);',
+    "        const req = initialDecision.action === 'rewrite' ? new Request(currentUrl, input) : input;",
+    '        return origFetch.call(self, req, firstInit);',
     '      }',
-    '      return origFetch.call(this, decision.url.toString(), init);',
-    '    }',
-    '    return Promise.reject(decisionError(decision));',
+    '      return origFetch.call(self, currentUrl, firstInit);',
+    '    };',
+    '    return (async () => {',
+    "      if (isRequestLike && !hasBody && currentMethod !== 'GET' && currentMethod !== 'HEAD' && input.body !== null && input.body !== undefined && typeof input.clone === 'function') {",
+    '        currentBody = await input.clone().arrayBuffer();',
+    '        hasBody = true;',
+    '      }',
+    '      let response = await startFetch();',
+    '      for (let hop = 0; ; hop += 1) {',
+    '        const status = response.status;',
+    '        if (!REDIRECT_STATUSES.has(status)) return response;',
+    "        const location = response.headers && typeof response.headers.get === 'function' ? response.headers.get('location') : null;",
+    '        if (!location) return response;',
+    '        let nextParsed;',
+    '        try { nextParsed = new URL(location, currentUrl); } catch {',
+    "          throw new Error('CLOSURE_EGRESS_BLOCKED: invalid redirect URL');",
+    '        }',
+    '        const nextDecision = classifyUrl(nextParsed);',
+    "        if (nextDecision.action !== 'allow' && nextDecision.action !== 'rewrite') {",
+    '          throw decisionError(nextDecision);',
+    '        }',
+    "        if (effectiveRedirect === 'manual') return response;",
+    "        if (effectiveRedirect === 'error') {",
+    "          throw new Error('CLOSURE_EGRESS_BLOCKED: unexpected redirect');",
+    '        }',
+    '        if (hop >= MAX_REDIRECTS) {',
+    "          throw new Error('CLOSURE_EGRESS_BLOCKED: too many redirects');",
+    '        }',
+    "        if ((status === 303 && currentMethod !== 'HEAD') || ((status === 301 || status === 302) && currentMethod === 'POST')) {",
+    "          currentMethod = 'GET';",
+    '          currentBody = undefined;',
+    '          hasBody = false;',
+    '          if (currentHeaders) {',
+    "            currentHeaders.delete('content-length');",
+    "            currentHeaders.delete('content-type');",
+    '          }',
+    "        } else if (status === 303 && currentMethod === 'HEAD') {",
+    '          currentBody = undefined;',
+    '          hasBody = false;',
+    '          if (currentHeaders) {',
+    "            currentHeaders.delete('content-length');",
+    "            currentHeaders.delete('content-type');",
+    '          }',
+    '        }',
+    '        if (nextDecision.url.origin !== currentOrigin && currentHeaders) {',
+    "          currentHeaders.delete('authorization');",
+    "          currentHeaders.delete('cookie');",
+    '        }',
+    '        currentUrl = nextDecision.url.toString();',
+    '        currentOrigin = nextDecision.url.origin;',
+    "        const hopInit = Object.assign({}, baseFollowInit, { method: currentMethod, redirect: 'manual' });",
+    '        if (currentHeaders) hopInit.headers = currentHeaders;',
+    '        if (hasBody) hopInit.body = currentBody;',
+    '        else delete hopInit.body;',
+    '        response = await origFetch.call(self, currentUrl, hopInit);',
+    '      }',
+    '    })();',
     '  };',
+    '}',
+    'function assertNoConnectionOverrides(opts) {',
+    "  if (!opts || typeof opts !== 'object') return;",
+    "  if (opts.socketPath) throw new Error('CLOSURE_EGRESS_BLOCKED: socketPath');",
+    "  if (opts.lookup) throw new Error('CLOSURE_EGRESS_BLOCKED: lookup');",
+    "  if (opts.createConnection) throw new Error('CLOSURE_EGRESS_BLOCKED: createConnection');",
+    "  if (opts.agent !== undefined && opts.agent !== false) throw new Error('CLOSURE_EGRESS_BLOCKED: agent');",
+    "  if (opts.localAddress !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: localAddress');",
+    "  if (opts.localPort !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: localPort');",
+    "  if (opts.hints !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: hints');",
+    "  if (opts.family !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: family');",
+    "  if (opts.autoSelectFamily !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: autoSelectFamily');",
+    "  if (opts.autoSelectFamilyAttemptTimeout !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: autoSelectFamilyAttemptTimeout');",
+    '}',
+    'function parseHostAndPort(opts, fallbackHostname, fallbackPort) {',
+    '  let hostname = fallbackHostname;',
+    '  let port = fallbackPort;',
+    "  if (opts.hostname !== undefined && opts.hostname !== null && String(opts.hostname) !== '') {",
+    '    hostname = String(opts.hostname);',
+    "    if (opts.port !== undefined && opts.port !== null && String(opts.port) !== '') port = String(opts.port);",
+    "  } else if (opts.host !== undefined && opts.host !== null && String(opts.host) !== '') {",
+    '    const rawHost = String(opts.host);',
+    "    if (rawHost.startsWith('[')) {",
+    "      const closeIdx = rawHost.indexOf(']');",
+    '      if (closeIdx !== -1) {',
+    '        hostname = rawHost.slice(0, closeIdx + 1);',
+    '        const rest = rawHost.slice(closeIdx + 1);',
+    "        if (rest.startsWith(':')) port = rest.slice(1);",
+    "        else if (opts.port !== undefined && opts.port !== null && String(opts.port) !== '') port = String(opts.port);",
+    '        else port = fallbackPort;',
+    '      } else {',
+    '        hostname = rawHost;',
+    '      }',
+    '    } else {',
+    "      const colon = rawHost.lastIndexOf(':');",
+    '      if (colon !== -1) {',
+    '        hostname = rawHost.slice(0, colon);',
+    "        port = (opts.port !== undefined && opts.port !== null && String(opts.port) !== '') ? String(opts.port) : rawHost.slice(colon + 1);",
+    '      } else {',
+    '        hostname = rawHost;',
+    "        port = (opts.port !== undefined && opts.port !== null && String(opts.port) !== '') ? String(opts.port) : fallbackPort;",
+    '      }',
+    '    }',
+    "  } else if (opts.port !== undefined && opts.port !== null && String(opts.port) !== '') {",
+    '    port = String(opts.port);',
+    '  }',
+    '  return { hostname, port };',
+    '}',
+    'function buildEffectiveUrl(proto, hostname, port, pathPart) {',
+    "  const normProto = proto.endsWith(':') ? proto : proto + ':';",
+    "  const hostForUrl = hostname.includes(':') && !hostname.startsWith('[') ? '[' + hostname + ']' : hostname;",
+    "  const portPart = port !== undefined && port !== null && String(port) !== '' ? ':' + String(port) : '';",
+    "  const normPath = pathPart ? (String(pathPart).startsWith('/') ? String(pathPart) : '/' + String(pathPart)) : '/';",
+    "  return new URL(normProto + '//' + hostForUrl + portPart + normPath);",
     '}',
     'function parseNodeTarget(args, defaultProtocol) {',
     '  const first = args[0];',
+    '  let merged;',
+    '  let cb;',
     "  if (typeof first === 'string' || first instanceof URL) {",
-    '    const parsed = new URL(String(first));',
     "    const second = args[1] && typeof args[1] === 'object' ? args[1] : null;",
-    "    const cb = typeof args[1] === 'function' ? args[1] : (typeof args[2] === 'function' ? args[2] : undefined);",
-    '    return { parsed, urlArg: true, options: second, cb };',
+    "    cb = typeof args[1] === 'function' ? args[1] : (typeof args[2] === 'function' ? args[2] : undefined);",
+    '    merged = Object.assign({}, urlToHttpOptions(new URL(String(first))), second || {});',
+    "  } else if (first && typeof first === 'object') {",
+    "    cb = typeof args[1] === 'function' ? args[1] : undefined;",
+    '    merged = Object.assign({}, first);',
+    '  } else {',
+    "    throw new Error('CLOSURE_EGRESS_BLOCKED: invalid request target');",
     '  }',
-    "  if (first && typeof first === 'object') {",
-    '    if (first.socketPath) {',
-    "      throw new Error('CLOSURE_EGRESS_BLOCKED: socketPath');",
-    '    }',
-    '    const proto = first.protocol || defaultProtocol;',
-    "    let rawHost = String(first.hostname || first.host || 'localhost');",
-    '    let port = first.port;',
-    "    if (!first.hostname && first.host && !rawHost.startsWith('[')) {",
-    "      const colon = rawHost.lastIndexOf(':');",
-    '      if (colon !== -1) {',
-    '        if (port === undefined) port = rawHost.slice(colon + 1);',
-    '        rawHost = rawHost.slice(0, colon);',
+    '  assertNoConnectionOverrides(merged);',
+    '  const proto = merged.protocol ? String(merged.protocol) : defaultProtocol;',
+    "  const fallbackPort = (merged.defaultPort !== undefined && merged.defaultPort !== null && String(merged.defaultPort) !== '') ? String(merged.defaultPort) : '';",
+    "  const hp = parseHostAndPort(merged, 'localhost', fallbackPort);",
+    "  const pathPart = (merged.path !== undefined && merged.path !== null && String(merged.path) !== '') ? String(merged.path) : '/';",
+    '  const parsed = buildEffectiveUrl(proto, hp.hostname, hp.port, pathPart);',
+    '  return { parsed, merged, cb };',
+    '}',
+    'function buildRewriteOptions(merged, targetUrl) {',
+    '  const rewrittenOpts = {};',
+    "  if (merged && typeof merged === 'object') {",
+    '    for (const key of SAFE_REWRITE_KEYS) {',
+    '      if (Object.prototype.hasOwnProperty.call(merged, key) && merged[key] !== undefined) {',
+    '        rewrittenOpts[key] = merged[key];',
     '      }',
     '    }',
-    "    const hostForUrl = rawHost.includes(':') && !rawHost.startsWith('[') ? '[' + rawHost + ']' : rawHost;",
-    "    const portPart = port !== undefined && port !== null && String(port) !== '' ? ':' + String(port) : '';",
-    "    const pathPart = first.path ? (String(first.path).startsWith('/') ? String(first.path) : '/' + String(first.path)) : '/';",
-    "    const parsed = new URL(proto + '//' + hostForUrl + portPart + pathPart);",
-    "    const cb = typeof args[1] === 'function' ? args[1] : undefined;",
-    '    return { parsed, urlArg: false, options: first, cb };',
     '  }',
-    "  throw new Error('CLOSURE_EGRESS_BLOCKED: invalid request target');",
-    '}',
-    'function stripTlsOptions(options) {',
-    '  if (!options) return {};',
-    '  const cleaned = Object.assign({}, options);',
-    '  delete cleaned.protocol;',
-    '  delete cleaned.host;',
-    '  delete cleaned.hostname;',
-    '  delete cleaned.port;',
-    '  delete cleaned.servername;',
-    '  delete cleaned.agent;',
-    '  delete cleaned.ca;',
-    '  delete cleaned.cert;',
-    '  delete cleaned.key;',
-    '  delete cleaned.pfx;',
-    '  delete cleaned.rejectUnauthorized;',
-    '  delete cleaned.ciphers;',
-    '  delete cleaned.secureProtocol;',
-    '  return cleaned;',
+    '  return Object.assign(rewrittenOpts, urlToHttpOptions(targetUrl));',
     '}',
     'function wrapNodeMethod(origSelfMethod, origHttpMethod, defaultProtocol) {',
     '  return function guardedNodeRequest() {',
@@ -831,14 +1192,25 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     '    const target = parseNodeTarget(args, defaultProtocol);',
     '    const decision = classifyUrl(target.parsed);',
     "    if (decision.action === 'allow') {",
-    '      return origSelfMethod.apply(this, args);',
+    '      const normalized = Object.assign({}, target.merged);',
+    '      delete normalized.host;',
+    '      delete normalized.defaultPort;',
+    '      const dest = urlToHttpOptions(decision.url);',
+    '      normalized.protocol = dest.protocol;',
+    '      normalized.hostname = dest.hostname;',
+    '      normalized.port = decision.url.port;',
+    '      normalized.path = dest.path;',
+    '      if (target.cb) {',
+    '        return origSelfMethod.call(this, normalized, target.cb);',
+    '      }',
+    '      return origSelfMethod.call(this, normalized);',
     '    }',
     "    if (decision.action === 'rewrite') {",
-    '      const cleaned = stripTlsOptions(target.options);',
+    '      const rewrittenOpts = buildRewriteOptions(target.merged, decision.url);',
     '      if (target.cb) {',
-    '        return origHttpMethod.call(http, decision.url, cleaned, target.cb);',
+    '        return origHttpMethod.call(http, rewrittenOpts, target.cb);',
     '      }',
-    '      return origHttpMethod.call(http, decision.url, cleaned);',
+    '      return origHttpMethod.call(http, rewrittenOpts);',
     '    }',
     '    throw decisionError(decision);',
     '  };',
@@ -847,6 +1219,7 @@ export function buildTransportGuardSource(mocks: SalonClosureMockBindings): stri
     "http.get = wrapNodeMethod(origHttpGet, origHttpGet, 'http:');",
     "https.request = wrapNodeMethod(origHttpsRequest, origHttpRequest, 'https:');",
     "https.get = wrapNodeMethod(origHttpsGet, origHttpGet, 'https:');",
+    "if (typeof nodeModule.syncBuiltinESMExports === 'function') nodeModule.syncBuiltinESMExports();",
     '',
   ].join('\n')
 }
@@ -906,15 +1279,18 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "const fs=require('node:fs'),os=require('node:os'),path=require('node:path');",
     "const {spawn}=require('node:child_process');",
     "const {Client}=require('pg');",
-    'const env=process.env,q=String.fromCharCode(39),bs=String.fromCharCode(92);',
+    'const env=process.env,dq=String.fromCharCode(34),bs=String.fromCharCode(92);',
     "const fail=(m)=>{console.error(m);process.exit(1);};",
     "const isS=(k)=>typeof env[k]==='string';",
     "const ne=(k)=>isS(k)&&env[k].trim().length>0;",
     "const okOr=(c,m)=>{if(c){}else fail(m);};",
+    "const isLb=(u)=>{let p=null;try{p=new URL(u);}catch{return null;}if(p.protocol==='http:'&&(p.hostname==='127.0.0.1'||p.hostname==='localhost'||p.hostname==='[::1]')&&p.username===''&&p.password===''&&(p.pathname==='/'||p.pathname==='')&&p.search===''&&p.hash==='')return p;return null;};",
     "okOr(env.SALON_CLOSURE_ISOLATED==='1','SALON_CLOSURE_ISOLATED=1 required');",
     "const dotEnv=fs.readdirSync(process.cwd()).filter((f)=>{const l=f.toLowerCase();return l==='.env'||(l==='.env.example'?false:l.startsWith('.env.'));});",
     "okOr(dotEnv.length===0,'dotEnv present: '+dotEnv.join(','));",
     "okOr(ne('SALON_CLOSURE_EGRESS_DENY_PROOF'),'SALON_CLOSURE_EGRESS_DENY_PROOF required');",
+    "okOr((env.SALON_CLOSURE_PROVIDER_MOCK_MODE||'').trim()==='loopback','SALON_CLOSURE_PROVIDER_MOCK_MODE=loopback required');",
+    "['SALON_CLOSURE_MYFATOORAH_MOCK_URL','SALON_CLOSURE_TAP_MOCK_URL','SALON_CLOSURE_UPAYMENTS_MOCK_URL'].forEach((k)=>{okOr(ne(k)&&isLb(env[k].trim())!==null,'Invalid mock URL: '+k);});",
     `const r2v=${toSingleQuotedJsList(R2_ENV_VARS)};`,
     `const amb=${toSingleQuotedJsList(FORBIDDEN_AMBIENT_PG_ENV_VARS)};`,
     'const lr=/(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
@@ -926,8 +1302,8 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'const r2Set=r2v.filter(ne);',
     "okOr(r2Mock.length>0||r2Set.length===0,'R2 vars without mock: '+r2Set.join(','));",
     'if(r2Mock.length>0){',
-    'let p=null;try{p=new URL(r2Mock);}catch{p=null;}',
-    "okOr(p&&p.protocol==='http:'&&(p.hostname==='127.0.0.1'||p.hostname==='localhost'||p.hostname==='[::1]'),'Invalid R2 mock URL');",
+    'const p=isLb(r2Mock);',
+    "okOr(p!==null,'Invalid R2 mock URL');",
     `okOr(env.R2_ENDPOINT===p.origin&&env.R2_PUBLIC_URL===p.origin&&env.R2_BUCKET_NAME==='${R2_MOCK_CONFIG.publicBucket}'&&env.R2_PRIVATE_BUCKET_NAME==='${R2_MOCK_CONFIG.privateBucket}'&&env.R2_ACCESS_KEY_ID==='${R2_MOCK_CONFIG.accessKeyId}'&&env.R2_SECRET_ACCESS_KEY==='${R2_MOCK_CONFIG.secretAccessKey}'&&env.R2_PRIVATE_ACCESS_KEY_ID==='${R2_MOCK_CONFIG.privateAccessKeyId}'&&env.R2_PRIVATE_SECRET_ACCESS_KEY==='${R2_MOCK_CONFIG.privateSecretAccessKey}','R2 env mismatch');`,
     '}',
     'const ambSet=amb.filter(ne);',
@@ -938,43 +1314,25 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     `okOr('${appMode}'==='dev'||(privUrl.length>0&&privUrl===dbUrl?false:privUrl.length>0),'Distinct priv DB URL required');`,
     "const guardCode=env.SALON_CLOSURE_GUARD_CODE||'';",
     "okOr(guardCode.length>0,'SALON_CLOSURE_GUARD_CODE required');",
+    "const preflightCode=env.SALON_CLOSURE_PREFLIGHT_CODE||'';",
+    "okOr(preflightCode.length>0,'SALON_CLOSURE_PREFLIGHT_CODE required');",
     "const storageDir=(env.SALON_CLOSURE_STORAGE_DIR||'').trim()||path.resolve(process.cwd(),'test-results/salon-closure/storage');",
     "const guardFile=path.resolve(storageDir,'closure-transport-guard.cjs');",
-    "const relRaw=path.relative(process.cwd(),guardFile).split(bs).join('/');",
-    'okOr([32,9,10,13].some((c)=>relRaw.includes(String.fromCharCode(c)))===false,\'Guard path whitespace: \'+relRaw);',
-    "const reqPath=relRaw.startsWith('.')||path.isAbsolute(relRaw)?relRaw:'./'+relRaw;",
+    "const preflightFile=path.resolve(storageDir,'closure-db-preflight.cjs');",
+    "const absPosix=guardFile.split(bs).join('/');",
+    "okOr([34,10,13,0].some((c)=>absPosix.includes(String.fromCharCode(c)))===false,'Guard path unsafe: '+absPosix);",
     'const expectedDb=decodeURIComponent(new URL(dbUrl).pathname.slice(1));',
     '(async()=>{',
-    'const tc=new Client({connectionString:dbUrl});',
-    'try{',
-    'await tc.connect();',
-    "const dr=await tc.query('SELECT current_database() AS db');",
-    "if(dr.rows[0]&&dr.rows[0].db===expectedDb){}else throw new Error('Tenant DB mismatch');",
-    "await tc.query('BEGIN');",
-    "try{await tc.query('SET LOCAL ROLE app_user');const rr=await tc.query('SELECT current_user AS r');if(rr.rows[0]&&rr.rows[0].r==='app_user'){}else throw new Error('SET LOCAL ROLE app_user failed');}finally{await tc.query('ROLLBACK').catch(()=>{});}",
-    `if('${appMode}'==='start'){const pr=await tc.query('SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user');const row=pr.rows[0];if(row&&row.rolsuper===false&&row.rolbypassrls===false){}else throw new Error('Tenant role privileged');}`,
-    '}finally{await tc.end().catch(()=>{});}',
-    'if(privUrl.length>0){',
-    'const pc=new Client({connectionString:privUrl});',
-    'try{',
-    'await pc.connect();',
-    "const dr=await pc.query('SELECT current_database() AS db');",
-    "if(dr.rows[0]&&dr.rows[0].db===expectedDb){}else throw new Error('Priv DB mismatch');",
-    "const pr=await pc.query('SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user');",
-    'const row=pr.rows[0];',
-    "if(row&&(row.rolsuper===true||row.rolbypassrls===true)){}else throw new Error('Priv role unprivileged');",
-    "const tr=await pc.query('SELECT to_regclass('+q+'public.salon_commission_activations'+q+') AS t');",
-    "if(tr.rows[0]&&tr.rows[0].t){}else throw new Error('Missing salon_commission_activations');",
-    '}finally{await pc.end().catch(()=>{});}',
-    '}',
     'fs.mkdirSync(path.dirname(guardFile),{recursive:true});',
     "fs.writeFileSync(guardFile,guardCode,'utf8');",
+    "fs.writeFileSync(preflightFile,preflightCode,'utf8');",
+    `await require(preflightFile)({Client,databaseUrl:dbUrl,privilegedDatabaseUrl:privUrl.length>0?privUrl:null,appMode:'${appMode}',expectedDatabaseName:expectedDb});`,
     `const allow=[...${toSingleQuotedJsList(osBasicEnvVars)},...${toSingleQuotedJsList(allowlistedAppEnvVars)}];`,
     'const cleanEnv={};',
     'for(const k of allow){if(isS(k))cleanEnv[k]=env[k];}',
     'if(r2Mock.length>0){for(const k of r2v){if(isS(k))cleanEnv[k]=env[k];}}',
     "cleanEnv.E2E_SALON_SUBDOMAIN_URL='';",
-    "cleanEnv.NODE_OPTIONS='--require '+reqPath;",
+    "cleanEnv.NODE_OPTIONS='--require '+dq+absPosix+dq;",
     "const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next');",
     `const child=spawn(process.execPath,[nextBin,'${appMode}','-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
     'const onSig=(s)=>{if(child.killed===false)child.kill(s);};',
@@ -1023,12 +1381,13 @@ function buildWebServerEnv(
     TEST_BASE_URL: boundary.baseURL,
     SALON_CLOSURE_ISOLATED: '1',
     SALON_CLOSURE_EGRESS_DENY_PROOF: (sourceEnv.SALON_CLOSURE_EGRESS_DENY_PROOF ?? '').trim(),
-    SALON_CLOSURE_GUARD_CODE: buildTransportGuardSource(boundary.mocks),
+    SALON_CLOSURE_GUARD_CODE: buildTransportGuardSource(boundary.mocks, boundary.allowedOrigins),
+    SALON_CLOSURE_PREFLIGHT_CODE: buildClosureDatabasePreflightSource(),
     SALON_CLOSURE_STORAGE_DIR: boundary.storageDir,
     SALON_CLOSURE_PROVIDER_MOCK_MODE: boundary.mocks.mode,
-    SALON_CLOSURE_MYFATOORAH_MOCK_URL: boundary.mocks.endpoints.myfatoorah,
-    SALON_CLOSURE_TAP_MOCK_URL: boundary.mocks.endpoints.tap,
-    SALON_CLOSURE_UPAYMENTS_MOCK_URL: boundary.mocks.endpoints.upayments,
+    SALON_CLOSURE_MYFATOORAH_MOCK_URL: boundary.mocks.endpoints.myfatoorah ?? '',
+    SALON_CLOSURE_TAP_MOCK_URL: boundary.mocks.endpoints.tap ?? '',
+    SALON_CLOSURE_UPAYMENTS_MOCK_URL: boundary.mocks.endpoints.upayments ?? '',
     MYFATOORAH_MODE: 'sandbox',
     TAP_MODE: 'sandbox',
     UPAYMENTS_MODE: 'sandbox',

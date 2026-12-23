@@ -4,6 +4,7 @@ import pg from 'pg'
 import {
   test as base,
   expect,
+  request as playwrightRequest,
   type APIRequestContext,
   type APIResponse,
   type Browser,
@@ -17,6 +18,7 @@ import { utcPostgresConfig } from '../../../src/lib/db/utc-postgres.cjs'
 import {
   assertClosureRuntimeReady,
   resolveSalonClosureBoundary,
+  verifyClosureDatabasePreflight,
   type SalonClosureIsolationBoundary,
   type SalonClosureRuntimeBoundary,
 } from '../../salon-closure.config'
@@ -327,6 +329,8 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   'stock_movements',
   'pos_payment_attempts',
   'payments',
+  'refunds',
+  'held_sales',
   'sale_item_performers',
   'sale_items',
   'sales',
@@ -376,60 +380,85 @@ function buildPhoneSuffix(): string {
   return String(numeric)
 }
 
-const ALLOWED_EGRESS_PATH_SEGMENTS = new Set<string>([
-  'api',
-  'c',
-  'auth',
-  'csrf',
-  'session',
-  'callback',
-  'credentials',
-  'health',
-  'login',
-  'dashboard',
-  'service-appointments',
-  'appointments',
-  'pos',
-  'daily-summary',
-  'hr',
-  'staff-documents',
-  'settings',
-  'commissions',
-  'salon-statements',
-  'my',
-  'sales',
-  'payroll-runs',
-  'salary-slips',
-  'attendance',
-  'manager-correction',
-  'leave',
-  'overtime',
-  'closure-check',
-  '_next',
-  'static',
-  'images',
-  'fonts',
-  'favicon.ico',
-])
+const SAFE_STATIC_PREFIX_SEGMENTS: ReadonlyArray<readonly string[]> = [
+  ['_next', 'static'],
+  ['images'],
+  ['fonts'],
+]
+
+const KNOWN_EGRESS_PATH_TEMPLATES: ReadonlyArray<readonly string[]> = [
+  ['favicon.ico'],
+  ['login'],
+  ['api', 'health'],
+  ['api', 'auth', 'csrf'],
+  ['api', 'auth', 'session'],
+  ['api', 'auth', 'callback', 'credentials'],
+  ['api', 'pos-daily-summary'],
+  ['api', 'hr', 'staff-documents'],
+  ['api', 'hr', 'staff-documents', ':redacted'],
+  ['api', 'my', 'attendance', 'navigation'],
+  ['api', 'service-appointments'],
+  ['api', 'service-appointments', ':redacted'],
+  ['api', 'service-appointments', ':redacted', 'closure-check'],
+  ['api', 'salon-statements'],
+  ['api', 'salon-statements', ':redacted'],
+  ['api', 'payroll-runs'],
+  ['api', 'payroll-runs', ':redacted'],
+  ['api', 'salary-slips'],
+  ['api', 'salary-slips', ':redacted'],
+  ['c', ':redacted', 'dashboard'],
+  ['c', ':redacted', 'appointments'],
+  ['c', ':redacted', 'service-appointments'],
+  ['c', ':redacted', 'settings', 'commissions'],
+  ['c', ':redacted', 'my', 'commissions'],
+  ['c', ':redacted', 'my', 'attendance'],
+  ['c', ':redacted', 'my', 'attendance', 'manager-correction'],
+  ['c', ':redacted', 'hr', 'staff-documents'],
+  ['c', ':redacted', 'salon-statements'],
+  ['c', ':redacted', 'sales'],
+  ['c', ':redacted', 'pos'],
+  ['c', ':redacted', 'pos', 'daily-summary'],
+  ['c', ':redacted', 'payroll-runs'],
+  ['c', ':redacted', 'salary-slips'],
+  ['c', ':redacted', 'leave'],
+  ['c', ':redacted', 'overtime'],
+  ['c', ':redacted', 'closure-check'],
+]
 
 function sanitizeEgressPathname(rawPathname: string): string {
   const stripped = rawPathname.split('?')[0]?.split('#')[0] ?? '/'
-  const segments = stripped.split('/').map((segment) => {
-    if (segment === '') return ''
-    let decoded: string
-    try {
-      decoded = decodeURIComponent(segment)
-    } catch {
-      return ':redacted'
+  const rawSegments = stripped.split('/').filter((segment) => segment.length > 0)
+  if (rawSegments.length === 0) {
+    return '/'
+  }
+
+  const hasEncoded = rawSegments.some((segment) => segment.includes('%'))
+  if (!hasEncoded) {
+    const lowerSegments = rawSegments.map((segment) => segment.toLowerCase())
+
+    for (const prefix of SAFE_STATIC_PREFIX_SEGMENTS) {
+      if (
+        lowerSegments.length >= prefix.length &&
+        prefix.every((part, idx) => lowerSegments[idx] === part)
+      ) {
+        return lowerSegments.length > prefix.length
+          ? `/${prefix.join('/')}/:redacted`
+          : `/${prefix.join('/')}`
+      }
     }
-    const lower = decoded.toLowerCase()
-    if (ALLOWED_EGRESS_PATH_SEGMENTS.has(lower)) {
-      return lower
+
+    for (const template of KNOWN_EGRESS_PATH_TEMPLATES) {
+      if (template.length !== lowerSegments.length) continue
+      const matched = template.every(
+        (part, idx) => part === ':redacted' || part === lowerSegments[idx],
+      )
+      if (matched) {
+        return `/${template.join('/')}`
+      }
     }
-    return ':redacted'
-  })
-  const joined = segments.join('/')
-  return joined.startsWith('/') ? joined : `/${joined}`
+  }
+
+  return `/${rawSegments.map(() => ':redacted').join('/')}`
 }
 
 function buildCompanyBlueprint(
@@ -543,76 +572,25 @@ export function createValidatedClosurePool(
       : null
 
   const assertReady = async (): Promise<void> => {
-    const provClient = await pool.connect()
-    let provRole = ''
+    const privClient = await pool.connect()
+    let tenantClient: pg.PoolClient | null = null
     try {
-      const roleRes = await provClient.query<{
-        db_name: string
-        role_name: string
-        bypass: boolean
-      }>(
-        `SELECT current_database() AS db_name, current_user AS role_name,
-                COALESCE(rolsuper OR rolbypassrls, false) AS bypass
-         FROM pg_roles WHERE rolname = current_user`,
-      )
-      const info = roleRes.rows[0]
-      if (!info || info.db_name !== runtime.databaseName) {
-        throw new Error(
-          `Provisioning pool connected to "${info?.db_name ?? 'unknown'}", expected "${runtime.databaseName}".`,
-        )
+      if (tenantPool !== null) {
+        tenantClient = await tenantPool.connect()
       }
-      if (!info.bypass) {
-        throw new Error(
-          `Provisioning role "${info.role_name}" must have rolsuper or rolbypassrls for closure setup and teardown.`,
-        )
-      }
-      if (!(await tableExists(provClient, 'salon_commission_activations'))) {
-        throw new Error(
-          'Required table "public.salon_commission_activations" is missing from the closure database.',
-        )
-      }
-      provRole = info.role_name
+      await verifyClosureDatabasePreflight({
+        databaseUrl: runtime.databaseUrl,
+        privilegedDatabaseUrl: runtime.privilegedDatabaseUrl,
+        appMode: runtime.appMode,
+        expectedDatabaseName: runtime.databaseName,
+        tenantClient: tenantClient ?? privClient,
+        privilegedClient: privClient,
+      })
     } finally {
-      provClient.release()
-    }
-
-    if (runtime.appMode === 'start' && !tenantPool) {
-      throw new Error(
-        'Tenant database pool is required in "start" mode to verify role separation.',
-      )
-    }
-
-    if (tenantPool) {
-      const tenantClient = await tenantPool.connect()
-      try {
-        const tenantRes = await tenantClient.query<{
-          db_name: string
-          role_name: string
-          bypass: boolean
-        }>(
-          `SELECT current_database() AS db_name, current_user AS role_name,
-                  COALESCE(rolsuper OR rolbypassrls, false) AS bypass
-           FROM pg_roles WHERE rolname = current_user`,
-        )
-        const info = tenantRes.rows[0]
-        if (!info || info.db_name !== runtime.databaseName) {
-          throw new Error(
-            `Tenant pool connected to "${info?.db_name ?? 'unknown'}", expected "${runtime.databaseName}".`,
-          )
-        }
-        if (info.bypass) {
-          throw new Error(
-            `Tenant role "${info.role_name}" must NOT have rolsuper or rolbypassrls.`,
-          )
-        }
-        if (info.role_name === provRole) {
-          throw new Error(
-            `Tenant role "${info.role_name}" must be distinct from provisioning role "${provRole}".`,
-          )
-        }
-      } finally {
+      if (tenantClient !== null) {
         tenantClient.release()
       }
+      privClient.release()
     }
   }
 
@@ -1210,12 +1188,28 @@ function mapWsOriginToHttp(rawUrl: string): string | null {
   }
 }
 
+const MAX_ROUTE_REDIRECTS = 10
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+
+function omitHeadersCaseInsensitive(
+  headers: Record<string, string>,
+  names: readonly string[],
+): Record<string, string> {
+  const blocked = new Set(names.map((name) => name.toLowerCase()))
+  const next: Record<string, string> = {}
+  for (const [key, value] of Object.entries(headers)) {
+    if (blocked.has(key.toLowerCase())) continue
+    next[key] = value
+  }
+  return next
+}
+
 /**
  * Installs a fail-closed loopback egress guard on a `BrowserContext` or `Page`.
  * Permits only configured `allowedOrigins` plus `data:`, `blob:`, and `about:`,
- * blocks non-loopback WebSockets via `routeWebSocket`, and inspects redirect
- * `Location` headers via `route.fetch({ maxRedirects: 0 })` before the browser
- * follows them.
+ * blocks non-loopback WebSockets via `routeWebSocket`, and enforces redirect
+ * chains hop-by-hop via `route.fetch({ maxRedirects: 0 })` before fulfilling
+ * only the final non-3xx response.
  */
 export async function installLoopbackEgressGuard(
   target: BrowserContext | Page,
@@ -1256,33 +1250,112 @@ export async function installLoopbackEgressGuard(
       return
     }
 
+    const crossOriginContexts: APIRequestContext[] = []
     try {
-      const response = await route.fetch({ maxRedirects: 0 })
-      const status = response.status()
-      if (status >= 300 && status < 400) {
+      let currentUrl = parsed.toString()
+      let currentOrigin = parsed.origin
+      let currentMethod = request.method().toUpperCase()
+      let currentHeaders: Record<string, string> = { ...(await request.allHeaders()) }
+      let currentPostData: Buffer | undefined = request.postDataBuffer() ?? undefined
+      let taintedCrossOrigin = false
+      let response = await route.fetch({ maxRedirects: 0 })
+
+      for (let hop = 0; ; hop += 1) {
+        const status = response.status()
+        if (status < 300 || status >= 400 || status === 304) {
+          await route.fulfill({ response })
+          return
+        }
         const location = response.headers().location
-        if (location) {
-          let resolved: URL | null = null
-          try {
-            resolved = new URL(location, rawUrl)
-          } catch {
-            resolved = null
-          }
-          if (!resolved || !allowed.has(resolved.origin)) {
-            recordEgressEvent(
-              audit,
-              request.method(),
-              resolved ? resolved.toString() : location,
-              request.resourceType(),
-            )
-            await route.abort('blockedbyclient')
-            return
-          }
+        if (!REDIRECT_STATUSES.has(status) || typeof location !== 'string' || location.trim() === '') {
+          await response.dispose().catch(() => undefined)
+          await route.abort('failed')
+          return
+        }
+
+        let resolved: URL | null = null
+        try {
+          resolved = new URL(location, currentUrl)
+        } catch {
+          resolved = null
+        }
+        if (!resolved || !allowed.has(resolved.origin)) {
+          recordEgressEvent(
+            audit,
+            currentMethod,
+            resolved ? resolved.toString() : location,
+            request.resourceType(),
+          )
+          await response.dispose().catch(() => undefined)
+          await route.abort('blockedbyclient')
+          return
+        }
+
+        if (hop >= MAX_ROUTE_REDIRECTS) {
+          await response.dispose().catch(() => undefined)
+          await route.abort('failed')
+          return
+        }
+
+        if (
+          (status === 303 && currentMethod !== 'HEAD') ||
+          ((status === 301 || status === 302) && currentMethod === 'POST')
+        ) {
+          currentMethod = 'GET'
+          currentPostData = undefined
+          currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
+            'content-length',
+            'content-type',
+          ])
+        } else if (status === 303 && currentMethod === 'HEAD') {
+          currentPostData = undefined
+          currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
+            'content-length',
+            'content-type',
+          ])
+        }
+
+        if (resolved.origin !== currentOrigin) {
+          taintedCrossOrigin = true
+          currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
+            'authorization',
+            'cookie',
+            'host',
+          ])
+        }
+
+        await response.dispose().catch(() => undefined)
+        currentUrl = resolved.toString()
+        currentOrigin = resolved.origin
+        const hopOptions: {
+          method: string
+          headers: Record<string, string>
+          data?: Buffer
+          maxRedirects: number
+        } = {
+          method: currentMethod,
+          headers: currentHeaders,
+          maxRedirects: 0,
+        }
+        if (currentPostData !== undefined) {
+          hopOptions.data = currentPostData
+        }
+        if (!taintedCrossOrigin) {
+          response = await target.request.fetch(currentUrl, hopOptions)
+        } else {
+          const crossOriginCtx = await playwrightRequest.newContext({
+            ignoreHTTPSErrors: false,
+          })
+          crossOriginContexts.push(crossOriginCtx)
+          response = await crossOriginCtx.fetch(currentUrl, hopOptions)
         }
       }
-      await route.fulfill({ response })
     } catch {
       await route.abort('failed').catch(() => undefined)
+    } finally {
+      for (const ctx of crossOriginContexts) {
+        await ctx.dispose().catch(() => undefined)
+      }
     }
   })
 }
@@ -1712,34 +1785,18 @@ export async function verifyDenialPathsBeforePositiveJourney(
     dataset.companyA.personas.owner,
     layout.locale,
     async (page) => {
-      const legacyAppointments = await page.goto(
-        `${baseURL}/c/${dataset.companyA.slug}/appointments`,
-        { waitUntil: 'domcontentloaded' },
-      )
-      const legacyAppointmentsStatus = legacyAppointments?.status() ?? 0
-      const legacyAppointmentsPath = new URL(page.url()).pathname
-      await fetchAndVerifySession(
-        page.request,
-        baseURL,
-        allowedOrigins,
-        egressAudit,
-        dataset.companyA.personas.owner,
-        dataset.companyA.id,
-      )
-      const legacyNotLogin =
-        legacyAppointmentsPath !== '/login' && !legacyAppointmentsPath.endsWith('/login')
-      record(
-        'salon-route-blocked:/appointments',
-        legacyNotLogin && legacyAppointmentsStatus === 404,
-        `expected authenticated non-login HTTP 404 on salon /appointments, received status=${legacyAppointmentsStatus} path=${legacyAppointmentsPath}`,
-      )
-
-      for (const forbiddenPath of ['/settings/commissions', '/my/commissions']) {
-        const res = await page.goto(`${baseURL}/c/${dataset.companyA.slug}${forbiddenPath}`, {
-          waitUntil: 'domcontentloaded',
-        })
-        const status = res?.status() ?? 0
-        const currentPathname = new URL(page.url()).pathname
+      for (const forbiddenPath of ['/appointments', '/settings/commissions', '/my/commissions']) {
+        const expectedPath = `/c/${dataset.companyA.slug}${forbiddenPath}`
+        const res = await isolatedApiRequest(
+          page.request,
+          'GET',
+          `${baseURL}${expectedPath}`,
+          allowedOrigins,
+          egressAudit,
+        )
+        const status = res.status()
+        const redirectLocation = res.headers().location ?? ''
+        await res.dispose().catch(() => undefined)
         await fetchAndVerifySession(
           page.request,
           baseURL,
@@ -1748,18 +1805,19 @@ export async function verifyDenialPathsBeforePositiveJourney(
           dataset.companyA.personas.owner,
           dataset.companyA.id,
         )
-        const notLogin = currentPathname !== '/login' && !currentPathname.endsWith('/login')
-        const deniedStatus = status === 403 || status === 404
-        const redirectedAuthorized =
-          status >= 200 &&
-          status < 300 &&
-          currentPathname.startsWith(`/c/${dataset.companyA.slug}/`) &&
-          currentPathname !== `/c/${dataset.companyA.slug}${forbiddenPath}`
-        const blocked = notLogin && (deniedStatus || redirectedAuthorized)
+        let locationDetail = ''
+        if (redirectLocation) {
+          try {
+            locationDetail = ` location="${sanitizeEgressPathname(new URL(redirectLocation, baseURL).pathname)}"`
+          } catch {
+            locationDetail = ' location=":redacted"'
+          }
+        }
+        const blocked = status === 404
         record(
           `salon-route-blocked:${forbiddenPath}`,
           blocked,
-          `expected authenticated non-login HTTP 403/404 or 2xx redirect within /c/${dataset.companyA.slug}/ away from ${forbiddenPath}, received status=${status} path=${currentPathname}`,
+          `expected authenticated first-hop HTTP 404 on exact path "${expectedPath}", received status=${status}${locationDetail}`,
         )
       }
 
