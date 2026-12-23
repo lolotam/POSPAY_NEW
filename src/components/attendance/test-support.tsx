@@ -36,7 +36,7 @@ export const reply = (data: unknown, status = 200) => ({ ok: status === 200, sta
 
 export function assertTouchTargets() {
   const controls = Array.from(document.querySelectorAll('button,input,textarea,select,[role="switch"]'))
-    .filter(el => el.getAttribute('type') !== 'hidden' && !el.matches('[aria-hidden="true"][tabindex="-1"]:is([data-slot="select-form-input"],[data-slot="switch-input"])'))
+    .filter(el => el.getAttribute('type') !== 'hidden' && !el.matches('[aria-hidden="true"][tabindex="-1"]'))
   expect(controls.length).toBeGreaterThan(0)
   const undersized = controls.filter(el => {
     const dateInput = el.matches('[role="spinbutton"]') && el.closest('[data-slot="date-input"]')

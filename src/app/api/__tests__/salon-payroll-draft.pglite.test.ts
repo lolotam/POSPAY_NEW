@@ -17,6 +17,7 @@ import { POST as reviewRun } from '../payroll-runs/[id]/review/route'
 import { POST as processRun } from '../payroll-runs/[id]/process/route'
 import { POST as cancelRun } from '../payroll-runs/[id]/cancel/route'
 import { GET as listSlips, POST as createSlip } from '../salary-slips/route'
+import { GET as getSlipOptions } from '../salary-slips/options/route'
 import { GET as getSlip, PUT as updateSlip } from '../salary-slips/[id]/route'
 import { POST as submitSlip } from '../salary-slips/[id]/submit/route'
 import { POST as cancelSlip } from '../salary-slips/[id]/cancel/route'
@@ -2332,6 +2333,97 @@ describe('Group 4: Protected HR reads, evidence redaction, access refusals and t
     )
     expectPrivateNoStore(slipRes)
     expect(slipRes.status).toBe(404)
+  })
+
+  it('returns only minimal active monthly tenant profiles from GET /api/salary-slips/options and enforces processor, company-scope, and salon access', async () => {
+    const empActive = await seedEmployee(fixture.a, {
+      employmentStatus: 'active',
+      salaryFrequency: 'monthly',
+    })
+    const empSuspended = await seedEmployee(fixture.a, {
+      employmentStatus: 'suspended',
+      salaryFrequency: 'monthly',
+    })
+    const empWeekly = await seedEmployee(fixture.a, {
+      employmentStatus: 'active',
+      salaryFrequency: 'weekly',
+    })
+    const foreignEmp = await seedEmployee(fixture.b, {
+      employmentStatus: 'active',
+      salaryFrequency: 'monthly',
+    })
+
+    // Owner (tenant A) -> 200 with minimal columns only
+    asOwner(fixture.a)
+    const ownerRes = await getSlipOptions()
+    expectPrivateNoStore(ownerRes)
+    expect(ownerRes.status).toBe(200)
+    const ownerData: unknown = await ownerRes.json()
+    expect(Array.isArray(ownerData)).toBe(true)
+    const ownerRows = ownerData as JsonRecord[]
+    const ownerIds = ownerRows.map((row) => String(row.id))
+    expect(ownerIds).toContain(empActive.profileId)
+    expect(ownerIds).not.toContain(empSuspended.profileId)
+    expect(ownerIds).not.toContain(empWeekly.profileId)
+    expect(ownerIds).not.toContain(foreignEmp.profileId)
+    for (const row of ownerRows) {
+      expect(sortedKeys(row)).toEqual([
+        'department',
+        'employmentStatus',
+        'employmentType',
+        'fullName',
+        'id',
+        'salaryFrequency',
+      ])
+    }
+
+    // Company hr_manager (has processPayroll) -> 200
+    const hr = await fixture.a.person('hr_manager', 'company')
+    asUser(fixture.a, hr, 'hr_manager')
+    const hrRes = await getSlipOptions()
+    expectPrivateNoStore(hrRes)
+    expect(hrRes.status).toBe(200)
+    const hrData: unknown = await hrRes.json()
+    expect(Array.isArray(hrData)).toBe(true)
+    expect((hrData as JsonRecord[]).map((row) => String(row.id))).toContain(empActive.profileId)
+
+    // Company manager (viewPayroll without processPayroll) -> 403
+    const viewer = await fixture.a.person('manager', 'company')
+    asUser(fixture.a, viewer, 'manager')
+    const viewerRes = await getSlipOptions()
+    expectPrivateNoStore(viewerRes)
+    expect(viewerRes.status).toBe(403)
+
+    // Scoped hr_manager -> 403
+    const scopedHr = await fixture.a.person('hr_manager', fixture.a.branchId)
+    asUser(fixture.a, scopedHr, 'hr_manager')
+    const scopedRes = await getSlipOptions()
+    expectPrivateNoStore(scopedRes)
+    expect(scopedRes.status).toBe(403)
+
+    // Retail tenant owner -> 403 (restore business_type in finally)
+    let switched = false
+    try {
+      const updated = await q<{ id: string }>(
+        fixture.b,
+        `update tenants set business_type = 'retail' where id = $1 and business_type = 'salon' returning id`,
+        [fixture.b.tenantId],
+      )
+      switched = updated.length === 1
+      expect(switched).toBe(true)
+      asUser(fixture.b, fixture.b.owner, 'owner', { businessType: 'retail' })
+      const retailRes = await getSlipOptions()
+      expectPrivateNoStore(retailRes)
+      expect(retailRes.status).toBe(403)
+    } finally {
+      if (switched) {
+        await q(
+          fixture.b,
+          `update tenants set business_type = 'salon' where id = $1 and business_type = 'retail'`,
+          [fixture.b.tenantId],
+        )
+      }
+    }
   })
 })
 

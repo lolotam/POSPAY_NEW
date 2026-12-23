@@ -1356,6 +1356,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/salary-slips/[id]/route.ts#GET": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/salary-slips/[id]/route.ts#PUT": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/salary-slips/[id]/submit/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
+  "src/app/api/salary-slips/options/route.ts#GET": { d: 'C', reason: "Payroll staff options cover the whole company and require payroll processing authority." },
   "src/app/api/salary-slips/route.ts#GET": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/salary-slips/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/salary-structures/[id]/route.ts#DELETE": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },

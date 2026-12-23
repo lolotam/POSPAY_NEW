@@ -2,10 +2,13 @@
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, use } from 'react'
+import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
+import { useResolvedPermission } from '@/hooks/usePermission'
+import { hasPermission, type UserRole } from '@/lib/auth/roles'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
@@ -17,6 +20,8 @@ import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/s
 import Link from 'next/link'
 import { PayrollPendingItems } from '@/components/leave/PayrollPendingItems'
 import { touchTarget } from '@/components/attendance/presentation'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { SalonPayrollReviewPanel } from '@/components/payroll/SalonPayrollReviewPanel'
 
 interface PayrollRunDetail {
   id: string
@@ -30,6 +35,8 @@ interface PayrollRunDetail {
   totalNetPay: string
   totalCommissions: string
   status: string
+  reviewVersion?: number | null
+  branchId?: string | null
   cancellationReason: string | null
   notes: string | null
   salarySlips: Array<{
@@ -40,6 +47,9 @@ interface PayrollRunDetail {
     totalDeductions: string
     netPay: string
     status: string
+    baseSalary?: string
+    advanceDeduction?: string
+    evidence?: unknown
   }>
 }
 
@@ -60,7 +70,14 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
   const t = useTranslations('staff')
   const { full: months } = useStaffMonths()
   const statusLabel = useStaffStatusLabel()
-  const { currency } = useCurrency()
+  const company = useCompanyOptional()
+  const { currency: hookCurrency } = useCurrency()
+  const { data: session } = useSession()
+  const resolvedProcess = useResolvedPermission('processPayroll')
+  const canProcess = session?.user?.tenantId
+    ? resolvedProcess
+    : hasPermission((session?.user?.role ?? '') as UserRole, 'processPayroll')
+  const currency = company?.currency ?? hookCurrency
   const { slug, id } = use(params)
   const [run, setRun] = useState<PayrollRunDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -70,7 +87,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
 
   const fetchRun = useCallback(async () => {
     try {
-      const res = await fetch(`/api/payroll-runs/${id}`)
+      const res = await fetch(`/api/payroll-runs/${id}`, { cache: 'no-store' })
       if (res.ok) setRun(await res.json())
     } catch {
       toast.error(t('payrollRunDetail.messages.loadFailed'))
@@ -82,7 +99,14 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
   useRealtimeDocument('payroll-run', id, fetchRun)
 
   async function handleProcess() {
-    const res = await fetch(`/api/payroll-runs/${id}/process`, { method: 'POST' })
+    const reviewVersion = run?.reviewVersion
+    const res = reviewVersion !== null && reviewVersion !== undefined
+      ? await fetch(`/api/payroll-runs/${id}/process`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reviewVersion }),
+        })
+      : await fetch(`/api/payroll-runs/${id}/process`, { method: 'POST' })
     if (res.ok) {
       toast.success(t('payrollRunDetail.messages.processed'))
       fetchRun()
@@ -127,8 +151,11 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
     return <div className="p-6 text-center text-pp-fg-muted">{t('payrollRunDetail.notFound')}</div>
   }
 
+  const reviewVersion = run.reviewVersion
+  const isSalonRun = reviewVersion !== null && reviewVersion !== undefined
+
   return (
-    <PermissionGuard permission="processPayroll">
+    <PermissionGuard permission="viewPayroll">
       <div className="p-6 space-y-6 max-w-5xl mx-auto">
         <div className="flex items-center gap-4">
           <Link
@@ -182,23 +209,23 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.totalGross')}</p>
-            <p className="text-lg font-semibold mt-1">{fmt(run.totalGrossPay, currency)}</p>
+            <p className="text-lg font-semibold mt-1"><bdi dir="ltr">{fmt(run.totalGrossPay, currency)}</bdi></p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.totalDeductions')}</p>
-            <p className="text-lg font-semibold mt-1 text-pp-danger">{fmt(run.totalDeductions, currency)}</p>
+            <p className="text-lg font-semibold mt-1 text-pp-danger"><bdi dir="ltr">{fmt(run.totalDeductions, currency)}</bdi></p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.employerContributions')}</p>
-            <p className="text-lg font-semibold mt-1 text-pp-accent-soft-fg">{fmt(run.totalEmployerContributions, currency)}</p>
+            <p className="text-lg font-semibold mt-1 text-pp-accent-soft-fg"><bdi dir="ltr">{fmt(run.totalEmployerContributions, currency)}</bdi></p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.totalNetPay')}</p>
-            <p className="text-lg font-bold mt-1">{fmt(run.totalNetPay, currency)}</p>
+            <p className="text-lg font-bold mt-1"><bdi dir="ltr">{fmt(run.totalNetPay, currency)}</bdi></p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">{t('payrollRunDetail.summary.commissions')}</p>
-            <p className="text-lg font-semibold mt-1 text-pp-primary">{fmt(run.totalCommissions, currency)}</p>
+            <p className="text-lg font-semibold mt-1 text-pp-primary"><bdi dir="ltr">{fmt(run.totalCommissions, currency)}</bdi></p>
           </div>
         </div>
 
@@ -208,7 +235,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
             <h3 className="text-sm font-semibold">{t('payrollRunDetail.salarySlips')}</h3>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full text-xs sm:text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
                   <th className="px-4 py-3">{t('payrollRunDetail.columns.slipNo')}</th>
@@ -227,9 +254,9 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
                       <bdi dir="ltr">{slip.slipNo}</bdi>
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
-                    <td className="px-4 py-3 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
-                    <td className="px-4 py-3 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
-                    <td className="px-4 py-3 text-sm text-end font-medium">{fmt(slip.netPay, currency)}</td>
+                    <td className="px-4 py-3 text-sm text-end"><bdi dir="ltr">{fmt(slip.grossPay, currency)}</bdi></td>
+                    <td className="px-4 py-3 text-sm text-end text-pp-danger"><bdi dir="ltr">{fmt(slip.totalDeductions, currency)}</bdi></td>
+                    <td className="px-4 py-3 text-sm text-end font-medium"><bdi dir="ltr">{fmt(slip.netPay, currency)}</bdi></td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
                         {statusLabel(slip.status)}
@@ -252,6 +279,18 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
           </div>
         </div>
 
+        {reviewVersion !== null && reviewVersion !== undefined && (
+          <SalonPayrollReviewPanel
+            runId={run.id}
+            runNo={run.runNo}
+            status={run.status}
+            reviewVersion={reviewVersion}
+            currency={currency}
+            slips={run.salarySlips ?? []}
+            onReviewed={fetchRun}
+          />
+        )}
+
         {/* Comments & Activity */}
         <DocumentCommentsAndActivity
           documentType="payroll_run"
@@ -262,7 +301,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
         {/* Action Bar */}
         <DetailPageActions actions={(() => {
           const a: ActionConfig[] = []
-          if (run.status === 'draft') {
+          if (run.status === 'draft' && canProcess && !isSalonRun) {
             a.push({
               key: 'cancel',
               className: touchTarget + ' xl:min-h-[44px]',
@@ -284,7 +323,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
           return a
         })()} />
 
-        {run.status === 'draft' && confirmRun === run.id && <PayrollPendingItems key={run.id} run={run}
+        {run.status === 'draft' && canProcess && !isSalonRun && confirmRun === run.id && <PayrollPendingItems key={run.id} run={run}
           onClose={() => setConfirmRun(undefined)} onConfirm={handleProcess} />}
 
         <CancellationReasonModal

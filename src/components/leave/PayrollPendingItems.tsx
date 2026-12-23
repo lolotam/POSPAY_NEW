@@ -18,6 +18,7 @@ export function PayrollPendingItems({ run, onClose, onConfirm }: Props) {
   const t = useTranslations('staff.payrollRunDetail')
   const [counts, setCounts] = useState<Counts | null>()
   const [busy, setBusy] = useState(false)
+  const [reloadCount, setReloadCount] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -31,7 +32,7 @@ export function PayrollPendingItems({ run, onClose, onConfirm }: Props) {
     }).catch(() => { if (!signal.aborted) setCounts(null) })
       .finally(() => window.clearTimeout(timer))
     return () => { window.clearTimeout(timer); controller.abort() }
-  }, [run.id])
+  }, [run.id, reloadCount])
   async function confirm() {
     if (busy || counts === undefined) return
     setBusy(true)
@@ -44,7 +45,12 @@ export function PayrollPendingItems({ run, onClose, onConfirm }: Props) {
       <DialogTitle className="text-lg font-semibold">{t('confirmProcess.title')}</DialogTitle>
       <DialogDescription>{t('confirmProcess.message', { runNo: run.runNo, count: draftSlipCount })}</DialogDescription>
       <div aria-live="polite">
-        {counts === undefined ? t('pendingItems.loading') : counts === null ? t('pendingItems.unavailable') : <>
+        {counts === undefined ? t('pendingItems.loading') : counts === null ? <>
+          <p>{t('pendingItems.unavailable')}</p>
+          <Button className={button} onClick={() => { setCounts(undefined); setReloadCount(c => c + 1) }}>
+            {t('pendingItems.retry')}
+          </Button>
+        </> : <>
           <p>{t('pendingItems.leave', { count: String(counts.pendingLeaveCount) })}</p>
           <p>{t('pendingItems.overtime', { count: String(counts.pendingOvertimeCount) })}</p>
           {(counts.pendingLeaveCount > 0 || counts.pendingOvertimeCount > 0) &&
