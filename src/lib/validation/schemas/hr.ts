@@ -185,8 +185,8 @@ export const legacyCreatePayrollRunSchema = z.object({
 // calendar of the month and every field outside the contract is refused, so a stale
 // client can never smuggle a salary number past the server-side calculation.
 export const createPayrollRunSchema = z.object({
-  payrollMonth: z.coerce.number().int().min(1, 'Month must be 1-12').max(12, 'Month must be 1-12'),
-  payrollYear: z.coerce.number().int().min(2000).max(2100),
+  payrollMonth: z.number().int().min(1, 'Month must be 1-12').max(12, 'Month must be 1-12'),
+  payrollYear: z.number().int().min(2000).max(2100),
   employmentTypes: z.array(employmentTypeSchema).max(50).nullish(),
   departments: z.array(z.string().trim().max(100)).max(100).nullish(),
   branchId: z.string().uuid().optional(),
@@ -194,6 +194,20 @@ export const createPayrollRunSchema = z.object({
 
 // POST /api/payroll-runs/[id]/cancel
 export const cancelPayrollRunSchema = cancellationSchema
+
+// POST /api/payroll-runs/[id]/review (salon, 033 T050): the confirmations name the exact
+// fact identities the caller saw, and every field outside the contract is refused. The
+// revisions are sha256 hex digests (64 chars) or prefixed cursor tokens, so max(255) is safe.
+export const reviewConfirmationSchema = z.object({
+  slipId: uuidSchema,
+  factId: z.string().trim().min(1).max(255),
+  revision: z.string().trim().min(1).max(255),
+}).strict()
+
+export const reviewPayrollRunSchema = z.object({
+  reviewVersion: z.number().int().positive(),
+  confirmations: z.array(reviewConfirmationSchema).max(5000),
+}).strict()
 
 // ==================== SALARY SLIPS ====================
 
@@ -216,6 +230,15 @@ export const createSalarySlipSchema = z.object({
   paymentDays: z.coerce.number().int().min(0).max(31).default(30),
   commissionAmount: z.coerce.number().min(0).default(0),
 })
+
+// POST /api/salary-slips (salon, 033 T048): the amounts and days come from the locked
+// period evidence, so only the employee and the period are caller-supplied, and every
+// field outside the contract — including supplied days or money — is refused.
+export const createSalonSalarySlipSchema = z.object({
+  employeeProfileId: uuidSchema,
+  payrollMonth: z.number().int().min(1).max(12),
+  payrollYear: z.number().int().min(2000).max(2100),
+}).strict()
 
 // PUT /api/salary-slips/[id]
 export const updateSalarySlipSchema = z.object({

@@ -11,6 +11,7 @@ import { BranchScopeError } from '@/lib/branches/errors'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { localUser, type Identity } from '@/lib/attendance/access'
 import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
+import { lockLegacyCommissionCutover } from '@/lib/commissions/legacy-cutover'
 import {
   AbortWrite,
   hashRequest,
@@ -19,6 +20,8 @@ import {
   type ReplayKeyEvidence,
 } from '@/lib/idempotency/server'
 import { activityLogs, payrollRuns, salarySlips, tenants } from '@/lib/db/schema'
+import { MoneyRangeError, MoneyScaleError } from '@/lib/money'
+import { PayrollCalculationError } from '@/lib/payroll/compute-salary-slip'
 
 const forbidden = () => NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 const notFound = () => NextResponse.json({ error: 'Not Found' }, { status: 404 })
@@ -88,6 +91,43 @@ async function freshAuthority(
 }
 
 /**
+ * Run one payroll write handler and re-verify actor authority before any outcome
+ * leaves the transaction — including a non-ok refusal response or a domain abort
+ * thrown after a row-lock wait, so a revoked actor always answers 403 rather than
+ * a lock-dependent 400/404/409. Unexpected SQL errors are never followed by a DB
+ * query, avoiding PostgreSQL 25P02 aborted-transaction noise.
+ */
+async function runWithFinalAuthorityCheck(
+  tx: TenantDb,
+  session: TenantSessionContext,
+  actor: Identity,
+  run: () => Promise<NextResponse>,
+  validateSuccess: (result: NextResponse) => void,
+): Promise<NextResponse> {
+  let result: NextResponse
+  try {
+    result = await run()
+  } catch (error) {
+    if (
+      (error instanceof AbortWrite && error.response.status !== 403) ||
+      error instanceof PayrollCalculationError ||
+      error instanceof MoneyScaleError ||
+      error instanceof MoneyRangeError
+    ) {
+      await freshAuthority(tx, session, actor)
+    }
+    throw error
+  }
+  if (result.ok) {
+    validateSuccess(result)
+  }
+  if (result.status !== 403) {
+    await freshAuthority(tx, session, actor)
+  }
+  return result
+}
+
+/**
  * Validate a payroll review receipt.
  *
  * The receipt is the only thing the caller may show: a plain object carrying `id` and
@@ -100,7 +140,11 @@ export async function assertReviewReceipt(
   response: NextResponse,
   resourceId: string,
   allowedSlipIds?: readonly string[],
+  options?: { requireSlipChanges?: boolean },
 ): Promise<void> {
+  if (response.status !== 200) {
+    throw new Error('Invalid payroll review receipt')
+  }
   const body: unknown = await response.clone().json()
   if (!isPlainRecord(body)) {
     throw new Error('Invalid payroll review receipt')
@@ -120,7 +164,12 @@ export async function assertReviewReceipt(
   ) {
     throw new Error('Invalid payroll review receipt')
   }
-  if (keys.length === 2) return
+  if (keys.length === 2) {
+    if (options?.requireSlipChanges === true) {
+      throw new Error('Invalid payroll review receipt')
+    }
+    return
+  }
   if (!('slipChanges' in body) || !Array.isArray(body.slipChanges) || !Array.isArray(allowedSlipIds)) {
     throw new Error('Invalid payroll review receipt')
   }
@@ -148,6 +197,9 @@ export async function assertReviewReceipt(
       throw new Error('Invalid payroll review slip changes')
     }
     seen.add(slipId)
+  }
+  if (options?.requireSlipChanges === true && seen.size !== allowed.size) {
+    throw new Error('Invalid payroll review slip changes')
   }
 }
 
@@ -210,11 +262,13 @@ export async function runPayrollWrite(
     operation: 'payroll.review'
     resourceId: string
     payload: Record<string, unknown>
+    requireSlipChanges?: boolean
   },
   handler: (ctx: {
     tx: TenantDb
     tenantId: string
     actorId: string
+    actor: Identity
     audit: (details: { version: number; reason: string }) => Promise<void>
   }) => Promise<NextResponse>,
 ): Promise<NextResponse> {
@@ -228,15 +282,17 @@ export async function runPayrollWrite(
   if (!z.uuid().safeParse(command.resourceId).success) {
     return withPrivateNoStore(badRequest('Invalid payroll run id'))
   }
+  const resourceId = command.resourceId.toLowerCase()
   const key = parsed.key
 
   try {
     return withPrivateNoStore(await withTenantTransaction(session, async (tx) => {
       const tenantId = session.user.tenantId
       await lockPayrollPeriods(tx, tenantId)
+      await lockLegacyCommissionCutover(tx, tenantId)
       const { actor, scope } = await freshAuthority(tx, session)
 
-      const routeResources = { id: command.resourceId }
+      const routeResources = { id: resourceId }
       const reservation = {
         tenantId,
         scope: command.operation,
@@ -259,11 +315,12 @@ export async function runPayrollWrite(
             .where(
               and(
                 eq(payrollRuns.tenantId, tenantId),
-                eq(payrollRuns.id, command.resourceId),
+                eq(payrollRuns.id, resourceId),
               ),
             )
             .for('update')
           if (!run) {
+            await freshAuthority(tx, session, actor)
             return notFound()
           }
           const lockedSlips = await tx
@@ -272,7 +329,7 @@ export async function runPayrollWrite(
             .where(
               and(
                 eq(salarySlips.tenantId, tenantId),
-                eq(salarySlips.payrollRunId, command.resourceId),
+                eq(salarySlips.payrollRunId, resourceId),
               ),
             )
             .orderBy(asc(salarySlips.id))
@@ -295,7 +352,7 @@ export async function runPayrollWrite(
               userId: actor.id,
               action: 'update',
               entityType: 'payroll_run',
-              entityId: command.resourceId,
+              entityId: resourceId,
               metadata: {
                 operation: command.operation,
                 version: details.version,
@@ -305,15 +362,21 @@ export async function runPayrollWrite(
             auditDone = true
           }
 
-          const result = await handler({ tx, tenantId, actorId: actor.id, audit })
-          if (result.ok && (auditCalls !== 1 || !auditDone)) {
-            throw new Error('Payroll review success requires one completed audit')
-          }
-          return result
+          return runWithFinalAuthorityCheck(
+            tx,
+            session,
+            actor,
+            () => handler({ tx, tenantId, actorId: actor.id, actor, audit }),
+            () => {
+              if (auditCalls !== 1 || !auditDone) {
+                throw new Error('Payroll review success requires one completed audit')
+              }
+            },
+          )
         },
         {
           scope,
-          resourceIdFromBody: () => command.resourceId,
+          resourceIdFromBody: () => resourceId,
           authorizeReplay: async (
             evidence: ReplayKeyEvidence,
           ): Promise<NextResponse | null> => {
@@ -321,7 +384,7 @@ export async function runPayrollWrite(
             if (
               evidence.branchId !== null ||
               storedId === null ||
-              storedId !== command.resourceId ||
+              storedId !== resourceId ||
               evidence.routeResources === null ||
               evidence.routeResources['id'] !== storedId
             ) {
@@ -358,12 +421,14 @@ export async function runPayrollWrite(
             .where(
               and(
                 eq(salarySlips.tenantId, tenantId),
-                eq(salarySlips.payrollRunId, command.resourceId),
+                eq(salarySlips.payrollRunId, resourceId),
               ),
             )
             .orderBy(asc(salarySlips.id))
         ).map((slip) => slip.id)
-      await assertReviewReceipt(response, command.resourceId, allowedSlipIds)
+      await assertReviewReceipt(response, resourceId, allowedSlipIds, {
+        requireSlipChanges: command.requireSlipChanges,
+      })
       return response
     }))
   } catch (error) {
@@ -476,11 +541,17 @@ export async function runSalonPayrollCreateInTx(
         auditDone = true
       }
 
-      const result = await handler({ tx, tenantId, actorId: actor.id, audit })
-      if (result.ok && (auditCalls !== 1 || !auditDone)) {
-        throw new Error('Payroll create success requires one completed audit')
-      }
-      return result
+      return runWithFinalAuthorityCheck(
+        tx,
+        session,
+        actor,
+        () => handler({ tx, tenantId, actorId: actor.id, audit }),
+        () => {
+          if (auditCalls !== 1 || !auditDone) {
+            throw new Error('Payroll create success requires one completed audit')
+          }
+        },
+      )
     },
     {
       scope,
@@ -534,6 +605,203 @@ export async function runSalonPayrollCreateInTx(
   return { response: withPrivateNoStore(response), replayed, resourceId }
 }
 
+/** The exact four keys a salon individual slip creation receipt carries. */
+const SLIP_CREATE_RECEIPT_KEYS = ['id', 'payrollRunId', 'reviewVersion', 'status']
+
+/**
+ * Validate a salon individual slip creation receipt.
+ *
+ * A fresh creation answers 201 with exactly `{ id, payrollRunId, reviewVersion,
+ * status }`: a draft slip of a draft run at version 1. The receipt is checked
+ * before the transaction commits, so a shape drift fails loudly instead of being
+ * stored on the idempotency key forever.
+ */
+export async function assertSlipCreateReceipt(response: NextResponse): Promise<void> {
+  if (response.status !== 201) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+  const body: unknown = await response.clone().json()
+  if (!isPlainRecord(body)) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+  const keys = Object.keys(body).sort()
+  if (
+    keys.length !== SLIP_CREATE_RECEIPT_KEYS.length ||
+    keys.some((key, index) => key !== SLIP_CREATE_RECEIPT_KEYS[index])
+  ) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+  if (typeof body.id !== 'string' || !UUID_PATTERN.test(body.id)) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+  if (typeof body.payrollRunId !== 'string' || !UUID_PATTERN.test(body.payrollRunId)) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+  if (body.status !== 'draft' || body.reviewVersion !== 1) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+}
+
+/** What a salon individual slip creation answers with, besides the response itself. */
+export interface SalonSlipCreateResult {
+  response: NextResponse
+  /** True when the answer is the stored replay of an earlier creation. */
+  replayed: boolean
+  /** The id of the created salary slip, from the receipt, or null. */
+  slipId: string | null
+  /** The id of the one-member payroll run, from the receipt, or null. */
+  payrollRunId: string | null
+}
+
+export type SalonSlipCreateHandler = (ctx: {
+  tx: TenantDb
+  tenantId: string
+  actorId: string
+  audit: (details: { entityId: string; version: number; reason: string }) => Promise<void>
+}) => Promise<NextResponse>
+
+/**
+ * Run one salon individual slip creation under an idempotency key, inside the caller's
+ * transaction.
+ *
+ * The key is reserved under the `payroll.slip.create` scope — distinct from
+ * `payroll.create` and `payroll.review`, so a key of one flow can never replay another —
+ * with an empty route-resource map and the hash of the validated payload. The stored
+ * resource of the key is the id of the slip (`runIdempotentWrite` stores the top-level
+ * `id` of the receipt). A replay re-authorizes the actor against the stored slip before
+ * the receipt is released: a lost permission, an inactive user or a revoked membership
+ * answer 403 without a single byte of the stored receipt. A fresh write must call the
+ * audit exactly once on the run it created and answer the exact creation receipt, or
+ * the whole transaction — run, slip, components, numbering, audit and reservation —
+ * rolls back.
+ */
+export async function runSalonSlipCreateInTx(
+  tx: TenantDb,
+  session: TenantSessionContext,
+  scope: BranchScope,
+  actor: Identity,
+  key: string,
+  payload: Record<string, unknown>,
+  handler: SalonSlipCreateHandler,
+): Promise<SalonSlipCreateResult> {
+  const tenantId = session.user.tenantId
+  const reservation = {
+    tenantId,
+    scope: 'payroll.slip.create',
+    key,
+    userId: actor.id,
+    membershipId: actor.membershipId,
+    membershipActive: true,
+    routeResources: {},
+    requestHash: hashRequest('payroll.slip.create', {}, payload),
+  }
+
+  let auditedEntityId: string | null = null
+  let authorizedResourceId: string | null = null
+  let authorizedPayrollRunId: string | null = null
+
+  const response = await runIdempotentWrite(
+    tx,
+    reservation,
+    async () => {
+      let auditCalls = 0
+      let auditDone = false
+      const audit = async (details: {
+        entityId: string
+        version: number
+        reason: string
+      }): Promise<void> => {
+        auditCalls += 1
+        if (auditCalls !== 1) {
+          throw new Error('Duplicate payroll slip create audit')
+        }
+        await tx.insert(activityLogs).values({
+          tenantId,
+          userId: actor.id,
+          action: 'create',
+          entityType: 'payroll_run',
+          entityId: details.entityId,
+          metadata: {
+            operation: 'payroll.slip.create',
+            version: details.version,
+            reason: details.reason,
+          },
+        })
+        auditedEntityId = details.entityId
+        auditDone = true
+      }
+
+      return runWithFinalAuthorityCheck(
+        tx,
+        session,
+        actor,
+        () => handler({ tx, tenantId, actorId: actor.id, audit }),
+        () => {
+          if (auditCalls !== 1 || !auditDone) {
+            throw new Error('Payroll slip create success requires one completed audit')
+          }
+        },
+      )
+    },
+    {
+      scope,
+      authorizeReplay: async (evidence: ReplayKeyEvidence): Promise<NextResponse | null> => {
+        if (
+          evidence.branchId !== null ||
+          evidence.resourceId === null ||
+          evidence.routeResources === null ||
+          !isPlainRecord(evidence.routeResources) ||
+          Object.keys(evidence.routeResources).length !== 0
+        ) {
+          return forbidden()
+        }
+        const [storedSlip] = await tx
+          .select({ id: salarySlips.id, payrollRunId: salarySlips.payrollRunId })
+          .from(salarySlips)
+          .where(
+            and(
+              eq(salarySlips.tenantId, tenantId),
+              eq(salarySlips.id, evidence.resourceId),
+            ),
+          )
+          .limit(1)
+        if (!storedSlip) {
+          return notFound()
+        }
+        await freshAuthority(tx, session, actor)
+        authorizedResourceId = evidence.resourceId
+        authorizedPayrollRunId = storedSlip.payrollRunId
+        return null
+      },
+    },
+  )
+
+  const replayed = response.headers.get('Idempotent-Replay') === 'true'
+  if (!response.ok) {
+    throw new AbortWrite(withPrivateNoStore(response))
+  }
+  await assertSlipCreateReceipt(response)
+
+  let slipId: string | null = null
+  let payrollRunId: string | null = null
+  const body: unknown = await response.clone().json()
+  if (isPlainRecord(body)) {
+    if (typeof body.id === 'string' && body.id.length > 0) {
+      slipId = body.id
+    }
+    if (typeof body.payrollRunId === 'string' && body.payrollRunId.length > 0) {
+      payrollRunId = body.payrollRunId
+    }
+  }
+  if (!replayed && auditedEntityId !== payrollRunId) {
+    throw new Error('Payroll slip create audit entityId mismatch')
+  }
+  if (replayed && (slipId !== authorizedResourceId || payrollRunId !== authorizedPayrollRunId)) {
+    throw new Error('Invalid salon slip create receipt')
+  }
+  return { response: withPrivateNoStore(response), replayed, slipId, payrollRunId }
+}
+
 /**
  * The whole salon payroll creation of one request: key, transaction, barrier,
  * authority, and the idempotent write of {@link runSalonPayrollCreateInTx}.
@@ -562,6 +830,7 @@ export async function runPayrollCreate(
     return await withTenantTransaction(session, async (tx) => {
       const tenantId = session.user.tenantId
       await lockPayrollPeriods(tx, tenantId)
+      await lockLegacyCommissionCutover(tx, tenantId)
       const { actor, scope } = await freshAuthority(tx, session)
       const result = await runSalonPayrollCreateInTx(
         tx,

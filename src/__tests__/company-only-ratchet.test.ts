@@ -132,6 +132,8 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/modifier-groups/route.ts',
   'src/app/api/notification-templates/[id]/route.ts',
   'src/app/api/notification-templates/route.ts',
+  // Wired by /hr/payroll-runs/[id] in Slice 2B (T049-T050)
+  'src/app/api/payroll-runs/[id]/review/route.ts',
   'src/app/api/pos-profiles/route.ts',
   // /settings stays visible to scoped staff. Only its company-only idle policy panel calls this API.
   'src/app/api/pos/offline/devices/[deviceId]/credit/reconcile/route.ts',

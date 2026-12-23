@@ -3,6 +3,7 @@ import { fixture } from '@/lib/attendance/test-support/routes'
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { sql } from 'drizzle-orm'
+import { AbortWrite } from '@/lib/idempotency/server'
 import { seedSupportEmployees } from '../test-support/fixtures'
 import { runPayrollCreate, runPayrollWrite } from '../transaction'
 
@@ -663,4 +664,374 @@ describe('payroll review slipChanges and create scope isolation', () => {
     expect(await logsOf(tenantId, attemptedRunId)).toHaveLength(0)
     expect(await keysOf(tenantId, key)).toHaveLength(0)
   })
+
+  const dropPostTrigger = async () => {
+    await fixture.pg.query('DROP TRIGGER IF EXISTS payroll_tx_post_reval_trg ON payroll_runs')
+    await fixture.pg.query('DROP FUNCTION IF EXISTS payroll_tx_post_reval_fn()')
+    await fixture.pg.query('DROP SEQUENCE IF EXISTS payroll_tx_post_reval_seq')
+  }
+  const dropCreateTrigger = async () => {
+    await fixture.pg.query('DROP TRIGGER IF EXISTS payroll_tx_create_reval_trg ON payroll_runs')
+    await fixture.pg.query('DROP FUNCTION IF EXISTS payroll_tx_create_reval_fn()')
+    await fixture.pg.query('DROP SEQUENCE IF EXISTS payroll_tx_create_reval_seq')
+  }
+
+  it.each([
+    'non_200_status',
+    'two_key_receipt',
+    'missing_slip_entry',
+  ] as const)('rejects and rolls back requireSlipChanges violation: %s', async (kind) => {
+    const tenantId = fixture.a.tenantId
+    const runId = await seedRun(tenantId)
+    const secondUser = await fixture.a.person('cashier', fixture.a.branchId, 'active')
+    const slip1 = await seedSlip(tenantId, runId, fixture.a.employee, await profileIdOf(tenantId, fixture.a.employee))
+    const slip2 = await seedSlip(tenantId, runId, secondUser, await profileIdOf(tenantId, secondUser))
+    const key = randomUUID()
+    const session = fixture.a.session(fixture.a.owner)
+
+    const invalidHandler: Handler = async ({ tx, audit }) => {
+      const { rows } = await tx.execute<{ review_version: number }>(
+        sql`UPDATE payroll_runs SET review_version = review_version + 1 WHERE tenant_id = ${tenantId} AND id = ${runId} RETURNING review_version`,
+      )
+      if (rows.length !== 1 || Number(rows[0]?.review_version) !== 2) throw new Error('Expected review_version=2')
+      await audit({ version: 2, reason: REASON })
+      if (kind === 'non_200_status') {
+        return NextResponse.json(
+          {
+            id: runId,
+            reviewVersion: 2,
+            slipChanges: [
+              { slipId: slip1, changed: true },
+              { slipId: slip2, changed: false },
+            ],
+          },
+          { status: 201 },
+        )
+      }
+      if (kind === 'two_key_receipt') {
+        return NextResponse.json({ id: runId, reviewVersion: 2 })
+      }
+      return NextResponse.json({
+        id: runId,
+        reviewVersion: 2,
+        slipChanges: [{ slipId: slip1, changed: true }],
+      })
+    }
+
+    await expect(
+      runPayrollWrite(
+        session,
+        mkReq(runId, key),
+        { ...mkCmd(runId), requireSlipChanges: true },
+        invalidHandler,
+      ),
+    ).rejects.toThrow(/Invalid payroll review/)
+    expect(await snap(tenantId, runId, key)).toEqual(EMPTY)
+  })
+
+  it('rechecks freshAuthority after runPayrollWrite handler returns and rolls back cleanly', async () => {
+    const u = await promoteLinked(fixture.a)
+    const runId = uuid(await seedRun(fixture.a.tenantId))
+    const [key, tId, uId, aId, mId] = [
+      uuid(randomUUID()),
+      uuid(fixture.a.tenantId),
+      uuid(u.id),
+      uuid(u.accountId),
+      uuid(u.membershipId),
+    ] as const
+    try {
+      await dropPostTrigger()
+      await fixture.pg.query('CREATE SEQUENCE payroll_tx_post_reval_seq')
+      await fixture.pg.query('GRANT USAGE ON SEQUENCE payroll_tx_post_reval_seq TO app_user')
+      await fixture.pg.query(`CREATE FUNCTION payroll_tx_post_reval_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE
+          v_user_role text;
+          v_membership_role text;
+        BEGIN
+          IF NEW.id = '${runId}' AND NEW.tenant_id = '${tId}' AND NEW.review_version = 2 THEN
+            UPDATE users SET role = 'cashier' WHERE id = '${uId}' AND tenant_id = '${tId}' AND account_id = '${aId}' AND role = 'hr_manager' RETURNING role::text INTO STRICT v_user_role;
+            IF v_user_role IS DISTINCT FROM 'cashier' THEN
+              RAISE EXCEPTION 'Expected users.role=cashier, got %', v_user_role;
+            END IF;
+            UPDATE account_tenants SET role = 'cashier' WHERE id = '${mId}' AND tenant_id = '${tId}' AND account_id = '${aId}' AND role = 'hr_manager' RETURNING role::text INTO STRICT v_membership_role;
+            IF v_membership_role IS DISTINCT FROM 'cashier' THEN
+              RAISE EXCEPTION 'Expected account_tenants.role=cashier, got %', v_membership_role;
+            END IF;
+            PERFORM nextval('payroll_tx_post_reval_seq');
+          END IF;
+          RETURN NEW;
+        END;
+      $$`)
+      await fixture.pg.query(
+        'CREATE TRIGGER payroll_tx_post_reval_trg AFTER UPDATE ON payroll_runs FOR EACH ROW EXECUTE FUNCTION payroll_tx_post_reval_fn()',
+      )
+      const res = await runPayrollWrite(u.session, mkReq(runId, key), mkCmd(runId), handler(runId))
+      const [seq] = (
+        await fixture.pg.query<{ last_value: string | number; is_called: boolean }>(
+          'SELECT last_value, is_called FROM payroll_tx_post_reval_seq',
+        )
+      ).rows
+      expect(seq?.is_called).toBe(true)
+      expect(Number(seq?.last_value)).toBe(1)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      await expect403NoReceipt(res, runId)
+      const userRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM users WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.id, tId, u.accountId],
+        )
+      ).rows
+      const membershipRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM account_tenants WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.membershipId, tId, u.accountId],
+        )
+      ).rows
+      expect({ userRoles, membershipRoles }).toEqual({
+        userRoles: [{ role: 'hr_manager' }],
+        membershipRoles: [{ role: 'hr_manager' }],
+      })
+      expect(await snap(tId, runId, key)).toEqual(EMPTY)
+    } finally {
+      await dropPostTrigger()
+    }
+  })
+
+  it('rechecks freshAuthority after runPayrollCreate handler returns and rolls back cleanly', async () => {
+    const u = await promoteLinked(fixture.a)
+    const [key, tId, uId, aId, mId] = [
+      uuid(randomUUID()),
+      uuid(fixture.a.tenantId),
+      uuid(u.id),
+      uuid(u.accountId),
+      uuid(u.membershipId),
+    ] as const
+    let createdRunId = ''
+    try {
+      await dropCreateTrigger()
+      await fixture.pg.query('CREATE SEQUENCE payroll_tx_create_reval_seq')
+      await fixture.pg.query('GRANT USAGE ON SEQUENCE payroll_tx_create_reval_seq TO app_user')
+      await fixture.pg.query(`CREATE FUNCTION payroll_tx_create_reval_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE
+          v_user_role text;
+          v_membership_role text;
+        BEGIN
+          IF NEW.tenant_id = '${tId}' THEN
+            UPDATE users SET role = 'cashier' WHERE id = '${uId}' AND tenant_id = '${tId}' AND account_id = '${aId}' AND role = 'hr_manager' RETURNING role::text INTO STRICT v_user_role;
+            IF v_user_role IS DISTINCT FROM 'cashier' THEN
+              RAISE EXCEPTION 'Expected users.role=cashier, got %', v_user_role;
+            END IF;
+            UPDATE account_tenants SET role = 'cashier' WHERE id = '${mId}' AND tenant_id = '${tId}' AND account_id = '${aId}' AND role = 'hr_manager' RETURNING role::text INTO STRICT v_membership_role;
+            IF v_membership_role IS DISTINCT FROM 'cashier' THEN
+              RAISE EXCEPTION 'Expected account_tenants.role=cashier, got %', v_membership_role;
+            END IF;
+            PERFORM nextval('payroll_tx_create_reval_seq');
+          END IF;
+          RETURN NEW;
+        END;
+      $$`)
+      await fixture.pg.query(
+        'CREATE TRIGGER payroll_tx_create_reval_trg AFTER INSERT ON payroll_runs FOR EACH ROW EXECUTE FUNCTION payroll_tx_create_reval_fn()',
+      )
+      const createHandler: Parameters<typeof runPayrollCreate>[3] = async ({ tx, audit }) => {
+        createdRunId = await createRunInTx(tx, tId)
+        await audit({ entityId: createdRunId, version: 1, reason: 'create fixture' })
+        return NextResponse.json(
+          { id: createdRunId, status: 'draft', reviewVersion: 1, totalEmployees: 1, exclusionCodes: [] },
+          { status: 201 },
+        )
+      }
+      const res = await runPayrollCreate(u.session, mkCreateReq(key), { payload: CREATE_PAYLOAD }, createHandler)
+      const [seq] = (
+        await fixture.pg.query<{ last_value: string | number; is_called: boolean }>(
+          'SELECT last_value, is_called FROM payroll_tx_create_reval_seq',
+        )
+      ).rows
+      expect(seq?.is_called).toBe(true)
+      expect(Number(seq?.last_value)).toBe(1)
+      expect(createdRunId).not.toBe('')
+      expect(res.status).toBe(403)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      const body = (await res.json()) as Record<string, unknown>
+      expect(body).not.toHaveProperty('id')
+      expect(body).not.toHaveProperty('status')
+      expect(body).not.toHaveProperty('reviewVersion')
+      expect(body).not.toHaveProperty('totalEmployees')
+      expect(body).not.toHaveProperty('exclusionCodes')
+      const userRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM users WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.id, tId, u.accountId],
+        )
+      ).rows
+      const membershipRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM account_tenants WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.membershipId, tId, u.accountId],
+        )
+      ).rows
+      expect({ userRoles, membershipRoles }).toEqual({
+        userRoles: [{ role: 'hr_manager' }],
+        membershipRoles: [{ role: 'hr_manager' }],
+      })
+      expect(await runCountOf(tId, createdRunId)).toBe(0)
+      expect(await logsOf(tId, createdRunId)).toEqual([])
+      expect(await keysOf(tId, key)).toEqual([])
+    } finally {
+      await dropCreateTrigger()
+    }
+  })
+
+  it('normalizes uppercase resourceId UUID on runPayrollWrite and replays across uppercase and lowercase', async () => {
+    const tenantId = fixture.a.tenantId
+    const runId = await seedRun(tenantId)
+    const upperRunId = runId.toUpperCase()
+    const key = randomUUID()
+    const session = fixture.a.session(fixture.a.owner)
+    const canonicalReceipt = { id: runId, reviewVersion: 2 }
+    let calls = 0
+    const canonicalHandler: Handler = async ({ tx, audit }) => {
+      calls += 1
+      const { rows } = await tx.execute<{ review_version: number }>(
+        sql`UPDATE payroll_runs SET review_version = review_version + 1 WHERE tenant_id = ${tenantId} AND id = ${runId} RETURNING review_version`,
+      )
+      if (rows.length !== 1 || Number(rows[0]?.review_version) !== 2) throw new Error('Expected review_version=2')
+      await audit({ version: 2, reason: REASON })
+      return NextResponse.json(canonicalReceipt)
+    }
+
+    const first = await runPayrollWrite(session, mkReq(upperRunId, key), mkCmd(upperRunId), canonicalHandler)
+    expect(first.status).toBe(200)
+    expect(first.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await first.json()).toEqual(canonicalReceipt)
+    expect(calls).toBe(1)
+    const afterFirst = await snap(tenantId, runId, key)
+    expectDone(afterFirst, tenantId, fixture.a.owner, null, runId, key)
+
+    const replayUpper = await runPayrollWrite(session, mkReq(upperRunId, key), mkCmd(upperRunId), canonicalHandler)
+    expect(replayUpper.status).toBe(200)
+    expect(replayUpper.headers.get('Idempotent-Replay')).toBe('true')
+    expect(replayUpper.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await replayUpper.json()).toEqual(canonicalReceipt)
+    expect(calls).toBe(1)
+
+    const replayLower = await runPayrollWrite(session, mkReq(runId, key), mkCmd(runId), canonicalHandler)
+    expect(replayLower.status).toBe(200)
+    expect(replayLower.headers.get('Idempotent-Replay')).toBe('true')
+    expect(replayLower.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await replayLower.json()).toEqual(canonicalReceipt)
+    expect(calls).toBe(1)
+    expect(await snap(tenantId, runId, key)).toEqual(afterFirst)
+  })
+
+  const downgradeLinkedInTx = async (
+    tx: Parameters<Handler>[0]['tx'],
+    tId: string,
+    u: Awaited<ReturnType<typeof promoteLinked>>,
+  ): Promise<void> => {
+    const userRes = await tx.execute<{ role: string }>(
+      sql`UPDATE users SET role = 'cashier' WHERE id = ${u.id} AND tenant_id = ${tId} AND account_id = ${u.accountId} AND role = 'hr_manager' RETURNING role::text AS role`,
+    )
+    expect(userRes.rows).toEqual([{ role: 'cashier' }])
+    const membershipRes = await tx.execute<{ role: string }>(
+      sql`UPDATE account_tenants SET role = 'cashier' WHERE id = ${u.membershipId} AND tenant_id = ${tId} AND account_id = ${u.accountId} AND role = 'hr_manager' RETURNING role::text AS role`,
+    )
+    expect(membershipRes.rows).toEqual([{ role: 'cashier' }])
+  }
+
+  it.each(['return_409', 'throw_abort_400'] as const)(
+    'rechecks freshAuthority on runPayrollWrite refusal after mid-handler role revocation: %s',
+    async (mode) => {
+      const u = await promoteLinked(fixture.a)
+      const tId = uuid(fixture.a.tenantId)
+      const runId = await seedRun(tId)
+      const key = uuid(randomUUID())
+
+      const revokingHandler: Handler = async ({ tx }) => {
+        await downgradeLinkedInTx(tx, tId, u)
+        if (mode === 'return_409') {
+          return NextResponse.json({ error: 'conflict', code: 'TEST_CONFLICT' }, { status: 409 })
+        }
+        throw new AbortWrite(
+          NextResponse.json({ error: 'bad structure', code: 'SALARY_STRUCTURE_INVALID' }, { status: 400 }),
+        )
+      }
+
+      const res = await runPayrollWrite(u.session, mkReq(runId, key), mkCmd(runId), revokingHandler)
+      expect(res.status).toBe(403)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      const text = await res.clone().text()
+      expect(text).not.toContain('TEST_CONFLICT')
+      expect(text).not.toContain('SALARY_STRUCTURE_INVALID')
+      await expect403NoReceipt(res, runId)
+      const userRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM users WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.id, tId, u.accountId],
+        )
+      ).rows
+      const membershipRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM account_tenants WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.membershipId, tId, u.accountId],
+        )
+      ).rows
+      expect({ userRoles, membershipRoles }).toEqual({
+        userRoles: [{ role: 'hr_manager' }],
+        membershipRoles: [{ role: 'hr_manager' }],
+      })
+      expect(await snap(tId, runId, key)).toEqual(EMPTY)
+    },
+  )
+
+  it.each(['return_404', 'throw_abort_400'] as const)(
+    'rechecks freshAuthority on runPayrollCreate refusal after mid-handler role revocation: %s',
+    async (mode) => {
+      const u = await promoteLinked(fixture.a)
+      const tId = uuid(fixture.a.tenantId)
+      const key = uuid(randomUUID())
+
+      const revokingCreateHandler: Parameters<typeof runPayrollCreate>[3] = async ({ tx }) => {
+        await downgradeLinkedInTx(tx, tId, u)
+        if (mode === 'return_404') {
+          return NextResponse.json({ error: 'Branch not found', code: 'BRANCH_NOT_FOUND' }, { status: 404 })
+        }
+        throw new AbortWrite(
+          NextResponse.json({ error: 'bad structure', code: 'SALARY_STRUCTURE_INVALID' }, { status: 400 }),
+        )
+      }
+
+      const res = await runPayrollCreate(
+        u.session,
+        mkCreateReq(key),
+        { payload: CREATE_PAYLOAD },
+        revokingCreateHandler,
+      )
+      expect(res.status).toBe(403)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      const text = await res.clone().text()
+      expect(text).not.toContain('BRANCH_NOT_FOUND')
+      expect(text).not.toContain('SALARY_STRUCTURE_INVALID')
+      const body = (await res.json()) as Record<string, unknown>
+      expect(body).not.toHaveProperty('id')
+      expect(body).not.toHaveProperty('status')
+      const userRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM users WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.id, tId, u.accountId],
+        )
+      ).rows
+      const membershipRoles = (
+        await fixture.pg.query<{ role: string }>(
+          'SELECT role::text AS role FROM account_tenants WHERE id = $1 AND tenant_id = $2 AND account_id = $3',
+          [u.membershipId, tId, u.accountId],
+        )
+      ).rows
+      expect({ userRoles, membershipRoles }).toEqual({
+        userRoles: [{ role: 'hr_manager' }],
+        membershipRoles: [{ role: 'hr_manager' }],
+      })
+      expect(await keysOf(tId, key)).toEqual([])
+    },
+  )
 })

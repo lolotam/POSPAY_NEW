@@ -1302,6 +1302,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/notification-usage/route.ts#GET": { d: 'C', reason: "The usage of the company mixes every branch, so the screen is company-only." },
   "src/app/api/payroll-runs/[id]/cancel/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/payroll-runs/[id]/process/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
+  "src/app/api/payroll-runs/[id]/review/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/payroll-runs/[id]/route.ts#GET": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/payroll-runs/route.ts#GET": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
   "src/app/api/payroll-runs/route.ts#POST": { d: 'C', reason: "Payroll covers the staff of the whole company and carries no branch." },
