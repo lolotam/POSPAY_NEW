@@ -74,7 +74,11 @@ function computeInventory(
     const usesIntake = filePath.startsWith('src/app/api/pos/offline/quarantine/')
       && /import\s*\{[^}]*\bintake\b[^}]*\}\s*from\s*['"]@\/lib\/pos\/offline\/intake['"]/.test(src)
       && /\breturn\s+intake\(request,\s*['"](?:issue|upload|ack)['"],\s*requireBranchAccess\)/.test(src)
-    const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand || usesRegister || usesIntake
+    // purchaseTransaction runs the entire callback inside withAuthTenantTransaction.
+    // Require the reviewed helper's import and call. Raw DB imports still fail below.
+    const usesPurchaseTransaction = /import\s*\{[^}]*\bpurchaseTransaction\b[^}]*\}\s*from\s*['"]@\/lib\/uom\/purchase['"]/.test(src)
+      && /\bpurchaseTransaction\s*\(/.test(src)
+    const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand || usesPurchaseTransaction || usesRegister || usesIntake
     const usesRawDb = RAW_DB_RE.test(src)
     const callsWithoutTenant = WITHOUT_RE.test(src)
 
@@ -208,6 +212,24 @@ describe('tenant isolation inventory ratchet', () => {
         src: "import { billCommand } from '@/lib/pos/restaurant-bill'\nimport { db } from '@/lib/db'\nexport const POST = () => billCommand()",
       },
       expectedRoutes: ['src/app/api/mixed/route.ts'],
+      expectedRawDbModules: [],
+    },
+    {
+      scenario: 'a route using purchaseTransaction from @/lib/uom/purchase without raw db does not land in routes',
+      file: {
+        path: 'src/app/api/purchase-wrapped/route.ts',
+        src: "import { purchaseTransaction } from '@/lib/uom/purchase'\nexport const POST = () => purchaseTransaction(async () => Response.json({ ok: true }))",
+      },
+      expectedRoutes: [],
+      expectedRawDbModules: [],
+    },
+    {
+      scenario: 'an unrelated purchaseTransaction is not a tenant wrapper',
+      file: {
+        path: 'src/app/api/purchase-unrelated/route.ts',
+        src: "import { purchaseTransaction } from './other'\nexport const POST = () => purchaseTransaction(async () => Response.json({ ok: true }))",
+      },
+      expectedRoutes: ['src/app/api/purchase-unrelated/route.ts'],
       expectedRawDbModules: [],
     },
     {

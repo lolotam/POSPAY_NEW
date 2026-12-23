@@ -383,6 +383,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/lib/uom/purchase-stock.ts', table: 'itemSerialNumbers', count: 1 },
   { file: 'src/lib/uom/purchase-stock.ts', table: 'serialNumberMovements', count: 1 },
   { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/lib/uom/receiving.ts', table: 'purchaseReceipts', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/accounting/dunnings/[id]/route.ts', table: 'dunnings', count: 1 },
@@ -521,6 +522,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchaseItems', count: 1 },
   { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/lib/uom/purchase.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/lib/uom/receiving.ts', table: 'purchaseOrderItems', count: 1 },
 ]
 /* CHILD-MANIFEST-END */
 

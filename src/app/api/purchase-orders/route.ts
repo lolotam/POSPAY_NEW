@@ -292,7 +292,7 @@ export async function POST(request: NextRequest) {
         for (const [name, value] of [
           [`Unit price of "${item.itemName}"`, item.unitPrice],
           [`Tax of "${item.itemName}"`, item.tax ?? 0],
-        ] as Array<[string, number]>) {
+        ] as Array<[string, string | number]>) {
           const error = moneyError(name, value, currency)
           if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
         }

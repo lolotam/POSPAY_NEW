@@ -6,6 +6,7 @@ import { check, evidence } from './cost'
 import { hasUomMetadata } from './snapshot'
 import { and, eq, inArray } from 'drizzle-orm'
 import { withAuthTenantTransaction, type TenantDb } from '@/lib/db'
+import { flushEffects } from '@/lib/effects/scope'
 import type { CompanySession } from '@/lib/auth'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { items, itemUnits, purchaseOrderItems, purchaseOrders, suppliers, users } from '@/lib/db/schema'
@@ -59,8 +60,8 @@ export async function purchaseTransaction<T>(run: (
     if (typeof raw?.query !== 'function') throw new Error('Missing purchase transaction client')
     return run(session, db, raw, (effect) => { effects.push(effect) })
   })
-  if (result && !(typeof result === 'object' && 'error' in result)) {
-    for (const effect of effects) effect()
+  if (result && !(typeof result === 'object' && 'error' in result) && !(result instanceof Response && !result.ok)) {
+    flushEffects(effects)
   }
   return result
 }

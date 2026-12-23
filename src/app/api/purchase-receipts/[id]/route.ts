@@ -287,14 +287,18 @@ export async function DELETE(
       // the branch of the order is known, so no event of a branch-bound type
       // is ever sent with an empty branch list (B17).
       if (orderBranchId) {
-        afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId, { branchIds: [orderBranchId] }))
+        const purchaseOrderId = receipt.purchaseOrderId
+        const branchId = orderBranchId
+        afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', purchaseOrderId, { branchIds: [branchId] }))
       }
     }
 
     // Broadcast changes
     afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'updated', id))
     if (receipt.warehouseId && reversalBranchId) {
-      afterCommit(() => logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId, { branchIds: [reversalBranchId] }))
+      const warehouseId = receipt.warehouseId
+      const branchId = reversalBranchId
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [branchId] }))
     }
 
     return {

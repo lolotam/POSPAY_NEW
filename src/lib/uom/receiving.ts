@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { TenantDb } from '@/lib/db'
-import { purchaseOrderItems as po, purchaseOrders, purchaseReceiptItems as ri, purchaseReceipts as gr,
+import { purchaseOrderItems, purchaseOrders, purchaseReceiptItems as ri, purchaseReceipts,
   purchaseItems as pi, purchases } from '@/lib/db/schema'
 import type { receivePurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
 import { allocate, assertAmount, check, evidence, mills, zero, type Share } from './cost'
@@ -22,14 +22,14 @@ import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 export type Order = typeof purchaseOrders.$inferSelect
 export type ReceiptEntry = z.infer<typeof receivePurchaseOrderSchema>['items'][number]
 type Receipt = typeof ri.$inferSelect
-type Line = typeof po.$inferSelect
+type Line = typeof purchaseOrderItems.$inferSelect
 type Locks = Awaited<ReturnType<typeof prepareStock>>
 
 export async function sources(db: TenantDb, order: Order, allowLegacy = false) {
   const { tenantId: t, id } = order
-  const lines = await db.select().from(po).where(and(eq(po.tenantId, t), eq(po.purchaseOrderId, id))).orderBy(po.id).for('update')
-  const headers = await db.select().from(gr).where(and(eq(gr.tenantId, t), eq(gr.purchaseOrderId, id),
-    eq(gr.status, 'completed'))).orderBy(gr.id).for('update')
+  const lines = await db.select().from(purchaseOrderItems).where(and(eq(purchaseOrderItems.tenantId, t), eq(purchaseOrderItems.purchaseOrderId, id))).orderBy(purchaseOrderItems.id).for('update')
+  const headers = await db.select().from(purchaseReceipts).where(and(eq(purchaseReceipts.tenantId, t), eq(purchaseReceipts.purchaseOrderId, id),
+    eq(purchaseReceipts.status, 'completed'))).orderBy(purchaseReceipts.id).for('update')
   for (const h of headers) check(h.warehouseId === order.warehouseId && h.supplierId === order.supplierId)
   const receipts = await db.select().from(ri).where(and(eq(ri.tenantId, t),
     inArray(ri.receiptId, headers.map(h => h.id)))).orderBy(ri.id).for('update')
@@ -83,7 +83,7 @@ export async function receive(db: TenantDb, scope: BranchScope, client: UomQuery
   const posted: Posting[] = []
   const created: Receipt[] = []
   const changed = new Set<Line>()
-  await db.insert(gr).values({ id: receiptId, tenantId, receiptNo, purchaseOrderId: order.id, warehouseId, supplierId,
+  await db.insert(purchaseReceipts).values({ id: receiptId, tenantId, receiptNo, purchaseOrderId: order.id, warehouseId, supplierId,
     status: 'completed', receiptDate: new Date().toISOString().slice(0, 10), receivedBy: actor,
     supplierInvoiceNo: options.supplierInvoiceNo, supplierBillDate: options.supplierBillDate || null, notes: options.notes })
   for (const entry of entries) {
@@ -148,8 +148,8 @@ export async function receive(db: TenantDb, scope: BranchScope, client: UomQuery
     changed.add(line)
   }
   if (!created.length) throw uomError('UOM_QTY_INVALID')
-  for (const line of changed) await db.update(po).set({ receivedBaseQuantity: line.receivedBaseQuantity,
-    receivedQuantity: line.receivedQuantity }).where(and(eq(po.tenantId, tenantId), eq(po.id, line.id), eq(po.purchaseOrderId, order.id)))
+  for (const line of changed) await db.update(purchaseOrderItems).set({ receivedBaseQuantity: line.receivedBaseQuantity,
+    receivedQuantity: line.receivedQuantity }).where(and(eq(purchaseOrderItems.tenantId, tenantId), eq(purchaseOrderItems.id, line.id), eq(purchaseOrderItems.purchaseOrderId, order.id)))
   // The movement keeps the purchase order as its document reference; the cost history keeps this receipt.
   await postStock(db, scope, order, locks, posted, receiptId, receiptNo, actor, order.id)
   return { receiptId, receiptNo, receivedItems: created }
@@ -172,8 +172,8 @@ export async function progress(db: TenantDb, scope: BranchScope, order: Order, s
 }
 
 export async function balances<T extends Line>(db: TenantDb, tenantId: string, orderId: string, branch: string, c: string, lines: T[]) {
-  const receipts = (await db.select({ line: ri }).from(ri).innerJoin(gr, and(eq(gr.tenantId, tenantId),
-    eq(gr.id, ri.receiptId), eq(gr.purchaseOrderId, orderId), eq(gr.status, 'completed')))
+  const receipts = (await db.select({ line: ri }).from(ri).innerJoin(purchaseReceipts, and(eq(purchaseReceipts.tenantId, tenantId),
+    eq(purchaseReceipts.id, ri.receiptId), eq(purchaseReceipts.purchaseOrderId, orderId), eq(purchaseReceipts.status, 'completed')))
     .where(and(eq(ri.tenantId, tenantId), inArray(ri.purchaseOrderItemId, lines.map(l => l.id))))).map(r => r.line)
   const bills = (await db.select({ line: pi }).from(pi).innerJoin(purchases, and(eq(purchases.tenantId, tenantId),
     eq(purchases.id, pi.purchaseId), eq(purchases.branchId, branch), eq(purchases.purchaseOrderId, orderId),
