@@ -1651,6 +1651,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'TAP_MODE',
     'UPAYMENTS_MODE',
     'SALON_CLOSURE_R2_MOCK_ENDPOINT',
+    'NEXT_FONT_GOOGLE_MOCKED_RESPONSES',
   ]
   const bootStatements = [
     "const fs=require('node:fs'),os=require('node:os'),path=require('node:path');",
@@ -1693,6 +1694,8 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "okOr(guardCode.length>0,'SALON_CLOSURE_GUARD_CODE required');",
     "okOr(preflightCode.length>0,'SALON_CLOSURE_PREFLIGHT_CODE required');",
     "const storageDir=(env.SALON_CLOSURE_STORAGE_DIR||'').trim()||path.resolve(process.cwd(),'test-results/salon-closure/storage'),guardFile=path.resolve(storageDir,'closure-transport-guard.cjs'),preflightFile=path.resolve(storageDir,'closure-db-preflight.cjs');",
+    "const fontMock=path.resolve(process.cwd(),'e2e/scripts/closure-google-fonts-mock.cjs');",
+    "okOr(fs.existsSync(fontMock),'Missing Google Fonts mock: '+fontMock);",
     "const absPosix=guardFile.split(bs).join('/');",
     "okOr([34,10,13,0].some((c)=>absPosix.includes(String.fromCharCode(c)))===false,'Guard path unsafe: '+absPosix);",
     'const expectedDb=decodeURIComponent(new URL(dbUrl).pathname.slice(1));',
@@ -1707,6 +1710,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "cleanEnv.E2E_SALON_SUBDOMAIN_URL='';",
     "cleanEnv.PAYMENT_SECRETS_KEY=ek;cleanEnv.PAYMENT_SECRETS_KEY_VERSION='1';",
     "cleanEnv.NODE_OPTIONS='--require '+dq+absPosix+dq;",
+    'cleanEnv.NEXT_FONT_GOOGLE_MOCKED_RESPONSES=fontMock;',
     `const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next'),child=spawn(process.execPath,[nextBin,'${appMode}',${appMode === 'dev' ? "'--webpack'," : ''}'-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
     "const onSig=(s)=>{if(child.killed===false)child.kill(s);},off=()=>{process.removeListener('SIGINT',onSig);process.removeListener('SIGTERM',onSig);};",
     "process.on('SIGINT',onSig);process.on('SIGTERM',onSig);",
@@ -1723,6 +1727,10 @@ function buildWebServerEnv(
 ): Record<string, string> {
   const ephemeralAuthSecret = randomBytes(32).toString('hex')
   const env: Record<string, string> = {}
+  const googleFontsMockFile = path.resolve(REPO_ROOT, 'e2e/scripts/closure-google-fonts-mock.cjs')
+  if (!existsSync(googleFontsMockFile)) {
+    throw new Error(`Missing closure Google Fonts mock file: ${googleFontsMockFile}`)
+  }
 
   for (const name of FORBIDDEN_LIVE_CREDENTIAL_ENV_VARS) {
     env[name] = ''
@@ -1765,6 +1773,7 @@ function buildWebServerEnv(
     UPAYMENTS_MODE: 'sandbox',
     SALON_CLOSURE_R2_MOCK_ENDPOINT: boundary.r2MockEndpoint ?? '',
     SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY: getClosurePaymentSecretsKey(sourceEnv),
+    NEXT_FONT_GOOGLE_MOCKED_RESPONSES: googleFontsMockFile,
   })
 
   if (boundary.r2MockEndpoint !== null) {
@@ -1813,7 +1822,7 @@ export default defineConfig({
     screenshot: 'off',
     video: 'off',
     actionTimeout: 15_000,
-    navigationTimeout: 30_000,
+    navigationTimeout: boundary.appMode === 'dev' ? 90_000 : 30_000,
     launchOptions: {
       args: [
         '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost , EXCLUDE ::1',

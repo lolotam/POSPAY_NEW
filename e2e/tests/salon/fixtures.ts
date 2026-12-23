@@ -266,12 +266,37 @@ const PERSONA_TEMPLATES: readonly SalonPersonaTemplate[] = [
 ]
 
 /**
- * FK- and trigger-safe tenant teardown order matching
- * `src/lib/billing/delete-tenant.ts`, `src/lib/leave/cleanup.ts`,
- * `src/lib/attendance/cleanup.ts`, and `src/lib/appointments/booking/cleanup.ts`.
+ * Tenant-scoped tables whose `BEFORE DELETE` trigger unconditionally rejects
+ * deletion with SQLSTATE `23514` even under `BYPASSRLS`.
+ * - `pos_offline_credit_allocations`: `offline_assignment_guard`
+ *   (`drizzle/0172_offline_pos_credit.sql:226-255`).
  */
+const IMMUTABLE_NO_DELETE_TENANT_TABLES: readonly string[] = [
+  'pos_offline_credit_allocations',
+]
+
+const IMMUTABLE_NO_DELETE_TENANT_TABLE_SET = new Set<string>(IMMUTABLE_NO_DELETE_TENANT_TABLES)
+
+/**
+ * FK- and trigger-safe tenant teardown order covering the 245 tenant-scoped
+ * tables from `drizzle/*.sql`, matching `src/lib/billing/delete-tenant.ts`,
+ * `src/lib/leave/cleanup.ts`, `src/lib/attendance/cleanup.ts`, and
+ * `src/lib/appointments/booking/cleanup.ts`.
+ * `collection_files` (no `tenant_id`) and `account_notifications` (joined via
+ * `leave_decision_notices`) are deleted explicitly before the unified loop.
+ * Before any `DELETE`, teardown fails fast if any table in
+ * `IMMUTABLE_NO_DELETE_TENANT_TABLES` contains rows or if `public.files` has
+ * cross-tenant foreign dependencies, then discovers all `tenant_id` tables and
+ * immediate blocking FKs and runs `planTenantTeardownOrder` using this list as
+ * priority order. `IMMUTABLE_NO_DELETE_TENANT_TABLES` are excluded from the
+ * delete plan. `tenant_usage` is excluded from the main/residual passes and
+ * deleted last so `AFTER DELETE` storage/usage triggers do not recreate it
+ * before deleting `tenants`.
+ */
+const SAFE_SQL_IDENTIFIER_RE = /^[a-z0-9_]+$/
+
 const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
-  // Service appointments & deposits (gateway_transactions BEFORE service_deposits, payments, and sales)
+  // Service appointments & deposits (gateway_transactions BEFORE service_deposits, payments, sales, subscriptions)
   'service_deposit_refund_instructions',
   'service_deposit_events',
   'service_deposit_refunds',
@@ -307,9 +332,8 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   // Payroll & advances
   'advance_recovery_records',
   'employee_advances',
-  'salary_slips',
   'payroll_runs',
-  // Salon commissions
+  // Salon commissions (statement lines BEFORE commissions & immutable ledger entries)
   'salon_statement_lines',
   'commissions',
   'commission_rates',
@@ -325,7 +349,7 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   'loyalty_tiers',
   'gift_card_transactions',
   'gift_cards',
-  // Stock, sales & ledger
+  // Stock, sales lines & ledger
   'stock_movements',
   'warehouse_stock',
   'pos_payment_attempts',
@@ -334,36 +358,195 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   'held_sales',
   'sale_item_performers',
   'sale_items',
-  'sales',
   'gl_entries',
-  // Registers & accounting configuration
   'pos_closing_reconciliation',
-  'pos_closing_entries',
   'pos_opening_balances',
-  'pos_opening_entries',
   'pos_profile_users',
-  'pos_profiles',
-  'modes_of_payment',
   'accounting_settings',
-  'fiscal_years',
-  'chart_of_accounts',
   // Staff documents, files & audit logs
   'staff_document_reminders',
   'staff_documents',
   'file_audit_logs',
   'file_versions',
-  'files',
   'idempotency_keys',
   'activity_logs',
-  // Core tenant graph
-  'employee_profiles',
   'user_scopes',
   'customer_credit_transactions',
-  'customers',
-  'users',
-  'items',
+  // Additional tenant-scoped tables in strict child-before-parent FK order
+  'account_sessions',
+  'ai_alerts',
+  'ai_chat_messages',
+  'ai_error_logs',
+  'appointments',
+  'bank_transactions',
+  'budget_items',
+  'budgets',
+  'cancellation_reasons',
+  'collections',
+  'core_returns',
+  'day_end_sessions',
+  'dealer_payments',
+  'dealer_allocations',
+  'dealership_inspections',
+  'document_comments',
+  'document_counters',
+  'dunnings',
+  'dunning_types',
+  'email_settings',
+  'estimate_templates',
+  'inspection_photos',
+  'files',
+  'inspection_damage_marks',
+  'inspection_responses',
+  'inspection_checklist_items',
+  'inspection_categories',
+  'insurance_estimate_attachments',
+  'insurance_estimate_items',
+  'insurance_estimate_revisions',
+  'insurance_estimates',
+  'insurance_assessors',
+  'insurance_companies',
+  'item_batches',
+  'item_cost_history',
+  'item_supplier_costs',
+  'label_templates',
+  'labor_guides',
+  'layaway_items',
+  'layaway_payments',
+  'layaways',
+  'lockout_events',
+  'loyalty_programs',
+  'modifier_group_items',
+  'modifiers',
+  'modifier_groups',
+  'module_access',
+  'notification_logs',
+  'notification_templates',
+  'notification_usage',
+  'part_compatibility',
+  'payment_allocations',
+  'payment_connections',
+  'payment_entry_deductions',
+  'payment_entry_references',
+  'journal_entry_items',
+  'payment_ledger',
+  'payment_requests',
+  'payment_entries',
+  'modes_of_payment',
+  'bank_accounts',
+  'payment_schedules',
+  'payment_terms_template_items',
+  'payment_terms',
+  'payment_terms_templates',
+  'period_closing_vouchers',
+  'pos_offline_action_events',
+  'pos_closing_entries',
+  'pos_offline_reviews',
+  'pos_offline_actions',
+  'pos_offline_credit_decisions',
+  'pos_offline_credit_allocations',
+  'pos_offline_grants',
+  'pos_offline_challenges',
+  'pos_offline_credentials',
+  'pos_profile_item_groups',
+  'pos_profile_payment_methods',
+  'print_templates',
+  'letter_heads',
+  'purchase_payments',
+  'purchase_requisition_items',
+  'recipe_ingredients',
+  'recipes',
+  'recurring_journal_templates',
+  'reservations',
+  'restaurant_bill_part_lines',
+  'restaurant_bill_parts',
+  'restaurant_order_item_voids',
+  'kitchen_order_items',
+  'kitchen_orders',
+  'restaurant_order_items',
+  'restaurant_orders',
+  'pos_offline_devices',
+  'role_permission_overrides',
+  'salary_slip_components',
+  'salary_slips',
+  'employee_profiles',
+  'salary_structure_components',
+  'salary_components',
+  'salary_structures',
+  'sales_order_items',
+  'sales_orders',
+  'saved_reports',
+  'serial_number_movements',
+  'item_serial_numbers',
+  'purchase_items',
+  'purchase_receipt_items',
+  'purchase_order_items',
+  'purchase_receipts',
+  'purchases',
+  'settings',
+  'setup_progress',
+  'sms_settings',
+  'staff_chat_messages',
+  'staff_chat_participants',
+  'staff_chat_conversations',
+  'stock_take_items',
+  'stock_takes',
+  'stock_transfer_items',
+  'stock_transfers',
+  'storage_alerts',
+  'subscriptions',
+  'account_tenants',
+  'supplier_balance_audit',
+  'supplier_quotation_items',
+  'supplier_quotations',
+  'purchase_requisitions',
+  'table_group_members',
+  'restaurant_tables',
+  'table_groups',
+  'tax_template_items',
+  'chart_of_accounts',
+  'test_drives',
+  'user_warehouses',
+  'vehicle_documents',
+  'vehicle_expenses',
+  'journal_entries',
+  'fiscal_years',
+  'vehicle_imports',
+  'purchase_orders',
+  'suppliers',
+  'vehicle_inspections',
+  'inspection_templates',
+  'vehicle_ownership_history',
+  'vehicle_sale_details',
+  'financing_options',
+  'trade_in_vehicles',
+  'vehicle_type_diagram_views',
+  'vehicle_warranties',
+  'vehicle_inventory',
+  'sales',
+  'pos_opening_entries',
+  'pos_profiles',
+  'waste_log',
   'item_units',
   'units_of_measure',
+  'work_order_assignment_history',
+  'work_order_parts',
+  'items',
+  'categories',
+  'tax_templates',
+  'work_order_services',
+  'service_types',
+  'service_type_groups',
+  'work_orders',
+  'cost_centers',
+  'vehicles',
+  'customers',
+  'vehicle_types',
+  'workspace_configs',
+  // Core tenant graph (users & account_tenants & role_permission_overrides BEFORE custom_roles)
+  'users',
+  'custom_roles',
+  'dealers',
   'warehouses',
   'branches',
   'activities',
@@ -462,6 +645,47 @@ function sanitizeEgressPathname(rawPathname: string): string {
   return `/${rawSegments.map(() => ':redacted').join('/')}`
 }
 
+type EgressRouteErrorCode =
+  | 'TIMEOUT'
+  | 'ABORTED'
+  | 'TARGET_CLOSED'
+  | 'CONNECTION_REFUSED'
+  | 'CONNECTION_RESET'
+  | 'DNS_OR_NETWORK'
+  | 'EGRESS_BLOCKED'
+  | 'ROUTE_FETCH_ERROR'
+
+function classifyEgressErrorCode(error: unknown): EgressRouteErrorCode {
+  if (!(error instanceof Error)) {
+    return 'ROUTE_FETCH_ERROR'
+  }
+  const name = typeof error.name === 'string' ? error.name.toLowerCase() : ''
+  const message = typeof error.message === 'string' ? error.message.toLowerCase() : ''
+
+  if (name === 'timeouterror' || /timeout|timed out/.test(message)) {
+    return 'TIMEOUT'
+  }
+  if (name === 'aborterror' || /abort|cancel/.test(message)) {
+    return 'ABORTED'
+  }
+  if (/target closed|context closed|page closed|browser has been closed/.test(message)) {
+    return 'TARGET_CLOSED'
+  }
+  if (/econnrefused|err_connection_refused/.test(message)) {
+    return 'CONNECTION_REFUSED'
+  }
+  if (/econnreset|err_connection_reset|socket hang up/.test(message)) {
+    return 'CONNECTION_RESET'
+  }
+  if (/closure_egress_blocked|closure_provider_mock_blocked/.test(message)) {
+    return 'EGRESS_BLOCKED'
+  }
+  if (/enotfound|err_name_not_resolved|err_failed|network/.test(message)) {
+    return 'DNS_OR_NETWORK'
+  }
+  return 'ROUTE_FETCH_ERROR'
+}
+
 function buildCompanyBlueprint(
   label: 'a' | 'b',
   layoutKey: ClosureLayout['key'],
@@ -546,6 +770,14 @@ async function tableExists(client: pg.PoolClient, tableName: string): Promise<bo
   const result = await client.query<{ exists: boolean }>(
     `SELECT to_regclass('public.' || $1) IS NOT NULL AS exists`,
     [tableName],
+  )
+  return Boolean(result.rows[0]?.exists)
+}
+
+async function procedureExists(client: pg.PoolClient, signature: string): Promise<boolean> {
+  const result = await client.query<{ exists: boolean }>(
+    `SELECT to_regprocedure($1) IS NOT NULL AS exists`,
+    [signature],
   )
   return Boolean(result.rows[0]?.exists)
 }
@@ -940,10 +1172,233 @@ export async function seedSalonClosureDataset(
   }
 }
 
+function assertSafeSqlIdentifier(name: string): string {
+  if (!SAFE_SQL_IDENTIFIER_RE.test(name)) {
+    throw new Error(`Unsafe SQL table identifier encountered during tenant teardown: "${name}".`)
+  }
+  return name
+}
+
+const TEARDOWN_KNOWN_TABLE_SET = new Set<string>(TEARDOWN_TENANT_TABLES_ORDERED)
+
+interface ForeignKeyEdge {
+  readonly child_table: string
+  readonly parent_table: string
+}
+
+function planTenantTeardownOrder(
+  discoveredTables: readonly string[],
+  edges: readonly ForeignKeyEdge[],
+  staticOrder: readonly string[] = TEARDOWN_TENANT_TABLES_ORDERED,
+): string[] {
+  const staticRank = new Map<string, number>()
+  staticOrder.forEach((table, index) => {
+    staticRank.set(table, index)
+  })
+
+  const comparePriority = (a: string, b: string): number => {
+    const rankA = staticRank.has(a) ? (staticRank.get(a) as number) : -1
+    const rankB = staticRank.has(b) ? (staticRank.get(b) as number) : -1
+    if (rankA !== rankB) return rankA - rankB
+    return a.localeCompare(b)
+  }
+
+  const uniqueTables = [...new Set(discoveredTables)]
+    .map(assertSafeSqlIdentifier)
+    .filter(
+      (name) =>
+        name !== 'tenants' &&
+        name !== 'tenant_usage' &&
+        !IMMUTABLE_NO_DELETE_TENANT_TABLE_SET.has(name),
+    )
+
+  const tableSet = new Set(uniqueTables)
+  const childrenToParents = new Map<string, Set<string>>()
+  const inDegree = new Map<string, number>()
+  for (const name of uniqueTables) {
+    childrenToParents.set(name, new Set())
+    inDegree.set(name, 0)
+  }
+
+  for (const edge of edges) {
+    if (
+      edge.child_table === edge.parent_table ||
+      !tableSet.has(edge.child_table) ||
+      !tableSet.has(edge.parent_table)
+    ) {
+      continue
+    }
+    const parents = childrenToParents.get(edge.child_table)
+    if (!parents || parents.has(edge.parent_table)) continue
+    parents.add(edge.parent_table)
+    inDegree.set(edge.parent_table, (inDegree.get(edge.parent_table) ?? 0) + 1)
+  }
+
+  const remaining = new Set(uniqueTables)
+  const ordered: string[] = []
+  while (remaining.size > 0) {
+    const ready = [...remaining]
+      .filter((name) => (inDegree.get(name) ?? 0) === 0)
+      .sort(comparePriority)
+    const picked = ready.length > 0 ? ready[0] : [...remaining].sort(comparePriority)[0]
+    if (!picked) break
+    remaining.delete(picked)
+    ordered.push(picked)
+    const parents = childrenToParents.get(picked)
+    if (parents) {
+      for (const parent of parents) {
+        if (!remaining.has(parent)) continue
+        inDegree.set(parent, Math.max(0, (inDegree.get(parent) ?? 0) - 1))
+      }
+    }
+  }
+  return ordered
+}
+
+async function detachTenantSubscriptions(client: pg.PoolClient, tenantId: string): Promise<void> {
+  const hasSub = await client.query<{ present: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM public.subscriptions WHERE tenant_id = $1) AS present`,
+    [tenantId],
+  )
+  if (hasSub.rows[0]?.present !== true) return
+
+  if (await tableExists(client, 'payhere_transactions')) {
+    await client.query(
+      `UPDATE public.payhere_transactions
+       SET subscription_id = NULL,
+           status = CASE WHEN status = 'pending' THEN 'cancelled'::payhere_transaction_status ELSE status END,
+           status_message = CASE WHEN status = 'pending' THEN 'Cancelled: the company was deleted' ELSE status_message END,
+           updated_at = now()
+       WHERE subscription_id IN (SELECT id FROM public.subscriptions WHERE tenant_id = $1)`,
+      [tenantId],
+    )
+  }
+  if (await tableExists(client, 'gateway_transactions')) {
+    await client.query(
+      `UPDATE public.gateway_transactions
+       SET subscription_id = NULL,
+           status = CASE WHEN status = 'pending' THEN 'cancelled'::gateway_transaction_status ELSE status END,
+           updated_at = now()
+       WHERE subscription_id IN (SELECT id FROM public.subscriptions WHERE tenant_id = $1)`,
+      [tenantId],
+    )
+  }
+  if (await tableExists(client, 'credit_transactions')) {
+    await client.query(
+      `UPDATE public.credit_transactions
+       SET subscription_id = NULL
+       WHERE subscription_id IN (SELECT id FROM public.subscriptions WHERE tenant_id = $1)`,
+      [tenantId],
+    )
+  }
+  if (await tableExists(client, 'payment_deposits')) {
+    await client.query(
+      `UPDATE public.payment_deposits
+       SET subscription_id = NULL
+       WHERE subscription_id IN (SELECT id FROM public.subscriptions WHERE tenant_id = $1)`,
+      [tenantId],
+    )
+  }
+}
+
+async function deleteTenantTablesWithRetry(
+  client: pg.PoolClient,
+  tenantId: string,
+  orderedTables: readonly string[],
+  knownTableSet: ReadonlySet<string>,
+  options: { readonly maxPasses: number; readonly requireExistsCheck: boolean },
+): Promise<void> {
+  let pending: string[] = [...orderedTables]
+  for (let pass = 0; pass < options.maxPasses && pending.length > 0; pass += 1) {
+    const deferred: string[] = []
+    for (const tableName of pending) {
+      const safeName = assertSafeSqlIdentifier(tableName)
+      if (options.requireExistsCheck || !knownTableSet.has(safeName)) {
+        const existsRes = await client.query<{ present: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM public."${safeName}" WHERE tenant_id = $1) AS present`,
+          [tenantId],
+        )
+        if (existsRes.rows[0]?.present !== true) continue
+      }
+
+      await client.query('SAVEPOINT closure_teardown_drain_sp')
+      try {
+        if (safeName === 'subscriptions') {
+          await detachTenantSubscriptions(client, tenantId)
+        }
+        await client.query(`DELETE FROM public."${safeName}" WHERE tenant_id = $1`, [tenantId])
+      } catch (error) {
+        const pgCode =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code ?? '')
+            : ''
+        if (pass === 0 && options.maxPasses > 1 && pgCode === '23503') {
+          await client.query('ROLLBACK TO SAVEPOINT closure_teardown_drain_sp')
+          await client.query('RELEASE SAVEPOINT closure_teardown_drain_sp')
+          deferred.push(safeName)
+          continue
+        }
+        const detail = error instanceof Error ? error.message : String(error)
+        throw new Error(
+          `Tenant teardown failed for "public.${safeName}" on pass ${pass + 1} (code=${pgCode || 'unknown'}): ${detail}`,
+          { cause: error },
+        )
+      }
+      await client.query('RELEASE SAVEPOINT closure_teardown_drain_sp')
+    }
+    pending = deferred
+  }
+}
+
+async function discoverTenantTeardownPlan(client: pg.PoolClient): Promise<string[]> {
+  const excludedTables = ['tenants', 'tenant_usage', ...IMMUTABLE_NO_DELETE_TENANT_TABLES]
+  const catalogResult = await client.query<{ table_name: string }>(
+    `SELECT c.relname AS table_name
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = 'public'
+       AND c.relkind = 'r'
+       AND c.relname <> ALL($1::text[])
+       AND a.attname = 'tenant_id'
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+     ORDER BY c.relname ASC`,
+    [excludedTables],
+  )
+
+  const discoveredTables = catalogResult.rows.map((row) => assertSafeSqlIdentifier(row.table_name))
+  if (discoveredTables.length === 0) return []
+
+  const fkEdgesResult = await client.query<ForeignKeyEdge>(
+    `SELECT DISTINCT child_c.relname AS child_table, parent_c.relname AS parent_table
+     FROM pg_constraint con
+     JOIN pg_class child_c ON child_c.oid = con.conrelid
+     JOIN pg_namespace child_ns ON child_ns.oid = child_c.relnamespace
+     JOIN pg_class parent_c ON parent_c.oid = con.confrelid
+     JOIN pg_namespace parent_ns ON parent_ns.oid = parent_c.relnamespace
+     WHERE con.contype = 'f'
+       AND con.conrelid <> con.confrelid
+       AND NOT con.condeferred
+       AND con.confdeltype IN ('a', 'r', 'c')
+       AND child_ns.nspname = 'public'
+       AND parent_ns.nspname = 'public'
+       AND child_c.relname = ANY($1::text[])
+       AND parent_c.relname = ANY($1::text[])`,
+    [discoveredTables],
+  )
+
+  return planTenantTeardownOrder(discoveredTables, fkEdgesResult.rows)
+}
+
 /**
- * Removes all rows created for `dataset` from the isolated closure database in
- * exact FK- and trigger-safe order matching `src/lib/billing/delete-tenant.ts`,
- * `src/lib/leave/cleanup.ts`, and `src/lib/attendance/cleanup.ts`.
+ * Removes all rows created for `dataset` from the isolated closure database.
+ * Fails fast before any `DELETE` if immutable no-delete tables contain rows
+ * or if `public.files` rows have cross-tenant foreign dependencies. Discovers
+ * all `tenant_id` tables and immediate blocking FKs up front, deletes them in
+ * unified topological order with `TEARDOWN_TENANT_TABLES_ORDERED` as priority
+ * tie-breaker and bounded 2-pass `SAVEPOINT` retry for cycles, runs 1 bounded
+ * residual pass, then deletes `tenant_usage` and finally `tenants`.
  */
 export async function teardownSalonClosureDataset(
   validatedPool: ValidatedClosurePool,
@@ -952,7 +1407,67 @@ export async function teardownSalonClosureDataset(
   const client = await validatedPool.pool.connect()
   try {
     await client.query('BEGIN')
-    for (const tenantId of [dataset.companyA.id, dataset.companyB.id]) {
+    const tenantIds = [dataset.companyA.id, dataset.companyB.id]
+
+    // Phase 1: read-only pre-flight checks across every tenant before any DELETE runs.
+    const teardownPlan = await discoverTenantTeardownPlan(client)
+    const hasFilesTable = await tableExists(client, 'files')
+    const hasFileDepGuard = hasFilesTable
+      ? await procedureExists(client, 'public.pospay_file_row_has_foreign_dependencies(uuid)')
+      : false
+    const existingImmutableTables: string[] = []
+    for (const immutableTable of IMMUTABLE_NO_DELETE_TENANT_TABLES) {
+      const safeName = assertSafeSqlIdentifier(immutableTable)
+      if (await tableExists(client, safeName)) existingImmutableTables.push(safeName)
+    }
+
+    for (const tenantId of tenantIds) {
+      await client.query(
+        `SELECT set_config('app.tenant_id', $1, true), set_config('app.branch_ids', '*', true)`,
+        [tenantId],
+      )
+
+      for (const safeName of existingImmutableTables) {
+        const presentRes = await client.query<{ present: boolean }, [string]>(
+          `SELECT EXISTS (SELECT 1 FROM public."${safeName}" WHERE tenant_id = $1) AS present`,
+          [tenantId],
+        )
+        if (presentRes.rows[0]?.present === true) {
+          throw new Error(
+            `Cannot teardown closure tenant "${tenantId}": immutable table "public.${safeName}" contains rows whose deletion is blocked by database trigger (SQLSTATE 23514). Run scenarios that write to "${safeName}" against a dedicated ephemeral database instead of reusing teardown.`,
+          )
+        }
+      }
+
+      if (hasFilesTable) {
+        const hasTenantFiles = await client.query<{ present: boolean }, [string]>(
+          `SELECT EXISTS (SELECT 1 FROM public.files WHERE tenant_id = $1) AS present`,
+          [tenantId],
+        )
+        if (hasTenantFiles.rows[0]?.present === true) {
+          if (!hasFileDepGuard) {
+            throw new Error(
+              `Cannot teardown closure tenant "${tenantId}": public.files has rows but guard procedure public.pospay_file_row_has_foreign_dependencies(uuid) is missing.`,
+            )
+          }
+          const crossTenantFileLinks = await client.query<{ present: boolean }, [string]>(
+            `SELECT EXISTS (
+               SELECT 1 FROM public.files f
+               WHERE f.tenant_id = $1 AND public.pospay_file_row_has_foreign_dependencies(f.id)
+             ) AS present`,
+            [tenantId],
+          )
+          if (crossTenantFileLinks.rows[0]?.present === true) {
+            throw new Error(
+              `Cannot teardown closure tenant "${tenantId}": public.files rows have cross-tenant foreign dependencies.`,
+            )
+          }
+        }
+      }
+    }
+
+    // Phase 2: tenant-by-tenant deletion in the unified plan order.
+    for (const tenantId of tenantIds) {
       await client.query(
         `SELECT set_config('app.tenant_id', $1, true), set_config('app.branch_ids', '*', true)`,
         [tenantId],
@@ -968,9 +1483,30 @@ export async function teardownSalonClosureDataset(
         )
       }
 
-      for (const tableName of TEARDOWN_TENANT_TABLES_ORDERED) {
-        if (!(await tableExists(client, tableName))) continue
-        await client.query(`DELETE FROM public."${tableName}" WHERE tenant_id = $1`, [tenantId])
+      if ((await tableExists(client, 'collection_files')) && (await tableExists(client, 'collections'))) {
+        await client.query(
+          `DELETE FROM public.collection_files WHERE collection_id IN (SELECT id FROM public.collections WHERE tenant_id = $1)`,
+          [tenantId],
+        )
+      }
+
+      await deleteTenantTablesWithRetry(
+        client,
+        tenantId,
+        teardownPlan,
+        TEARDOWN_KNOWN_TABLE_SET,
+        { maxPasses: 2, requireExistsCheck: false },
+      )
+      await deleteTenantTablesWithRetry(
+        client,
+        tenantId,
+        teardownPlan,
+        TEARDOWN_KNOWN_TABLE_SET,
+        { maxPasses: 1, requireExistsCheck: true },
+      )
+
+      if (await tableExists(client, 'tenant_usage')) {
+        await client.query(`DELETE FROM public.tenant_usage WHERE tenant_id = $1`, [tenantId])
       }
       await client.query(`DELETE FROM public.tenants WHERE id = $1`, [tenantId])
     }
@@ -1303,7 +1839,7 @@ export async function installLoopbackEgressGuard(
     let initialFulfilled = false
     try {
       const initialMethod = request.method().toUpperCase()
-      initialResponse = await route.fetch({ maxRedirects: 0 })
+      initialResponse = await route.fetch({ maxRedirects: 0, timeout: 120_000 })
       const initialStatus = initialResponse.status()
 
       if (initialStatus < 300 || initialStatus >= 400 || initialStatus === 304) {
@@ -1387,10 +1923,12 @@ export async function installLoopbackEgressGuard(
           method: string
           headers: Record<string, string>
           maxRedirects: number
+          timeout: number
         } = {
           method: currentMethod,
           headers: currentHeaders,
           maxRedirects: 0,
+          timeout: 120_000,
         }
         let probeResponse: APIResponse
         if (!taintedCrossOrigin) {
@@ -1493,7 +2031,10 @@ export async function installLoopbackEgressGuard(
           headers: redirectHeaders,
         })
       }
-    } catch {
+    } catch (error) {
+      console.error(
+        `[salon-closure:egress-guard] ${request.method()} ${parsed.origin}${sanitizeEgressPathname(parsed.pathname)} (${request.resourceType()}) failed: ${classifyEgressErrorCode(error)}`,
+      )
       if (initialResponse && !initialFulfilled) {
         await initialResponse.dispose().catch(() => undefined)
       }
@@ -1750,6 +2291,7 @@ export async function loginAsSalonPersona(
 
   const dashRes = await page.goto(`${baseURL}/c/${tenantSlug}/dashboard`, {
     waitUntil: 'domcontentloaded',
+    timeout: 90_000,
   })
   const dashStatus = dashRes?.status() ?? 0
   const landedPath = new URL(page.url()).pathname
