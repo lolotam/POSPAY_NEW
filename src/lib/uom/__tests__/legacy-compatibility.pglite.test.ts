@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import type { PGlite } from '@electric-sql/pglite'
-import { createMigratedPglite, applyJournaledMigration } from '@/lib/db/test-support/replay-migrations'
+import { NextRequest } from 'next/server'
+import { createMigratedPglite, applyJournaledMigration, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { allocateFixture, issueFixture } from '@/lib/db/test-support/split-ancestry'
 import {
   asAppUser,
@@ -12,6 +13,7 @@ import {
   type LegacyItemInput,
   type UomTenantFixture,
 } from '@/lib/uom/test-support/fixtures'
+import type { CompanySession } from '@/lib/auth'
 import {
   parseCommercialUomRequest,
   parseCommercialUomRequestWithClient,
@@ -50,6 +52,17 @@ import {
 } from '@/lib/uom/money'
 import { reconcileUnitsOfMeasure } from '@/lib/uom/reconciliation'
 import { UOM_ERROR_STATUS, uomError, type UomErrorCode } from '@/lib/uom/errors'
+
+let mockPool: ReturnType<typeof pgliteAsPool>
+let mockSession: CompanySession | null = null
+
+jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => mockPool, getSharedPool: () => mockPool, closeSharedPool: async () => {} }))
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn(async () => mockSession), resolveUserIdRequired: jest.fn(async (s: CompanySession) => s.user.id) }))
+jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
+jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), broadcastChange: jest.fn() }))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+
+import { PUT as voidSaleRoute } from '@/app/api/sales/[id]/route'
 
 jest.setTimeout(300000)
 
@@ -1037,4 +1050,175 @@ describe('legacy workflows and migration compatibility (T030, US8)', () => {
     ), 'legacy waste')
     expect(legacy.unit).toBe('litre')
   }))
+
+  it('voids a legacy sales-order invoice without unit snapshots via PUT /api/sales/[id] once and rejects repeated void', async () => {
+    const voidSnapshotTables = [
+      'sales_orders',
+      'sales_order_items',
+      'sales',
+      'sale_items',
+      'payments',
+      'warehouse_stock',
+      'stock_movements',
+      'gl_entries',
+    ] as const
+
+    const legacyVoidItem = await createLegacyItem(pg, tenant.tenantId, {
+      name: 'Legacy SO Void Item',
+      unit: 'pcs',
+      sellingPrice: '3.000',
+      costPrice: '1.000',
+    })
+    await setStock(pg, tenant.tenantId, tenant.warehouseId, legacyVoidItem, '18.000', '3.000')
+
+    const legacyOrderId = one(await pg.query<{ id: string }>(
+      `INSERT INTO sales_orders (tenant_id, order_no, warehouse_id, customer_id, subtotal, total, status)
+       VALUES ($1, 'SO-LEGACY-VOID-5', $2, $3, 15.000, 15.000, 'partially_fulfilled') RETURNING id`,
+      [tenant.tenantId, tenant.warehouseId, tenant.customerId],
+    ), 'legacy void sales order').id
+    const legacyOrderItemId = one(await pg.query<{ id: string }>(
+      `INSERT INTO sales_order_items (tenant_id, sales_order_id, item_id, item_name, quantity, fulfilled_quantity, unit_price, total)
+       VALUES ($1, $2, $3, 'Legacy SO Void Item', 5.000, 2.000, 3.000, 15.000) RETURNING id`,
+      [tenant.tenantId, legacyOrderId, legacyVoidItem],
+    ), 'legacy void sales order item').id
+    const legacySaleId = one(await pg.query<{ id: string }>(
+      `INSERT INTO sales (tenant_id, invoice_no, branch_id, warehouse_id, sales_order_id, customer_id,
+          subtotal, discount_amount, tax_amount, total, paid_amount, status, created_by)
+       VALUES ($1, 'INV-LEGACY-SO-VOID', $2, $3, $4, $5, 6.000, 0.000, 0.000, 6.000, 0.000, 'pending', $6)
+       RETURNING id`,
+      [tenant.tenantId, tenant.branchId, tenant.warehouseId, legacyOrderId, tenant.customerId, tenant.userId],
+    ), 'legacy void sale').id
+    const legacySaleLineId = one(await pg.query<{ id: string }>(
+      `INSERT INTO sale_items (tenant_id, sale_id, sales_order_item_id, item_id, item_name, quantity, unit_price, total)
+       VALUES ($1, $2, $3, $4, 'Legacy SO Void Item', 2.000, 3.000, 6.000) RETURNING id`,
+      [tenant.tenantId, legacySaleId, legacyOrderItemId, legacyVoidItem],
+    ), 'legacy void sale line').id
+    await pg.query(
+      `INSERT INTO stock_movements (tenant_id, branch_id, warehouse_id, item_id, type, quantity,
+          reference_type, reference_id, sale_item_id)
+       VALUES ($1, $2, $3, $4, 'out', 2.000, 'sale', $5, $6)`,
+      [tenant.tenantId, tenant.branchId, tenant.warehouseId, legacyVoidItem, legacySaleId, legacySaleLineId],
+    )
+
+    const orderItemBefore = one(await pg.query<Record<string, unknown>>(
+      'SELECT * FROM sales_order_items WHERE tenant_id = $1 AND id = $2',
+      [tenant.tenantId, legacyOrderItemId],
+    ), 'legacy void order item before')
+    const saleLineBefore = await saleItemRow(legacySaleLineId)
+    expect(orderItemBefore.quantity).toBe('5.000')
+    expect(orderItemBefore.fulfilled_quantity).toBe('2.000')
+    expect(orderItemBefore.fulfilled_base_quantity).toBe('2.000')
+    expectNoSnapshot(orderItemBefore)
+    expectNoSnapshot(saleLineBefore)
+
+    const sendVoid = async () => {
+      const res = await voidSaleRoute(
+        new NextRequest(`http://localhost/api/sales/${legacySaleId}`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ voidReason: 'Void legacy sales order invoice' }),
+        }),
+        { params: Promise.resolve({ id: legacySaleId }) },
+      )
+      if (!res) throw new Error('PUT /api/sales/[id] returned undefined response')
+      return res
+    }
+
+    const prevRole = process.env.DATABASE_APP_ROLE
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    mockPool = pgliteAsPool(pg)
+    mockSession = {
+      user: {
+        id: tenant.userId,
+        accountId: null,
+        email: tenant.slug + '-owner@example.test',
+        name: 'Owner',
+        role: 'owner',
+        tenantId: tenant.tenantId,
+        tenantSlug: tenant.slug,
+        tenantName: tenant.slug,
+        businessType: 'retail',
+        aiEnabled: false,
+        isSuperAdmin: false,
+        isOwner: true,
+        mode: 'company',
+      },
+    }
+    try {
+      const firstVoidRes = await sendVoid()
+      expect(firstVoidRes.status).toBe(200)
+
+      const saleAfterVoid = one(await pg.query<{ status: string }>(
+        'SELECT status FROM sales WHERE tenant_id = $1 AND id = $2',
+        [tenant.tenantId, legacySaleId],
+      ), 'legacy void sale after')
+      const orderAfterVoid = one(await pg.query<{ status: string }>(
+        'SELECT status FROM sales_orders WHERE tenant_id = $1 AND id = $2',
+        [tenant.tenantId, legacyOrderId],
+      ), 'legacy void order after')
+      const orderItemAfterVoid = one(await pg.query<Record<string, unknown>>(
+        'SELECT * FROM sales_order_items WHERE tenant_id = $1 AND id = $2',
+        [tenant.tenantId, legacyOrderItemId],
+      ), 'legacy void order item after')
+      const saleLineAfterVoid = await saleItemRow(legacySaleLineId)
+      const stockAfterVoid = one(await pg.query<{ current: string; reserved: string }>(
+        `SELECT current_stock::text AS current, reserved_stock::text AS reserved
+         FROM warehouse_stock WHERE tenant_id = $1 AND warehouse_id = $2 AND item_id = $3`,
+        [tenant.tenantId, tenant.warehouseId, legacyVoidItem],
+      ), 'legacy void stock after')
+      const movementsAfterVoid = (await pg.query<{
+        item_id: string
+        type: string
+        quantity: string
+        reference_type: string | null
+        reference_id: string | null
+        warehouse_id: string | null
+        branch_id: string
+      }>(
+        `SELECT item_id, type, quantity::text AS quantity, reference_type, reference_id, warehouse_id, branch_id
+         FROM stock_movements WHERE tenant_id = $1 AND reference_id = $2 ORDER BY type ASC, id ASC`,
+        [tenant.tenantId, legacySaleId],
+      )).rows
+
+      expect(saleAfterVoid.status).toBe('void')
+      expect(orderAfterVoid.status).toBe('confirmed')
+      expect(stockAfterVoid).toEqual({ current: '20.000', reserved: '5.000' })
+      expect(orderItemAfterVoid.fulfilled_quantity).toBe('0.000')
+      expect(orderItemAfterVoid.fulfilled_base_quantity).toBe('0.000')
+      expectNoSnapshot(orderItemAfterVoid)
+      expectNoSnapshot(saleLineAfterVoid)
+      expect(movementsAfterVoid).toEqual([
+        {
+          item_id: legacyVoidItem,
+          type: 'in',
+          quantity: '2.000',
+          reference_type: 'sale_void',
+          reference_id: legacySaleId,
+          warehouse_id: tenant.warehouseId,
+          branch_id: tenant.branchId,
+        },
+        {
+          item_id: legacyVoidItem,
+          type: 'out',
+          quantity: '2.000',
+          reference_type: 'sale',
+          reference_id: legacySaleId,
+          warehouse_id: tenant.warehouseId,
+          branch_id: tenant.branchId,
+        },
+      ])
+      expect(movementsAfterVoid.filter((row) => row.reference_type === 'sale_void')).toHaveLength(1)
+
+      const afterFirstVoid = await captureTenantSnapshot(pg, tenant.tenantId, voidSnapshotTables)
+      const secondVoidRes = await sendVoid()
+      const secondVoidBody = (await secondVoidRes.json()) as { error?: unknown }
+      expect(secondVoidRes.status).toBe(400)
+      expect(secondVoidBody.error).toBe('This sale has already been voided')
+      await expectUnchanged(pg, tenant.tenantId, afterFirstVoid)
+    } finally {
+      mockSession = null
+      if (prevRole === undefined) delete process.env.DATABASE_APP_ROLE
+      else process.env.DATABASE_APP_ROLE = prevRole
+    }
+  })
 })

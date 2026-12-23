@@ -31,8 +31,22 @@ type PgQueryConfig = {
   types?: unknown
 }
 
+type TestQueryClient = {
+  query<R = Record<string, unknown>>(
+    queryOrText: string | PgQueryConfig,
+    values?: unknown[]
+  ): Promise<{
+    rows: R[]
+    rowCount: number
+    fields: Array<{ name: string; dataTypeID: number }>
+    command: string
+  }>
+  release(): void
+}
+
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
+let testClient: TestQueryClient
 let beforeWorkOrderLock: (() => Promise<void>) | undefined
 /**
  * WO-CANCEL-409-TEST: runs right before the FIRST statement that locks a row of
@@ -46,6 +60,13 @@ function getTestDb() {
     throw new Error('PGlite testDb is not initialized yet')
   }
   return testDb
+}
+
+function getTestClient(): TestQueryClient {
+  if (!testClient) {
+    throw new Error('PGlite testClient is not initialized yet')
+  }
+  return testClient
 }
 
 jest.mock('@/lib/db', () => {
@@ -72,10 +93,12 @@ jest.mock('@/lib/db', () => {
       setRequestScope(session, COMPANY_SCOPE)
       return getTestDb().transaction((tx) => cb(tx) as never)
     }),
-    withTenantTransaction: jest.fn(async (session: object, cb: (tx: unknown) => Promise<unknown>) => {
-      setRequestScope(session, COMPANY_SCOPE)
-      return getTestDb().transaction((tx) => cb(tx) as never)
-    }),
+    withTenantTransaction: jest.fn(
+      async (session: object, cb: (tx: unknown, client: TestQueryClient) => Promise<unknown>) => {
+        setRequestScope(session, COMPANY_SCOPE)
+        return getTestDb().transaction((tx) => cb(tx, getTestClient()) as never)
+      }
+    ),
     withAuthTenantTransaction: jest.fn(async (cb: (session: object, tx: unknown) => Promise<unknown>) => {
       const session = await mockAuthWithCompany()
       setRequestScope(session, COMPANY_SCOPE)
@@ -442,8 +465,8 @@ describe('work order money at the currency decimals (PGlite)', () => {
   beforeAll(async () => {
     pglite = createReplayPglite()
 
-    const fakeClient = {
-      async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
+    const fakeClient: TestQueryClient = {
+      async query<R = Record<string, unknown>>(queryOrText: string | PgQueryConfig, values?: unknown[]) {
         const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
         const params =
           values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
@@ -461,7 +484,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
           await changeSaleCustomer()
         }
 
-        const res = await pglite.query(
+        const res = await pglite.query<R>(
           text,
           params,
           rowMode === 'array' ? { rowMode: 'array' } : undefined
@@ -494,6 +517,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
       }
     }
 
+    testClient = fakeClient
     testDb = drizzle(fakeClient as never, { schema })
 
     await seedTenant(KWD)

@@ -1,4 +1,4 @@
-import { selections, draftTax, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { draftOrderLineSelection, draftTax, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, TenantDb } from '@/lib/db'
@@ -173,7 +173,7 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Items can only be added to draft orders' }, { status: 400 }) }
     }
 
-    const [snapshot] = await selections(db, client, session.user.tenantId, parsed.data, [parsed.data])
+    const snapshot = await draftOrderLineSelection(db, client, session.user.tenantId, id, parsed.data, parsed.data)
     const itemTax = moneyText(tax ?? '0', currency)
     const itemTotal = addMoney(mulMoney(unitPrice, quantity, currency), itemTax, currency)
 
@@ -278,7 +278,7 @@ export async function PUT(
       ...parsed.data, itemId: currentItem.itemId, quantity: quantity ?? currentItem.quantity,
       unitPrice: unitPrice ?? currentItem.unitPrice, tax: tax ?? currentItem.tax,
     }
-    const [snapshot] = await selections(db, client, session.user.tenantId, next, [next], currentItem.itemUnitId)
+    const snapshot = await draftOrderLineSelection(db, client, session.user.tenantId, id, next, next, currentItem.itemUnitId)
     const updateData = { ...snapshot, quantity: next.quantity, unitPrice: next.unitPrice, tax: next.tax,
       total: toDbAmount(addMoney(mulMoney(next.unitPrice, next.quantity, currency), next.tax, currency),
         currency, { integerDigits: 11 }) }

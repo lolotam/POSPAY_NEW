@@ -7,6 +7,7 @@ import {
   requireInventoryQuantity,
   assertResultingBalance,
   formatBaseQuantity,
+  parseAggregateBaseQuantityMills,
 } from '../quantity'
 import { aggregateConsumptionContributions, aggregateIndependentLines, checkAvailability } from '../availability'
 import { isUomError } from '../errors'
@@ -136,5 +137,34 @@ describe('US3/US7 FR-018 aggregation boundary', () => {
       const base = requireInventoryQuantity(result, { whole: false })
       expect(base.mills).toBe(BigInt(i * 3) * BigInt(1))
     }
+  })
+})
+
+describe('parseAggregateBaseQuantityMills multi-warehouse aggregate sums', () => {
+  it('accepts sums exceeding single-row MAX_BASE_MILLS', () => {
+    expect(parseAggregateBaseQuantityMills('1200000000.000')).toBe(BigInt('1200000000000'))
+    expect(parseAggregateBaseQuantityMills('999999999999.999')).toBe(BigInt('999999999999999'))
+  })
+
+  it('parses exact 3-decimal values, zero, and trailing zeros beyond scale 3', () => {
+    expect(parseAggregateBaseQuantityMills('12.345')).toBe(BigInt(12345))
+    expect(parseAggregateBaseQuantityMills('0')).toBe(BigInt(0))
+    expect(parseAggregateBaseQuantityMills('0.000')).toBe(BigInt(0))
+    expect(parseAggregateBaseQuantityMills('12.500000')).toBe(BigInt(12500))
+  })
+
+  it('allows negative sums by default and rejects them when allowNegative is false', () => {
+    expect(parseAggregateBaseQuantityMills('-5.250')).toBe(BigInt(-5250))
+    expectCode(
+      () => parseAggregateBaseQuantityMills('-5.250', { allowNegative: false }),
+      'UOM_SNAPSHOT_INVALID',
+    )
+  })
+
+  it('rejects malformed text and unrepresentable scale-4 values with UOM_SNAPSHOT_INVALID', () => {
+    expectCode(() => parseAggregateBaseQuantityMills('abc'), 'UOM_SNAPSHOT_INVALID')
+    expectCode(() => parseAggregateBaseQuantityMills(''), 'UOM_SNAPSHOT_INVALID')
+    expectCode(() => parseAggregateBaseQuantityMills(null), 'UOM_SNAPSHOT_INVALID')
+    expectCode(() => parseAggregateBaseQuantityMills('1.0005'), 'UOM_SNAPSHOT_INVALID')
   })
 })

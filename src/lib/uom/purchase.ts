@@ -4,7 +4,7 @@ import { uomErrorResponse as refusal } from './http'
 import { chartOfAccounts, purchaseItems, purchases } from '@/lib/db/schema'
 import { check, evidence } from './cost'
 import { hasUomMetadata } from './snapshot'
-import { and, eq, inArray } from 'drizzle-orm'
+import { asc, and, eq, inArray } from 'drizzle-orm'
 import { withAuthTenantTransaction, type TenantDb } from '@/lib/db'
 import { flushEffects } from '@/lib/effects/scope'
 import type { CompanySession } from '@/lib/auth'
@@ -79,10 +79,18 @@ export async function lockItems(db: TenantDb, client: UomQueryable, tenantId: st
   const itemIds = [...new Set(ids.map(id => id.toLowerCase()))]
   const locked = await prelockInventory(client, { tenantId, itemIds })
   if (locked.itemIds.length !== itemIds.length) throw uomError('UOM_REFERENCE_INVALID')
+  // Lock order 11a: the item rows are read FOR UPDATE in identifier order
+  // before the vocabulary and mappings (11b) and the stock rows (11c), so two
+  // writers of the same items always meet every row in one order.
+  const rows = await db
+    .select()
+    .from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+    .orderBy(asc(items.id))
+    .for('update')
   const units = await db.select().from(itemUnits).where(and(eq(itemUnits.tenantId, tenantId), inArray(itemUnits.itemId, itemIds)))
   await prelockInventory(client, { tenantId, itemIds: [], unitIds: units.map(u => u.unitId),
     itemUnitIds: units.map(u => u.id), stockPairs: warehouseId ? itemIds.map(itemId => ({ itemId, warehouseId })) : [] })
-  const rows = await db.select().from(items).where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
   return new Map(rows.map(r => [r.id, r]))
 }
 
@@ -126,6 +134,51 @@ export async function selections(db: TenantDb, client: UomQueryable, tenantId: s
     if (!parsed[index - 1].legacy) assertBaseQuantityAssertion(parseStructuredLineSelection(stock[index - 1]).baseQuantity, mills(snap.baseQuantity))
     return snap
   })
+}
+
+/**
+ * Snapshot of one line of a draft purchase order that keeps pre-upgrade legacy
+ * draft orders pure legacy: when every stored line of the order carries a plain
+ * quantity without a UOM snapshot, a partial line edit or an added line is
+ * validated as a legacy line instead of silently turning the order into a
+ * mixed v1/UOM document that could no longer submit and receive. The caller
+ * must already hold the order row FOR UPDATE (LOCK_ORDER); the line lock here
+ * orders after it.
+ */
+export async function draftOrderLineSelection(db: TenantDb, client: UomQueryable, tenantId: string,
+  orderId: string, root: unknown, line: Line, draftMapping?: string | null) {
+  const existingLines = await db.select().from(purchaseOrderItems)
+    .where(and(eq(purchaseOrderItems.tenantId, tenantId), eq(purchaseOrderItems.purchaseOrderId, orderId)))
+    .orderBy(purchaseOrderItems.id).for('update')
+  const hasLegacyStock = existingLines.some(l => l.itemId != null && !l.itemUnitId && !l.baseQuantity)
+  const hasStructured = existingLines.some(l => l.itemUnitId != null || l.orderedComponents != null)
+  if (hasLegacyStock && hasStructured) throw uomError('UOM_SNAPSHOT_INVALID')
+  if (!hasLegacyStock) return (await selections(db, client, tenantId, root, [line], draftMapping))[0]
+  // A legacy draft must never adopt a v1/UOM selection: resolve the line first
+  // so a foreign or invalid itemUnitId fails as UOM_REFERENCE_INVALID on legacy
+  // requests exactly as on v1 ones, then refuse the contract marker on the
+  // request and any UOM metadata on the line.
+  const entry = line === root
+    ? { ...line } as Line & { uomContractVersion?: unknown }
+    : line as Line & { uomContractVersion?: unknown }
+  if (entry !== line) delete entry.uomContractVersion
+  await parseCommercialUomRequestWithClient(client, tenantId, { items: [entry] })
+  if (typeof root === 'object' && root !== null && 'uomContractVersion' in root &&
+    (root as { uomContractVersion?: unknown }).uomContractVersion !== undefined) {
+    throw uomError('UOM_SNAPSHOT_INVALID')
+  }
+  check(!hasUomMetadata(line))
+  const c = await getTenantCurrency(db, tenantId)
+  const catalogue = line.itemId ? await lockItems(db, client, tenantId, [line.itemId]) : null
+  const item = line.itemId ? catalogue?.get(line.itemId.toLowerCase()) : undefined
+  if (item && !item.isActive) throw uomError('UOM_REFERENCE_INVALID')
+  const quantity = parseQuantity(line.quantity)
+  requireInventoryQuantity(exactRatioOfDecimal(quantity), { whole: Boolean(item && (item.requiresWholeQuantity || item.trackSerialNumbers)) })
+  const price = minor(line.unitPrice ?? '0', c)
+  const { minor: net } = lineTotalFromRate({ numerator: price, denominator: BigInt(1) }, quantity, c)
+  const amount = toDbAmount(money(net + minor(line.tax ?? '0', c), c), c, { integerDigits: 11 })
+  assertAmount(line.total, amount, c)
+  return {}
 }
 
 export function historical(line: { itemUnitId: string | null; quantity: string }) {

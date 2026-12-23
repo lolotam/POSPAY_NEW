@@ -2,7 +2,7 @@ import { assertUniqueClaimNumber, ClaimNumberConflict } from '@/lib/insurance/cl
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, stockTransfers, stockTransferItems, warehouses, files, insuranceEstimateRevisions } from '@/lib/db/schema'
+import { branches, insuranceEstimates, insuranceEstimateItems, insuranceEstimateAttachments, customers, vehicles, insuranceCompanies, insuranceAssessors, workOrders, workOrderParts, warehouseStock, heldSales, warehouses, files, insuranceEstimateRevisions } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteEstimateAttachmentFiles } from '@/lib/utils/file-cleanup'
@@ -23,6 +23,10 @@ import {
   referenceErrorResponse,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { uomError } from '@/lib/uom/errors'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { uomErrorResponse } from '@/lib/uom/http'
 
 // E12: Valid status transitions for estimates
 // Issue 10: Allow cancellation from more statuses
@@ -175,13 +179,23 @@ export async function GET(
 
       const warehouseId = estimate.warehouseId
 
-      // 1. Get warehouse stock (batch)
-      const currentStockMap = new Map<string, number>()
+      // 1. Get warehouse stock and its persistent reservation (batch), in
+      // exact base mills. The persistent reservation of a stock location is
+      // one balance that already includes the outbound transfers reserved
+      // there (8G), so it is counted once and the transfers are not read a
+      // second time.
+      const currentStockMills = new Map<string, bigint>()
+      const reservedMills = new Map<string, bigint>()
+      const addReservedMills = (itemId: string, mills: bigint): void => {
+        const current = reservedMills.get(itemId) ?? BigInt(0)
+        reservedMills.set(itemId, current + mills)
+      }
       if (warehouseId) {
         const stockData = await db
           .select({
             itemId: warehouseStock.itemId,
             currentStock: warehouseStock.currentStock,
+            reservedStock: warehouseStock.reservedStock,
           })
           .from(warehouseStock)
           .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
@@ -192,13 +206,18 @@ export async function GET(
             warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           ))
         for (const s of stockData) {
-          currentStockMap.set(s.itemId, parseFloat(s.currentStock))
+          currentStockMills.set(s.itemId, parseBaseQuantityText(s.currentStock).mills)
+          addReservedMills(s.itemId, parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
         }
       } else {
+        // Every row is validated by itself (the single-row storage bound) and the
+        // sums accumulate as unbounded bigints, so a sum of many rows never
+        // fails the bound of one row.
         const stockData = await db
           .select({
             itemId: warehouseStock.itemId,
-            totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
+            currentStock: warehouseStock.currentStock,
+            reservedStock: warehouseStock.reservedStock,
           })
           .from(warehouseStock)
           .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
@@ -207,14 +226,13 @@ export async function GET(
             inArray(warehouseStock.itemId, stockItemIds),
             warehouseBranchFilter(scopeOf(session), warehouses.branchId)
           ))
-          .groupBy(warehouseStock.itemId)
         for (const s of stockData) {
-          currentStockMap.set(s.itemId, parseFloat(s.totalStock))
+          currentStockMills.set(s.itemId, (currentStockMills.get(s.itemId) ?? BigInt(0)) + parseBaseQuantityText(s.currentStock).mills)
+          addReservedMills(s.itemId, parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
         }
       }
 
       // 2. Reservations from work orders
-      const reservedMap = new Map<string, number>()
       const woReservedWhere = and(
         inArray(workOrderParts.itemId, stockItemIds),
         sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
@@ -233,7 +251,7 @@ export async function GET(
         .where(and(eq(workOrderParts.tenantId, tenantId), woReservedWhere))
         .groupBy(workOrderParts.itemId)
       for (const r of woReserved) {
-        reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+        addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
       }
 
       // 3. Reservations from held sales
@@ -245,13 +263,22 @@ export async function GET(
       )
       const heldSalesData = await db.query.heldSales.findMany({ where: heldSalesWhere })
       for (const held of heldSalesData) {
-        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-        if (Array.isArray(cartItems)) {
-          for (const ci of cartItems) {
-            if (ci.itemId && stockItemIds.includes(ci.itemId)) {
-              reservedMap.set(ci.itemId, (reservedMap.get(ci.itemId) || 0) + (ci.quantity || 0))
-            }
+        const cartItems = held.cartItems as Array<Record<string, unknown>>
+        if (!Array.isArray(cartItems)) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+        }
+        for (const ci of cartItems) {
+          if (typeof ci !== 'object' || ci === null || Array.isArray(ci)) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
           }
+          const itemId = ci.itemId
+          if (typeof itemId !== 'string' || itemId.length === 0) continue
+          // The identifiers of the items of the estimate are the identifiers
+          // of the database (lower case), so a held line that spells its item
+          // in another letter case is still a reservation of that item.
+          const itemKey = itemId.toLowerCase()
+          if (!stockItemIds.includes(itemKey)) continue
+          addReservedMills(itemKey, readHeldLineBaseMills(ci))
         }
       }
 
@@ -284,42 +311,24 @@ export async function GET(
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
         if (r.itemId) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
-        }
-      }
-
-      // 5. Reservations from outbound stock transfers
-      if (warehouseId) {
-        const transferReserved = await db
-          .select({
-            itemId: stockTransferItems.itemId,
-            reservedQty: sql<string>`COALESCE(SUM(CAST(${stockTransferItems.quantity} AS DECIMAL)), 0)`,
-          })
-          .from(stockTransferItems)
-          .innerJoin(stockTransfers, and(eq(stockTransferItems.transferId, stockTransfers.id), eq(stockTransfers.tenantId, tenantId)))
-          .where(and(
-            eq(stockTransferItems.tenantId, tenantId),
-            inArray(stockTransferItems.itemId, stockItemIds),
-            eq(stockTransfers.fromWarehouseId, warehouseId),
-            sql`${stockTransfers.status} IN ('approved', 'in_transit')`
-          ))
-          .groupBy(stockTransferItems.itemId)
-        for (const r of transferReserved) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+          addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
         }
       }
 
       // Attach availableStock to each item's nested item object
-      const enrichedItems = estimate.items.map(item => ({
-        ...item,
-        item: item.item && !Array.isArray(item.item) ? {
-          ...item.item,
-          availableStock: String(Math.max(0,
-            (currentStockMap.get(item.itemId!) ?? 0) - (reservedMap.get(item.itemId!) ?? 0)
-          )),
-          currentStock: String(currentStockMap.get(item.itemId!) ?? 0),
-        } : item.item,
-      }))
+      const enrichedItems = estimate.items.map(item => {
+        const currentMills = item.itemId ? (currentStockMills.get(item.itemId) ?? BigInt(0)) : BigInt(0)
+        const itemReservedMills = item.itemId ? (reservedMills.get(item.itemId) ?? BigInt(0)) : BigInt(0)
+        const availableMills = currentMills > itemReservedMills ? currentMills - itemReservedMills : BigInt(0)
+        return {
+          ...item,
+          item: item.item && !Array.isArray(item.item) ? {
+            ...item.item,
+            availableStock: String(Number(availableMills) / 1000),
+            currentStock: String(Number(currentMills) / 1000),
+          } : item.item,
+        }
+      })
 
       return NextResponse.json({ ...printableEstimate, items: enrichedItems })
     })
@@ -328,6 +337,8 @@ export async function GET(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/insurance-estimates/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch insurance estimate' }, { status: 500 })
   }
