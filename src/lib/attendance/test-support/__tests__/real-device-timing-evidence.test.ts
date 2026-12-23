@@ -2,34 +2,37 @@
 import {
   createRealDeviceTimingTemplate,
   evaluateRealDeviceTimingCohort,
+  REAL_DEVICE_012_MIN_TRIALS,
   validateRealDeviceTimingEvidence,
+  type RealDeviceTimingCohort,
+  type RealDeviceTimingEvidence,
 } from '../real-device-timing-evidence'
 
 const VALID_SHA = 'a'.repeat(40)
 
-function makeCohort(overrides: Record<string, unknown> = {}) {
+function makeCohort(overrides: Record<string, unknown> = {}): RealDeviceTimingCohort {
   return {
-    action: 'clock_in' as const,
-    deviceFamily: 'iphone_safari' as const,
+    action: 'clock_in',
+    deviceFamily: 'iphone_safari',
     os: 'iOS 18.2',
     browser: 'Safari 18.2',
     buildSha: VALID_SHA,
-    emulated: false as const,
-    clockStandard: '011-SC-001' as const,
+    emulated: false,
+    clockStandard: '011-SC-001',
     eligibleDenominator: 20,
     successCount: 20,
     durationsMs: Array.from({ length: 20 }, (_, i) => 2000 + i * 100),
     nativeFallback: {
-      mode: 'native' as const,
+      mode: 'native',
       fallbackLoadedOnNativeSuccess: false,
       deferredDecoderLoaded: false,
       succeeded: true,
     },
     ...overrides,
-  }
+  } as RealDeviceTimingCohort
 }
 
-function makeValidEvidence() {
+function makeValidEvidence(): RealDeviceTimingEvidence {
   return {
     buildSha: VALID_SHA,
     cohorts: [
@@ -146,6 +149,54 @@ describe('real-device-timing-evidence (T099)', () => {
         c => !(c.clockStandard === '012-SC-001' && c.deviceFamily === family && c.action === 'clock_out'),
       )
       expect(validateRealDeviceTimingEvidence(missingClockOut).ok).toBe(false)
+    }
+  })
+
+  it('requires at least 20 eligible trials for 012-SC-001 cohorts (Codex Bot P2)', () => {
+    expect(REAL_DEVICE_012_MIN_TRIALS).toBe(20)
+
+    for (const count of [1, 19] as const) {
+      const evaluation = evaluateRealDeviceTimingCohort(
+        makeCohort({
+          clockStandard: '012-SC-001',
+          eligibleDenominator: count,
+          successCount: count,
+          durationsMs: Array.from({ length: count }, () => 4_000),
+        }),
+      )
+      expect(evaluation.thresholdMs).toBe(15_000)
+      expect(evaluation.withinThresholdCount).toBe(count)
+      expect(evaluation.qualifyingShare).toBe(1)
+      expect(evaluation.passed).toBe(false)
+    }
+
+    const passing = evaluateRealDeviceTimingCohort(
+      makeCohort({
+        clockStandard: '012-SC-001',
+        eligibleDenominator: 20,
+        successCount: 20,
+        durationsMs: [...Array.from({ length: 19 }, () => 15_000), 15_001],
+      }),
+    )
+    expect(passing.withinThresholdCount).toBe(19)
+    expect(passing.qualifyingShare).toBeCloseTo(0.95, 5)
+    expect(passing.passed).toBe(true)
+
+    for (const count of [1, 19] as const) {
+      const evidence = makeValidEvidence()
+      const targetIndex = evidence.cohorts.findIndex(c => c.clockStandard === '012-SC-001')
+      evidence.cohorts[targetIndex] = makeCohort({
+        ...evidence.cohorts[targetIndex],
+        eligibleDenominator: count,
+        successCount: count,
+        durationsMs: Array.from({ length: count }, () => 4_000),
+      })
+      const result = validateRealDeviceTimingEvidence(evidence)
+      expect(result.ok).toBe(false)
+      const joined = result.errors.join(' ')
+      expect(joined).toContain('20')
+      expect(joined).toContain('012-SC-001')
+      expect(joined).not.toContain('below 95%')
     }
   })
 

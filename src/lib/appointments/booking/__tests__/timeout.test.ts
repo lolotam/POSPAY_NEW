@@ -19,7 +19,7 @@ import {
   setBookingWriteTimeouts,
 } from '../http'
 
-const mockWithTenant = jest.fn(async (_ctx: unknown, _work: (tx: TenantDb) => Promise<unknown>) => {
+const mockWithTenant = jest.fn(async (_ctx: unknown, _work: (tx: TenantDb) => Promise<unknown>): Promise<unknown> => {
   throw new Error('mockWithTenant not configured')
 })
 
@@ -170,9 +170,7 @@ describe('booking write timeouts (T102 / C4)', () => {
           await checkPolicy({
             action: 'create',
             proposed: {
-              branchId,
               staffUserId: staffId,
-              branchZone: 'Asia/Kuwait',
               startsAt: new Date('2026-12-14T09:00:00Z'),
               blockedUntil: new Date('2026-12-14T10:00:00Z'),
               workingMonths: ['2026-12'],
@@ -256,9 +254,7 @@ describe('booking write timeouts (T102 / C4)', () => {
         const allowed = await checkPolicy({
           action: 'create',
           proposed: {
-            branchId,
             staffUserId: staffId,
-            branchZone: 'Asia/Kuwait',
             startsAt: new Date('2026-12-14T09:00:00Z'),
             blockedUntil: new Date('2026-12-14T10:00:00Z'),
             workingMonths: ['2026-12'],

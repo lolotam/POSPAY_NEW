@@ -1,5 +1,6 @@
 export const REAL_DEVICE_TIMING_THRESHOLD_MS = 10_000
 export const REAL_DEVICE_012_TIMING_THRESHOLD_MS = 15_000
+export const REAL_DEVICE_012_MIN_TRIALS = 20
 export const REAL_DEVICE_TIMING_MIN_QUALIFYING_SHARE = 0.95
 export const REAL_DEVICE_TIMING_STANDARDS = ['011-SC-001', '012-SC-001', '011-SC-013'] as const
 export const REAL_DEVICE_FAMILIES = ['iphone_safari', 'android'] as const
@@ -108,7 +109,8 @@ export function evaluateRealDeviceTimingCohort(cohort: RealDeviceTimingCohortInp
     && Number.isInteger(cohort.eligibleDenominator) && cohort.eligibleDenominator > 0
     ? cohort.eligibleDenominator : 0
   const qualifyingShare = denominator > 0 ? withinThresholdCount / denominator : 0
-  const passed = denominator > 0 && qualifyingShare >= REAL_DEVICE_TIMING_MIN_QUALIFYING_SHARE
+  const minTrials = cohort.clockStandard === '012-SC-001' ? REAL_DEVICE_012_MIN_TRIALS : 1
+  const passed = denominator >= minTrials && qualifyingShare >= REAL_DEVICE_TIMING_MIN_QUALIFYING_SHARE
   return {
     thresholdMs,
     withinThresholdCount,
@@ -200,6 +202,10 @@ function validateCohort(cohort: unknown, index: number, buildSha: string, errors
   if (!Number.isInteger(cohort.eligibleDenominator) || (cohort.eligibleDenominator as number) < 1) {
     errors.push(prefix + '.eligibleDenominator must be a positive integer')
   }
+  if (cohort.clockStandard === '012-SC-001' && Number.isInteger(cohort.eligibleDenominator)
+    && (cohort.eligibleDenominator as number) < REAL_DEVICE_012_MIN_TRIALS) {
+    errors.push(prefix + '.eligibleDenominator must be at least ' + REAL_DEVICE_012_MIN_TRIALS + ' for 012-SC-001')
+  }
   if (!Number.isInteger(cohort.successCount) || (cohort.successCount as number) < 0) {
     errors.push(prefix + '.successCount must be a nonnegative integer')
   }
@@ -220,7 +226,7 @@ function validateCohort(cohort: unknown, index: number, buildSha: string, errors
       eligibleDenominator: cohort.eligibleDenominator as number,
       clockStandard: cohort.clockStandard,
     })
-    if (!evaluation.passed) {
+    if (!evaluation.passed && evaluation.qualifyingShare < REAL_DEVICE_TIMING_MIN_QUALIFYING_SHARE) {
       errors.push(prefix + ' qualifying share ' + evaluation.qualifyingShare + ' is below 95% within '
         + thresholdMs + ' ms')
     }
