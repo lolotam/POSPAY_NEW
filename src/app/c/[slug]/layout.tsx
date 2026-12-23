@@ -1,5 +1,5 @@
 import { requireCompanySession } from '@/lib/company/require-company-session'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { ConditionalSidebar } from '@/components/layout/ConditionalSidebar'
 import { Navbar } from '@/components/layout/Navbar'
@@ -19,6 +19,7 @@ import { TenantShell } from '@/components/pospay/TenantShell'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
+import { isBusinessTypeForbiddenTenantPath } from '@/lib/navigation/tenant-business-type-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
 import { getLocale } from 'next-intl/server'
 import { toAppLocale } from '@/i18n/config'
@@ -118,6 +119,13 @@ async function CompanyLayoutContent({
   // Setup wizard guard: redirect to setup if not completed (unless already on setup page)
   if (!tenant.setupCompletedAt && !isSetupPage) {
     redirect(`/c/${slug}/setup`)
+  }
+
+  // A module that belongs to another business type answers "not found" before
+  // the shell renders, so the first response is a true HTTP 404 and not a
+  // streamed 200 of the page of "not found".
+  if (isBusinessTypeForbiddenTenantPath(pathname, slug, tenant.businessType)) {
+    notFound()
   }
 
   // Build company context for client components
