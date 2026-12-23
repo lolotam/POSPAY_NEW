@@ -80,6 +80,8 @@ const expectCreated = async (payload: ReturnType<typeof body>, userId: string, k
   const run = state.runs.length === 1 ? state.runs[0] : undefined
   const slip = state.slips.length === 1 ? state.slips[0] : undefined
   const row = state.keys.length === 1 ? state.keys[0] : undefined
+  const storedResponseBody: unknown =
+    row?.response_body === undefined ? undefined : JSON.parse(JSON.stringify(row.response_body))
   const actual = {
     status: res.status,
     hasId: res.id !== null,
@@ -95,7 +97,7 @@ const expectCreated = async (payload: ReturnType<typeof body>, userId: string, k
     keyBranchless: row !== undefined && row.branch_id === null,
     keyUserMatch: row !== undefined && row.user_id === userId,
     keyResponseStatus: typeof row?.response_status === 'number' ? row.response_status : null,
-    keyResponseMatch: row !== undefined && res.id !== null && res.isJson && row.tenant_id === fixture.a.tenantId && row.key === key && row.resource_id === res.id && row.response_status === res.status && eq(row.response_body, res.parsed),
+    keyResponseMatch: row !== undefined && res.id !== null && res.isJson && row.tenant_id === fixture.a.tenantId && row.key === key && row.resource_id === res.id && row.response_status === res.status && eq(storedResponseBody, res.parsed),
   }
   const expected = {status: 201, hasId: true, version: 1, runDelta: 1, slipDelta: 1, runCount: 1, runMatches: true, slipCount: 1, slipMatches: true, keyCount: 1, keyDone: true, keyBranchless: true, keyUserMatch: true, keyResponseStatus: 201, keyResponseMatch: true}
   return {res, state, actual, expected, eq, readRes, readRuns, readSlips, readState}
