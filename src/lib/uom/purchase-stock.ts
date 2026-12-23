@@ -103,22 +103,59 @@ export type ReversalLine = {
   stockPosted: boolean | null
 }
 
-export async function reversePurchaseStock(
+export type ReceiptReversalLine = {
+  id: string
+  itemId: string
+  quantityAccepted: string
+  baseQuantityAccepted: string | null
+  unitPrice: string
+  acceptedValue: string | null
+  acceptedComponents: unknown
+  stockPosted: boolean | null
+}
+
+type NormalizedReversalLine = {
+  id: string
+  itemId: string
+  quantity: string
+  baseQuantity: string | null
+  unitPrice: string
+  total: string | null
+  allocatedComponents: unknown
+}
+
+type ReversalMode = {
+  kind: 'purchase' | 'receipt'
+  docId: string
+  docNo: string
+  serialLookupRefType: string
+  serialLookupRefId: string
+  movementRefType: string
+  serialCancelRefType: string
+  movementNote: string
+  costNote: string
+  updateSupplierCosts: boolean
+}
+
+async function reverseStockLines(
   db: TenantDb,
   scope: BranchScope,
   site: Location,
-  lines: ReversalLine[],
-  purchaseId: string,
-  purchaseNo: string,
+  lines: NormalizedReversalLine[],
+  mode: ReversalMode,
   actor: string,
   currency: string,
 ) {
-  const eligible = lines.filter(line => line.stockPosted !== false)
-  if (!eligible.length) return
+  if (!lines.length) return
   const { tenantId, branchId, warehouseId, supplierId } = site
+  const { docId, docNo } = mode
   requireBranchAccess(scope, branchId)
-  const itemIds = [...new Set(eligible.map(line => line.itemId))].sort()
-  const lineIds = eligible.map(line => line.id)
+  const itemIds = [...new Set(lines.map(line => line.itemId))].sort()
+  const lineIds = lines.map(line => line.id)
+  const lineSource = (lineId: string): { purchaseItemId?: string; purchaseReceiptItemId?: string } =>
+    mode.kind === 'purchase' ? { purchaseItemId: lineId } : { purchaseReceiptItemId: lineId }
+  const lineIdOf = (move: { purchaseItemId: string | null; purchaseReceiptItemId: string | null }) =>
+    mode.kind === 'purchase' ? move.purchaseItemId : move.purchaseReceiptItemId
 
   // Phase 1 - lock and validate only (LOCK_ORDER 11a items, 11c warehouse_stock,
   // 11d serials) before a single INSERT fires track_storage / tenant_usage (12).
@@ -137,26 +174,30 @@ export async function reversePurchaseStock(
     .orderBy(warehouseStock.itemId).for('update')
   const stockMap = new Map(lockedStocks.map(row => [row.itemId, row]))
 
+  const serialItemColumn = mode.kind === 'purchase'
+    ? serialNumberMovements.purchaseItemId
+    : serialNumberMovements.purchaseReceiptItemId
   const postedSerialMoves = await db
     .select({
       purchaseItemId: serialNumberMovements.purchaseItemId,
+      purchaseReceiptItemId: serialNumberMovements.purchaseReceiptItemId,
       serialNumberId: serialNumberMovements.serialNumberId,
     })
     .from(serialNumberMovements)
     .where(and(
       eq(serialNumberMovements.tenantId, tenantId),
-      eq(serialNumberMovements.referenceType, 'purchase'),
-      eq(serialNumberMovements.referenceId, purchaseId),
-      inArray(serialNumberMovements.purchaseItemId, lineIds),
+      eq(serialNumberMovements.referenceType, mode.serialLookupRefType),
+      eq(serialNumberMovements.referenceId, mode.serialLookupRefId),
+      inArray(serialItemColumn, lineIds),
     ))
 
   const serialIdsByLine = new Map<string, string[]>()
   for (const move of postedSerialMoves) {
-    const purchaseItemId = move.purchaseItemId
-    if (!purchaseItemId) continue
-    const bucket = serialIdsByLine.get(purchaseItemId) ?? []
+    const lineId = lineIdOf(move)
+    if (!lineId) continue
+    const bucket = serialIdsByLine.get(lineId) ?? []
     if (!bucket.includes(move.serialNumberId)) bucket.push(move.serialNumberId)
-    serialIdsByLine.set(purchaseItemId, bucket)
+    serialIdsByLine.set(lineId, bucket)
   }
   for (const bucket of serialIdsByLine.values()) bucket.sort()
   const allSerialIds = [...new Set(postedSerialMoves.map(move => move.serialNumberId))].sort()
@@ -170,7 +211,7 @@ export async function reversePurchaseStock(
   }
 
   type PreparedEntry = {
-    line: ReversalLine
+    line: NormalizedReversalLine
     lineMills: bigint
     eligibleCost: string
     baseUnitPrice: string
@@ -192,7 +233,7 @@ export async function reversePurchaseStock(
     const item = itemMap.get(itemId)
     if (!item) throw uomError('UOM_REFERENCE_INVALID')
     const stock = stockMap.get(itemId)
-    const group = eligible.filter(line => line.itemId === itemId)
+    const group = lines.filter(line => line.itemId === itemId)
     const prepared: PreparedEntry[] = []
     let groupReverseMills = zero
     let groupEligibleMinor = zero
@@ -221,15 +262,15 @@ export async function reversePurchaseStock(
         }
         allSerialMovementValues.push({
           tenantId,
-          purchaseItemId: line.id,
-          referenceType: 'purchase_cancellation',
-          referenceId: purchaseId,
+          ...lineSource(line.id),
+          referenceType: mode.serialCancelRefType,
+          referenceId: docId,
           serialNumberId: sid,
           fromStatus: 'available' as const,
           toStatus: 'returned' as const,
           fromWarehouseId: warehouseId,
           changedBy: actor,
-          notes: `Purchase ${purchaseNo} cancelled - reversal`,
+          notes: mode.movementNote,
         })
       }
       prepared.push({ line, lineMills, eligibleCost, baseUnitPrice })
@@ -278,22 +319,22 @@ export async function reversePurchaseStock(
     for (const entry of prepared) {
       await db.insert(stockMovements).values(stockMovementInsert({
         tenantId,
-        purchaseItemId: entry.line.id,
-        referenceType: 'purchase',
-        referenceId: purchaseId,
+        ...lineSource(entry.line.id),
+        referenceType: mode.movementRefType,
+        referenceId: docId,
         itemId,
         warehouseId,
         branchId,
         type: 'out',
         quantity: formatBaseQuantity(entry.lineMills),
         createdBy: actor,
-        notes: `Purchase ${purchaseNo} cancelled - reversal`,
+        notes: mode.movementNote,
       }))
       await db.insert(itemCostHistory).values({
         tenantId,
-        purchaseItemId: entry.line.id,
-        referenceId: purchaseId,
-        referenceNo: purchaseNo,
+        ...lineSource(entry.line.id),
+        referenceId: docId,
+        referenceNo: docNo,
         supplierId,
         itemId,
         source: 'purchase_cancellation',
@@ -304,11 +345,11 @@ export async function reversePurchaseStock(
         commercialValue: entry.eligibleCost,
         stockBefore: formatBaseQuantity(beforeMills),
         stockAfter: after,
-        notes: `Cost reversed due to cancellation of ${purchaseNo}`,
+        notes: mode.costNote,
         createdBy: actor,
       })
     }
-    if (supplierId && groupReverseMills > zero) {
+    if (mode.updateSupplierCosts && supplierId && groupReverseMills > zero) {
       await db.update(itemSupplierCosts)
         .set({
           totalPurchasedQty: sql`GREATEST(0, ${itemSupplierCosts.totalPurchasedQty} - ${formatBaseQuantity(groupReverseMills)})`,
@@ -321,4 +362,77 @@ export async function reversePurchaseStock(
         ))
     }
   }
+}
+
+export async function reversePurchaseStock(
+  db: TenantDb,
+  scope: BranchScope,
+  site: Location,
+  lines: ReversalLine[],
+  purchaseId: string,
+  purchaseNo: string,
+  actor: string,
+  currency: string,
+) {
+  const eligible: NormalizedReversalLine[] = lines
+    .filter(line => line.stockPosted !== false)
+    .map(line => ({
+      id: line.id,
+      itemId: line.itemId,
+      quantity: line.quantity,
+      baseQuantity: line.baseQuantity,
+      unitPrice: line.unitPrice,
+      total: line.total,
+      allocatedComponents: line.allocatedComponents,
+    }))
+  if (!eligible.length) return
+  await reverseStockLines(db, scope, site, eligible, {
+    kind: 'purchase',
+    docId: purchaseId,
+    docNo: purchaseNo,
+    serialLookupRefType: 'purchase',
+    serialLookupRefId: purchaseId,
+    movementRefType: 'purchase',
+    serialCancelRefType: 'purchase_cancellation',
+    movementNote: `Purchase ${purchaseNo} cancelled - reversal`,
+    costNote: `Cost reversed due to cancellation of ${purchaseNo}`,
+    updateSupplierCosts: true,
+  }, actor, currency)
+}
+
+export async function reverseReceiptStock(
+  db: TenantDb,
+  scope: BranchScope,
+  site: Location,
+  lines: ReceiptReversalLine[],
+  receiptId: string,
+  receiptNo: string,
+  serialLookupRefId: string,
+  actor: string,
+  currency: string,
+) {
+  const eligible: NormalizedReversalLine[] = lines
+    .filter(line => line.stockPosted === true && mills(line.baseQuantityAccepted ?? line.quantityAccepted) > zero)
+    .map(line => ({
+      id: line.id,
+      itemId: line.itemId,
+      quantity: line.quantityAccepted,
+      baseQuantity: line.baseQuantityAccepted,
+      unitPrice: line.unitPrice,
+      total: line.acceptedValue,
+      allocatedComponents: line.acceptedComponents,
+    }))
+  if (!eligible.length) return
+  await reverseStockLines(db, scope, site, eligible, {
+    kind: 'receipt',
+    docId: receiptId,
+    docNo: receiptNo,
+    serialLookupRefType: 'purchase_order_receive',
+    serialLookupRefId,
+    movementRefType: 'purchase_receipt_cancel',
+    serialCancelRefType: 'purchase_receipt_cancel',
+    movementNote: `Cancelled receipt ${receiptNo}`,
+    costNote: `Cost reversed due to cancellation of receipt ${receiptNo}`,
+    updateSupplierCosts: false,
+  }, actor, currency)
 }

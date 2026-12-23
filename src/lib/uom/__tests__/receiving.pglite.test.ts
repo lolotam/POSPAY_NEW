@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { usePool, purchasing, result, ctx, req } from '../test-support/purchasing'
-import { GET as receipt } from '@/app/api/purchase-receipts/[id]/route'
+import { GET as receipt, DELETE as cancelReceipt } from '@/app/api/purchase-receipts/[id]/route'
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -191,9 +191,9 @@ test('Codex P1 #2 pure legacy pre-upgrade draft PO submits, confirms, and receiv
     expect(confirmRes.status).toBe(200)
 
     expect(await sql(
-      'select ordered_components, received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      'select ordered_components, item_unit_id, base_quantity, received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
       legacyLineId,
-    )).toEqual([{ ordered_components: null, received_base_quantity: null }])
+    )).toEqual([{ ordered_components: null, item_unit_id: null, base_quantity: null, received_base_quantity: '0.000' }])
 
     const receiveRes = await receive(
       req({ updateStock: true, items: [{ itemId: legacyLineId, receivedQuantity: 2 }] }),
@@ -225,4 +225,117 @@ test('Codex P1 #2 mixed legacy and structured draft PO submission refuses with U
     await result(change(req({ status: 'submitted' }), ctx(created.id)), 400, 'UOM_SNAPSHOT_INVALID')
     expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', created.id))
       .toEqual([{ status: 'draft' }])
+  }), 240000)
+
+test('Codex P1 #5 DELETE /api/purchase-receipts/[id] reverses carton base stock, cost history, and PO received_base_quantity and allows re-receiving', () =>
+  purchasing(async ({ po, line, w, sql }) => {
+    const o = await po({ ...line, quantity: '2' })
+    const received = await result(o.accept({ ...o.entry, receivedQuantity: '2' })) as {
+      receiptId: string
+      receivedItems: Array<{ id: string }>
+    }
+    const receiptId = received.receiptId
+    const receivedLine = received.receivedItems[0]
+
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+    expect(await sql(
+      'select received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      o.entry.itemId,
+    )).toEqual([{ received_base_quantity: '48.000' }])
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', o.id))
+      .toEqual([{ status: 'fully_received' }])
+
+    const cancelRes = await cancelReceipt(req({ cancellationReason: 'codex-p1-receipt-cancel' }), ctx(receiptId))
+    if (!cancelRes) throw new Error('Expected response')
+    expect(cancelRes.status).toBe(200)
+
+    expect(await sql('select status from purchase_receipts where tenant_id=$1 and id=$2', receiptId))
+      .toEqual([{ status: 'cancelled' }])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '0.000' }])
+    expect(await sql(
+      "select type, quantity, purchase_receipt_item_id from stock_movements where tenant_id=$1 and reference_type='purchase_receipt_cancel' and reference_id=$2 and type='out'",
+      receiptId,
+    )).toEqual([{ type: 'out', quantity: '48.000', purchase_receipt_item_id: receivedLine.id }])
+    expect(await sql(
+      "select source, purchase_receipt_item_id, quantity, purchase_price, commercial_value from item_cost_history where tenant_id=$1 and source='purchase_cancellation' and reference_id=$2",
+      receiptId,
+    )).toEqual([{
+      source: 'purchase_cancellation',
+      purchase_receipt_item_id: receivedLine.id,
+      quantity: '48.000',
+      purchase_price: '0.250',
+      commercial_value: '12.000',
+    }])
+    expect(await sql('select cost_price from items where tenant_id=$1 and id=$2', w.itemId))
+      .toEqual([{ cost_price: '0.000' }])
+    expect(await sql(
+      'select received_base_quantity, received_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      o.entry.itemId,
+    )).toEqual([{ received_base_quantity: '0.000', received_quantity: '0.000' }])
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', o.id))
+      .toEqual([{ status: 'confirmed' }])
+
+    const reReceiveRes = await o.accept({ ...o.entry, receivedQuantity: '2' })
+    if (!reReceiveRes) throw new Error('Expected response')
+    expect(reReceiveRes.status).toBe(200)
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+    expect(await sql(
+      'select received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      o.entry.itemId,
+    )).toEqual([{ received_base_quantity: '48.000' }])
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', o.id))
+      .toEqual([{ status: 'fully_received' }])
+  }), 240000)
+
+test('Codex P1 #5 DELETE /api/purchase-receipts/[id] refuses when linked to an active invoice', () =>
+  purchasing(async ({ po, line, w, sql }) => {
+    const o1 = await po({ ...line, quantity: '2' })
+    const received1 = await result(o1.accept({ ...o1.entry, receivedQuantity: '2' })) as {
+      receiptId: string
+      receivedItems: Array<{ id: string }>
+    }
+    const receiptId1 = received1.receiptId
+    const r1 = received1.receivedItems[0]
+    await result(o1.bill([{ purchaseReceiptItemId: r1.id, baseQuantity: '48' }]))
+    expect((await o1.reload()).status).toBe('invoice_created')
+
+    const blockedRes = await cancelReceipt(req({ cancellationReason: 'blocked-by-invoice' }), ctx(receiptId1))
+    if (!blockedRes) throw new Error('Expected response')
+    expect(blockedRes.status).toBe(400)
+
+    expect(await sql('select status from purchase_receipts where tenant_id=$1 and id=$2', receiptId1))
+      .toEqual([{ status: 'completed' }])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', o1.id))
+      .toEqual([{ status: 'invoice_created' }])
+  }), 240000)
+
+test('Codex P1 #5 DELETE /api/purchase-receipts/[id] refuses when stock is consumed', () =>
+  purchasing(async ({ po, line, w, sql }) => {
+    const o2 = await po({ ...line, quantity: '2' })
+    const received2 = await result(o2.accept({ ...o2.entry, receivedQuantity: '2' })) as {
+      receiptId: string
+      receivedItems: Array<{ id: string }>
+    }
+    const receiptId2 = received2.receiptId
+    await sql('update warehouse_stock set current_stock=$2 where tenant_id=$1 and item_id=$3', '10.000', w.itemId)
+
+    await result(
+      cancelReceipt(req({ cancellationReason: 'consumed' }), ctx(receiptId2)),
+      400,
+      'INSUFFICIENT_STOCK',
+    )
+
+    expect(await sql('select status from purchase_receipts where tenant_id=$1 and id=$2', receiptId2))
+      .toEqual([{ status: 'completed' }])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '10.000' }])
+    expect(await sql(
+      'select received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      o2.entry.itemId,
+    )).toEqual([{ received_base_quantity: '48.000' }])
   }), 240000)

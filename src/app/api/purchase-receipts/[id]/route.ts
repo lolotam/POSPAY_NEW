@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
-import { getTableColumns, eq, and, sql } from 'drizzle-orm'
-import { purchaseTransaction } from '@/lib/uom/purchase'
+import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, purchaseItems, purchases, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
+import { getTableColumns, eq, and, sql, ne, inArray } from 'drizzle-orm'
+import { purchaseTransaction, uomErrorResponse } from '@/lib/uom/purchase'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -13,6 +13,11 @@ import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writ
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { mills, zero } from '@/lib/uom/cost'
+import { formatBaseQuantity } from '@/lib/uom/quantity'
+import { reverseReceiptStock } from '@/lib/uom/purchase-stock'
+import { projection, remaining, shares, sources } from '@/lib/uom/receiving'
 
 // GET - Single purchase receipt detail
 export async function GET(
@@ -117,6 +122,33 @@ export async function DELETE(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // Probe the receipt without a lock to learn which purchase order must be
+    // locked first (LOCK_ORDER: order before receipt).
+    const [probe] = await tx
+      .select({ purchaseOrderId: purchaseReceipts.purchaseOrderId })
+      .from(purchaseReceipts)
+      .where(and(
+        eq(purchaseReceipts.id, id),
+        eq(purchaseReceipts.tenantId, session.user.tenantId)
+      ))
+
+    if (!probe) {
+      return { error: NextResponse.json({ error: 'Receipt not found' }, { status: 404 }) }
+    }
+
+    let lockedOrder: typeof purchaseOrders.$inferSelect | undefined
+    if (probe.purchaseOrderId) {
+      const [order] = await tx
+        .select()
+        .from(purchaseOrders)
+        .where(and(
+          eq(purchaseOrders.id, probe.purchaseOrderId),
+          eq(purchaseOrders.tenantId, session.user.tenantId)
+        ))
+        .for('update')
+      lockedOrder = order
+    }
+
     // Lock the receipt (explicit tenant predicate, WSR-012)
     const [receipt] = await tx
       .select()
@@ -150,15 +182,10 @@ export async function DELETE(
         reversalBranchId = warehouseBranchId
 
         if (receipt.purchaseOrderId) {
-          const [linkedOrder] = await tx
-            .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
-            .from(purchaseOrders)
-            .where(and(
-              eq(purchaseOrders.id, receipt.purchaseOrderId),
-              eq(purchaseOrders.tenantId, session.user.tenantId)
-            ))
-            .for('share')
-
+          if (receipt.purchaseOrderId !== probe.purchaseOrderId) {
+            return { error: NextResponse.json({ error: 'Purchase order link changed; please retry.', code: 'CONFLICT' }, { status: 409 }) }
+          }
+          const linkedOrder = lockedOrder
           if (!linkedOrder) {
             return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
           }
@@ -187,58 +214,219 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Receipt is already cancelled' }, { status: 400 }) }
     }
 
-    // Get receipt items
+    // Get receipt items with a row lock
     const receiptItems = await tx
       .select()
       .from(purchaseReceiptItems)
       .where(and(eq(purchaseReceiptItems.tenantId, session.user.tenantId), eq(purchaseReceiptItems.receiptId, id)))
+      .orderBy(purchaseReceiptItems.id)
+      .for('update')
 
-    // Reverse receivedQuantity on PO items
-    for (const item of receiptItems) {
-      if (item.purchaseOrderItemId) {
-        await tx.update(purchaseOrderItems)
-          .set({
-            receivedQuantity: sql`GREATEST(0, ${purchaseOrderItems.receivedQuantity}::numeric - ${parseFloat(item.quantityReceived)})`,
-          })
-          .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, item.purchaseOrderItemId)))
+    const isStructured = receiptItems.some(item =>
+      item.baseQuantityReceived != null ||
+      item.baseQuantityAccepted != null ||
+      item.stockPosted !== null ||
+      item.receivedComponents != null ||
+      item.acceptedComponents != null)
+
+    type POStatus = 'draft' | 'confirmed' | 'submitted' | 'partially_received' | 'fully_received' | 'invoice_created' | 'cancelled'
+    type PoItemMutation =
+      | { id: string; kind: 'structured'; receivedBaseQuantity: string | null; receivedQuantity: string | null }
+      | { id: string; kind: 'legacy'; quantityReceived: string }
+
+    const applyPoItemMutation = async (mutation: PoItemMutation) => {
+      await tx.update(purchaseOrderItems)
+        .set(mutation.kind === 'structured'
+          ? {
+              receivedBaseQuantity: mutation.receivedBaseQuantity,
+              receivedQuantity: mutation.receivedQuantity,
+            }
+          : {
+              receivedQuantity: sql`GREATEST(0, ${purchaseOrderItems.receivedQuantity}::numeric - ${parseFloat(mutation.quantityReceived)})`,
+            })
+        .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, mutation.id)))
+    }
+
+    let poStatusUpdate: { purchaseOrderId: string; status: POStatus } | null = null
+
+    if (isStructured) {
+      // Active invoice guard BEFORE ANY WRITE: a receipt that still backs an
+      // active purchase invoice cannot be cancelled.
+      const receiptItemIds = receiptItems.map(item => item.id)
+      if (receiptItemIds.length > 0) {
+        const [activeInvoice] = await tx
+          .select({ id: purchaseItems.id })
+          .from(purchaseItems)
+          .innerJoin(purchases, and(
+            eq(purchases.tenantId, session.user.tenantId),
+            eq(purchases.id, purchaseItems.purchaseId)
+          ))
+          .where(and(
+            eq(purchaseItems.tenantId, session.user.tenantId),
+            inArray(purchaseItems.purchaseReceiptItemId, receiptItemIds),
+            ne(purchases.status, 'cancelled')
+          ))
+          .limit(1)
+        if (activeInvoice) {
+          return {
+            error: NextResponse.json(
+              { error: 'Cannot cancel a receipt that has an active purchase invoice. Cancel the invoice first.' },
+              { status: 400 }
+            ),
+          }
+        }
       }
 
-      // Reverse stock if warehouse was set
-      if (receipt.warehouseId && item.itemId && reversalBranchId) {
-        const [existingStock] = await tx
-          .select()
-          .from(warehouseStock)
-          .where(and(
-            eq(warehouseStock.tenantId, session.user.tenantId),
-            eq(warehouseStock.warehouseId, receipt.warehouseId),
-            eq(warehouseStock.itemId, item.itemId)
-          ))
-          .for('update')
+      // Phase 1 PO sources lock BEFORE stock & tenant_usage (12)
+      const structuredPoState = (lockedOrder && lockedOrder.id === receipt.purchaseOrderId)
+        ? await sources(tx, lockedOrder, false)
+        : null
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
 
-        if (existingStock) {
-          await tx.update(warehouseStock)
-            .set({
-              currentStock: sql`GREATEST(0, ${warehouseStock.currentStock}::numeric - ${parseFloat(item.quantityAccepted)})`,
-              updatedAt: new Date(),
-            })
-            .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
+      const postedLines = receiptItems.flatMap(item => {
+        if (item.stockPosted !== true || item.itemId == null) return []
+        if (mills(item.baseQuantityAccepted ?? item.quantityAccepted) <= zero) return []
+        return [{
+          id: item.id,
+          itemId: item.itemId,
+          quantityAccepted: item.quantityAccepted,
+          baseQuantityAccepted: item.baseQuantityAccepted,
+          unitPrice: item.unitPrice ?? '0',
+          acceptedValue: item.acceptedValue,
+          acceptedComponents: item.acceptedComponents,
+          stockPosted: item.stockPosted,
+        }]
+      })
+
+      if (receipt.warehouseId && reversalBranchId && postedLines.length > 0) {
+        await reverseReceiptStock(
+          tx,
+          scopeOf(session),
+          {
+            tenantId: session.user.tenantId,
+            branchId: reversalBranchId,
+            warehouseId: receipt.warehouseId,
+            supplierId: receipt.supplierId,
+          },
+          postedLines,
+          receipt.id,
+          receipt.receiptNo,
+          receipt.purchaseOrderId ?? receipt.id,
+          session.user.id,
+          currency,
+        )
+      }
+
+      for (const item of receiptItems) {
+        if (!item.purchaseOrderItemId) continue
+        const poLine = structuredPoState?.lines.find(line => line.id === item.purchaseOrderItemId)
+        if (!poLine) continue
+        const prevBase = mills(poLine.receivedBaseQuantity ?? '0')
+        const subtractBase = mills(item.baseQuantityReceived ?? item.quantityReceived)
+        const newBase = prevBase > subtractBase ? prevBase - subtractBase : zero
+        poLine.receivedBaseQuantity = formatBaseQuantity(newBase)
+        poLine.receivedQuantity = projection(newBase, poLine.conversionFactor ?? '1')
+        await applyPoItemMutation({
+          id: item.purchaseOrderItemId,
+          kind: 'structured',
+          receivedBaseQuantity: poLine.receivedBaseQuantity,
+          receivedQuantity: poLine.receivedQuantity,
+        })
+      }
+
+      if (structuredPoState) {
+        structuredPoState.receipts = structuredPoState.receipts.filter(r => r.receiptId !== id)
+        let newStatus: POStatus
+        if (!structuredPoState.lines.some(line => mills(line.receivedBaseQuantity ?? '0') > zero)) {
+          newStatus = 'confirmed'
+        } else {
+          const open = structuredPoState.lines.some(line =>
+            mills(line.receivedBaseQuantity ?? '0') < mills(line.baseQuantity ?? line.quantity))
+          const accepted = structuredPoState.receipts.filter(r =>
+            r.baseQuantityAccepted && mills(r.baseQuantityAccepted) > zero)
+          const unpaid = accepted.some(r =>
+            remaining(r.baseQuantityAccepted!, shares(structuredPoState.billed, r, currency)) > zero)
+          newStatus = open ? 'partially_received' : unpaid || !accepted.length ? 'fully_received' : 'invoice_created'
+        }
+        if (receipt.purchaseOrderId) {
+          poStatusUpdate = { purchaseOrderId: receipt.purchaseOrderId, status: newStatus }
+        }
+      }
+    } else {
+      // Legacy receipt: reverse receivedQuantity on PO items and deduct stock.
+      for (const item of receiptItems) {
+        if (item.purchaseOrderItemId) {
+          await applyPoItemMutation({
+            id: item.purchaseOrderItemId,
+            kind: 'legacy',
+            quantityReceived: item.quantityReceived,
+          })
         }
 
-        // Create reversal stock movement
-        await tx.insert(stockMovements).values(stockMovementInsert({
-          tenantId: session.user.tenantId,
-          warehouseId: receipt.warehouseId,
-          itemId: item.itemId,
-          type: 'out',
-          quantity: item.quantityAccepted,
-          // Station 1.8: the movement carries the branch of its own stock
-          // location.
-          branchId: reversalBranchId,
-          referenceType: 'purchase_receipt_cancel',
-          referenceId: id,
-          notes: `Cancelled receipt ${receipt.receiptNo}`,
-          createdBy: session.user.id,
-        }))
+        // Reverse stock if warehouse was set
+        if (receipt.warehouseId && item.itemId && reversalBranchId) {
+          const [existingStock] = await tx
+            .select()
+            .from(warehouseStock)
+            .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
+              eq(warehouseStock.warehouseId, receipt.warehouseId),
+              eq(warehouseStock.itemId, item.itemId)
+            ))
+            .for('update')
+
+          if (existingStock) {
+            await tx.update(warehouseStock)
+              .set({
+                currentStock: sql`GREATEST(0, ${warehouseStock.currentStock}::numeric - ${parseFloat(item.quantityAccepted)})`,
+                updatedAt: new Date(),
+              })
+              .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
+          }
+
+          // Create reversal stock movement
+          await tx.insert(stockMovements).values(stockMovementInsert({
+            tenantId: session.user.tenantId,
+            warehouseId: receipt.warehouseId,
+            itemId: item.itemId,
+            type: 'out',
+            quantity: item.quantityAccepted,
+            // Station 1.8: the movement carries the branch of its own stock
+            // location.
+            branchId: reversalBranchId,
+            referenceType: 'purchase_receipt_cancel',
+            referenceId: id,
+            notes: `Cancelled receipt ${receipt.receiptNo}`,
+            createdBy: session.user.id,
+          }))
+        }
+      }
+
+      if (receipt.purchaseOrderId) {
+        const poItems = await tx
+          .select({
+            quantity: purchaseOrderItems.quantity,
+            receivedQuantity: purchaseOrderItems.receivedQuantity,
+          })
+          .from(purchaseOrderItems)
+          .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, receipt.purchaseOrderId)))
+
+        let totalOrdered = 0
+        let totalReceived = 0
+        for (const pi of poItems) {
+          totalOrdered += parseFloat(pi.quantity)
+          totalReceived += parseFloat(pi.receivedQuantity || '0')
+        }
+
+        let newStatus: POStatus
+        if (totalReceived === 0) {
+          newStatus = 'confirmed'
+        } else if (totalReceived >= totalOrdered) {
+          newStatus = 'fully_received'
+        } else {
+          newStatus = 'partially_received'
+        }
+        poStatusUpdate = { purchaseOrderId: receipt.purchaseOrderId, status: newStatus }
       }
     }
 
@@ -253,41 +441,16 @@ export async function DELETE(
       .where(and(eq(purchaseReceipts.tenantId, session.user.tenantId), eq(purchaseReceipts.id, id)))
 
     // Recalculate PO status if linked
-    if (receipt.purchaseOrderId) {
-      const poItems = await tx
-        .select({
-          quantity: purchaseOrderItems.quantity,
-          receivedQuantity: purchaseOrderItems.receivedQuantity,
-        })
-        .from(purchaseOrderItems)
-        .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, receipt.purchaseOrderId)))
-
-      let totalOrdered = 0
-      let totalReceived = 0
-      for (const pi of poItems) {
-        totalOrdered += parseFloat(pi.quantity)
-        totalReceived += parseFloat(pi.receivedQuantity || '0')
-      }
-
-      type POStatus = 'draft' | 'confirmed' | 'submitted' | 'partially_received' | 'fully_received' | 'invoice_created' | 'cancelled'
-      let newStatus: POStatus
-      if (totalReceived === 0) {
-        newStatus = 'confirmed'
-      } else if (totalReceived >= totalOrdered) {
-        newStatus = 'fully_received'
-      } else {
-        newStatus = 'partially_received'
-      }
-
+    if (poStatusUpdate) {
       await tx.update(purchaseOrders)
-        .set({ status: newStatus, updatedAt: new Date() })
-        .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, receipt.purchaseOrderId)))
+        .set({ status: poStatusUpdate.status, updatedAt: new Date() })
+        .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, poStatusUpdate.purchaseOrderId)))
 
       // Station 1.9b, review round 2: the order event is published only when
       // the branch of the order is known, so no event of a branch-bound type
       // is ever sent with an empty branch list (B17).
       if (orderBranchId) {
-        const purchaseOrderId = receipt.purchaseOrderId
+        const purchaseOrderId = poStatusUpdate.purchaseOrderId
         const branchId = orderBranchId
         afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', purchaseOrderId, { branchIds: [branchId] }))
       }
@@ -311,6 +474,9 @@ export async function DELETE(
 
   return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

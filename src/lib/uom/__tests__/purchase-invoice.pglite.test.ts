@@ -4,6 +4,7 @@ import { purchasing, req, result, v1, ctx } from '../test-support/purchasing'
 import { seedReferenceFixture, asAppUser } from '../test-support/fixtures'
 import { POST as purchase } from '@/app/api/purchases/route'
 import { GET as read, PUT as submit, DELETE as removePurchase } from '@/app/api/purchases/[id]/route'
+import { POST as returnPurchase } from '@/app/api/purchases/[id]/return/route'
 import { DELETE as remove, PUT as edit } from '@/app/api/purchases/[id]/items/[itemId]/route'
 import { POST as append } from '@/app/api/purchases/[id]/items/route'
 import { POST as receive } from '@/app/api/purchase-orders/[id]/receive/route'
@@ -481,4 +482,117 @@ test('Codex P2 #3 DELETE /api/purchases/[id] refuses submitted and PO-linked dra
     expect(deleteStandaloneRes.status).toBe(200)
     expect(await sql('select id from purchases where tenant_id=$1 and id=$2', standalone.id)).toEqual([])
     expect(await sql('select id from purchase_items where tenant_id=$1 and purchase_id=$2', standalone.id)).toEqual([])
+  }), 240000)
+
+test('Codex P1 #4 supplier return on carton purchase deducts base quantity and persists historical UOM snapshot', () =>
+  purchasing(async ({ doc, line, w, sql }) => {
+    const created = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    const submitted = await result(submit(req({ status: 'pending' }), ctx(created.id)))
+    expect(submitted.total).toBe('12.000')
+    expect(await sql('select balance from suppliers where tenant_id=$1 and id=$2', doc.supplierId))
+      .toEqual([{ balance: '12.000' }])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+
+    const view = await result(read(req(), ctx(created.id)))
+    const purchaseLine = view.items[0] as { id: string }
+
+    const ret1 = await result(
+      returnPurchase(
+        req({ items: [{ purchaseItemId: purchaseLine.id, returnQuantity: 1 }], returnReason: 'defective' }),
+        ctx(created.id),
+      ),
+      201,
+    ) as { id: string }
+
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '24.000' }])
+
+    const returnLines = await sql(
+      'select id, quantity, base_quantity, conversion_factor, original_purchase_item_id, stock_posted from purchase_items where tenant_id=$1 and purchase_id=$2',
+      ret1.id,
+    )
+    expect(returnLines).toHaveLength(1)
+    const returnLineId = String(returnLines[0].id)
+    expect(returnLines[0]).toMatchObject({
+      quantity: '-1.000',
+      base_quantity: '-24.000',
+      conversion_factor: '24.000000000',
+      original_purchase_item_id: purchaseLine.id,
+      stock_posted: true,
+    })
+
+    expect(await sql(
+      "select type, quantity, purchase_item_id from stock_movements where tenant_id=$1 and reference_id=$2 and type='out'",
+      ret1.id,
+    )).toEqual([{ type: 'out', quantity: '24.000', purchase_item_id: returnLineId }])
+    expect(await sql('select balance from suppliers where tenant_id=$1 and id=$2', doc.supplierId))
+      .toEqual([{ balance: '6.000' }])
+
+    await result(
+      returnPurchase(
+        req({ items: [{ purchaseItemId: purchaseLine.id, returnQuantity: 1 }], returnReason: 'defective' }),
+        ctx(created.id),
+      ),
+      201,
+    )
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '0.000' }])
+    expect(await sql('select balance from suppliers where tenant_id=$1 and id=$2', doc.supplierId))
+      .toEqual([{ balance: '0.000' }])
+
+    await result(
+      returnPurchase(
+        req({ items: [{ purchaseItemId: purchaseLine.id, returnQuantity: 1 }], returnReason: 'defective' }),
+        ctx(created.id),
+      ),
+      400,
+    )
+  }), 240000)
+
+test('Codex P1 #4 supplier return refuses consumed stock and serialised carton items without partial writes', () =>
+  purchasing(async ({ a, doc, line, w, sql, pg }) => {
+    // Part 1: consumed stock
+    const created = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    await result(submit(req({ status: 'pending' }), ctx(created.id)))
+    const view = await result(read(req(), ctx(created.id)))
+    const purchaseLine = view.items[0] as { id: string }
+    await sql('update warehouse_stock set current_stock=$2 where tenant_id=$1 and item_id=$3', '10.000', w.itemId)
+
+    await result(
+      returnPurchase(
+        req({ items: [{ purchaseItemId: purchaseLine.id, returnQuantity: 1 }], returnReason: 'defective' }),
+        ctx(created.id),
+      ),
+      400,
+      'INSUFFICIENT_STOCK',
+    )
+    expect(await sql('select id from purchases where tenant_id=$1 and is_return=true')).toEqual([])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '10.000' }])
+    expect(await sql('select balance from suppliers where tenant_id=$1 and id=$2', doc.supplierId))
+      .toEqual([{ balance: '12.000' }])
+
+    // Part 2: serialised carton item
+    const s = await seedReferenceFixture(pg, a, 'S')
+    const serialPurchase = await result(purchase(v1({
+      ...doc,
+      items: [{ ...line, itemId: s.itemId, itemUnitId: s.cartonMappingId, quantity: '1' }],
+    })))
+    await result(submit(req({ status: 'pending', itemSerials: { [s.itemId]: 'R01-R12' } }), ctx(serialPurchase.id)))
+    const serialView = await result(read(req(), ctx(serialPurchase.id)))
+    const sLine = serialView.items[0] as { id: string }
+
+    await result(
+      returnPurchase(
+        req({ items: [{ purchaseItemId: sLine.id, returnQuantity: 1 }], returnReason: 'defective' }),
+        ctx(serialPurchase.id),
+      ),
+      400,
+      'UOM_SERIAL_INVALID',
+    )
+    expect(await sql(
+      'select id from purchases where tenant_id=$1 and is_return=true and return_against=$2',
+      serialPurchase.id,
+    )).toEqual([])
   }), 240000)
