@@ -19,10 +19,20 @@
  * statements.
  */
 
+import { randomUUID } from 'node:crypto'
+import {
+  Pool,
+  type PoolClient,
+  type PoolConfig,
+  type QueryConfig,
+  type QueryResult,
+  type QueryResultRow,
+} from 'pg'
 import {
   createVerifiedPool,
   type LeaseManifest,
   type PhysicalConnection,
+  type PhysicalEvidence,
   type ResourceLifecycle,
   type VerifiedPoolTimeouts,
 } from './restaurant-019-verified-pool'
@@ -324,6 +334,26 @@ export function shouldSkipSuiteDatabaseAdmin(
   if (!anySupervisionKeySet) return false
   resolveSupervisedSuiteContext(env, options)
   return true
+}
+
+/**
+ * Returns true when ANY supervised-runtime environment key is present with a
+ * non-empty value. Suites use this to enter `describe` and then fail closed
+ * through `resolveSupervisedSuiteContext` when the supervised environment is
+ * partial, tampered with or expired — instead of silently falling through to
+ * `describe.skip`, which would hide a misconfigured supervised run.
+ */
+export function hasSupervisedEnvMarkers(env: Record<string, string | undefined>): boolean {
+  const supervisedKeys: readonly string[] = Object.values(SUPERVISED_ENV_KEYS)
+  return supervisedKeys.some((key) => {
+    const value = env[key]
+    // Fail-closed parity with shouldSkipSuiteDatabaseAdmin: ANY set marker —
+    // even whitespace-only — enters describe, where the full supervised
+    // context resolution refuses partial, tampered or expired environments.
+    // Trimming here would let a whitespace-only marker fall into describe.skip
+    // and silently hide a misconfigured supervised run.
+    return typeof value === 'string' && value.length > 0
+  })
 }
 
 export type SuiteAdminAction = 'create_database' | 'drop_database'
@@ -680,5 +710,421 @@ export function createSupervisedSuitePool(options: {
     drain,
     isAdmissionClosed: () => admissionClosed || signal?.aborted === true || now() >= context.expiresAtMs,
     getActiveCount: () => activeCheckouts,
+  }
+}
+
+export interface PgPoolClientLike {
+  query<R extends QueryResultRow = QueryResultRow>(
+    queryTextOrConfig: string | QueryConfig,
+    values?: unknown[],
+  ): Promise<QueryResult<R>>
+  release(err?: boolean | Error): void
+  on(event: 'error' | 'end', listener: (...args: unknown[]) => void): unknown
+  removeListener(event: 'error' | 'end', listener: (...args: unknown[]) => void): unknown
+}
+
+export interface PgPoolLike {
+  connect(): Promise<PgPoolClientLike>
+  end(): Promise<void>
+}
+
+export interface SupervisedPgPoolClient {
+  query<R extends QueryResultRow = QueryResultRow>(
+    queryTextOrConfig: string | QueryConfig,
+    values?: unknown[],
+  ): Promise<QueryResult<R>>
+  release(err?: boolean | Error): void
+}
+
+export interface SupervisedPgPoolFacade {
+  connect(): Promise<SupervisedPgPoolClient>
+  query<R extends QueryResultRow = QueryResultRow>(
+    queryTextOrConfig: string | QueryConfig,
+    values?: unknown[],
+  ): Promise<QueryResult<R>>
+  end(): Promise<void>
+}
+
+export interface SupervisedPgPoolHandle {
+  readonly databaseName: string
+  readonly context: SupervisedSuiteContext
+  readonly supervisedPool: SupervisedSuitePool
+  readonly pool: SupervisedPgPoolFacade
+  end(): Promise<void>
+}
+
+export interface CreateSupervisedPgPoolOptions {
+  env: Record<string, string | undefined>
+  expectedSuite: string
+  max?: number
+  statementTimeoutMs?: number
+  timeouts?: VerifiedPoolTimeouts
+  signal?: AbortSignal
+  now?: () => number
+  createPool?: (config: PoolConfig) => PgPoolLike
+  observeHostIdentity?: () => Promise<{ readonly processId: number; readonly localPortOwnerPid: number }>
+}
+
+interface SupervisedIdentityRow {
+  cluster_id: string
+  server_version: string
+  process_started_at: string
+  local_port: number
+  database_name: string
+  database_oid: number
+  owner_role: string
+  effective_role: string
+}
+
+/**
+ * One live PostgreSQL identity query observed on every physical checkout. The
+ * verified pool compares all 12 returned evidence fields against the lease
+ * manifest, so a connection to any other cluster, postmaster, database or
+ * role than the leased one fails closed before it reaches the suite.
+ */
+const SUPERVISED_IDENTITY_SQL = `SELECT
+  (SELECT system_identifier::text FROM pg_control_system()) AS cluster_id,
+  current_setting('server_version') AS server_version,
+  to_char(pg_postmaster_start_time() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS process_started_at,
+  inet_server_port()::int AS local_port,
+  current_database() AS database_name,
+  (SELECT oid FROM pg_database WHERE datname = current_database()) AS database_oid,
+  (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) AS owner_role,
+  current_user AS effective_role`
+
+/**
+ * Adapts a raw pg PoolClient to the strict supervision boundary. The query
+ * passthrough preserves the QueryConfig fields (rowMode, types, name, values)
+ * verbatim for Drizzle; only the row generic is pinned. The EventEmitter
+ * methods are narrowed to the two events supervision listens for.
+ */
+function adaptPoolClient(rawClient: PoolClient): PgPoolClientLike {
+  return {
+    query: async <R extends QueryResultRow = QueryResultRow>(
+      queryTextOrConfig: string | QueryConfig,
+      values?: unknown[],
+    ): Promise<QueryResult<R>> =>
+      values === undefined
+        ? await rawClient.query<R>(queryTextOrConfig)
+        : await rawClient.query<R>(queryTextOrConfig, values),
+    release: (err?: boolean | Error): void => {
+      rawClient.release(err)
+    },
+    on: (event, listener) => (event === 'error' ? rawClient.on('error', listener) : rawClient.on('end', listener)),
+    removeListener: (event, listener) =>
+      event === 'error' ? rawClient.removeListener('error', listener) : rawClient.removeListener('end', listener),
+  }
+}
+
+/**
+ * Builds the real pg Pool. Called only from `createSupervisedPgPool`, so the
+ * module stays strictly import-inert: no connection is opened and no Pool is
+ * constructed at import time.
+ */
+function createDefaultRawPool(config: PoolConfig): PgPoolLike {
+  const rawPool = new Pool(config)
+  return {
+    connect: async (): Promise<PgPoolClientLike> => adaptPoolClient(await rawPool.connect()),
+    end: (): Promise<void> => rawPool.end(),
+  }
+}
+
+function extractSqlText(queryTextOrConfig: string | QueryConfig): string {
+  return typeof queryTextOrConfig === 'string' ? queryTextOrConfig : queryTextOrConfig.text
+}
+
+async function runRawQuery<R extends QueryResultRow = QueryResultRow>(
+  rawClient: PgPoolClientLike,
+  queryTextOrConfig: string | QueryConfig,
+  values?: unknown[],
+): Promise<QueryResult<R>> {
+  return await rawClient.query<R>(queryTextOrConfig, values)
+}
+
+/**
+ * Builds a supervised pg Pool facade on top of the verified pool. Every
+ * checkout — whether handed to the suite through `pool.connect()` or used
+ * internally by `pool.query()` — passes full verified-pool admission (the
+ * 12-field live identity inspection bound to the lease) and supervised SQL
+ * screening, and stays tracked by `supervisedPool.drain()` until released.
+ *
+ * The raw pg Pool is constructed only when this factory is called and is
+ * configured from discrete fields (host, port, database, user) only — no raw
+ * URL string is ever built or echoed.
+ */
+export function createSupervisedPgPool(options: CreateSupervisedPgPoolOptions): SupervisedPgPoolHandle {
+  const context = resolveSupervisedSuiteContext(options.env, { now: options.now })
+  if (context.suite !== options.expectedSuite) {
+    throw new SupervisedRuntimeError('UNLISTED_SUITE_REJECTED')
+  }
+  const lease = context.lease
+  if (!Number.isInteger(lease.localPort) || lease.localPort < 1 || lease.localPort > 65535) {
+    throw new SupervisedRuntimeError('SUPERVISED_LEASE_INVALID')
+  }
+  if (typeof lease.databaseName !== 'string' || lease.databaseName.trim().length === 0) {
+    throw new SupervisedRuntimeError('SUPERVISED_LEASE_INVALID')
+  }
+  if (typeof lease.effectiveRole !== 'string' || lease.effectiveRole.trim().length === 0) {
+    throw new SupervisedRuntimeError('SUPERVISED_LEASE_INVALID')
+  }
+
+  const rawPool: PgPoolLike = (options.createPool ?? createDefaultRawPool)({
+    host: '127.0.0.1',
+    port: lease.localPort,
+    database: lease.databaseName,
+    user: lease.effectiveRole,
+    max: options.max ?? 4,
+    statement_timeout: options.statementTimeoutMs ?? 20_000,
+  })
+
+  const clientsByConnId = new Map<string, PgPoolClientLike>()
+  const destroyOnRelease = new Set<string>()
+  const detachInternalListenersByConnId = new Map<string, () => void>()
+
+  const resolveTrackedClient = (connId: string): PgPoolClientLike => {
+    const rawClient = clientsByConnId.get(connId)
+    if (rawClient === undefined) {
+      throw new SupervisedRuntimeError('SUPERVISED_ADMISSION_CLOSED')
+    }
+    return rawClient
+  }
+
+  const acquire = async (): Promise<PhysicalConnection> => {
+    const rawClient = await rawPool.connect()
+    const connId = randomUUID()
+    let connected = true
+    const lostListeners = new Set<() => void>()
+    const markLost = (): void => {
+      if (!connected) return
+      connected = false
+      // A lost connection is tainted: it must be destroyed on release instead
+      // of returning to the raw pool for reuse.
+      destroyOnRelease.add(connId)
+      for (const listener of [...lostListeners]) {
+        try {
+          listener()
+        } catch {
+          // A listener failure must never break supervision bookkeeping.
+        }
+      }
+    }
+    const onConnectionEvent = (): void => {
+      markLost()
+    }
+    rawClient.on('error', onConnectionEvent)
+    rawClient.on('end', onConnectionEvent)
+    clientsByConnId.set(connId, rawClient)
+    detachInternalListenersByConnId.set(connId, () => {
+      rawClient.removeListener('error', onConnectionEvent)
+      rawClient.removeListener('end', onConnectionEvent)
+    })
+    return {
+      id: connId,
+      get connected(): boolean {
+        return connected
+      },
+      onLost(listener: () => void): () => void {
+        lostListeners.add(listener)
+        return () => {
+          lostListeners.delete(listener)
+        }
+      },
+    }
+  }
+
+  const inspect = async (conn: PhysicalConnection): Promise<PhysicalEvidence> => {
+    // Any inspection failure — a broken backend, a lost socket, a malformed
+    // identity row — taints the physical connection: it must be destroyed on
+    // release instead of returning to the raw pool for reuse.
+    try {
+      const rawClient = resolveTrackedClient(conn.id)
+      const result = await runRawQuery<SupervisedIdentityRow>(rawClient, SUPERVISED_IDENTITY_SQL)
+      const row: SupervisedIdentityRow | undefined = result.rows[0]
+      if (
+        row === undefined ||
+        typeof row.cluster_id !== 'string' ||
+        row.cluster_id.length === 0 ||
+        typeof row.server_version !== 'string' ||
+        row.server_version.length === 0 ||
+        typeof row.process_started_at !== 'string' ||
+        row.process_started_at.length === 0 ||
+        !Number.isInteger(row.local_port) ||
+        row.local_port < 1 ||
+        row.local_port > 65535 ||
+        typeof row.database_name !== 'string' ||
+        row.database_name.length === 0 ||
+        !Number.isInteger(row.database_oid) ||
+        row.database_oid <= 0 ||
+        typeof row.owner_role !== 'string' ||
+        row.owner_role.length === 0 ||
+        typeof row.effective_role !== 'string' ||
+        row.effective_role.length === 0
+      ) {
+        throw new SupervisedRuntimeError('SUPERVISED_LEASE_INVALID')
+      }
+      const hostIdentity =
+        options.observeHostIdentity !== undefined
+          ? await options.observeHostIdentity()
+          : { processId: lease.processId, localPortOwnerPid: lease.localPortOwnerPid }
+      if (!Number.isInteger(hostIdentity.processId) || hostIdentity.processId <= 0) {
+        throw new SupervisedRuntimeError('SUPERVISED_LEASE_INVALID')
+      }
+      if (!Number.isInteger(hostIdentity.localPortOwnerPid) || hostIdentity.localPortOwnerPid <= 0) {
+        throw new SupervisedRuntimeError('SUPERVISED_LEASE_INVALID')
+      }
+      const evidence: PhysicalEvidence = {
+        clusterId: row.cluster_id,
+        processId: hostIdentity.processId,
+        processStartedAt: row.process_started_at,
+        serverVersion: row.server_version,
+        localPort: row.local_port,
+        localPortOwnerPid: hostIdentity.localPortOwnerPid,
+        databaseName: row.database_name,
+        databaseOid: row.database_oid,
+        ownerRole: row.owner_role,
+        effectiveRole: row.effective_role,
+        runId: lease.runId,
+        leaseId: lease.leaseId,
+      }
+      if (
+        evidence.clusterId !== lease.clusterId ||
+        evidence.processId !== lease.processId ||
+        evidence.processStartedAt !== lease.processStartedAt ||
+        evidence.serverVersion !== lease.serverVersion ||
+        evidence.localPort !== lease.localPort ||
+        evidence.localPortOwnerPid !== lease.localPortOwnerPid ||
+        evidence.databaseName !== lease.databaseName ||
+        evidence.databaseOid !== lease.databaseOid ||
+        evidence.ownerRole !== lease.ownerRole ||
+        evidence.effectiveRole !== lease.effectiveRole
+      ) {
+        destroyOnRelease.add(conn.id)
+      }
+      return evidence
+    } catch (error) {
+      destroyOnRelease.add(conn.id)
+      throw error
+    }
+  }
+
+  const release = async (conn: PhysicalConnection): Promise<void> => {
+    const rawClient = clientsByConnId.get(conn.id)
+    if (rawClient === undefined) {
+      // Double release stays safe and silent: the verified pool releases a
+      // checkout exactly once, but a refused late handoff also releases.
+      return
+    }
+    clientsByConnId.delete(conn.id)
+    const detach = detachInternalListenersByConnId.get(conn.id)
+    detachInternalListenersByConnId.delete(conn.id)
+    if (detach !== undefined) {
+      try {
+        detach()
+      } catch {
+        // Listener cleanup must never block the physical release.
+      }
+    }
+    // A tainted connection (lost, broken or failed inspection) and a
+    // connection that silently dropped its socket must both be destroyed, never
+    // returned to the raw pool for reuse.
+    const shouldDestroy = destroyOnRelease.has(conn.id) || !conn.connected
+    destroyOnRelease.delete(conn.id)
+    rawClient.release(shouldDestroy ? true : undefined)
+  }
+
+  const supervisedPool = createSupervisedSuitePool({
+    context,
+    resource: { acquire, inspect, release },
+    timeouts: options.timeouts ?? { acquireMs: 5_000, verifyMs: 5_000, drainMs: 5_000 },
+    signal: options.signal,
+    now: options.now,
+  })
+
+  const query = async <R extends QueryResultRow = QueryResultRow>(
+    queryTextOrConfig: string | QueryConfig,
+    values?: unknown[],
+  ): Promise<QueryResult<R>> =>
+    await supervisedPool.withClient(async (conn) => {
+      const rawClient = resolveTrackedClient(conn.id)
+      return await supervisedPool.executeSupervisedQuery(conn, extractSqlText(queryTextOrConfig), () =>
+        runRawQuery<R>(rawClient, queryTextOrConfig, values),
+      )
+    })
+
+  const connect = (): Promise<SupervisedPgPoolClient> =>
+    new Promise<SupervisedPgPoolClient>((resolveReady, rejectReady) => {
+      let handedOver = false
+      let released = false
+      let settleRelease: (() => void) | null = null
+      const releasedPromise = new Promise<void>((resolve) => {
+        settleRelease = resolve
+      })
+
+      const checkout = supervisedPool.withClient(async (conn) => {
+        const rawClient = resolveTrackedClient(conn.id)
+        const client: SupervisedPgPoolClient = {
+          query: async <R extends QueryResultRow = QueryResultRow>(
+            queryTextOrConfig: string | QueryConfig,
+            values?: unknown[],
+          ): Promise<QueryResult<R>> => {
+            if (released) {
+              throw new SupervisedRuntimeError('SUPERVISED_ADMISSION_CLOSED')
+            }
+            return await supervisedPool.executeSupervisedQuery(conn, extractSqlText(queryTextOrConfig), () =>
+              runRawQuery<R>(rawClient, queryTextOrConfig, values),
+            )
+          },
+          release: (err?: boolean | Error): void => {
+            if (released) return
+            released = true
+            if (err === true || err instanceof Error) {
+              destroyOnRelease.add(conn.id)
+            }
+            const resolve = settleRelease
+            settleRelease = null
+            resolve?.()
+          },
+        }
+        handedOver = true
+        resolveReady(client)
+        await releasedPromise
+      })
+
+      // A checkout rejection BEFORE the client is handed over rejects the
+      // connect() promise with that same error. After the handover the only
+      // consumer is the release bookkeeping above, so a late rejection is
+      // swallowed here to never surface as an unhandled rejection.
+      void checkout.then(
+        () => undefined,
+        (error: unknown) => {
+          if (handedOver) return
+          rejectReady(
+            error instanceof Error
+              ? error
+              : new Error('The supervised pool checkout failed before the client was handed over.'),
+          )
+        },
+      )
+    })
+
+  // Idempotent: repeated end() calls — a normal close racing a supervised
+  // drain — share one drain + raw pool teardown and return the same promise.
+  let endPromise: Promise<void> | null = null
+  const end = (): Promise<void> => {
+    if (endPromise === null) {
+      endPromise = (async (): Promise<void> => {
+        await supervisedPool.drain()
+        await rawPool.end()
+      })()
+    }
+    return endPromise
+  }
+
+  return {
+    databaseName: lease.databaseName,
+    context,
+    supervisedPool,
+    pool: { connect, query, end },
+    end,
   }
 }

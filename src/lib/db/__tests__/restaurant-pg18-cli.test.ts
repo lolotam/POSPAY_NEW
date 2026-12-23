@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {
+  assertJestReportProvesExecutedPass,
   buildSupervisedWorkerEnv,
   createLocalPg18DriverHooks,
   isDirectCliRun,
@@ -33,6 +34,7 @@ import type {
   PhysicalEvidence,
   ResourceLifecycle,
 } from '../test-support/restaurant-019-verified-pool'
+import type { PoolConfig, QueryArrayConfig, QueryConfig, QueryResult, QueryResultRow } from 'pg'
 import {
   ALLOWED_PG18_SUITES,
   FORBIDDEN_RAW_URL_ENV_KEYS,
@@ -40,9 +42,13 @@ import {
   SupervisedRuntimeError,
   assertNoRawUrlEnv,
   assertSupervisedSqlSafe,
+  createSupervisedPgPool,
   createSupervisedSuitePool,
+  hasSupervisedEnvMarkers,
   resolveSupervisedSuiteContext,
   runSuiteLocalAdminHook,
+  type PgPoolClientLike,
+  type PgPoolLike,
 } from '../test-support/restaurant-pg18-supervised-runtime'
 
 const GIB = 1024 ** 3
@@ -394,7 +400,9 @@ interface RecordedQuery {
 
 function makeFakePgDriver(
   responder: (sql: string, values?: readonly unknown[]) => Array<Record<string, unknown>>,
+  options?: { defaultInstanceIdentity?: boolean },
 ) {
+  const defaultInstanceIdentity = options?.defaultInstanceIdentity ?? true
   const queries: RecordedQuery[] = []
   const listeners: Record<'error' | 'end', Set<() => void>> = {
     error: new Set<() => void>(),
@@ -410,6 +418,23 @@ function makeFakePgDriver(
     ): Promise<{ rows: R[] }> => {
       queries.push({ sql, values })
       const rows = responder(sql, values)
+      if (
+        defaultInstanceIdentity &&
+        rows.length === 0 &&
+        sql.includes('pg_control_system') &&
+        sql.includes('pg_postmaster_start_time') &&
+        sql.includes('inet_server_port')
+      ) {
+        return {
+          rows: [
+            {
+              cluster_id: CLUSTER_ID,
+              process_started_at: PROCESS_STARTED_AT,
+              local_port: LOCAL_PORT,
+            },
+          ] as unknown as R[],
+        }
+      }
       return { rows: rows as R[] }
     },
     end,
@@ -2101,5 +2126,817 @@ describe('restaurant-pg18-cli supervised lifecycle and fault injection', () => {
         expect(driver.queries.filter((q) => q.sql.startsWith('DROP DATABASE '))).toHaveLength(0)
       },
     )
+  })
+
+  describe('8. Supervised env markers and createSupervisedPgPool facade (Codex P1 #1)', () => {
+    interface FakeSupervisedPoolIdentity {
+      cluster_id: string
+      server_version: string
+      process_started_at: string
+      local_port: number
+      database_name: string
+      database_oid: number
+      owner_role: string
+      effective_role: string
+    }
+
+    function makeValidIdentityRow(
+      overrides: Partial<FakeSupervisedPoolIdentity> = {},
+    ): FakeSupervisedPoolIdentity {
+      return {
+        cluster_id: CLUSTER_ID,
+        server_version: SERVER_VERSION,
+        process_started_at: PROCESS_STARTED_AT,
+        local_port: LOCAL_PORT,
+        database_name: GENERATED_DB,
+        database_oid: CREATED_DB_OID,
+        owner_role: OWNER_ROLE,
+        effective_role: WORKER_ROLE,
+        ...overrides,
+      }
+    }
+
+    function isSupervisedIdentitySql(sql: string): boolean {
+      return (
+        sql.includes('pg_control_system') &&
+        sql.includes('pg_postmaster_start_time') &&
+        sql.includes('inet_server_port') &&
+        sql.includes('pg_get_userbyid')
+      )
+    }
+
+    function makeFakeSupervisedPool(options?: {
+      identity?: FakeSupervisedPoolIdentity | (() => FakeSupervisedPoolIdentity)
+      onQuery?: (
+        queryTextOrConfig: string | QueryConfig,
+        values?: unknown[],
+      ) => QueryResultRow[]
+      events?: string[]
+    }) {
+      const capturedConfigs: PoolConfig[] = []
+      const recordedQueries: Array<{ query: string | QueryConfig; values: unknown[] | undefined }> = []
+      const releaseCalls: Array<boolean | Error | undefined> = []
+      const identityQueries: string[] = []
+      const connect = jest.fn(async (): Promise<PgPoolClientLike> => {
+        const listeners: Record<'error' | 'end', Set<(...args: unknown[]) => void>> = {
+          error: new Set(),
+          end: new Set(),
+        }
+        const client: PgPoolClientLike = {
+          query: async <R extends QueryResultRow = QueryResultRow>(
+            queryTextOrConfig: string | QueryConfig,
+            values?: unknown[],
+          ): Promise<QueryResult<R>> => {
+            const sql = typeof queryTextOrConfig === 'string' ? queryTextOrConfig : queryTextOrConfig.text
+            if (isSupervisedIdentitySql(sql)) {
+              identityQueries.push(sql)
+              const row =
+                typeof options?.identity === 'function'
+                  ? options.identity()
+                  : (options?.identity ?? makeValidIdentityRow())
+              return {
+                rows: [row] as unknown as R[],
+                command: 'SELECT',
+                rowCount: 1,
+                oid: 0,
+                fields: [],
+              }
+            }
+            recordedQueries.push({ query: queryTextOrConfig, values })
+            const rows = options?.onQuery ? options.onQuery(queryTextOrConfig, values) : []
+            return {
+              rows: rows as R[],
+              command: 'SELECT',
+              rowCount: rows.length,
+              oid: 0,
+              fields: [],
+            }
+          },
+          release: (err?: boolean | Error): void => {
+            releaseCalls.push(err)
+            options?.events?.push('rawClient.release')
+          },
+          on: (event, listener) => {
+            listeners[event].add(listener)
+            return client
+          },
+          removeListener: (event, listener) => {
+            listeners[event].delete(listener)
+            return client
+          },
+        }
+        return client
+      })
+      const end = jest.fn(async (): Promise<void> => {
+        options?.events?.push('rawPool.end')
+      })
+      const createPool = jest.fn((config: PoolConfig): PgPoolLike => {
+        capturedConfigs.push(config)
+        return { connect, end }
+      })
+      return {
+        createPool,
+        capturedConfigs,
+        recordedQueries,
+        identityQueries,
+        releaseCalls,
+        connect,
+        end,
+      }
+    }
+
+    it('hasSupervisedEnvMarkers returns false for empty, undefined, and unrelated env and true for whitespace-only markers', () => {
+      expect(hasSupervisedEnvMarkers({})).toBe(false)
+      expect(hasSupervisedEnvMarkers({ PATH: '/usr/bin', DATABASE_URL_TEST: 'local-placeholder' })).toBe(false)
+      const emptyEnv: Record<string, string | undefined> = {}
+      const undefinedEnv: Record<string, string | undefined> = {}
+      for (const key of Object.values(SUPERVISED_ENV_KEYS)) {
+        emptyEnv[key] = ''
+        undefinedEnv[key] = undefined
+      }
+      expect(hasSupervisedEnvMarkers(emptyEnv)).toBe(false)
+      expect(hasSupervisedEnvMarkers(undefinedEnv)).toBe(false)
+      for (const key of Object.values(SUPERVISED_ENV_KEYS)) {
+        expect(hasSupervisedEnvMarkers({ [key]: '   ' })).toBe(true)
+      }
+    })
+
+    const supervisedEnvKeyList: readonly string[] = Object.values(SUPERVISED_ENV_KEYS)
+
+    it.each<string>(supervisedEnvKeyList)(
+      'hasSupervisedEnvMarkers returns true when %s is set individually',
+      (envKey) => {
+        expect(hasSupervisedEnvMarkers({ [envKey]: '1' })).toBe(true)
+      },
+    )
+
+    it('assertJestReportProvesExecutedPass accepts valid executed pass reports and rejects invalid shapes', () => {
+      const validReport = {
+        success: true,
+        numFailedTests: 0,
+        numFailedTestSuites: 0,
+        numPassedTests: 14,
+        numPendingTests: 0,
+      }
+      expect(() => assertJestReportProvesExecutedPass(validReport)).not.toThrow()
+
+      const invalidReports: readonly unknown[] = [
+        null,
+        [],
+        { ...validReport, success: false },
+        { ...validReport, numFailedTests: 1 },
+        { ...validReport, numFailedTestSuites: 1 },
+        { ...validReport, numPassedTests: 0 },
+        { ...validReport, numPendingTests: 1 },
+        { ...validReport, numPassedTests: 1.5 },
+      ]
+      for (const invalidReport of invalidReports) {
+        expect(() => assertJestReportProvesExecutedPass(invalidReport)).toThrow()
+      }
+    })
+
+    it('configures discrete loopback PoolConfig with no connectionString and verifies identity on query and connect', async () => {
+      const fake = makeFakeSupervisedPool({
+        onQuery: (queryTextOrConfig, values) => {
+          const isArrayMode =
+            typeof queryTextOrConfig !== 'string' &&
+            'rowMode' in queryTextOrConfig &&
+            queryTextOrConfig.rowMode === 'array'
+          const effectiveValues: readonly unknown[] | undefined =
+            values ?? (typeof queryTextOrConfig !== 'string' ? queryTextOrConfig.values : undefined)
+          if (isArrayMode) {
+            return [[effectiveValues?.[0] ?? 1]] as unknown as QueryResultRow[]
+          }
+          return [{ ok: 1, val: effectiveValues?.[0] ?? null }]
+        },
+      })
+      const handle = createSupervisedPgPool({
+        env: makeSupervisedEnv(),
+        expectedSuite: DEFAULT_SUITE,
+        max: 2,
+        statementTimeoutMs: 15_000,
+        now: () => BASE_NOW_MS,
+        createPool: fake.createPool,
+      })
+
+      expect(fake.createPool).toHaveBeenCalledTimes(1)
+      expect(fake.capturedConfigs[0]).toEqual({
+        host: '127.0.0.1',
+        port: LOCAL_PORT,
+        database: GENERATED_DB,
+        user: WORKER_ROLE,
+        max: 2,
+        statement_timeout: 15_000,
+      })
+      expect(fake.capturedConfigs[0]?.connectionString).toBeUndefined()
+      expect('connectionString' in (fake.capturedConfigs[0] ?? {})).toBe(false)
+      expect(handle.databaseName).toBe(GENERATED_DB)
+
+      const stringResult = await handle.pool.query<{ ok: number; val: string }>('SELECT 1 AS ok, $1 AS val', ['hello'])
+      expect(stringResult.rows).toEqual([{ ok: 1, val: 'hello' }])
+      expect(fake.identityQueries).toHaveLength(1)
+
+      const arrayConfig: QueryArrayConfig = {
+        text: 'SELECT $1::int AS n',
+        values: [42],
+        rowMode: 'array',
+      }
+      const configResult = await handle.pool.query(arrayConfig)
+      expect(configResult.rows).toEqual([[42]])
+      expect(fake.recordedQueries[1]?.query).toBe(arrayConfig)
+      expect(fake.identityQueries).toHaveLength(2)
+
+      const client = await handle.pool.connect()
+      expect(fake.identityQueries).toHaveLength(3)
+      const clientRes = await client.query<{ ok: number; val: number }>('SELECT 1 AS ok, $1::int AS val', [7])
+      expect(clientRes.rows).toEqual([{ ok: 1, val: 7 }])
+      client.release()
+      client.release()
+
+      await expect(client.query('SELECT 1')).rejects.toMatchObject({
+        name: 'SupervisedRuntimeError',
+        code: 'SUPERVISED_ADMISSION_CLOSED',
+      })
+
+      await handle.end()
+      await handle.end()
+      expect(fake.end).toHaveBeenCalledTimes(1)
+    })
+
+    it('rejects mismatched expectedSuite with UNLISTED_SUITE_REJECTED before constructing raw pool', () => {
+      const fake = makeFakeSupervisedPool()
+      let caught: unknown = null
+      try {
+        createSupervisedPgPool({
+          env: makeSupervisedEnv(),
+          expectedSuite: 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts',
+          now: () => BASE_NOW_MS,
+          createPool: fake.createPool,
+        })
+      } catch (error) {
+        caught = error
+      }
+      expect(caught).toBeInstanceOf(SupervisedRuntimeError)
+      expect((caught as SupervisedRuntimeError).code).toBe('UNLISTED_SUITE_REJECTED')
+      expect(fake.createPool).not.toHaveBeenCalled()
+    })
+
+    const liveIdentityDriftCases: ReadonlyArray<
+      readonly [keyof FakeSupervisedPoolIdentity, string | number]
+    > = [
+      ['cluster_id', 'drifted-cluster'],
+      ['process_started_at', '2026-12-23T08:00:00.000Z'],
+      ['local_port', LOCAL_PORT + 1],
+      ['database_oid', CREATED_DB_OID + 99],
+      ['effective_role', 'drifted_worker'],
+    ]
+
+    it.each(liveIdentityDriftCases)(
+      'rejects live identity drift on %s for both pool.query and pool.connect and destroys failed physical clients',
+      async (field, driftedValue) => {
+        const driftedIdentity = makeValidIdentityRow({ [field]: driftedValue })
+
+        const queryFake = makeFakeSupervisedPool({ identity: driftedIdentity })
+        const queryHandle = createSupervisedPgPool({
+          env: makeSupervisedEnv(),
+          expectedSuite: DEFAULT_SUITE,
+          now: () => BASE_NOW_MS,
+          createPool: queryFake.createPool,
+        })
+
+        await expect(queryHandle.pool.query('SELECT 1')).rejects.toThrow()
+        expect(queryFake.identityQueries).toHaveLength(1)
+        expect(queryFake.recordedQueries).toHaveLength(0)
+        expect(queryFake.releaseCalls).toHaveLength(1)
+        expect(queryFake.releaseCalls).toContain(true)
+        await queryHandle.end()
+
+        const connectFake = makeFakeSupervisedPool({ identity: driftedIdentity })
+        const connectHandle = createSupervisedPgPool({
+          env: makeSupervisedEnv(),
+          expectedSuite: DEFAULT_SUITE,
+          now: () => BASE_NOW_MS,
+          createPool: connectFake.createPool,
+        })
+
+        await expect(connectHandle.pool.connect()).rejects.toThrow()
+        expect(connectFake.identityQueries).toHaveLength(1)
+        expect(connectFake.recordedQueries).toHaveLength(0)
+        expect(connectFake.releaseCalls).toHaveLength(1)
+        expect(connectFake.releaseCalls).toContain(true)
+        await connectHandle.end()
+      },
+    )
+
+    const forbiddenAdminSqlCases: ReadonlyArray<string> = [
+      'CREATE DATABASE qa_forbidden',
+      'DROP DATABASE qa_forbidden',
+      'ALTER DATABASE qa_forbidden RESET ALL',
+    ]
+
+    it.each(forbiddenAdminSqlCases)(
+      'blocks %s on both pool.query and client.query without reaching raw pool',
+      async (sql) => {
+        const fake = makeFakeSupervisedPool()
+        const handle = createSupervisedPgPool({
+          env: makeSupervisedEnv(),
+          expectedSuite: DEFAULT_SUITE,
+          now: () => BASE_NOW_MS,
+          createPool: fake.createPool,
+        })
+
+        await expect(handle.pool.query(sql)).rejects.toMatchObject({
+          name: 'SupervisedRuntimeError',
+          code: 'SUITE_DB_ADMIN_FORBIDDEN_IN_SUPERVISED_MODE',
+        })
+
+        const client = await handle.pool.connect()
+        await expect(client.query(sql)).rejects.toMatchObject({
+          name: 'SupervisedRuntimeError',
+          code: 'SUITE_DB_ADMIN_FORBIDDEN_IN_SUPERVISED_MODE',
+        })
+        client.release()
+        expect(fake.recordedQueries).toHaveLength(0)
+        await handle.end()
+      },
+    )
+
+    it('rejects checkouts after lease expiry or abort signal', async () => {
+      let currentNow = BASE_NOW_MS
+      const fakeExpired = makeFakeSupervisedPool()
+      const expiredHandle = createSupervisedPgPool({
+        env: makeSupervisedEnv(),
+        expectedSuite: DEFAULT_SUITE,
+        now: () => currentNow,
+        createPool: fakeExpired.createPool,
+      })
+      currentNow = Date.parse(FUTURE_EXPIRY_ISO)
+      await expect(expiredHandle.pool.connect()).rejects.toMatchObject({
+        name: 'SupervisedRuntimeError',
+        code: 'SUPERVISED_LEASE_EXPIRED',
+      })
+      await expect(expiredHandle.pool.query('SELECT 1')).rejects.toMatchObject({
+        name: 'SupervisedRuntimeError',
+        code: 'SUPERVISED_LEASE_EXPIRED',
+      })
+      expect(fakeExpired.connect).not.toHaveBeenCalled()
+      await expiredHandle.end()
+
+      const controller = new AbortController()
+      const fakeAborted = makeFakeSupervisedPool()
+      const abortedHandle = createSupervisedPgPool({
+        env: makeSupervisedEnv(),
+        expectedSuite: DEFAULT_SUITE,
+        signal: controller.signal,
+        now: () => BASE_NOW_MS,
+        createPool: fakeAborted.createPool,
+      })
+      controller.abort()
+      await expect(abortedHandle.pool.connect()).rejects.toMatchObject({
+        name: 'SupervisedRuntimeError',
+        code: 'SUPERVISED_RUN_CANCELLED',
+      })
+      await expect(abortedHandle.pool.query('SELECT 1')).rejects.toMatchObject({
+        name: 'SupervisedRuntimeError',
+        code: 'SUPERVISED_RUN_CANCELLED',
+      })
+      expect(fakeAborted.connect).not.toHaveBeenCalled()
+      await abortedHandle.end()
+    })
+
+    it('pool.end() waits for checked-out connect() client to release before closing rawPool', async () => {
+      const events: string[] = []
+      const fake = makeFakeSupervisedPool({ events })
+      const handle = createSupervisedPgPool({
+        env: makeSupervisedEnv(),
+        expectedSuite: DEFAULT_SUITE,
+        timeouts: { acquireMs: 500, verifyMs: 500, drainMs: 500 },
+        now: () => BASE_NOW_MS,
+        createPool: fake.createPool,
+      })
+
+      const client = await handle.pool.connect()
+      events.push('end:start')
+      const endPromise = handle.end().then(() => {
+        events.push('end:done')
+      })
+
+      await delayMs(25)
+      expect(fake.end).not.toHaveBeenCalled()
+      events.push('caller.release')
+      client.release()
+      await endPromise
+
+      expect(fake.end).toHaveBeenCalledTimes(1)
+      expect(events.indexOf('end:start')).toBeLessThan(events.indexOf('caller.release'))
+      expect(events.indexOf('caller.release')).toBeLessThan(events.indexOf('rawClient.release'))
+      expect(events.indexOf('rawClient.release')).toBeLessThan(events.indexOf('rawPool.end'))
+      expect(events.indexOf('rawPool.end')).toBeLessThan(events.indexOf('end:done'))
+    })
+  })
+
+  describe('9. Supervisor workerMs and overallMs deadlines during hung worker (Codex P1 #2)', () => {
+    it('stops admission, cancels worker 1x, drains 1x, and retains with 0 drops on workerMs timeout', async () => {
+      const workerBlocker = deferred<void>()
+      let workerStarted = false
+      const stopAdmission = jest.fn()
+      const cancelWorker = jest.fn(async () => undefined)
+      const { hooks } = makeSyntheticHooks({
+        runWorker: jest.fn(async () => {
+          workerStarted = true
+          await workerBlocker.promise
+        }),
+      })
+      const shortWorkerPlan = makePlanDoc({
+        leaseExpiresAt: FUTURE_EXPIRY_ISO,
+        plan: makePlan({
+          timeouts: {
+            overallMs: 5_000,
+            acquireMs: 500,
+            verifyMs: 500,
+            createMs: 500,
+            workerMs: 20,
+            drainMs: 200,
+            cleanupMs: 500,
+          },
+        }),
+      })
+
+      let res: Pg18CliResult
+      try {
+        res = await runPg18Cli({
+          argv: makeValidArgv(),
+          env: {},
+          deps: {
+            loadPlan: async () => shortWorkerPlan,
+            createHooks: () => hooks,
+            stopAdmission,
+            cancelWorker,
+          },
+          now: () => BASE_NOW_MS,
+        })
+      } finally {
+        workerBlocker.resolve()
+      }
+
+      expect(workerStarted).toBe(true)
+      expect(res.result?.failure?.code).toBe('DEADLINE_EXCEEDED')
+      expect(res.exitCode).toBe(1)
+      expect(res.ok).toBe(false)
+      expect(res.quarantine.quarantined).toBe(true)
+      expect(res.admissionStopped).toBe(true)
+      expect(res.workerCancelled).toBe(true)
+      expect(res.drainCompleted).toBe(true)
+      expect(stopAdmission).toHaveBeenCalledTimes(1)
+      expect(cancelWorker).toHaveBeenCalledTimes(1)
+      expect(hooks.drain).toHaveBeenCalledTimes(1)
+      expect(hooks.dropDatabase).not.toHaveBeenCalled()
+    })
+
+    it('stops admission, cancels worker 1x, drains 1x, and retains with 0 drops on overallMs timeout', async () => {
+      const workerBlocker = deferred<void>()
+      let workerStarted = false
+      const stopAdmission = jest.fn()
+      const cancelWorker = jest.fn(async () => undefined)
+      const { hooks } = makeSyntheticHooks({
+        runWorker: jest.fn(async () => {
+          workerStarted = true
+          await workerBlocker.promise
+        }),
+      })
+      const shortOverallPlan = makePlanDoc({
+        leaseExpiresAt: FUTURE_EXPIRY_ISO,
+        plan: makePlan({
+          timeouts: {
+            overallMs: 200,
+            acquireMs: 500,
+            verifyMs: 500,
+            createMs: 500,
+            workerMs: 5_000,
+            drainMs: 200,
+            cleanupMs: 500,
+          },
+        }),
+      })
+
+      let res: Pg18CliResult
+      try {
+        res = await runPg18Cli({
+          argv: makeValidArgv(),
+          env: {},
+          deps: {
+            loadPlan: async () => shortOverallPlan,
+            createHooks: () => hooks,
+            stopAdmission,
+            cancelWorker,
+          },
+          now: () => BASE_NOW_MS,
+        })
+      } finally {
+        workerBlocker.resolve()
+      }
+
+      expect(workerStarted).toBe(true)
+      expect(res.result?.failure?.code).toBe('DEADLINE_EXCEEDED')
+      expect(res.exitCode).toBe(1)
+      expect(res.ok).toBe(false)
+      expect(res.quarantine.quarantined).toBe(true)
+      expect(res.admissionStopped).toBe(true)
+      expect(res.workerCancelled).toBe(true)
+      expect(res.drainCompleted).toBe(true)
+      expect(stopAdmission).toHaveBeenCalledTimes(1)
+      expect(cancelWorker).toHaveBeenCalledTimes(1)
+      expect(hooks.drain).toHaveBeenCalledTimes(1)
+      expect(hooks.dropDatabase).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('10. inspectAdmin observes live identity and never echoes options.plan (Codex P1 #3)', () => {
+    interface LiveIdentityValues {
+      cluster_id: string
+      process_started_at: string
+      local_port: number
+    }
+
+    function makeIdentityResponder(live: LiveIdentityValues) {
+      return (sql: string): Array<Record<string, unknown>> => {
+        if (sql.includes('pg_backend_pid')) return [{ pid: 9001 }]
+        if (sql.includes('AS present FROM pg_stat_activity')) return [{ present: 1 }]
+        if (sql.includes('current_database() AS name')) return [{ name: ADMIN_DB, oid: ADMIN_DB_OID }]
+        if (sql.includes('current_user AS role')) return [{ role: ADMIN_ROLE }]
+        if (sql === 'SHOW server_version') return [{ server_version: SERVER_VERSION }]
+        if (sql.includes('has_database_privilege')) {
+          return [{
+            p_connect: true,
+            p_create: true,
+            p_temp: true,
+            rolsuper: false,
+            rolcreaterole: false,
+            rolcreatedb: true,
+          }]
+        }
+        if (
+          sql.includes('pg_control_system') &&
+          sql.includes('pg_postmaster_start_time') &&
+          sql.includes('inet_server_port')
+        ) {
+          return [{ ...live }]
+        }
+        return []
+      }
+    }
+
+    const liveDriftCases: ReadonlyArray<
+      readonly [keyof LiveIdentityValues, keyof InstanceObservation, string | number]
+    > = [
+      ['process_started_at', 'processStartedAt', '2026-12-23T11:45:00.000Z'],
+      ['cluster_id', 'clusterId', 'cluster-restarted-other'],
+      ['local_port', 'localPort', 55433],
+    ]
+
+    it.each(liveDriftCases)(
+      'rejects inspectAdmin when live %s mismatches observeInstance and returns live values when matched',
+      async (sqlField, instanceField, driftedValue) => {
+        const liveIdentity: LiveIdentityValues = {
+          cluster_id: CLUSTER_ID,
+          process_started_at: PROCESS_STARTED_AT,
+          local_port: LOCAL_PORT,
+          [sqlField]: driftedValue,
+        }
+
+        const mismatchDriver = makeFakePgDriver(makeIdentityResponder(liveIdentity), {
+          defaultInstanceIdentity: false,
+        })
+        const mismatchHooks = createLocalPg18DriverHooks({
+          plan: makePlan(),
+          host: '127.0.0.1',
+          port: LOCAL_PORT,
+          adminDatabase: ADMIN_DB,
+          adminUser: ADMIN_ROLE,
+          workerUser: WORKER_ROLE,
+          leaseExpiresAt: FUTURE_EXPIRY_ISO,
+          suite: DEFAULT_SUITE,
+          tz: 'UTC',
+          baseEnv: { PATH: '/usr/bin' },
+          createClient: mismatchDriver.createClient,
+          observeSource: async () => makeSourceObservation(),
+          observeLease: async () => makeLeaseObservation(),
+          observeInstance: async () => makeInstanceObservation(),
+          requestCleanupGrant: async (target) => makeGrant(target),
+          runWorker: async () => undefined,
+        })
+        const mismatchAdmin = await mismatchHooks.acquireAdmin()
+        await expect(mismatchHooks.inspectAdmin(mismatchAdmin)).rejects.toThrow()
+        expect(mismatchDriver.queries.filter((q) => q.sql.startsWith('CREATE DATABASE '))).toHaveLength(0)
+
+        const matchedObservation = makeInstanceObservation({ [instanceField]: driftedValue })
+        const matchedDriver = makeFakePgDriver(makeIdentityResponder(liveIdentity), {
+          defaultInstanceIdentity: false,
+        })
+        const matchedHooks = createLocalPg18DriverHooks({
+          plan: makePlan(),
+          host: '127.0.0.1',
+          port: LOCAL_PORT,
+          adminDatabase: ADMIN_DB,
+          adminUser: ADMIN_ROLE,
+          workerUser: WORKER_ROLE,
+          leaseExpiresAt: FUTURE_EXPIRY_ISO,
+          suite: DEFAULT_SUITE,
+          tz: 'UTC',
+          baseEnv: { PATH: '/usr/bin' },
+          createClient: matchedDriver.createClient,
+          observeSource: async () => makeSourceObservation(),
+          observeLease: async () => makeLeaseObservation(),
+          observeInstance: async () => matchedObservation,
+          requestCleanupGrant: async (target) => makeGrant(target),
+          runWorker: async () => undefined,
+        })
+        const matchedAdmin = await matchedHooks.acquireAdmin()
+        const inspected = await matchedHooks.inspectAdmin(matchedAdmin)
+        expect(inspected.clusterId).toBe(liveIdentity.cluster_id)
+        expect(inspected.processStartedAt).toBe(liveIdentity.process_started_at)
+        expect(inspected.localPort).toBe(liveIdentity.local_port)
+        await matchedHooks.releaseAdmin(matchedAdmin)
+
+        const supervisedRes = await superviseRestaurant019({ plan: makePlan(), hooks: matchedHooks })
+        expect(supervisedRes.ok).toBe(false)
+        expect(['ADMIN_EVIDENCE_REJECTED', 'INSTANCE_EVIDENCE_REJECTED']).toContain(supervisedRes.failure?.code)
+        expect(matchedDriver.queries.filter((q) => q.sql.startsWith('CREATE DATABASE '))).toHaveLength(0)
+      },
+    )
+
+    const driftedPidCases: ReadonlyArray<readonly ['processId' | 'localPortOwnerPid', number]> = [
+      ['processId', 77001],
+      ['localPortOwnerPid', 77002],
+    ]
+
+    it.each(driftedPidCases)(
+      'inspectAdmin returns observed %s instead of options.plan and creates 0 databases',
+      async (pidField, driftedPid) => {
+        const liveIdentity: LiveIdentityValues = {
+          cluster_id: CLUSTER_ID,
+          process_started_at: PROCESS_STARTED_AT,
+          local_port: LOCAL_PORT,
+        }
+        const driver = makeFakePgDriver(makeIdentityResponder(liveIdentity), {
+          defaultInstanceIdentity: false,
+        })
+        const hooks = createLocalPg18DriverHooks({
+          plan: makePlan(),
+          host: '127.0.0.1',
+          port: LOCAL_PORT,
+          adminDatabase: ADMIN_DB,
+          adminUser: ADMIN_ROLE,
+          workerUser: WORKER_ROLE,
+          leaseExpiresAt: FUTURE_EXPIRY_ISO,
+          suite: DEFAULT_SUITE,
+          tz: 'UTC',
+          baseEnv: { PATH: '/usr/bin' },
+          createClient: driver.createClient,
+          observeSource: async () => makeSourceObservation(),
+          observeLease: async () => makeLeaseObservation(),
+          observeInstance: async () => makeInstanceObservation({ [pidField]: driftedPid }),
+          requestCleanupGrant: async (target) => makeGrant(target),
+          runWorker: async () => undefined,
+        })
+
+        const admin = await hooks.acquireAdmin()
+        const inspected = await hooks.inspectAdmin(admin)
+        expect(inspected[pidField]).toBe(driftedPid)
+        await hooks.releaseAdmin(admin)
+
+        const supervisedRes = await superviseRestaurant019({ plan: makePlan(), hooks })
+        expect(supervisedRes.ok).toBe(false)
+        expect(['ADMIN_EVIDENCE_REJECTED', 'INSTANCE_EVIDENCE_REJECTED']).toContain(supervisedRes.failure?.code)
+        expect(driver.queries.filter((q) => q.sql.startsWith('CREATE DATABASE '))).toHaveLength(0)
+      },
+    )
+  })
+
+  describe('11. Pre-create cancel and lease expiry guards (Codex P2 #4)', () => {
+    it('aborts inside Round 1 observeSource without calling acquireAdmin, createDatabase, runWorker, or dropDatabase', async () => {
+      const controller = new AbortController()
+      const { hooks } = makeSyntheticHooks({
+        observeSource: jest.fn(async (): Promise<SourceObservation> => {
+          controller.abort()
+          return makeSourceObservation()
+        }),
+      })
+
+      const res = await runPg18Cli({
+        argv: makeValidArgv(),
+        env: {},
+        deps: { loadPlan: async () => makePlanDoc(), createHooks: () => hooks },
+        signal: controller.signal,
+        now: () => BASE_NOW_MS,
+      })
+
+      expect(res.exitCode).toBe(1)
+      expect(res.ok).toBe(false)
+      expect(res.cancelled).toBe(true)
+      expect(res.admissionStopped).toBe(true)
+      expect(hooks.acquireAdmin).not.toHaveBeenCalled()
+      expect(hooks.createDatabase).not.toHaveBeenCalled()
+      expect(hooks.runWorker).not.toHaveBeenCalled()
+      expect(hooks.dropDatabase).not.toHaveBeenCalled()
+    })
+
+    it('aborts inside acquireAdmin without calling createDatabase or dropDatabase and releases admin 1x', async () => {
+      const controller = new AbortController()
+      const { admin, hooks } = makeSyntheticHooks({
+        acquireAdmin: jest.fn(async (): Promise<AdminConnection> => {
+          controller.abort()
+          return admin
+        }),
+      })
+
+      const res = await runPg18Cli({
+        argv: makeValidArgv(),
+        env: {},
+        deps: { loadPlan: async () => makePlanDoc(), createHooks: () => hooks },
+        signal: controller.signal,
+        now: () => BASE_NOW_MS,
+      })
+
+      expect(res.exitCode).toBe(1)
+      expect(res.ok).toBe(false)
+      expect(res.cancelled).toBe(true)
+      expect(res.admissionStopped).toBe(true)
+      expect(hooks.acquireAdmin).toHaveBeenCalledTimes(1)
+      expect(hooks.createDatabase).not.toHaveBeenCalled()
+      expect(hooks.releaseAdmin).toHaveBeenCalledTimes(1)
+      expect(hooks.dropDatabase).not.toHaveBeenCalled()
+    })
+
+    it('aborts inside inspectAdmin without calling createDatabase or dropDatabase and releases admin 1x', async () => {
+      const controller = new AbortController()
+      const { hooks } = makeSyntheticHooks({
+        inspectAdmin: jest.fn(async (): Promise<AdminObservation> => {
+          controller.abort()
+          return makeAdminObservation()
+        }),
+      })
+
+      const res = await runPg18Cli({
+        argv: makeValidArgv(),
+        env: {},
+        deps: { loadPlan: async () => makePlanDoc(), createHooks: () => hooks },
+        signal: controller.signal,
+        now: () => BASE_NOW_MS,
+      })
+
+      expect(res.exitCode).toBe(1)
+      expect(res.ok).toBe(false)
+      expect(res.cancelled).toBe(true)
+      expect(res.admissionStopped).toBe(true)
+      expect(hooks.inspectAdmin).toHaveBeenCalledTimes(1)
+      expect(hooks.createDatabase).not.toHaveBeenCalled()
+      expect(hooks.releaseAdmin).toHaveBeenCalledTimes(1)
+      expect(hooks.dropDatabase).not.toHaveBeenCalled()
+    })
+
+    it('stops with expired: true and 0 create/drop calls when lease expires during observeSource or acquireAdmin', async () => {
+      const expiresAtMs = Date.parse(FUTURE_EXPIRY_ISO)
+
+      let observeNow = BASE_NOW_MS
+      const duringObserve = makeSyntheticHooks({
+        observeSource: jest.fn(async (): Promise<SourceObservation> => {
+          observeNow = expiresAtMs + 1
+          return makeSourceObservation()
+        }),
+      })
+      const observeRes = await runPg18Cli({
+        argv: makeValidArgv(),
+        env: {},
+        deps: { loadPlan: async () => makePlanDoc(), createHooks: () => duringObserve.hooks },
+        now: () => observeNow,
+      })
+      expect(observeRes.exitCode).toBe(1)
+      expect(observeRes.ok).toBe(false)
+      expect(observeRes.expired).toBe(true)
+      expect(duringObserve.hooks.acquireAdmin).not.toHaveBeenCalled()
+      expect(duringObserve.hooks.createDatabase).not.toHaveBeenCalled()
+      expect(duringObserve.hooks.dropDatabase).not.toHaveBeenCalled()
+
+      let acquireNow = BASE_NOW_MS
+      const duringAcquire = makeSyntheticHooks({
+        acquireAdmin: jest.fn(async (): Promise<AdminConnection> => {
+          acquireNow = expiresAtMs + 1
+          return duringAcquire.admin
+        }),
+      })
+      const acquireRes = await runPg18Cli({
+        argv: makeValidArgv(),
+        env: {},
+        deps: { loadPlan: async () => makePlanDoc(), createHooks: () => duringAcquire.hooks },
+        now: () => acquireNow,
+      })
+      expect(acquireRes.exitCode).toBe(1)
+      expect(acquireRes.ok).toBe(false)
+      expect(acquireRes.expired).toBe(true)
+      expect(duringAcquire.hooks.createDatabase).not.toHaveBeenCalled()
+      expect(duringAcquire.hooks.releaseAdmin).toHaveBeenCalledTimes(1)
+      expect(duringAcquire.hooks.dropDatabase).not.toHaveBeenCalled()
+    })
   })
 })

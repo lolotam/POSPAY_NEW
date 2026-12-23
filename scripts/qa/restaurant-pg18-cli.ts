@@ -35,6 +35,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client, type ClientConfig } from 'pg'
 import {
@@ -133,6 +134,31 @@ const SAFE_OS_ENV_KEYS: readonly string[] = Object.freeze([
 
 const SAFE_DATABASE_NAME_PATTERN = new RegExp(`^${REQUIRED_PG18_DATABASE_PREFIX}[0-9a-f]{32}$`)
 const SAFE_GENERIC_NAME_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/
+
+/**
+ * The exact postmaster start-time rendering shared by every live identity
+ * probe: UTC, millisecond precision, `Z` suffix. Every comparison between one
+ * live probe and another uses this same expression, so the rendered strings
+ * are byte-identical.
+ */
+const PG18_PROCESS_STARTED_AT_SQL =
+  `to_char(pg_postmaster_start_time() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+
+/**
+ * One live identity row observed over a short-lived client before the run
+ * starts: cluster id, server version, postmaster start time and local port.
+ */
+const PG18_INSTANCE_PROBE_SQL = `SELECT (SELECT system_identifier::text FROM pg_control_system()) AS cluster_id,
+  current_setting('server_version') AS server_version,
+  ${PG18_PROCESS_STARTED_AT_SQL} AS process_started_at,
+  inet_server_port()::int AS local_port`
+
+interface Pg18LiveIdentityRow {
+  cluster_id: string
+  server_version: string
+  process_started_at: string
+  local_port: number
+}
 
 const SUMMARY_CLEAN = 'Supervised run completed cleanly; no disposable database was retained.'
 const SUMMARY_REFUSED = 'The supervised run was refused before any disposable database was created.'
@@ -352,11 +378,12 @@ export interface LocalPg18DriverOptions {
  * Validation happens when this function is invoked — never at import time —
  * and the `pg` client is only constructed inside `acquireAdmin`.
  *
- * Identity fields the supervisor pins from the plan (clusterId, processId,
- * processStartedAt, localPort, localPortOwnerPid) are carried through the
- * signed plan; the session-verifiable fields are observed live over SQL
- * (pg_backend_pid, current_database, pg_database.oid, current_user,
- * SHOW server_version, pg_stat_activity). The admin connection itself is
+ * No identity field is echoed from the run plan: every inspection observes
+ * the live server over SQL on the pinned administration connection (cluster
+ * id via pg_control_system, postmaster start time, local port, server
+ * version, pg_backend_pid, current_database, pg_database.oid, current_user,
+ * pg_stat_activity) and re-checks the caller's instance observation against
+ * that live row before the run proceeds. The admin connection itself is
  * opened with no credentials: loopback trust auth, or the caller's
  * `createClient` factory.
  *
@@ -572,18 +599,62 @@ export function createLocalPg18DriverHooks(options: LocalPg18DriverOptions): Sup
       if (privileges.rolsuper === true) grantedPrivileges.push('SUPERUSER')
       if (privileges.rolcreaterole === true) grantedPrivileges.push('CREATEROLE')
       if (privileges.rolcreatedb === true) grantedPrivileges.push('CREATEDB')
+      // Codex P1 #3: the instance identity is observed live over the pinned
+      // administration connection — the run plan's expectedClusterId,
+      // expectedProcessId, expectedProcessStartedAt, expectedLocalPort and
+      // expectedLocalPortOwnerPid are never echoed as evidence.
+      const instanceIdentityRows = await adminQuery<{
+        cluster_id: string
+        process_started_at: string
+        local_port: number
+      }>(
+        `SELECT (SELECT system_identifier::text FROM pg_control_system()) AS cluster_id,
+          ${PG18_PROCESS_STARTED_AT_SQL} AS process_started_at,
+          inet_server_port()::int AS local_port`,
+      )
+      const instanceIdentity: { cluster_id: string; process_started_at: string; local_port: number } | undefined =
+        instanceIdentityRows[0]
+      if (
+        instanceIdentity === undefined ||
+        typeof instanceIdentity.cluster_id !== 'string' ||
+        instanceIdentity.cluster_id.length === 0 ||
+        typeof instanceIdentity.process_started_at !== 'string' ||
+        instanceIdentity.process_started_at.length === 0 ||
+        !Number.isInteger(instanceIdentity.local_port) ||
+        instanceIdentity.local_port < 1 ||
+        instanceIdentity.local_port > 65535
+      ) {
+        throw new Error(
+          'The live PostgreSQL instance identity could not be observed over the pinned administration connection.',
+        )
+      }
+      const liveInstance = await options.observeInstance()
+      if (
+        liveInstance.clusterId !== instanceIdentity.cluster_id ||
+        liveInstance.processStartedAt !== instanceIdentity.process_started_at ||
+        liveInstance.localPort !== instanceIdentity.local_port ||
+        liveInstance.serverVersion !== serverVersion ||
+        !Number.isInteger(liveInstance.processId) ||
+        liveInstance.processId <= 0 ||
+        !Number.isInteger(liveInstance.localPortOwnerPid) ||
+        liveInstance.localPortOwnerPid <= 0
+      ) {
+        throw new Error(
+          'The observed instance evidence does not match the live PostgreSQL server identity for this supervised run.',
+        )
+      }
       return {
         connectionId: `${adminObservationConnectionId ?? ''}:${backendPid}`,
-        clusterId: options.plan.expectedClusterId,
+        clusterId: instanceIdentity.cluster_id,
         serverVersion,
         databaseName: identityRow.name,
         databaseOid: identityRow.oid,
         effectiveRole,
         grantedPrivileges,
-        processId: options.plan.expectedProcessId,
-        processStartedAt: options.plan.expectedProcessStartedAt,
-        localPort: options.plan.expectedLocalPort,
-        localPortOwnerPid: options.plan.expectedLocalPortOwnerPid,
+        processId: liveInstance.processId,
+        processStartedAt: instanceIdentity.process_started_at,
+        localPort: instanceIdentity.local_port,
+        localPortOwnerPid: liveInstance.localPortOwnerPid,
       }
     },
 
@@ -815,6 +886,64 @@ function parsePlanDocument(raw: string): Pg18PlanDocument {
   return parsed
 }
 
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * Reads and parses the Jest JSON run report written through `--outputFile`.
+ * Every failure leaves through a fixed sanitized message; the report contents
+ * and the caught exception text are never echoed.
+ */
+const readJestReportRecord = async (reportPath: string): Promise<Record<string, unknown>> => {
+  let raw: string
+  try {
+    raw = await fsp.readFile(reportPath, 'utf8')
+  } catch {
+    throw new Error('The supervised Jest result report could not be read; the worker run is treated as failed.')
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('The supervised Jest result report is not valid JSON; the worker run is treated as failed.')
+  }
+  if (!isPlainRecord(parsed)) {
+    throw new Error('The supervised Jest result report is malformed; the worker run is treated as failed.')
+  }
+  return parsed
+}
+
+/**
+ * Codex P1 #1: a zero Jest exit code does not prove the supervised suite ran.
+ * A suite that skips every test (missing supervision markers, `describe.skip`)
+ * still exits 0. The JSON report must prove at least one executed passing
+ * test with zero failed tests, zero failed suites and zero pending tests —
+ * otherwise a skipped run would silently pass supervision.
+ */
+export const assertJestReportProvesExecutedPass = (report: unknown): void => {
+  // Fail closed on any non-record report shape with the same sanitized
+  // message: a malformed report can never prove an executed pass.
+  if (!isPlainRecord(report)) {
+    throw new Error(
+      'The supervised Jest worker proved no executed passing tests, or reported failures or skipped tests; the run is treated as failed.',
+    )
+  }
+  const isZeroCount = (value: unknown): boolean => typeof value === 'number' && value === 0
+  if (
+    report.success !== true ||
+    !isZeroCount(report.numFailedTests) ||
+    !isZeroCount(report.numFailedTestSuites) ||
+    typeof report.numPassedTests !== 'number' ||
+    !Number.isInteger(report.numPassedTests) ||
+    report.numPassedTests <= 0 ||
+    !isZeroCount(report.numPendingTests)
+  ) {
+    throw new Error(
+      'The supervised Jest worker proved no executed passing tests, or reported failures or skipped tests; the run is treated as failed.',
+    )
+  }
+}
+
 const readJsonObjectFile = async (filePath: string, label: string): Promise<Record<string, unknown>> => {
   let raw: string
   try {
@@ -848,6 +977,150 @@ const gitHeadRevision = async (cwd: string): Promise<string> =>
       resolve(trimmed)
     })
   })
+
+const parsePositiveInteger = (value: string): number | null => {
+  // Strict digits-only check BEFORE parseInt: `Number.parseInt` would silently
+  // accept trailing junk like `123abc`, and the PID/port callers below treat
+  // any non-exact integer as failed evidence.
+  if (!/^\d+$/.test(value)) return null
+  const parsed = Number.parseInt(value, 10)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+/**
+ * Runs a process and captures stdout as text. Failures always leave through a
+ * fixed sanitized message — the caught error and the tool output are never
+ * echoed, because they can carry host details.
+ */
+const execFileText = (command: string, args: readonly string[]): Promise<string> =>
+  new Promise<string>((resolve, reject) => {
+    execFile(command, [...args], { encoding: 'utf8' }, (error, stdout) => {
+      if (error !== null || typeof stdout !== 'string') {
+        reject(new Error('The live process probe failed for this supervised run.'))
+        return
+      }
+      resolve(stdout)
+    })
+  })
+
+/**
+ * Codex P1 #3: observes the live PID that owns the loopback TCP listener on
+ * the supervised port. Windows uses `netstat -ano` (IPv4 and IPv6 rows in one
+ * listing, so a `[::1]` listener is observed too). Only a strictly loopback
+ * local address — `127.0.0.1:port` or `[::1]:port` — qualifies; a wildcard
+ * `0.0.0.0` or `[::]` listener is refused. The row must report a LISTENING
+ * state or the locale-independent listener shape (foreign address
+ * `0.0.0.0:0` / `[::]:0`), so a localized state column on a non-English
+ * Windows host cannot hide a listener either. Fails closed when no positive
+ * integer owner PID is observed — the port owner is lease evidence, so it is
+ * never trusted from a static file.
+ */
+const observeLoopbackListenerPidWindows = async (port: number): Promise<number> => {
+  const output = await execFileText('netstat', ['-ano'])
+  for (const line of output.split(/\r?\n/)) {
+    const columns = line.trim().split(/\s+/)
+    if (columns.length < 5) continue
+    const proto = columns[0]
+    const localAddress = columns[1]
+    const foreignAddress = columns[2]
+    const state = columns[3]
+    const pidText = columns[columns.length - 1]
+    if (
+      proto.toUpperCase() === 'TCP' &&
+      (localAddress === `127.0.0.1:${port}` || localAddress === `[::1]:${port}`) &&
+      (state.toUpperCase() === 'LISTENING' ||
+        foreignAddress.toUpperCase() === '0.0.0.0:0' ||
+        foreignAddress.toUpperCase() === '[::]:0')
+    ) {
+      const pid = parsePositiveInteger(pidText)
+      if (pid !== null) return pid
+    }
+  }
+  throw new Error('The live loopback listener owner pid could not be observed on the supervised port.')
+}
+
+const observeLoopbackListenerPidUnix = async (port: number): Promise<number> => {
+  const ssPidPattern = /pid=(\d+)/
+  // Strictly loopback only: a wildcard `*:port` or `[::]:port` listener row is
+  // never accepted as lease evidence.
+  const ssLoopbackLocalAddresses: readonly string[] = [`127.0.0.1:${port}`, `[::1]:${port}`, `::1:${port}`]
+  try {
+    const output = await execFileText('ss', ['-H', '-ltnp'])
+    for (const line of output.split(/\r?\n/)) {
+      const columns = line.trim().split(/\s+/)
+      // `ss -H -ltnp` columns: State, Recv-Q, Send-Q, Local Address:Port, ...
+      const localAddress = columns[3]
+      if (!ssLoopbackLocalAddresses.includes(localAddress)) continue
+      const match = ssPidPattern.exec(line)
+      if (match !== null) {
+        const pid = parsePositiveInteger(match[1])
+        if (pid !== null) return pid
+      }
+    }
+  } catch {
+    // `ss` is not installed everywhere; the lsof probe below runs instead.
+  }
+  // lsof probes each loopback address explicitly, so a listener bound to
+  // 127.0.0.1 or [::1] is never conflated with a wildcard `*:port` listener.
+  // A failed probe — missing lsof, or no listener on that address, which lsof
+  // reports as a non-zero exit — falls through to the next address.
+  const lsofProbes: readonly (readonly string[])[] = [
+    ['-nP', `-iTCP@127.0.0.1:${port}`, '-sTCP:LISTEN', '-Fp'],
+    ['-nP', `-iTCP@[::1]:${port}`, '-sTCP:LISTEN', '-Fp'],
+  ]
+  for (const args of lsofProbes) {
+    try {
+      const output = await execFileText('lsof', args)
+      for (const line of output.split(/\r?\n/)) {
+        const match = /^p(\d+)$/.exec(line)
+        if (match !== null) {
+          const pid = parsePositiveInteger(match[1])
+          if (pid !== null) return pid
+        }
+      }
+    } catch {
+      // Fall through to the next loopback address probe.
+    }
+  }
+  throw new Error('The live loopback listener owner pid could not be observed on the supervised port.')
+}
+
+const observeLoopbackListenerPid = (port: number): Promise<number> =>
+  process.platform === 'win32' ? observeLoopbackListenerPidWindows(port) : observeLoopbackListenerPidUnix(port)
+
+/**
+ * Observes the live postmaster PID from line 1 of the data root's
+ * `postmaster.pid`, verified alive. When the host has no readable
+ * `postmaster.pid` (a Dockerized PG serving the loopback port, for example),
+ * the live-observed loopback port owner PID is used instead.
+ */
+const observeLivePostmasterPid = async (dataRoot: string, localPortOwnerPid: number): Promise<number> => {
+  try {
+    const raw = await fsp.readFile(path.join(dataRoot, 'postmaster.pid'), 'utf8')
+    const firstLine = raw.split(/\r?\n/, 1)[0] ?? ''
+    const pid = parsePositiveInteger(firstLine.trim())
+    if (pid !== null) {
+      try {
+        process.kill(pid, 0)
+        return pid
+      } catch (error: unknown) {
+        // EPERM proves the postmaster exists but the current user may not
+        // signal it — the recorded pid is a live process and stays the
+        // observed postmaster pid.
+        if ((error as NodeJS.ErrnoException | null)?.code === 'EPERM') {
+          return pid
+        }
+        // Any other signal failure (ESRCH or otherwise) leaves the recorded
+        // pid unproven; the live-observed loopback owner pid below is still a
+        // verified live process.
+      }
+    }
+  } catch {
+    // A Dockerized or otherwise inaccessible data root has no readable host
+    // postmaster.pid; the observed loopback owner pid is used instead.
+  }
+  return localPortOwnerPid
+}
 
 const observeSourceEvidence = async (suiteAbsPath: string, cwd: string): Promise<SourceObservation> => {
   let suiteSource: string
@@ -883,58 +1156,86 @@ const observeLeaseEvidence = async (leaseFilePath: string): Promise<LeaseObserva
   return { runId, leaseId, slotId, active: true, exclusive: true }
 }
 
-const observeInstanceEvidence = async (instanceFilePath: string): Promise<InstanceObservation> => {
+/**
+ * Observes the live PG 18 instance identity for the signed run plan. Only the
+ * Ops-attested declarative posture is trusted from `<stem>.instance.json`
+ * (dedicated, disposable, loopbackOnly, sharedDataDir, non-empty dataRoot);
+ * every identity and capacity field — cluster id, server version, postmaster
+ * start time, local port, postmaster pid, port-owner pid and free memory — is
+ * re-observed live on every call and must bind to the signed plan.
+ */
+const observeInstanceEvidence = async (
+  instanceFilePath: string,
+  plan: SupervisorPlan,
+): Promise<InstanceObservation> => {
   const record = await readJsonObjectFile(instanceFilePath, 'instance')
-  const clusterId = record.clusterId
-  const serverVersion = record.serverVersion
   const dataRoot = record.dataRoot
-  const processId = record.processId
-  const processStartedAt = record.processStartedAt
-  const localPort = record.localPort
-  const localPortOwnerPid = record.localPortOwnerPid
-  const freeMemoryBytes = record.freeMemoryBytes
   if (
-    typeof clusterId !== 'string' ||
-    clusterId.trim().length === 0 ||
-    typeof serverVersion !== 'string' ||
-    serverVersion.trim().length === 0 ||
     record.dedicated !== true ||
     record.disposable !== true ||
     record.loopbackOnly !== true ||
     record.sharedDataDir !== false ||
     typeof dataRoot !== 'string' ||
-    dataRoot.trim().length === 0 ||
-    typeof processId !== 'number' ||
-    !Number.isInteger(processId) ||
-    processId <= 0 ||
-    typeof processStartedAt !== 'string' ||
-    processStartedAt.trim().length === 0 ||
-    typeof localPort !== 'number' ||
-    !Number.isInteger(localPort) ||
-    localPort < 1 ||
-    localPort > 65535 ||
-    typeof localPortOwnerPid !== 'number' ||
-    !Number.isInteger(localPortOwnerPid) ||
-    localPortOwnerPid <= 0 ||
-    typeof freeMemoryBytes !== 'number' ||
-    !Number.isFinite(freeMemoryBytes) ||
-    freeMemoryBytes < 0
+    dataRoot.trim().length === 0
   ) {
     throw new Error('The instance evidence does not describe a dedicated disposable loopback instance for this run.')
   }
+  // Codex P1 #3: probe the live server over a fresh short-lived client, ended
+  // in `finally` with a swallowed teardown error, on every observation call.
+  const probe = new Client({
+    host: '127.0.0.1',
+    port: plan.expectedLocalPort,
+    database: plan.expectedAdminDatabase,
+    user: plan.expectedAdminRole,
+    // The identity probe must never hang the observation phase on a dead
+    // loopback port: the connection attempt is bounded by the plan's verify
+    // timeout like every other pre-run evidence step.
+    connectionTimeoutMillis: plan.timeouts.verifyMs,
+  })
+  let identity: Pg18LiveIdentityRow | undefined
+  try {
+    await probe.connect()
+    const result = await probe.query<Pg18LiveIdentityRow>(PG18_INSTANCE_PROBE_SQL)
+    identity = result.rows[0]
+  } catch {
+    throw new Error('The live PostgreSQL instance identity could not be probed on the supervised loopback port.')
+  } finally {
+    try {
+      await probe.end()
+    } catch {
+      // A failed probe teardown must never mask the probe outcome.
+    }
+  }
+  if (
+    identity === undefined ||
+    typeof identity.cluster_id !== 'string' ||
+    identity.cluster_id.length === 0 ||
+    typeof identity.server_version !== 'string' ||
+    identity.server_version.length === 0 ||
+    typeof identity.process_started_at !== 'string' ||
+    identity.process_started_at.length === 0 ||
+    !Number.isInteger(identity.local_port) ||
+    identity.local_port < 1 ||
+    identity.local_port > 65535 ||
+    identity.local_port !== plan.expectedLocalPort
+  ) {
+    throw new Error('The live PostgreSQL instance identity does not bind to the signed run plan for this supervised run.')
+  }
+  const localPortOwnerPid = await observeLoopbackListenerPid(plan.expectedLocalPort)
+  const processId = await observeLivePostmasterPid(dataRoot, localPortOwnerPid)
   return {
-    clusterId,
-    serverVersion,
+    clusterId: identity.cluster_id,
+    serverVersion: identity.server_version,
     dedicated: true,
     disposable: true,
     loopbackOnly: true,
     sharedDataDir: false,
     dataRoot,
     processId,
-    processStartedAt,
-    localPort,
+    processStartedAt: identity.process_started_at,
+    localPort: identity.local_port,
     localPortOwnerPid,
-    freeMemoryBytes,
+    freeMemoryBytes: os.freemem(),
   }
 }
 
@@ -1252,8 +1553,15 @@ export async function runPg18Cli(options: {
     })
 
   const guardNotStopped = (): void => {
+    if (!cancelled && !expired && now() >= expiresAtMs) {
+      // The expiry timer may not have fired yet; treat a crossed lease
+      // deadline exactly like the timer-driven expiry so admission closes and
+      // the worker is cancelled before the guarded hook proceeds.
+      triggerAbort('expire')
+    }
     if (cancelled) throw new SupervisedRuntimeError('SUPERVISED_RUN_CANCELLED')
     if (expired) throw new SupervisedRuntimeError('SUPERVISED_LEASE_EXPIRED')
+    if (controller.signal.aborted) throw new SupervisedRuntimeError('SUPERVISED_RUN_CANCELLED')
   }
 
   /**
@@ -1306,13 +1614,63 @@ export async function runPg18Cli(options: {
       )
     })
 
+  // Codex P2 #4: every pre-run and administrative/creation hook is guarded —
+  // once the run is cancelled, expired or aborted, no new observation,
+  // admission, database creation or inspection may proceed, and a cancel
+  // triggered inside one hook makes the very next guarded hook refuse. The
+  // teardown hooks (drain, releaseAdmin) stay unguarded so cleanup always
+  // executes.
   const wrapHooks = (baseHooks: SupervisorHooks): SupervisorHooks => ({
     ...baseHooks,
+    observeSource: async () => {
+      guardNotStopped()
+      return await baseHooks.observeSource()
+    },
+    observeLease: async () => {
+      guardNotStopped()
+      return await baseHooks.observeLease()
+    },
+    observeInstance: async () => {
+      guardNotStopped()
+      return await baseHooks.observeInstance()
+    },
+    acquireAdmin: async (): Promise<AdminConnection> => {
+      guardNotStopped()
+      return await baseHooks.acquireAdmin()
+    },
+    inspectAdmin: async (admin: AdminConnection): Promise<AdminObservation> => {
+      guardNotStopped()
+      return await baseHooks.inspectAdmin(admin)
+    },
+    generateDatabaseName: (): string => {
+      guardNotStopped()
+      return baseHooks.generateDatabaseName()
+    },
+    checkDatabaseAbsent: async (admin: AdminConnection, databaseName: string): Promise<boolean> => {
+      guardNotStopped()
+      return await baseHooks.checkDatabaseAbsent(admin, databaseName)
+    },
+    createDatabase: async (admin: AdminConnection, databaseName: string, ownerRole: string): Promise<void> => {
+      guardNotStopped()
+      await baseHooks.createDatabase(admin, databaseName, ownerRole)
+    },
+    captureDatabase: async (admin: AdminConnection, databaseName: string): Promise<CreatedDatabaseEvidence> => {
+      guardNotStopped()
+      return await baseHooks.captureDatabase(admin, databaseName)
+    },
+    inspectTarget: async (admin: AdminConnection, databaseName: string): Promise<TargetDatabaseObservation> => {
+      guardNotStopped()
+      return await baseHooks.inspectTarget(admin, databaseName)
+    },
     runWorker: async (lease: LeaseManifest): Promise<void> => {
       guardNotStopped()
       workerActive = true
       try {
-        await raceWorker(baseHooks.runWorker(lease), async () => {
+        // The try opens BEFORE the hook call: a synchronous throw from
+        // baseHooks.runWorker must still reset workerActive in the finally
+        // below, so the post-run drain never treats a worker that never
+        // started as active.
+        const workerAttempt = raceWorker(baseHooks.runWorker(lease), async () => {
           // T008 lifecycle on cancel/expiry: stop admission, cancel the worker
           // (deduplicated; cancelWorkerOnce already bounds itself by drainMs),
           // drain connections (deduplicated, bounded) — and only then does
@@ -1323,6 +1681,13 @@ export async function runPg18Cli(options: {
           await cancelWorkerOnce()
           await runDrainOnce(baseHooks)
         })
+        // Codex P1 #2 companion: the supervisor may stop awaiting this attempt
+        // when its own deadline (workerMs/overallMs) fires first while the
+        // worker is still hung; the abort handling below still settles the race
+        // afterwards, so the rejection is marked handled here and can never
+        // surface as an unhandled rejection.
+        void workerAttempt.catch(() => undefined)
+        await workerAttempt
       } finally {
         workerActive = false
       }
@@ -1355,6 +1720,7 @@ export async function runPg18Cli(options: {
   // initialization or unexpected failure here leaves the runtime state unknown,
   // so the outcome is reported as ambiguous and quarantined.
   let runResult: SupervisorResult | null = null
+  let currentBaseHooks: SupervisorHooks | null = null
   try {
     const baseHooks = options.deps.createHooks({
       parsed,
@@ -1364,13 +1730,34 @@ export async function runPg18Cli(options: {
       stopAdmission,
       onWorkerCancel,
     })
+    currentBaseHooks = baseHooks
     runResult = await superviseRestaurant019({ plan: planDoc.plan, hooks: wrapHooks(baseHooks) })
   } catch {
     runResult = null
   } finally {
+    // Disarm the lease expiry timer BEFORE draining: a run already terminating
+    // here must not flip `expired = true` through a timer that fires while the
+    // worker cancel/drain below is still in flight.
     if (expiryTimer !== undefined) {
       clearTimeout(expiryTimer)
       expiryTimer = undefined
+    }
+    if (workerActive) {
+      // Codex P1 #2: the supervisor returned (typically DEADLINE_EXCEEDED
+      // through its own workerMs/overallMs deadline) while the worker attempt
+      // was still hung — workerActive is only cleared once raceWorker settles,
+      // which has not happened yet. Stop admission, cancel the worker and
+      // drain before unwinding; cancelWorkerOnce and runDrainOnce are both
+      // deduplicated and bounded, so this stays safe even when the worker's
+      // own abort handler already ran them.
+      stopAdmission()
+      workerCancelled = true
+      controller.abort()
+      await cancelWorkerOnce()
+      if (currentBaseHooks !== null) {
+        await runDrainOnce(currentBaseHooks)
+      }
+      workerActive = false
     }
     // Sweep every boundedAwait timer still open so no timer handle survives
     // the run — the process must be able to exit right after this returns.
@@ -1503,15 +1890,24 @@ const main = async (): Promise<void> => {
       ...workerEnv,
       NODE_ENV: 'test',
     }
+    // Codex P1 #1: a zero exit code does not prove work happened — a suite
+    // that skips every test (describe.skip) still exits 0. Jest writes its
+    // JSON report to a fresh temporary file and the run must prove at least
+    // one executed passing test with zero failures and zero skips.
+    const reportPath = path.join(os.tmpdir(), `pospay-pg18-jest-${randomUUID()}.json`)
     // No `signal` on the spawn options: `cancelWorker` solely owns child
     // termination, so the child never receives a double SIGTERM and the
     // parent never sees a spawn-induced AbortError race.
-    const child = spawn(process.execPath, [jestEntry, '--ci', '--no-cache', '--runInBand', '--runTestsByPath', suite], {
-      cwd: repoRoot,
-      env: spawnEnv,
-      shell: false,
-      stdio: ['ignore', 'ignore', 'ignore'],
-    })
+    const child = spawn(
+      process.execPath,
+      [jestEntry, '--ci', '--no-cache', '--runInBand', '--runTestsByPath', '--json', '--outputFile', reportPath, suite],
+      {
+        cwd: repoRoot,
+        env: spawnEnv,
+        shell: false,
+        stdio: ['ignore', 'ignore', 'ignore'],
+      },
+    )
     jestChild = child
     try {
       const exitCode = await new Promise<number>((resolve, reject) => {
@@ -1525,8 +1921,10 @@ const main = async (): Promise<void> => {
       if (exitCode !== 0) {
         throw new Error('The supervised Jest worker reported a failure status; the disposable database is retained for review.')
       }
+      assertJestReportProvesExecutedPass(await readJestReportRecord(reportPath))
     } finally {
       jestChild = null
+      await fsp.unlink(reportPath).catch(() => undefined)
     }
   }
 
@@ -1586,7 +1984,7 @@ const main = async (): Promise<void> => {
         signal: context.signal,
         observeSource: () => observeSourceEvidence(suiteAbsPath, repoRoot),
         observeLease: () => observeLeaseEvidence(`${evidenceStem}.lease.json`),
-        observeInstance: () => observeInstanceEvidence(`${evidenceStem}.instance.json`),
+        observeInstance: () => observeInstanceEvidence(`${evidenceStem}.instance.json`, plan),
         requestCleanupGrant: (target) => readCleanupGrant(`${evidenceStem}.grant.json`, target),
         runWorker: (lease, workerEnv) => spawnJestWorker(context.parsed.suite, workerEnv, lease.databaseName),
       })
