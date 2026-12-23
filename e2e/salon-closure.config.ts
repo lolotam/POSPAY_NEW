@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 import pg from 'pg'
@@ -54,6 +54,9 @@ export const FORBIDDEN_LIVE_CREDENTIAL_ENV_VARS = [
   'UPAYMENTS_LIVE_SECRET_KEY',
   // Payment generic
   'PAYMENT_WEBHOOK_SECRET',
+  'PAYMENT_SECRETS_KEY',
+  'PAYMENT_SECRETS_KEY_VERSION',
+  'PAYMENT_SECRETS_KEY_PREVIOUS',
   // R2 / S3 (public + private)
   'R2_ENDPOINT',
   'R2_ACCESS_KEY_ID',
@@ -90,6 +93,38 @@ const R2_ENV_VARS = [
   'R2_PRIVATE_ACCESS_KEY_ID',
   'R2_PRIVATE_SECRET_ACCESS_KEY',
 ] as const
+
+const EPHEMERAL_PAYMENT_SECRETS_ENV = 'SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY'
+const PAYMENT_SECRETS_KEY_BYTES = 32
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
+
+/**
+ * Reads and validates the ephemeral payment-secrets key used by the isolated
+ * closure server. The key must be non-empty base64 that decodes to exactly 32
+ * bytes. Never includes the value in a thrown error.
+ */
+export function getClosurePaymentSecretsKey(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const trimmed = (env[EPHEMERAL_PAYMENT_SECRETS_ENV] ?? '').trim()
+  if (trimmed === '') {
+    throw new Error(
+      `${EPHEMERAL_PAYMENT_SECRETS_ENV} is required and must be base64 that decodes to exactly ${PAYMENT_SECRETS_KEY_BYTES} bytes.`,
+    )
+  }
+  if (!BASE64_PATTERN.test(trimmed)) {
+    throw new Error(
+      `${EPHEMERAL_PAYMENT_SECRETS_ENV} must be valid base64 that decodes to exactly ${PAYMENT_SECRETS_KEY_BYTES} bytes.`,
+    )
+  }
+  const decoded = Buffer.from(trimmed, 'base64')
+  if (decoded.length !== PAYMENT_SECRETS_KEY_BYTES) {
+    throw new Error(
+      `${EPHEMERAL_PAYMENT_SECRETS_ENV} must decode to exactly ${PAYMENT_SECRETS_KEY_BYTES} bytes.`,
+    )
+  }
+  return trimmed
+}
 
 const R2_MOCK_CONFIG = {
   publicBucket: 'salon-closure-public',
@@ -162,6 +197,23 @@ export interface PreflightClientLike {
   end?: () => Promise<unknown>
 }
 
+export interface PreflightDirentLike {
+  readonly name: string
+  isDirectory: () => boolean
+  isFile: () => boolean
+}
+
+export interface PreflightFsLike {
+  existsSync: (targetPath: string) => boolean
+  readFileSync: (targetPath: string, encoding: 'utf8') => string
+  statSync: (targetPath: string) => { isDirectory: () => boolean }
+  readdirSync: (targetPath: string, options: { withFileTypes: true }) => readonly PreflightDirentLike[]
+}
+
+export interface PreflightPathLike {
+  join: (...parts: string[]) => string
+}
+
 export type QueryableClient = {
   query: pg.Client['query']
 }
@@ -174,6 +226,10 @@ interface ClosureDatabasePreflightCoreOptions {
   readonly expectedDatabaseName: string
   readonly tenantClient?: PreflightClientLike
   readonly privilegedClient?: PreflightClientLike
+  readonly gatewayAppOrigin?: string
+  readonly repoRoot?: string
+  readonly fs?: PreflightFsLike
+  readonly path?: PreflightPathLike
 }
 
 export interface VerifyClosureDatabasePreflightOptions {
@@ -198,6 +254,7 @@ export interface SalonClosureDatabasePair {
 export interface SalonClosureIsolationBoundary {
   readonly port: number
   readonly baseURL: string
+  readonly gatewayAppOrigin: string
   readonly databaseUrl: string | null
   readonly privilegedDatabaseUrl: string | null
   readonly databaseName: string | null
@@ -250,7 +307,11 @@ export function assertNoDotEnvFiles(dir: string = REPO_ROOT): void {
 export function assertLoopbackHttpOrigin(
   rawUrl: string,
   label: string,
-  options?: { forbidDefaultDevPort?: boolean; ipv4LoopbackOnly?: boolean },
+  options?: {
+    forbidDefaultDevPort?: boolean
+    ipv4LoopbackOnly?: boolean
+    requireExplicitPort?: boolean
+  },
 ): URL {
   const trimmed = rawUrl.trim()
   if (trimmed === '') {
@@ -258,6 +319,20 @@ export function assertLoopbackHttpOrigin(
   }
   if (trimmed.includes('?') || trimmed.includes('#')) {
     throw new Error(`${label} must not contain a query string or fragment.`)
+  }
+
+  const rawExplicitPortMatch = /^http:\/\/(?:\[[^\]]+\]|[^/:?#]+):(\d{1,5})(?:\/)?$/i.exec(
+    trimmed,
+  )
+  let rawExplicitPort: number | null = null
+  if (rawExplicitPortMatch !== null) {
+    const candidatePort = Number(rawExplicitPortMatch[1])
+    if (Number.isInteger(candidatePort) && candidatePort >= 1 && candidatePort <= 65535) {
+      rawExplicitPort = candidatePort
+    }
+  }
+  if (options?.requireExplicitPort && rawExplicitPort === null) {
+    throw new Error(`${label} must include an explicit port between 1 and 65535.`)
   }
 
   let parsed: URL
@@ -493,6 +568,268 @@ function getEnvCaseInsensitive(
 }
 
 /**
+ * Self-contained plain-JS-body helper shared by `assertStartBuildGatewayOrigin`
+ * and `runClosureDatabasePreflightCore` (which is serialized via `.toString()`
+ * into `closure-db-preflight.cjs`). Must not reference any outer variables or
+ * `require(...)` so `.toString()` works standalone.
+ */
+function assertStartBuildGatewayOriginCore(opts: {
+  readonly fs: PreflightFsLike
+  readonly path: PreflightPathLike
+  readonly repoRoot: string
+  readonly gatewayAppOrigin: string
+}): void {
+  const preflightFs = opts.fs
+  const preflightPath = opts.path
+  const repoRoot = opts.repoRoot
+  const gatewayAppOrigin = opts.gatewayAppOrigin
+  const nextDir = preflightPath.join(repoRoot, '.next')
+
+  const buildIdPath = preflightPath.join(nextDir, 'BUILD_ID')
+  if (!preflightFs.existsSync(buildIdPath)) {
+    throw new Error(
+      'SALON_CLOSURE_APP_MODE=start requires an existing Next.js production build (missing ' +
+        buildIdPath +
+        '). Build with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+
+  const requiredServerFilesPath = preflightPath.join(nextDir, 'required-server-files.json')
+  if (!preflightFs.existsSync(requiredServerFilesPath)) {
+    throw new Error(
+      'SALON_CLOSURE_APP_MODE=start requires ' +
+        requiredServerFilesPath +
+        ' (Next.js production build metadata is missing). Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+  let requiredServerFiles: unknown = undefined
+  try {
+    requiredServerFiles = JSON.parse(preflightFs.readFileSync(requiredServerFilesPath, 'utf8'))
+  } catch {
+    throw new Error(
+      'Unable to parse ' +
+        requiredServerFilesPath +
+        '. Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+  const requiredServerFilesRecord = requiredServerFiles as
+    | { version?: unknown; config?: unknown }
+    | null
+    | undefined
+  if (
+    requiredServerFilesRecord === null ||
+    typeof requiredServerFilesRecord !== 'object' ||
+    Array.isArray(requiredServerFilesRecord)
+  ) {
+    throw new Error(
+      'Next.js production build metadata ' +
+        requiredServerFilesPath +
+        ' is not a JSON object. Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+  if (typeof requiredServerFilesRecord.version !== 'number') {
+    throw new Error(
+      'Next.js production build metadata ' +
+        requiredServerFilesPath +
+        ' is missing a numeric "version" field. Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+  const serverConfig = requiredServerFilesRecord.config
+  if (serverConfig === null || typeof serverConfig !== 'object' || Array.isArray(serverConfig)) {
+    throw new Error(
+      'Next.js production build metadata ' +
+        requiredServerFilesPath +
+        ' is missing a "config" object. Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+  const bakedAppUrl = (serverConfig as { env?: { NEXT_PUBLIC_APP_URL?: unknown } }).env
+    ?.NEXT_PUBLIC_APP_URL
+  if (typeof bakedAppUrl === 'string' && bakedAppUrl.trim() !== '') {
+    let bakedOrigin: string | null = null
+    try {
+      bakedOrigin = new URL(bakedAppUrl.trim()).origin
+    } catch {
+      bakedOrigin = null
+    }
+    if (bakedOrigin !== gatewayAppOrigin) {
+      throw new Error(
+        'Next.js production build baked NEXT_PUBLIC_APP_URL="' +
+          bakedAppUrl +
+          '" (origin ' +
+          (bakedOrigin || 'invalid') +
+          '), which disagrees with the closure gateway origin ' +
+          gatewayAppOrigin +
+          '. Rebuild with NEXT_PUBLIC_APP_URL=' +
+          gatewayAppOrigin +
+          ' before running SALON_CLOSURE_APP_MODE=start.',
+      )
+    }
+  }
+
+  const webhookRoutePath = preflightPath.join(
+    nextDir,
+    'server',
+    'app',
+    'api',
+    'payments',
+    'webhook',
+    '[provider]',
+    '[connectionId]',
+    'route.js',
+  )
+  if (!preflightFs.existsSync(webhookRoutePath)) {
+    throw new Error(
+      'SALON_CLOSURE_APP_MODE=start requires the built webhook route ' +
+        webhookRoutePath +
+        ' (missing from the Next.js production build). Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+
+  const webhookNeedle = '/api/payments/webhook/'
+  const webhookPattern = /https?:\/\/[^\s"'`\\]+\/api\/payments\/webhook\//g
+  const localEnvPattern =
+    /process\.env(?:\.NEXT_PUBLIC_APP_URL(?![A-Za-z0-9_$])|\[['"]NEXT_PUBLIC_APP_URL['"]\])/
+  const escapedOrigin = gatewayAppOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const exactQuotedOriginPattern = new RegExp('([\'"`])' + escapedOrigin + '\\/?\\1')
+  const quotedUrlPattern = /(["'`])(https?:\/\/[^"'`\s\\]+)\1/g
+  const pendingDirs = [
+    preflightPath.join(nextDir, 'server', 'app', 'api', 'payments', 'webhook'),
+    preflightPath.join(nextDir, 'server', 'chunks'),
+  ].filter((dir) => preflightFs.existsSync(dir) && preflightFs.statSync(dir).isDirectory())
+  let webhookFilesFound = 0
+  let webhookBuilderHits = 0
+  while (pendingDirs.length > 0) {
+    const currentDir = pendingDirs.pop() as string
+    for (const entry of preflightFs.readdirSync(currentDir, { withFileTypes: true })) {
+      const fullPath = preflightPath.join(currentDir, entry.name)
+      if (entry.isDirectory()) {
+        pendingDirs.push(fullPath)
+        continue
+      }
+      if (!entry.isFile() || !entry.name.endsWith('.js')) continue
+      const content = preflightFs.readFileSync(fullPath, 'utf8')
+      if (content.indexOf(webhookNeedle) === -1) continue
+      webhookFilesFound += 1
+      webhookPattern.lastIndex = 0
+      let match = webhookPattern.exec(content)
+      while (match !== null) {
+        if (content[match.index + match[0].length] === '[') {
+          match = webhookPattern.exec(content)
+          continue
+        }
+        let matchedOrigin: string | null = null
+        try {
+          matchedOrigin = new URL(match[0]).origin
+        } catch {
+          matchedOrigin = null
+        }
+        if (matchedOrigin !== gatewayAppOrigin) {
+          throw new Error(
+            'Next.js production build inlined webhook origin ' +
+              (matchedOrigin || match[0]) +
+              ' in ' +
+              fullPath +
+              ', which disagrees with the closure gateway origin ' +
+              gatewayAppOrigin +
+              '. Rebuild with NEXT_PUBLIC_APP_URL=' +
+              gatewayAppOrigin +
+              ' before running SALON_CLOSURE_APP_MODE=start.',
+          )
+        }
+        match = webhookPattern.exec(content)
+      }
+      let searchFrom = 0
+      while (searchFrom < content.length) {
+        const idx = content.indexOf(webhookNeedle, searchFrom)
+        if (idx === -1) break
+        if (content[idx + webhookNeedle.length] === '[') {
+          searchFrom = idx + webhookNeedle.length
+          continue
+        }
+        webhookBuilderHits += 1
+        const localWindow = content.slice(Math.max(0, idx - 1500), Math.min(content.length, idx + 300))
+        const hasLocalEnv = localEnvPattern.test(localWindow)
+        const hasExactOrigin = exactQuotedOriginPattern.test(localWindow)
+        if (!hasLocalEnv) {
+          const builderWindow = content.slice(
+            Math.max(0, idx - 500),
+            Math.min(content.length, idx + 200),
+          )
+          quotedUrlPattern.lastIndex = 0
+          let urlMatch = quotedUrlPattern.exec(builderWindow)
+          while (urlMatch !== null) {
+            let urlOrigin: string | null = null
+            try {
+              urlOrigin = new URL(urlMatch[2]).origin
+            } catch {
+              urlOrigin = null
+            }
+            if (urlOrigin !== gatewayAppOrigin) {
+              throw new Error(
+                'Next.js production build file ' +
+                  fullPath +
+                  ' builds /api/payments/webhook/ with a baked URL origin ' +
+                  (urlOrigin || urlMatch[2]) +
+                  ', which disagrees with the closure gateway origin ' +
+                  gatewayAppOrigin +
+                  '. Rebuild with NEXT_PUBLIC_APP_URL=' +
+                  gatewayAppOrigin +
+                  ' before running SALON_CLOSURE_APP_MODE=start.',
+              )
+            }
+            urlMatch = quotedUrlPattern.exec(builderWindow)
+          }
+        }
+        if (!hasLocalEnv && !hasExactOrigin) {
+          throw new Error(
+            'Next.js production build file ' +
+              fullPath +
+              ' references /api/payments/webhook/ without process.env.NEXT_PUBLIC_APP_URL or the exact origin ' +
+              gatewayAppOrigin +
+              ' within the local bundle window; the webhook origin was baked with a different/empty value. Rebuild with NEXT_PUBLIC_APP_URL=' +
+              gatewayAppOrigin +
+              ' before running SALON_CLOSURE_APP_MODE=start.',
+          )
+        }
+        searchFrom = idx + webhookNeedle.length
+      }
+    }
+  }
+  if (webhookFilesFound === 0) {
+    throw new Error(
+      'SALON_CLOSURE_APP_MODE=start requires at least one built webhook bundle under ' +
+        preflightPath.join(nextDir, 'server') +
+        ' referencing /api/payments/webhook/ (none found). Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+  if (webhookBuilderHits === 0) {
+    throw new Error(
+      'SALON_CLOSURE_APP_MODE=start requires at least one actual webhook URL builder under ' +
+        preflightPath.join(nextDir, 'server') +
+        ' referencing /api/payments/webhook/ (only route metadata patterns were found). Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
+}
+
+/**
  * Plain-JS-body core preflight shared between `verifyClosureDatabasePreflight`
  * and the `webServer.command` launcher (`closure-db-preflight.cjs`).
  * Keep the function body strictly free of TypeScript-only syntax so
@@ -508,11 +845,28 @@ async function runClosureDatabasePreflightCore(
   const ClientCtor = opts.Client
   const providedTenantClient = opts.tenantClient
   const providedPrivilegedClient = opts.privilegedClient
+  const gatewayAppOrigin =
+    typeof opts.gatewayAppOrigin === 'string' ? opts.gatewayAppOrigin.trim() : ''
+  const repoRoot = typeof opts.repoRoot === 'string' ? opts.repoRoot.trim() : ''
 
   if (appMode === 'start' && !privilegedDatabaseUrl) {
     throw new Error(
       'SALON_CLOSURE_PRIVILEGED_DATABASE_URL is required when SALON_CLOSURE_APP_MODE is "start".',
     )
+  }
+
+  if (appMode === 'start' && gatewayAppOrigin && repoRoot) {
+    const preflightFs = opts.fs
+    const preflightPath = opts.path
+    if (!preflightFs || !preflightPath) {
+      throw new Error('Preflight fs/path helpers are required when SALON_CLOSURE_APP_MODE is "start".')
+    }
+    assertStartBuildGatewayOriginCore({
+      fs: preflightFs,
+      path: preflightPath,
+      repoRoot,
+      gatewayAppOrigin,
+    })
   }
 
   const mustBeNonPrivilegedTenant = appMode === 'start' || privilegedDatabaseUrl !== null
@@ -657,7 +1011,7 @@ async function runClosureDatabasePreflightCore(
 }
 
 export function buildClosureDatabasePreflightSource(): string {
-  return `'use strict';\nmodule.exports = ${runClosureDatabasePreflightCore.toString()};\n`
+  return `'use strict';\n${assertStartBuildGatewayOriginCore.toString()}\nmodule.exports = ${runClosureDatabasePreflightCore.toString()};\n`
 }
 
 /**
@@ -720,7 +1074,9 @@ export function assertLocalMockBindings(
       )
     }
 
-    const parsed = assertLoopbackHttpOrigin(rawEndpoint, envName)
+    const parsed = assertLoopbackHttpOrigin(rawEndpoint, envName, {
+      requireExplicitPort: true,
+    })
     endpoints[provider] = parsed.origin
   }
 
@@ -775,6 +1131,8 @@ export function resolveSalonClosureBoundary(
     )
   }
   const baseURL = parsedBaseUrl.origin
+  const gatewayAppOrigin =
+    parsedBaseUrl.hostname === '127.0.0.1' ? 'http://localhost:' + port : baseURL
 
   const rawTestBaseUrl = (getEnvCaseInsensitive(env, 'TEST_BASE_URL') ?? '').trim()
   if (rawTestBaseUrl !== '') {
@@ -822,7 +1180,7 @@ export function resolveSalonClosureBoundary(
     databaseName = pair.tenant.databaseName
   }
 
-  const originSet = new Set<string>([baseURL])
+  const originSet = new Set<string>([baseURL, gatewayAppOrigin])
   for (const provider of SALON_CLOSURE_PROVIDERS) {
     const endpoint = mocks.endpoints[provider]
     if (endpoint !== null) {
@@ -869,6 +1227,7 @@ export function resolveSalonClosureBoundary(
   return {
     port,
     baseURL,
+    gatewayAppOrigin,
     databaseUrl,
     privilegedDatabaseUrl,
     databaseName,
@@ -881,6 +1240,21 @@ export function resolveSalonClosureBoundary(
     resultsJsonFile,
     allowedOrigins: Array.from(originSet),
   }
+}
+
+/**
+ * Verifies that the existing `.next` production build was compiled with the
+ * same `NEXT_PUBLIC_APP_URL` origin the closure server is configured to use.
+ * Prevents `SALON_CLOSURE_APP_MODE=start` from booting a stale build whose
+ * inlined webhook origin disagrees with `boundary.gatewayAppOrigin`.
+ */
+export function assertStartBuildGatewayOrigin(repoRoot: string, gatewayAppOrigin: string): void {
+  assertStartBuildGatewayOriginCore({
+    fs: { existsSync, readFileSync, statSync, readdirSync },
+    path,
+    repoRoot,
+    gatewayAppOrigin,
+  })
 }
 
 /**
@@ -901,6 +1275,9 @@ export function assertClosureRuntimeReady(
     throw new Error(
       'SALON_CLOSURE_PRIVILEGED_DATABASE_URL is required when SALON_CLOSURE_APP_MODE is "start".',
     )
+  }
+  if (boundary.appMode === 'start') {
+    assertStartBuildGatewayOrigin(REPO_ROOT, boundary.gatewayAppOrigin)
   }
   for (const provider of SALON_CLOSURE_PROVIDERS) {
     const envName = `SALON_CLOSURE_${provider.toUpperCase()}_MOCK_URL`
@@ -1291,15 +1668,16 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "okOr(ne('SALON_CLOSURE_EGRESS_DENY_PROOF'),'SALON_CLOSURE_EGRESS_DENY_PROOF required');",
     "okOr((env.SALON_CLOSURE_PROVIDER_MOCK_MODE||'').trim()==='loopback','SALON_CLOSURE_PROVIDER_MOCK_MODE=loopback required');",
     "['SALON_CLOSURE_MYFATOORAH_MOCK_URL','SALON_CLOSURE_TAP_MOCK_URL','SALON_CLOSURE_UPAYMENTS_MOCK_URL'].forEach((k)=>{okOr(ne(k)&&isLb(env[k].trim())!==null,'Invalid mock URL: '+k);});",
-    `const r2v=${toSingleQuotedJsList(R2_ENV_VARS)};`,
-    `const amb=${toSingleQuotedJsList(FORBIDDEN_AMBIENT_PG_ENV_VARS)};`,
-    'const lr=/(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
+    `const r2v=${toSingleQuotedJsList(R2_ENV_VARS)},amb=${toSingleQuotedJsList(FORBIDDEN_AMBIENT_PG_ENV_VARS)};`,
+    'const lr=/^PAYMENT_SECRETS_KEY(_VERSION|_PREVIOUS)?$|(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
     'const live=Object.keys(env).filter((k)=>lr.test(k)&&ne(k));',
     "okOr(live.length===0,'Live creds: '+live.join(','));",
     "const ms=['MYFATOORAH_MODE','TAP_MODE','UPAYMENTS_MODE'].filter((k)=>ne(k)&&env[k].trim().toLowerCase()==='live');",
     "okOr(ms.length===0,'Live mode: '+ms.join(','));",
-    "const r2Mock=(env.SALON_CLOSURE_R2_MOCK_ENDPOINT||'').trim();",
-    'const r2Set=r2v.filter(ne);',
+    "const ek=(env.SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY||'').trim(),eb=Buffer.from(ek,'base64');",
+    "okOr(ek.length>0&&/^[A-Za-z0-9+/]+={0,2}$/.test(ek),'Bad ephemeral payment key');",
+    "okOr(eb.length===32,'Ephemeral key not 32 bytes');",
+    "const r2Mock=(env.SALON_CLOSURE_R2_MOCK_ENDPOINT||'').trim(),r2Set=r2v.filter(ne);",
     "okOr(r2Mock.length>0||r2Set.length===0,'R2 vars without mock: '+r2Set.join(','));",
     'if(r2Mock.length>0){',
     'const p=isLb(r2Mock);',
@@ -1308,17 +1686,13 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     '}',
     'const ambSet=amb.filter(ne);',
     "okOr(ambSet.length===0,'Ambient PG: '+ambSet.join(','));",
-    "const dbUrl=(env.SALON_CLOSURE_DATABASE_URL||'').trim();",
+    "const dbUrl=(env.SALON_CLOSURE_DATABASE_URL||'').trim(),privUrl=(env.SALON_CLOSURE_PRIVILEGED_DATABASE_URL||'').trim();",
     "okOr(dbUrl.length>0,'SALON_CLOSURE_DATABASE_URL required');",
-    "const privUrl=(env.SALON_CLOSURE_PRIVILEGED_DATABASE_URL||'').trim();",
     `okOr('${appMode}'==='dev'||(privUrl.length>0&&privUrl===dbUrl?false:privUrl.length>0),'Distinct priv DB URL required');`,
-    "const guardCode=env.SALON_CLOSURE_GUARD_CODE||'';",
+    "const guardCode=env.SALON_CLOSURE_GUARD_CODE||'',preflightCode=env.SALON_CLOSURE_PREFLIGHT_CODE||'';",
     "okOr(guardCode.length>0,'SALON_CLOSURE_GUARD_CODE required');",
-    "const preflightCode=env.SALON_CLOSURE_PREFLIGHT_CODE||'';",
     "okOr(preflightCode.length>0,'SALON_CLOSURE_PREFLIGHT_CODE required');",
-    "const storageDir=(env.SALON_CLOSURE_STORAGE_DIR||'').trim()||path.resolve(process.cwd(),'test-results/salon-closure/storage');",
-    "const guardFile=path.resolve(storageDir,'closure-transport-guard.cjs');",
-    "const preflightFile=path.resolve(storageDir,'closure-db-preflight.cjs');",
+    "const storageDir=(env.SALON_CLOSURE_STORAGE_DIR||'').trim()||path.resolve(process.cwd(),'test-results/salon-closure/storage'),guardFile=path.resolve(storageDir,'closure-transport-guard.cjs'),preflightFile=path.resolve(storageDir,'closure-db-preflight.cjs');",
     "const absPosix=guardFile.split(bs).join('/');",
     "okOr([34,10,13,0].some((c)=>absPosix.includes(String.fromCharCode(c)))===false,'Guard path unsafe: '+absPosix);",
     'const expectedDb=decodeURIComponent(new URL(dbUrl).pathname.slice(1));',
@@ -1326,17 +1700,15 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'fs.mkdirSync(path.dirname(guardFile),{recursive:true});',
     "fs.writeFileSync(guardFile,guardCode,'utf8');",
     "fs.writeFileSync(preflightFile,preflightCode,'utf8');",
-    `await require(preflightFile)({Client,databaseUrl:dbUrl,privilegedDatabaseUrl:privUrl.length>0?privUrl:null,appMode:'${appMode}',expectedDatabaseName:expectedDb});`,
-    `const allow=[...${toSingleQuotedJsList(osBasicEnvVars)},...${toSingleQuotedJsList(allowlistedAppEnvVars)}];`,
-    'const cleanEnv={};',
+    `await require(preflightFile)({Client,fs,path,databaseUrl:dbUrl,privilegedDatabaseUrl:privUrl.length>0?privUrl:null,appMode:'${appMode}',expectedDatabaseName:expectedDb,gatewayAppOrigin:(env.NEXT_PUBLIC_APP_URL||'').trim(),repoRoot:process.cwd()});`,
+    `const allow=[...${toSingleQuotedJsList(osBasicEnvVars)},...${toSingleQuotedJsList(allowlistedAppEnvVars)}],cleanEnv={};`,
     'for(const k of allow){if(isS(k))cleanEnv[k]=env[k];}',
     'if(r2Mock.length>0){for(const k of r2v){if(isS(k))cleanEnv[k]=env[k];}}',
     "cleanEnv.E2E_SALON_SUBDOMAIN_URL='';",
+    "cleanEnv.PAYMENT_SECRETS_KEY=ek;cleanEnv.PAYMENT_SECRETS_KEY_VERSION='1';",
     "cleanEnv.NODE_OPTIONS='--require '+dq+absPosix+dq;",
-    "const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next');",
-    `const child=spawn(process.execPath,[nextBin,'${appMode}','-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
-    'const onSig=(s)=>{if(child.killed===false)child.kill(s);};',
-    "const off=()=>{process.removeListener('SIGINT',onSig);process.removeListener('SIGTERM',onSig);};",
+    `const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next'),child=spawn(process.execPath,[nextBin,'${appMode}',${appMode === 'dev' ? "'--webpack'," : ''}'-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
+    "const onSig=(s)=>{if(child.killed===false)child.kill(s);},off=()=>{process.removeListener('SIGINT',onSig);process.removeListener('SIGTERM',onSig);};",
     "process.on('SIGINT',onSig);process.on('SIGTERM',onSig);",
     "child.on('error',(e)=>{off();console.error(e);process.exit(1);});",
     "child.on('exit',(code,signal)=>{off();if(signal){const n=128+((os.constants.signals[signal])||15);try{process.kill(process.pid,signal);}catch{}process.exit(n);}process.exit(code===null?1:code);});",
@@ -1367,7 +1739,7 @@ function buildWebServerEnv(
     SALON_CLOSURE_DATABASE_URL: boundary.databaseUrl ?? '',
     SALON_CLOSURE_PRIVILEGED_DATABASE_URL: boundary.privilegedDatabaseUrl ?? '',
     DATABASE_APP_ROLE: 'app_user',
-    NEXT_PUBLIC_APP_URL: boundary.baseURL,
+    NEXT_PUBLIC_APP_URL: boundary.gatewayAppOrigin,
     AUTH_URL: boundary.baseURL,
     NEXTAUTH_URL: boundary.baseURL,
     NEXTAUTH_URL_INTERNAL: boundary.baseURL,
@@ -1392,6 +1764,7 @@ function buildWebServerEnv(
     TAP_MODE: 'sandbox',
     UPAYMENTS_MODE: 'sandbox',
     SALON_CLOSURE_R2_MOCK_ENDPOINT: boundary.r2MockEndpoint ?? '',
+    SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY: getClosurePaymentSecretsKey(sourceEnv),
   })
 
   if (boundary.r2MockEndpoint !== null) {
@@ -1408,6 +1781,14 @@ function buildWebServerEnv(
   return env
 }
 
+function ensureClosurePaymentSecretsKey(): string {
+  if ((process.env[EPHEMERAL_PAYMENT_SECRETS_ENV] ?? '').trim() === '') {
+    process.env[EPHEMERAL_PAYMENT_SECRETS_ENV] = randomBytes(PAYMENT_SECRETS_KEY_BYTES).toString('base64')
+  }
+  return getClosurePaymentSecretsKey(process.env)
+}
+
+ensureClosurePaymentSecretsKey()
 const boundary = resolveSalonClosureBoundary(process.env)
 process.env.TEST_BASE_URL = boundary.baseURL
 
