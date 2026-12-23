@@ -30,6 +30,20 @@ function matchesIds(column: import('drizzle-orm').Column, ids:string[]) {
   return sql`${column} = ANY(${sql.param(ids)}::uuid[])`
 }
 
+export type KitchenModifier = { id?: string; name: string }
+
+export function sanitizeKitchenModifiers(modifiers: unknown): KitchenModifier[] {
+  if (!Array.isArray(modifiers)) return []
+  const result: KitchenModifier[] = []
+  for (const entry of modifiers) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as { id?: unknown; name?: unknown }
+    if (typeof record.name !== 'string') continue
+    result.push(typeof record.id === 'string' ? { id: record.id, name: record.name } : { name: record.name })
+  }
+  return result
+}
+
 function visibleTicket(tenantId:string) {
   return and(isNull(kitchenOrders.leftScreenAt), ne(restaurantOrders.status,'cancelled'),
         or(ne(restaurantOrders.status,'completed'),sql`${kitchenOrders.batchNo} is not null`,
@@ -105,7 +119,7 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
       invalid('Invalid withdrawal quantity',orderId)
       return []
     }
-    return { ...line, itemName: source.itemName, notes: source.notes, modifiers: source.modifiers,
+    return { ...line, itemName: source.itemName, notes: source.notes, modifiers: sanitizeKitchenModifiers(source.modifiers),
       remainingQuantity, voidedQuantity }
   })
   const oversent=new Set<string>()
