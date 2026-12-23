@@ -111,7 +111,9 @@ it('retains the theme boot script in <head> before <body> and preserves static m
 
   expect(metadata).toBeDefined()
   expect(metadata.metadataBase).toBeInstanceOf(URL)
-  expect(metadata.metadataBase?.origin).toBe('https://pospay.systems')
+  expect(
+    metadata.metadataBase instanceof URL ? metadata.metadataBase.origin : null
+  ).toBe('https://pospay.systems')
   expect(metadata.title).toMatchObject({
     default: 'PosPay System - AI-Powered POS & Business Management',
   })
