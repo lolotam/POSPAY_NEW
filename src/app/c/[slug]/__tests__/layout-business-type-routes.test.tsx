@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import CompanyLayout from '../layout'
 import { existsSync, readFileSync } from 'node:fs'
@@ -18,7 +19,7 @@ let currentPathname = '/c/acme/dashboard'
 const loadCompanyTenant = jest.fn()
 const loadCompanyMembership = jest.fn()
 let companyContextMounted = false
-let childMounted = false
+const mockChildRender = jest.fn(() => 'PAGE')
 
 jest.mock('@/lib/auth', () => ({ auth: () => mockAuth() }))
 jest.mock('next/navigation', () => ({
@@ -106,25 +107,23 @@ const BASE_TENANT = {
   setupCompletedAt: new Date('2026-01-01T00:00:00Z'),
 }
 
-function PageProbe() {
-  childMounted = true
-  return <div>PAGE</div>
-}
-
 function renderLayout() {
-  return CompanyLayout({ children: <PageProbe />, params: Promise.resolve({ slug: 'acme' }) })
+  return CompanyLayout({
+    children: createElement(mockChildRender),
+    params: Promise.resolve({ slug: 'acme' }),
+  })
 }
 
 async function renderCompanyScreen() {
   const tree = await renderLayout()
-  renderToStaticMarkup(tree)
+  return renderToStaticMarkup(tree)
 }
 
 describe('the company layout business-type route guards', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     companyContextMounted = false
-    childMounted = false
+    mockChildRender.mockClear()
     currentPathname = '/c/acme/dashboard'
     mockAuth.mockResolvedValue(SESSION)
     mockGetLocale.mockResolvedValue('ar')
@@ -149,7 +148,7 @@ describe('the company layout business-type route guards', () => {
     expect(mockGetLocale).not.toHaveBeenCalled()
     expect(mockGetSalonTerms).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(false)
-    expect(childMounted).toBe(false)
+    expect(mockChildRender).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -164,7 +163,7 @@ describe('the company layout business-type route guards', () => {
 
     expect(mockNotFound).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(true)
-    expect(childMounted).toBe(true)
+    expect(mockChildRender).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -180,7 +179,7 @@ describe('the company layout business-type route guards', () => {
 
     expect(mockNotFound).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(true)
-    expect(childMounted).toBe(true)
+    expect(mockChildRender).toHaveBeenCalledTimes(1)
   })
 
   it.each(['retail', 'restaurant', 'supermarket'])('returns notFound for %s tenant on /c/acme/appointments', async businessType => {
@@ -193,7 +192,7 @@ describe('the company layout business-type route guards', () => {
     expect(mockGetLocale).not.toHaveBeenCalled()
     expect(mockGetSalonTerms).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(false)
-    expect(childMounted).toBe(false)
+    expect(mockChildRender).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -215,7 +214,7 @@ describe('the company layout business-type route guards', () => {
 
     expect(mockNotFound).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(true)
-    expect(childMounted).toBe(true)
+    expect(mockChildRender).toHaveBeenCalledTimes(1)
   })
 
   it('redirects unauthenticated requests on /c/acme/appointments to login before notFound', async () => {
@@ -229,7 +228,7 @@ describe('the company layout business-type route guards', () => {
 
     expect(mockNotFound).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(false)
-    expect(childMounted).toBe(false)
+    expect(mockChildRender).not.toHaveBeenCalled()
   })
 
   it('redirects setup-incomplete salon tenant on /c/acme/appointments to setup before notFound', async () => {
@@ -243,7 +242,7 @@ describe('the company layout business-type route guards', () => {
 
     expect(mockNotFound).not.toHaveBeenCalled()
     expect(companyContextMounted).toBe(false)
-    expect(childMounted).toBe(false)
+    expect(mockChildRender).not.toHaveBeenCalled()
   })
 
   it('has no loading boundary or streaming shell above the company layout', () => {
