@@ -1,3 +1,4 @@
+import { CustomerError, customerRefusal } from '@/lib/customers/policy'
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
@@ -254,11 +255,12 @@ export async function POST(
       const [buyer] = await tx.select({ limit: customers.creditLimit }).from(customers)
         .where(and(eq(customers.id, order.customerId), eq(customers.tenantId, session.user.tenantId)))
         .for('no key update')
-      if (!buyer) throw new Error('CREDIT_LIMIT_EXCEEDED')
-      await guardReservedInvoice(tx as unknown as TenantDb, {
-        tenantId: session.user.tenantId, customerId: order.customerId, total: totalStr, paid: '0', currency, lockedLimit: buyer.limit,
-      })
+      if (!buyer) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
     }
+    await guardReservedInvoice(tx, {
+      tenantId: session.user.tenantId, customerId: order.customerId, total: totalStr, paid: '0', currency,
+      supplied: parsed.data.customerId, clientTotal: parsed.data.total,
+    })
 
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
@@ -417,11 +419,6 @@ export async function POST(
         eq(salesOrders.tenantId, session.user.tenantId),
       ))
 
-    // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'sale', 'created', newSale.id, { branchIds: [newSale.branchId] })
-    logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [saleBranchId] })
-
     return {
       data: {
         sale: newSale,
@@ -438,9 +435,8 @@ export async function POST(
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
 
-    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
-      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
-    }
+    const customerError = customerRefusal(request, error)
+    if (customerError) return customerError
 
     const message = error instanceof Error ? error.message : ''
     if (message.startsWith('INSUFFICIENT_STOCK:')) {
@@ -458,5 +454,9 @@ export async function POST(
   if ('error' in result) {
     return result.error
   }
-  return NextResponse.json(result.data)
+  const { sale } = result.data
+  logAndBroadcast(sale.tenantId, 'sale', 'created', sale.id, { branchIds: [sale.branchId] })
+  logAndBroadcast(sale.tenantId, 'sales-order', 'updated', id)
+  logAndBroadcast(sale.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [sale.branchId] })
+  return NextResponse.json(result.data, { headers: { 'Cache-Control':'private, no-store' } })
 }

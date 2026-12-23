@@ -125,7 +125,6 @@ const customerFields: EntityFieldConfig[] = [
   { key: 'taxExempt', label: 'Tax Exempt', type: 'boolean', defaultValue: 'false' },
   { key: 'businessType', label: 'Business Type', type: 'enum', enumValues: ['individual', 'company'], defaultValue: 'individual' },
   { key: 'customerType', label: 'Customer Type', type: 'enum', enumValues: ['retail', 'wholesale', 'vip'], defaultValue: 'retail' },
-  { key: 'creditLimit', label: 'Credit Limit', type: 'decimal' },
   { key: 'paymentTerms', label: 'Payment Terms', type: 'string' },
   { key: 'balance', label: 'Balance', type: 'decimal', exportOnly: true },
   { key: 'loyaltyPoints', label: 'Loyalty Points', type: 'number', exportOnly: true },

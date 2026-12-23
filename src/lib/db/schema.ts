@@ -1353,6 +1353,23 @@ export const loyaltyPrograms = pgTable('loyalty_programs', {
 export const customerBusinessTypeEnum = pgEnum('customer_business_type', ['individual', 'company'])
 export const customerTypeEnum = pgEnum('customer_type', ['retail', 'wholesale', 'vip'])
 
+// PostgreSQL bigint versions travel as decimal strings, including generic JSON responses.
+const versionText = customType<{ data: string; driverData: string }>({
+  dataType: () => 'bigint',
+  fromDriver: value => String(value),
+})
+const policyCursor = () => versionText('policy_cursor').notNull().default(sql`0`)
+const sourcePolicy = () => ({
+  policyCursor: policyCursor(),
+  revision: versionText('policy_revision').notNull().default(sql`0`),
+})
+const orderPolicy = () => ({
+  policyCursor: policyCursor(),
+  creditRevision: versionText('credit_revision').notNull().default(sql`0`),
+  creditHeld: decimal('credit_held', { precision: 14, scale: 3 }).notNull().default('0'),
+  creditCurrency: text('credit_currency'),
+})
+
 export const customers = pgTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
@@ -1393,6 +1410,9 @@ export const customers = pgTable('customers', {
   // Financial
   balance: decimal('balance', { precision: 14, scale: 3 }).notNull().default('0'),
   creditLimit: decimal('credit_limit', { precision: 14, scale: 3 }),
+  blockStatus: text('block_status').$type<'active' | 'full' | 'credit_only'>().notNull().default('active'),
+  displayReason: text('display_reason').$type<'contact_management' | 'payment_review'>(),
+  policyVersion: versionText('policy_version').notNull().default(sql`0`),
   paymentTerms: varchar('payment_terms', { length: 50 }), // e.g., 'Net 30', 'COD', 'Due on Receipt' (legacy)
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   defaultPaymentMethod: varchar('default_payment_method', { length: 50 }), // e.g., 'cash', 'card', 'credit'
@@ -2184,6 +2204,7 @@ export const laborGuides = pgTable('labor_guides', {
 // ==================== WORK ORDERS (Auto Service) ====================
 
 export const workOrders = pgTable('work_orders', {
+  ...orderPolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   orderNo: varchar('order_no', { length: 50 }).notNull(),
@@ -2403,6 +2424,7 @@ export const inspectionPhotos = pgTable('inspection_photos', {
 // ==================== APPOINTMENTS ====================
 
 export const appointments = pgTable('appointments', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   customerId: uuid('customer_id').references(() => customers.id),
@@ -3068,6 +3090,7 @@ export const refunds = pgTable('refunds', {
 
 // Held/Parked Sales for POS
 export const heldSales = pgTable('held_sales', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   holdNumber: varchar('hold_number', { length: 20 }).notNull(),
@@ -3214,6 +3237,7 @@ export const modifierGroupItems = pgTable('modifier_group_items', {
 ])
 
 export const restaurantOrders = pgTable('restaurant_orders', {
+  ...sourcePolicy(),
   splitMode: text('split_mode'),
   splitCurrency: varchar('split_currency', { length: 3 }),
   splitAutomaticBatchId: uuid('split_automatic_batch_id'),
@@ -3576,6 +3600,7 @@ export const wasteLog = pgTable('waste_log', {
 ])
 
 export const reservations = pgTable('reservations', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   customerId: uuid('customer_id').references(() => customers.id),
@@ -3611,6 +3636,7 @@ export const reservations = pgTable('reservations', {
 // ==================== LAYAWAY ====================
 
 export const layaways = pgTable('layaways', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   layawayNo: varchar('layaway_no', { length: 50 }).notNull(),
@@ -7157,6 +7183,7 @@ export const layawayPaymentsRelations = relations(layawayPayments, ({ one }) => 
 // ==================== SALES ORDERS ====================
 
 export const salesOrders = pgTable('sales_orders', {
+  ...orderPolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   orderNo: varchar('order_no', { length: 50 }).notNull(),
@@ -10097,6 +10124,7 @@ export const serviceBookingBuffers = pgTable('service_booking_buffers', {
 // tables' RLS and ACLs are owned by the migration.
 
 export const serviceAppointments = pgTable('service_appointments', {
+  ...sourcePolicy(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   id: uuid('id').primaryKey().defaultRandom(),
   branchId: uuid('branch_id').notNull(),
@@ -10194,6 +10222,7 @@ export const serviceAppointmentEvents = pgTable('service_appointment_events', {
 ])
 
 export const serviceWaitlistEntries = pgTable('service_waitlist_entries', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -10603,3 +10632,48 @@ export const serviceDepositWork = pgTable('service_deposit_work', {
     AND ((state = 'processing' AND locked_until IS NOT NULL AND isfinite(locked_until))
       OR (state IN ('pending', 'sent', 'failed', 'unknown', 'cancelled') AND locked_until IS NULL))`),
 ])
+
+const tenantKey = () => uuid('tenant_id').notNull()
+const operationKey = () => ({
+  tenantId: tenantKey(), actorId: uuid('actor_id').notNull(), requestKey: uuid('request_key').notNull(),
+})
+const decisionFields = () => ({
+  ...operationKey(), customerId: uuid('customer_id').notNull(), reason: text('reason').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  response: jsonb('response').notNull(),
+})
+
+// Composite ownership, generated per-source references and append-only grants are enforced in 0185.
+export const customerPolicyEvents = pgTable('customer_policy_events', {
+  ...decisionFields(), version: versionText('version').notNull(),
+  before: jsonb('before').notNull(), after: jsonb('after').notNull(),
+}, t => [primaryKey({ columns: [t.tenantId, t.customerId, t.version] })])
+
+export const customerTags = pgTable('customer_tags', {
+  tenantId: tenantKey(), id: uuid('id').defaultRandom().notNull(),
+  name: text('name').notNull(), nameKey: text('name_key').notNull(),
+}, t => [primaryKey({ columns: [t.tenantId, t.id] })])
+
+export const customerTagLinks = pgTable('customer_tag_links', {
+  tenantId: tenantKey(), customerId: uuid('customer_id').notNull(), tagId: uuid('tag_id').notNull(),
+}, t => [primaryKey({ columns: [t.tenantId, t.customerId, t.tagId] })])
+
+export const customerOrderOperations = pgTable('customer_order_operations', {
+  ...operationKey(), branchId: uuid('branch_id').notNull(), customerId: uuid('customer_id'),
+  kind: text('kind').notNull(), sourceId: uuid('source_id').notNull(), revision: versionText('revision').notNull(),
+  binding: jsonb('binding').notNull(), result: jsonb('result').notNull(),
+  invoiceId: uuid('invoice_id'), inverseOf: uuid('inverse_of'),
+}, t => [primaryKey({ columns: [t.tenantId, t.actorId, t.requestKey] })])
+
+export const customerSourceReviews = pgTable('customer_source_reviews', {
+  ...decisionFields(), branchId: uuid('branch_id'), kind: text('kind').notNull(), sourceId: uuid('source_id').notNull(),
+  eventVersion: versionText('event_version').notNull(), expectedRevision: versionText('expected_revision').notNull(),
+  revision: versionText('revision').notNull(), decision: text('decision').notNull(), payload: jsonb('payload').notNull(),
+}, t => [primaryKey({ columns: [t.tenantId, t.actorId, t.requestKey] })])
+
+export const posOfflinePolicyReceipts = pgTable('pos_offline_policy_receipts', {
+  tenantId: tenantKey(), branchId: uuid('branch_id').notNull(), deviceId: uuid('device_id').notNull(),
+  generationId: uuid('generation_id').notNull(), customerId: uuid('customer_id').notNull(), grantId: uuid('grant_id').notNull(),
+  policyVersion: versionText('policy_version').notNull(), highWater: versionText('high_water').notNull(),
+  receipt: jsonb('receipt').notNull(),
+}, t => [primaryKey({ columns: [t.tenantId, t.deviceId, t.generationId, t.customerId, t.policyVersion] })])

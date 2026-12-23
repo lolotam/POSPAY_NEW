@@ -10,9 +10,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { customersListSchema, createCustomerSchema } from '@/lib/validation/schemas/customers'
-import { toDbAmount } from '@/lib/money'
-import { toAmountText } from '@/lib/utils/money-values'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { refuseProfilePolicy } from '@/lib/customers/policy'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -100,18 +98,19 @@ export async function POST(request: NextRequest) {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
+      const forbidden = await refuseProfilePolicy(request)
+      if (forbidden) return forbidden
       const parsed = await validateBody(request, createCustomerSchema)
       if (!parsed.success) return parsed.response
       const {
         name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
         addressLine1, addressLine2, city, state, postalCode, country,
         useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
-        taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
+        taxId, taxExempt, businessType, paymentTerms, defaultPaymentMethod,
         customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
         paymentTermsTemplateId
       } = parsed.data
 
-      const currency = creditLimit != null ? await getTenantCurrency(db, session.user.tenantId) : null
       // Check for duplicate phone number within tenant (RLS scopes the query)
       if (phone) {
         const normalizedPhone = phone.replace(/\s+/g, '').trim()
@@ -149,7 +148,6 @@ export async function POST(request: NextRequest) {
         taxId: taxId || null,
         taxExempt,
         businessType,
-        creditLimit: creditLimit != null && currency ? toDbAmount(toAmountText(creditLimit), currency, { integerDigits: 11 }) : null,
         paymentTerms: paymentTerms || null,
         defaultPaymentMethod: defaultPaymentMethod || null,
         customerType,

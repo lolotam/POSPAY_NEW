@@ -280,6 +280,10 @@ export async function cascadeDeleteTenant(
       SELECT name FROM unnest(${sql.param(POS_HISTORY_TABLES)}::text[]) AS t(name)
       WHERE to_regclass('public.' || name) IS NULL`)
     for (const { name } of missingPosHistoryTables.rows) missing.add(name)
+    for (const table of [
+      'customer_source_reviews', 'customer_order_operations', 'pos_offline_policy_receipts',
+      'customer_tag_links', 'customer_tags', 'customer_policy_events',
+    ]) await deleteTenantTableIfExists(tx, table, tenantId)
     await deleteServiceAppointments(tx, tenantId)
     for (const table of await prepareLeaveDeletion(tx, tenantId)) missing.add(table)
     await tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId))

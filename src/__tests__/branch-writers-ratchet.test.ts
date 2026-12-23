@@ -85,6 +85,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stock_movements', inserts: 5 }, // QA #226: + the transit-loss adjustment of a short receipt
   { file: 'src/app/api/stock-transfers/route.ts', table: 'stock_transfers', inserts: 1 },
   { file: 'src/app/api/supplier-quotations/[id]/convert-to-po/route.ts', table: 'purchase_orders', inserts: 1 },
+  { file: 'src/app/api/vehicle-sales/route.ts', table: 'payments', inserts: 1 },
   { file: 'src/app/api/vehicle-sales/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/warehouses/[id]/stock/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/warehouses/route.ts', table: 'warehouses', inserts: 1 },
@@ -458,6 +459,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/vehicle-imports/[id]/route.ts', table: 'vehicleImports', count: 2 },
   { file: 'src/app/api/vehicle-inventory/[id]/route.ts', table: 'vehicleInventory', count: 2 },
   { file: 'src/app/api/vehicle-sales/[id]/route.ts', table: 'vehicleSaleDetails', count: 2 },
+  { file: 'src/app/api/vehicle-sales/route.ts', table: 'tradeInVehicles', count: 1 },
   { file: 'src/app/api/vehicle-sales/route.ts', table: 'vehicleInventory', count: 1 },
   { file: 'src/app/api/vehicle-warranties/[id]/route.ts', table: 'vehicleWarranties', count: 2 },
   { file: 'src/app/api/warehouses/[id]/route.ts', table: 'userWarehouses', count: 1 },

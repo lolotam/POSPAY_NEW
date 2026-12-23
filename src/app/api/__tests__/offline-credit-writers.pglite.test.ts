@@ -44,11 +44,16 @@ it('refuses connected debt against an open reservation and permits exact remaini
       method:'POST',headers:{...errorContractHeaders(),host:'kitchen-a.test','Content-Type':'application/json'},body:JSON.stringify(body)
     })
     const vehicleInventoryId=crypto.randomUUID()
-    await pg.query('insert into vehicle_inventory(tenant_id,id,warehouse_id) values($1,$2,$3)',[tenant,vehicleInventoryId,scope.warehouseId])
+    await pg.query('insert into vehicle_inventory(tenant_id,id,warehouse_id,asking_price) values($1,$2,$3,1.250)',[tenant,vehicleInventoryId,scope.warehouseId])
     const vehicle=await sellVehicle(post('vehicle-sales',{vehicleInventoryId,customerId,askingPrice:1.250}))
     expect([vehicle?.status,await vehicle?.json()]).toEqual([409,expect.objectContaining({code:'CREDIT_LIMIT_EXCEEDED'})])
-    const exact=await sellVehicle(post('vehicle-sales',{vehicleInventoryId,customerId,
+    const forged=await sellVehicle(post('vehicle-sales',{vehicleInventoryId,customerId,
       askingPrice:100.1,tradeInAllowance:100.2,taxAmount:0.1}))
+    expect(await forged.json()).toMatchObject({code:'UOM_TOTAL_MISMATCH'})
+    const tradeInVehicleId=crypto.randomUUID()
+    await pg.query("insert into trade_in_vehicles(tenant_id,id,status,trade_in_allowance) values($1,$2,'accepted',1.250)",[tenant,tradeInVehicleId])
+    const exact=await sellVehicle(post('vehicle-sales',{vehicleInventoryId,customerId,
+      askingPrice:1.250,tradeInVehicleId,tradeInAllowance:1.250}))
     expect(exact?.ok).toBe(true)
     expect((await exact?.json()).sale.total).toBe('0.000')
     const work=crypto.randomUUID()

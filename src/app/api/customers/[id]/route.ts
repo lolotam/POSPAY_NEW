@@ -11,11 +11,9 @@ import { errorResponse } from '@/lib/errors/response'
 import type { ErrorDependency } from '@/lib/errors/catalogue'
 import { updateCustomerSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { toDbAmount } from '@/lib/money'
-import { toAmountText } from '@/lib/utils/money-values'
+import { refuseProfilePolicy } from '@/lib/customers/policy'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { serviceAppointments } from '@/lib/db/schema'
 import { hasBookingConstraint } from '@/lib/appointments/booking/http'
 
@@ -75,18 +73,19 @@ export async function PUT(
       const paramsParsed = validateParams(await params, idParamSchema, request)
       if (!paramsParsed.success) return paramsParsed.response
       const { id } = paramsParsed.data
+      const forbidden = await refuseProfilePolicy(request)
+      if (forbidden) return forbidden
       const parsed = await validateBody(request, updateCustomerSchema)
       if (!parsed.success) return parsed.response
       const {
         name, firstName, lastName, companyName, email, phone, mobilePhone, alternatePhone,
         addressLine1, addressLine2, city, state, postalCode, country,
         useSameBillingAddress, billingAddressLine1, billingAddressLine2, billingCity, billingState, billingPostalCode, billingCountry,
-        taxId, taxExempt, businessType, creditLimit, paymentTerms, defaultPaymentMethod,
+        taxId, taxExempt, businessType, paymentTerms, defaultPaymentMethod,
         customerType, referralSource, marketingOptIn, birthday, notes, specialInstructions, driverLicenseNumber,
         paymentTermsTemplateId, expectedUpdatedAt
       } = parsed.data
 
-      const currency = creditLimit ? await getTenantCurrency(db, session!.user.tenantId) : null
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current customer (RLS scopes the query)
@@ -151,7 +150,6 @@ export async function PUT(
             taxId: taxId || null,
             taxExempt: taxExempt || false,
             businessType: businessType || 'individual',
-            creditLimit: creditLimit && currency ? toDbAmount(toAmountText(creditLimit), currency, { integerDigits: 11 }) : null,
             paymentTerms: paymentTerms || null,
             defaultPaymentMethod: defaultPaymentMethod || null,
             customerType: customerType || 'retail',

@@ -25,6 +25,12 @@ export const TABLE_MODULES: Record<string, ModuleInfo> = {
     tables: {
       users: { label: 'Users', bytesPerRow: 500 },
       customers: { label: 'Customers', bytesPerRow: 400 },
+      customer_tags: { label: 'Customer Tags', bytesPerRow: 250 },
+      customer_tag_links: { label: 'Customer Tag Links', bytesPerRow: 250 },
+      customer_policy_events: { label: 'Customer Policy History', bytesPerRow: 250 },
+      customer_source_reviews: { label: 'Customer Reviews', bytesPerRow: 250 },
+      customer_order_operations: { label: 'Order Operations', bytesPerRow: 250 },
+      pos_offline_policy_receipts: { label: 'Offline Policy Receipts', bytesPerRow: 250 },
       customer_credit_transactions: { label: 'Credit Transactions', bytesPerRow: 200 },
     },
   },

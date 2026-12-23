@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { minorFromAmount, amountFromMinor } from '@/lib/uom/money'
+import { toDbAmount } from '@/lib/money'
 import {
   paginatedSearchSchema,
   phoneSchema,
@@ -49,7 +51,6 @@ export const createCustomerSchema = z.object({
   businessType: customerBusinessTypeSchema.default('individual'),
 
   // Financial
-  creditLimit: z.coerce.number().min(0).nullish(),
   paymentTerms: z.string().max(50).nullish(),
   defaultPaymentMethod: z.string().max(50).nullish(),
   paymentTermsTemplateId: optionalUuid,
@@ -72,6 +73,26 @@ export const createCustomerSchema = z.object({
 
 // PUT /api/customers/[id]
 export const updateCustomerSchema = createCustomerSchema.merge(optimisticLockSchema)
+
+export function customerPolicySchema(currency:string) {
+  return z.object({
+    expectedVersion:z.string().regex(/^(0|[1-9]\d{0,18})$/).refine(v => /^\d{1,19}$/.test(v) && BigInt(v)<BigInt('9223372036854775807')),
+    reason:z.string().trim().min(1,'CREDIT_REASON_REQUIRED').refine(v => [...v].length<=500),
+    creditLimit:z.union([z.string(),z.number()]).transform((v,ctx) => {
+      try { return toDbAmount(amountFromMinor(minorFromAmount(v,currency),currency),currency) }
+      catch { ctx.addIssue({ code:'custom',message:'INVALID_CUSTOMER_POLICY' }); return z.NEVER }
+    }).nullable().optional(),
+    blockStatus:z.enum(['active','credit_only','full']).optional(),
+    displayReason:z.enum(['contact_management','payment_review']).nullable().optional(),
+  }).strict().refine(p => p.creditLimit !== undefined
+    ? p.blockStatus === undefined && p.displayReason === undefined
+    : p.blockStatus !== undefined && p.displayReason !== undefined && (p.blockStatus === 'active') === (p.displayReason === null))
+}
+
+export const customerTagSchema = z.object({
+  name:z.string().refine(v => !/\p{Cc}/u.test(v)).transform(v => v.normalize('NFC').trim())
+    .refine(v => [...v].length >= 1 && [...v].length <= 64),
+}).strict()
 
 // POST /api/customers/[id]/credit
 const creditTransactionTypeValues = ['add', 'refund', 'use', 'adjustment'] as const
