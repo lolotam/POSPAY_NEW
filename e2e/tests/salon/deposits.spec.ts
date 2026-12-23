@@ -1944,6 +1944,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
       // Conflict resolved: CONFLICT-DEP-REUSE-15
       // =========================================================================
       let j15ApptId = ''
+      let j15DepId = ''
       let j15RefundId = ''
       let j15SelVersion = 0
       const shiftJ15Setup = await openDedicatedShift(poolHandle.pool, dataset, actors.manager.id, '20.000', 'J15SET')
@@ -1974,7 +1975,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             },
           })
           expect(collect.status).toBe(200)
-          const j15DepId = asString(collect.json.id, 'j15.depId')
+          j15DepId = asString(collect.json.id, 'j15.depId')
           recordDepositAudit(j15DepId, asString(collect.json.eventId, 'j15.collectEventId'), actors.manager.id, 'collect')
           const heldVer = asNumber(collect.json.version, 'j15.heldVer')
 
