@@ -640,7 +640,7 @@ describe('Group 1: POST /api/payroll-runs roster, filters, exclusions and prefli
     const period = allocatePeriod()
     const dept = `g1-excl-${randomUUID().slice(0, 8)}`
     const existing = await seedEmployee(fixture.a, { department: dept })
-    await seedStandaloneSlip(existing, period, 'draft')
+    await seedStandaloneSlip(fixture.a, existing, period, 'draft')
 
     const { mm } = monthBounds(period)
     const beforeOnly = await snapshot(fixture.a)
@@ -1123,7 +1123,7 @@ describe('Group 2: POST /api/salary-slips salon individual slip and legacy retai
       expectedCode: 'EXISTING_LIVE_SLIP',
       setup: async (period) => {
         const emp = await seedEmployee(fixture.a)
-        await seedStandaloneSlip(emp, period, 'draft')
+        await seedStandaloneSlip(fixture.a, emp, period, 'draft')
         return emp.profileId
       },
     },
@@ -1775,7 +1775,7 @@ describe('Group 3: POST /api/payroll-runs/[id]/review confirmations, refreshes a
 
   it.each<{
     label: string
-    mutate: (emp: { userId: string; profileId: string; accountId: string; membershipId: string }, period: Period) => Promise<void>
+    mutate: (emp: Awaited<ReturnType<typeof seedLinkedEmployee>>, period: Period) => Promise<void>
   }>([
     {
       label: 'user deactivated',
@@ -1800,7 +1800,7 @@ describe('Group 3: POST /api/payroll-runs/[id]/review confirmations, refreshes a
     {
       label: 'linked membership revoked',
       mutate: async (emp) => {
-        await setLinkedMembership(fixture.a, { id: emp.userId, accountId: emp.accountId, membershipId: emp.membershipId }, 'cashier', false)
+        await setLinkedMembership(fixture.a, emp, 'cashier', false)
       },
     },
     {
@@ -2348,7 +2348,7 @@ describe('Group 5: Legacy workflow guards and own-slip evidence omission', () =>
     const before = await snapshot(fixture.a)
 
     asOwner(fixture.a)
-    const responses: Response[] = [
+    const rawResponses = [
       await processRun(
         makeReq(`https://example.test/api/payroll-runs/${runId}/process`, 'POST'),
         params(runId),
@@ -2376,6 +2376,10 @@ describe('Group 5: Legacy workflow guards and own-slip evidence omission', () =>
         params(slipId),
       ),
     ]
+    const responses: Response[] = rawResponses.map((res) => {
+      if (!res) throw new Error('Expected legacy workflow guard response')
+      return res
+    })
 
     for (const res of responses) {
       expectPrivateNoStore(res)
