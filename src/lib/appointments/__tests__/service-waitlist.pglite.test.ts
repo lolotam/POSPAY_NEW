@@ -23,34 +23,6 @@ it('rejects a preferred date beyond the two-year booking window and accepts an i
   expect(accepted.status).toBe(201)
 })
 
-it('deduplicates aliases, suggests without booking, and promotes only on acceptance', async () => {
-  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
-  login(a)
-  const day = bookingFixtureDay()
-  await seedBookingShift(pg.query.bind(pg), a, { day })
-  await pg.query("UPDATE customers SET email='wait@example.test',mobile_phone='+96550000000' WHERE id=$1", [a.customer])
-  const fields = { branchId: a.east, itemId: a.item, preferredDate: day }
-  const first = await join(request('POST', { ...fields, customerId: a.customer }, randomUUID()))
-  expect(first.status).toBe(201)
-  const { id } = await first.json()
-  expect((await join(request('POST', { ...fields, email: 'WAIT@example.test' }, randomUUID()))).status).toBe(200)
-  expect((await join(request('POST', { ...fields, phone: '50000000' }, randomUUID()))).status).toBe(200)
-  const query = { branchId: a.east, preferredDate: day, staffUserId: a.staff, scheduledDate: day,
-    scheduledTime: '09:00', availableMinutes: '40' }
-  const suggestions = await matches(request('GET', undefined, undefined, query))
-  expect(suggestions.status).toBe(200)
-  const { rows } = await suggestions.json()
-  expect(rows).toEqual([expect.objectContaining({ id })])
-  expect((await pg.query('SELECT id FROM service_appointments WHERE tenant_id=$1 AND scheduled_date=$2', [a.tenantId,day])).rows).toEqual([])
-  const input = { version: 1, confirmed: true, booking: rows[0].booking }
-  observedAdvisoryLocks.splice(0)
-  expect((await promote(request('POST', input, randomUUID()), { params: Promise.resolve({ entryId: id }) })).status).toBe(201)
-  expect(observedAdvisoryLocks).toEqual(['staff', 'waitlist', 'deposit'])
-  expect((await list(request('GET', undefined, undefined, { branchId: a.east, preferredDate: day }))).status).toBe(200)
-  expect((await pg.query('SELECT state,appointment_id FROM service_waitlist_entries WHERE id=$1',[id])).rows)
-    .toEqual([{ state: 'booked', appointment_id: expect.any(String) }])
-})
-
 it('links a contact-only request only after resolving it to a verified customer', async () => {
   const a=await seedDepositCompany(pg.query.bind(pg),{country:'KW',currency:'KWD',autoPost:false})
   login(a)
@@ -65,45 +37,25 @@ it('links a contact-only request only after resolving it to a verified customer'
   expect((await promote(request('POST',{version:1,confirmed:true,booking:rows[0].booking},randomUUID()),{params:Promise.resolve({entryId:id})})).status).toBe(201)
 })
 
-it('skips a longer service, refuses stale promotion, and never exposes a hidden duplicate', async () => {
-  const a=await seedDepositCompany(pg.query.bind(pg),{country:'KW',currency:'KWD',autoPost:false})
+it('refuses promotion when the shift is cancelled after suggestion and lets the guest withdraw', async () => {
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
   login(a)
-  const day=bookingFixtureDay()
-  await seedBookingShift(pg.query.bind(pg),a,{day})
-  const longer=randomUUID()
-  await pg.query("INSERT INTO items (id,tenant_id,name,kind,duration_minutes,track_stock) VALUES ($1,$2,'Long','service',50,false)",[longer,a.tenantId])
-  const fields={branchId:a.east,preferredDate:day,customerId:a.customer}
-  expect((await join(request('POST',{...fields,itemId:longer},randomUUID()))).status).toBe(201)
-  const {id}=await (await join(request('POST',{...fields,itemId:a.item},randomUUID()))).json()
-  const query={branchId:a.east,preferredDate:day,staffUserId:a.staff,scheduledDate:day,scheduledTime:'09:00',availableMinutes:'40'}
-  const {rows}=await (await matches(request('GET',undefined,undefined,query))).json()
-  expect(rows).toEqual([expect.objectContaining({id})])
-  await pg.query("UPDATE users SET access_mode='scoped' WHERE id=$1",[a.actor])
-  await pg.query('INSERT INTO user_scopes (tenant_id,user_id,branch_id) VALUES ($1,$2,$3)',[a.tenantId,a.actor,a.west])
-  expect((await join(request('POST',{...fields,branchId:a.west,itemId:a.item},randomUUID()))).status).toBe(409)
-  await pg.query("UPDATE users SET access_mode='company' WHERE id=$1",[a.actor])
-  await pg.query('UPDATE attendance_occurrences SET cancelled_at=now(), cancelled_by=$3 WHERE tenant_id=$1 AND user_id=$2',[a.tenantId,a.staff,a.actor])
-  const failed=await promote(request('POST',{version:1,confirmed:true,booking:rows[0].booking},randomUUID()),{params:Promise.resolve({entryId:id})})
+  const day = bookingFixtureDay()
+  await seedBookingShift(pg.query.bind(pg), a, { day })
+  const joined = await join(request('POST', { branchId: a.east, itemId: a.item, preferredDate: day, customerId: a.customer }, randomUUID()))
+  expect(joined.status).toBe(201)
+  const { id } = await joined.json() as { id: string }
+  const query = { branchId: a.east, preferredDate: day, staffUserId: a.staff, scheduledDate: day, scheduledTime: '09:00', availableMinutes: '40' }
+  const suggestions = await matches(request('GET', undefined, undefined, query))
+  expect(suggestions.status).toBe(200)
+  const { rows } = await suggestions.json() as { rows: Array<{ id: string; booking: Record<string, unknown> | null }> }
+  expect(rows[0]).toEqual(expect.objectContaining({ id, booking: expect.objectContaining({ customerId: a.customer }) }))
+  await pg.query('UPDATE attendance_occurrences SET cancelled_at=now(), cancelled_by=$3 WHERE tenant_id=$1 AND user_id=$2', [a.tenantId, a.staff, a.actor])
+  const failed = await promote(request('POST', { version: 1, confirmed: true, booking: rows[0].booking }, randomUUID()), { params: Promise.resolve({ entryId: id }) })
   expect(failed.status).toBe(409)
-  expect((await pg.query('SELECT state FROM service_waitlist_entries WHERE id=$1',[id])).rows).toEqual([{state:'waiting'}])
-  expect((await leave(request('PUT',{entryId:id,version:1},randomUUID()))).status).toBe(200)
-  expect((await pg.query('SELECT state FROM service_waitlist_entries WHERE id=$1',[id])).rows).toEqual([{state:'withdrawn'}])
-})
-
-it('suggests a newly cancelled slot in queue order, without booking or sending', async () => {
-  const a=await seedDepositCompany(pg.query.bind(pg),{country:'KW',currency:'KWD',autoPost:false})
-  login(a)
-  const day=bookingFixtureDay()
-  await seedBookingShift(pg.query.bind(pg),a,{day})
-  const visit=await reserveFixture(pg.query.bind(pg),a,{day})
-  await seedBookingEvidence(pg.query.bind(pg),a,visit)
-  const {id}=await (await join(request('POST',{branchId:a.east,itemId:a.item,preferredDate:day,customerId:a.customer},randomUUID()))).json()
-  const query={branchId:a.east,preferredDate:day}
-  expect((await (await matches(request('GET',undefined,undefined,query))).json()).rows).toEqual([])
-  expect((await changeStatus(request('POST',{action:'cancel',expectedVersion:1,reason:'Customer request'},randomUUID()),{params:Promise.resolve({id:visit})})).status).toBe(200)
-  expect((await (await matches(request('GET',undefined,undefined,query))).json()).rows).toEqual([expect.objectContaining({id})])
-  expect((await pg.query('SELECT state FROM service_waitlist_entries WHERE id=$1',[id])).rows).toEqual([{state:'waiting'}])
-  expect((await pg.query('SELECT id FROM service_deposit_work WHERE waitlist_id=$1',[id])).rows).toEqual([])
+  expect((await pg.query('SELECT state FROM service_waitlist_entries WHERE id=$1', [id])).rows).toEqual([{ state: 'waiting' }])
+  expect((await leave(request('PUT', { entryId: id, version: 1 }, randomUUID()))).status).toBe(200)
+  expect((await pg.query('SELECT state FROM service_waitlist_entries WHERE id=$1', [id])).rows).toEqual([{ state: 'withdrawn' }])
 })
 
 it('queues only an explicit message and dispatches once; a changed scope cancels delivery',async()=>{
@@ -129,4 +81,268 @@ it('queues only an explicit message and dispatches once; a changed scope cancels
   expect(sendEmailWithLogging).toHaveBeenCalledTimes(1)
   expect((await pg.query('SELECT state FROM service_deposit_work WHERE waitlist_id=$1 ORDER BY created_at',[id])).rows)
     .toEqual([{state:'sent'},{state:'cancelled'}])
+})
+
+it('enforces FIFO order, duplicate and branch non-disclosure, consent refusal, stale recovery, and single promotion', async () => {
+  jest.mocked(sendEmailWithLogging).mockClear()
+  const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: false })
+  login(a)
+  const day = bookingFixtureDay()
+  await seedBookingShift(pg.query.bind(pg), a, { day })
+  const visit = await reserveFixture(pg.query.bind(pg), a, { day })
+  await seedBookingEvidence(pg.query.bind(pg), a, visit)
+
+  const longerItem = randomUUID()
+  await pg.query(
+    "INSERT INTO items (id, tenant_id, name, kind, duration_minutes, track_stock) VALUES ($1,$2,'Long service','service',60,false)",
+    [longerItem, a.tenantId],
+  )
+
+  const secondCustomer = randomUUID()
+  const thirdCustomer = randomUUID()
+  const westCustomer = randomUUID()
+  await pg.query(
+    "INSERT INTO customers (id, tenant_id, name) VALUES ($1,$4,'Second customer'),($2,$4,'Third customer'),($3,$4,'West customer')",
+    [secondCustomer, thirdCustomer, westCustomer, a.tenantId],
+  )
+  await pg.query(
+    "UPDATE customers SET email = '  wl3@example.test  ', mobile_phone = '+96550000003' WHERE tenant_id = $1 AND id = $2",
+    [a.tenantId, thirdCustomer],
+  )
+
+  const eastQuery = { branchId: a.east, preferredDate: day }
+  const eastItemFields = { branchId: a.east, itemId: a.item, preferredDate: day }
+  const queueRows = () => pg.query(
+    'SELECT id, state, version, appointment_id FROM service_waitlist_entries WHERE tenant_id = $1 ORDER BY joined_at ASC, id ASC',
+    [a.tenantId],
+  )
+  const activeAppointments = () => pg.query(
+    "SELECT id, customer_id, staff_user_id, status FROM service_appointments WHERE tenant_id = $1 AND scheduled_date = $2 AND status <> 'cancelled' ORDER BY id ASC",
+    [a.tenantId, day],
+  )
+  const queuedWork = () => pg.query(
+    'SELECT id FROM service_deposit_work WHERE tenant_id = $1',
+    [a.tenantId],
+  )
+  const pinJoinedAt = (entryId: string, timeUtc: string) => pg.query(
+    'UPDATE service_waitlist_entries SET joined_at = $2::timestamptz WHERE tenant_id = $1 AND id = $3',
+    [a.tenantId, `${day}T${timeUtc}`, entryId],
+  )
+
+  // CASE-01: Seed 3 East waitlist requests (wl1 on 60m service, wl2 and wl3 on 40m a.item) in FIFO order.
+  const wl1Join = await join(request('POST', { branchId: a.east, itemId: longerItem, preferredDate: day, customerId: a.customer }, randomUUID()))
+  expect(wl1Join.status).toBe(201)
+  const { id: wl1 } = await wl1Join.json() as { id: string }
+
+  const wl2Join = await join(request('POST', { ...eastItemFields, customerId: secondCustomer }, randomUUID()))
+  expect(wl2Join.status).toBe(201)
+  const { id: wl2 } = await wl2Join.json() as { id: string }
+
+  const wl3Join = await join(request('POST', { ...eastItemFields, customerId: thirdCustomer }, randomUUID()))
+  expect(wl3Join.status).toBe(201)
+  const { id: wl3 } = await wl3Join.json() as { id: string }
+
+  await pinJoinedAt(wl1, '09:00:00.000Z')
+  await pinJoinedAt(wl2, '09:01:00.000Z')
+  await pinJoinedAt(wl3, '09:02:00.000Z')
+
+  const initialList = await list(request('GET', undefined, undefined, eastQuery))
+  expect(initialList.status).toBe(200)
+  expect((await initialList.json()).rows.map((row: { id: string }) => row.id)).toEqual([wl1, wl2, wl3])
+
+  const initialMatches = await matches(request('GET', undefined, undefined, eastQuery))
+  expect(initialMatches.status).toBe(200)
+  expect((await initialMatches.json()).rows).toEqual([])
+  expect((await queuedWork()).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
+
+  // CASE-03: Deduplicate wl3 aliases at East and prevent West branch disclosure or leakage.
+  for (const alias of [
+    { customerId: thirdCustomer },
+    { email: 'WL3@EXAMPLE.TEST' },
+    { phone: ' 50000003 ' },
+  ]) {
+    const duplicateJoin = await join(request('POST', { ...eastItemFields, ...alias }, randomUUID()))
+    expect(duplicateJoin.status).toBe(200)
+    expect(await duplicateJoin.json()).toEqual({ id: wl3, version: 1, state: 'waiting' })
+  }
+
+  const wlWestJoin = await join(request('POST', { branchId: a.west, itemId: a.item, preferredDate: day, customerId: westCustomer }, randomUUID()))
+  expect(wlWestJoin.status).toBe(201)
+  const { id: wlWest } = await wlWestJoin.json() as { id: string }
+  await pinJoinedAt(wlWest, '09:03:00.000Z')
+
+  const eastListAfterWest = await list(request('GET', undefined, undefined, eastQuery))
+  expect(eastListAfterWest.status).toBe(200)
+  const eastIdsAfterWest = (await eastListAfterWest.json()).rows.map((row: { id: string }) => row.id) as string[]
+  expect(eastIdsAfterWest).toEqual([wl1, wl2, wl3])
+  expect(eastIdsAfterWest).not.toContain(wlWest)
+
+  const eastMatchesAfterWest = await matches(request('GET', undefined, undefined, eastQuery))
+  expect(eastMatchesAfterWest.status).toBe(200)
+  expect((await eastMatchesAfterWest.json()).rows).toEqual([])
+
+  const crossBranchDuplicate = await join(request('POST', { branchId: a.west, itemId: a.item, preferredDate: day, customerId: thirdCustomer }, randomUUID()))
+  expect(crossBranchDuplicate.status).toBe(409)
+  expect(await crossBranchDuplicate.json()).toEqual({ code: 'WAITLIST_CONFLICT' })
+
+  // Scoped-actor cross-branch duplicate non-disclosure: West-only actor receives 409 WAITLIST_CONFLICT without East details.
+  await pg.query("UPDATE users SET access_mode='scoped' WHERE id=$1", [a.actor])
+  await pg.query('INSERT INTO user_scopes (tenant_id,user_id,branch_id) VALUES ($1,$2,$3)', [a.tenantId, a.actor, a.west])
+  const scopedCrossBranchDuplicate = await join(request('POST', { branchId: a.west, itemId: a.item, preferredDate: day, customerId: thirdCustomer }, randomUUID()))
+  expect(scopedCrossBranchDuplicate.status).toBe(409)
+  expect(await scopedCrossBranchDuplicate.json()).toEqual({ code: 'WAITLIST_CONFLICT' })
+  await pg.query('DELETE FROM user_scopes WHERE tenant_id=$1 AND user_id=$2 AND branch_id=$3', [a.tenantId, a.actor, a.west])
+  await pg.query("UPDATE users SET access_mode='company' WHERE id=$1", [a.actor])
+
+  expect((await queueRows()).rows).toEqual([
+    { id: wl1, state: 'waiting', version: 1, appointment_id: null },
+    { id: wl2, state: 'waiting', version: 1, appointment_id: null },
+    { id: wl3, state: 'waiting', version: 1, appointment_id: null },
+    { id: wlWest, state: 'waiting', version: 1, appointment_id: null },
+  ])
+
+  // CASE-02: Cancel 40m visit, skip 60m wl1, return FIFO [wl2, wl3], refuse missing consent, recover stale version, promote wl2 once, reject stale retry.
+  expect((await changeStatus(
+    request('POST', { action: 'cancel', expectedVersion: 1, reason: 'Customer request' }, randomUUID()),
+    { params: Promise.resolve({ id: visit }) },
+  )).status).toBe(200)
+
+  const suggestedResponse = await matches(request('GET', undefined, undefined, eastQuery))
+  expect(suggestedResponse.status).toBe(200)
+  const { rows: suggested } = await suggestedResponse.json() as {
+    rows: Array<{
+      id: string
+      version: number
+      booking: {
+        branchId: string
+        staffUserId: string
+        scheduledDate: string
+        scheduledTime: string
+        customerId: string
+        serviceItemIds: string[]
+        previewRevision: string
+      } | null
+    }>
+  }
+  expect(suggested).toEqual([
+    expect.objectContaining({
+      id: wl2,
+      version: 1,
+      booking: expect.objectContaining({
+        branchId: a.east,
+        staffUserId: a.staff,
+        scheduledDate: day,
+        scheduledTime: '09:00',
+        customerId: secondCustomer,
+        serviceItemIds: [a.item],
+      }),
+    }),
+    expect.objectContaining({
+      id: wl3,
+      version: 1,
+      booking: expect.objectContaining({
+        branchId: a.east,
+        staffUserId: a.staff,
+        scheduledDate: day,
+        scheduledTime: '09:00',
+        customerId: thirdCustomer,
+        serviceItemIds: [a.item],
+      }),
+    }),
+  ])
+  const wl2Suggestion = suggested[0]
+  if (!wl2Suggestion?.booking) throw new Error('Expected wl2 suggestion booking')
+
+  expect((await activeAppointments()).rows).toEqual([])
+  expect((await queuedWork()).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
+
+  // Consent refusal: parseBookingWrite rejects confirmed: false and omitted confirmed with 400 INVALID_INPUT.
+  for (const invalidBody of [
+    { version: 1, confirmed: false, booking: wl2Suggestion.booking },
+    { version: 1, booking: wl2Suggestion.booking },
+  ]) {
+    const refused = await promote(
+      request('POST', invalidBody, randomUUID()),
+      { params: Promise.resolve({ entryId: wl2 }) },
+    )
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ code: 'INVALID_INPUT' })
+  }
+
+  expect((await queueRows()).rows).toEqual([
+    { id: wl1, state: 'waiting', version: 1, appointment_id: null },
+    { id: wl2, state: 'waiting', version: 1, appointment_id: null },
+    { id: wl3, state: 'waiting', version: 1, appointment_id: null },
+    { id: wlWest, state: 'waiting', version: 1, appointment_id: null },
+  ])
+  expect((await activeAppointments()).rows).toEqual([])
+  expect((await queuedWork()).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
+
+  // Stale FIFO recovery: version mismatch returns 409 WAITLIST_CHANGED without mutating queue order.
+  const stalePromotion = await promote(
+    request('POST', { version: 2, confirmed: true, booking: wl2Suggestion.booking }, randomUUID()),
+    { params: Promise.resolve({ entryId: wl2 }) },
+  )
+  expect(stalePromotion.status).toBe(409)
+  expect(await stalePromotion.json()).toEqual({ code: 'WAITLIST_CHANGED' })
+
+  const listAfterStale = await list(request('GET', undefined, undefined, eastQuery))
+  expect(listAfterStale.status).toBe(200)
+  expect((await listAfterStale.json()).rows.map((row: { id: string }) => row.id)).toEqual([wl1, wl2, wl3])
+
+  const matchesAfterStale = await matches(request('GET', undefined, undefined, eastQuery))
+  expect(matchesAfterStale.status).toBe(200)
+  expect((await matchesAfterStale.json()).rows.map((row: { id: string }) => row.id)).toEqual([wl2, wl3])
+  expect((await activeAppointments()).rows).toEqual([])
+  expect((await queuedWork()).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
+
+  // Confirmed promotion books only wl2 and leaves wl1 and wl3 waiting.
+  observedAdvisoryLocks.splice(0)
+  const promotedResponse = await promote(
+    request('POST', { version: 1, confirmed: true, booking: wl2Suggestion.booking }, randomUUID()),
+    { params: Promise.resolve({ entryId: wl2 }) },
+  )
+  expect(promotedResponse.status).toBe(201)
+  expect(observedAdvisoryLocks).toEqual(['staff', 'waitlist', 'deposit'])
+  const promoted = await promotedResponse.json() as { id: string; appointmentId: string; state: string; version: number }
+  expect(promoted).toEqual({
+    id: wl2,
+    appointmentId: expect.any(String),
+    state: 'booked',
+    version: 2,
+  })
+  expect(promoted.appointmentId).not.toBe(visit)
+
+  expect((await activeAppointments()).rows).toEqual([
+    { id: promoted.appointmentId, customer_id: secondCustomer, staff_user_id: a.staff, status: 'scheduled' },
+  ])
+  expect((await queueRows()).rows).toEqual([
+    { id: wl1, state: 'waiting', version: 1, appointment_id: null },
+    { id: wl2, state: 'booked', version: 2, appointment_id: promoted.appointmentId },
+    { id: wl3, state: 'waiting', version: 1, appointment_id: null },
+    { id: wlWest, state: 'waiting', version: 1, appointment_id: null },
+  ])
+
+  const remainingList = await list(request('GET', undefined, undefined, eastQuery))
+  expect(remainingList.status).toBe(200)
+  expect((await remainingList.json()).rows.map((row: { id: string }) => row.id)).toEqual([wl1, wl3])
+  expect((await queuedWork()).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
+
+  // Post-promotion stale retry with a fresh idempotency key fails cleanly without booking again.
+  const staleRetry = await promote(
+    request('POST', { version: 1, confirmed: true, booking: wl2Suggestion.booking }, randomUUID()),
+    { params: Promise.resolve({ entryId: wl2 }) },
+  )
+  expect(staleRetry.status).toBe(409)
+  expect(await staleRetry.json()).toEqual({ code: 'WAITLIST_CHANGED' })
+  expect((await activeAppointments()).rows).toEqual([
+    { id: promoted.appointmentId, customer_id: secondCustomer, staff_user_id: a.staff, status: 'scheduled' },
+  ])
+  expect((await queuedWork()).rows).toEqual([])
+  expect(sendEmailWithLogging).not.toHaveBeenCalled()
 })

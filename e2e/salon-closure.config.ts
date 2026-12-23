@@ -1446,7 +1446,10 @@ export default defineConfig({
     {
       name: 'salon-closure',
       testDir: './tests/salon',
-      testMatch: [/(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase4-closure\.spec\.ts$/],
+      testMatch: [
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase4-closure\.spec\.ts$/,
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]deposits\.spec\.ts$/,
+      ],
       use: { ...devices['Desktop Chrome'] },
       timeout: 300_000,
     },
