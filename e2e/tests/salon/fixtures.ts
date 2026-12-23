@@ -327,6 +327,7 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   'gift_cards',
   // Stock, sales & ledger
   'stock_movements',
+  'warehouse_stock',
   'pos_payment_attempts',
   'payments',
   'refunds',
@@ -1207,9 +1208,9 @@ function omitHeadersCaseInsensitive(
 /**
  * Installs a fail-closed loopback egress guard on a `BrowserContext` or `Page`.
  * Permits only configured `allowedOrigins` plus `data:`, `blob:`, and `about:`,
- * blocks non-loopback WebSockets via `routeWebSocket`, and enforces redirect
- * chains hop-by-hop via `route.fetch({ maxRedirects: 0 })` before fulfilling
- * only the final non-3xx response.
+ * blocks non-loopback WebSockets via `routeWebSocket`, audits every response
+ * origin and redirect `Location`, and verifies redirect chains hop-by-hop
+ * before returning a visible redirect response so the browser updates `page.url()`.
  */
 export async function installLoopbackEgressGuard(
   target: BrowserContext | Page,
@@ -1217,6 +1218,53 @@ export async function installLoopbackEgressGuard(
   audit: EgressAuditLog,
 ): Promise<void> {
   const allowed = new Set(allowedOrigins)
+
+  const attachResponseAudit = (page: Page): void => {
+    page.on('response', (res) => {
+      const resUrl = res.url()
+      if (resUrl.startsWith('data:') || resUrl.startsWith('blob:') || resUrl.startsWith('about:')) {
+        return
+      }
+      let parsedResUrl: URL | null = null
+      try {
+        parsedResUrl = new URL(resUrl)
+      } catch {
+        parsedResUrl = null
+      }
+      if (!parsedResUrl || !allowed.has(parsedResUrl.origin)) {
+        recordEgressEvent(audit, res.request().method(), resUrl, res.request().resourceType())
+      }
+      const resStatus = res.status()
+      if (resStatus >= 300 && resStatus < 400 && resStatus !== 304) {
+        const resLocation = res.headers().location
+        if (typeof resLocation === 'string' && resLocation.trim() !== '') {
+          let resolvedLocation: URL | null = null
+          try {
+            resolvedLocation = new URL(resLocation, resUrl)
+          } catch {
+            resolvedLocation = null
+          }
+          if (!resolvedLocation || !allowed.has(resolvedLocation.origin)) {
+            recordEgressEvent(
+              audit,
+              res.request().method(),
+              resolvedLocation ? resolvedLocation.toString() : resLocation,
+              res.request().resourceType(),
+            )
+          }
+        }
+      }
+    })
+  }
+
+  if ('mainFrame' in target) {
+    attachResponseAudit(target)
+  } else {
+    for (const existingPage of target.pages()) {
+      attachResponseAudit(existingPage)
+    }
+    target.on('page', attachResponseAudit)
+  }
 
   await target.routeWebSocket(/.*/, async (ws: WebSocketRoute) => {
     const rawUrl = ws.url()
@@ -1251,71 +1299,173 @@ export async function installLoopbackEgressGuard(
     }
 
     const crossOriginContexts: APIRequestContext[] = []
+    let initialResponse: APIResponse | null = null
+    let initialFulfilled = false
     try {
-      let currentUrl = parsed.toString()
-      let currentOrigin = parsed.origin
-      let currentMethod = request.method().toUpperCase()
-      let currentHeaders: Record<string, string> = { ...(await request.allHeaders()) }
-      let currentPostData: Buffer | undefined = request.postDataBuffer() ?? undefined
-      let taintedCrossOrigin = false
-      let response = await route.fetch({ maxRedirects: 0 })
+      const initialMethod = request.method().toUpperCase()
+      initialResponse = await route.fetch({ maxRedirects: 0 })
+      const initialStatus = initialResponse.status()
 
-      for (let hop = 0; ; hop += 1) {
-        const status = response.status()
-        if (status < 300 || status >= 400 || status === 304) {
-          await route.fulfill({ response })
-          return
+      if (initialStatus < 300 || initialStatus >= 400 || initialStatus === 304) {
+        initialFulfilled = true
+        await route.fulfill({ response: initialResponse })
+        return
+      }
+
+      const location0 = initialResponse.headers().location
+      if (
+        !REDIRECT_STATUSES.has(initialStatus) ||
+        typeof location0 !== 'string' ||
+        location0.trim() === ''
+      ) {
+        await initialResponse.dispose().catch(() => undefined)
+        initialFulfilled = true
+        await route.abort('failed')
+        return
+      }
+
+      let resolved0: URL | null = null
+      try {
+        resolved0 = new URL(location0, parsed.toString())
+      } catch {
+        resolved0 = null
+      }
+      if (!resolved0 || !allowed.has(resolved0.origin)) {
+        recordEgressEvent(
+          audit,
+          initialMethod,
+          resolved0 ? resolved0.toString() : location0,
+          request.resourceType(),
+        )
+        await initialResponse.dispose().catch(() => undefined)
+        initialFulfilled = true
+        await route.abort('blockedbyclient')
+        return
+      }
+
+      const isReadOnlyFollow =
+        initialStatus === 303 ||
+        ((initialStatus === 301 || initialStatus === 302) && initialMethod === 'POST') ||
+        initialMethod === 'GET' ||
+        initialMethod === 'HEAD'
+
+      if (!isReadOnlyFollow) {
+        initialFulfilled = true
+        await route.fulfill({ response: initialResponse })
+        return
+      }
+
+      let currentUrl = resolved0.toString()
+      let currentOrigin = resolved0.origin
+      let currentMethod =
+        (initialStatus === 303 && initialMethod !== 'HEAD') ||
+        ((initialStatus === 301 || initialStatus === 302) && initialMethod === 'POST')
+          ? 'GET'
+          : initialMethod
+      let currentHeaders: Record<string, string> = { ...(await request.allHeaders()) }
+      if (
+        initialStatus === 303 ||
+        ((initialStatus === 301 || initialStatus === 302) && initialMethod === 'POST')
+      ) {
+        currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
+          'content-length',
+          'content-type',
+        ])
+      }
+      let taintedCrossOrigin = resolved0.origin !== parsed.origin
+      if (taintedCrossOrigin) {
+        currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
+          'authorization',
+          'cookie',
+          'host',
+        ])
+      }
+
+      let finalUrl = currentUrl
+      for (let hop = 1; hop <= MAX_ROUTE_REDIRECTS; hop += 1) {
+        const hopOptions: {
+          method: string
+          headers: Record<string, string>
+          maxRedirects: number
+        } = {
+          method: currentMethod,
+          headers: currentHeaders,
+          maxRedirects: 0,
         }
-        const location = response.headers().location
-        if (!REDIRECT_STATUSES.has(status) || typeof location !== 'string' || location.trim() === '') {
-          await response.dispose().catch(() => undefined)
+        let probeResponse: APIResponse
+        if (!taintedCrossOrigin) {
+          probeResponse = await target.request.fetch(currentUrl, hopOptions)
+        } else {
+          const crossOriginCtx = await playwrightRequest.newContext({
+            ignoreHTTPSErrors: false,
+          })
+          crossOriginContexts.push(crossOriginCtx)
+          probeResponse = await crossOriginCtx.fetch(currentUrl, hopOptions)
+        }
+
+        const probeStatus = probeResponse.status()
+        const probeLocation = probeResponse.headers().location
+        await probeResponse.dispose().catch(() => undefined)
+
+        if (probeStatus < 300 || probeStatus >= 400 || probeStatus === 304) {
+          finalUrl = currentUrl
+          break
+        }
+
+        if (
+          !REDIRECT_STATUSES.has(probeStatus) ||
+          typeof probeLocation !== 'string' ||
+          probeLocation.trim() === ''
+        ) {
+          await initialResponse.dispose().catch(() => undefined)
+          initialFulfilled = true
           await route.abort('failed')
           return
         }
 
-        let resolved: URL | null = null
+        let nextResolved: URL | null = null
         try {
-          resolved = new URL(location, currentUrl)
+          nextResolved = new URL(probeLocation, currentUrl)
         } catch {
-          resolved = null
+          nextResolved = null
         }
-        if (!resolved || !allowed.has(resolved.origin)) {
+        if (!nextResolved || !allowed.has(nextResolved.origin)) {
           recordEgressEvent(
             audit,
             currentMethod,
-            resolved ? resolved.toString() : location,
+            nextResolved ? nextResolved.toString() : probeLocation,
             request.resourceType(),
           )
-          await response.dispose().catch(() => undefined)
+          await initialResponse.dispose().catch(() => undefined)
+          initialFulfilled = true
           await route.abort('blockedbyclient')
           return
         }
 
         if (hop >= MAX_ROUTE_REDIRECTS) {
-          await response.dispose().catch(() => undefined)
+          await initialResponse.dispose().catch(() => undefined)
+          initialFulfilled = true
           await route.abort('failed')
           return
         }
 
         if (
-          (status === 303 && currentMethod !== 'HEAD') ||
-          ((status === 301 || status === 302) && currentMethod === 'POST')
+          (probeStatus === 303 && currentMethod !== 'HEAD') ||
+          ((probeStatus === 301 || probeStatus === 302) && currentMethod === 'POST')
         ) {
           currentMethod = 'GET'
-          currentPostData = undefined
           currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
             'content-length',
             'content-type',
           ])
-        } else if (status === 303 && currentMethod === 'HEAD') {
-          currentPostData = undefined
+        } else if (probeStatus === 303 && currentMethod === 'HEAD') {
           currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
             'content-length',
             'content-type',
           ])
         }
 
-        if (resolved.origin !== currentOrigin) {
+        if (nextResolved.origin !== currentOrigin) {
           taintedCrossOrigin = true
           currentHeaders = omitHeadersCaseInsensitive(currentHeaders, [
             'authorization',
@@ -1324,33 +1474,29 @@ export async function installLoopbackEgressGuard(
           ])
         }
 
-        await response.dispose().catch(() => undefined)
-        currentUrl = resolved.toString()
-        currentOrigin = resolved.origin
-        const hopOptions: {
-          method: string
-          headers: Record<string, string>
-          data?: Buffer
-          maxRedirects: number
-        } = {
-          method: currentMethod,
-          headers: currentHeaders,
-          maxRedirects: 0,
+        currentUrl = nextResolved.toString()
+        currentOrigin = nextResolved.origin
+      }
+
+      if (finalUrl === resolved0.toString()) {
+        initialFulfilled = true
+        await route.fulfill({ response: initialResponse })
+      } else {
+        const redirectHeaders: Record<string, string> = {
+          ...initialResponse.headers(),
+          location: finalUrl,
         }
-        if (currentPostData !== undefined) {
-          hopOptions.data = currentPostData
-        }
-        if (!taintedCrossOrigin) {
-          response = await target.request.fetch(currentUrl, hopOptions)
-        } else {
-          const crossOriginCtx = await playwrightRequest.newContext({
-            ignoreHTTPSErrors: false,
-          })
-          crossOriginContexts.push(crossOriginCtx)
-          response = await crossOriginCtx.fetch(currentUrl, hopOptions)
-        }
+        await initialResponse.dispose().catch(() => undefined)
+        initialFulfilled = true
+        await route.fulfill({
+          status: initialStatus,
+          headers: redirectHeaders,
+        })
       }
     } catch {
+      if (initialResponse && !initialFulfilled) {
+        await initialResponse.dispose().catch(() => undefined)
+      }
       await route.abort('failed').catch(() => undefined)
     } finally {
       for (const ctx of crossOriginContexts) {
