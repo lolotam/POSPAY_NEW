@@ -557,6 +557,7 @@ export async function runPayrollCreate(
   if (parsed.key === null) {
     return withPrivateNoStore(badRequest('Idempotency-Key header is required'))
   }
+  const key = parsed.key
   try {
     return await withTenantTransaction(session, async (tx) => {
       const tenantId = session.user.tenantId
@@ -567,7 +568,7 @@ export async function runPayrollCreate(
         session,
         scope,
         actor,
-        parsed.key,
+        key,
         command.payload,
         handler,
       )
