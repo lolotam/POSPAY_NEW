@@ -17,7 +17,7 @@ import { resolveKnetBankAccount } from '@/lib/accounting/knet-bank-account'
 import { GiftCardTenderIsLiabilityError, GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
 import { normalizedModeKey, readBankAccountId, readKnetModeAccountId } from './modes-of-payment'
 import { isKnet, normalizeMethodKey } from '@/lib/accounting/knet-method'
-import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
+import type { TaxBreakdownItem, TaxBreakdownJson } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,7 +28,7 @@ const DELIVERY_FEE_REVENUE_REMARK = 'Delivery fee revenue'
 /** The stable exception marker of a linked return whose original service posting is missing or unusable (station 5.2). */
 export const SERVICE_CHARGE_ORIGINAL_POSTING_MISSING = 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING'
 
-interface AccountingConfig {
+export interface AccountingConfig {
   defaultReceivableAccountId: string | null
   defaultPayableAccountId: string | null
   defaultIncomeAccountId: string | null
@@ -51,19 +51,12 @@ interface AccountingConfig {
 }
 
 /**
- * Fetch accounting settings for a tenant. Returns null if not configured.
+ * Maps an already-read `accounting_settings` row into the `AccountingConfig`
+ * shape consumed by the auto-posting helpers.
  */
-async function getAccountingConfig(
-  tx: DbOrTx,
-  tenantId: string
-): Promise<AccountingConfig | null> {
-  const [settings] = await tx.select()
-    .from(accountingSettings)
-    .where(eq(accountingSettings.tenantId, tenantId))
-    .limit(1)
-
-  if (!settings) return null
-
+export function accountingConfigFromSettings(
+  settings: typeof accountingSettings.$inferSelect
+): AccountingConfig {
   return {
     defaultReceivableAccountId: settings.defaultReceivableAccountId,
     defaultPayableAccountId: settings.defaultPayableAccountId,
@@ -85,6 +78,23 @@ async function getAccountingConfig(
     autoPostPurchases: settings.autoPostPurchases,
     currentFiscalYearId: settings.currentFiscalYearId,
   }
+}
+
+/**
+ * Fetch accounting settings for a tenant. Returns null if not configured.
+ */
+async function getAccountingConfig(
+  tx: DbOrTx,
+  tenantId: string
+): Promise<AccountingConfig | null> {
+  const [settings] = await tx.select()
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    .limit(1)
+
+  if (!settings) return null
+
+  return accountingConfigFromSettings(settings)
 }
 
 /**
@@ -294,6 +304,28 @@ function splitGiftCardFunding(
 
 interface SalePostingData {
   splitInvoice?:boolean
+  /**
+   * Caller-supplied snapshot from an already-locked `accounting_settings` read.
+   * When provided (including `null`), avoids re-querying `accounting_settings`;
+   * all other callers omit it and keep existing lookup behavior.
+   */
+  accountingConfig?: AccountingConfig | null
+  /**
+   * Enforce the account settings of the ledger even when the voucher is not
+   * split (station 035 T047, round 2, finding 2): a caller that already wrote
+   * the document refuses a posting whose COGS and Stock accounts are missing
+   * or equal, a gift card without its liability, or a tax without an account,
+   * instead of writing a voucher that silently drops those lines.
+   */
+  strictAccounts?: boolean
+  /**
+   * Disable the default-cost-center fallback of the settings (fix round 4, 3):
+   * a caller that already resolved and locked the cost center of the voucher
+   * (create-invoice does, before its counter) passes the resolved id, or null
+   * when the company keeps none, so the ledger never re-applies the fallback
+   * after the caller's locks.
+   */
+  skipDefaultCostCenterFallback?: boolean
   saleId: string
   invoiceNumber: string
   saleDate: string // YYYY-MM-DD
@@ -321,7 +353,7 @@ interface SalePostingData {
   isReturn?: boolean
   refundMethod?: string // For returns: the actual method used for refund
   costCenterId?: string | null
-  taxBreakdown?: TaxBreakdownItem[]
+  taxBreakdown?: readonly (TaxBreakdownItem | TaxBreakdownJson)[]
   deliveryFee?: MoneyInput
   /** The original delivery invoice when the last return settles its remaining balance. */
   deliveryFeeReturnAgainst?: string
@@ -407,9 +439,41 @@ export async function postSaleToGL(
   tenantId: string,
   data: SalePostingData
 ): Promise<string[] | null> {
-  const config = await getAccountingConfig(tx, tenantId)
+  const config = data.accountingConfig !== undefined
+    ? data.accountingConfig
+    : await getAccountingConfig(tx, tenantId)
   if (!config) return null
   const outcome=await postIfEnabled(config,async()=>{
+
+  const voucherType = data.isReturn ? 'refund' : 'sale'
+  // Round 2 (finding 6): the guard below is a read-then-write — two concurrent
+  // postings of the same voucher could both read zero original entries and
+  // both write a voucher of their own. The transaction-scoped advisory lock
+  // serializes the duplicates inside the same transaction: the second waiter
+  // re-reads the entries the first one wrote and returns them instead of
+  // writing again. It is released with the transaction, so a rollback leaves
+  // no lock behind.
+  const voucherLockKey = `gl_voucher:${tenantId}:${voucherType}:${data.saleId}`
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${voucherLockKey}, 0))`)
+  const existingEntries = await tx.select({
+    id: glEntries.id,
+    remarks: glEntries.remarks,
+    voucherNumber: glEntries.voucherNumber,
+  })
+    .from(glEntries)
+    .where(and(
+      eq(glEntries.tenantId, tenantId),
+      eq(glEntries.voucherType, voucherType),
+      eq(glEntries.voucherId, data.saleId),
+    ))
+  const originalEntries = existingEntries.filter(
+    (entry: { remarks?: string | null; voucherNumber?: string | null }) =>
+      !entry.remarks?.startsWith('Reversal:') &&
+      !entry.voucherNumber?.startsWith('REV-'),
+  )
+  if (originalEntries.length > 0) {
+    return originalEntries.map((entry: { id: string }) => entry.id)
+  }
 
   if (!config.currentFiscalYearId) {
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
@@ -463,10 +527,39 @@ export async function postSaleToGL(
     deliveryFeePosting = { accountId: accountId ?? config.defaultIncomeAccountId, amount: deliveryFee }
   }
 
-  const costCenterId = data.costCenterId || config.defaultCostCenterId || null
+  // Fix round 4 (3): a caller that already resolved the cost center of the
+  // voucher under its own locks (create-invoice, before its INV counter) sets
+  // `skipDefaultCostCenterFallback`, so the fallback of the settings is not
+  // re-applied here after those locks.
+  const costCenterId = data.skipDefaultCostCenterFallback
+    ? (data.costCenterId ?? null)
+    : (data.costCenterId || config.defaultCostCenterId || null)
+  // Round 2 (finding 3) / R2 fix: the active non-group `cost_centers` FOR
+  // SHARE guard applies to `strictAccounts` callers (such as sales-order
+  // `create-invoice`, which already locked `cost_centers` FOR SHARE before
+  // `INSERT sales` / slot 12). Legacy and POS callers outside `strictAccounts`
+  // keep their existing behavior and never acquire a late `defaultCostCenterId`
+  // row lock after `tenant_usage`.
+  if (costCenterId && data.strictAccounts) {
+    // Round 3 (fix 3): the row is taken FOR SHARE so a concurrent deactivate
+    // cannot slip between this check and the voucher lines it guards.
+    const [costCenter] = await tx.select({ id: costCenters.id })
+      .from(costCenters)
+      .where(and(
+        eq(costCenters.id, costCenterId),
+        eq(costCenters.tenantId, tenantId),
+        eq(costCenters.isActive, true),
+        eq(costCenters.isGroup, false),
+      ))
+      .for('share')
+      .limit(1)
+    if (!costCenter) {
+      throw new GLAccountInvalidError('Cost center must be an active non-group cost center of this company.')
+    }
+  }
   const entries: GLEntryInput[] = []
 
-  if(data.splitInvoice){
+  if(data.splitInvoice || data.strictAccounts){
     const needsCost=compareMoney(data.costOfGoodsSold,'0',currency)>0
     const usesGift=data.paymentMethod==='gift_card'||data.tenders?.some(tender=>tender.method==='gift_card')
     if(needsCost&&(!config.defaultCOGSAccountId||!config.defaultStockAccountId||
@@ -474,9 +567,18 @@ export async function postSaleToGL(
       throw new Error('GL_ACCOUNTS_MISSING: Inventory and cost of sales accounts required')
     if(usesGift&&!config.defaultGiftCardLiabilityAccountId)
       throw new Error('GL_ACCOUNTS_MISSING: Gift Card Liability required')
-    if(compareMoney(data.tax,'0',currency)>0&&!config.defaultTaxAccountId&&
-      (!data.taxBreakdown?.length||data.taxBreakdown.some(component=>!component.accountId)))
-      throw new Error('GL_ACCOUNTS_MISSING: Tax account required')
+    // Round 3 (fix 1): a zero-amount component carries no ledger line, so it
+    // cannot block the voucher. Only the positive components must name their
+    // account; a breakdown of nothing but zero components still posts no tax
+    // line and keeps the default-account refusal.
+    if (compareMoney(data.tax, '0', currency) > 0 && !config.defaultTaxAccountId) {
+      const positiveComponents = (data.taxBreakdown ?? []).filter(
+        (component) => compareMoney(moneyText(component.amount, currency), '0', currency) > 0,
+      )
+      if (positiveComponents.length === 0 || positiveComponents.some((component) => !component.accountId)) {
+        throw new Error('GL_ACCOUNTS_MISSING: Tax account required')
+      }
+    }
   }
 
   // Build tax entries — per-account breakdown or single fallback
@@ -1113,7 +1215,7 @@ export async function postSaleToGL(
   return createGLEntries(tx, {
     tenantId,
     postingDate: data.saleDate,
-    voucherType: data.isReturn ? 'refund' : 'sale',
+    voucherType,
     voucherId: data.saleId,
     voucherNumber: data.invoiceNumber,
     fiscalYearId: config.currentFiscalYearId,
