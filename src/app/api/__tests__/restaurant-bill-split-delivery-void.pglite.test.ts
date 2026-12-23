@@ -72,7 +72,7 @@ async function serialBill() {
 /** The version of the order and the digest of its allocation. */
 async function orderState(rows: Query, orderId: string) {
   const [row] = await rows(
-    `select to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS') as updated_at, split_allocation_digest
+    `select to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as updated_at, split_allocation_digest
       from restaurant_orders where id=$1`, [orderId])
   return { updatedAt: new Date(String(row.updated_at)).toISOString(), digest: String(row.split_allocation_digest) }
 }

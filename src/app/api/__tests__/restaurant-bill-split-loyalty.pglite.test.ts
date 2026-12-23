@@ -65,7 +65,7 @@ async function freshPointsScenario() {
 
   // The version of the order, read the way the app reads it.
   const [stamp] = await rows(
-    `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') as u from restaurant_orders where id=$1`,
+    `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as u from restaurant_orders where id=$1`,
     [orderId],
   )
   const order = {
