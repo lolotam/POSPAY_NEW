@@ -21,8 +21,8 @@ jest.mock('next-intl', () => {
   const actual = jest.requireActual<typeof import('next-intl')>('next-intl')
   return {
     ...actual,
-    useTranslations: (namespace?: string) =>
-      useRealNextIntl ? actual.useTranslations(namespace) : (key: string) => key,
+    useTranslations: (...args: Parameters<typeof actual.useTranslations>) =>
+      useRealNextIntl ? actual.useTranslations(...args) : (key: string) => key,
   }
 })
 

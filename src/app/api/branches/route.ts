@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
       const warehouseCounts = db
         .select({
           branchId: warehouses.branchId,
-          count: sql<number>`count(*)::int`.as('count'),
+          count: sql<number>`count(*)::int`.as('warehouse_count'),
         })
         .from(warehouses)
         .where(and(
@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
       const profileCounts = db
         .select({
           branchId: posProfiles.branchId,
-          count: sql<number>`count(*)::int`.as('count'),
+          count: sql<number>`count(*)::int`.as('pos_profile_count'),
         })
         .from(posProfiles)
         .where(and(
@@ -119,8 +119,8 @@ export async function GET(request: NextRequest) {
           activityName: activities.name,
           activityNameAr: activities.nameAr,
           activityIsActive: activities.isActive,
-          warehouseCount: sql<number>`coalesce(${warehouseCounts.count}, 0)::int`,
-          posProfileCount: sql<number>`coalesce(${profileCounts.count}, 0)::int`,
+          warehouseCount: warehouseCounts.count,
+          posProfileCount: profileCounts.count,
         })
         .from(branches)
         .innerJoin(
@@ -132,7 +132,13 @@ export async function GET(request: NextRequest) {
         .where(and(...conditions))
         .orderBy(desc(branches.isDefault), asc(branches.name), asc(branches.id))
 
-      return NextResponse.json(rows)
+      return NextResponse.json(
+        rows.map((row) => ({
+          ...row,
+          warehouseCount: row.warehouseCount ?? 0,
+          posProfileCount: row.posProfileCount ?? 0,
+        }))
+      )
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
