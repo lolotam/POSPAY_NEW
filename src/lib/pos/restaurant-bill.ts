@@ -24,6 +24,8 @@ import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { normalizePerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { resolveCartLinePrices, type PosProfileRules } from './profile-rules'
+import { buildServiceSummary, calculateServiceCharge, hasServiceSnapshot } from './restaurant-service-charge'
+import { splitPartServiceEvidence, verifySplitPartService } from './split-service'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
@@ -105,14 +107,16 @@ export async function acceptedLine(db: TenantDb, order: Bill, line: LineInput, p
   }
 }
 
-async function validateTaxReferences(db: TenantDb, tenantId: string, lines: BillLine[]) {
+async function validateTaxReferences(db: TenantDb, tenantId: string, lines: BillLine[]): Promise<Set<string>> {
   const ids = [...new Set(lines.flatMap(line => line.itemId ? [line.itemId] : []))]
-  if (!ids.length) return
-  const products = await db.select({ template: items.taxTemplateId }).from(items)
+  const giftCards = new Set<string>()
+  if (!ids.length) return giftCards
+  const products = await db.select({ id: items.id, template: items.taxTemplateId, giftCard: items.isGiftCard }).from(items)
     .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids)))
   if (products.length !== ids.length) refuse('Item not found', 404)
+  for (const product of products) if (product.giftCard) giftCards.add(product.id)
   const templates = [...new Set(products.flatMap(row => row.template ? [row.template] : []))]
-  if (!templates.length) return
+  if (!templates.length) return giftCards
   const components = await db.select({
     id: taxTemplates.id, component: taxTemplateItems.id,
     accountId: taxTemplateItems.accountId, account: chartOfAccounts.id,
@@ -122,6 +126,7 @@ async function validateTaxReferences(db: TenantDb, tenantId: string, lines: Bill
     .where(and(eq(taxTemplates.tenantId, tenantId), inArray(taxTemplates.id, templates)))
   if (new Set(components.map(row => row.id)).size !== templates.length ||
     components.some(row => !row.component || row.accountId !== row.account)) refuse('Invalid tax template')
+  return giftCards
 }
 
 export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileRules | null,
@@ -134,7 +139,7 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
   )).orderBy(asc(restaurantOrderItems.id))
   const lines=await (maxSources?sourceQuery.limit(maxSources+1):sourceQuery)
   if(maxSources&&lines.length>maxSources)refuse('SPLIT_LINE_LIMIT')
-  await validateTaxReferences(db, tenantId, lines)
+  const giftCards = await validateTaxReferences(db, tenantId, lines)
   let taxExempt = false
   if (order.customerId) {
     // A new order already holds the FK lock. Protect a changed association
@@ -162,11 +167,44 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
     itemId: line.itemId, lineTotal: subMoney(totals[i], shares[i], currency),
   })), { type: 'sales', taxExempt, result: 'exact' })
   const stored = (text: string) => toDbAmount(text, currency, { integerDigits: 11 })
+  const tracked = hasServiceSnapshot(order)
+  const removed = order.serviceRemovedAt !== null && order.serviceRemovalId !== null
+  const calculation = calculateServiceCharge({
+    lines: lines.map((line, index) => ({
+      gross: totals[index],
+      discountShare: shares[index],
+      taxBreakdown: tax.perItemTax[index].taxBreakdown,
+      giftCard: line.itemId ? giftCards.has(line.itemId) : false,
+    })),
+    rateBps: order.serviceRateBps,
+    eligible: tracked && order.orderType === 'dine_in',
+    removed,
+    currency,
+  })
+  const service = buildServiceSummary({
+    servicePolicyRevision: order.servicePolicyRevision,
+    serviceRateBps: order.serviceRateBps,
+    serviceBase: order.serviceBase,
+    serviceAmount: order.serviceAmount,
+    serviceCurrency: order.serviceCurrency,
+    orderType: order.orderType,
+    serviceRemovedAt: order.serviceRemovedAt,
+    serviceRemovedAmount: order.serviceRemovedAmount,
+    serviceRemovalId: order.serviceRemovalId,
+  }, calculation, currency)
+  const total = addMoney(addMoney(tax.total, service.amount, currency), order.tipAmount, currency)
   return {
-    lines, totals, shares, tax, currency,
+    lines, totals, shares, tax, currency, service,
     header: {
       subtotal: stored(subtotal), discountAmount: stored(discount), taxAmount: stored(tax.totalTax),
-      taxBreakdown: tax.taxBreakdown, total: stored(addMoney(tax.total, order.tipAmount, currency)),
+      taxBreakdown: tax.taxBreakdown, total: stored(total),
+      ...(tracked ? {
+        servicePolicyRevision: order.servicePolicyRevision,
+        serviceRateBps: order.serviceRateBps,
+        serviceBase: stored(service.base),
+        serviceAmount: stored(service.amount),
+        serviceCurrency: order.serviceCurrency,
+      } : {}),
     },
   }
 }
@@ -301,7 +339,8 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
       itemName:line.itemName,unitPrice:line.unitPrice,quantity:String(line.quantity),discount:'0.000',
       total:toDbAmount(priced.totals[index],priced.currency,{integerDigits:11}),
       taxAmount:toDbAmount(tax.taxAmount,priced.currency,{integerDigits:13}),taxRate:String(tax.taxRate),
-      taxTemplateId:tax.taxTemplateId,taxBreakdown:tax.taxBreakdown }
+      taxTemplateId:tax.taxTemplateId,taxBreakdown:tax.taxBreakdown,
+      ...(priced.service.available ? { lineKind: 'goods' as const, serviceEligibleBase: priced.service.lineBases[index] } : {}) }
   })
   const deliveryFee = order.orderType === 'delivery' ? amount(order.deliveryFee ?? '0', priced.currency) : '0'
   const settlementTotal = addMoney(priced.header.total, deliveryFee, priced.currency)
@@ -325,6 +364,9 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
       const [table] = await lockDiningTables(db, tenantId, order.tableId ? [order.tableId] : [])
       if (table?.currentOrderId !== order.id) refuse('SPLIT_TABLE_CHANGED',409)
     }
+    const partService = splitPartServiceEvidence(order, selected, selected.lines, bill.currency)
+    const serviceIssue = verifySplitPartService(partService, order.orderType === 'dine_in', evidence)
+    if (serviceIssue) refuse(serviceIssue.message, serviceIssue.status, serviceIssue.code)
     const same=(a:string|undefined,b:string)=>compareMoneyExact(a??'0',b)===0
     if(sale.paymentMethod && !['cash','bank_transfer','credit','gift_card','card','knet'].includes(sale.paymentMethod))
       refuse('SPLIT_UNSUPPORTED_TENDER')
@@ -371,12 +413,15 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
       seen.add(line.id)
       return {fields:{...bill.accepted[i],quantity:share.postingQuantity,total:share.grossAmount,
         taxAmount:share.taxAmount,taxBreakdown:share.taxBreakdown as typeof bill.accepted[number]['taxBreakdown'],
+        ...(bill.service.available ? { lineKind: 'goods' as const,
+          serviceEligibleBase: share.serviceEligibleBase ?? toDbAmount('0', bill.currency) } : {}),
         restaurantBillPartId:selected.id,restaurantBillPartLineId:share.id,restaurantBranchId:order.branchId,
         restaurantOrderId:order.id,restaurantAllocatedCost:share.allocatedCost},
         taxable:subMoney(share.grossAmount,share.discountAmount,bill.currency)}
     })
     const base=subMoney(selected.subtotal,selected.discountAmount,bill.currency)
-    const goodsWithTax = subMoney(selected.total, addMoney(selected.tipAmount, selected.deliveryFee, bill.currency), bill.currency)
+    const goodsWithTax = subMoney(selected.total, addMoney(addMoney(selected.tipAmount, selected.deliveryFee, bill.currency),
+      selected.serviceAmount ?? '0', bill.currency), bill.currency)
     const exclusiveTax = subMoney(goodsWithTax, base, bill.currency)
     return {...bill,ordered,tax:{...bill.tax,exclusiveTax},part:{...selected,terminal,count:split.parts.length,
       last:split.parts.filter(p=>!p.saleId).length===1,first:split.parts.every(p=>!p.saleId),
@@ -385,11 +430,27 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
   }
   const {header,lines}=bill
   const same=(a:string|undefined,b:string)=>compareMoneyExact(a ?? '0',b)===0
+  const expectedService=bill.service
+  const submittedService=evidence.serviceAmount
+  if (submittedService!==undefined && compareMoneyExact(submittedService,'0')>0 &&
+      (!expectedService.available || !expectedService.eligible)) refuse('Service charge not allowed',400,'SERVICE_CHARGE_INELIGIBLE')
+  if (expectedService.available && expectedService.eligible) {
+    if (submittedService!==undefined && !same(submittedService,expectedService.amount)) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+    if (evidence.serviceBase!==undefined && !same(evidence.serviceBase,expectedService.base)) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+    if (evidence.serviceRateBps!==undefined && evidence.serviceRateBps!==expectedService.rateBps) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+    if (evidence.servicePolicyRevision!==undefined && expectedService.policyRevision!==null && evidence.servicePolicyRevision!==String(expectedService.policyRevision)) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+    if (evidence.serviceRemovalId!==undefined && evidence.serviceRemovalId!==(expectedService.removalId ?? undefined)) refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+  }
   if (!same(evidence.subtotal,header.subtotal) || !same(evidence.discount,header.discountAmount) ||
       !same(evidence.tipAmount,order.tipAmount) || !same(evidence.tax,header.taxAmount) ||
-      (!sale.loyaltyPointsRedeemed && !same(evidence.total,bill.settlementTotal)) ||
       (sale.discountType ?? null)!==order.discountType || (sale.discountReason ?? null)!==order.discountReason ||
       evidence.cartItems.length!==lines.length) refuse('Bill mismatch',409)
+  if (!sale.loyaltyPointsRedeemed && !same(evidence.total,bill.settlementTotal)) {
+    if (expectedService.available && expectedService.eligible && compareMoneyExact(expectedService.amount,'0')>0) {
+      refuse('Service charge mismatch',409,'SERVICE_CHARGE_MISMATCH')
+    }
+    refuse('Bill mismatch',409)
+  }
   const seen=new Set<string>()
   const ordered=evidence.cartItems.map((item,index)=>{
     const lineIndex=lines.findIndex(line=>line.id===item.restaurantOrderItemId)
@@ -404,7 +465,10 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
       refuse('Line mismatch',409)
     }
     seen.add(line.id)
-    return { fields:bill.accepted[lineIndex], taxable:subMoney(bill.totals[lineIndex],bill.shares[lineIndex],bill.currency) }
+    return { fields: bill.service.available
+      ? { ...bill.accepted[lineIndex], lineKind: 'goods' as const, serviceEligibleBase: bill.service.lineBases[lineIndex] }
+      : bill.accepted[lineIndex],
+      taxable:subMoney(bill.totals[lineIndex],bill.shares[lineIndex],bill.currency) }
   })
   return {...bill,ordered,part:null}
 }
@@ -427,7 +491,7 @@ export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId
     pending:parts.find(p=>p.pendingAttemptKey),protected:parts.some(p=>p.pendingAttemptKey),parts:parts.map(p=>{
       const invoice=issued.find(i=>i.part===p.id)
       return {id:p.id,partNo:p.partNo,mode:p.mode,subtotal:p.subtotal,taxAmount:p.taxAmount,taxBreakdown:p.taxBreakdown,
-        discountAmount:p.discountAmount,tipAmount:p.tipAmount,deliveryFee:p.deliveryFee,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
+        discountAmount:p.discountAmount,tipAmount:p.tipAmount,deliveryFee:p.deliveryFee,serviceAmount:p.serviceAmount,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
         loyaltyReduction:invoice?.loyaltyReduction,
         // A part whose invoice was voided is settled and void: it is history,
         // it is not unsettled and its money is not live any more.

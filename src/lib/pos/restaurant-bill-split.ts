@@ -64,6 +64,7 @@ export interface SplitSource {
   trackStock: boolean
   trackSerialNumbers: boolean
   isGiftCard?: boolean
+  serviceEligibleBase?: string
   notes?: string | null
   modifiers?: unknown
   performers?: unknown
@@ -73,12 +74,14 @@ export type Allocation =
   | { mode: 'equal'; partCount: number }
   | { mode: 'item'; parts: { partNo?: number; lines: { restaurantOrderItemId: string; quantity: string }[] }[] }
 
-export function allocateBill(currency: string, sources: SplitSource[], tip: string, request: Allocation, merge=false) {
+export function allocateBill(currency: string, sources: SplitSource[], tip: string, request: Allocation, merge=false, service?: string) {
   const count = request.mode === 'equal' ? request.partCount : request.parts.length
   requireSplit(Number.isInteger(count) && (count >= 2 || (merge && count===1)) && count <= 50 && sources.length > 0 && sources.length <= 200)
   const indices = Array.from({ length: count }, (_, i) => i)
   const byId = new Map(sources.map(source => [source.id, source]))
   requireSplit(byId.size === sources.length)
+  const serviceTracked = service !== undefined || sources.some(source => source.serviceEligibleBase !== undefined)
+  const serviceUnits = service === undefined ? zero : exactSplitMinor(service, currency)
   const assignments = indices.map(i => {
     const quantities = new Map<string, bigint>()
     if (request.mode === 'item') {
@@ -122,6 +125,7 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
     const taxes = source.taxes.map(t => money(t.amount))
     const net = gross - discount - sum(taxes.filter((_, k) => source.taxes[k].included))
     requireSplit(net >= zero)
+    const sourceEligible = source.serviceEligibleBase === undefined ? null : money(source.serviceEligibleBase)
     const grossShares = distribute(gross, weights)
     const discounts = distribute(discount, weights, request.mode === 'item' ? grossShares : undefined)
     const bases = request.mode === 'equal' ? equal(net) : grossShares.map((g, i) => g - discounts[i])
@@ -137,8 +141,15 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
     const costs = source.cost === null ? null : distribute(toMinor(source.cost, currency), weights)
     const indivisible = source.trackSerialNumbers
     const ticks = source.residual ? source.residual.mills/BigInt(indivisible?1000:1) : q * BigInt(indivisible ? 1 : 1000)
+    // For item splits, capacity already excludes the allocated discount
+    // and included tax. Keep the equal-split cursor and explicit exceptions.
+    const netShares = request.mode === 'item' ? capacity : bases
+    const eligibleShares = source.isGiftCard ? weights.map(() => zero)
+      : sourceEligible === null || sourceEligible === net ? netShares
+      : distribute(sourceEligible, request.mode === 'item' && net > zero ? netShares : weights)
+    const eligibility = indices.map(() => zero)
     let cumulative = zero
-    return indices.map(i => {
+    const shares = indices.map(i => {
       if (!weights[i]) return null
       const before = ticks * cumulative / weight
       cumulative += weights[i]
@@ -147,6 +158,8 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
       const included = sum(components.map((c, k) => source.taxes[k].included ? c[i] : zero))
       const base = bases[i] + (request.mode === 'equal' ? included : zero)
       const exact = fraction(q * weights[i], weight*denominator)
+      const eligible = eligibleShares[i]
+      eligibility[i] = eligible
       return {
         restaurantOrderItemId: source.id, quantityNumerator: exact.numerator, quantityDenominator: exact.denominator,
         postingQuantity: `${posted / BigInt(1000)}.${String(posted % BigInt(1000)).padStart(3, '0')}`,
@@ -154,22 +167,33 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
         discountAmount: db(discounts[i]), taxAmount: db(tax, 13), total: db(base + tax - included),
         taxBreakdown: source.taxes.map((t, k) => ({ ...t, amount: db(components[k][i], 13) })),
         allocatedCost: costs ? db(costs[i], 13) : null,
+        ...(serviceTracked ? { serviceEligibleBase: db(eligible) } : {}),
         notes: source.notes, modifiers: source.modifiers, performers: source.performers,
       }
     })
+    return { shares, eligibility }
   })
-  const groups = indices.map(i => rows.map(r => r[i]).filter(line => line !== null))
+  const groups = indices.map(i => rows.map(r => r.shares[i]).filter(line => line !== null))
   const gross = groups.map(lines => sum(lines.map(l => money(l.grossAmount))))
   const discount = groups.map(lines => sum(lines.map(l => money(l.discountAmount))))
   const bases = gross.map((g, i) => g - discount[i])
+  // Station 5.1: accepted service is allocated after the merchandise and tax
+  // contributions, with the same cursor, and before the voluntary tip.
+  const serviceWeights = indices.map(i => sum(rows.map(row => row.eligibility[i])))
+  const services = serviceTracked
+    ? (request.mode === 'equal'
+      ? equal(serviceUnits)
+      : distribute(serviceUnits, sum(serviceWeights) > zero ? serviceWeights : indices.map(() => one)))
+    : indices.map(() => zero)
   const tips = request.mode === 'equal' ? equal(money(tip)) :
     distribute(money(tip), sum(bases) ? bases : sum(gross) ? gross : indices.map(() => one))
   return groups.map((lines, i) => {
-    const total = sum(lines.map(l => money(l.total))) + tips[i]
+    const total = sum(lines.map(l => money(l.total))) + services[i] + tips[i]
     requireSplit(merge || request.mode !== 'equal' || total > zero, 'SPLIT_TOO_SMALL')
     return {
       partNo: i + 1, mode: request.mode, subtotal: db(gross[i]), discountAmount: db(discount[i]),
-      taxAmount: db(sum(lines.map(l => money(l.taxAmount)))), tipAmount: db(tips[i]), total: db(total), lines,
+      taxAmount: db(sum(lines.map(l => money(l.taxAmount)))), tipAmount: db(tips[i]),
+      ...(serviceTracked ? { serviceAmount: db(services[i]) } : {}), total: db(total), lines,
     }
   })
 }
@@ -205,7 +229,7 @@ export function allocateDeliveryFee(
 
 export type ResidualLine={
   restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string
-  grossAmount:string;discountAmount:string;taxBreakdown:unknown;allocatedCost:string|null
+  grossAmount:string;discountAmount:string;taxBreakdown:unknown;allocatedCost:string|null;serviceEligibleBase?:string|null
 }
 
 export function residualSources(currency:string,sources:SplitSource[],lines:ResidualLine[]):SplitSource[]{
@@ -224,7 +248,11 @@ export function residualSources(currency:string,sources:SplitSource[],lines:Resi
         taxes.set(tax.id,{...tax,amount:total([taxes.get(tax.id)?.amount??'0',tax.amount])})
       }
     }
-    return [{...source,discount:total(rows.map(r=>r.discountAmount)),taxes:[...taxes.values()],
+    const eligible=rows.filter(r=>r.serviceEligibleBase!=null)
+    const {serviceEligibleBase:_dropped,...base}=source
+    void _dropped
+    return [{...base,...(eligible.length?{serviceEligibleBase:total(eligible.map(r=>r.serviceEligibleBase as string))}:{}),
+      discount:total(rows.map(r=>r.discountAmount)),taxes:[...taxes.values()],
       cost:rows.every(r=>r.allocatedCost===null)?null:total(rows.map(r=>r.allocatedCost??'0')),
       residual:{...fraction(n,d),gross:total(rows.map(r=>r.grossAmount)),
         mills:sum(rows.map(r=>toMinor(r.postingQuantity,'KWD')))}}]

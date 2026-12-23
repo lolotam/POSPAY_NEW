@@ -25,7 +25,7 @@ import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, compareMoneyExact, MoneyRangeError, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { compareMoney, compareMoneyExact, MoneyRangeError, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -51,6 +51,8 @@ import { readSalePaymentAllocations, readSalePaymentAllocationsBatch, saleOutsta
 import { resolveInvoiceTip } from '@/lib/sales/invoice-tip'
 import { deferIfCollecting } from '@/lib/effects/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
+import { hasPositiveServiceCharge, serviceChargeSaleHeader, serviceChargeSaleItemValues } from '@/lib/sales/service-charge-line'
+import { splitPartServiceTerms } from '@/lib/pos/split-service'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -64,7 +66,7 @@ type StoredSplit = NonNullable<Awaited<ReturnType<typeof readSplit>>>
 type StoredSplitPart = StoredSplit['parts'][number]
 type VisibleSplitLine = Pick<StoredSplitPart['lines'][number],
   'id' | 'restaurantOrderItemId' | 'quantityNumerator' | 'quantityDenominator' |
-  'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity'>
+  'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity' | 'serviceEligibleBase'>
 type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction' | 'voided'> &
   Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
     lines: VisibleSplitLine[]
@@ -214,8 +216,8 @@ export async function GET(
           attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
         const {lines,voided,...header}=part
         const visibleLines=lines.map(({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,grossAmount,
-          discountAmount,taxAmount,total,postingQuantity})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
-          grossAmount,discountAmount,taxAmount,total,postingQuantity}))
+          discountAmount,taxAmount,total,postingQuantity,serviceEligibleBase})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
+          grossAmount,discountAmount,taxAmount,total,postingQuantity,serviceEligibleBase}))
         const saleId=part.saleId
         if(!saleId)return {...header,lines:visibleLines}
         if (voided || invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
@@ -339,6 +341,7 @@ export async function PUT(
           attemptKey:input.attemptKey,intentDigest:input.intentDigest,allocationDigest:input.allocationDigest,customerId:order.customerId??undefined,posOpeningEntryId:input.posOpeningEntryId,
           confirmZero:input.confirmZero,total:input.total,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,tipAmount:part.tipAmount,
           additionalTipAmount:input.additionalTipAmount,creditAmount:input.creditAmount,loyaltyPointsRedeemed:input.loyaltyPointsRedeemed,
+          ...splitPartServiceTerms(order,part,part.lines,order.splitCurrency??order.serviceCurrency??'KWD'),
           payments:input.payments.length?input.payments:undefined,cartItems:part.lines.map(l=>{
             const source=order.items.find(i=>i.id===l.restaurantOrderItemId)!
             return {itemId:source.itemId,name:source.itemName,restaurantOrderItemId:source.id,restaurantBillPartLineId:l.id,
@@ -1029,23 +1032,6 @@ export async function PUT(
           // below, where the invoice that won is known, and it is written there
           // only when it is not the tip the order already carries.
           tipInvoice = totalsSource
-        } else if (tipAmountText !== undefined && !existingOrderSale) {
-          // The tip of the request belongs to an order that no invoice bills:
-          // the totals of that order are its own, and the tip is a part of them.
-          //
-          // An order that an invoice bills takes the tip of that invoice, and
-          // the tip of the request is never written on it: the order would
-          // carry a tip that is not the tip of the total it carries, and the tip
-          // of the invoice would be lost. The tip of the invoice is written
-          // below, where the invoice that won is known.
-          updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
-          // Recalculate total
-          const newTotal = addMoney(
-            addMoney(currentOrder.subtotal, currentOrder.taxAmount, currency),
-            tipAmountText,
-            currency,
-          )
-          updateData.total = toDbAmount(newTotal, currency, { integerDigits: 11 })
         }
 
         // Handle delivery fields
@@ -1334,6 +1320,7 @@ export async function PUT(
                 customerName: null,
                 subtotal: toDbAmount(subtotalStr, currency, { integerDigits: 11 }),
                 ...settlement!.snapshot,
+                ...(settlement ? serviceChargeSaleHeader(settlement.service, settlement.order) : {}),
                 discountAmount: settlement!.header.discountAmount,
                 discountType: currentOrder.discountType, discountReason: currentOrder.discountReason,
                 taxAmount: toDbAmount(taxAmountStr, currency, { integerDigits: 11 }),
@@ -1384,6 +1371,14 @@ export async function PUT(
                 await tx.insert(saleItems).values({
                   tenantId:session.user.tenantId, saleId:sale.id, itemId:orderItem.itemId, ...accepted,
                 })
+              }
+
+              // Station 5.2: the single positive service line of the invoice is
+              // not merchandise and carries no stock or product reference.
+              if (settlement && hasPositiveServiceCharge(settlement.service)) {
+                await tx.insert(saleItems).values(serviceChargeSaleItemValues({
+                  tenantId: session.user.tenantId, saleId: sale.id, amount: settlement.service.amount,
+                }))
               }
 
               // B9: the reservations against the stock of the location of the
@@ -1474,6 +1469,13 @@ export async function PUT(
                   costOfGoodsSold: cogsText,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee: settlement?.deliveryFee,
+                  // Station 5.2: the accepted service of the settled bill is
+                  // classified inside the existing sales revenue account.
+                  serviceAmount: settlement
+                    ? (hasPositiveServiceCharge(settlement.service)
+                        ? settlement.service.amount
+                        : (settlement.service.available ? '0.000' : undefined))
+                    : undefined,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
                   taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,

@@ -1215,6 +1215,37 @@
       "sms_settings": "إعدادات الرسائل النصية",
       "email_settings": "إعدادات البريد الإلكتروني"
     },
+    "serviceChargePostingException": {
+      "title": "استثناء ترحيل رسوم الخدمة",
+      "originalInvoice": "الفاتورة الأصلية",
+      "originalService": "رسوم الخدمة الأصلية",
+      "refundedService": "رسوم الخدمة المستردة",
+      "evidenceStatus": "حالة الدليل",
+      "postingBasis": "أساس الترحيل",
+      "marker": "العلامة",
+      "evidenceStatuses": {
+        "missing": "الترحيل الأصلي مفقود",
+        "unusable": "الترحيل الأصلي غير صالح"
+      },
+      "postingBases": {
+        "originalPosting": "الترحيل الأصلي",
+        "currentIncomeMapping": "حساب الإيراد الحالي",
+        "postingDisabled": "الترحيل التلقائي معطل"
+      }
+    },
+    "serviceChargeRemoval": {
+      "title": "تم إلغاء رسوم الخدمة",
+      "rejectedTitle": "تم رفض إلغاء رسوم الخدمة",
+      "amount": "المبلغ",
+      "reason": "السبب",
+      "reasonCode": "رمز الرفض",
+      "before": "قبل",
+      "after": "بعد",
+      "offline": "إلغاء من وضع عدم الاتصال",
+      "actionId": "إجراء الجهاز",
+      "device": "الجهاز",
+      "capturedAt": "وقت التسجيل"
+    },
     "showing": "عرض {from} إلى {to} من {total} {count, plural, zero {سجل} one {سجل} two {سجلان} few {سجلات} many {سجلاً} other {سجل}}",
     "pageOf": "صفحة {page} من {total}",
     "previousPage": "الصفحة السابقة",

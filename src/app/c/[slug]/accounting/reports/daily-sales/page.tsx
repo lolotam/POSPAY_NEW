@@ -17,6 +17,9 @@ interface DailyRow {
   totalSales: number
   orderCount: number
   avgOrder: number
+  serviceGross?: number
+  serviceReversed?: number
+  serviceNet?: number
   payments: Record<string, number>
 }
 
@@ -81,6 +84,7 @@ export default function DailySalesPage() {
 
   const totalSales = data?.reduce((s, d) => s + d.totalSales, 0) || 0
   const totalOrders = data?.reduce((s, d) => s + d.orderCount, 0) || 0
+  const totalServiceNet = data?.reduce((s, d) => s + (d.serviceNet ?? 0), 0) || 0
 
   // Collect all unique payment methods from data dynamically
   const paymentMethods = useMemo(() => {
@@ -105,16 +109,21 @@ export default function DailySalesPage() {
     })
   }, [data])
 
-  // Build export columns dynamically
+  // Build export columns dynamically. The money columns carry the currency
+  // of the report so Excel writes the decimals of that currency.
   const exportColumns: ExportColumn[] = [
     { key: 'date', header: tc('columns.date'), width: 15 },
-    { key: 'totalSales', header: t('columns.totalSales'), format: 'currency', width: 15 },
+    { key: 'totalSales', header: t('columns.totalSales'), format: 'currency', currencyCode: currency, width: 15 },
     { key: 'orderCount', header: t('columns.orders'), format: 'number', width: 10 },
-    { key: 'avgOrder', header: t('columns.avgOrder'), format: 'currency', width: 15 },
+    { key: 'avgOrder', header: t('columns.avgOrder'), format: 'currency', currencyCode: currency, width: 15 },
+    { key: 'serviceGross', header: t('columns.serviceGross'), format: 'currency', currencyCode: currency, width: 15 },
+    { key: 'serviceReversed', header: t('columns.serviceReversed'), format: 'currency', currencyCode: currency, width: 15 },
+    { key: 'serviceNet', header: t('columns.serviceNet'), format: 'currency', currencyCode: currency, width: 15 },
     ...paymentMethods.map((method) => ({
       key: method,
       header: methodLabel(method),
       format: 'currency' as const,
+      currencyCode: currency,
       width: 15,
     })),
   ]
@@ -159,6 +168,7 @@ export default function DailySalesPage() {
       summaryCards={data ? <>
         <SummaryCard label={t('summary.totalSales')} value={formatCurrency(totalSales, currency)} color="blue" />
         <SummaryCard label={t('summary.totalOrders')} value={totalOrders.toString()} color="green" />
+        <SummaryCard label={t('summary.serviceNet')} value={formatCurrency(totalServiceNet, currency)} color="green" />
         <SummaryCard label={t('summary.avgDailySales')} value={formatCurrency(data.length > 0 ? totalSales / data.length : 0, currency)} color="purple" />
         <SummaryCard label={t('summary.days')} value={data.length.toString()} color="amber" />
       </> : undefined}
@@ -185,6 +195,9 @@ export default function DailySalesPage() {
                   {paymentMethods.map((method) => (
                     <th key={method} className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{methodLabel(method)}</th>
                   ))}
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.serviceGross')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.serviceReversed')}</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.serviceNet')}</th>
                   <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('columns.avgOrder')}</th>
                 </tr>
               </thead>
@@ -197,6 +210,9 @@ export default function DailySalesPage() {
                     {paymentMethods.map((method) => (
                       <td key={method} className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.payments[method] || 0, currency)}</td>
                     ))}
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.serviceGross ?? 0, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatCurrency(row.serviceReversed ?? 0, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.serviceNet ?? 0, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">{formatCurrency(row.avgOrder, currency)}</td>
                   </tr>
                 ))}

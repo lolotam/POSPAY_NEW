@@ -123,6 +123,7 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
     discountAmount: '0.000',
     taxAmount: '0.300',
     tipAmount: '0.000',
+    serviceAmount: null,
     total: '3.550',
     taxBreakdown: [{ taxName: expect.stringMatching(/^[AB]$/), rate: 5,
       accountId: f.accounts.accounts.income, includedInPrice: false, amount: '0.300' }],
@@ -134,6 +135,7 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
         quantityNumerator: '1', quantityDenominator: '1', postingQuantity: '1.000',
         grossAmount: line.total, discountAmount: '0.000', taxAmount,
         total: taxAmount === '0.300' ? '3.300' : '0.250',
+        serviceEligibleBase: null,
       }
     }).sort((a, b) => a.id.localeCompare(b.id)),
   }], { allocationDigest: body.allocationDigest })

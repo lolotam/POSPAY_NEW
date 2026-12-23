@@ -625,6 +625,11 @@
     "voucherTypeColumn": "نوع المستند",
     "voucherNoColumn": "رقم المستند",
     "remarksColumn": "الملاحظات",
+    "classificationColumn": "التصنيف",
+    "lineKinds": {
+      "goods": "سلع",
+      "serviceCharge": "إيراد رسوم الخدمة"
+    },
     "noMatch": "لا توجد قيود مطابقة لبحثك أو عوامل التصفية",
     "empty": "لا توجد قيود في دفتر الأستاذ العام بعد."
   }

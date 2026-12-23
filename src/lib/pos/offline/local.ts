@@ -1,12 +1,13 @@
 import {restaurantAttempts} from '../checkout-intent'
 import {preserveLegacy} from './store'
 import {mergeBills} from './queue'
-import {accept,restore,type LocalBill,type QueueContext} from './queue'
+import {accept,restore,type LocalBill,type LocalServiceRemoval,type QueueContext} from './queue'
 import type {RegisterMenu,SaveBill} from '@/components/pos/OfflineBills'
 export type Unlocked={data:RegisterMenu,save:SaveBill,db:IDBDatabase,q:QueueContext}
 import { decode, encode, verifyLocal, signedPayload, type Descriptor } from './credential'
 import { personalKey, unlock, partitionKey, type Envelope, type Partition } from './crypto'
 import { checkpointAuthority, loadSnapshot, openStore } from './store'
+import { parseOfflineServicePolicy, OFFLINE_SERVICE_EVIDENCE_VERSION, type OfflineServicePolicy } from './service-evidence'
 
 export interface Prepared extends Partition {
   grantId:string
@@ -97,17 +98,44 @@ export async function unlockPrepared(row:Prepared){
     if(grant.allowedActions?.includes('order.create')){
       const {tenantId,userId,deviceId,activityId,branchId,posProfileId,installationId,snapshotId,grantId}=row
       const {shift,company,bills,menu,links,tables,prices,rules}=data.content
+      const service:OfflineServicePolicy|null|undefined=
+        data.content.serviceEvidenceVersion===OFFLINE_SERVICE_EVIDENCE_VERSION
+          ? parseOfflineServicePolicy(data.content.servicePolicy)??null
+          : data.content.servicePolicy?parseOfflineServicePolicy(data.content.servicePolicy)??null:undefined
       const q:QueueContext={customerIds:data.content.customers?.map((c:{id:string})=>c.id),credit:data.content.credit,terminalMethods:data.content.payments?.map((p:{method:string})=>p.method),
         receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
         grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
         evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
-        allowedActions:grant.allowedActions,membershipId:grant.membershipId}
+        allowedActions:grant.allowedActions,membershipId:grant.membershipId,service}
       const local=await restore(db,q)
       const all=new Map<string,LocalBill>()
       for(const bill of bills){
         const id=bill.clientOrderId??bill.id
-        if(bill.status==='open'&&!bill.saleId)all.set(id,{...bill,protectedAttempt:!!bill.pendingOfflineActionId,clientOrderId:id,restaurantOrderId:bill.id,confirmedVersion:bill.updatedAt,localRevision:0})
+        if(bill.status==='open'&&!bill.saleId){
+          const legacy={...bill}
+          delete legacy.servicePolicyRevision;delete legacy.serviceRateBps;delete legacy.serviceBase;delete legacy.serviceAmount;delete legacy.serviceCurrency;delete legacy.serviceRemovedAt;delete legacy.serviceRemovedAmount;delete legacy.serviceRemovalId
+          const tracked=bill.servicePolicyRevision!==null&&bill.servicePolicyRevision!==undefined&&
+            bill.serviceRateBps!==null&&bill.serviceRateBps!==undefined&&
+            bill.serviceBase!==null&&bill.serviceBase!==undefined&&
+            bill.serviceAmount!==null&&bill.serviceAmount!==undefined&&
+            bill.serviceCurrency!==null&&bill.serviceCurrency!==undefined
+          const removed=!!bill.serviceRemovedAt&&bill.serviceRemovalId!==null&&bill.serviceRemovalId!==undefined
+          const removal:LocalServiceRemoval|undefined=removed?{
+            ...(bill.serviceRemovedAmount!==null&&bill.serviceRemovedAmount!==undefined?{removedAmount:bill.serviceRemovedAmount}:{}),
+            ...(bill.serviceCurrency!==null&&bill.serviceCurrency!==undefined?{currency:bill.serviceCurrency}:{}),
+            removalId:bill.serviceRemovalId??undefined,confirmed:true,
+            ...(typeof bill.serviceRemovedAt==='string'?{capturedAt:bill.serviceRemovedAt}:{}),
+          }:undefined
+          all.set(id,{...legacy,protectedAttempt:!!bill.pendingOfflineActionId,clientOrderId:id,restaurantOrderId:bill.id,
+            confirmedVersion:bill.updatedAt,localRevision:0,
+            ...(tracked?{serviceState:removed?'removed' as const:'applied' as const,
+              serviceRateBps:bill.serviceRateBps,servicePolicyRevision:String(bill.servicePolicyRevision),
+              serviceCurrency:bill.serviceCurrency,serviceBase:bill.serviceBase,serviceAmount:bill.serviceAmount,
+              serviceRemovalId:bill.serviceRemovalId??null}:{}),
+            ...(removal?{serviceRemoval:removal}:{})})
+        }
       }
+      q.snapshotBills=all
       const visible=mergeBills([...all.values()],local.bills,local.actions,snapshotId)
       if(typeof sessionStorage!=='undefined'){
         const attempts=restaurantAttempts({tenantId,userId,kind:'sale'},sessionStorage,bills.map((b:{id:string})=>b.id))
@@ -118,7 +146,7 @@ export async function unlockPrepared(row:Prepared){
       }
       register={data:{timeZone:company.timezone,customers:data.content.customers,allowDiscountChange:rules?.allowDiscountChange,maxDiscountPercent:rules?.maxDiscountPercent,
         taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables,
-        allowedOrderTypes:data.content.allowedOrderTypes},db,q,
+        allowedOrderTypes:data.content.allowedOrderTypes,service},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }
     return {title:String(data.title),entryNumber:data.content.shift?.entryNumber,register,check,release:()=>db.close()}

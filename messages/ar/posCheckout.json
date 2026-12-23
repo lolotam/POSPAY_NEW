@@ -76,7 +76,11 @@
     "print": "طباعة الإيصال",
     "copy": "طباعة نسخة",
     "receipt": "إيصال دون اتصال",
-    "invalid": "راجع المبلغ والأسعار المحفوظة."
+    "invalid": "راجع المبلغ والأسعار المحفوظة.",
+    "service": "رسوم الخدمة",
+    "serviceRemoved": "تمت إزالة رسوم الخدمة",
+    "servicePending": "الإزالة بانتظار المزامنة",
+    "serviceEvidence": "أدلة رسوم الخدمة غير متاحة. اتصل بالإنترنت قبل التسوية.", "serviceCaptured": "المبلغ المحصّل"
   },
   "queueAccess": "مراجعة العمليات المحفوظة",
   "printCopy": {
@@ -87,7 +91,7 @@
   "reviewDraft": "مراجعة التعديل المرفوض",
   "reapply": "تطبيق تعديلي",
   "reapplyWarning": "قارن الطلب الحالي بآخر تعديل أجريته. طبّقه فقط إذا كان لا يزال مطلوبًا.",
-  "service": {"zeroInvoice":"فاتورة بقيمة صفر","deliveryFee":"رسوم التوصيل","discountReason":"سبب الخصم","originalTip":"الإكرامية الأصلية","addedTip":"إكرامية إضافية","part":"الجزء","redeemed":"خصم النقاط",
+  "service": {"serviceCharge":"رسوم الخدمة ({rate})","serviceChargeGeneric":"رسوم الخدمة","zeroInvoice":"فاتورة بقيمة صفر","deliveryFee":"رسوم التوصيل","discountReason":"سبب الخصم","originalTip":"الإكرامية الأصلية","addedTip":"إكرامية إضافية","part":"الجزء","redeemed":"خصم النقاط",
     "order": "الطلب",
     "type": "الخدمة",
     "table": "الطاولة",
@@ -439,6 +443,9 @@
     "returns": "الاسترجاعات",
     "netSales": "صافي المبيعات",
     "netDeliveryFees": "صافي رسوم التوصيل",
+    "netServiceCharge": "إيراد رسوم الخدمة",
+    "serviceGross": "إجمالي رسوم الخدمة",
+    "serviceReversed": "رسوم الخدمة المستردة",
     "transactions": "المعاملات",
     "variance": "الفرق",
     "reconciliation": "مطابقة طرق الدفع",

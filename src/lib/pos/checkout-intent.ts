@@ -841,3 +841,53 @@ export function protectedTerminalCheckout(attempt: CheckoutAttempt) {
   return attempt.kind === 'sale' && attempt.endpoint === '/api/sales' &&
     (attempt.body as { terminalProtection?: boolean } | null)?.terminalProtection === true
 }
+
+/**
+ * The accepted order and service terms carried by a stored checkout attempt (spec 019, T027).
+ *
+ * A protected payment attempt is bound to the restaurant order it collects and to the accepted
+ * service terms (amount, base, rate, policy revision and removal identity). Recovery must resend
+ * the stored body (and therefore the same terms) or, when the terms changed, refuse to reuse the
+ * attempt without the cashier reviewing it. The binding is read from the persisted body only: the
+ * browser never re-derives it.
+ */
+export interface RestaurantServiceBinding {
+  restaurantOrderId: string
+  serviceAmount: string
+  serviceBase: string
+  serviceRateBps: number | null
+  servicePolicyRevision: string | null
+  serviceRemovalId: string | null
+}
+
+export function restaurantServiceBinding(attempt: CheckoutAttempt): RestaurantServiceBinding | null {
+  const body = (attempt.body ?? null) as Record<string, unknown> | null
+  if (!body || typeof body !== 'object') return null
+  const orderId = body.restaurantOrderId
+  if (typeof orderId !== 'string' || !orderId) return null
+  const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
+  const rate = typeof body.serviceRateBps === 'number' && Number.isInteger(body.serviceRateBps)
+    ? body.serviceRateBps
+    : null
+  return {
+    restaurantOrderId: orderId,
+    serviceAmount: text(body.serviceAmount) ?? '0',
+    serviceBase: text(body.serviceBase) ?? '0',
+    serviceRateBps: rate,
+    servicePolicyRevision: text(body.servicePolicyRevision),
+    serviceRemovalId: text(body.serviceRemovalId),
+  }
+}
+
+/** True when two attempts are bound to the same order and the same service terms. */
+export function sameRestaurantServiceBinding(left: CheckoutAttempt, right: CheckoutAttempt): boolean {
+  const a = restaurantServiceBinding(left)
+  const b = restaurantServiceBinding(right)
+  if (!a || !b) return a === b
+  return a.restaurantOrderId === b.restaurantOrderId &&
+    a.serviceAmount === b.serviceAmount &&
+    a.serviceBase === b.serviceBase &&
+    a.serviceRateBps === b.serviceRateBps &&
+    a.servicePolicyRevision === b.servicePolicyRevision &&
+    a.serviceRemovalId === b.serviceRemovalId
+}

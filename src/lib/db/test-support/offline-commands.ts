@@ -26,7 +26,7 @@ export async function commandsFor<T extends Seed & {pg:Awaited<ReturnType<typeof
  const pg={query:(text:string,values:unknown[])=>'exec' in db?db.query(text,values):db.query(text,values)}
  const scope={tenantId:f.a.tenantId,branchId:op.branchId,deviceId,posProfileId:op.posProfileId,openingId:op.id,
    userId:f.cashier,membershipId:null,warehouseId:op.warehouseId,activityId:((await pg.query('select activity_id id from branches where tenant_id=$1 and id=$2',[op.tenantId,op.branchId])).rows[0] as {id:string}).id}
- const actions=['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify']
+ const actions=['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify','service.remove']
  const now=Math.floor(Date.now()/1000)
  const token=signed(origin,'offline-pos',{...scope,jti:grantId,deviceId,installationId,grantVersion:1,deviceKeyThumbprint:key.keyThumbprint,iat:now,exp:now+86400,allowedActions:actions}).token
  const hash=(s:string)=>createHash('sha256').update(s).digest('hex')

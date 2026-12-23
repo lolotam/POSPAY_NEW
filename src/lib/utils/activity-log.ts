@@ -69,6 +69,61 @@ export async function logActivityTx(
   })
 }
 
+/** Station 5.2: the durable exception activity of a linked return (plan §1.8). */
+export interface ServiceChargePostingExceptionActivity {
+  tenantId: string
+  userId: string
+  returnId: string
+  returnInvoiceNo: string
+  branchId: string | null
+  currency: string
+  originalSaleId: string
+  originalInvoiceNumber: string
+  originalServiceLineId: string | null
+  originalServiceAmount: string
+  refundedServiceAmount: string
+  evidenceStatus: 'missing' | 'unusable'
+  postingBasis: 'current_income_mapping' | 'posting_disabled'
+  autoPostSales: boolean
+}
+
+/**
+ * Station 5.2 (T078): writes the single accounting exception activity of a
+ * committed return whose original service posting is missing or unusable.
+ *
+ * The row commits with the return in the same transaction: a return without
+ * its exception activity is rolled back, and a retry that replays the stored
+ * return never duplicates the event.
+ */
+export async function logServiceChargePostingExceptionTx(
+  tx: Pick<TenantDb, 'insert'>,
+  params: ServiceChargePostingExceptionActivity,
+): Promise<void> {
+  await logActivityTx(tx, {
+    tenantId: params.tenantId,
+    userId: params.userId,
+    action: 'update',
+    entityType: 'sale',
+    entityId: params.returnId,
+    entityName: params.returnInvoiceNo,
+    metadata: {
+      event: 'service_charge_original_posting_missing',
+      marker: 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING',
+      originalSaleId: params.originalSaleId,
+      originalInvoiceNumber: params.originalInvoiceNumber,
+      originalServiceLineId: params.originalServiceLineId,
+      returnId: params.returnId,
+      branchId: params.branchId,
+      currency: params.currency,
+      originalServiceAmount: params.originalServiceAmount,
+      refundedServiceAmount: params.refundedServiceAmount,
+      evidenceStatus: params.evidenceStatus,
+      postingBasis: params.postingBasis,
+      autoPostSales: params.autoPostSales,
+    },
+  })
+}
+
 // Helper to generate activity descriptions
 export function generateActivityDescription(
   action: ActivityAction,

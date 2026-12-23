@@ -1,7 +1,7 @@
 // Auto-posting functions for sales, purchases, and payments
 // Called from existing API routes to create GL entries automatically
 
-import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
+import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, resolveServiceChargePostingEvidence, type GLEntryInput, type GLAccountExpectation } from './gl'
 import {postIfEnabled,PostingRequiredError} from './post-if-enabled'
 import { chartOfAccounts, glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
@@ -24,6 +24,9 @@ import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 type DbOrTx = any
 
 const DELIVERY_FEE_REVENUE_REMARK = 'Delivery fee revenue'
+
+/** The stable exception marker of a linked return whose original service posting is missing or unusable (station 5.2). */
+export const SERVICE_CHARGE_ORIGINAL_POSTING_MISSING = 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING'
 
 interface AccountingConfig {
   defaultReceivableAccountId: string | null
@@ -323,6 +326,18 @@ interface SalePostingData {
   /** The original delivery invoice when the last return settles its remaining balance. */
   deliveryFeeReturnAgainst?: string
   /**
+   * Station 5.2: the accepted service charge of the invoice or the actual
+   * service reversal of a linked return. It is classified inside the existing
+   * sales revenue account (lineKind `service_charge`) separately from the
+   * ordinary revenue (`goods`). Omitted or zero keeps the legacy shape.
+   */
+  serviceAmount?: MoneyInput
+  /**
+   * Station 5.2: the original service posting of the invoice a return answers
+   * (account and cost center). When absent the current income mapping is used.
+   */
+  originalServicePosting?: { accountId: string; costCenterId: string | null } | null
+  /**
    * The tenders of a sale that is paid with several methods (station 3.4).
    *
    * The voucher keeps its receivable line and gets one debit line per tender,
@@ -523,18 +538,56 @@ export async function postSaleToGL(
     currency,
   )
   const feeMakesRevenueNegative = deliveryFeePosting && compareMoney(adjustedNetRevenue, '0', currency) < 0
+  // Station 5.2: the accepted service of a restaurant sale is classified
+  // inside the existing sales revenue account. The ordinary revenue is the
+  // remaining adjusted net revenue after the service classification.
+  const rawService = moneyText(data.serviceAmount ?? '0', currency)
+  const effectiveService = compareMoney(rawService, '0', currency) > 0 ? rawService : moneyText('0', currency)
+  const hasService = compareMoney(effectiveService, '0', currency) > 0
+  const restaurantContext = data.serviceAmount !== undefined || hasService
+  const ordinaryRevenue = subMoney(adjustedNetRevenue, effectiveService, currency)
+  const originalServicePosting = data.originalServicePosting ?? null
+  const serviceRevenueAccountId = data.isReturn && originalServicePosting
+    ? originalServicePosting.accountId
+    : config.defaultIncomeAccountId
+  const serviceRevenueCostCenterId = data.isReturn && originalServicePosting
+    ? originalServicePosting.costCenterId
+    : costCenterId
 
   if (data.isReturn) {
     // Return/refund: reverse the original entries
     // Dr Sales Revenue (reduce revenue)
-    entries.push({
-      accountId: config.defaultIncomeAccountId,
-      ...(feeMakesRevenueNegative
-        ? { credit: subMoney('0', adjustedNetRevenue, currency) }
-        : { debit: adjustedNetRevenue }),
-      costCenterId,
-      remarks: 'Sales return',
-    })
+    if (restaurantContext) {
+      if (hasService) {
+        entries.push({
+          accountId: serviceRevenueAccountId,
+          debit: effectiveService,
+          costCenterId: serviceRevenueCostCenterId,
+          remarks: 'Service charge reversal',
+          lineKind: 'service_charge',
+        })
+      }
+      if (!hasService || compareMoney(ordinaryRevenue, '0', currency) !== 0) {
+        entries.push({
+          accountId: config.defaultIncomeAccountId,
+          ...(compareMoney(ordinaryRevenue, '0', currency) < 0
+            ? { credit: subMoney('0', ordinaryRevenue, currency) }
+            : { debit: ordinaryRevenue }),
+          costCenterId,
+          remarks: 'Sales return',
+          lineKind: 'goods',
+        })
+      }
+    } else {
+      entries.push({
+        accountId: config.defaultIncomeAccountId,
+        ...(feeMakesRevenueNegative
+          ? { credit: subMoney('0', adjustedNetRevenue, currency) }
+          : { debit: adjustedNetRevenue }),
+        costCenterId,
+        remarks: 'Sales return',
+      })
+    }
 
     // Dr Tax Payable (reduce tax) — per-account entries
     for (const te of taxEntries) {
@@ -681,14 +734,37 @@ export async function postSaleToGL(
     })
 
     // Cr Sales Revenue (adjusted so credits always balance against total)
-    entries.push({
-      accountId: config.defaultIncomeAccountId,
-      ...(feeMakesRevenueNegative
-        ? { debit: subMoney('0', adjustedNetRevenue, currency) }
-        : { credit: adjustedNetRevenue }),
-      costCenterId,
-      remarks: 'Sales revenue',
-    })
+    if (restaurantContext) {
+      if (hasService) {
+        entries.push({
+          accountId: config.defaultIncomeAccountId,
+          credit: effectiveService,
+          costCenterId,
+          remarks: 'Service charge revenue',
+          lineKind: 'service_charge',
+        })
+      }
+      if (!hasService || compareMoney(ordinaryRevenue, '0', currency) !== 0) {
+        entries.push({
+          accountId: config.defaultIncomeAccountId,
+          ...(compareMoney(ordinaryRevenue, '0', currency) < 0
+            ? { debit: subMoney('0', ordinaryRevenue, currency) }
+            : { credit: ordinaryRevenue }),
+          costCenterId,
+          remarks: 'Sales revenue',
+          lineKind: 'goods',
+        })
+      }
+    } else {
+      entries.push({
+        accountId: config.defaultIncomeAccountId,
+        ...(feeMakesRevenueNegative
+          ? { debit: subMoney('0', adjustedNetRevenue, currency) }
+          : { credit: adjustedNetRevenue }),
+        costCenterId,
+        remarks: 'Sales revenue',
+      })
+    }
 
     // Station 3.4: the gift card items of the sale create a liability of the
     // gift cards. The liability is credited in the voucher of the sale, so
@@ -979,6 +1055,61 @@ export async function postSaleToGL(
     }
   }
 
+  const accountChecks: GLAccountExpectation[] = []
+  if (!data.isReturn && deliveryFeePosting) {
+    accountChecks.push({
+      accountId: deliveryFeePosting.accountId,
+      check(account) {
+        if (!account || account.tenantId !== tenantId || account.rootType !== 'income' ||
+          account.isGroup || !account.isActive) {
+          throw new GLAccountInvalidError('Delivery revenue requires an active posting income account.')
+        }
+      },
+    })
+  }
+  if (restaurantContext) {
+    const checked = new Set<string>()
+    const addIncomeAccountCheck = (accountId: string) => {
+      if (checked.has(accountId)) return
+      checked.add(accountId)
+      accountChecks.push({
+        accountId,
+        check(account) {
+          if (!account) {
+            throw new GLAccountInvalidError(
+              'The Sales Revenue account of this company does not exist. Go to Settings → Accounting to configure default accounts.',
+            )
+          }
+          if (account.tenantId !== tenantId) {
+            throw new GLAccountInvalidError(
+              'The Sales Revenue account of this company does not belong to this company. Go to Settings → Accounting to configure default accounts.',
+            )
+          }
+          if (!account.isActive) {
+            throw new GLAccountInvalidError(
+              'The Sales Revenue account of this company is not an active account of the ledger. Go to Settings → Accounting to configure default accounts.',
+            )
+          }
+          if (account.isGroup) {
+            throw new GLAccountInvalidError(
+              'The Sales Revenue account of this company is a group of accounts, and a group never carries a voucher. Go to Settings → Accounting to configure default accounts.',
+            )
+          }
+          if (account.rootType !== 'income') {
+            throw new GLAccountInvalidError(
+              'The Sales Revenue account of this company is not an income account of the ledger. Go to Settings → Accounting to configure default accounts.',
+            )
+          }
+        },
+      })
+    }
+    addIncomeAccountCheck(config.defaultIncomeAccountId)
+    if (data.isReturn && originalServicePosting &&
+        originalServicePosting.accountId !== config.defaultIncomeAccountId) {
+      addIncomeAccountCheck(originalServicePosting.accountId)
+    }
+  }
+
   return createGLEntries(tx, {
     tenantId,
     postingDate: data.saleDate,
@@ -988,15 +1119,7 @@ export async function postSaleToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
-    accountChecks: !data.isReturn && deliveryFeePosting ? [{
-      accountId: deliveryFeePosting.accountId,
-      check(account) {
-        if (!account || account.tenantId !== tenantId || account.rootType !== 'income' ||
-          account.isGroup || !account.isActive) {
-          throw new GLAccountInvalidError('Delivery revenue requires an active posting income account.')
-        }
-      },
-    }] : undefined,
+    accountChecks: accountChecks.length > 0 ? accountChecks : undefined,
   })
   })
   return outcome.result
@@ -2940,4 +3063,68 @@ export async function postLateSaleToGL(tx:DbOrTx,tenantId:string,evidence:{
    return {adjustmentVoucherId}
  })
  return {autoPostSales:outcome.autoPostSales,adjustmentVoucherId:outcome.result?.adjustmentVoucherId??null}
+}
+
+/**
+ * Station 5.2 (plan §4.3, D4): resolves the posting of the service reversal of
+ * a linked return.
+ *
+ * The historical lookup of the original service posting runs for every linked
+ * return that carries a positive original service line, also when current
+ * automatic posting is disabled, so the accountant-visible exception is always
+ * recorded. The commercial entitlement of the return already exists: a missing
+ * or unusable original posting never refuses the return.
+ */
+export type ServiceChargeReturnPostingBasis =
+  | 'original_posting'
+  | 'current_income_mapping'
+  | 'posting_disabled'
+
+export interface ServiceChargeReturnPosting {
+  evidenceStatus: 'available' | 'missing' | 'unusable'
+  originalPosting: { accountId: string; costCenterId: string | null } | null
+  postingBasis: ServiceChargeReturnPostingBasis
+  marker: typeof SERVICE_CHARGE_ORIGINAL_POSTING_MISSING | null
+  exception: boolean
+  autoPostSales: boolean
+}
+
+export async function resolveServiceChargeReturnPosting(
+  tx: DbOrTx,
+  tenantId: string,
+  input: {
+    originalSaleId: string
+    originalServiceLineId: string | null
+    originalServiceAmount: MoneyInput
+  },
+): Promise<ServiceChargeReturnPosting> {
+  const config = await getAccountingConfig(tx, tenantId)
+  const autoPostSales = config?.autoPostSales === true
+  const evidence = await resolveServiceChargePostingEvidence(tx, {
+    tenantId,
+    originalSaleId: input.originalSaleId,
+    originalServiceLineId: input.originalServiceLineId,
+    originalServiceAmount: input.originalServiceAmount,
+  })
+  if (evidence.status === 'available') {
+    return {
+      evidenceStatus: 'available',
+      originalPosting: {
+        accountId: evidence.accountId,
+        costCenterId: evidence.costCenterId,
+      },
+      postingBasis: autoPostSales ? 'original_posting' : 'posting_disabled',
+      marker: null,
+      exception: false,
+      autoPostSales,
+    }
+  }
+  return {
+    evidenceStatus: evidence.status,
+    originalPosting: null,
+    postingBasis: autoPostSales ? 'current_income_mapping' : 'posting_disabled',
+    marker: SERVICE_CHARGE_ORIGINAL_POSTING_MISSING,
+    exception: true,
+    autoPostSales,
+  }
 }

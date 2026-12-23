@@ -2,12 +2,18 @@
 
 import ExcelJS from 'exceljs'
 import Papa from 'papaparse'
+import { currencyDecimals } from '@/lib/money'
 
 export interface ExportColumn {
   key: string
   header: string
   width?: number
   format?: 'currency' | 'number' | 'percent' | 'date'
+  /**
+   * The currency of a `currency` column. Its minor unit decides the Excel number
+   * format; omitted keeps the legacy two-decimal format for existing callers.
+   */
+  currencyCode?: string
 }
 
 export async function exportToExcel(
@@ -59,7 +65,8 @@ export async function exportToExcel(
   for (const col of columns) {
     const colObj = worksheet.getColumn(col.key)
     if (col.format === 'currency') {
-      colObj.numFmt = '#,##0.00'
+      const decimals = col.currencyCode ? currencyDecimals(col.currencyCode) : 2
+      colObj.numFmt = `#,##0.${'0'.repeat(decimals)}`
     } else if (col.format === 'percent') {
       colObj.numFmt = '0.00%'
     } else if (col.format === 'number') {

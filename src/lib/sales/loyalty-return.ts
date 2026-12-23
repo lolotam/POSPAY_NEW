@@ -49,6 +49,12 @@ export interface LineTotalRow {
    * price is already inside the subtotal.
    */
   taxBreakdown?: unknown
+  /**
+   * Station 5.2: the accepted service of the invoice or of the return. It is
+   * part of the total of the lines and is read on both sides of the
+   * proportion of the points; a row without it carries no service.
+   */
+  serviceAmount?: string | number | null
 }
 
 type StoredTaxComponent = { amount?: unknown; includedInPrice?: unknown }
@@ -79,7 +85,7 @@ export function exclusiveTaxOf(row: LineTotalRow, currency: string): string {
  * This is the space both sides of the proportion are read in.
  */
 export function lineTotalOf(row: LineTotalRow, currency: string): string {
-  return addMoney(
+  const goods = addMoney(
     subMoney(
       absMoney(moneyText(row.subtotal ?? '0', currency), currency),
       absMoney(moneyText(row.discountAmount ?? '0', currency), currency),
@@ -88,6 +94,8 @@ export function lineTotalOf(row: LineTotalRow, currency: string): string {
     exclusiveTaxOf(row, currency),
     currency,
   )
+  const service = absMoney(moneyText(row.serviceAmount ?? '0', currency), currency)
+  return addMoney(goods, service, currency)
 }
 
 /**
@@ -176,6 +184,12 @@ export function loyaltyReturnBasis(input: {
    * its base: the answer carries no `deliveryFee` at all.
    */
   originalDeliveryFee?: string | null | undefined
+  /**
+   * Station 5.2: the accepted service of the original sale. Like the
+   * delivery fee it is a charge and not goods, and it is read on both sides
+   * of the proportion of the points.
+   */
+  originalService?: string | null | undefined
   currency: string
 }): LoyaltyReturnBasis {
   const { currency } = input
@@ -193,7 +207,9 @@ export function loyaltyReturnBasis(input: {
   // the sale, and it comes back with the return that takes the last line.
   const feeRaw = absMoney(moneyText(input.originalDeliveryFee ?? '0', currency), currency)
   const fee = compareMoney(feeRaw, zero, currency) > 0 ? feeRaw : zero
-  const originalLineTotal = addMoney(goodsLineTotal, fee, currency)
+  const serviceRaw = absMoney(moneyText(input.originalService ?? '0', currency), currency)
+  const service = compareMoney(serviceRaw, zero, currency) > 0 ? serviceRaw : zero
+  const originalLineTotal = addMoney(addMoney(goodsLineTotal, fee, currency), service, currency)
   const total = absMoney(moneyText(input.originalTotal ?? '0', currency), currency)
   const tip = absMoney(moneyText(input.originalTip ?? '0', currency), currency)
   const paidRaw = subMoney(total, tip, currency)

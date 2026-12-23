@@ -14,17 +14,22 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
   return withTenant(systemTenant(tenantId, 'the audit runner reads every branch'), async (db) => {
     const findings: AuditFinding[] = []
 
-    // 1. Arithmetic: sale.total = subtotal - discountAmount + taxAmount
+    // 1. Arithmetic: sale.total = subtotal - discountAmount + taxAmount + serviceAmount
+    // Station 5.2: serviceAmount is stored as a positive magnitude on both the
+    // original invoice and the linked return, like their subtotal and total.
+    // Legacy rows with a NULL service_amount keep the old formula.
     const grandTotalMismatches = await db.execute<{
       id: string; invoice_no: string; expected: string; actual: string
     }>(sql`
       SELECT id, invoice_no,
-        ROUND(subtotal::numeric - discount_amount::numeric + tax_amount::numeric, 3) AS expected,
+        ROUND(subtotal::numeric - discount_amount::numeric + tax_amount::numeric
+          + COALESCE(service_amount::numeric, 0), 3) AS expected,
         total AS actual
       FROM sales
       WHERE tenant_id = ${tenantId}
         AND status != 'void'
-        AND ABS((subtotal::numeric - discount_amount::numeric + tax_amount::numeric) - total::numeric) > 0
+        AND ABS((subtotal::numeric - discount_amount::numeric + tax_amount::numeric
+          + COALESCE(service_amount::numeric, 0)) - total::numeric) > 0
       LIMIT 500
     `)
     for (const r of grandTotalMismatches.rows) {
@@ -38,7 +43,8 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
       })
     }
 
-    // 2. Subtotal vs sum(saleItems.total)
+    // 2. Subtotal vs sum(saleItems.total) of the merchandise lines
+    // Station 5.2: the dedicated service_charge line is not merchandise.
     const subtotalMismatches = await db.execute<{
       id: string; invoice_no: string; expected: string; actual: string
     }>(sql`
@@ -50,6 +56,7 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
         SELECT sale_id, ROUND(COALESCE(SUM(total::numeric), 0), 3) AS item_sum
         FROM sale_items
         WHERE tenant_id = ${tenantId}
+          AND (line_kind IS NULL OR line_kind <> 'service_charge')
         GROUP BY sale_id
       ) si ON si.sale_id = s.id
       WHERE s.tenant_id = ${tenantId}

@@ -33,6 +33,7 @@ function labels(locale: 'ar' | 'en') {
     switch (value) {
       case 'SHIFT_CLOSED':
       case 'Shift closed': return errors('OFFLINE_SHIFT_CLOSED')
+      case 'SHIFT_NOT_OPEN': return errors('SHIFT_NOT_OPEN')
       case 'PRICE_UNPROVEN': return errors('OFFLINE_PRICE_UNPROVEN')
       case 'Order changed':
       case 'Order has changed':
@@ -56,6 +57,19 @@ function labels(locale: 'ar' | 'en') {
       case 'TABLE_UNAVAILABLE': return t('table')
       case 'Order type not allowed':
       case 'ORDER_TYPE_NOT_ALLOWED': return t('orderTypeNotAllowed')
+      case 'SERVICE_CHARGE_REMOVAL_FORBIDDEN': return errors('SERVICE_CHARGE_REMOVAL_FORBIDDEN')
+      case 'SERVICE_CHARGE_REASON_REQUIRED': return errors('SERVICE_CHARGE_REASON_REQUIRED')
+      case 'SERVICE_CHARGE_REASON_INVALID': return errors('SERVICE_CHARGE_REASON_INVALID')
+      case 'SERVICE_CHARGE_OFFLINE_UNAVAILABLE': return errors('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+      case 'SERVICE_CHARGE_REMOVAL_NOT_SAVED': return errors('SERVICE_CHARGE_REMOVAL_NOT_SAVED')
+      case 'SERVICE_CHARGE_MISMATCH': return errors('SERVICE_CHARGE_MISMATCH')
+      case 'SERVICE_CHARGE_BILL_CHANGED': return errors('SERVICE_CHARGE_BILL_CHANGED')
+      case 'SERVICE_CHARGE_ALREADY_REMOVED': return errors('SERVICE_CHARGE_ALREADY_REMOVED')
+      case 'SERVICE_CHARGE_SPLIT_ACTIVE': return errors('SERVICE_CHARGE_SPLIT_ACTIVE')
+      case 'SERVICE_CHARGE_PAYMENT_STARTED': return errors('SERVICE_CHARGE_PAYMENT_STARTED')
+      case 'SERVICE_CHARGE_BILL_CLOSED': return errors('SERVICE_CHARGE_BILL_CLOSED')
+      case 'SERVICE_CHARGE_INELIGIBLE': return errors('SERVICE_CHARGE_INELIGIBLE')
+      case 'SERVICE_CHARGE_NOT_APPLIED': return errors('SERVICE_CHARGE_NOT_APPLIED')
       case 'PARENT_REJECTED': return t('parent')
       case 'HANDOFF_SUPERSEDED': return t('handoffSuperseded')
       case 'INSUFFICIENT_STOCK': return t('stock')
@@ -72,6 +86,7 @@ function labels(locale: 'ar' | 'en') {
     'order.create':'create', 'order.update':'update', 'order.complete':'complete',
     'line.add':'add', 'line.update':'edit', 'line.remove':'remove',
     'kitchen.send':'send', 'kitchen.handoff':'handoff', 'sale.create':'sale', 'payment.verify':'verify',
+    'service.remove':'serviceRemove',
   }
   const events: Vocabulary = {
     terminal_approved:'terminalApproved', terminal_declined:'terminalDeclined', reauthorized:'reauthorized', intake:'intake',

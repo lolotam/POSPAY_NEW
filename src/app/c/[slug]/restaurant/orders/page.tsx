@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { usePermission, useAllowedOrderTypes } from '@/hooks/usePermission'
@@ -61,6 +62,14 @@ interface RestaurantOrder {
   taxAmount: string
   tipAmount: string
   total: string
+  servicePolicyRevision?: number | null
+  serviceRateBps?: number | null
+  serviceBase?: string | null
+  serviceAmount?: string | null
+  serviceCurrency?: string | null
+  serviceRemovedAt?: string | null
+  serviceRemovedAmount?: string | null
+  serviceRemovalId?: string | null
   cancellationReason: string | null
   cancelledAt: string | null
   createdAt: string
@@ -412,6 +421,7 @@ function OrdersScreen() {
                     </td>
                     <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
                       <bdi dir="ltr">{displayMoney(order.total, currency)}</bdi>
+                      <ServiceChargeRow view={serviceChargeView(order, currency)} className="text-xs font-normal text-pp-fg-muted" />
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[order.status]}`}>

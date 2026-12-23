@@ -4,9 +4,11 @@ import { PrintSettings } from '@/lib/print/types'
 import { compareMoney } from '@/lib/money'
 import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
 import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
+import { serviceChargePresentation } from '@/lib/sales/presentation-total'
 
 interface SaleItem {
   id: string
+  lineKind?: string | null
   quantity: number | string
   unitPrice: string
   totalPrice: string
@@ -34,6 +36,9 @@ interface SaleData {
   total: string
   paidAmount: string
   changeAmount: string
+  serviceAmount?: string | null
+  serviceRateBps?: number | null
+  isReturn?: boolean
   notes: string | null
   customer: {
     name: string
@@ -83,6 +88,20 @@ export function ReceiptTemplate({
   const isThermal = settings.paperSize.startsWith('thermal')
   const discountSign = compareMoney(sale.discountAmount || '0', '0', currency)
   const hasChange = compareMoney(sale.changeAmount || '0', '0', currency) !== 0
+  // Station 5.2: one financial service row from the saved evidence. Dedicated
+  // service sale lines are never rendered as ordinary products.
+  const visibleItems = sale.items.filter((item) => item.lineKind !== 'service_charge')
+  const servicePresentation = serviceChargePresentation(
+    sale.serviceAmount,
+    sale.serviceRateBps,
+    Boolean(sale.isReturn),
+    currency,
+  )
+  const serviceLabel = servicePresentation
+    ? servicePresentation.ratePercent
+      ? t('labels.serviceCharge', { rate: servicePresentation.ratePercent })
+      : t('labels.serviceChargeGeneric')
+    : ''
 
   /**
    * The amount of the receipt.
@@ -168,7 +187,7 @@ export function ReceiptTemplate({
 
         {/* Items */}
         <div className="mb-2">
-          {sale.items.map((item) => (
+          {visibleItems.map((item) => (
             <div key={item.id} className="mb-1">
               <div className="font-medium truncate">{item.item.name}</div>
               <div className="flex flex-wrap justify-between gap-x-2 text-xs">
@@ -203,6 +222,12 @@ export function ReceiptTemplate({
             <span>{t('labels.tax')}:</span>
             {formatTotalAmount(sale.taxAmount)}
           </div>
+          {servicePresentation && (
+            <div className="flex flex-wrap justify-between gap-x-2">
+              <span>{serviceLabel}:</span>
+              {formatTotalAmount(servicePresentation.amount)}
+            </div>
+          )}
           <div className="flex flex-wrap justify-between gap-x-2 font-bold text-sm mt-1 pt-1 border-t">
             <span>{t('labels.total')}:</span>
             {formatTotalAmount(sale.total)}
@@ -302,7 +327,7 @@ export function ReceiptTemplate({
           </tr>
         </thead>
         <tbody>
-          {sale.items.map((item) => (
+          {visibleItems.map((item) => (
             <tr key={item.id} className="border-b">
               <td className="py-2 px-3">{item.item.name}</td>
               <td className="py-2 px-3"><bdi>{item.item.sku || '-'}</bdi></td>
@@ -336,6 +361,12 @@ export function ReceiptTemplate({
             <span className="text-gray-600">{t('labels.tax')}:</span>
             <span>{formatAmount(sale.taxAmount)}</span>
           </div>
+          {servicePresentation && (
+            <div className="flex justify-between text-sm mb-1">
+              <span className="text-gray-600">{serviceLabel}:</span>
+              <span>{formatAmount(servicePresentation.amount)}</span>
+            </div>
+          )}
           <div className="flex justify-between font-bold text-lg border-t pt-2">
             <span>{t('labels.total')}:</span>
             <span>{formatAmount(sale.total)}</span>

@@ -101,6 +101,7 @@ export async function GET(request: NextRequest) {
           voucherId: glEntries.voucherId,
           voucherNumber: glEntries.voucherNumber,
           remarks: glEntries.remarks,
+          lineKind: glEntries.lineKind,
           isOpening: glEntries.isOpening,
           fiscalYearId: glEntries.fiscalYearId,
           createdAt: glEntries.createdAt,

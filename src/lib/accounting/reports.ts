@@ -419,6 +419,7 @@ export async function getGeneralLedgerDetail(
     voucherNumber: glEntries.voucherNumber,
     costCenterId: glEntries.costCenterId,
     remarks: glEntries.remarks,
+    lineKind: glEntries.lineKind,
     createdAt: glEntries.createdAt,
   })
     .from(glEntries)

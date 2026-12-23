@@ -33,6 +33,7 @@ interface GLEntry {
   voucherType: string
   voucherNumber: string | null
   remarks: string | null
+  lineKind: string | null
   createdAt: string
 }
 
@@ -133,6 +134,13 @@ function GeneralLedgerPageInner() {
     work_order_invoice: t('voucherTypes.work_order_invoice'),
     period_closing: t('voucherTypes.period_closing'),
     payroll: t('voucherTypes.payroll'),
+  }
+
+  // The stored line kind stays intact; only the display label is translated.
+  function lineKindLabel(lineKind: string | null): string {
+    if (lineKind === 'service_charge') return t('generalLedger.lineKinds.serviceCharge')
+    if (lineKind === 'goods') return t('generalLedger.lineKinds.goods')
+    return '-'
   }
 
   const voucherTypeOptions = [
@@ -251,6 +259,9 @@ function GeneralLedgerPageInner() {
               <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                 {t('generalLedger.accountColumn')}
               </th>
+              <th scope="col" className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
+                {t('generalLedger.classificationColumn')}
+              </th>
               <th scope="col" className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                 {t('generalLedger.debitColumn')}
               </th>
@@ -271,7 +282,7 @@ function GeneralLedgerPageInner() {
           <tbody>
             {entries.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
+                <td colSpan={8} className="px-4 py-12 text-center text-pp-fg-muted">
                   {search || hasFilters
                     ? t('generalLedger.noMatch')
                     : t('generalLedger.empty')}
@@ -296,6 +307,9 @@ function GeneralLedgerPageInner() {
                       <div className="text-xs text-pp-fg-muted font-mono">
                         <bdi dir="ltr">{entry.accountNumber}</bdi>
                       </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
+                      {lineKindLabel(entry.lineKind)}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                       {compareMoneyExact(debit, '0') !== 0 ? (

@@ -104,3 +104,258 @@ test('a live automatic claim wins once across users, later manual request is COP
   await pg.query('update kitchen_orders set left_screen_at=now() where id=$1',[batch.id])
   expect((await claim(auto)).status).toBe(409)
 })
+
+import {POST as removeServiceCharge} from '@/app/api/restaurant-orders/[id]/service-charge/remove/route'
+import {kitchenDocument} from '../documents'
+import {capturePrintContext} from '../print-context'
+
+const HIDDEN_ORDER_KEYS = [
+  'servicePolicyRevision', 'serviceRateBps', 'serviceBase', 'serviceAmount', 'serviceCurrency',
+  'serviceRemovedAt', 'serviceRemovedAmount', 'serviceRemovalId',
+  'discountType', 'discountValue', 'discountAmount', 'discountReason',
+  'subtotal', 'taxAmount', 'taxBreakdown', 'tipAmount', 'total',
+  'saleId', 'customerId', 'serverId', 'createdBy', 'cancellationReason', 'cancelledAt',
+  'deliveryAddress', 'deliveryPhone', 'deliveryNotes', 'driverName', 'driverPhone', 'deliveryFee',
+] as const
+
+const HIDDEN_KEY_SET = new Set<string>(HIDDEN_ORDER_KEYS)
+const PRIVATE_MONEY_VALUES = [
+  '10.000', '1.200', '11.200', '0.000', '12.00', '1200', 1200, 1.2, 11.2, 'KWD',
+] as const
+const SERVICE_KEY_TOKENS = [
+  'service_charge_removed', 'service_charge', 'serviceAmount', 'serviceRemovedAmount', 'serviceRemovalId',
+] as const
+
+function collectObjectEntries(
+  value: unknown,
+  path = '$',
+): { keys: Array<{ path: string; key: string }>; leaves: Array<{ path: string; value: unknown }> } {
+  const keys: Array<{ path: string; key: string }> = []
+  const leaves: Array<{ path: string; value: unknown }> = []
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => {
+      const nested = collectObjectEntries(entry, `${path}[${index}]`)
+      keys.push(...nested.keys)
+      leaves.push(...nested.leaves)
+    })
+  } else if (value !== null && typeof value === 'object') {
+    for (const [key, entry] of Object.entries(value)) {
+      const childPath = `${path}.${key}`
+      keys.push({ path: childPath, key })
+      const nested = collectObjectEntries(entry, childPath)
+      keys.push(...nested.keys)
+      leaves.push(...nested.leaves)
+    }
+  } else {
+    leaves.push({ path, value })
+  }
+  return { keys, leaves }
+}
+
+function assertNoPrivateKitchenPayloadData(
+  payload: unknown,
+  forbiddenExactValues: readonly (string | number)[],
+  forbiddenTextSubstrings: readonly string[],
+) {
+  const { keys, leaves } = collectObjectEntries(payload)
+  const keyViolations = keys.filter(({ key }) => HIDDEN_KEY_SET.has(key) || /service/i.test(key))
+  expect(keyViolations).toEqual([])
+
+  const exactSet = new Set<string | number>(forbiddenExactValues)
+  const valueViolations = leaves.filter(({ value }) =>
+    ((typeof value === 'string' || typeof value === 'number') && exactSet.has(value)) ||
+    (typeof value === 'string' && forbiddenTextSubstrings.some(token => value.includes(token))),
+  )
+  expect(valueViolations).toEqual([])
+}
+
+test('keeps service charge, removal reason and financial fields out of live kitchen ticket and document (AC-038/R09)', async () => {
+  const { rows: [previousPolicy] } = await pg.query<{
+    service_charge_enabled: boolean
+    service_charge_rate_bps: number | null
+    service_charge_revision: string | number
+    service_charge_updated_at: Date | null
+  }>(
+    `select service_charge_enabled, service_charge_rate_bps, service_charge_revision,
+       service_charge_updated_at
+     from tenants where id=$1`,
+    [f.a.tenantId],
+  )
+  await pg.query(
+    `update tenants set service_charge_enabled=true, service_charge_rate_bps=1200,
+       service_charge_revision=7, service_charge_updated_at=now() where id=$1`,
+    [f.a.tenantId],
+  )
+
+  try {
+    const tableId = crypto.randomUUID()
+    await pg.query(
+      'insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)',
+      [tableId, f.a.tenantId, 'Table R09'],
+    )
+    const createdRes = await create(request('restaurant-orders', 'POST', {
+      tableId,
+      orderType: 'dine_in',
+      posOpeningEntryId: f.openings[0].id,
+      items: [{
+        itemId: f.a1.line.itemId,
+        itemName: 'Hummus',
+        quantity: 8,
+        unitPrice: '1.250',
+        notes: 'No garlic, extra lemon',
+        modifiers: [],
+      }],
+    }))
+    expect(createdRes.status).toBe(200)
+    const created = await createdRes.json() as {
+      id: string
+      orderNo: string
+      updatedAt: string
+      subtotal: string
+      serviceBase: string
+      serviceAmount: string
+      serviceRateBps: number
+      servicePolicyRevision: number
+      serviceCurrency: string
+      total: string
+    }
+    expect(created).toMatchObject({
+      subtotal: '10.000',
+      serviceBase: '10.000',
+      serviceAmount: '1.200',
+      serviceRateBps: 1200,
+      servicePolicyRevision: 7,
+      serviceCurrency: 'KWD',
+      total: '11.200',
+    })
+
+    const sentRes = await send(
+      request('restaurant-orders/' + created.id + '/send', 'POST', { expectedUpdatedAt: created.updatedAt }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(sentRes.status).toBe(200)
+    const sent = await sentRes.json() as {
+      batch: { id: string; batchNo: number }
+      order: { updatedAt: string }
+    }
+    expect(sent.batch.id).toBeTruthy()
+    expect(sent.batch.batchNo).toBeGreaterThan(0)
+
+    const ticketCtx = { params: Promise.resolve({ id: sent.batch.id }) }
+    const loadTicket = () => GET(new NextRequest('http://localhost/api/kitchen-orders/' + sent.batch.id), ticketCtx)
+
+    // Verify charged state before removal never exposes service amounts or policy metadata.
+    const chargedRes = await loadTicket()
+    expect(chargedRes.status).toBe(200)
+    const chargedTicket = await chargedRes.json() as Record<string, unknown>
+    assertNoPrivateKitchenPayloadData(chargedTicket, PRIVATE_MONEY_VALUES, SERVICE_KEY_TOKENS)
+
+    // Remove the service charge with a unique internal reason.
+    const removalReason = 'R09-service-removal-secret-' + crypto.randomUUID()
+    const removedRes = await removeServiceCharge(
+      request('restaurant-orders/' + created.id + '/service-charge/remove', 'POST', {
+        expectedUpdatedAt: sent.order.updatedAt,
+        reason: '  ' + removalReason + '  ',
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(removedRes.status).toBe(200)
+    const removed = await removedRes.json() as {
+      id: string
+      serviceCharge: { percentage: string; base: string; amount: string; removed: boolean; removalId: string }
+      total: string
+    }
+    expect(removed).toMatchObject({
+      id: created.id,
+      serviceCharge: { percentage: '12.00', base: '10.000', amount: '0.000', removed: true },
+      total: '10.000',
+    })
+    const removalId = removed.serviceCharge.removalId
+    expect(typeof removalId).toBe('string')
+
+    // Positive audit evidence: the trimmed removal reason IS persisted in activity_logs.
+    const { rows: activities } = await pg.query<{
+      user_id: string | null
+      action: string
+      entity_type: string
+      entity_id: string | null
+      entity_name: string | null
+      metadata: Record<string, unknown>
+    }>(
+      `select user_id, action, entity_type, entity_id, entity_name, metadata
+       from activity_logs
+       where tenant_id=$1 and entity_id=$2 and metadata->>'event'='service_charge_removed'`,
+      [f.a.tenantId, created.id],
+    )
+    expect(activities).toHaveLength(1)
+    expect(activities[0]).toMatchObject({
+      user_id: f.cashier,
+      action: 'update',
+      entity_type: 'restaurant_order',
+      entity_id: created.id,
+      entity_name: created.orderNo,
+      metadata: {
+        event: 'service_charge_removed',
+        removalId,
+        branchId: f.a1.branchId,
+        currency: 'KWD',
+        removedAmount: '1.200',
+        reason: removalReason,
+        beforeTotal: '11.200',
+        afterTotal: '10.000',
+        policyRevision: '7',
+      },
+    })
+
+    // Server kitchen ticket projection after removal carries no service, removal or financial data.
+    const ticketRes = await loadTicket()
+    expect(ticketRes.status).toBe(200)
+    const ticketPayload = await ticketRes.json() as Parameters<typeof kitchenDocument>[0] & {
+      branchTimeZone?: string
+    }
+    expect(ticketPayload.withdrawals).toEqual([])
+    expect(ticketPayload.printItems).toHaveLength(1)
+    expect(ticketPayload.printItems[0]).toMatchObject({
+      itemName: 'Hummus',
+      notes: 'No garlic, extra lemon',
+      remainingQuantity: 8,
+      voidedQuantity: 0,
+    })
+
+    const privateTextTokens = [removalReason, removalId, ...SERVICE_KEY_TOKENS]
+    assertNoPrivateKitchenPayloadData(ticketPayload, PRIVATE_MONEY_VALUES, privateTextTokens)
+
+    // Render the real server response through kitchenDocument.
+    const html = kitchenDocument(
+      ticketPayload,
+      capturePrintContext({ branchTimeZone: ticketPayload.branchTimeZone }),
+      key => key,
+    )
+    for (const token of [...privateTextTokens, '10.000', '1.200', '11.200', '0.000', '12.00', 'KWD']) {
+      expect(html).not.toContain(token)
+    }
+    expect(html).not.toMatch(/(?:^|[^0-9])1200(?:$|[^0-9])/)
+    expect(html).not.toMatch(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)
+
+    expect(html).toContain('<bdi dir="ltr">' + created.orderNo + '</bdi>')
+    expect(html).toContain('<div style="white-space:nowrap">batch <bdi dir="ltr">' + sent.batch.batchNo + '</bdi></div>')
+    expect(html).toContain('Table R09')
+    expect(html).toContain('Hummus')
+    expect(html).toContain('No garlic, extra lemon')
+    expect(html).toContain('<div>submitted <bdi dir="ltr">8</bdi></div>')
+    expect(html).toContain('<div>withdrawn <bdi dir="ltr">0</bdi></div>')
+    expect(html).toContain('<div>remaining <bdi dir="ltr">8</bdi></div>')
+  } finally {
+    await pg.query(
+      `update tenants set service_charge_enabled=$1, service_charge_rate_bps=$2,
+         service_charge_revision=$3, service_charge_updated_at=$4 where id=$5`,
+      [
+        previousPolicy.service_charge_enabled,
+        previousPolicy.service_charge_rate_bps,
+        previousPolicy.service_charge_revision,
+        previousPolicy.service_charge_updated_at,
+        f.a.tenantId,
+      ],
+    )
+  }
+})

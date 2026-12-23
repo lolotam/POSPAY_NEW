@@ -101,6 +101,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   // header carried as a row of its own, the way the payment route pins it.
   { file: 'src/lib/pos/offline/late.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/lib/pos/offline/orders.ts', table: 'restaurant_orders', inserts: 1 },
+  { file: 'src/lib/pos/offline/pricing.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_actions', inserts: 1 },
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_reviews', inserts: 1 },
@@ -234,7 +235,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/pos/offline/late.ts', table: 'posOfflineReviews', mutations: 2 },
   { file: 'src/lib/pos/offline/late.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/pos/offline/orders.ts', table: 'restaurantOrders', mutations: 1 },
-  { file: 'src/lib/pos/offline/replay.ts', table: 'posOfflineActions', mutations: 4 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'posOfflineActions', mutations: 8 },
   { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineActions', mutations: 6 },
   { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineReviews', mutations: 4 },
   { file: 'src/lib/pos/offline/review.ts', table: 'restaurantOrders', mutations: 5 },
@@ -243,6 +244,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/pos/offline/terminal.ts', table: 'posOfflineReviews', mutations: 1 },
   { file: 'src/lib/pos/restaurant-bill-void-split.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/lib/pos/restaurant-service-removal.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/pos/split-terminal.ts', table: 'restaurantBillParts', mutations: 1 },
   { file: 'src/lib/pos/split-terminal.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
@@ -324,7 +326,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/purchases/route.ts', table: 'purchaseItems', count: 1 },
   { file: 'src/app/api/reservations/route.ts', table: 'reservations', count: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'saleItems', count: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'saleItems', count: 2 },
   { file: 'src/app/api/restaurant-tables/merge/route.ts', table: 'tableGroupMembers', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'saleItems', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrderItems', count: 1 },
@@ -337,7 +339,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   // earns, and the two rows of a return against it (the points it earned that
   // are reversed and the points it redeemed that are restored).
   { file: 'src/app/api/sales/route.ts', table: 'loyaltyTransactions', count: 4 },
-  { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'saleItems', count: 3 },
   { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakeItems', count: 1 },
   { file: 'src/app/api/stock-takes/route.ts', table: 'stockTakes', count: 1 },
   { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stockTransferItems', count: 1 },

@@ -10,10 +10,13 @@ import {useLocale,useTranslations} from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import {displayMoney} from '@/lib/utils/money-values'
 import {OrderTypeIcon} from './OrderTypeIcon'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 
 type Row={id:string;orderNo:string;orderType:string;table?:{name:string};customer?:{name:string};serverName?:string;
   splitMode?:string|null;splitSummary?:{protected:boolean;partCount:number;unsettledPartCount:number}
-  total:string;paid:boolean;pendingOfflineActionId?:string|null;items:{sentQuantity:number}[];unsentQuantity:number}
+  total:string;paid:boolean;pendingOfflineActionId?:string|null;items:{sentQuantity:number}[];unsentQuantity:number
+  servicePolicyRevision?:number|null;serviceRateBps?:number|null;serviceBase?:string|null;serviceAmount?:string|null;
+  serviceCurrency?:string|null;serviceRemovedAt?:string|null;serviceRemovedAmount?:string|null;serviceRemovalId?:string|null}
 /**
  * The hit area of every target of the modal on a phone and on a tablet.
  *
@@ -85,7 +88,8 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose,maySplit=()
         {maySplit(row.orderType)&&(row.orderType==='dine_in'||(row.orderType==='delivery'&&row.splitMode))&&!row.paid&&!row.pendingOfflineActionId&&<BillSplitPanel orderId={row.id} currency={currency}/>} </td>
        <td className="px-2">{row.serverName}</td>
        <td className="px-2">{row.items.reduce((n,item)=>n+item.sentQuantity,0)} / {row.unsentQuantity}</td>
-       <td className="px-2"><bdi>{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</bdi></td>
+       <td className="px-2"><bdi>{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</bdi>
+        <ServiceChargeRow view={serviceChargeView(row, currency)} className="text-xs text-pp-fg-muted" /></td>
       </tr>)}</tbody>
     </table></div>
     <Button className={control} disabled={page===1} onClick={()=>setPage(page-1)}>{t('running.prev')}</Button>

@@ -3,6 +3,23 @@ import {customers,loyaltyPrograms,loyaltyTiers} from '@/lib/db/schema'
 import type {TenantDb} from '@/lib/db/tenant-context'
 import { compareMoney } from '@/lib/money'
 import {redemptionValue} from '@/lib/loyalty/points'
+import { invoiceAfterRedemption } from './invoice-total'
+
+/**
+ * The pre-tip payable basis of a loyalty redemption (station 5.2). The accepted
+ * service enters the basis exactly once, before the voluntary tip, and the same
+ * helper is used by the sale and by the terminal protection pricing.
+ */
+export function redemptionPreTipBasis(input: {
+  subtotal: string
+  discount: string
+  exclusiveTax: string
+  service?: string
+  currency: string
+}): string {
+  return invoiceAfterRedemption(input.subtotal, input.discount, input.exclusiveTax,
+    '0', '0', input.currency, input.service ?? '0')
+}
 
 // D2 option B. Receipt preparation and final sale admission use the
 // ordinary program, tier, balance and R2 minor-unit floor.

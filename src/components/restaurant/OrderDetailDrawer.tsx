@@ -16,13 +16,15 @@ import {useDebouncedValue} from '@/hooks/useDebounce'
 import { CancellationReasonModal } from '@/components/modals'
 import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { OrderSettleDialog } from '@/components/restaurant/OrderSettleDialog'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
+import { RemoveServiceChargeDialog } from '@/components/restaurant/RemoveServiceChargeDialog'
 import {
   Plus, Trash2, Search, Minus, Users, ChefHat,
   Clock, CheckCircle, XCircle, AlertCircle, Loader2
 } from 'lucide-react'
 import { isItemAvailable, formatAvailabilityWindow } from '@/lib/utils/menu-availability'
 import { namedPaymentRefusal } from '@/lib/pos/payment-refusal'
-import { useAllowedOrderTypes, usePermission } from '@/hooks/usePermission'
+import { useAllowedOrderTypes, usePermission, usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
 import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 
 interface Table {
@@ -69,6 +71,14 @@ interface Order extends OrderDocuments {
   tipAmount: string
   total: string
   deliveryFee?: string | null
+  servicePolicyRevision?: number | null
+  serviceRateBps?: number | null
+  serviceBase?: string | null
+  serviceAmount?: string | null
+  serviceCurrency?: string | null
+  serviceRemovedAt?: string | null
+  serviceRemovedAmount?: string | null
+  serviceRemovalId?: string | null
   invoiceTotal?: string | null
   /**
    * What the table still owes on its invoice (B9/R2, HIGH-1).
@@ -144,6 +154,10 @@ export function OrderDetailDrawer({
   // The cancellation of an order is the work of the station of the
   // restaurant: the button is only there for the people who drive it.
   const canManageOrders = usePermission('manageRestaurantOrders')
+  // Full removal of the service charge is controlled by its own effective
+  // permission; it fails closed while the server answer is pending or absent.
+  const canRemoveServiceCharge = useResolvedPermission('removeServiceCharge')
+  const permissionsPending = usePermissionsPending()
   const allowedOrderTypes = useAllowedOrderTypes()
   const orderTypeLabels: Record<string, string> = {
     dine_in: tPos('orderType.dineIn'),
@@ -168,6 +182,7 @@ export function OrderDetailDrawer({
   const [processingAction, setProcessingAction] = useState(false)
   const [showCancellationModal, setShowCancellationModal] = useState(false)
   const [showSettleDialog, setShowSettleDialog] = useState(false)
+  const [showRemoveServiceDialog, setShowRemoveServiceDialog] = useState(false)
 
   const activeRead=useRef(0)
   const lastVersion=useRef<{id:string;updatedAt:string}|null>(null)
@@ -436,6 +451,7 @@ export function OrderDetailDrawer({
   const deliveryFee = order?.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
   const orderTotal = (order?.orderType === 'delivery' ? order.invoiceTotal : null)
     ?? addMoney(order?.total ?? '0', deliveryFee, currency)
+  const orderServiceCharge = serviceChargeView(order, currency)
   const settleTotal = hasLinkedInvoice
     ? (outstandingText as string)
     : orderTotal
@@ -568,6 +584,17 @@ export function OrderDetailDrawer({
   const mayCollectMoney = mayActOnOrder && canCreateSales
   const isClosed = !order?.splitMode && order?.status === 'closed'
   const isTerminal = order?.status === 'completed' || order?.status === 'cancelled'
+  const mayRemoveServiceCharge = !!order && mayActOnOrder && !permissionsPending && canRemoveServiceCharge &&
+    order.status === 'open' && !order.splitMode && !order.paid && !order.saleId && !order.pendingOfflineActionId &&
+    orderServiceCharge.visible && !orderServiceCharge.removed &&
+    compareMoney(orderServiceCharge.amount, '0', currency) > 0
+
+  function handleServiceChargeRemoved() {
+    toast.success(t('serviceCharge.removal.removed'))
+    void fetchOrder()
+    onOrderUpdated?.()
+    setShowRemoveServiceDialog(false)
+  }
 
   return (
     <>
@@ -868,6 +895,21 @@ export function OrderDetailDrawer({
                 <span className="text-pp-fg-muted">{t('drawer.tax')}</span>
                 <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.taxAmount), currency)}</bdi></span>
               </div>
+              {/* Station 5.2: the accepted service charge of the bill. */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <ServiceChargeRow view={orderServiceCharge} className="text-sm flex-1 min-w-0" />
+                {mayRemoveServiceCharge && (
+                  <LineButton
+                    type="button"
+                    data-testid="remove-service-charge-open"
+                    onClick={() => setShowRemoveServiceDialog(true)}
+                    disabled={processingAction}
+                    className="h-auto min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-danger bg-transparent hover:bg-pp-danger-soft shadow-none"
+                  >
+                    {t('serviceCharge.removal.action')}
+                  </LineButton>
+                )}
+              </div>
 
               {/* Tip Input */}
               {!isTerminal && mayActOnOrder && (
@@ -947,8 +989,24 @@ export function OrderDetailDrawer({
         onOpenChange={setShowSettleDialog}
         total={settleTotal}
         currency={currency}
+        serviceCharge={orderServiceCharge}
         processing={processingAction}
         onConfirm={handleCompleteOrder}
+      />
+
+      {/* Full removal of the service charge of this bill (station 5.2). */}
+      <RemoveServiceChargeDialog
+        open={showRemoveServiceDialog && mayRemoveServiceCharge}
+        onOpenChange={setShowRemoveServiceDialog}
+        orderId={order?.id ?? ''}
+        expectedUpdatedAt={order?.updatedAt ?? ''}
+        view={orderServiceCharge}
+        currency={currency}
+        total={orderTotal}
+        canRemove={canRemoveServiceCharge && !permissionsPending}
+        permissionsPending={permissionsPending}
+        onRemoved={handleServiceChargeRemoved}
+        onRefresh={() => { void fetchOrder(); onOrderUpdated?.() }}
       />
 
       {/* Cancellation Reason Modal */}

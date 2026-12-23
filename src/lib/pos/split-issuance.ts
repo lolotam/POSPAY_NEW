@@ -14,6 +14,14 @@ import { resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { errorResponse } from '@/lib/errors/response'
 import { AbortWrite } from '@/lib/idempotency'
+export {
+  splitPartServiceBase, splitPartServiceEvidence, splitPartServiceSaleHeader, splitPartServiceTerms,
+  verifySplitPartService,
+} from './split-service'
+export type {
+  SplitPartServiceEvidence, SplitServiceLine, SplitServiceOrder, SplitServicePart,
+  SplitServiceRefusal, SplitServiceSubmission,
+} from './split-service'
 
 function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:string){
   return and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.warehouseId,warehouseId),

@@ -13,9 +13,64 @@
 /** The refusals of a shift the register knows how to answer. */
 export const SHIFT_REFUSAL_CODES = ['OPEN_SHIFT_REQUIRED', 'SHIFT_NOT_OPEN'] as const
 
+/** Stable refusal codes of the restaurant service charge contract (station 5.2). */
+export const SERVICE_CHARGE_REFUSAL_CODES = [
+  'SERVICE_CHARGE_RATE_INVALID',
+  'SERVICE_CHARGE_INELIGIBLE',
+  'SERVICE_CHARGE_FORBIDDEN',
+  'SERVICE_CHARGE_REMOVAL_FORBIDDEN',
+  'SERVICE_CHARGE_REASON_REQUIRED',
+  'SERVICE_CHARGE_REASON_INVALID',
+  'SERVICE_CHARGE_OVERRIDE_FORBIDDEN',
+  'SERVICE_CHARGE_NOT_APPLIED',
+  'SERVICE_CHARGE_ALREADY_REMOVED',
+  'SERVICE_CHARGE_SPLIT_ACTIVE',
+  'SERVICE_CHARGE_PAYMENT_STARTED',
+  'SERVICE_CHARGE_BILL_CLOSED',
+  'SERVICE_CHARGE_BILL_CHANGED',
+  'SERVICE_CHARGE_MISMATCH',
+  'SERVICE_CHARGE_REFUND_EXCEEDED',
+  'SERVICE_CHARGE_OFFLINE_UNAVAILABLE',
+  'SERVICE_CHARGE_REMOVAL_NOT_SAVED',
+] as const
+
+export type ServiceChargeRefusalCode = (typeof SERVICE_CHARGE_REFUSAL_CODES)[number]
+
+export const SERVICE_CHARGE_REFUSAL_STATUS: Record<ServiceChargeRefusalCode, number> = {
+  SERVICE_CHARGE_RATE_INVALID: 400,
+  SERVICE_CHARGE_INELIGIBLE: 400,
+  SERVICE_CHARGE_FORBIDDEN: 403,
+  SERVICE_CHARGE_REMOVAL_FORBIDDEN: 403,
+  SERVICE_CHARGE_REASON_REQUIRED: 400,
+  SERVICE_CHARGE_REASON_INVALID: 400,
+  SERVICE_CHARGE_OVERRIDE_FORBIDDEN: 403,
+  SERVICE_CHARGE_NOT_APPLIED: 409,
+  SERVICE_CHARGE_ALREADY_REMOVED: 409,
+  SERVICE_CHARGE_SPLIT_ACTIVE: 409,
+  SERVICE_CHARGE_PAYMENT_STARTED: 409,
+  SERVICE_CHARGE_BILL_CLOSED: 409,
+  SERVICE_CHARGE_BILL_CHANGED: 409,
+  SERVICE_CHARGE_MISMATCH: 409,
+  SERVICE_CHARGE_REFUND_EXCEEDED: 409,
+  SERVICE_CHARGE_OFFLINE_UNAVAILABLE: 409,
+  SERVICE_CHARGE_REMOVAL_NOT_SAVED: 409,
+}
+
+/** Accounting exception marker: never a refusal code. */
+export const SERVICE_CHARGE_ORIGINAL_POSTING_MISSING = 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING' as const
+
+export function isServiceChargeRefusalCode(code: string | null): code is ServiceChargeRefusalCode {
+  return code !== null && (SERVICE_CHARGE_REFUSAL_CODES as readonly string[]).includes(code)
+}
+
 export type ShiftRefusalCode = (typeof SHIFT_REFUSAL_CODES)[number]
 
 /** The machine code of a refusal, or null when the answer carries none. */
+/** Refusal payload of a service charge refusal, serialized with its stable code. */
+export function serviceChargeRefusalPayload(code: ServiceChargeRefusalCode, message?: string) {
+  return { error: message ?? code, code }
+}
+
 export function readRefusalCode(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object') return null
   const { code, reason } = payload as { code?: unknown; reason?: unknown }

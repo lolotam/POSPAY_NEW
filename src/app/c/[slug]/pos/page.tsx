@@ -15,6 +15,8 @@ import { bookingDepositAmounts, canImportBookingDraft, prepareBookingImport } fr
 import { createInitialSaleState, defaultSalePaymentMethod, type SaleState } from '@/lib/pos/sale-state'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
+import { serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
+import { RemoveServiceChargeDialog, type ServiceChargeRemovalResult } from '@/components/restaurant/RemoveServiceChargeDialog'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
@@ -28,7 +30,7 @@ import {
   parseQuantityMills,
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
-import { addMoney, allocate, compareMoney, fromMinor, mulMoney, percentOf, roundMoney, subMoney, sumMoney, toMinor, type MoneyInput } from '@/lib/money'
+import { absMoney, addMoney, allocate, compareMoney, fromMinor, mulMoney, percentOf, roundMoney, subMoney, sumMoney, toMinor, type MoneyInput } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
@@ -103,10 +105,13 @@ import { depositExcessChoices } from '@/lib/appointments/deposits/excess-choices
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
+import type { ReturnAmount } from '@/lib/sales/return-amount'
 // Station 3.4 (loyalty returns): the screen of the return computes the
 // proportion of the money of a return of a sale that redeemed points with
 // the same functions the server runs, so the two never disagree.
 import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
+import type { LoyaltyReturnBasis } from '@/lib/sales/loyalty-return'
+import { originalServiceChargeEvidence, serviceChargeEntitlementForReturn, sumPriorServiceReversals } from '@/lib/sales/service-charge-return'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
@@ -289,6 +294,12 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
   return {
     splitRefundBasis:sale.splitRefundBasis,
     total: sale.total,
+    // Station 5.2: the stored service of the original sale and its evidence.
+    serviceAmount: typeof sale.serviceAmount === 'string' ? sale.serviceAmount : null,
+    serviceBase: typeof sale.serviceBase === 'string' ? sale.serviceBase : null,
+    serviceRateBps: typeof sale.serviceRateBps === 'number' ? sale.serviceRateBps : null,
+    servicePolicyRevision: typeof sale.servicePolicyRevision === 'number' ? sale.servicePolicyRevision : null,
+    serviceRemovalId: typeof sale.serviceRemovalId === 'string' ? sale.serviceRemovalId : null,
     subtotal: sale.subtotal,
     discountAmount: typeof sale.discountAmount === 'string' ? sale.discountAmount : null,
     // Station 3.4 (loyalty returns): the tip of the invoice and the points
@@ -311,6 +322,7 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
       total: returned.total,
       subtotal: typeof returned.subtotal === 'string' ? returned.subtotal : null,
       discountAmount: typeof returned.discountAmount === 'string' ? returned.discountAmount : null,
+      serviceAmount: typeof returned.serviceAmount === 'string' ? returned.serviceAmount : null,
       taxBreakdown: returned.taxBreakdown,
       items: returned.items,
     })),
@@ -464,6 +476,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // sentence of the server is only the fallback.
   const errorDisplay = useErrorDisplay()
   const kitchenText = useTranslations('pos.cart')
+  const restaurantText = useTranslations('restaurant')
   const actorRef=useRef<{tenantId:string;userId:string}|null>(null)
   const tableUnavailable = useRef(false)
   const restaurantFetch = useCallback<typeof fetch>(async (...args) => {
@@ -483,6 +496,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const [reviewOpen,setReviewOpen]=useState(false)
   const [restaurantError, setRestaurantError] = useState('')
   const [restaurantVersion, setRestaurantVersion] = useState<RestaurantVersion>()
+  const [serviceChargeRemoval, setServiceChargeRemoval] = useState<ConfirmedBill | null>(null)
   const needsRestaurantReview = !!restaurantVersion && restaurantVersion.bill === restaurantQueue.current() &&
     restaurantVersion.latest !== restaurantVersion.bill.updatedAt
   const locale = useLocale()
@@ -536,6 +550,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const canTakeRestaurantOrders = useResolvedPermissionHook('takeRestaurantOrders')
   const canManageRestaurantOrders = useResolvedPermissionHook('manageRestaurantOrders')
   const canCreateSales = useResolvedPermissionHook('createSales')
+  const canRemoveServiceCharge = useResolvedPermissionHook('removeServiceCharge')
   // The refund is the work of the people who may process returns: it does not
   // follow the collection of the money, so a role that may process a return
   // without taking the orders of the restaurant keeps it.
@@ -3274,7 +3289,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const pendingCancel = cancelAttempt && cancelAttempt.orderId === restaurantOrderId &&
     cancelAttempt.expectedUpdatedAt === confirmedBill?.updatedAt ? cancelAttempt : null
   const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending || cancelOutcomeUnknown ||
-    restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
+    restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill || !!serviceChargeRemoval
 
   // The payment waits for a restaurant command that is still on its way. The
   // queue clears its pending flag before the awaited save resolves, while the
@@ -3315,6 +3330,110 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     canTakeRestaurantOrders &&
     (!confirmedBill.orderType || (orderTypesOfRole as readonly string[]).includes(confirmedBill.orderType)) &&
     (!orderHasSent || canManageRestaurantOrders)
+  const serviceChargeRemovalEligible = (bill: ConfirmedBill | null) => {
+    if (!bill || bill !== confirmedBill || bill !== restaurantQueue.current()) return false
+    if (!bill.updatedAt || !bill.updatedAt.trim()) return false
+    if (typeof navigator === 'undefined' || !navigator.onLine) return false
+    if (permissionsPending || !canTakeRestaurantOrders || !canRemoveServiceCharge) return false
+    if (processing || showPayment || !!pendingAttempt || restaurantPending || cancelOutcomeUnknown || !!requestedBill) return false
+    if (restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand()) return false
+    if (needsRestaurantReview || restaurantQueue.disputed() || restaurantQueue.reviewDraft() || reviewOpen) return false
+    if (isReturnMode) return false
+    if (!bill.id || bill.id !== restaurantOrderId || bill.paid || bill.status !== 'open') return false
+    if (bill.splitMode || bill.saleId || bill.total == null) return false
+    if (bill.pendingOfflineActionId || hasPendingOrderAttempt(bill.id)) return false
+    if (bill.orderType && !(orderTypesOfRole as readonly string[]).includes(bill.orderType)) return false
+    const view = serviceChargeView(bill, currencyCode)
+    return view.available && view.eligible && !view.removed &&
+      compareMoney(view.amount, '0', view.currency) > 0
+  }
+  const canRemoveServiceChargeAction = serviceChargeRemovalEligible(confirmedBill)
+  const currentServiceChargeRemoval = !!serviceChargeRemoval &&
+    serviceChargeRemoval === confirmedBill && serviceChargeRemoval === restaurantQueue.current() &&
+    serviceChargeRemoval.id === restaurantOrderId && !cancelOutcomeUnknown && !restaurantPending
+  const serviceChargeRemovalView = currentServiceChargeRemoval && serviceChargeRemoval
+    ? serviceChargeView(serviceChargeRemoval, currencyCode) : null
+  useEffect(() => {
+    if (serviceChargeRemoval && !currentServiceChargeRemoval) setServiceChargeRemoval(null)
+  }, [serviceChargeRemoval, currentServiceChargeRemoval])
+  const openServiceChargeRemoval = () => {
+    const current = restaurantQueue.current()
+    if (cancelOutcomeUnknownNow() || currentServiceChargeRemoval || !serviceChargeRemovalEligible(current)) return
+    setServiceChargeRemoval(current)
+  }
+  const refreshServiceChargeRemoval = () => {
+    void refreshRestaurantVersion().catch(() => {
+      toast.error(kitchenText('saveFailed'))
+    })
+  }
+  const applyServiceChargeRemoval = (result: ServiceChargeRemovalResult) => {
+    const target = serviceChargeRemoval
+    const current = restaurantQueue.current()
+    if (!target || !current || current !== target || target !== confirmedBill ||
+        target.id !== restaurantOrderId) {
+      setServiceChargeRemoval(null)
+      return
+    }
+    if (!result || result.id !== target.id ||
+        typeof result.updatedAt !== 'string' || !result.updatedAt.trim() ||
+        typeof result.total !== 'string' || !result.total.trim() ||
+        result.serviceCharge?.removed !== true || !result.serviceCharge.removalId ||
+        typeof result.serviceCharge.base !== 'string' ||
+        typeof result.serviceCharge.amount !== 'string' ||
+        !serviceChargeRemovalEligible(target) ||
+        restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand()) {
+      setServiceChargeRemoval(null)
+      refreshServiceChargeRemoval()
+      return
+    }
+    const updated: ConfirmedBill = {
+      ...target,
+      updatedAt: result.updatedAt,
+      total: result.total,
+      serviceBase: result.serviceCharge.base,
+      serviceAmount: result.serviceCharge.amount,
+      serviceRemovedAt: result.updatedAt,
+      serviceRemovedAmount: target.serviceAmount,
+      serviceRemovalId: result.serviceCharge.removalId,
+    }
+    try {
+      restaurantQueue.hydrate(updated)
+    } catch {
+      setServiceChargeRemoval(null)
+      refreshServiceChargeRemoval()
+      return
+    }
+    setServiceChargeRemoval(null)
+  }
+  const serviceChargeAction = (
+    <>
+      {canRemoveServiceChargeAction && !currentServiceChargeRemoval && (
+        <BillButton
+          type="button"
+          className="mt-2 min-h-[44px] w-full sm:w-auto"
+          onClick={openServiceChargeRemoval}
+        >
+          {restaurantText('serviceCharge.removal.title')}
+        </BillButton>
+      )}
+      {currentServiceChargeRemoval && serviceChargeRemoval && serviceChargeRemovalView && (
+        <RemoveServiceChargeDialog
+          key={`${serviceChargeRemoval.id}:${serviceChargeRemoval.updatedAt}`}
+          open
+          onOpenChange={(open) => { if (!open) setServiceChargeRemoval(null) }}
+          orderId={serviceChargeRemoval.id}
+          expectedUpdatedAt={serviceChargeRemoval.updatedAt}
+          view={serviceChargeRemovalView}
+          currency={serviceChargeRemovalView.currency}
+          total={serviceChargeRemoval.total ?? ''}
+          canRemove={canRemoveServiceChargeAction && !permissionsPending}
+          permissionsPending={permissionsPending}
+          onRemoved={applyServiceChargeRemoval}
+          onRefresh={refreshServiceChargeRemoval}
+        />
+      )}
+    </>
+  )
 
   function hasPendingOrderAttempt(orderId: string) {
     if (!userId) return false
@@ -3545,7 +3664,23 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // settles the balance that is left of the original sale. The screen runs
   // the same function over the same rows the server reads, so the amount
   // here and the amount the server accepts are the same number.
-  const computedReturn = useMemo(() => {
+  // Station 5.2: the plan of a return is a discriminated union. A refund of
+  // a part of a split bill settles the service inside its own total and
+  // carries no service reversal; a return of a whole invoice carries the
+  // cumulative reversal it is entitled to and whether the invoice had one.
+  type SplitReturnComputation = ReturnAmount & {
+    allOriginalLinesReturned: boolean
+    isSplitRefund: true
+    loyaltyBasis: null
+  }
+  type DirectReturnComputation = ReturnAmount & {
+    allOriginalLinesReturned: boolean
+    serviceReversal: string
+    hasPositiveService: boolean
+    isSplitRefund: false
+    loyaltyBasis: LoyaltyReturnBasis | null
+  }
+  const computedReturn = useMemo<SplitReturnComputation | DirectReturnComputation | null>(() => {
     if (!isReturnMode || !returnSale) return null
     const split=returnSale.splitRefundBasis
     if(split){
@@ -3559,6 +3694,33 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         ? { ...computed.amount, allOriginalLinesReturned: computed.allOriginalLinesReturned, isSplitRefund: true, loyaltyBasis: null }
         : null
     }
+    // Station 5.2: the stored service evidence of the original invoice, the
+    // way the server builds it from the stored service line and the header.
+    const originalLinesForService = [
+      ...returnSale.items,
+      ...(returnSale.serviceAmount && compareMoney(returnSale.serviceAmount, '0', currencyCode) > 0
+        ? [{
+            id: null,
+            itemId: null,
+            itemName: 'Service charge',
+            unitPrice: returnSale.serviceAmount,
+            quantity: '1.000',
+            total: returnSale.serviceAmount,
+            lineKind: 'service_charge' as const,
+          }]
+        : []),
+    ]
+    const serviceEvidence = originalServiceChargeEvidence({
+      originalSale: {
+        servicePolicyRevision: returnSale.servicePolicyRevision ?? null,
+        serviceRateBps: returnSale.serviceRateBps ?? null,
+        serviceBase: returnSale.serviceBase ?? null,
+        serviceAmount: returnSale.serviceAmount ?? null,
+        serviceRemovalId: returnSale.serviceRemovalId ?? null,
+      },
+      originalLines: originalLinesForService,
+      currency: currencyCode,
+    })
     // Station 3.4 (loyalty returns): the basis of the proportion of a return
     // of a sale that was paid partly with points. A sale that redeemed none
     // keeps every rule of the return it had before.
@@ -3573,6 +3735,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       // server reads it: it is part of the base and it comes back only with the
       // return that takes the last line.
       originalDeliveryFee: includedDeliveryFee({ deliveryFeeCharged: returnSale.deliveryFeeCharged ?? null }),
+      // Station 5.2: the stored service is read on both sides of the proportion.
+      originalService: serviceEvidence.hasPositiveService ? serviceEvidence.originalService : null,
       currency: currencyCode,
     })
     const computed = computeReturnAmount({
@@ -3605,9 +3769,23 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       currency: currencyCode,
     })
     if (!computed.ok) return null
+    // Station 5.2: the cumulative service reversal this return is entitled to,
+    // settled before any GL evidence and never dependent on it.
+    const serviceEntitlement = serviceEvidence.hasPositiveService
+      ? serviceChargeEntitlementForReturn({
+          evidence: serviceEvidence,
+          originalLines: originalLinesForService,
+          priorReturnLines: returnSale.returns.flatMap((returned) => returned.items),
+          currentReturnLines: computed.amount.lines.map((line) => line.expanded),
+          priorReversals: sumPriorServiceReversals(returnSale.returns, currencyCode),
+          currency: currencyCode,
+        })
+      : null
     return {
       ...computed.amount,
       allOriginalLinesReturned: computed.allOriginalLinesReturned,
+      serviceReversal: serviceEntitlement?.currentReversal ?? roundMoney('0', currencyCode),
+      hasPositiveService: serviceEvidence.hasPositiveService,
       isSplitRefund: false,
       loyaltyBasis,
     }
@@ -3624,16 +3802,44 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const returnTotalText = useMemo(() => {
     if (!computedReturn) return roundMoney(toAmountText(Math.abs(total)), currencyCode)
     const basis = computedReturn.loyaltyBasis
-    if (!basis || !basis.applies) return computedReturn.total
+    // Station 5.2: the service reversal of this return is added to its
+    // commercial amount the same way the server adds it. A split return
+    // already settles service in its own total.
+    const serviceReversal = computedReturn.isSplitRefund
+      ? roundMoney('0', currencyCode)
+      : computedReturn.serviceReversal
+    if (!basis || !basis.applies) {
+      if (
+        computedReturn.isSplitRefund ||
+        !computedReturn.hasPositiveService ||
+        computedReturn.allOriginalLinesReturned ||
+        compareMoney(serviceReversal, '0', currencyCode) <= 0
+      ) {
+        return computedReturn.total
+      }
+      const priorReturnedTotals = sumMoney(
+        (returnSale?.returns ?? []).map((returned) => absMoney(returned.total, currencyCode)),
+        currencyCode,
+      )
+      const remainingOriginalTotal = subMoney(
+        returnSale?.total ?? computedReturn.total,
+        priorReturnedTotals,
+        currencyCode,
+      )
+      const withService = addMoney(computedReturn.total, serviceReversal, currencyCode)
+      return compareMoney(withService, remainingOriginalTotal, currencyCode) > 0
+        ? remainingOriginalTotal
+        : withService
+    }
     // The lines of this return: its lines without the discount of the
     // invoice, the tax that is not in the price included, so both sides of
     // the proportion are read in the same space.
-    const returnedLineTotal = returnedLineTotalOf({
+    const returnedLineTotal = addMoney(returnedLineTotalOf({
       subtotal: computedReturn.subtotal,
       discount: computedReturn.discount,
       exclusiveLineTaxRefunds: computedReturn.lines.map((line) => line.exclusiveLineTaxRefund),
       currency: currencyCode,
-    })
+    }), serviceReversal, currencyCode)
     return loyaltyReturnMoney({
       basis,
       priorReturnedLineTotals: (returnSale?.returns ?? []).map((returned) => lineTotalOf(returned, currencyCode)),
@@ -3874,6 +4080,14 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       loyaltyRedeemValue: loyaltyRedeemValue > 0 ? loyaltyRedeemValue : undefined,
       restaurantOrderId: restaurantOrderId || undefined,
       expectedUpdatedAt:confirmedBill?.updatedAt,
+      ...(confirmedBill?.servicePolicyRevision != null && confirmedBill.serviceAmount != null &&
+          confirmedBill.serviceBase != null && confirmedBill.serviceRateBps != null ? {
+        serviceAmount: confirmedBill.serviceAmount,
+        serviceBase: confirmedBill.serviceBase,
+        serviceRateBps: confirmedBill.serviceRateBps,
+        servicePolicyRevision: String(confirmedBill.servicePolicyRevision),
+        ...(confirmedBill.serviceRemovalId ? { serviceRemovalId: confirmedBill.serviceRemovalId } : {}),
+      } : {}),
       orderType:confirmedBill?.orderType,
       tipAmount: confirmedBill ? confirmedBill.tipAmount ?? '0' : tip > 0 ? tip : undefined,
       giftCardId: paymentMethod === 'gift_card' && giftCardInfo ? giftCardInfo.id : undefined,
@@ -4622,6 +4836,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             cancelOutcomeUnknown={cancelOutcomeUnknown}
             pendingCancelReason={pendingCancel?.reason}
             onCancelOrder={cancelRestaurantOrder}
+            serviceChargeAction={serviceChargeAction}
             restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
             restaurantReview={restaurantQueue.reviewDraft()
               ? {label:t('reviewDraft'),onReview:()=>setReviewOpen(true)}
@@ -4681,6 +4896,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         splitOrderId={!cancelOutcomeUnknown && confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
+        restaurantBill={confirmedBill}
         isOpen={!cancelOutcomeUnknown && showPayment}
         onClose={() => { setExcessChoice(undefined); setShowPayment(false) }}
         onCompleteSale={completeSale}

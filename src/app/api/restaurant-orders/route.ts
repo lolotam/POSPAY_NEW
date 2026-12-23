@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
+import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries, tenants } from '@/lib/db/schema'
 import { isNull, isNotNull, notExists, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -29,6 +29,7 @@ import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { OPEN_ORDER_STALE_MS, OPEN_REGISTER_ORDER_TYPES } from '@/lib/pos/restaurant-open-orders'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { captureServicePolicy, operationalServicePolicy } from '@/lib/pos/restaurant-service-charge'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -163,6 +164,11 @@ export async function GET(request: NextRequest) {
       })
 
       const tenantId=session.user.tenantId
+      const [servicePolicyRow] = await db.select({
+        enabled: tenants.serviceChargeEnabled,
+        rateBps: tenants.serviceChargeRateBps,
+        revision: tenants.serviceChargeRevision,
+      }).from(tenants).where(eq(tenants.id, tenantId))
       const projected=await projectOrders(db,tenantId,orders)
       const invoices=orders.length?await db.select({id:sales.id,orderId:sales.restaurantOrderId,branchId:sales.branchId})
         .from(sales).where(and(eq(sales.tenantId,tenantId),ne(sales.status,'void'),eq(sales.isReturn,false),
@@ -201,7 +207,13 @@ export async function GET(request: NextRequest) {
           pageSize,
           total: totalCount,
           totalPages: Math.ceil(totalCount / pageSize),
-        }
+        },
+        // Station 5.2: read-only operational policy for authorized order takers.
+        servicePolicy: operationalServicePolicy({
+          enabled: servicePolicyRow?.enabled ?? false,
+          rateBps: servicePolicyRow?.rateBps ?? null,
+          revision: servicePolicyRow?.revision ?? 0,
+        }),
       })
     })
   } catch (error) {
@@ -311,6 +323,19 @@ export async function POST(request: NextRequest) {
             : await resolveBranch(tenantDb, session.user.tenantId, { kind: 'default' })
         const orderBranchId = branchIdOf(orderBranch)
 
+        // Station 5.2: the accepted policy is frozen when the order is first saved.
+        const [policyRow] = await tx.select({
+          enabled: tenants.serviceChargeEnabled,
+          rateBps: tenants.serviceChargeRateBps,
+          revision: tenants.serviceChargeRevision,
+        }).from(tenants).where(eq(tenants.id, tenantId))
+        const serviceSnapshot = captureServicePolicy({
+          enabled: policyRow?.enabled ?? false,
+          rateBps: policyRow?.rateBps ?? null,
+          revision: policyRow?.revision ?? 0,
+          currency,
+        })
+
         // Station 1.9, K6: the order lands in this branch, so the branch has
         // to be inside the scope of the person. Station 1.9b, B15: the check
         // runs before the counter is written, so a refused request consumes no number.
@@ -361,6 +386,7 @@ export async function POST(request: NextRequest) {
           discountReason: parsed.data.discountReason,
           serverId: assignedServer,
           total: toDbAmount('0', currency, { integerDigits: 11 }),
+          ...(serviceSnapshot ?? {}),
           // Delivery fields
           ...(orderType === 'delivery' && {
             deliveryAddress: deliveryAddress || null,

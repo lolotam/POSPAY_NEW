@@ -52,7 +52,7 @@ it('recovers a committed response from the encrypted register and completes exac
    const saved=await accept(db,q,bill,'order.create',{orderType:bill.orderType,items:[f.line]})
    const quote=quoteCash(saved,{currency:'KWD',cashTendered:'3.000',menu:[{id:f.line.itemId,price:f.line.unitPrice}],links:[],taxes:[]})
    const pending=await prepareCash(db,q,saved,quote)
-   await confirmCash(db,q,pending.tail)
+   await confirmCash(db,q,pending.tail!)
    const cycle=()=>syncOnce(db,q,new AbortController().signal)
    await expect(cycle()).rejects.toThrow('Lost after commit')
    const sales=async()=> (await f.pg.query('select id from sales where tenant_id=$1',[scope.tenantId])).rows
@@ -142,7 +142,7 @@ it('SC-001 reconciles 40 encrypted bills across two installations within five mi
        const quote=quoteCash(original,{currency:'KWD',cashTendered:'3.000',menu:[{id:f.line.itemId,price:f.line.unitPrice}],links:[],taxes:[]})
        const saved=await prepareCash(db,q,original,quote)
        await check()
-       const paid=await confirmCash(db,q,saved.tail)
+       const paid=await confirmCash(db,q,saved.tail!)
        expect(waiting((await restore(db,q)).actions)).toHaveLength(expected)
        ledger.push({client_order_id:original.clientOrderId,device_id:q.scope.deviceId,created_by:q.scope.userId,
          pos_opening_entry_id:q.openingId,id:saved.tail,order_type:bill.orderType,total:i%4===0?'2.500':'1.250',
@@ -196,7 +196,7 @@ it('retires only earlier dine-in work and preserves new automatic batches and ta
      const next={...line,id:crypto.randomUUID()}
      const added=await accept(db,q,{...sent,items:[...sent.items,{...next,itemName:item.name}]},'line.add',next)
      const prep=await prepareCash(db,q,added,quoteCash(added,{currency:'KWD',cashTendered:'3.000',menu:[{id:line.itemId,price:line.unitPrice}],links:[],taxes:[]}))
-     const paid=await confirmCash(db,q,prep.tail)
+     const paid=await confirmCash(db,q,prep.tail!)
      const last=paid.batches!.at(-1)!
      expect(last.items.map(i=>i.restaurantOrderItemId)).toEqual([next.id])
      expected.push(last.batchId)

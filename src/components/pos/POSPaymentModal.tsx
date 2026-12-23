@@ -20,6 +20,8 @@ import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies
 import { OfflineStatus } from './OfflineStatus'
 import { useLocale, useTranslations } from 'next-intl'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
+import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 
 // The checkout surface keeps its own tender names ("Transfer", "Mobile"); the
 // shift and the daily summary have their own maps.
@@ -137,6 +139,8 @@ interface POSPaymentModalProps {
   splitOrderId?: string
   confirmedRestaurantTotal?: string
   confirmedDeliveryFee?: string
+  /** The confirmed restaurant bill whose accepted service is shown in the summary. */
+  restaurantBill?: ConfirmedBill | null
   tipAmount?: number
   currency?: string
 
@@ -229,6 +233,7 @@ export function POSPaymentModal({
   splitOrderId,
   confirmedRestaurantTotal,
   confirmedDeliveryFee,
+  restaurantBill,
   tipAmount,
   currency,
   giftCardNumber,
@@ -242,6 +247,7 @@ export function POSPaymentModal({
   const t = useTranslations('posCheckout')
   const registerLocale = useLocale()
   const zeroText = roundMoney('0', currencyCode)
+  const restaurantServiceCharge = serviceChargeView(restaurantBill, currencyCode)
 
   // A tender the POS profile does not know keeps its raw code as its caption.
   const tenderLabel = (method: string) =>
@@ -784,6 +790,7 @@ export function POSPaymentModal({
               {t('service.deliveryFee')} <bdi>{displayMoney(confirmedDeliveryFee,currencyCode,{symbol:true,locale:moneyLocale})}</bdi>
             </p>
           )}
+          {!isReturnMode && <ServiceChargeRow view={restaurantServiceCharge} className="text-sm" />}
         </div>
 
         {/* Station 3.4 (decision D4): the money that is paid back for this

@@ -57,6 +57,8 @@ export async function GET(request: NextRequest) {
         .leftJoin(categories, eq(items.categoryId, categories.id))
         .where(and(
           eq(saleItems.tenantId, session.user.tenantId),
+          // Station 5.2: a dedicated service_charge line is not merchandise.
+          sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
           gte(sales.createdAt, new Date(fromDate)),
           lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
           sql`${sales.status} != 'void'`,

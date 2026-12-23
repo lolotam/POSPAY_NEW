@@ -104,6 +104,11 @@ import { GET as listMyCommissions } from '@/app/api/my/commissions/route'
 import { POST as calculateCommission } from '@/app/api/commissions/calculate/route'
 import { GET as listCommissions } from '@/app/api/commissions/route'
 import { POST as createCommissionRate } from '@/app/api/commission-rates/route'
+import {
+  SERVICE_CHARGE_LINE_NAME,
+  serviceChargeReturnSaleItemValues,
+  serviceChargeSaleItemValues,
+} from '@/lib/sales/service-charge-line'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const KWD_BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -1094,3 +1099,858 @@ describe('station 4.6: the legacy commission payout behaviour is captured before
   })
 })
 
+
+describe('station 5.2: restaurant commission excludes service charge lines (T026, N05, PGlite)', () => {
+  const REST_TENANT_ID = '91111111-1111-4111-8111-111111110019'
+  const REST_BRANCH_ID = 'b0000000-0000-4000-8000-000000000019'
+  const REST_OWNER_ID = '93333333-3333-4333-8333-333333330019'
+  const REST_ITEM_ID = '96666666-6666-4666-8666-666666660019'
+  const DISH_NAME = 'Restaurant Dish'
+
+  function restaurantSession() {
+    return {
+      user: {
+        id: REST_OWNER_ID,
+        accountId: null,
+        email: 'rest-owner@example.com',
+        name: 'Restaurant Owner',
+        role: 'owner',
+        tenantId: REST_TENANT_ID,
+        tenantSlug: 'restaurant-commission-store',
+        tenantName: 'Restaurant Commission Store',
+        businessType: 'restaurant',
+        aiEnabled: false,
+        isSuperAdmin: false,
+        isOwner: true,
+        mode: 'company' as const,
+      },
+    }
+  }
+
+  async function seedRestaurantSale(invoiceNo: string, serviceAmount: '1.000' | null) {
+    const hasService = serviceAmount !== null
+    const saleTotal = hasService ? '11.000' : '10.000'
+    const [sale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: REST_TENANT_ID,
+        branchId: REST_BRANCH_ID,
+        invoiceNo,
+        subtotal: '10.000',
+        total: saleTotal,
+        paidAmount: saleTotal,
+        status: 'completed',
+        isReturn: false,
+        restaurantOrderType: 'dine_in',
+        servicePolicyRevision: 1,
+        serviceRateBps: hasService ? 1000 : 0,
+        serviceBase: '10.000',
+        serviceAmount: hasService ? serviceAmount : '0.000',
+        serviceRemovalId: null,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: REST_TENANT_ID,
+      saleId: sale.id,
+      itemId: REST_ITEM_ID,
+      itemName: DISH_NAME,
+      quantity: '1.000',
+      unitPrice: '10.000',
+      total: '10.000',
+      lineKind: 'goods',
+      serviceEligibleBase: '10.000',
+    })
+
+    if (hasService) {
+      await testDb
+        .insert(schema.saleItems)
+        .values(serviceChargeSaleItemValues({
+          tenantId: REST_TENANT_ID,
+          saleId: sale.id,
+          amount: serviceAmount,
+        }))
+    }
+
+    return sale
+  }
+
+  beforeAll(async () => {
+    pglite = createReplayPglite()
+
+    const fakeClient = {
+      async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
+        const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+        const params =
+          values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
+        const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+
+        const res = await pglite.query(
+          text,
+          params,
+          rowMode === 'array' ? { rowMode: 'array' } : undefined,
+        )
+
+        return {
+          rows: res.rows,
+          rowCount: res.affectedRows ?? res.rows.length,
+          fields: res.fields,
+          command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
+        }
+      },
+      release: () => {},
+    }
+
+    const drizzleDir = path.join(process.cwd(), 'drizzle')
+    const journal = JSON.parse(
+      fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: Array<{ tag: string }> }
+
+    for (const entry of journal.entries) {
+      const rawSql = fs.readFileSync(path.join(drizzleDir, `${entry.tag}.sql`), 'utf8')
+      for (const piece of rawSql.split('--> statement-breakpoint').map((s) => s.trim()).filter(Boolean)) {
+        await pglite.exec(piece)
+      }
+    }
+
+    testDb = drizzle(fakeClient as never, { schema })
+
+    await testDb.insert(schema.tenants).values({
+      id: REST_TENANT_ID,
+      name: 'Restaurant Commission Store',
+      slug: 'restaurant-commission-store',
+      email: 'rest-owner@example.com',
+      businessType: 'restaurant',
+      currency: 'KWD',
+      serviceChargeEnabled: true,
+      serviceChargeRateBps: 1000,
+      serviceChargeRevision: 1,
+      serviceChargeUpdatedAt: new Date('2026-12-20T00:00:00.000Z'),
+    })
+    await testDb.insert(schema.activities).values({
+      id: REST_BRANCH_ID,
+      tenantId: REST_TENANT_ID,
+      name: 'restaurant',
+      businessType: 'restaurant',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.branches).values({
+      id: REST_BRANCH_ID,
+      tenantId: REST_TENANT_ID,
+      activityId: REST_BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+    await testDb.insert(schema.users).values({
+      id: REST_OWNER_ID,
+      tenantId: REST_TENANT_ID,
+      email: 'rest-owner@example.com',
+      passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+      fullName: 'Restaurant Owner',
+      role: 'owner',
+      accessMode: 'company',
+      isActive: true,
+    })
+    await testDb.insert(schema.items).values({
+      id: REST_ITEM_ID,
+      tenantId: REST_TENANT_ID,
+      name: DISH_NAME,
+      sku: 'REST-COM-1',
+      sellingPrice: '10.000',
+      costPrice: '0.001',
+      trackStock: false,
+    })
+  }, 600_000)
+
+  afterAll(async () => {
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    mockAuthWithCompany.mockResolvedValue(restaurantSession())
+    await testDb.delete(schema.commissions)
+    await testDb.delete(schema.commissionRates)
+    await testDb.delete(schema.saleItems)
+    await testDb.delete(schema.sales)
+    await testDb.insert(schema.commissionRates).values({
+      tenantId: REST_TENANT_ID,
+      userId: null,
+      serviceTypeId: null,
+      categoryId: null,
+      rate: '10',
+      rateType: 'percentage',
+      isActive: true,
+    })
+  })
+
+  it('calculates a 10% general commission on goods alone (1.000) and excludes the 1.000 service_charge line', async () => {
+    const sale = await seedRestaurantSale('REST-WITH-SERVICE', '1.000')
+    const seededLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, sale.id))
+    expect(seededLines).toHaveLength(2)
+    expect(seededLines.filter((line) => line.lineKind === 'service_charge')).toHaveLength(1)
+
+    const response = await calculateCommission(
+      postRequest('http://localhost/api/commissions/calculate', {
+        userId: REST_OWNER_ID,
+        saleId: sale.id,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      totalCommission: number
+      calculations: Array<{
+        itemName: string
+        amount: number
+        rate: number
+        rateType: string
+        commissionAmount: number
+      }>
+    }
+    expect(body.totalCommission).toBe(1)
+    expect(body.calculations).toHaveLength(1)
+    expect(body.calculations[0]).toMatchObject({
+      itemName: DISH_NAME,
+      amount: 10,
+      rate: 10,
+      rateType: 'percentage',
+      commissionAmount: 1,
+    })
+    expect(body.calculations.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+
+    const stored = await testDb
+      .select()
+      .from(schema.commissions)
+      .where(eq(schema.commissions.saleId, sale.id))
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      itemName: DISH_NAME,
+      amount: '10.000',
+      rate: '10.000',
+      rateType: 'percentage',
+      commissionAmount: '1.000',
+    })
+    expect(stored.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+  })
+
+  it('calculates the same 1.000 commission on a matching restaurant sale without service charge', async () => {
+    const sale = await seedRestaurantSale('REST-WITHOUT-SERVICE', null)
+    const seededLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, sale.id))
+    expect(seededLines).toHaveLength(1)
+    expect(seededLines[0].lineKind).toBe('goods')
+
+    const response = await calculateCommission(
+      postRequest('http://localhost/api/commissions/calculate', {
+        userId: REST_OWNER_ID,
+        saleId: sale.id,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      totalCommission: number
+      calculations: Array<{
+        itemName: string
+        amount: number
+        rate: number
+        rateType: string
+        commissionAmount: number
+      }>
+    }
+    expect(body.totalCommission).toBe(1)
+    expect(body.calculations).toHaveLength(1)
+    expect(body.calculations[0]).toMatchObject({
+      itemName: DISH_NAME,
+      amount: 10,
+      rate: 10,
+      rateType: 'percentage',
+      commissionAmount: 1,
+    })
+
+    const stored = await testDb
+      .select()
+      .from(schema.commissions)
+      .where(eq(schema.commissions.saleId, sale.id))
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      itemName: DISH_NAME,
+      amount: '10.000',
+      rate: '10.000',
+      rateType: 'percentage',
+      commissionAmount: '1.000',
+    })
+  })
+
+  it('pays a single fixed commission (0.500) for goods only and adds no second fixed commission for the service_charge line', async () => {
+    await testDb.delete(schema.commissionRates)
+    await testDb.insert(schema.commissionRates).values({
+      tenantId: REST_TENANT_ID,
+      userId: null,
+      serviceTypeId: null,
+      categoryId: null,
+      rate: '0.500',
+      rateType: 'fixed',
+      isActive: true,
+    })
+
+    const sale = await seedRestaurantSale('REST-FIXED-WITH-SERVICE', '1.000')
+    const seededLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, sale.id))
+    expect(seededLines).toHaveLength(2)
+    expect(seededLines.filter((line) => line.lineKind === 'service_charge')).toHaveLength(1)
+
+    const response = await calculateCommission(
+      postRequest('http://localhost/api/commissions/calculate', {
+        userId: REST_OWNER_ID,
+        saleId: sale.id,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      totalCommission: number
+      calculations: Array<{
+        itemName: string
+        amount: number
+        rate: number
+        rateType: string
+        commissionAmount: number
+      }>
+    }
+    expect(body.totalCommission).toBe(0.5)
+    expect(body.calculations).toHaveLength(1)
+    expect(body.calculations[0]).toMatchObject({
+      itemName: DISH_NAME,
+      amount: 10,
+      rate: 0.5,
+      rateType: 'fixed',
+      commissionAmount: 0.5,
+    })
+    expect(body.calculations.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+
+    const stored = await testDb
+      .select()
+      .from(schema.commissions)
+      .where(eq(schema.commissions.saleId, sale.id))
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      itemName: DISH_NAME,
+      saleId: sale.id,
+      userId: REST_OWNER_ID,
+      amount: '10.000',
+      rate: '0.500',
+      rateType: 'fixed',
+      commissionAmount: '0.500',
+    })
+    expect(stored.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+  })
+
+  it('uses the goods amount (10.000) rather than sale total (11.000) when line commissions round to zero and fallback applies', async () => {
+    const catId = '97777777-7777-4777-8777-777777770019'
+    const catItemId = '98888888-8888-4888-8888-888888880019'
+    await testDb.insert(schema.categories).values({
+      id: catId,
+      tenantId: REST_TENANT_ID,
+      name: 'Zero Rounding Category',
+      isActive: true,
+    })
+    try {
+      await testDb.insert(schema.items).values({
+        id: catItemId,
+        tenantId: REST_TENANT_ID,
+        categoryId: catId,
+        name: 'Categorized Dish',
+        sku: 'REST-COM-CAT-1',
+        sellingPrice: '10.000',
+        costPrice: '0.001',
+        trackStock: false,
+      })
+      await testDb.insert(schema.commissionRates).values({
+        tenantId: REST_TENANT_ID,
+        userId: null,
+        serviceTypeId: null,
+        categoryId: catId,
+        rate: '0.004',
+        rateType: 'percentage',
+        isActive: true,
+      })
+
+      const activeRates = await testDb
+        .select()
+        .from(schema.commissionRates)
+        .where(eq(schema.commissionRates.tenantId, REST_TENANT_ID))
+      expect(activeRates).toHaveLength(2)
+      expect(activeRates.every((rate) => rate.rateType === 'percentage')).toBe(true)
+
+      const invoiceNo = 'REST-FALLBACK-WITH-SERVICE'
+      const [sale] = await testDb
+        .insert(schema.sales)
+        .values({
+          tenantId: REST_TENANT_ID,
+          branchId: REST_BRANCH_ID,
+          invoiceNo,
+          subtotal: '10.000',
+          total: '11.000',
+          paidAmount: '11.000',
+          status: 'completed',
+          isReturn: false,
+          restaurantOrderType: 'dine_in',
+          servicePolicyRevision: 1,
+          serviceRateBps: 1000,
+          serviceBase: '10.000',
+          serviceAmount: '1.000',
+          serviceRemovalId: null,
+        })
+        .returning()
+
+      await testDb.insert(schema.saleItems).values({
+        tenantId: REST_TENANT_ID,
+        saleId: sale.id,
+        itemId: catItemId,
+        itemName: 'Categorized Dish',
+        quantity: '1.000',
+        unitPrice: '10.000',
+        total: '10.000',
+        lineKind: 'goods',
+        serviceEligibleBase: '10.000',
+      })
+      await testDb
+        .insert(schema.saleItems)
+        .values(serviceChargeSaleItemValues({
+          tenantId: REST_TENANT_ID,
+          saleId: sale.id,
+          amount: '1.000',
+        }))
+
+      const response = await calculateCommission(
+        postRequest('http://localhost/api/commissions/calculate', {
+          userId: REST_OWNER_ID,
+          saleId: sale.id,
+        }),
+      )
+
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as {
+        totalCommission: number
+        calculations: Array<{
+          itemName: string
+          amount: number
+          rate: number
+          rateType: string
+          commissionAmount: number
+        }>
+      }
+      expect(body.totalCommission).toBe(1)
+      expect(body.calculations).toHaveLength(1)
+      expect(body.calculations[0]).toMatchObject({
+        itemName: `Sale ${invoiceNo}`,
+        amount: 10,
+        rate: 10,
+        rateType: 'percentage',
+        commissionAmount: 1,
+      })
+
+      const stored = await testDb
+        .select()
+        .from(schema.commissions)
+        .where(eq(schema.commissions.saleId, sale.id))
+      expect(stored).toHaveLength(1)
+      expect(stored[0]).toMatchObject({
+        itemName: `Sale ${invoiceNo}`,
+        saleId: sale.id,
+        userId: REST_OWNER_ID,
+        amount: '10.000',
+        rate: '10.000',
+        rateType: 'percentage',
+        commissionAmount: '1.000',
+      })
+      expect(stored.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+    } finally {
+      await testDb.delete(schema.commissions).where(eq(schema.commissions.tenantId, REST_TENANT_ID))
+      await testDb.delete(schema.commissionRates).where(eq(schema.commissionRates.categoryId, catId))
+      await testDb.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, REST_TENANT_ID))
+      await testDb.delete(schema.sales).where(eq(schema.sales.tenantId, REST_TENANT_ID))
+      await testDb.delete(schema.items).where(eq(schema.items.id, catItemId))
+      await testDb.delete(schema.categories).where(eq(schema.categories.id, catId))
+    }
+  })
+
+  it('excludes the negative service_charge line on a linked return with a fixed commission rate', async () => {
+    await testDb.delete(schema.commissionRates)
+    await testDb.insert(schema.commissionRates).values({
+      tenantId: REST_TENANT_ID,
+      userId: null,
+      serviceTypeId: null,
+      categoryId: null,
+      rate: '0.500',
+      rateType: 'fixed',
+      isActive: true,
+    })
+
+    const originalSale = await seedRestaurantSale('REST-ORIG-RET-FIXED', '1.000')
+    const originalLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, originalSale.id))
+    const originalGoods = originalLines.find((line) => line.lineKind === 'goods')!
+    const originalService = originalLines.find((line) => line.lineKind === 'service_charge')!
+
+    const [returnSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: REST_TENANT_ID,
+        branchId: REST_BRANCH_ID,
+        originalBranchId: REST_BRANCH_ID,
+        returnAgainst: originalSale.id,
+        invoiceNo: 'REST-RET-FIXED-WITH-SERVICE',
+        subtotal: '-10.000',
+        total: '-11.000',
+        paidAmount: '-11.000',
+        status: 'completed',
+        isReturn: true,
+        restaurantOrderType: 'dine_in',
+        servicePolicyRevision: 1,
+        serviceRateBps: 1000,
+        serviceBase: '10.000',
+        serviceAmount: '1.000',
+        serviceRemovalId: null,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: REST_TENANT_ID,
+      saleId: returnSale.id,
+      itemId: REST_ITEM_ID,
+      itemName: DISH_NAME,
+      quantity: '-1.000',
+      unitPrice: '10.000',
+      total: '-10.000',
+      lineKind: 'goods',
+      serviceEligibleBase: '10.000',
+      originalSaleItemId: originalGoods.id,
+    })
+    await testDb
+      .insert(schema.saleItems)
+      .values(serviceChargeReturnSaleItemValues({
+        tenantId: REST_TENANT_ID,
+        saleId: returnSale.id,
+        amount: '1.000',
+        originalSaleItemId: originalService.id,
+      }))
+
+    const response = await calculateCommission(
+      postRequest('http://localhost/api/commissions/calculate', {
+        userId: REST_OWNER_ID,
+        saleId: returnSale.id,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      totalCommission: number
+      calculations: Array<{
+        itemName: string
+        amount: number
+        rate: number
+        rateType: string
+        commissionAmount: number
+      }>
+    }
+    expect(body.totalCommission).toBe(0.5)
+    expect(body.calculations).toHaveLength(1)
+    expect(body.calculations[0]).toMatchObject({
+      itemName: DISH_NAME,
+      amount: -10,
+      rate: 0.5,
+      rateType: 'fixed',
+      commissionAmount: 0.5,
+    })
+    expect(body.calculations.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+
+    const stored = await testDb
+      .select()
+      .from(schema.commissions)
+      .where(eq(schema.commissions.saleId, returnSale.id))
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      itemName: DISH_NAME,
+      saleId: returnSale.id,
+      userId: REST_OWNER_ID,
+      amount: '-10.000',
+      rate: '0.500',
+      rateType: 'fixed',
+      commissionAmount: '0.500',
+    })
+    expect(stored.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+  })
+
+  it('creates no commission rows for a negative linked return under a 10% percentage rate (route skips non-positive commissions)', async () => {
+    const originalSale = await seedRestaurantSale('REST-ORIG-RET-PCT', '1.000')
+    const originalLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, originalSale.id))
+    const originalGoods = originalLines.find((line) => line.lineKind === 'goods')!
+    const originalService = originalLines.find((line) => line.lineKind === 'service_charge')!
+
+    const [returnSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: REST_TENANT_ID,
+        branchId: REST_BRANCH_ID,
+        originalBranchId: REST_BRANCH_ID,
+        returnAgainst: originalSale.id,
+        invoiceNo: 'REST-RET-PCT-WITH-SERVICE',
+        subtotal: '-10.000',
+        total: '-11.000',
+        paidAmount: '-11.000',
+        status: 'completed',
+        isReturn: true,
+        restaurantOrderType: 'dine_in',
+        servicePolicyRevision: 1,
+        serviceRateBps: 1000,
+        serviceBase: '10.000',
+        serviceAmount: '1.000',
+        serviceRemovalId: null,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: REST_TENANT_ID,
+      saleId: returnSale.id,
+      itemId: REST_ITEM_ID,
+      itemName: DISH_NAME,
+      quantity: '-1.000',
+      unitPrice: '10.000',
+      total: '-10.000',
+      lineKind: 'goods',
+      serviceEligibleBase: '10.000',
+      originalSaleItemId: originalGoods.id,
+    })
+    await testDb
+      .insert(schema.saleItems)
+      .values(serviceChargeReturnSaleItemValues({
+        tenantId: REST_TENANT_ID,
+        saleId: returnSale.id,
+        amount: '1.000',
+        originalSaleItemId: originalService.id,
+      }))
+
+    const response = await calculateCommission(
+      postRequest('http://localhost/api/commissions/calculate', {
+        userId: REST_OWNER_ID,
+        saleId: returnSale.id,
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      message: string
+      commissions: unknown[]
+      totalCommission: number
+    }
+    expect(body).toEqual({
+      message: 'No applicable commission rate found',
+      commissions: [],
+      totalCommission: 0,
+    })
+
+    const stored = await testDb
+      .select()
+      .from(schema.commissions)
+      .where(eq(schema.commissions.saleId, returnSale.id))
+    expect(stored).toEqual([])
+  })
+
+  it('subtracts the signed negative service_charge line (-1.000) from return total (-11.000) in sale-level fallback', async () => {
+    const catId = '97777777-7777-4777-8777-777777770022'
+    const catItemId = '98888888-8888-4888-8888-888888880022'
+    await testDb.delete(schema.commissionRates)
+    await testDb.insert(schema.commissionRates).values({
+      tenantId: REST_TENANT_ID,
+      userId: null,
+      serviceTypeId: null,
+      categoryId: null,
+      rate: '0.500',
+      rateType: 'fixed',
+      isActive: true,
+    })
+    await testDb.insert(schema.categories).values({
+      id: catId,
+      tenantId: REST_TENANT_ID,
+      name: 'Return Fallback Category',
+      isActive: true,
+    })
+    try {
+      await testDb.insert(schema.items).values({
+        id: catItemId,
+        tenantId: REST_TENANT_ID,
+        categoryId: catId,
+        name: 'Return Categorized Dish',
+        sku: 'REST-COM-CAT-RET-1',
+        sellingPrice: '10.000',
+        costPrice: '0.001',
+        trackStock: false,
+      })
+      await testDb.insert(schema.commissionRates).values({
+        tenantId: REST_TENANT_ID,
+        userId: null,
+        serviceTypeId: null,
+        categoryId: catId,
+        rate: '0.004',
+        rateType: 'percentage',
+        isActive: true,
+      })
+
+      const [originalSale] = await testDb
+        .insert(schema.sales)
+        .values({
+          tenantId: REST_TENANT_ID,
+          branchId: REST_BRANCH_ID,
+          invoiceNo: 'REST-ORIG-RET-FALLBACK',
+          subtotal: '10.000',
+          total: '11.000',
+          paidAmount: '11.000',
+          status: 'completed',
+          isReturn: false,
+          restaurantOrderType: 'dine_in',
+          servicePolicyRevision: 1,
+          serviceRateBps: 1000,
+          serviceBase: '10.000',
+          serviceAmount: '1.000',
+          serviceRemovalId: null,
+        })
+        .returning()
+
+      const [originalGoods] = await testDb
+        .insert(schema.saleItems)
+        .values({
+          tenantId: REST_TENANT_ID,
+          saleId: originalSale.id,
+          itemId: catItemId,
+          itemName: 'Return Categorized Dish',
+          quantity: '1.000',
+          unitPrice: '10.000',
+          total: '10.000',
+          lineKind: 'goods',
+          serviceEligibleBase: '10.000',
+        })
+        .returning()
+      const [originalService] = await testDb
+        .insert(schema.saleItems)
+        .values(serviceChargeSaleItemValues({
+          tenantId: REST_TENANT_ID,
+          saleId: originalSale.id,
+          amount: '1.000',
+        }))
+        .returning()
+
+      const returnInvoiceNo = 'REST-FALLBACK-RET-WITH-SERVICE'
+      const [returnSale] = await testDb
+        .insert(schema.sales)
+        .values({
+          tenantId: REST_TENANT_ID,
+          branchId: REST_BRANCH_ID,
+          originalBranchId: REST_BRANCH_ID,
+          returnAgainst: originalSale.id,
+          invoiceNo: returnInvoiceNo,
+          subtotal: '-10.000',
+          total: '-11.000',
+          paidAmount: '-11.000',
+          status: 'completed',
+          isReturn: true,
+          restaurantOrderType: 'dine_in',
+          servicePolicyRevision: 1,
+          serviceRateBps: 1000,
+          serviceBase: '10.000',
+          serviceAmount: '1.000',
+          serviceRemovalId: null,
+        })
+        .returning()
+
+      await testDb.insert(schema.saleItems).values({
+        tenantId: REST_TENANT_ID,
+        saleId: returnSale.id,
+        itemId: catItemId,
+        itemName: 'Return Categorized Dish',
+        quantity: '-1.000',
+        unitPrice: '10.000',
+        total: '-10.000',
+        lineKind: 'goods',
+        serviceEligibleBase: '10.000',
+        originalSaleItemId: originalGoods.id,
+      })
+      await testDb
+        .insert(schema.saleItems)
+        .values(serviceChargeReturnSaleItemValues({
+          tenantId: REST_TENANT_ID,
+          saleId: returnSale.id,
+          amount: '1.000',
+          originalSaleItemId: originalService.id,
+        }))
+
+      const response = await calculateCommission(
+        postRequest('http://localhost/api/commissions/calculate', {
+          userId: REST_OWNER_ID,
+          saleId: returnSale.id,
+        }),
+      )
+
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as {
+        totalCommission: number
+        calculations: Array<{
+          itemName: string
+          amount: number
+          rate: number
+          rateType: string
+          commissionAmount: number
+        }>
+      }
+      expect(body.totalCommission).toBe(0.5)
+      expect(body.calculations).toHaveLength(1)
+      expect(body.calculations[0]).toMatchObject({
+        itemName: `Sale ${returnInvoiceNo}`,
+        amount: -10,
+        rate: 0.5,
+        rateType: 'fixed',
+        commissionAmount: 0.5,
+      })
+
+      const stored = await testDb
+        .select()
+        .from(schema.commissions)
+        .where(eq(schema.commissions.saleId, returnSale.id))
+      expect(stored).toHaveLength(1)
+      expect(stored[0]).toMatchObject({
+        itemName: `Sale ${returnInvoiceNo}`,
+        saleId: returnSale.id,
+        userId: REST_OWNER_ID,
+        amount: '-10.000',
+        rate: '0.500',
+        rateType: 'fixed',
+        commissionAmount: '0.500',
+      })
+      expect(stored.some((row) => row.itemName === SERVICE_CHARGE_LINE_NAME)).toBe(false)
+    } finally {
+      await testDb.delete(schema.commissions).where(eq(schema.commissions.tenantId, REST_TENANT_ID))
+      await testDb.delete(schema.commissionRates).where(eq(schema.commissionRates.categoryId, catId))
+      await testDb.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, REST_TENANT_ID))
+      await testDb.delete(schema.sales).where(eq(schema.sales.tenantId, REST_TENANT_ID))
+      await testDb.delete(schema.items).where(eq(schema.items.id, catItemId))
+      await testDb.delete(schema.categories).where(eq(schema.categories.id, catId))
+    }
+  })
+})

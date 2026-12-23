@@ -53,11 +53,11 @@ it.each([false,true])('uploads every accepted sequence through cash review after
    const report=await accept(db,context,{...sent,batches:[batch]},'kitchen.handoff',{batchId:batch.batchId,...batch.history[1]})
    const cash=await prepareCash(db,context,report,{request:{cartItems:[],payments:[{method:'cash',amount:'5.000'}],total:'4.750'},
      currency:'KWD',cashTendered:'5.000',change:'0.250',cashRetained:'4.750',amount:'4.750'})
-   await confirmCash(db,context,cash.tail)
+   await confirmCash(db,context,cash.tail!)
    const accepted=(await restore(db,context)).actions
    await run()
    expect(uploaded.map(a=>a.actionId)).toEqual([order.tail])
-   results.set(order.tail,{actionId:order.tail,outcome:'resolved'})
+   results.set(order.tail!,{actionId:order.tail!,outcome:'resolved'})
    await run() // Refresh the rejected order.
    await run() // Upload the line (if present) and send.
    expect(uploaded.at(-1)?.actionId).toBe(sent.tail)
@@ -167,4 +167,28 @@ it('replaces stale projections only after a newer complete snapshot and retains 
  expect(mergeBills([],[bill],[confirmed],'new')).toEqual([])
  expect(mergeBills([server],[bill],[confirmed],'old')).toEqual([bill])
  expect(mergeBills([server],[bill],[{...confirmed,state:'unknown'}],'new')).toEqual([bill])
+})
+
+import { commandSchema } from '@/lib/validation/schemas/offline-pos'
+it('excludes split, settings and return actions from the full offline operation list and rejects them without queueing', async () => {
+ const { db, q, bill } = await setupQueue()
+ const supportedOperations: readonly string[] = commandSchema.shape.operation.options
+ const unsupportedOperations = ['bill.split', 'settings.update', 'sale.return', 'sale.refund']
+ const context = { ...q, allowedActions: [...supportedOperations] }
+ try {
+   expect(supportedOperations).toEqual([
+     'order.create', 'order.update', 'line.add', 'line.update', 'line.remove',
+     'kitchen.send', 'kitchen.handoff', 'sale.create', 'payment.verify', 'order.complete', 'service.remove',
+   ])
+   for (const operation of unsupportedOperations) {
+     expect(supportedOperations).not.toContain(operation)
+     await expect(accept(db, context, bill, operation, {})).rejects.toThrow('Unavailable')
+   }
+   expect((await restore(db, context)).actions).toHaveLength(0)
+   const saved = await accept(db, context, bill, 'order.create', { items: bill.items, orderType: bill.orderType })
+   expect(saved.localRevision).toBe(1)
+   expect((await restore(db, context)).actions.map(action => action.operation)).toEqual(['order.create'])
+ } finally {
+   db.close()
+ }
 })
