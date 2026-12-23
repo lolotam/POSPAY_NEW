@@ -106,6 +106,7 @@ export type SaleRefusalKey =
   | 'errors.taxTotalChanged'
   | 'errors.creditApprovalChanged'
   | 'errors.serialCountMismatch'
+  | 'errors.commissionNoPlan'
   | `errors.deposit.${DepositErrorCode}`
 
 /**
@@ -120,6 +121,7 @@ const SALE_REFUSAL_MESSAGE_KEYS: ReadonlySet<SaleRefusalKey> = new Set<SaleRefus
   'errors.taxTotalChanged',
   'errors.creditApprovalChanged',
   'errors.serialCountMismatch',
+  'errors.commissionNoPlan',
 ])
 
 /**
@@ -210,6 +212,7 @@ export function saleRefusalAnswer(
   if (refusalCode === 'TAX_TOTAL_MISMATCH') return { kind: 'key', key: 'errors.taxTotalChanged' }
   if (refusalCode === 'CREDIT_MISMATCH') return { kind: 'key', key: 'errors.creditApprovalChanged' }
   if (refusalCode === 'SERIAL_MISMATCH') return { kind: 'key', key: 'errors.serialCountMismatch' }
+  if (refusalCode === 'NO_PLAN') return { kind: 'key', key: 'errors.commissionNoPlan' }
 
   // Only a localized stock line wins over the catalogued message; raw server
   // English never does.

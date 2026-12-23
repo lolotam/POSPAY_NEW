@@ -396,9 +396,11 @@
     "settlement": {
       "title": "The settlement of the statement",
       "amount": "Settled amount",
+      "payableAmount": "Payable amount",
       "due": "Exact amount due",
       "difference": "Rounding difference",
       "approval": "Approved by",
+      "approverFallback": "Approved manager",
       "reference": "Bank transfer reference",
       "paidAt": "Settled at",
       "referenceRequired": "The reference of the bank transfer is required.",
@@ -423,7 +425,8 @@
         "description": "The salon commission settlements are recorded by the owner, the manager and the accounts manager of the company."
       },
       "error": {
-        "title": "The statement could not be settled"
+        "title": "The statement could not be settled",
+        "accountingConfigRequired": "Accounting setup is incomplete. Open an active fiscal year and configure the required commission accounts, then try again."
       }
     },
     "export": {

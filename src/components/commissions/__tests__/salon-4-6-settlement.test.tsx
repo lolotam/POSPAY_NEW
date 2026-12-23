@@ -67,6 +67,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ComponentType } from 'react'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { createFormatting, FALLBACK_TIME_ZONE, resolveDateFormat } from '@/i18n/formatting'
 import { renderWithIntl } from '@/test-utils/intl'
 
 jest.mock('next/navigation', () => ({
@@ -88,6 +89,18 @@ const PAYER = '25ae5032-03ad-4588-81d8-3b5370aec6a6'
 const REFERENCE = 'BANK-20261201-018'
 
 type Locale = 'ar' | 'en'
+
+function expectedInstant(locale: Locale, iso: string): string {
+  return createFormatting({
+    locale,
+    channel: 'screen',
+    dateFormat: resolveDateFormat(null, locale),
+    timeFormat: null,
+    timeZone: FALLBACK_TIME_ZONE,
+    currency: null,
+    referenceTime: new Date(),
+  }).formatInstant(iso)
+}
 
 /** The message of one key of the commissions catalog of a language. */
 function message(locale: Locale, key: string): string {
@@ -348,15 +361,19 @@ describe('station 4.6 US3: the payer interaction of the salon commission stateme
     await renderSettlement(APPROVED)
 
     expect(await screen.findByText(label('title'))).toBeInTheDocument()
-    expect(screen.getByText(label('amount'))).toBeInTheDocument()
+    expect(screen.getByText(label('payableAmount'))).toBeInTheDocument()
+    expect(screen.queryByText(label('amount'))).toBeNull()
     expect(screen.getByText(label('due'))).toBeInTheDocument()
     expect(screen.getByText(label('approval'))).toBeInTheDocument()
 
     // The exact approved amount, the rounded settlement and the approval evidence.
     expect(screen.getByText('10.005')).toBeInTheDocument()
     expect(screen.getByText('10.01')).toBeInTheDocument()
-    expect(screen.getByText(new RegExp(APPROVER))).toBeInTheDocument()
-    expect(screen.getByText(new RegExp('2026-12-01T07:00:00'))).toBeInTheDocument()
+    expect(screen.getByText(label('approverFallback'))).toBeInTheDocument()
+    expect(screen.queryByText(new RegExp(APPROVER))).toBeNull()
+    expect(screen.queryByText(/2026-12-01T07:00:00/)).toBeNull()
+    const approvalValues = screen.getByText(label('approval')).parentElement?.querySelectorAll('dd')
+    expect(approvalValues?.[1]?.textContent?.trim()).toBe(expectedInstant('en', APPROVED.approval!.at))
 
     // The amount is the server's: the payer cannot type one (FR-024).
     expect(screen.queryByDisplayValue('10.01')).toBeNull()

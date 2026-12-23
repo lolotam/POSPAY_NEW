@@ -567,6 +567,7 @@
     "taxTotalChanged": "The tax of the cart changed. Refresh the cart and try again.",
     "creditApprovalChanged": "The credit approval for this customer changed. Ask for approval again.",
     "serialCountMismatch": "The number of serial numbers does not match the quantity. Check the serial numbers and try again.",
+    "commissionNoPlan": "No commission plan is assigned to a performer on this line. Assign a commission plan and try again.",
     "deposit": {
       "DEPOSIT_CHECKOUT_CHANGED": "The deposit changed. Review the cart and try again.",
       "DEPOSIT_CHECKOUT_BALANCE": "The deposit changed. Review the cart and try again.",

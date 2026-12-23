@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { renderWithIntl as render } from '@/test-utils/intl'
@@ -288,5 +288,88 @@ describe('PerformerPicker & CartPanel performer UI (station 4.3)', () => {
 
     renderCartPanel(SALON_COMPANY, { cart: mixedCart })
     expect(screen.getAllByText('Served by')).toHaveLength(2)
+  })
+})
+
+describe('PerformerPicker branch guidance, live share validation, and Arabic RTL (station 4.3, T082)', () => {
+  it.each([
+    ['en', /branch/i],
+    ['ar', /فرع/],
+  ] as const)(
+    'shows translated branch-assignment guidance when eligible staff is empty without naming hidden staff (%s)',
+    (locale, guidancePattern) => {
+      const { container } = render(
+        <PerformerPicker staff={[]} performers={[]} onChange={jest.fn()} />,
+        { locale },
+      )
+
+      expect(screen.queryByRole('combobox')).toBeNull()
+      expect(container.textContent ?? '').toMatch(guidancePattern)
+      expect(container.textContent ?? '').not.toMatch(/Stylist 1|Hidden Staff/)
+    },
+  )
+
+  it.each(['en', 'ar'] as const)(
+    'updates performer-share-total live while typing before blur (%s)',
+    (locale) => {
+      const onChangeSpy = jest.fn()
+      render(
+        <StatefulPerformerPicker
+          initial={[
+            { userId: 'staff-1', shareBps: 5000 },
+            { userId: 'staff-2', shareBps: 5000 },
+          ]}
+          staff={STAFF_12.slice(0, 2)}
+          onChangeSpy={onChangeSpy}
+        />,
+        { locale },
+      )
+
+      const totalEl = screen.getByTestId('performer-share-total')
+      expect(totalEl).toHaveTextContent('100.00%')
+      expect(totalEl.className).toContain('text-pp-success')
+
+      const shareLabel = locale === 'ar' ? 'حصة Stylist 1' : 'Share of Stylist 1'
+      const shareInput1 = screen.getByRole('spinbutton', { name: shareLabel }) as HTMLInputElement
+      shareInput1.focus()
+      fireEvent.change(shareInput1, { target: { value: '30' } })
+
+      // Must update live BEFORE onBlur and preserve focus on the field.
+      expect(document.activeElement).toBe(shareInput1)
+      expect(totalEl).toHaveTextContent('80.00%')
+      expect(totalEl.className).toContain('text-pp-danger')
+      expect(totalEl.className).not.toContain('text-pp-success')
+
+      fireEvent.change(shareInput1, { target: { value: '50' } })
+      expect(totalEl).toHaveTextContent('100.00%')
+      expect(totalEl.className).toContain('text-pp-success')
+      expect(totalEl.className).not.toContain('text-pp-danger')
+    },
+  )
+
+  it('supports Arabic RTL selection via keyboard and keeps bdi dir="ltr" around the share percent', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onChangeSpy = jest.fn()
+
+    render(
+      <div dir="rtl">
+        <StatefulPerformerPicker onChangeSpy={onChangeSpy} staff={STAFF_12.slice(0, 3)} />
+      </div>,
+      { locale: 'ar' },
+    )
+
+    const trigger = screen.getByRole('combobox', { name: 'إضافة مُنفِّذ' })
+    act(() => {
+      trigger.focus()
+    })
+    await user.keyboard('{Enter}')
+    await screen.findByRole('option', { name: 'Stylist 1' })
+    await user.keyboard('{ArrowDown}{ArrowUp}{Enter}')
+
+    expect(onChangeSpy).toHaveBeenLastCalledWith([{ userId: 'staff-1', shareBps: 10000 }])
+    const totalEl = screen.getByTestId('performer-share-total')
+    const bdi = totalEl.querySelector('bdi[dir="ltr"]')
+    expect(bdi).not.toBeNull()
+    expect(bdi?.textContent).toBe('100.00%')
   })
 })

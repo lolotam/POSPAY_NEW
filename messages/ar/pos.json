@@ -422,6 +422,7 @@
     "shareTotal": "المجموع: <bdi>{percent}%</bdi>",
     "addPerformer": "إضافة مُنفِّذ",
     "removePerformer": "إزالة مُنفِّذ",
+    "noBranchStaff": "لا يوجد موظفون مؤهلون مُسندون لهذا الفرع بعد. أسند موظفين إلى هذا الفرع من الإعدادات لتوزيع البنود.",
     "shareLabel": "حصة {name}",
     "staffForNewLines": "الموظفون للأسطر الجديدة",
     "staffForNewLinesPlaceholder": "غير مُسند",

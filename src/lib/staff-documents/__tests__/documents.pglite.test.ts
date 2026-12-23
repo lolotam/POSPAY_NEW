@@ -20,6 +20,27 @@ import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { NextRequest } from 'next/server'
+import { pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let testPool: ReturnType<typeof pgliteAsPool> & {
+  query: (
+    queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+    values?: unknown[],
+  ) => Promise<unknown>
+}
+
+function getTestPool() {
+  if (!testPool) throw new Error('PGlite testPool is not initialized yet')
+  return testPool
+}
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => getTestPool(),
+  getTenantPool: () => getTestPool(),
+  closeSharedPool: jest.fn(),
+}))
+
 jest.mock('@/lib/auth', () => ({
   auth: jest.fn(),
   authWithCompany: jest.fn(),
@@ -27,11 +48,24 @@ jest.mock('@/lib/auth', () => ({
   resolveUserIdRequired: jest.fn(),
 }))
 
+jest.mock('@/lib/websocket/broadcast', () => ({
+  logAndBroadcast: jest.fn(),
+  notifyUserScopeChanged: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
 import { and, eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
-import type { TenantDb } from '@/lib/db/tenant-context'
+import { authWithCompany } from '@/lib/auth'
+import { __resetAppRoleCheckForTests, type TenantDb } from '@/lib/db/tenant-context'
+import { PUT as putUserScope } from '@/app/api/users/[id]/scope/route'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
 
 
 const TENANT_A = '11111111-1111-4111-8111-111111114613'
@@ -46,6 +80,7 @@ const STAFF_B = '77777777-7777-4777-8777-777777777613'
 const STAFF_P3 = '12121212-1212-4121-8121-121212121213'
 
 let pglite: PGliteType
+let previousAppRole: string | undefined
 
 async function exec(text: string): Promise<void> {
   await pglite.exec(text)
@@ -119,6 +154,22 @@ describe('the persistence of the staff file (station 4.13)', () => {
       }
     }
 
+    const basePool = pgliteAsPool(pglite)
+    testPool = {
+      ...basePool,
+      async query(queryOrText, values) {
+        const client = await basePool.connect()
+        try {
+          return await client.query(queryOrText, values)
+        } finally {
+          client.release()
+        }
+      },
+    }
+    previousAppRole = process.env.DATABASE_APP_ROLE
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
+
     await exec(
       `INSERT INTO public.tenants (id, name, slug, email, business_type, currency, timezone)
        VALUES ('${TENANT_A}', 'Salon A', 'salon-a-4613', 'a@salon4613.test', 'salon', 'KWD', 'Asia/Kuwait'),
@@ -140,6 +191,12 @@ describe('the persistence of the staff file (station 4.13)', () => {
   }, 300_000)
 
   afterAll(async () => {
+    if (previousAppRole === undefined) {
+      delete process.env.DATABASE_APP_ROLE
+    } else {
+      process.env.DATABASE_APP_ROLE = previousAppRole
+    }
+    __resetAppRoleCheckForTests()
     if (pglite) await pglite.close()
   })
 
@@ -622,5 +679,181 @@ describe('the persistence of the staff file (station 4.13)', () => {
 
     expect(result.operation).toBe('created')
     expect(result.status).toBe('expired')
+  })
+
+  it('retains the active document revision with fresh scope after branch transfer (010 AC6)', async () => {
+    const ACT_A = 'a010ac06-0001-4000-8000-000000000001'
+    const BRANCH_EAST = 'b010ac06-0001-4000-8000-000000000001'
+    const BRANCH_WEST = 'b010ac06-0002-4000-8000-000000000002'
+    const STAFF_TRANSFER = 'c010ac06-0001-4000-8000-000000000001'
+    let docId = ''
+
+    const ownerSession = (userId: string, tenantId: string, slug: string) => ({
+      user: {
+        id: userId,
+        accountId: null,
+        email: `owner@${slug}.test`,
+        name: 'Owner',
+        role: 'owner',
+        tenantId,
+        tenantSlug: slug,
+        tenantName: slug,
+        businessType: 'salon',
+        aiEnabled: false,
+        isSuperAdmin: false,
+        isOwner: true,
+        mode: 'company' as const,
+        sessionVersion: 0,
+      },
+    })
+
+    const scopePut = (userId: string, body: Record<string, unknown>) =>
+      putUserScope(
+        new NextRequest(`http://localhost/api/users/${userId}/scope`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ id: userId }) },
+      )
+
+    await exec(
+      `INSERT INTO public.activities (id, tenant_id, name, business_type, is_default, is_active)
+       VALUES ('${ACT_A}', '${TENANT_A}', 'Salon Ops', 'salon', true, true)`,
+    )
+    await exec(
+      `INSERT INTO public.branches (id, tenant_id, activity_id, name, code, is_default, is_active)
+       VALUES ('${BRANCH_EAST}', '${TENANT_A}', '${ACT_A}', 'East Branch', 'EAST', true, true),
+              ('${BRANCH_WEST}', '${TENANT_A}', '${ACT_A}', 'West Branch', 'WEST', false, true)`,
+    )
+    await exec(
+      `INSERT INTO public.users (id, tenant_id, account_id, email, password_hash, full_name, role, access_mode, is_active)
+       VALUES ('${STAFF_TRANSFER}', '${TENANT_A}', NULL, 'transfer@salon4613.test', 'h', 'Transferred Stylist', 'technician', 'scoped', true)`,
+    )
+    await exec(
+      `INSERT INTO public.user_scopes (tenant_id, user_id, branch_id, created_by)
+       VALUES ('${TENANT_A}', '${STAFF_TRANSFER}', '${BRANCH_EAST}', '${OWNER_A}')`,
+    )
+
+    try {
+      const filed = await inTenantTransaction(TENANT_A, (tx) =>
+        fileStaffDocument(tx, {
+          tenantId: TENANT_A,
+          actorUserId: OWNER_A,
+          userId: STAFF_TRANSFER,
+          documentType: 'residence_permit',
+          expiresOn: '2028-05-01',
+          objectKey: '',
+          mimeType: 'application/pdf',
+          extension: 'pdf',
+          fileSize: 2048,
+          now: NOW,
+        }),
+      )
+      docId = filed.document.id
+
+      // Transfer the staff member from East Branch to West Branch via the real PUT route.
+      mockAuthWithCompany.mockResolvedValue(ownerSession(OWNER_A, TENANT_A, 'salon-a-4613'))
+      const transferRes = await scopePut(STAFF_TRANSFER, {
+        accessMode: 'scoped',
+        activityIds: [],
+        branchIds: [BRANCH_WEST],
+      })
+      expect(transferRes.status).toBe(200)
+
+      const westScopes = await inTenantTransaction(TENANT_A, (tx) =>
+        tx
+          .select({ branchId: schema.userScopes.branchId })
+          .from(schema.userScopes)
+          .where(eq(schema.userScopes.userId, STAFF_TRANSFER)),
+      )
+      expect(westScopes.map((r) => r.branchId)).toEqual([BRANCH_WEST])
+      const [westUser] = await inTenantTransaction(TENANT_A, (tx) =>
+        tx
+          .select({ accessMode: schema.users.accessMode })
+          .from(schema.users)
+          .where(eq(schema.users.id, STAFF_TRANSFER)),
+      )
+      expect(westUser?.accessMode).toBe('scoped')
+
+      const afterTransfer = await inTenantTransaction(TENANT_A, (tx) =>
+        loadStaffFile(tx, TENANT_A, STAFF_TRANSFER, NOW),
+      )
+      expect(afterTransfer).not.toBeNull()
+      const permitSlot = afterTransfer!.documents.find(
+        (slot) => slot.documentType === 'residence_permit',
+      )
+      expect(permitSlot?.status).toBe('valid')
+      expect(permitSlot?.document).toMatchObject({
+        id: docId,
+        expiresOn: '2028-05-01',
+        fileSize: 2048,
+        mimeType: 'application/pdf',
+      })
+
+      // Moving the staff member back to company scope via the real PUT route also preserves the revision.
+      const companyRes = await scopePut(STAFF_TRANSFER, {
+        accessMode: 'company',
+        activityIds: [],
+        branchIds: [],
+      })
+      expect(companyRes.status).toBe(200)
+
+      const companyScopes = await inTenantTransaction(TENANT_A, (tx) =>
+        tx
+          .select({ branchId: schema.userScopes.branchId })
+          .from(schema.userScopes)
+          .where(eq(schema.userScopes.userId, STAFF_TRANSFER)),
+      )
+      expect(companyScopes).toEqual([])
+      const [companyUser] = await inTenantTransaction(TENANT_A, (tx) =>
+        tx
+          .select({ accessMode: schema.users.accessMode })
+          .from(schema.users)
+          .where(eq(schema.users.id, STAFF_TRANSFER)),
+      )
+      expect(companyUser?.accessMode).toBe('company')
+
+      const afterCompanyScope = await inTenantTransaction(TENANT_A, (tx) =>
+        loadStaffFile(tx, TENANT_A, STAFF_TRANSFER, NOW),
+      )
+      const permitSlotCompany = afterCompanyScope!.documents.find(
+        (slot) => slot.documentType === 'residence_permit',
+      )
+      expect(permitSlotCompany?.document?.id).toBe(docId)
+
+      // Fresh tenant scope check: another company is denied scope mutation and never reads the transferred member or document.
+      mockAuthWithCompany.mockResolvedValue(ownerSession(OWNER_B, TENANT_B, 'salon-b-4613'))
+      const foreignPutRes = await scopePut(STAFF_TRANSFER, {
+        accessMode: 'scoped',
+        activityIds: [],
+        branchIds: [BRANCH_EAST],
+      })
+      expect(foreignPutRes.status).toBe(404)
+
+      const foreignFile = await inTenantTransaction(TENANT_B, (tx) =>
+        loadStaffFile(tx, TENANT_B, STAFF_TRANSFER, NOW),
+      )
+      expect(foreignFile).toBeNull()
+
+      const foreignDocs = await inTenantTransaction(TENANT_B, (tx) =>
+        tx
+          .select({ id: schema.staffDocuments.id })
+          .from(schema.staffDocuments)
+          .where(eq(schema.staffDocuments.id, docId)),
+      )
+      expect(foreignDocs).toHaveLength(0)
+    } finally {
+      mockAuthWithCompany.mockReset()
+      if (docId) {
+        await exec(`DELETE FROM public.file_audit_logs WHERE details->>'documentId' = '${docId}'`)
+        await exec(`DELETE FROM public.staff_documents WHERE id = '${docId}'`)
+      }
+      await exec(`DELETE FROM public.activity_logs WHERE entity_type = 'user_scope' AND entity_id = '${STAFF_TRANSFER}'`)
+      await exec(`DELETE FROM public.user_scopes WHERE user_id = '${STAFF_TRANSFER}'`)
+      await exec(`DELETE FROM public.users WHERE id = '${STAFF_TRANSFER}'`)
+      await exec(`DELETE FROM public.branches WHERE id IN ('${BRANCH_EAST}', '${BRANCH_WEST}')`)
+      await exec(`DELETE FROM public.activities WHERE id = '${ACT_A}'`)
+    }
   })
 })

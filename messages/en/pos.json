@@ -422,6 +422,7 @@
     "shareTotal": "Total: <bdi>{percent}%</bdi>",
     "addPerformer": "Add performer",
     "removePerformer": "Remove performer",
+    "noBranchStaff": "No eligible staff are assigned to this branch yet. Assign staff to this branch in Settings to attribute lines.",
     "shareLabel": "Share of {name}",
     "staffForNewLines": "Staff for new lines",
     "staffForNewLinesPlaceholder": "Not assigned",

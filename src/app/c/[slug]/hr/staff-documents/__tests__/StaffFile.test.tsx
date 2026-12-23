@@ -11,13 +11,20 @@
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import StaffFile from '../StaffFile'
 
 const toastSuccess = jest.fn()
+let useRealNextIntl = false
 
-jest.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
-}))
+jest.mock('next-intl', () => {
+  const actual = jest.requireActual<typeof import('next-intl')>('next-intl')
+  return {
+    ...actual,
+    useTranslations: (...args: Parameters<typeof actual.useTranslations>) =>
+      useRealNextIntl ? actual.useTranslations(...args) : (key: string) => key,
+  }
+})
 
 jest.mock('@/components/ui/toast', () => ({
   toast: { success: (...args: unknown[]) => toastSuccess(...args) },
@@ -522,5 +529,196 @@ describe('the screen of the staff file (station 4.13)', () => {
 
     expect((await screen.findAllByText('messages.inactiveStaff')).length).toBeGreaterThan(0)
     expect(screen.queryAllByRole('button', { name: 'submit' })).toHaveLength(0)
+  })
+})
+
+describe('staff file upload error remedies, size units, copy separation and touch targets (station 4.13, T078)', () => {
+  const LOAD_FAILED = {
+    en: 'The staff file could not be loaded.',
+    ar: 'تعذّر تحميل ملف الموظفين.',
+  } as const
+
+  const MASKED_UPLOAD_ERRORS = [
+    ['INVALID_EXPIRY_DATE', 400, 'invalidExpiryDate'],
+    ['INVALID_DOCUMENT_TYPE', 400, 'invalidDocumentType'],
+    ['INVALID_FILE_TYPE', 400, 'invalidFileType'],
+    ['FILE_TYPE_MISMATCH', 400, 'fileTypeMismatch'],
+    ['EMPTY_FILE', 400, 'emptyFile'],
+    ['FILE_TOO_LARGE', 413, 'fileTooLarge'],
+    ['STORAGE_LIMIT', 402, 'storageLimit'],
+    ['STORAGE_UNAVAILABLE', 503, 'storageUnavailable'],
+    ['STAFF_INACTIVE', 409, 'staffInactive'],
+  ] as const
+
+  const EXISTING_REFUSALS = [
+    { code: 'COMPANY_SCOPE_REQUIRED', status: 403, field: 'reason', key: 'scopeRequired' },
+    { code: 'UNAUTHORIZED', status: 401, field: 'code', key: 'unauthorized' },
+    { code: 'DOCUMENT_CONFLICT', status: 409, field: 'code', key: 'conflict' },
+    { code: 'FOREIGN_FILE_DEPENDENCIES', status: 409, field: 'code', key: 'foreignDependencies' },
+    { code: 'DOCUMENT_UNAVAILABLE', status: 503, field: 'code', key: 'documentUnavailable' },
+    { code: 'VALIDATION_ERROR', status: 400, field: 'code', key: 'validationFailed' },
+    { code: 'FEATURE_UNAVAILABLE', status: 403, field: 'code', key: 'unavailable' },
+  ] as const
+
+  function readDocumentMessages(locale: 'en' | 'ar') {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const staffCatalog = require(`${process.cwd()}/messages/${locale}/staff.json`) as {
+      documents: {
+        messages: Record<string, string>
+        submit: string
+        replace: string
+      }
+    }
+    return staffCatalog.documents
+  }
+
+  function makeUploadFetch(uploadStatus: number, uploadBody: Record<string, unknown>, file = FILE) {
+    return jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/upload')) return jsonResponse(uploadBody, uploadStatus)
+      if (url.startsWith('/api/hr/staff-documents?')) return jsonResponse(STAFF)
+      return jsonResponse(file)
+    })
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    useRealNextIntl = true
+  })
+
+  afterEach(() => {
+    useRealNextIntl = false
+  })
+
+  it.each(['en', 'ar'] as const)(
+    'maps all 9 upload refusal codes to distinct localized remedies instead of loadFailed (%s)',
+    async (locale) => {
+      const docs = readDocumentMessages(locale)
+      const seen = new Map<string, string>()
+
+      for (const [code, status, expectedKey] of MASKED_UPLOAD_ERRORS) {
+        global.fetch = makeUploadFetch(status, { error: 'Server refusal', code }) as unknown as typeof fetch
+
+        const { unmount } = renderWithIntl(<StaffFile />, { locale })
+        await screen.findByText('Staff One')
+        fireEvent.click(screen.getByText('Staff One'))
+        await screen.findByText(docs.submit)
+
+        const input = document.getElementById('file-health_certificate') as HTMLInputElement
+        const chosen = new File(['%PDF-1.7'], 'cert.pdf', { type: 'application/pdf' })
+        fireEvent.change(input, { target: { files: [chosen] } })
+        fireEvent.click(screen.getByRole('button', { name: docs.submit }))
+
+        const alert = await screen.findByRole('alert')
+        const text = alert.textContent?.trim() ?? ''
+        expect(text).toBe(docs.messages[expectedKey])
+        expect(text).not.toBe(LOAD_FAILED[locale])
+        expect(text).not.toBe('Server refusal')
+        expect(seen.has(text)).toBe(false)
+        seen.set(text, code)
+
+        unmount()
+      }
+
+      expect(seen.size).toBe(MASKED_UPLOAD_ERRORS.length)
+    },
+  )
+
+  it.each(['en', 'ar'] as const)(
+    'keeps existing dedicated refusal messages intact (%s)',
+    async (locale) => {
+      const docs = readDocumentMessages(locale)
+
+      for (const entry of EXISTING_REFUSALS) {
+        const body =
+          entry.field === 'reason'
+            ? { error: 'refused', reason: entry.code }
+            : { error: 'refused', code: entry.code }
+
+        global.fetch = makeUploadFetch(entry.status, body) as unknown as typeof fetch
+
+        const { unmount } = renderWithIntl(<StaffFile />, { locale })
+        await screen.findByText('Staff One')
+        fireEvent.click(screen.getByText('Staff One'))
+        await screen.findByText(docs.submit)
+
+        const input = document.getElementById('file-health_certificate') as HTMLInputElement
+        const chosen = new File(['%PDF-1.7'], 'cert.pdf', { type: 'application/pdf' })
+        fireEvent.change(input, { target: { files: [chosen] } })
+        fireEvent.click(screen.getByRole('button', { name: docs.submit }))
+
+        const alert = await screen.findByRole('alert')
+        expect(alert.textContent?.trim()).toBe(docs.messages[entry.key])
+
+        unmount()
+      }
+    },
+  )
+
+  it.each(['en', 'ar'] as const)(
+    'displays file size with a readable unit instead of a bare byte integer (%s)',
+    async (locale) => {
+      const docs = readDocumentMessages(locale)
+      const fileWithSmallSize = {
+        ...FILE,
+        documents: [
+          {
+            ...FILE.documents[0],
+            document: { ...FILE.documents[0].document!, fileSize: 2048 },
+          },
+          FILE.documents[1],
+        ],
+      }
+      global.fetch = makeUploadFetch(200, {}, fileWithSmallSize) as unknown as typeof fetch
+
+      renderWithIntl(<StaffFile />, { locale })
+      await screen.findByText('Staff One')
+      fireEvent.click(screen.getByText('Staff One'))
+      await screen.findByText(docs.replace)
+
+      const sizeLabel = screen.getByText(locale === 'ar' ? 'الحجم' : 'Size')
+      const sizeValue = sizeLabel.nextElementSibling?.textContent?.trim() ?? ''
+      expect(sizeValue).not.toBe('2048')
+      expect(sizeValue).toMatch(/\b(B|KB|MB)\b|بايت|ك\.?ب|م\.?ب|كيلوبايت|ميجابايت/i)
+    },
+  )
+
+  it.each(['en', 'ar'] as const)(
+    'clearly distinguishes removal confirmation copy from replacement confirmation copy (%s)',
+    async (locale) => {
+      const docs = readDocumentMessages(locale)
+      expect(docs.messages.remove).not.toBe(docs.replace)
+      expect(docs.messages.removeQuestion).not.toBe(docs.messages.replaceQuestion)
+
+      global.fetch = makeUploadFetch(200, {}) as unknown as typeof fetch
+
+      renderWithIntl(<StaffFile />, { locale })
+      await screen.findByText('Staff One')
+      fireEvent.click(screen.getByText('Staff One'))
+      await screen.findByText(docs.replace)
+
+      fireEvent.click(screen.getByRole('button', { name: docs.messages.remove }))
+      expect(await screen.findByText(docs.messages.removeQuestion)).toBeInTheDocument()
+      expect(screen.queryByText(docs.messages.replaceQuestion)).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: docs.messages.cancel }))
+      fireEvent.click(screen.getByRole('button', { name: docs.replace }))
+      expect(await screen.findByText(docs.messages.replaceQuestion)).toBeInTheDocument()
+      expect(screen.queryByText(docs.messages.removeQuestion)).not.toBeInTheDocument()
+    },
+  )
+
+  it('gives file inputs a 44 px accessible touch target', async () => {
+    global.fetch = makeUploadFetch(200, {}) as unknown as typeof fetch
+
+    renderWithIntl(<StaffFile />, { locale: 'en' })
+    await screen.findByText('Staff One')
+    fireEvent.click(screen.getByText('Staff One'))
+    await screen.findByText('File the document')
+
+    const permitInput = document.getElementById('file-residence_permit') as HTMLInputElement
+    const healthInput = document.getElementById('file-health_certificate') as HTMLInputElement
+    expect(permitInput.className.split(/\s+/)).toContain('min-h-[44px]')
+    expect(healthInput.className.split(/\s+/)).toContain('min-h-[44px]')
   })
 })

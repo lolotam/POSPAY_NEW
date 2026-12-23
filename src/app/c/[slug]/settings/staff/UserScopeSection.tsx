@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxGroup, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -65,6 +65,7 @@ const KNOWN_REASONS = [
   'CANNOT_CHANGE_OWN_SCOPE',
   'SCOPE_GRANT_NOT_FOUND',
   'USER_NOT_FOUND',
+  'USER_CONFLICT',
 ] as const
 
 type KnownReason = (typeof KNOWN_REASONS)[number]
@@ -78,11 +79,30 @@ const radioIndicatorClass =
 export interface UserScopeSectionProps {
   /** The person whose scope is shown. */
   userId: string
+  /** The version of the person the editor read, when the route carries one. */
+  expectedUpdatedAt?: string | null
+  /** Tells the parent the committed version of the person after a save. */
+  onScopeSaved?: (userId: string, updatedAt: string) => void
 }
 
-export default function UserScopeSection({ userId }: UserScopeSectionProps) {
+export default function UserScopeSection({
+  userId,
+  expectedUpdatedAt = null,
+  onScopeSaved,
+}: UserScopeSectionProps) {
   const locale = useLocale()
   const t = useTranslations('settings.staff.scope')
+
+  const activeUserIdRef = useRef(userId)
+  activeUserIdRef.current = userId
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -115,11 +135,14 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
   )
 
   const fetchScope = useCallback(async () => {
+    const targetUserId = userId
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`/api/users/${userId}/scope`)
+      const res = await fetch(`/api/users/${targetUserId}/scope`)
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return
       const payload = await res.json().catch(() => null)
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return
       if (!res.ok) {
         setError(translateReason(payload))
         return
@@ -147,9 +170,12 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
       setLoadedActivityIds(activityIds)
       setLoadedBranchIds(branchIds)
     } catch {
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return
       setError(t('loadError'))
     } finally {
-      setLoading(false)
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setLoading(false)
+      }
     }
   }, [t, translateReason, userId])
 
@@ -159,6 +185,7 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
         fetch('/api/activities'),
         fetch('/api/branches'),
       ])
+      if (!isMountedRef.current) return
 
       // The management routes of the hierarchy are reserved to the owner: a
       // reader without that permission gets no list, and the section says so.
@@ -166,13 +193,16 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
 
       if (activitiesRes.ok) {
         const rows = await activitiesRes.json().catch(() => [])
+        if (!isMountedRef.current) return
         setActivities(Array.isArray(rows) ? rows : [])
       }
       if (branchesRes.ok) {
         const rows = await branchesRes.json().catch(() => [])
+        if (!isMountedRef.current) return
         setBranches(Array.isArray(rows) ? rows : [])
       }
     } catch {
+      if (!isMountedRef.current) return
       setOptionsDenied(true)
     }
   }, [])
@@ -205,19 +235,23 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
   )
 
   async function handleSave() {
+    const targetUserId = userId
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/users/${userId}/scope`, {
+      const res = await fetch(`/api/users/${targetUserId}/scope`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           accessMode: choice === 'company' ? 'company' : 'scoped',
           activityIds: choice === 'activities' ? selectedActivityIds : [],
           branchIds: choice === 'branches' ? selectedBranchIds : [],
+          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
         }),
       })
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return
       const payload = await res.json().catch(() => null)
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return
       if (!res.ok) {
         const message = translateReason(payload)
         setError(message)
@@ -236,12 +270,18 @@ export default function UserScopeSection({ userId }: UserScopeSectionProps) {
       setLoadedChoice(choice)
       setLoadedActivityIds(activityIds)
       setLoadedBranchIds(branchIds)
+      if (typeof payload?.updatedAt === 'string') {
+        onScopeSaved?.(targetUserId, payload.updatedAt)
+      }
       toast.success(t('saved'))
     } catch {
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return
       setError(t('saveError'))
       toast.error(t('saveError'))
     } finally {
-      setSaving(false)
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setSaving(false)
+      }
     }
   }
 

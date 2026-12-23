@@ -1192,7 +1192,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       )
 
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ accessMode: 'company', grants: [] })
+      expect(await res.json()).toEqual({ accessMode: 'company', grants: [], updatedAt: expect.any(String) })
 
       const [targetRows, remainingGrants] = await withoutTenant((tx) =>
         Promise.all([
@@ -1217,7 +1217,7 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
       )
 
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ accessMode: 'company', grants: [] })
+      expect(await res.json()).toEqual({ accessMode: 'company', grants: [], updatedAt: expect.any(String) })
 
       const [grants, auditRows] = await withoutTenant((tx) =>
         Promise.all([
