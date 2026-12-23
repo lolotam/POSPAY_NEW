@@ -1,6 +1,7 @@
 import { formatBaseQuantity } from '@/lib/uom/quantity'
 import { mills } from '@/lib/uom/cost'
 import { selections, parents, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
@@ -23,7 +24,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
       // Station 1.9b, review round 2 (finding 1): a purchase requisition carries
       // no branch, so the conversion is a company-wide screen (OD-3). A scoped
       // person is refused before any read (B7): otherwise they could convert a
@@ -182,8 +183,8 @@ export async function POST(
       })
       .where(and(eq(purchaseRequisitions.tenantId, session.user.tenantId), eq(purchaseRequisitions.id, id)))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-requisition', 'updated', id)
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, { branchIds: [newOrder.branchId] })
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-requisition', 'updated', id))
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, { branchIds: [newOrder.branchId] }))
 
     return { data: { purchaseOrderId: newOrder.id, orderNo: newOrder.orderNo } }
   })

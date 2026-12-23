@@ -1,4 +1,5 @@
 import { selections, parents, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems } from '@/lib/db/schema'
@@ -18,7 +19,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -94,7 +95,7 @@ export async function POST(
       })
       .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
 
-    logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id))
     return { data: item }
   })
 

@@ -17,6 +17,7 @@ import { resolveItemUnits, type UomQueryable } from './resolve'
 import { assertBaseQuantityAssertion, assertFactorAssertion, buildStructuredSnapshot, parseStructuredLineSelection,
   validateAcceptedSnapshot } from './snapshot'
 import { postStock, type Posting, type prepareStock } from './purchase-stock'
+import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 
 export type Order = typeof purchaseOrders.$inferSelect
 export type ReceiptEntry = z.infer<typeof receivePurchaseOrderSchema>['items'][number]
@@ -73,10 +74,11 @@ function received(rows: Receipt[], line: Line, c: string): Share[] {
   return prior
 }
 
-export async function receive(db: TenantDb, client: UomQueryable, order: Order, actor: string, c: string,
+export async function receive(db: TenantDb, scope: BranchScope, client: UomQueryable, order: Order, actor: string, c: string,
   state: Sources, locks: Locks, receiptNo: string, entries: ReceiptEntry[], versioned: boolean,
   options: { updateStock: boolean; notes?: string; supplierInvoiceNo?: string; supplierBillDate?: string }) {
   const { tenantId, warehouseId, supplierId } = order
+  requireBranchAccess(scope, order.branchId)
   const receiptId = randomUUID()
   const posted: Posting[] = []
   const created: Receipt[] = []
@@ -148,11 +150,13 @@ export async function receive(db: TenantDb, client: UomQueryable, order: Order, 
   if (!created.length) throw uomError('UOM_QTY_INVALID')
   for (const line of changed) await db.update(po).set({ receivedBaseQuantity: line.receivedBaseQuantity,
     receivedQuantity: line.receivedQuantity }).where(and(eq(po.tenantId, tenantId), eq(po.id, line.id), eq(po.purchaseOrderId, order.id)))
-  await postStock(db, order, locks, posted, receiptId, receiptNo, actor)
+  // The movement keeps the purchase order as its document reference; the cost history keeps this receipt.
+  await postStock(db, scope, order, locks, posted, receiptId, receiptNo, actor, order.id)
   return { receiptId, receiptNo, receivedItems: created }
 }
 
-export async function progress(db: TenantDb, order: Order, state: Sources, c: string) {
+export async function progress(db: TenantDb, scope: BranchScope, order: Order, state: Sources, c: string) {
+  requireBranchAccess(scope, order.branchId)
   const open = state.lines.some(l => mills(l.receivedBaseQuantity ?? '0') < mills(l.baseQuantity ?? l.quantity))
   const accepted = state.receipts.filter(r => r.baseQuantityAccepted && mills(r.baseQuantityAccepted) > zero)
   const unpaid = accepted.some(r => {

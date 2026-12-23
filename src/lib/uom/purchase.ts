@@ -6,8 +6,8 @@ import { check, evidence } from './cost'
 import { hasUomMetadata } from './snapshot'
 import { and, eq, inArray } from 'drizzle-orm'
 import { withAuthTenantTransaction, type TenantDb } from '@/lib/db'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import type { CompanySession } from '@/lib/auth'
+import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { items, itemUnits, purchaseOrderItems, purchaseOrders, suppliers, users } from '@/lib/db/schema'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -49,20 +49,18 @@ export function uomErrorResponse(error: unknown) {
   return refusal(error instanceof MoneyRangeError ? uomError('UOM_PRICE_INVALID') : error)
 }
 
-type Event = Parameters<typeof logAndBroadcast>
-
 export async function purchaseTransaction<T>(run: (
-  session: CompanySession, tx: TenantDb, client: UomQueryable, enqueue: (...event: Event) => void,
+  session: CompanySession, tx: TenantDb, client: UomQueryable, afterCommit: (effect: () => void) => void,
 ) => Promise<T>) {
-  const events: Event[] = []
+  const effects: Array<() => void> = []
   const result = await withAuthTenantTransaction((session, db, client) => {
     // Both node-postgres and PGlite keep the transaction client on the Drizzle session.
     const raw = client ?? (db._.session as { client?: UomQueryable }).client
     if (typeof raw?.query !== 'function') throw new Error('Missing purchase transaction client')
-    return run(session, db, raw, (...event) => { events.push(event) })
+    return run(session, db, raw, (effect) => { effects.push(effect) })
   })
   if (result && !(typeof result === 'object' && 'error' in result)) {
-    for (const event of events) logAndBroadcast(...event)
+    for (const effect of effects) effect()
   }
   return result
 }
@@ -133,9 +131,12 @@ export function historical(line: { itemUnitId: string | null; quantity: string }
   return line.itemUnitId ? validateAcceptedSnapshot(line, { quantity: line.quantity }).snapshot : {}
 }
 
-export async function freezeOrders(db: TenantDb, tenantId: string, ids: string[],
+export async function freezeOrders(db: TenantDb, scope: BranchScope, tenantId: string,
+  orders: Array<{ id: string; branchId: string }>,
   terms?: { lines: Map<string, string>; document: string }) {
-  if (!ids.length) return
+  if (!orders.length) return
+  for (const order of orders) requireBranchAccess(scope, order.branchId)
+  const ids = orders.map(order => order.id)
   const lines = await db.select().from(purchaseOrderItems).where(and(eq(purchaseOrderItems.tenantId, tenantId),
     inArray(purchaseOrderItems.purchaseOrderId, ids))).orderBy(purchaseOrderItems.id).for('update')
   const c = await getTenantCurrency(db, tenantId)

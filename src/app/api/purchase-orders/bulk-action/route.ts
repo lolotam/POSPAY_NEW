@@ -1,4 +1,5 @@
 import { freezeOrders, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest) {
 
   let result
   try {
-  result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
+  result = await purchaseTransaction(async (session, tx, _client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
       assertRowFoundInScope(scopeOf(session), ordersById.get(orderId))
     }
 
-    if (action === 'submit') await freezeOrders(tx, session.user.tenantId, orders.filter(o => o.status === 'draft').map(o => o.id))
+    if (action === 'submit') await freezeOrders(tx, scopeOf(session), session.user.tenantId, orders.filter(o => o.status === 'draft'))
     let processed = 0
     const errors: string[] = []
     const skipped: string[] = []
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
           await tx.delete(purchaseOrders)
             .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, order.id)))
 
-          logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id, { branchIds: [order.branchId] })
+          afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', order.id, { branchIds: [order.branchId] }))
           processed++
           continue
         }
@@ -128,13 +129,13 @@ export async function POST(request: NextRequest) {
           .set(updateData)
           .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, order.id)))
 
-        logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', order.id, {
+        afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', order.id, {
           userId: session.user.id,
           entityName: order.orderNo,
           activityAction: action === 'cancel' ? 'cancel' : 'update',
           description: `Bulk ${action}: ${order.orderNo} → ${targetStatus}`,
           branchIds: [order.branchId],
-        })
+        }))
 
         processed++
       } catch (error) {

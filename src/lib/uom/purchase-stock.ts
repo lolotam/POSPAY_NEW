@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db'
 import { items, itemCostHistory, itemSerialNumbers, itemSupplierCosts, serialNumberMovements, stockMovements, warehouseStock } from '@/lib/db/schema'
 import { stockMovementInsert } from '@/lib/branches/inserts'
+import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { assertResultingBalance, formatBaseQuantity } from './quantity'
 import { check, mills, unitCost, weightedCost, zero, type Share } from './cost'
 import { uomError } from './errors'
@@ -35,9 +36,10 @@ export async function prepareStock(db: TenantDb, client: UomQueryable, site: Loc
   return { catalogue, serials }
 }
 
-export async function postStock(db: TenantDb, site: Location, locks: Awaited<ReturnType<typeof prepareStock>>,
-  posted: Posting[], referenceId: string, referenceNo: string, actor: string) {
+export async function postStock(db: TenantDb, scope: BranchScope, site: Location, locks: Awaited<ReturnType<typeof prepareStock>>,
+  posted: Posting[], referenceId: string, referenceNo: string, actor: string, movementReferenceId = referenceId) {
   const { tenantId, branchId, warehouseId, supplierId } = site
+  requireBranchAccess(scope, branchId)
   for (const [itemId, item] of locks.catalogue) {
     const group = posted.filter(row => row.itemId === itemId)
     if (!group.length) continue
@@ -53,7 +55,8 @@ export async function postStock(db: TenantDb, site: Location, locks: Awaited<Ret
     await db.update(items).set({ costPrice: cost }).where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
     for (const row of group) {
       const { purchaseItemId, purchaseReceiptItemId, quantity, serialNumbers = [], serialIds = [] } = row
-      const source = { tenantId, purchaseItemId, purchaseReceiptItemId, referenceId }
+      const source = { tenantId, purchaseItemId, purchaseReceiptItemId }
+      const movementSource = { ...source, referenceId: movementReferenceId }
       const referenceType = purchaseItemId ? 'purchase' : 'purchase_order_receive'
       if (item.trackSerialNumbers) {
         if (serialNumbers.length && serialIds.length) throw uomError('UOM_SERIAL_INVALID')
@@ -63,12 +66,12 @@ export async function postStock(db: TenantDb, site: Location, locks: Awaited<Ret
           tenantId, itemId, warehouseId, serialNumber, createdBy: actor,
         }))).returning()).map(s => s.id) : serialIds
         await db.insert(serialNumberMovements).values(ids.map(serialNumberId => ({
-          ...source, referenceType, serialNumberId, toStatus: 'available' as const, toWarehouseId: warehouseId, changedBy: actor,
+          ...movementSource, referenceType, serialNumberId, toStatus: 'available' as const, toWarehouseId: warehouseId, changedBy: actor,
         })))
       } else if (serialNumbers.length || serialIds.length) throw uomError('UOM_SERIAL_INVALID')
-      await db.insert(stockMovements).values(stockMovementInsert({ ...source, referenceType, itemId, warehouseId, branchId,
+      await db.insert(stockMovements).values(stockMovementInsert({ ...movementSource, referenceType, itemId, warehouseId, branchId,
         type: 'in', quantity, createdBy: actor, notes: referenceNo }))
-      await db.insert(itemCostHistory).values({ ...source, referenceNo, supplierId, itemId, source: 'purchase',
+      await db.insert(itemCostHistory).values({ ...source, referenceId, referenceNo, supplierId, itemId, source: 'purchase',
         previousCostPrice: item.costPrice, newCostPrice: cost, purchasePrice: unitCost(row).amount, quantity,
         commercialValue: row.value.eligibleCost, stockBefore: before, stockAfter: after, createdBy: actor })
     }

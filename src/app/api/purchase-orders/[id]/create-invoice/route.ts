@@ -1,4 +1,5 @@
 import { purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { guard, processOrder } from '@/lib/uom/purchase-invoice'
 import { NextRequest, NextResponse } from 'next/server'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
@@ -48,7 +49,7 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
+  const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -377,11 +378,11 @@ export async function POST(
       .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id, { branchIds: [newPurchase.branchId] })
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] })
-    logAndBroadcast(session.user.tenantId, 'supplier', 'updated', order.supplierId)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase', 'created', newPurchase.id, { branchIds: [newPurchase.branchId] }))
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] }))
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'supplier', 'updated', order.supplierId))
     if (updateStock) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [order.branchId] })
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [order.branchId] }))
     }
 
     return {

@@ -609,7 +609,7 @@ export async function PUT(
       if (linked) {
         check(!Object.keys(itemSerials).length && (!supplierId || supplierId === currentPurchase.supplierId)
           && (!warehouseId || warehouseId === currentPurchase.warehouseId))
-        const data = await submitLinked(tx, linked, session.user.id, currency)
+        const data = await submitLinked(tx, scopeOf(session), linked, session.user.id, currency)
         return { data, tenantId: session.user.tenantId, userId: session.user.id, supplierId: data.supplierId }
       }
 
@@ -660,7 +660,7 @@ export async function PUT(
           await tx.update(purchaseItems).set({ stockPosted: posted.includes(line), allocatedComponents: line.value,
             total: line.value.total, taxAmount: amounts.taxAmount, taxBreakdown: amounts.taxBreakdown }).where(and(eq(purchaseItems.tenantId, tenantId), eq(purchaseItems.id, line.purchaseItemId)))
         }
-        await postStock(tx, site, locks, posted, id, currentPurchase.purchaseNo, actor)
+        await postStock(tx, scopeOf(session), site, locks, posted, id, currentPurchase.purchaseNo, actor)
         await supplierCosts(tx, tenantId, currentPurchase.supplierId, id, direct)
       }
       // Update supplier balance with audit trail (increase what we owe them)

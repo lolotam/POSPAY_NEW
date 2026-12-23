@@ -17,7 +17,7 @@ import { DOCUMENT_SERIES, nextDocumentNumber, nextDailyCounterNumber } from '@/l
 import { hashRequest, parseIdempotencyKey, resolveMembership } from '@/lib/idempotency/server'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { branchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
-import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { postPurchaseToGL } from '@/lib/accounting/auto-post'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { addMoney } from '@/lib/money'
@@ -63,7 +63,8 @@ export async function processOrder(db: TenantDb, client: UomQueryable, session: 
   input: Delivery | Invoice, command?: Command) {
   const { tenantId, supplierId, warehouseId, branchId, id } = order
   const actor = session.user.id
-  requireBranchAccess(scopeOf(session), branchId)
+  const branchScope = scopeOf(session)
+  requireBranchAccess(branchScope, branchId)
   const versioned = readRootContractVersion(input) === 'v1'
   const invoice = input as Invoice
   const delivery = input as Delivery
@@ -108,22 +109,22 @@ export async function processOrder(db: TenantDb, client: UomQueryable, session: 
   const locks = await prepareStock(db, client, order, state.lines.flatMap(l => l.itemId ? [l.itemId] : []),
     serials.flatMap(e => e.serialNumbers ?? []), serials.flatMap(e => e.serialIds ?? []))
   for (const item of locks.catalogue.values()) if (item.kind === 'service') throw uomError('UOM_CONTEXT_NOT_ALLOWED')
-  const receipt = entries ? await receive(db, client, order, actor, c, state, locks, receiptNo, entries, versioned, input) : null
+  const receipt = entries ? await receive(db, branchScope, client, order, actor, c, state, locks, receiptNo, entries, versioned, input) : null
   if (!command && receipt) assertAmount(delivery.total, totals(receipt.receivedItems.map(r =>
     evidence(r.receivedComponents, c, r.receivedValue)), c).total, c)
   function notify(purchaseId?: string) {
-    const scope = { branchIds: [branchId] }
-    logAndBroadcast(tenantId, 'purchase-order', 'updated', id, scope)
-    if (receipt) logAndBroadcast(tenantId, 'purchase-receipt', 'created', receipt.receiptId, scope)
-    if (input.updateStock) logAndBroadcast(tenantId, 'warehouse-stock', 'updated', warehouseId, scope)
+    const branchIds = [branchId]
+    logAndBroadcast(tenantId, 'purchase-order', 'updated', id, { branchIds })
+    if (receipt) logAndBroadcast(tenantId, 'purchase-receipt', 'created', receipt.receiptId, { branchIds })
+    if (input.updateStock) logAndBroadcast(tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds })
     if (purchaseId) {
-      logAndBroadcast(tenantId, 'purchase', 'created', purchaseId, scope)
+      logAndBroadcast(tenantId, 'purchase', 'created', purchaseId, { branchIds })
       if (!command?.draft) logAndBroadcast(tenantId, 'supplier', 'updated', supplierId)
     }
   }
   if (!command) {
     check(receipt)
-    const status = await progress(db, order, state, c)
+    const status = await progress(db, branchScope, order, state, c)
     return { data: { ...receipt, success: true, status }, notify }
   }
   const purchaseId = randomUUID()
@@ -142,14 +143,14 @@ export async function processOrder(db: TenantDb, client: UomQueryable, session: 
     paymentTerm: invoice.paymentTerm || 'credit', costCenterId: invoice.costCenterId ?? null,
     supplierBillDate: invoice.supplierBillDate || null, supplierInvoiceNo: invoice.supplierInvoiceNo || null, notes: invoice.notes || null }
   const data = draft ? purchase : { purchase, receiptId: receipt?.receiptId, message: 'Invoice ' + purchaseNo + ' created successfully' }
-  await db.insert(purchases).values(purchaseInsert({ ...purchase, ...(command.key && {
+  await db.insert(purchases).values(purchaseInsert({ ...purchase, branchId, ...(command.key && {
     poCommandId: command.key, poCommandActorId: actor, poCommandHash: command.hash,
     poCommandResult: { membershipId: command.membershipId, status: 200, body: data },
   }) }))
   state.billed.push(...await db.insert(purchaseItems).values(lines).returning())
-  await progress(db, order, state, c)
+  await progress(db, branchScope, order, state, c)
   if (!draft) {
-    await postStock(db, order, locks, costs.filter((_, i) => lines[i].stockPosted), purchaseId, purchaseNo, actor)
+    await postStock(db, branchScope, order, locks, costs.filter((_, i) => lines[i].stockPosted), purchaseId, purchaseNo, actor)
     await liability(db, order, purchase, actor, costs, c)
   }
   return { data, notify: () => notify(purchaseId) }
@@ -283,12 +284,13 @@ export async function linkedDraft(db: TenantDb, session: CompanySession, id: str
 }
 
 export async function editClaim(id: string, claim: Claims[number], itemId?: string) {
-  const response = await purchaseTransaction(async (session, db, client, enqueue) => {
+  const response = await purchaseTransaction(async (session, db, client, afterCommit) => {
     const denied = requirePermission(session, 'managePurchases')
     if (denied) return denied
     const { tenantId, id: actor } = session.user
     const quota = await requireQuota(tenantId, 'standard', undefined, db)
     if (quota) return quota
+    const branchScope = scopeOf(session)
     const linked = await linkedDraft(db, session, id)
     check(linked)
     const { state, draft, order } = linked
@@ -308,19 +310,21 @@ export async function editClaim(id: string, claim: Claims[number], itemId?: stri
     const sums = totals(state.billed.filter(b => b.purchaseId === id).map(b => evidence(b.allocatedComponents, c, b.total)), c)
     const [header] = await db.update(purchases).set({ ...sums, updatedAt: new Date() }).where(and(
       eq(purchases.tenantId, tenantId), eq(purchases.branchId, draft.branchId), eq(purchases.id, id))).returning()
-    await progress(db, order, state, c)
+    await progress(db, branchScope, order, state, c)
     const scope = { branchIds: [draft.branchId] }
-    enqueue(tenantId, 'purchase', 'updated', id, scope)
-    enqueue(tenantId, 'purchase-order', 'updated', order.id, scope)
+    afterCommit(() => logAndBroadcast(tenantId, 'purchase', 'updated', id, scope))
+    afterCommit(() => logAndBroadcast(tenantId, 'purchase-order', 'updated', order.id, scope))
     return NextResponse.json({ ...saved, success: true, purchaseUpdatedAt: header.updatedAt })
   })
   return response ?? NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 }
 
-export async function submitLinked(db: TenantDb, linked: NonNullable<Awaited<ReturnType<typeof linkedDraft>>>,
-  actor: string, c: string) {
+export async function submitLinked(db: TenantDb, scope: BranchScope,
+  linked: NonNullable<Awaited<ReturnType<typeof linkedDraft>>>, actor: string, c: string) {
   const { order, state, draft } = linked
   const { tenantId, id, branchId } = draft
+  requireBranchAccess(scope, branchId)
+  requireBranchAccess(scope, order.branchId)
   const costs = state.billed.filter(b => b.purchaseId === id).map(b => {
     const r = state.receipts.find(r => r.id === b.purchaseReceiptItemId)
     check(r?.baseQuantityAccepted && r.stockPosted !== null && b.stockPosted === false)
@@ -342,7 +346,7 @@ export async function submitLinked(db: TenantDb, linked: NonNullable<Awaited<Ret
     .where(and(eq(purchases.tenantId, tenantId), eq(purchases.branchId, branchId), eq(purchases.id, id),
       eq(purchases.status, 'draft'))).returning()
   check(updated)
-  await progress(db, order, state, c)
+  await progress(db, scope, order, state, c)
   await liability(db, order, updated, actor, costs, c)
   return updated
 }

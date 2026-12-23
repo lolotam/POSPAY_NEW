@@ -1,6 +1,7 @@
 import { balances } from '@/lib/uom/receiving'
 import { getTableColumns } from 'drizzle-orm'
 import { freezeOrders, parents, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { purchaseOrders, purchaseOrderItems, purchases, suppliers, warehouses, users, items as itemsTable, branches } from '@/lib/db/schema'
@@ -157,7 +158,7 @@ export async function PUT(
     changesSummary
   } = parsed.data
 
-  const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
+  const result = await purchaseTransaction(async (session, tx, _client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -264,7 +265,7 @@ export async function PUT(
       }
     }
 
-    if (status === 'submitted' && currentOrder.status === 'draft') await freezeOrders(tx, session.user.tenantId, [id])
+    if (status === 'submitted' && currentOrder.status === 'draft') await freezeOrders(tx, scopeOf(session), session.user.tenantId, [currentOrder])
     const [updated] = await tx.update(purchaseOrders)
       .set(updateData)
       .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
@@ -302,13 +303,13 @@ export async function PUT(
       ? `${updated.orderNo}: ${changes.join(', ')}`
       : `Saved ${updated.orderNo}`
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, {
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, {
       userId: session.user.id,
       entityName: updated.orderNo,
       activityAction: status !== undefined && status !== currentOrder.status && status === 'cancelled' ? 'cancel' : 'update',
       description,
       branchIds: [updated.branchId],
-    })
+    }))
 
     return { data: updated }
   })
@@ -341,7 +342,7 @@ export async function DELETE(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
+  const result = await purchaseTransaction(async (session, tx, _client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -367,7 +368,7 @@ export async function DELETE(
     await tx.delete(purchaseOrders)
       .where(and(eq(purchaseOrders.id, id), eq(purchaseOrders.tenantId, session.user.tenantId)))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', id, { branchIds: [currentOrder.branchId] })
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'deleted', id, { branchIds: [currentOrder.branchId] }))
 
     return { data: { success: true } }
   })

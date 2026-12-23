@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { freezeOrders } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { assertAmount } from '@/lib/uom/cost'
 import { selections, draftTax, parents, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
@@ -211,7 +212,7 @@ export async function POST(request: NextRequest) {
   const quotaError = await requireQuota(preSession.user.tenantId, 'standard')
   if (quotaError) return quotaError
 
-  const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
+  const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -323,7 +324,7 @@ export async function POST(request: NextRequest) {
       await tx.insert(purchaseOrderItems).values(orderItems)
 
       if (terms) {
-        await freezeOrders(tx, session.user.tenantId, [newOrder.id], {
+        await freezeOrders(tx, scopeOf(session), session.user.tenantId, [newOrder], {
           lines: new Map(orderItems.map((l, i) => [l.id, items[i].lineDiscount ?? '0'])),
           document: parsed.data.documentDiscount ?? '0',
         })
@@ -368,11 +369,11 @@ export async function POST(request: NextRequest) {
     const [saved] = await tx.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, newOrder.id),
       eq(purchaseOrders.tenantId, session.user.tenantId)))
     assertAmount(parsed.data.total, saved.total, await getTenantCurrency(tx, session.user.tenantId))
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, {
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, {
       userId: session.user.id,
       entityName: newOrder.orderNo,
       branchIds: [newOrder.branchId],
-    })
+    }))
 
     return { data: saved }
   })

@@ -1,5 +1,6 @@
 import { editClaim } from '@/lib/uom/purchase-invoice'
 import { selections, draftTax, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { minorFromAmount } from '@/lib/uom/money'
 import { mills } from '@/lib/uom/cost'
 import { formatBaseQuantity } from '@/lib/uom/quantity'
@@ -159,7 +160,7 @@ export async function POST(
   const input = parsed.data
   const { itemId, quantity, unitPrice, tax } = input
   let itemName = input.itemName ?? ''
-  result = await purchaseTransaction(async (session, db, client, logAndBroadcast) => {
+  result = await purchaseTransaction(async (session, db, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -252,7 +253,7 @@ export async function POST(
       .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id)))
 
 
-    logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] }))
 
     return { data: { success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt } }
   })

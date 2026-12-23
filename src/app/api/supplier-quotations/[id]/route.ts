@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems, suppliers, users, purchaseRequisitions } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateSupplierQuotationSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -86,7 +87,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, tx, _client, afterCommit) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -141,7 +142,7 @@ export async function PUT(
       .where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
       .returning()
 
-    logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'updated', id))
     return { data: updated }
   })
 
@@ -161,7 +162,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, tx, _client, afterCommit) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -184,7 +185,7 @@ export async function DELETE(
     }
 
     await tx.delete(supplierQuotations).where(and(eq(supplierQuotations.tenantId, session.user.tenantId), eq(supplierQuotations.id, id)))
-    logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'deleted', id)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'deleted', id))
     return { success: true }
   })
 

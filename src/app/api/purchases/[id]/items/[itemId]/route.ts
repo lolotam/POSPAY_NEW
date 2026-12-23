@@ -1,5 +1,6 @@
 import { editClaim } from '@/lib/uom/purchase-invoice'
 import { selections, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -38,7 +39,7 @@ export async function PUT(
     const { quantity, unitPrice, tax } = parsed.data
 
     // Execute with RLS tenant context
-    const result = await purchaseTransaction(async (session, db, client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, db, client, afterCommit) => {
       const denied = requirePermission(session, 'managePurchases')
       if (denied) return denied
       // The currency of the tenant decides the number of decimals of every amount.
@@ -121,7 +122,7 @@ export async function PUT(
         .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id)))
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] }))
 
       return NextResponse.json({ ...updated, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })
@@ -150,7 +151,7 @@ export async function DELETE(
     const { id, itemId } = paramsParsed.data
 
     // Execute with RLS tenant context
-    const result = await purchaseTransaction(async (session, db, _client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, db, _client, afterCommit) => {
       const denied = requirePermission(session, 'managePurchases')
       if (denied) return denied
       // The currency of the tenant decides the number of decimals of every amount.
@@ -222,7 +223,7 @@ export async function DELETE(
         .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id)))
 
       // Broadcast the change to connected clients
-      logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] }))
 
       return NextResponse.json({ success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt })
     })

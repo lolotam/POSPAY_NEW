@@ -1,5 +1,6 @@
 import { assertAmount } from '@/lib/uom/cost'
 import { selections, draftTax, parents, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
@@ -146,7 +147,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
+    const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
       // Station 1.9b, disposition C: this screen has no branch dimension, so it
       // is reserved for company-wide users (OD-3). The check runs before any
       // read and before any cache lookup (B7).
@@ -240,7 +241,7 @@ export async function POST(request: NextRequest) {
       }
 
       assertAmount(body.total, (await tx.select().from(supplierQuotations).where(and(eq(supplierQuotations.id, quotation.id), eq(supplierQuotations.tenantId, session.user.tenantId))))[0].total, currency)
-      logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'created', quotation.id)
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'supplier-quotation', 'created', quotation.id))
       return { data: quotation }
     })
 

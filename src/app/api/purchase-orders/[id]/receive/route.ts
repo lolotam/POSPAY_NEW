@@ -1,4 +1,5 @@
 import { purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { processOrder } from '@/lib/uom/purchase-invoice'
 import { NextRequest, NextResponse } from 'next/server'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
@@ -36,7 +37,7 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const result = await purchaseTransaction(async (session, tx, client, logAndBroadcast) => {
+  const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -292,11 +293,11 @@ export async function POST(
     }
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] })
-    logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'created', receipt.id)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] }))
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'created', receipt.id))
 
     if (updateStock && order.warehouseId) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', order.warehouseId, { branchIds: [order.branchId] })
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', order.warehouseId, { branchIds: [order.branchId] }))
 
       // Broadcast changes for each affected item
       const affectedItemIds = new Set<string>()
@@ -306,7 +307,7 @@ export async function POST(
         }
       }
       for (const itemId of affectedItemIds) {
-        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [order.branchId] })
+        afterCommit(() => logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [order.branchId] }))
       }
     }
 

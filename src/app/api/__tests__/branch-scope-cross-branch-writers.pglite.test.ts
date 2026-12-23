@@ -5,7 +5,8 @@
  * Cross-branch writer flows under operational branch RLS:
  * - Appointment in B converted to work order: refused (404) for A-scoped, succeeds for B-scoped.
  * - Insurance estimate linked to warehouse in B converted to work order: refused (403) for A-scoped, succeeds for B-scoped.
- * - Purchase order in B receive & create-invoice: refused (404) for A-scoped, succeeds for B-scoped.
+ * - Purchase order in B receive & create-invoice: refused (404) for A-scoped, succeeds for B-scoped (valid current PO).
+ * - Unstructured legacy purchase order in B: create-invoice refused (400 UOM_SNAPSHOT_INVALID) after legacy receive.
  * - Purchase in B return: refused (404) for A-scoped, succeeds for B-scoped.
  * - Stock transfer A -> B: receive succeeds for B-scoped; cancel succeeds for A-scoped or B-scoped;
  *   approve/ship refused (403 BRANCH_OUT_OF_SCOPE) for B-scoped; C-scoped gets 404.
@@ -13,7 +14,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -84,6 +85,8 @@ import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { PUT as putAppointment } from '@/app/api/appointments/[id]/route'
 import { POST as convertEstimate } from '@/app/api/insurance-estimates/[id]/convert/route'
+import { POST as createPurchaseOrder } from '@/app/api/purchase-orders/route'
+import { PUT as updatePurchaseOrder } from '@/app/api/purchase-orders/[id]/route'
 import { POST as createPoInvoice } from '@/app/api/purchase-orders/[id]/create-invoice/route'
 import { POST as receivePo } from '@/app/api/purchase-orders/[id]/receive/route'
 import { POST as returnPurchase } from '@/app/api/purchases/[id]/return/route'
@@ -449,43 +452,325 @@ describe('Station 1.9b.iii (B28): cross-branch writer authorization under operat
   })
 
   it('purchase order receive and create-invoice are refused for A-scoped (404) and succeed for B-scoped', async () => {
+    // Create and confirm a valid current PO in Branch B via the real routes
+    // so it carries the item unit snapshot and frozen ordered components.
+    actAs(USER_B, 'manager')
+    const createRes = await createPurchaseOrder(
+      makeReq('http://localhost/api/purchase-orders', 'POST', {
+        supplierId: SUPPLIER_ID,
+        warehouseId: WH_B,
+        items: [{ itemId: ITEM_ID, itemName: 'Oil Filter', quantity: 2, unitPrice: 5 }],
+      })
+    )
+    if (!createRes) throw new Error('Expected createPurchaseOrder to return a response')
+    expect(createRes.status).toBe(200)
+    const createdPo = (await createRes.json()) as {
+      id: string
+      tenantId: string
+      branchId: string | null
+      warehouseId: string
+    }
+    expect(createdPo.tenantId).toBe(TENANT_ID)
+    expect(createdPo.branchId).toBe(BRANCH_B)
+    expect(createdPo.warehouseId).toBe(WH_B)
+
+    const submitRes = await updatePurchaseOrder(
+      makeReq(`http://localhost/api/purchase-orders/${createdPo.id}`, 'PUT', { status: 'submitted' }),
+      { params: Promise.resolve({ id: createdPo.id }) }
+    )
+    if (!submitRes) throw new Error('Expected updatePurchaseOrder (submitted) to return a response')
+    expect(submitRes.status).toBe(200)
+
+    const confirmRes = await updatePurchaseOrder(
+      makeReq(`http://localhost/api/purchase-orders/${createdPo.id}`, 'PUT', { status: 'confirmed' }),
+      { params: Promise.resolve({ id: createdPo.id }) }
+    )
+    if (!confirmRes) throw new Error('Expected updatePurchaseOrder (confirmed) to return a response')
+    expect(confirmRes.status).toBe(200)
+
+    const [createdPoItem] = await withoutTenant((tx) =>
+      tx
+        .select({ id: schema.purchaseOrderItems.id })
+        .from(schema.purchaseOrderItems)
+        .where(
+          and(
+            eq(schema.purchaseOrderItems.tenantId, TENANT_ID),
+            eq(schema.purchaseOrderItems.purchaseOrderId, createdPo.id)
+          )
+        )
+    )
+    expect(createdPoItem).toBeDefined()
+
     actAs(USER_A, 'manager')
     const deniedRecv = await receivePo(
-      makeReq(`http://localhost/api/purchase-orders/${PO_B}/receive`, 'POST', {
-        items: [{ itemId: PO_ITEM_B, receivedQuantity: 1 }],
+      makeReq(`http://localhost/api/purchase-orders/${createdPo.id}/receive`, 'POST', {
+        items: [{ itemId: createdPoItem.id, receivedQuantity: 1 }],
       }),
-      { params: Promise.resolve({ id: PO_B }) }
+      { params: Promise.resolve({ id: createdPo.id }) }
     )
     expect(deniedRecv).toBeDefined()
     expect(deniedRecv!.status).toBe(404)
 
     const deniedInv = await createPoInvoice(
-      makeReq(`http://localhost/api/purchase-orders/${PO_B}/create-invoice`, 'POST', {
+      makeReq(`http://localhost/api/purchase-orders/${createdPo.id}/create-invoice`, 'POST', {
         updateStock: false,
       }),
-      { params: Promise.resolve({ id: PO_B }) }
+      { params: Promise.resolve({ id: createdPo.id }) }
     )
     expect(deniedInv).toBeDefined()
     expect(deniedInv!.status).toBe(404)
 
     actAs(USER_B, 'manager')
     const allowedRecv = await receivePo(
+      makeReq(`http://localhost/api/purchase-orders/${createdPo.id}/receive`, 'POST', {
+        items: [{ itemId: createdPoItem.id, receivedQuantity: 1 }],
+      }),
+      { params: Promise.resolve({ id: createdPo.id }) }
+    )
+    expect(allowedRecv).toBeDefined()
+    expect(allowedRecv!.status).toBe(200)
+    const recvBody = (await allowedRecv!.json()) as {
+      receiptId?: string
+      status?: string
+      receivedItems?: Array<{
+        id: string
+        baseQuantityAccepted: string | null
+        acceptedValue: string | null
+      }>
+    }
+    expect(recvBody.receiptId).toBeTruthy()
+    expect(recvBody.status).toBe('partially_received')
+    expect(recvBody.receivedItems).toHaveLength(1)
+    expect(recvBody.receivedItems![0].baseQuantityAccepted).toBe('1.000')
+    expect(recvBody.receivedItems![0].acceptedValue).toBe('5.000')
+
+    const allowedInv = await createPoInvoice(
+      makeReq(`http://localhost/api/purchase-orders/${createdPo.id}/create-invoice`, 'POST', {
+        updateStock: false,
+      }),
+      { params: Promise.resolve({ id: createdPo.id }) }
+    )
+    expect(allowedInv).toBeDefined()
+    expect(allowedInv!.status).toBe(200)
+    const invBody = (await allowedInv!.json()) as {
+      purchase?: {
+        id: string
+        tenantId: string
+        branchId: string
+        warehouseId: string
+        purchaseOrderId: string | null
+        total: string
+      }
+    }
+    expect(invBody.purchase?.id).toBeTruthy()
+    expect(invBody.purchase?.tenantId).toBe(TENANT_ID)
+    expect(invBody.purchase?.branchId).toBe(BRANCH_B)
+    expect(invBody.purchase?.warehouseId).toBe(WH_B)
+    expect(invBody.purchase?.purchaseOrderId).toBe(createdPo.id)
+    expect(invBody.purchase?.total).toBe('5.000')
+
+    const { receipts, receiptItems, poPurchases, invItems } = await withoutTenant(async (tx) => {
+      const receiptRows = await tx
+        .select({
+          id: schema.purchaseReceipts.id,
+          tenantId: schema.purchaseReceipts.tenantId,
+          warehouseId: schema.purchaseReceipts.warehouseId,
+          status: schema.purchaseReceipts.status,
+        })
+        .from(schema.purchaseReceipts)
+        .where(
+          and(
+            eq(schema.purchaseReceipts.tenantId, TENANT_ID),
+            eq(schema.purchaseReceipts.purchaseOrderId, createdPo.id)
+          )
+        )
+      const receiptItemRows = await tx
+        .select({
+          id: schema.purchaseReceiptItems.id,
+          baseQuantityAccepted: schema.purchaseReceiptItems.baseQuantityAccepted,
+          acceptedValue: schema.purchaseReceiptItems.acceptedValue,
+          stockPosted: schema.purchaseReceiptItems.stockPosted,
+        })
+        .from(schema.purchaseReceiptItems)
+        .where(
+          and(
+            eq(schema.purchaseReceiptItems.tenantId, TENANT_ID),
+            eq(schema.purchaseReceiptItems.receiptId, recvBody.receiptId!)
+          )
+        )
+      const purchaseRows = await tx
+        .select({ id: schema.purchases.id })
+        .from(schema.purchases)
+        .where(
+          and(
+            eq(schema.purchases.tenantId, TENANT_ID),
+            eq(schema.purchases.purchaseOrderId, createdPo.id)
+          )
+        )
+      const invoiceItemRows = await tx
+        .select({
+          purchaseOrderItemId: schema.purchaseItems.purchaseOrderItemId,
+          purchaseReceiptItemId: schema.purchaseItems.purchaseReceiptItemId,
+          quantity: schema.purchaseItems.quantity,
+          baseQuantity: schema.purchaseItems.baseQuantity,
+          total: schema.purchaseItems.total,
+          stockPosted: schema.purchaseItems.stockPosted,
+        })
+        .from(schema.purchaseItems)
+        .where(
+          and(
+            eq(schema.purchaseItems.tenantId, TENANT_ID),
+            eq(schema.purchaseItems.purchaseId, invBody.purchase!.id)
+          )
+        )
+      return {
+        receipts: receiptRows,
+        receiptItems: receiptItemRows,
+        poPurchases: purchaseRows,
+        invItems: invoiceItemRows,
+      }
+    })
+
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]).toMatchObject({
+      id: recvBody.receiptId,
+      tenantId: TENANT_ID,
+      warehouseId: WH_B,
+      status: 'completed',
+    })
+    expect(receiptItems).toHaveLength(1)
+    expect(receiptItems[0]).toMatchObject({
+      baseQuantityAccepted: '1.000',
+      acceptedValue: '5.000',
+      stockPosted: false,
+    })
+    expect(poPurchases).toHaveLength(1)
+    expect(invItems).toHaveLength(1)
+    expect(invItems[0]).toMatchObject({
+      purchaseOrderItemId: createdPoItem.id,
+      purchaseReceiptItemId: receiptItems[0].id,
+      quantity: '1.000',
+      baseQuantity: '1.000',
+      total: '5.000',
+      stockPosted: false,
+    })
+  })
+
+  // Spec 018 plan.md §1.6 (line 476): an unkeyed invoice on a legacy PO whose
+  // receipt lacks unit snapshot, component evidence, and stock_posted flag must
+  // be refused with 400 UOM_SNAPSHOT_INVALID rather than inferring entitlement.
+  it('unstructured legacy purchase order in B refuses create-invoice after legacy receive (400 UOM_SNAPSHOT_INVALID)', async () => {
+    actAs(USER_B, 'manager')
+    const { purchasesBefore, movementsBefore } = await withoutTenant(async (tx) => {
+      const purchaseRows = await tx
+        .select({ id: schema.purchases.id })
+        .from(schema.purchases)
+        .where(
+          and(
+            eq(schema.purchases.tenantId, TENANT_ID),
+            eq(schema.purchases.purchaseOrderId, PO_B)
+          )
+        )
+      const movementRows = await tx
+        .select({ id: schema.stockMovements.id })
+        .from(schema.stockMovements)
+        .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+      return { purchasesBefore: purchaseRows, movementsBefore: movementRows }
+    })
+    expect(purchasesBefore).toHaveLength(0)
+
+    const legacyRecv = await receivePo(
       makeReq(`http://localhost/api/purchase-orders/${PO_B}/receive`, 'POST', {
         items: [{ itemId: PO_ITEM_B, receivedQuantity: 1 }],
       }),
       { params: Promise.resolve({ id: PO_B }) }
     )
-    expect(allowedRecv).toBeDefined()
-    expect(allowedRecv!.status).toBe(200)
+    expect(legacyRecv).toBeDefined()
+    expect(legacyRecv!.status).toBe(200)
 
-    const allowedInv = await createPoInvoice(
+    const { legacyReceiptItems, movementsAfterRecv } = await withoutTenant(async (tx) => {
+      const receiptItemRows = await tx
+        .select({
+          baseQuantityAccepted: schema.purchaseReceiptItems.baseQuantityAccepted,
+          acceptedComponents: schema.purchaseReceiptItems.acceptedComponents,
+          stockPosted: schema.purchaseReceiptItems.stockPosted,
+        })
+        .from(schema.purchaseReceiptItems)
+        .where(
+          and(
+            eq(schema.purchaseReceiptItems.tenantId, TENANT_ID),
+            eq(schema.purchaseReceiptItems.purchaseOrderItemId, PO_ITEM_B)
+          )
+        )
+      const movementRows = await tx
+        .select({ id: schema.stockMovements.id })
+        .from(schema.stockMovements)
+        .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+      return { legacyReceiptItems: receiptItemRows, movementsAfterRecv: movementRows }
+    })
+    expect(legacyReceiptItems).toHaveLength(1)
+    expect(legacyReceiptItems[0]).toMatchObject({
+      baseQuantityAccepted: null,
+      acceptedComponents: null,
+      stockPosted: null,
+    })
+    expect(movementsAfterRecv).toHaveLength(movementsBefore.length)
+
+    const legacyInv = await createPoInvoice(
       makeReq(`http://localhost/api/purchase-orders/${PO_B}/create-invoice`, 'POST', {
         updateStock: false,
       }),
       { params: Promise.resolve({ id: PO_B }) }
     )
-    expect(allowedInv).toBeDefined()
-    expect(allowedInv!.status).toBe(200)
+    expect(legacyInv).toBeDefined()
+    expect(legacyInv!.status).toBe(400)
+    const errorBody = (await legacyInv!.json()) as { code?: string; error?: string }
+    expect(errorBody.code).toBe('UOM_SNAPSHOT_INVALID')
+    expect(errorBody.error).toEqual(expect.any(String))
+
+    const { purchasesAfter, purchaseItemsAfter, movementsAfterInv, poAfter } = await withoutTenant(async (tx) => {
+      const purchaseRows = await tx
+        .select({ id: schema.purchases.id })
+        .from(schema.purchases)
+        .where(
+          and(
+            eq(schema.purchases.tenantId, TENANT_ID),
+            eq(schema.purchases.purchaseOrderId, PO_B)
+          )
+        )
+      const purchaseItemRows = await tx
+        .select({ id: schema.purchaseItems.id })
+        .from(schema.purchaseItems)
+        .where(
+          and(
+            eq(schema.purchaseItems.tenantId, TENANT_ID),
+            eq(schema.purchaseItems.purchaseOrderItemId, PO_ITEM_B)
+          )
+        )
+      const movementRows = await tx
+        .select({ id: schema.stockMovements.id })
+        .from(schema.stockMovements)
+        .where(eq(schema.stockMovements.tenantId, TENANT_ID))
+      const poRows = await tx
+        .select({ status: schema.purchaseOrders.status })
+        .from(schema.purchaseOrders)
+        .where(
+          and(
+            eq(schema.purchaseOrders.tenantId, TENANT_ID),
+            eq(schema.purchaseOrders.id, PO_B)
+          )
+        )
+      return {
+        purchasesAfter: purchaseRows,
+        purchaseItemsAfter: purchaseItemRows,
+        movementsAfterInv: movementRows,
+        poAfter: poRows,
+      }
+    })
+    expect(purchasesAfter).toHaveLength(0)
+    expect(purchaseItemsAfter).toHaveLength(0)
+    expect(movementsAfterInv).toHaveLength(movementsBefore.length)
+    expect(poAfter[0].status).toBe('partially_received')
   })
 
   it('purchase return on Branch B invoice is refused for A-scoped (404) and succeeds for B-scoped', async () => {

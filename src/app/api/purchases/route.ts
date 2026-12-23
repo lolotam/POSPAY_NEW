@@ -21,10 +21,10 @@ import { purchasesListSchema, createPurchaseSchema } from '@/lib/validation/sche
 import { addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { branchOfWarehouse } from '@/lib/branches/writers'
+import { assertStampsAgree, branchOfWarehouse } from '@/lib/branches/writers'
 import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { branchFilter, COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import { catalogueItemNames, catalogueNameOf, unknownItemIds } from '@/lib/purchases/line-names'
 
@@ -221,6 +221,23 @@ export async function POST(request: NextRequest) {
         if (denied) return { error: denied }
         const command = await guard(db, client, session, orderId, request, input, true)
         const order = await lockedOrder(db, session, orderId)
+        const [receivingLocation] = await db
+          .select({ branchId: warehouses.branchId })
+          .from(warehouses)
+          .where(and(
+            eq(warehouses.tenantId, session.user.tenantId),
+            eq(warehouses.id, input.warehouseId)
+          ))
+          .limit(1)
+          .for('share')
+        if (receivingLocation && isRowInScope(scopeOf(session), receivingLocation)) {
+          const receivingBranchId = await branchOfWarehouse(db, session.user.tenantId, input.warehouseId)
+          assertStampsAgree(
+            receivingBranchId,
+            order.branchId,
+            'The purchase order of this invoice belongs to another branch than the stock location that receives the goods.'
+          )
+        }
         check(input.supplierId === order.supplierId && input.warehouseId === order.warehouseId)
         const created = await processOrder(db, client, session, order, input, command)
         check(created)

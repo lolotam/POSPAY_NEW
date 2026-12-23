@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
 import { getTableColumns, eq, and, sql } from 'drizzle-orm'
 import { purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { deletePurchaseReceiptSchema } from '@/lib/validation/schemas/purchases'
@@ -112,7 +113,7 @@ export async function DELETE(
   if (!parsed.success) return parsed.response
   const body = parsed.data
 
-  const result = await purchaseTransaction(async (session, tx, _client, logAndBroadcast) => {
+  const result = await purchaseTransaction(async (session, tx, _client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -286,14 +287,14 @@ export async function DELETE(
       // the branch of the order is known, so no event of a branch-bound type
       // is ever sent with an empty branch list (B17).
       if (orderBranchId) {
-        logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId, { branchIds: [orderBranchId] })
+        afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', receipt.purchaseOrderId, { branchIds: [orderBranchId] }))
       }
     }
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'updated', id)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'updated', id))
     if (receipt.warehouseId && reversalBranchId) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId, { branchIds: [reversalBranchId] })
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', receipt.warehouseId, { branchIds: [reversalBranchId] }))
     }
 
     return {

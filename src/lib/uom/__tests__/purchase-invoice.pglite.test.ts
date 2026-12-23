@@ -11,6 +11,7 @@ import { POST as order } from '@/app/api/purchase-orders/route'
 import { POST as invoice } from '@/app/api/purchase-orders/[id]/create-invoice/route'
 import { GET as history } from '@/app/api/items/[id]/cost-history/route'
 import { GET as costs } from '@/app/api/items/[id]/supplier-costs/route'
+import { GET as supplierCosts } from '@/app/api/suppliers/[id]/item-costs/route'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 
 test('US2 FR-019 AC-1 FR-031 AC-1 post direct quantities once at the commercial price, including serialised cartons', () =>
@@ -255,4 +256,53 @@ test('mixed taxes stay exact per line and per component, with grouped weighted c
     await sql("update users set role='cashier' where tenant_id=$1 and id=$2", a.userId)
     login(a, 'cashier')
     await result(buy(), 403, 'UOM_PERMISSION_DENIED')
+  }), 240000)
+
+test('B2/12 commercialLines preserve historical commercial terms and source identity after live mapping changes', () =>
+  purchasing(async ({ a, b, w, po, sql, login, pg }) => {
+    const o = await po({ itemId: w.itemId, itemName: 'W', itemUnitId: w.cartonMappingId, unitVersion: 1, unitPrice: '6', quantity: '2' })
+    const { receivedItems: [r] } = await result(o.accept({ ...o.entry, receivedQuantity: '2' }))
+    const billed = await result(o.bill([{ purchaseReceiptItemId: r.id, baseQuantity: '48' }]))
+    await sql('update item_units set conversion_factor=20,selling_price=7,version=version+1 where tenant_id=$1 and id=$2', w.cartonMappingId)
+    await sql('update items set cost_price=0.9,selling_price=1.5 where tenant_id=$1 and id=$2', w.itemId)
+    expect(await sql('select conversion_factor::text as factor,selling_price::text as price,version from item_units where tenant_id=$1 and id=$2', w.cartonMappingId))
+      .toEqual([{ factor: '20.000000000', price: '7.000', version: 2 }])
+    expect(await sql('select cost_price::text as cost,selling_price::text as price from items where tenant_id=$1 and id=$2', w.itemId))
+      .toEqual([{ cost: '0.900', price: '1.500' }])
+    const expectedLine = {
+      purchaseId: billed.purchase.id,
+      supplierId: a.supplierId,
+      itemId: w.itemId,
+      quantity: '2.000',
+      unitPrice: '6.000',
+      total: '12.000',
+      unitCode: 'carton',
+      baseQuantity: '48.000',
+      conversionFactor: '24.000000000',
+      purchaseOrderItemId: o.entry.itemId,
+      purchaseReceiptItemId: r.id,
+      orderedUnitPrice: '6.000',
+      orderedUnit: 'carton',
+    }
+    const expectedRow = {
+      supplierId: a.supplierId,
+      itemId: w.itemId,
+      lastPurchaseId: billed.purchase.id,
+      lastCostPrice: '0.250',
+      totalPurchasedQty: '48.000',
+      commercialLines: [expectedLine],
+    }
+    const byItem = await result(costs(req(), ctx(w.itemId)))
+    const bySupplier = await result(supplierCosts(req(), ctx(a.supplierId)))
+    expect(byItem).toHaveLength(1)
+    expect(bySupplier.data).toHaveLength(1)
+    expect(byItem[0]).toMatchObject(expectedRow)
+    expect(bySupplier.data[0]).toMatchObject(expectedRow)
+    login(b)
+    expect(await result(costs(req(), ctx(w.itemId)))).toEqual([])
+    expect(await result(supplierCosts(req(), ctx(a.supplierId)))).toMatchObject({ data: [], pagination: { total: 0 } })
+    await asAppUser(pg, b.tenantId, async () => {
+      expect((await pg.query('select id from item_supplier_costs where tenant_id=$1 and item_id=$2', [a.tenantId, w.itemId])).rows).toEqual([])
+      expect((await pg.query('select id from purchase_items where tenant_id=$1 and purchase_id=$2', [a.tenantId, billed.purchase.id])).rows).toEqual([])
+    })
   }), 240000)

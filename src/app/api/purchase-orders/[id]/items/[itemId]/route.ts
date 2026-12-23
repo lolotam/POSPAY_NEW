@@ -1,4 +1,5 @@
 import { selections, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
 import { TenantDb } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
@@ -54,7 +55,7 @@ export async function PUT(
 
   let result
   try {
-  result = await purchaseTransaction(async (session, db, client, logAndBroadcast) => {
+  result = await purchaseTransaction(async (session, db, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -109,7 +110,7 @@ export async function PUT(
       .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] }))
 
     return { data: { ...updated, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
@@ -143,7 +144,7 @@ export async function DELETE(
 
   let result
   try {
-  result = await purchaseTransaction(async (session, db, _client, logAndBroadcast) => {
+  result = await purchaseTransaction(async (session, db, _client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -187,7 +188,7 @@ export async function DELETE(
       .from(purchaseOrders)
       .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] }))
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
