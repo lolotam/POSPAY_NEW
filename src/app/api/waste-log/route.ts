@@ -11,8 +11,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { wasteLogListSchema, createWasteLogSchema } from '@/lib/validation/schemas/waste-log'
-import { mulMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { calculateConsumptionCost, resolveConsumptionLineSnapshot } from '@/lib/uom/consumption'
+import { uomErrorResponse } from '@/lib/uom/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -34,8 +35,9 @@ export async function GET(request: NextRequest) {
       if (!parsed.success) return parsed.response
       const { search, startDate, endDate, page, pageSize } = parsed.data
 
-      // Build where conditions (tenantId filter handled by RLS)
-      const conditions: ReturnType<typeof eq>[] = []
+      // Build where conditions. The tenant filter is explicit here as well as
+      // in RLS (T105/WSR-012): a row of another company never enters a result.
+      const conditions: ReturnType<typeof eq>[] = [eq(wasteLog.tenantId, session.user.tenantId)]
 
       if (search) {
         const escaped = escapeLikePattern(search)
@@ -63,7 +65,10 @@ export async function GET(request: NextRequest) {
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(wasteLog)
-        .leftJoin(items, eq(wasteLog.itemId, items.id))
+        .leftJoin(
+          items,
+          and(eq(wasteLog.itemId, items.id), eq(items.tenantId, session.user.tenantId))
+        )
         .where(whereClause)
 
       const total = Number(count)
@@ -126,39 +131,63 @@ export async function POST(request: NextRequest) {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
 
-      const parsed = await validateBody(request, createWasteLogSchema)
+      const parsed = await validateBody(request, createWasteLogSchema, { preserveIdentifierFields: ['itemUnitId'] })
       if (!parsed.success) return parsed.response
-      const { itemId, quantity: parsedQuantity, unit, reason, notes } = parsed.data
+      const {
+        itemId, quantity, unit, reason, notes,
+        itemUnitId, conversionFactor, unitVersion, baseQuantity, uomContractVersion,
+      } = parsed.data
+
+      const tenantId = session!.user.tenantId
 
       // Resolve the user ID for the recordedBy field
       const recordedBy = await resolveUserIdRequired(session!)
 
-      const currency = await getTenantCurrency(db, session!.user.tenantId)
-      // Get item to calculate cost amount
+      // The item is picked by id AND tenant, never by id alone (T105/WSR-012).
       const item = await db.query.items.findFirst({
-        where: eq(items.id, itemId),
+        where: and(eq(items.id, itemId), eq(items.tenantId, tenantId)),
       })
 
       if (!item) {
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
       }
 
-      // Calculate cost amount from item's costPrice
-      const costAmount = toDbAmount(
-        mulMoney(item.costPrice || '0', parsedQuantity, currency),
-        currency,
-        { integerDigits: 11 },
-      )
+      const currency = await getTenantCurrency(db, tenantId)
+
+      // Station 6.1: the snapshot resolves the compatible consumption mapping,
+      // the entered label and quantity, and their exact base equivalent. Its
+      // refusals are the stable UOM contract, translated in the catch below.
+      const snapshot = await resolveConsumptionLineSnapshot(db, tenantId, {
+        itemId,
+        quantity,
+        itemUnitId,
+        unit,
+        conversionFactor,
+        unitVersion,
+        baseQuantity,
+        uomContractVersion,
+      })
+
+      // FR-082: the exact log-only cost is the base equivalent valued at the
+      // base-unit cost. FR-083: waste stays log-only — nothing here writes
+      // warehouse stock, a stock movement or a ledger posting.
+      const costAmount = calculateConsumptionCost(snapshot.baseRatio, item.costPrice || '0', currency).amount
 
       const [newEntry] = await db.insert(wasteLog).values({
-        tenantId: session!.user.tenantId,
+        tenantId,
         itemId,
-        quantity: String(parsedQuantity),
-        unit: unit || 'pcs',
+        quantity: snapshot.quantity,
+        unit: snapshot.unitCode,
         reason,
         notes: notes || null,
         costAmount,
         recordedBy,
+        itemUnitId: snapshot.itemUnitId,
+        conversionFactor: snapshot.conversionFactor,
+        baseQuantity: snapshot.baseQuantity,
+        baseUnitCode: snapshot.baseUnitCode,
+        unitVersion: snapshot.unitVersion,
+        quantityIncrement: snapshot.quantityIncrement,
       }).returning()
 
       // Broadcast the change to connected clients
@@ -170,6 +199,12 @@ export async function POST(request: NextRequest) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+
+    // Station 6.1: a refusal of the UOM contract (UOM_QTY_INVALID,
+    // UOM_FACTOR_MISMATCH, UOM_BASE_QTY_MISMATCH, ...) is a stable 4xx,
+    // never a server fault.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     logError('api/waste-log', error)
     const message = error instanceof Error ? error.message : ''

@@ -11,7 +11,7 @@ import { updateRecipeSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { readRecipeIngredients } from '@/lib/recipes/ingredients'
+import { readRecipeIngredients, toRecipeCostLine } from '@/lib/recipes/ingredients'
 import { recipeTotalCost } from '@/lib/recipes/cost'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -58,12 +58,11 @@ export async function GET(
       // reads, so the cost of the screen and the cost of this answer are the
       // same number. The quantity that has to be bought is the quantity the
       // recipe needs divided by the share that is left after the waste.
+      // Station 6.1: a line with a resolved unit snapshot is priced on its
+      // exact base equivalent (FR-078); a legacy unresolved line keeps the
+      // entered-quantity calculation.
       const totalCost = recipeTotalCost(
-        ingredients.map((ingredient) => ({
-          costPrice: ingredient.ingredientItem?.costPrice || '0',
-          quantity: ingredient.quantity,
-          wastePercent: ingredient.wastePercentage || '0',
-        })),
+        ingredients.map((ingredient) => toRecipeCostLine(ingredient)),
         currency,
       )
 

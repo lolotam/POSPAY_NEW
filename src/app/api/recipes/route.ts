@@ -13,7 +13,7 @@ import { recipesListSchema, createRecipeSchema } from '@/lib/validation/schemas/
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { recipeTotalCost } from '@/lib/recipes/cost'
-import { readRecipeIngredients } from '@/lib/recipes/ingredients'
+import { readRecipeIngredients, toRecipeCostLine } from '@/lib/recipes/ingredients'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET all recipes for the tenant (with pagination)
@@ -79,11 +79,7 @@ export async function GET(request: NextRequest) {
           ...recipe,
           item: itemById.get(recipe.itemId ?? '') ?? null,
           ingredients,
-          totalCost: recipeTotalCost(ingredients.map((ingredient) => ({
-            costPrice: ingredient.ingredientItem?.costPrice ?? '0',
-            quantity: ingredient.quantity,
-            wastePercent: ingredient.wastePercentage ?? '0',
-          })), currency),
+          totalCost: recipeTotalCost(ingredients.map((ingredient) => toRecipeCostLine(ingredient)), currency),
         }
       })
 

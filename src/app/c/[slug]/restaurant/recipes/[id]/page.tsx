@@ -43,6 +43,8 @@ interface RecipeIngredient {
   quantity: string
   unit: string
   wastePercentage: string | null
+  /** The exact stored base equivalent (station 6.1, FR-078); null on a legacy unresolved line. */
+  baseQuantity?: string | null
   notes?: string | null
   sortOrder?: number | null
   ingredientItem?: IngredientItem | null
@@ -484,6 +486,10 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
     costPrice: ingredient.ingredientItem?.costPrice ?? '0',
     quantity: ingredient.quantity,
     wastePercent: ingredient.wastePercentage ?? '0',
+    // A resolved line is priced on its exact base equivalent (station 6.1,
+    // FR-078), the way `GET /api/recipes/[id]` prices it: 250 g at a cost
+    // of 1.200 per kg costs 0.300, not 300.
+    baseQuantity: ingredient.baseQuantity ?? null,
   }))
   const lineCosts = costLines.map((line) => recipeLineCost(line, currency))
   const totalRecipeCost = recipeTotalCost(costLines, currency)

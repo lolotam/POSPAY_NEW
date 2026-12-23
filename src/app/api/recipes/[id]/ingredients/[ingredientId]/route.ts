@@ -10,6 +10,12 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRecipeIngredientSchema } from '@/lib/validation/schemas/restaurant'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  resolveConsumptionLineSnapshot,
+  type ConsumptionUnitSnapshot,
+} from '@/lib/uom/consumption'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { isUomError } from '@/lib/uom/errors'
 import { z } from 'zod'
 
 // PUT update ingredient
@@ -31,9 +37,12 @@ export async function PUT(
       const paramsParsed = validateParams(await params, z.object({ id: z.string().uuid(), ingredientId: z.string().uuid() }))
       if (!paramsParsed.success) return paramsParsed.response
       const { id: recipeId, ingredientId } = paramsParsed.data
-      const parsed = await validateBody(request, updateRecipeIngredientSchema)
+      const parsed = await validateBody(request, updateRecipeIngredientSchema, { preserveIdentifierFields: ['itemUnitId'] })
       if (!parsed.success) return parsed.response
-      const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
+      const {
+        ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder,
+        itemUnitId, conversionFactor, unitVersion, baseQuantity, uomContractVersion,
+      } = parsed.data
 
       // Verify recipe exists. The tenant is named in the query itself, so the
       // isolation of a recipe of another company never depends on RLS alone
@@ -77,11 +86,77 @@ export async function PUT(
         }
       }
 
+      // Station 6.1: the edit classifies its own resolution. A structured UOM
+      // selection (a mapping id or any contract field) is authoritative: the
+      // line re-resolves into the full snapshot and a refusal is a stable 4xx.
+      // A plain label edit of the item, the quantity or the unit re-resolves
+      // best-effort, so a historical line that cannot resolve (an
+      // off-increment quantity, an unconfigured label) keeps its legacy
+      // unresolved shape exactly like the recipe sync trigger of migration
+      // 0183 decides it. A metadata-only edit never re-resolves: an
+      // unresolved historical line stays unresolved, and a resolved line keeps
+      // its stored snapshot columns untouched.
+      const structuredSelection = itemUnitId != null || conversionFactor != null
+        || unitVersion != null || baseQuantity != null || uomContractVersion != null
+      const identityOrQuantityEdit = ingredientItemId !== undefined
+        || quantity !== undefined || unit !== undefined
+      // The identity edit re-resolves against the NEW item: carrying the old
+      // item's stored mapping id or unit label would refuse with
+      // UOM_ITEM_MISMATCH or UOM_INCOMPATIBLE_UNIT (review round 1, M6).
+      const itemChanged = ingredientItemId !== undefined
+        && ingredientItemId !== existing.ingredientItemId
+
+      let uomSnapshot: ConsumptionUnitSnapshot | null = null
+      let clearLegacySnapshot = false
+      if (structuredSelection || identityOrQuantityEdit) {
+        const snapshotInput = {
+          itemId: ingredientItemId ?? existing.ingredientItemId,
+          quantity: quantity !== undefined ? quantity : existing.quantity,
+          itemUnitId: (unit !== undefined || itemChanged)
+            ? (itemUnitId ?? undefined)
+            : (itemUnitId ?? existing.itemUnitId ?? undefined),
+          unit: unit !== undefined ? unit : (itemChanged ? undefined : existing.unit),
+          conversionFactor,
+          unitVersion,
+          baseQuantity,
+          uomContractVersion,
+        }
+        try {
+          uomSnapshot = await resolveConsumptionLineSnapshot(db, session!.user.tenantId, snapshotInput)
+        } catch (error) {
+          if (!structuredSelection && isUomError(error) && error.code === 'UOM_QTY_INCREMENT') {
+            clearLegacySnapshot = true
+          } else {
+            throw error
+          }
+        }
+      }
+
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
 
-      if (ingredientItemId !== undefined) updateData.ingredientItemId = ingredientItemId
-      if (quantity !== undefined) updateData.quantity = String(quantity)
-      if (unit !== undefined) updateData.unit = unit || 'pcs'
+      if (uomSnapshot) {
+        updateData.quantity = uomSnapshot.quantity
+        updateData.unit = uomSnapshot.unitCode
+        updateData.itemUnitId = uomSnapshot.itemUnitId
+        updateData.conversionFactor = uomSnapshot.conversionFactor
+        updateData.baseQuantity = uomSnapshot.baseQuantity
+        updateData.baseUnitCode = uomSnapshot.baseUnitCode
+        updateData.unitVersion = uomSnapshot.unitVersion
+        updateData.quantityIncrement = uomSnapshot.quantityIncrement
+        if (ingredientItemId !== undefined) updateData.ingredientItemId = ingredientItemId
+      } else {
+        if (ingredientItemId !== undefined) updateData.ingredientItemId = ingredientItemId
+        if (quantity !== undefined) updateData.quantity = String(quantity)
+        if (unit !== undefined) updateData.unit = unit || 'pcs'
+        if (clearLegacySnapshot) {
+          updateData.itemUnitId = null
+          updateData.conversionFactor = null
+          updateData.baseQuantity = null
+          updateData.baseUnitCode = null
+          updateData.unitVersion = null
+          updateData.quantityIncrement = null
+        }
+      }
       if (wastePercentage !== undefined) updateData.wastePercentage = String(wastePercentage)
       if (notes !== undefined) updateData.notes = notes || null
       if (sortOrder !== undefined) updateData.sortOrder = sortOrder
@@ -120,6 +195,11 @@ export async function PUT(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    // Station 6.1: a refusal of the UOM contract (UOM_QTY_INVALID,
+    // UOM_INCOMPATIBLE_UNIT, UOM_FACTOR_MISMATCH, ...) is a stable 4xx,
+    // never a server fault.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/recipes/[id]/ingredients/[ingredientId]', error)
     return NextResponse.json({ error: 'Failed to update recipe ingredient' }, { status: 500 })
   }

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { wasteLog } from '@/lib/db/schema'
-import { sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -23,6 +23,10 @@ export async function GET() {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
+      // The tenant filter is explicit here as well as in RLS (T105/WSR-012):
+      // a row of another company never enters a summary.
+      const tenantScope = eq(wasteLog.tenantId, session.user.tenantId)
+
       // Today
       const [today] = await db
         .select({
@@ -30,7 +34,7 @@ export async function GET() {
           cost: sql<string>`coalesce(sum(${wasteLog.costAmount}), 0)::text`,
         })
         .from(wasteLog)
-        .where(sql`${wasteLog.recordedAt} >= current_date`)
+        .where(and(tenantScope, sql`${wasteLog.recordedAt} >= current_date`))
 
       // This week (Monday start)
       const [week] = await db
@@ -39,7 +43,7 @@ export async function GET() {
           cost: sql<string>`coalesce(sum(${wasteLog.costAmount}), 0)::text`,
         })
         .from(wasteLog)
-        .where(sql`${wasteLog.recordedAt} >= date_trunc('week', current_date)`)
+        .where(and(tenantScope, sql`${wasteLog.recordedAt} >= date_trunc('week', current_date)`))
 
       // All time
       const [total] = await db
@@ -47,6 +51,7 @@ export async function GET() {
           cost: sql<string>`coalesce(sum(${wasteLog.costAmount}), 0)::text`,
         })
         .from(wasteLog)
+        .where(tenantScope)
 
       return NextResponse.json({
         todayCount: today.count,
