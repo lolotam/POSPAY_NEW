@@ -164,3 +164,65 @@ test('US2 FR-024 AC-4–5 FR-026 AC-1–3 loose delivery, rejected value, overfl
     expect(await sql('select purchase_receipt_item_id from serial_number_movements where tenant_id=$1'))
       .toEqual(Array(12).fill({ purchase_receipt_item_id: r.id }))
   }), 240000)
+
+test('Codex P1 #2 pure legacy pre-upgrade draft PO submits, confirms, and receives with null structured columns', () =>
+  purchasing(async ({ doc, w, sql }) => {
+    const [legacyOrder] = await sql(
+      `insert into purchase_orders(tenant_id,branch_id,order_no,supplier_id,warehouse_id,status)
+       select $1,branch_id,'legacy-draft',$2,id,'draft' from warehouses where tenant_id=$1 and id=$3 returning id`,
+      doc.supplierId,
+      doc.warehouseId,
+    )
+    const legacyOrderId = String(legacyOrder.id)
+    const [legacyLine] = await sql(
+      `insert into purchase_order_items(tenant_id,purchase_order_id,item_id,item_name,quantity,unit_price,total,item_unit_id,base_quantity,ordered_components,received_base_quantity)
+       values ($1,$2,$3,'Legacy Item',2,1,2,null,null,null,null) returning id`,
+      legacyOrderId,
+      w.itemId,
+    )
+    const legacyLineId = String(legacyLine.id)
+
+    const submitRes = await change(req({ status: 'submitted' }), ctx(legacyOrderId))
+    if (!submitRes) throw new Error('Expected response')
+    expect(submitRes.status).toBe(200)
+
+    const confirmRes = await change(req({ status: 'confirmed' }), ctx(legacyOrderId))
+    if (!confirmRes) throw new Error('Expected response')
+    expect(confirmRes.status).toBe(200)
+
+    expect(await sql(
+      'select ordered_components, received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      legacyLineId,
+    )).toEqual([{ ordered_components: null, received_base_quantity: null }])
+
+    const receiveRes = await receive(
+      req({ updateStock: true, items: [{ itemId: legacyLineId, receivedQuantity: 2 }] }),
+      ctx(legacyOrderId),
+    )
+    if (!receiveRes) throw new Error('Expected response')
+    expect(receiveRes.status).toBe(200)
+
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '2.000' }])
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', legacyOrderId))
+      .toEqual([{ status: 'fully_received' }])
+  }), 240000)
+
+test('Codex P1 #2 mixed legacy and structured draft PO submission refuses with UOM_SNAPSHOT_INVALID', () =>
+  purchasing(async ({ doc, line, w, sql }) => {
+    const createRes = await order(request({ ...doc, items: [line] }))
+    if (!createRes) throw new Error('Expected response')
+    expect(createRes.status).toBe(200)
+    const created = await createRes.json() as { id: string }
+
+    await sql(
+      `insert into purchase_order_items(tenant_id,purchase_order_id,item_id,item_name,quantity,unit_price,total,item_unit_id,base_quantity,ordered_components,received_base_quantity)
+       values ($1,$2,$3,'Legacy Mixed Line',1,1,1,null,null,null,null)`,
+      created.id,
+      w.itemId,
+    )
+
+    await result(change(req({ status: 'submitted' }), ctx(created.id)), 400, 'UOM_SNAPSHOT_INVALID')
+    expect(await sql('select status from purchase_orders where tenant_id=$1 and id=$2', created.id))
+      .toEqual([{ status: 'draft' }])
+  }), 240000)

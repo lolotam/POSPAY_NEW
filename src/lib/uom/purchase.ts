@@ -142,8 +142,13 @@ export async function freezeOrders(db: TenantDb, scope: BranchScope, tenantId: s
     inArray(purchaseOrderItems.purchaseOrderId, ids))).orderBy(purchaseOrderItems.id).for('update')
   const c = await getTenantCurrency(db, tenantId)
   const discounts = new Map<string, Components['discounts']>()
+  const legacyOrders = new Set<string>()
   for (const id of ids) {
     const group = lines.filter(l => l.purchaseOrderId === id)
+    const hasLegacyStock = group.some(l => l.itemId != null && !l.itemUnitId && !l.baseQuantity)
+    const hasStructured = group.some(l => l.itemUnitId != null || l.orderedComponents != null)
+    if (hasLegacyStock && hasStructured) throw uomError('UOM_SNAPSHOT_INVALID')
+    if (hasLegacyStock) legacyOrders.add(id)
     const saved = group.map(l => l.orderedComponents ? evidence(l.orderedComponents, c,
       (l.orderedComponents as Components).total).discounts : undefined)
     const line = group.map((l, i) => terms?.lines.get(l.id) ?? saved[i]?.line ?? '0')
@@ -175,9 +180,12 @@ export async function freezeOrders(db: TenantDb, scope: BranchScope, tenantId: s
     const values = groups.get(line.purchaseOrderId) ?? []
     values.push(orderedComponents)
     groups.set(line.purchaseOrderId, values)
-    await db.update(purchaseOrderItems).set({ orderedComponents, receivedBaseQuantity: '0', total: orderedComponents.total,
-      taxBreakdown: t.taxBreakdown, taxAmount, taxTemplateId: t.taxTemplateId,
-      taxRate: String(t.taxRate) }).where(and(eq(purchaseOrderItems.tenantId, tenantId), eq(purchaseOrderItems.id, line.id)))
+    await db.update(purchaseOrderItems).set(legacyOrders.has(line.purchaseOrderId)
+      ? { total: orderedComponents.total, taxBreakdown: t.taxBreakdown, taxAmount, taxTemplateId: t.taxTemplateId,
+          taxRate: String(t.taxRate) }
+      : { orderedComponents, receivedBaseQuantity: '0', total: orderedComponents.total, taxBreakdown: t.taxBreakdown,
+          taxAmount, taxTemplateId: t.taxTemplateId, taxRate: String(t.taxRate) })
+      .where(and(eq(purchaseOrderItems.tenantId, tenantId), eq(purchaseOrderItems.id, line.id)))
   }
   for (const [id, values] of groups) await db.update(purchaseOrders).set(totals(values, c))
     .where(and(eq(purchaseOrders.tenantId, tenantId), eq(purchaseOrders.id, id), eq(purchaseOrders.status, 'draft')))

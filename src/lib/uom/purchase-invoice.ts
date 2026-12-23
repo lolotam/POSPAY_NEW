@@ -311,9 +311,9 @@ export async function editClaim(id: string, claim: Claims[number], itemId?: stri
     const [header] = await db.update(purchases).set({ ...sums, updatedAt: new Date() }).where(and(
       eq(purchases.tenantId, tenantId), eq(purchases.branchId, draft.branchId), eq(purchases.id, id))).returning()
     await progress(db, branchScope, order, state, c)
-    const scope = { branchIds: [draft.branchId] }
-    afterCommit(() => logAndBroadcast(tenantId, 'purchase', 'updated', id, scope))
-    afterCommit(() => logAndBroadcast(tenantId, 'purchase-order', 'updated', order.id, scope))
+    const branchId = draft.branchId
+    afterCommit(() => logAndBroadcast(tenantId, 'purchase', 'updated', id, { branchIds: [branchId] }))
+    afterCommit(() => logAndBroadcast(tenantId, 'purchase-order', 'updated', order.id, { branchIds: [branchId] }))
     return NextResponse.json({ ...saved, success: true, purchaseUpdatedAt: header.updatedAt })
   })
   return response ?? NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

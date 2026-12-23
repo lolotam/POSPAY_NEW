@@ -1,14 +1,15 @@
 import { linkedDraft, submitLinked } from '@/lib/uom/purchase-invoice'
 import { costCenters } from '@/lib/db/schema'
-import { postStock, prepareStock, supplierCosts } from '@/lib/uom/purchase-stock'
+import { postStock, prepareStock, reversePurchaseStock, supplierCosts } from '@/lib/uom/purchase-stock'
+import { progress, sources } from '@/lib/uom/receiving'
 import { basis, check } from '@/lib/uom/cost'
 import { commercial, totals, historical, parents, purchaseTransaction, uomErrorResponse } from '@/lib/uom/purchase'
 import { getTableColumns } from 'drizzle-orm'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchases, purchaseItems, purchasePayments, suppliers, warehouses, users, purchaseOrders, purchaseOrderItems, items as itemsTable, warehouseStock, stockMovements, supplierBalanceAudit, itemSerialNumbers, serialNumberMovements, itemSupplierCosts, itemCostHistory, branches } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { purchases, purchaseItems, purchasePayments, suppliers, warehouses, users, purchaseOrders, purchaseOrderItems, items as itemsTable, warehouseStock, stockMovements, supplierBalanceAudit, itemSerialNumbers, serialNumberMovements, itemSupplierCosts, itemCostHistory, glEntries, branches } from '@/lib/db/schema'
+import { eq, and, sql, ne, inArray, or } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPurchaseToGL, postVoidToGL } from '@/lib/accounting/auto-post'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
@@ -185,6 +186,26 @@ export async function PUT(
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
+      // Lock-order probe (review round 3, HIGH #3): read the invoice WITHOUT a
+      // lock first, so a linked purchase order is locked before the invoice row.
+      const [probe] = await tx
+        .select({ purchaseOrderId: purchases.purchaseOrderId, branchId: purchases.branchId })
+        .from(purchases)
+        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
+      assertRowFoundInScope(scopeOf(session), probe)
+      if (!probe) {
+        return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
+      }
+      let lockedOrder: typeof purchaseOrders.$inferSelect | undefined
+      if (probe.purchaseOrderId) {
+        const [orderRow] = await tx
+          .select()
+          .from(purchaseOrders)
+          .where(and(eq(purchaseOrders.id, probe.purchaseOrderId), eq(purchaseOrders.tenantId, session.user.tenantId)))
+          .for('update')
+        lockedOrder = orderRow
+      }
+
       // Get current purchase with lock to prevent concurrent cancellation (RLS filters by tenant)
       const [currentPurchase] = await tx
         .select()
@@ -252,36 +273,33 @@ export async function PUT(
         updatedAt: new Date(),
       }
 
-      // Reverse supplier balance with audit trail (only if invoice was submitted - draft never updated balance)
-      const unpaidStr = subMoney(currentPurchase.total, currentPurchase.paidAmount, currency)
-      if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && compareMoney(unpaidStr, '0', currency) > 0) {
-        // Get current supplier balance BEFORE update
-        const [currentSupplier] = await tx
-          .select({ balance: suppliers.balance })
-          .from(suppliers)
-          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+      // Lock the invoice lines and run every non-mutating guard BEFORE any write.
+      const purchaseItemsList = await tx
+        .select()
+        .from(purchaseItems)
+        .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
+        .orderBy(purchaseItems.id)
+        .for('update')
+
+      const isStructured = currentPurchase.poCommandId != null || purchaseItemsList.some((line) =>
+        line.itemUnitId != null || line.baseQuantity != null || line.allocatedComponents != null
+        || line.stockPosted !== null || line.purchaseReceiptItemId != null
+      )
+
+      if (isStructured) {
+        const [activeReturn] = await tx
+          .select({ id: purchases.id })
+          .from(purchases)
+          .where(and(
+            eq(purchases.tenantId, session.user.tenantId),
+            eq(purchases.returnAgainst, id),
+            ne(purchases.status, 'cancelled'),
+          ))
+          .limit(1)
           .for('update')
-
-        const previousBalanceStr = currentSupplier?.balance || '0'
-        const newBalanceStr = subMoney(previousBalanceStr, unpaidStr, currency)
-
-        await tx.update(suppliers)
-          .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
-
-        // Create audit record
-        await tx.insert(supplierBalanceAudit).values({
-          tenantId: session.user.tenantId,
-          supplierId: currentPurchase.supplierId,
-          type: 'cancel',
-          amount: toDbAmount(subMoney('0', unpaidStr, currency), currency, { integerDigits: 11 }),
-          previousBalance: toDbAmount(previousBalanceStr, currency, { integerDigits: 11 }),
-          newBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
-          referenceType: 'purchase',
-          referenceId: currentPurchase.id,
-          notes: `Purchase ${currentPurchase.purchaseNo} cancelled - unpaid balance reversed`,
-          createdBy: session.user.id,
-        })
+        if (activeReturn) {
+          return { error: NextResponse.json({ error: 'Cannot cancel a purchase that has active supplier returns. Cancel the returns first.' }, { status: 400 }) }
+        }
       }
 
       // Check if stock movements exist for this purchase
@@ -296,13 +314,108 @@ export async function PUT(
         ))
         .limit(1)
 
-      // Reverse stock if there were incoming stock movements
-      if (existingMovements.length > 0) {
-        const purchaseItemsList = await tx
-          .select()
-          .from(purchaseItems)
-          .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
+      // Pre-lock linked PO lines and structured PO sources BEFORE suppliers,
+      // stock locks (11a-11d), and any INSERT that fires track_storage (12),
+      // so no FOR UPDATE lock is acquired after tenant_usage.
+      const purchaseOrderId: string | null = currentPurchase.purchaseOrderId
+      let linkedOrder: typeof purchaseOrders.$inferSelect | undefined
+      let poItems: Array<{
+        id: string
+        itemId: string | null
+        quantity: string
+        receivedQuantity: string | null
+        itemUnitId: string | null
+        orderedComponents: unknown
+      }> = []
+      let structuredPoState: Awaited<ReturnType<typeof sources>> | null = null
+      if (purchaseOrderId) {
+        linkedOrder = (lockedOrder && lockedOrder.id === purchaseOrderId)
+          ? lockedOrder
+          : (await tx
+              .select()
+              .from(purchaseOrders)
+              .where(and(eq(purchaseOrders.id, purchaseOrderId), eq(purchaseOrders.tenantId, session.user.tenantId)))
+              .for('update'))[0]
 
+        poItems = await tx
+          .select({
+            id: purchaseOrderItems.id,
+            itemId: purchaseOrderItems.itemId,
+            quantity: purchaseOrderItems.quantity,
+            receivedQuantity: purchaseOrderItems.receivedQuantity,
+            itemUnitId: purchaseOrderItems.itemUnitId,
+            orderedComponents: purchaseOrderItems.orderedComponents,
+          })
+          .from(purchaseOrderItems)
+          .where(and(eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
+          .orderBy(purchaseOrderItems.id)
+          .for('update')
+
+        if (linkedOrder && poItems.some((l) => l.itemUnitId != null || l.orderedComponents != null)) {
+          structuredPoState = await sources(tx, linkedOrder, false)
+        }
+      }
+
+      // Lock the supplier before the stock locks, but defer the balance UPDATE
+      // and the audit INSERT (track_storage / tenant_usage, slot 12) until all
+      // stock locks of 11a-11d are held (review round 3, HIGH #2).
+      const unpaidStr = subMoney(currentPurchase.total, currentPurchase.paidAmount, currency)
+      let supplierReversal: {
+        supplierId: string
+        unpaidStr: string
+        previousBalanceStr: string
+        newBalanceStr: string
+      } | null = null
+      if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && compareMoney(unpaidStr, '0', currency) > 0) {
+        // Get current supplier balance BEFORE update
+        const [currentSupplier] = await tx
+          .select({ balance: suppliers.balance })
+          .from(suppliers)
+          .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+          .for('update')
+        const previousBalanceStr = currentSupplier?.balance || '0'
+        const newBalanceStr = subMoney(previousBalanceStr, unpaidStr, currency)
+        supplierReversal = {
+          supplierId: currentPurchase.supplierId,
+          unpaidStr,
+          previousBalanceStr,
+          newBalanceStr,
+        }
+      }
+      if (isStructured) {
+        if (existingMovements.length > 0 && currentPurchase.warehouseId) {
+          const warehouseId = currentPurchase.warehouseId
+          const branchId = cancellationBranchId ?? currentPurchase.branchId
+          const stockLines = purchaseItemsList.flatMap((line) => {
+            if (line.itemId == null || line.stockPosted === false) return []
+            return [{
+              id: line.id,
+              itemId: line.itemId,
+              quantity: line.quantity,
+              baseQuantity: line.baseQuantity,
+              unitPrice: line.unitPrice,
+              total: line.total,
+              allocatedComponents: line.allocatedComponents,
+              stockPosted: line.stockPosted,
+            }]
+          })
+          await reversePurchaseStock(
+            tx,
+            scopeOf(session),
+            {
+              tenantId: session.user.tenantId,
+              branchId,
+              warehouseId,
+              supplierId: currentPurchase.supplierId,
+            },
+            stockLines,
+            currentPurchase.id,
+            currentPurchase.purchaseNo,
+            session.user.id,
+            currency,
+          )
+        }
+      } else if (existingMovements.length > 0) {
         for (const item of purchaseItemsList) {
           if (item.itemId && currentPurchase.warehouseId) {
             const qty = parseFloat(item.quantity)
@@ -409,81 +522,97 @@ export async function PUT(
         }
       }
 
+      // Write the supplier balance reversal AFTER the stock reversal, so the
+      // stock locks of 11a-11d are already held before this INSERT touches
+      // tenant_usage (LOCK_ORDER 12) (review round 3, HIGH #2).
+      if (supplierReversal) {
+        await tx.update(suppliers)
+          .set({ balance: toDbAmount(supplierReversal.newBalanceStr, currency, { integerDigits: 11 }) })
+          .where(and(eq(suppliers.id, supplierReversal.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+
+        await tx.insert(supplierBalanceAudit).values({
+          tenantId: session.user.tenantId,
+          supplierId: supplierReversal.supplierId,
+          type: 'cancel',
+          amount: toDbAmount(subMoney('0', supplierReversal.unpaidStr, currency), currency, { integerDigits: 11 }),
+          previousBalance: toDbAmount(supplierReversal.previousBalanceStr, currency, { integerDigits: 11 }),
+          newBalance: toDbAmount(supplierReversal.newBalanceStr, currency, { integerDigits: 11 }),
+          referenceType: 'purchase',
+          referenceId: currentPurchase.id,
+          notes: `Purchase ${currentPurchase.purchaseNo} cancelled - unpaid balance reversed`,
+          createdBy: session.user.id,
+        })
+      }
+
+      const [updated] = await tx.update(purchases)
+        .set(updateData)
+        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
+        .returning()
+
       // Revert linked PO: reverse received quantities and update status
-      let purchaseOrderId: string | null = null
       let purchaseOrderBranchId: string | null = null
-      if (currentPurchase.purchaseOrderId) {
-        purchaseOrderId = currentPurchase.purchaseOrderId
-
-        // Get invoice items to know how much to reverse
-        const invoiceItemsList = await tx
-          .select({ itemId: purchaseItems.itemId, quantity: purchaseItems.quantity })
-          .from(purchaseItems)
-          .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
-
-        // Build a map of itemId Ã¢â€ â€™ total invoice qty to reverse
-        const reverseMap = new Map<string, number>()
-        for (const ii of invoiceItemsList) {
-          if (ii.itemId) {
-            reverseMap.set(ii.itemId, (reverseMap.get(ii.itemId) || 0) + parseFloat(ii.quantity))
-          }
-        }
-
-        // Get PO items and reverse received quantities
-        const poItems = await tx
-          .select({
-            id: purchaseOrderItems.id,
-            itemId: purchaseOrderItems.itemId,
-            quantity: purchaseOrderItems.quantity,
-            receivedQuantity: purchaseOrderItems.receivedQuantity,
-          })
-          .from(purchaseOrderItems)
-          .where(and(eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
-
-        let totalOrdered = 0
-        let totalReceived = 0
-
-        for (const poItem of poItems) {
-          const reverseQty = poItem.itemId ? (reverseMap.get(poItem.itemId) || 0) : 0
-          const currentReceived = parseFloat(poItem.receivedQuantity || '0')
-          const newReceived = Math.max(0, currentReceived - reverseQty)
-
-          // Update the PO item's receivedQuantity
-          if (reverseQty > 0) {
-            await tx.update(purchaseOrderItems)
-              .set({ receivedQuantity: newReceived.toString() })
-              .where(and(eq(purchaseOrderItems.id, poItem.id), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
-
-            // Remove used qty from map so duplicate itemIds are handled one at a time
-            const remaining = reverseQty - (currentReceived - newReceived)
-            if (remaining > 0 && poItem.itemId) {
-              reverseMap.set(poItem.itemId, remaining)
-            } else if (poItem.itemId) {
-              reverseMap.delete(poItem.itemId)
+      if (purchaseOrderId) {
+        if (linkedOrder && structuredPoState) {
+          structuredPoState.invoices = structuredPoState.invoices.filter((h) => h.id !== id)
+          structuredPoState.billed = structuredPoState.billed.filter((b) => b.purchaseId !== id)
+          await progress(tx, scopeOf(session), linkedOrder, structuredPoState, currency)
+          purchaseOrderBranchId = linkedOrder.branchId
+        } else {
+          // Build a map of itemId → total invoice qty to reverse using locked lines
+          const reverseMap = new Map<string, number>()
+          for (const ii of purchaseItemsList) {
+            if (ii.itemId) {
+              reverseMap.set(ii.itemId, (reverseMap.get(ii.itemId) || 0) + parseFloat(ii.quantity))
             }
           }
 
-          totalOrdered += parseFloat(poItem.quantity)
-          totalReceived += newReceived
-        }
+          let totalOrdered = 0
+          let totalReceived = 0
 
-        let revertStatus: 'confirmed' | 'partially_received' | 'fully_received'
-        if (totalReceived >= totalOrdered && totalOrdered > 0) {
-          revertStatus = 'fully_received'
-        } else if (totalReceived > 0) {
-          revertStatus = 'partially_received'
-        } else {
-          revertStatus = 'confirmed'
-        }
+          for (const poItem of poItems) {
+            const reverseQty = poItem.itemId ? (reverseMap.get(poItem.itemId) || 0) : 0
+            const currentReceived = parseFloat(poItem.receivedQuantity || '0')
+            const newReceived = Math.max(0, currentReceived - reverseQty)
 
-        const [revertedOrder] = await tx.update(purchaseOrders)
-          .set({ status: revertStatus, updatedAt: new Date() })
-          .where(and(eq(purchaseOrders.id, purchaseOrderId), eq(purchaseOrders.tenantId, session.user.tenantId)))
-          .returning({ branchId: purchaseOrders.branchId })
-        purchaseOrderBranchId = revertedOrder?.branchId ?? null
+            // Update the PO item's receivedQuantity
+            if (reverseQty > 0) {
+              await tx.update(purchaseOrderItems)
+                .set({ receivedQuantity: newReceived.toString() })
+                .where(and(eq(purchaseOrderItems.id, poItem.id), eq(purchaseOrderItems.tenantId, session.user.tenantId)))
+
+              // Remove used qty from map so duplicate itemIds are handled one at a time
+              const remaining = reverseQty - (currentReceived - newReceived)
+              if (remaining > 0 && poItem.itemId) {
+                reverseMap.set(poItem.itemId, remaining)
+              } else if (poItem.itemId) {
+                reverseMap.delete(poItem.itemId)
+              }
+            }
+
+            totalOrdered += parseFloat(poItem.quantity)
+            totalReceived += newReceived
+          }
+
+          let revertStatus: 'confirmed' | 'partially_received' | 'fully_received'
+          if (totalReceived >= totalOrdered && totalOrdered > 0) {
+            revertStatus = 'fully_received'
+          } else if (totalReceived > 0) {
+            revertStatus = 'partially_received'
+          } else {
+            revertStatus = 'confirmed'
+          }
+
+          const [revertedOrder] = await tx.update(purchaseOrders)
+            .set({ status: revertStatus, updatedAt: new Date() })
+            .where(and(eq(purchaseOrders.id, purchaseOrderId), eq(purchaseOrders.tenantId, session.user.tenantId)))
+            .returning({ branchId: purchaseOrders.branchId })
+          purchaseOrderBranchId = revertedOrder?.branchId ?? null
+        }
       }
 
-      // Reverse GL entries for this purchase (non-blocking)
+      // Reverse GL entries for this purchase (non-blocking). Strictly last, so
+      // chart_of_accounts (LOCK_ORDER 13) is always acquired after every stock
+      // lock (review round 3, HIGH #3).
       if (currentPurchase.status !== 'draft') {
         try {
           await postVoidToGL(tx, session.user.tenantId, 'purchase', id)
@@ -491,11 +620,6 @@ export async function PUT(
           logError('api/purchases/[id]', glError)
         }
       }
-
-      const [updated] = await tx.update(purchases)
-        .set(updateData)
-        .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
-        .returning()
 
       return { data: updated, tenantId: session.user.tenantId, userId: session.user.id, supplierId: currentPurchase.supplierId, purchaseOrderId, purchaseOrderBranchId }
     })
@@ -1127,166 +1251,146 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
-    if (currentPurchase.status !== 'draft' && currentPurchase.status !== 'pending') {
-      return { error: NextResponse.json({ error: 'Only draft or pending purchases can be deleted. Cancel the purchase instead.' }, { status: 400 }) }
+    if (currentPurchase.status !== 'draft') {
+      return { error: NextResponse.json({ error: 'Only draft purchases can be deleted. Cancel the purchase instead.' }, { status: 400 }) }
     }
 
-    if (parseFloat(currentPurchase.paidAmount) > 0) {
+    if (compareMoney(currentPurchase.paidAmount, '0', currency) > 0) {
       return { error: NextResponse.json({ error: 'Cannot delete purchase with payments. Cancel the purchase instead.' }, { status: 400 }) }
     }
 
-    // Reverse supplier balance with audit trail (only if submitted, not draft)
-    if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && compareMoney(currentPurchase.total, '0', currency) > 0) {
-      // Get current supplier balance BEFORE update
-      const [currentSupplier] = await tx
-        .select({ balance: suppliers.balance })
-        .from(suppliers)
-        .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
-        .for('update')
+    const draftItems = await tx
+      .select()
+      .from(purchaseItems)
+      .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
+      .orderBy(purchaseItems.id)
+      .for('update')
 
-      const previousBalanceStr = currentSupplier?.balance || '0'
-      const newBalanceStr = subMoney(previousBalanceStr, currentPurchase.total, currency)
+    const itemIds = draftItems.map((line) => line.id)
+    const refuseNonStandalone = () => ({
+      error: NextResponse.json({ error: 'Only standalone unposted draft purchases can be deleted. Cancel the purchase instead.' }, { status: 400 }),
+    })
 
-      await tx.update(suppliers)
-        .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-        .where(and(eq(suppliers.id, currentPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
-
-      // Create audit record
-      await tx.insert(supplierBalanceAudit).values({
-        tenantId: session.user.tenantId,
-        supplierId: currentPurchase.supplierId,
-        type: 'delete',
-        amount: toDbAmount(subMoney('0', currentPurchase.total, currency), currency, { integerDigits: 11 }),
-        previousBalance: toDbAmount(previousBalanceStr, currency, { integerDigits: 11 }),
-        newBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
-        referenceType: 'purchase',
-        referenceId: currentPurchase.id,
-        notes: `Purchase ${currentPurchase.purchaseNo} deleted - balance reversed`,
-        createdBy: session.user.id,
-      })
+    if (
+      currentPurchase.purchaseOrderId != null
+      || currentPurchase.poCommandId != null
+      || currentPurchase.isReturn
+      || currentPurchase.returnAgainst != null
+    ) {
+      return refuseNonStandalone()
     }
 
-    // Station 1.8: the reversal movements of this deletion come from the
-    // stock location the goods went in, and that stock location has to sit
-    // on the branch of the invoice itself.
-    let deletionBranchId: string | null = currentPurchase.branchId
-    try {
-      if (currentPurchase.warehouseId) {
-        // Station 1.8: a historical invoice is deleted on the branch it was
-        // stamped with. A branch that was deactivated in the meantime does
-        // not stop the reversal (spec section 5).
-        const warehouseBranchId = await currentBranchOfWarehouse(
-          tx,
-          session.user.tenantId,
-          currentPurchase.warehouseId
-        )
-        assertStampsAgree(
-          currentPurchase.branchId,
-          warehouseBranchId,
-          'The stock location of this invoice is on another branch than the invoice itself.'
-        )
-        deletionBranchId = currentPurchase.branchId
-      }
-    } catch (error) {
-      const conflict = hierarchyErrorResponse(error)
-      if (conflict) return { error: conflict }
-      throw error
+    if (draftItems.some((line) =>
+      line.stockPosted === true
+      || line.purchaseOrderItemId != null
+      || line.purchaseReceiptItemId != null
+      || line.allocatedComponents != null
+    )) {
+      return refuseNonStandalone()
     }
 
-    // Reverse stock if items were added to inventory
-    const existingMovements = await tx
+    const tenantId = session.user.tenantId
+
+    const [payment] = await tx
+      .select({ id: purchasePayments.id })
+      .from(purchasePayments)
+      .where(and(eq(purchasePayments.tenantId, tenantId), eq(purchasePayments.purchaseId, id)))
+      .limit(1)
+    if (payment) return refuseNonStandalone()
+
+    const [movement] = await tx
       .select({ id: stockMovements.id })
       .from(stockMovements)
       .where(and(
-        eq(stockMovements.tenantId, session.user.tenantId),
-        eq(stockMovements.referenceType, 'purchase'),
-        eq(stockMovements.referenceId, id),
-        eq(stockMovements.type, 'in')
+        eq(stockMovements.tenantId, tenantId),
+        itemIds.length > 0
+          ? or(
+              and(eq(stockMovements.referenceType, 'purchase'), eq(stockMovements.referenceId, id)),
+              inArray(stockMovements.purchaseItemId, itemIds),
+            )
+          : and(eq(stockMovements.referenceType, 'purchase'), eq(stockMovements.referenceId, id)),
       ))
       .limit(1)
+    if (movement) return refuseNonStandalone()
 
-    if (existingMovements.length > 0 && currentPurchase.warehouseId) {
-      const purchaseItemsList = await tx
-        .select()
-        .from(purchaseItems)
-        .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
-
-      for (const item of purchaseItemsList) {
-        if (item.itemId) {
-          const qty = parseFloat(item.quantity)
-
-          const [existingStock] = await tx
-            .select()
-            .from(warehouseStock)
-            .where(and(
-              eq(warehouseStock.tenantId, session.user.tenantId),
-              eq(warehouseStock.warehouseId, currentPurchase.warehouseId),
-              eq(warehouseStock.itemId, item.itemId)
-            ))
-            .for('update')
-
-          if (existingStock) {
-            await tx.update(warehouseStock)
-              .set({
-                currentStock: sql`GREATEST(0, ${warehouseStock.currentStock} - ${qty})`,
-                updatedAt: new Date(),
-              })
-              .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
-          }
-
-          // Station 1.9, K6: the movement lands in the branch of its own
-          // stock location, so that branch has to be inside the scope of the
-          // person.
-          requireBranchAccess(scopeOf(session), deletionBranchId)
-
-          await tx.insert(stockMovements).values(stockMovementInsert({
-            tenantId: session.user.tenantId,
-            warehouseId: currentPurchase.warehouseId,
-            itemId: item.itemId,
-            type: 'out',
-            quantity: qty.toString(),
-            // Station 1.8: the reversal carries the branch of its own stock
-            // location.
-            branchId: deletionBranchId,
-            notes: `Purchase ${currentPurchase.purchaseNo} deleted - reversal`,
-            referenceType: 'purchase',
-            referenceId: currentPurchase.id,
-            createdBy: session.user.id,
-          }))
-        }
-      }
-    }
-
-    // Reverse GL entries for this purchase (non-blocking)
-    if (currentPurchase.status !== 'draft') {
-      try {
-        await postVoidToGL(tx, session.user.tenantId, 'purchase', id)
-      } catch (glError) {
-        logError('api/purchases/[id]', glError)
-      }
-    }
-
-    // Delete stock movements for this purchase
-    await tx.delete(stockMovements)
+    const [cost] = await tx
+      .select({ id: itemCostHistory.id })
+      .from(itemCostHistory)
       .where(and(
-        eq(stockMovements.tenantId, session.user.tenantId),
-        eq(stockMovements.referenceType, 'purchase'),
-        eq(stockMovements.referenceId, id)
+        eq(itemCostHistory.tenantId, tenantId),
+        itemIds.length > 0
+          ? or(eq(itemCostHistory.referenceId, id), inArray(itemCostHistory.purchaseItemId, itemIds))
+          : eq(itemCostHistory.referenceId, id),
       ))
+      .limit(1)
+    if (cost) return refuseNonStandalone()
+
+    const [serialMovement] = await tx
+      .select({ id: serialNumberMovements.id })
+      .from(serialNumberMovements)
+      .where(and(
+        eq(serialNumberMovements.tenantId, tenantId),
+        itemIds.length > 0
+          ? or(
+              and(eq(serialNumberMovements.referenceType, 'purchase'), eq(serialNumberMovements.referenceId, id)),
+              inArray(serialNumberMovements.purchaseItemId, itemIds),
+            )
+          : and(eq(serialNumberMovements.referenceType, 'purchase'), eq(serialNumberMovements.referenceId, id)),
+      ))
+      .limit(1)
+    if (serialMovement) return refuseNonStandalone()
+
+    const [audit] = await tx
+      .select({ id: supplierBalanceAudit.id })
+      .from(supplierBalanceAudit)
+      .where(and(
+        eq(supplierBalanceAudit.tenantId, tenantId),
+        eq(supplierBalanceAudit.referenceType, 'purchase'),
+        eq(supplierBalanceAudit.referenceId, id),
+      ))
+      .limit(1)
+    if (audit) return refuseNonStandalone()
+
+    const [glEntry] = await tx
+      .select({ id: glEntries.id })
+      .from(glEntries)
+      .where(and(
+        eq(glEntries.tenantId, tenantId),
+        eq(glEntries.voucherType, 'purchase'),
+        eq(glEntries.voucherId, id),
+      ))
+      .limit(1)
+    if (glEntry) return refuseNonStandalone()
+
+    const [childPurchase] = await tx
+      .select({ id: purchases.id })
+      .from(purchases)
+      .where(and(
+        eq(purchases.tenantId, tenantId),
+        eq(purchases.returnAgainst, id),
+      ))
+      .limit(1)
+    if (childPurchase) return refuseNonStandalone()
+
+    const [supplierCost] = await tx
+      .select({ id: itemSupplierCosts.id })
+      .from(itemSupplierCosts)
+      .where(and(
+        eq(itemSupplierCosts.tenantId, tenantId),
+        eq(itemSupplierCosts.lastPurchaseId, id),
+      ))
+      .limit(1)
+    if (supplierCost) return refuseNonStandalone()
 
     // Delete items
     await tx.delete(purchaseItems)
       .where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.tenantId, session.user.tenantId)))
 
-    // Delete payments (should be none)
-    await tx.delete(purchasePayments)
-      .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, session.user.tenantId)))
-
     // Delete purchase
     await tx.delete(purchases)
       .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
 
-    return { data: { success: true }, tenantId: session.user.tenantId, supplierId: currentPurchase.supplierId, branchId: currentPurchase.branchId }
+    return { data: { success: true }, tenantId: session.user.tenantId, branchId: currentPurchase.branchId }
   })
 
   if (!result) {
@@ -1297,10 +1401,6 @@ export async function DELETE(
   }
 
   logAndBroadcast(result.tenantId, 'purchase', 'deleted', id, { branchIds: [result.branchId] })
-  if (result.supplierId) {
-    logAndBroadcast(result.tenantId, 'supplier', 'updated', result.supplierId)
-  }
-  logAndBroadcast(result.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.branchId] })
 
   return NextResponse.json(result.data)
   } catch (error) {

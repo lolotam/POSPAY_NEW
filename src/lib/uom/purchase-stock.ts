@@ -4,11 +4,12 @@ import { items, itemCostHistory, itemSerialNumbers, itemSupplierCosts, serialNum
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { assertResultingBalance, formatBaseQuantity } from './quantity'
-import { check, mills, unitCost, weightedCost, zero, type Share } from './cost'
+import { check, evidence, mills, money, unitCost, weightedCost, zero, type Share } from './cost'
+import { calculateBaseCost, minorFromAmount as minor, roundHalfUpRatio } from './money'
 import { uomError } from './errors'
 import { assertUniqueSerialIds, expectedWholeSerialCount, validatePhysicalSerials } from './serials'
 import { acquireUomNamespaceLocks } from './locks'
-import { lockItems } from './purchase'
+import { commercial, lockItems } from './purchase'
 import type { UomQueryable } from './resolve'
 
 export type Posting = Share & {
@@ -88,5 +89,236 @@ export async function supplierCosts(db: TenantDb, tenantId: string, supplierId: 
       .onConflictDoUpdate({ target: [itemSupplierCosts.tenantId, itemSupplierCosts.itemId, itemSupplierCosts.supplierId],
         setWhere: eq(itemSupplierCosts.tenantId, tenantId),
         set: { ...fields, updatedAt: new Date(), totalPurchasedQty: sql`${itemSupplierCosts.totalPurchasedQty} + ${quantity}` } })
+  }
+}
+
+export type ReversalLine = {
+  id: string
+  itemId: string
+  quantity: string
+  baseQuantity: string | null
+  unitPrice: string
+  total: string
+  allocatedComponents: unknown
+  stockPosted: boolean | null
+}
+
+export async function reversePurchaseStock(
+  db: TenantDb,
+  scope: BranchScope,
+  site: Location,
+  lines: ReversalLine[],
+  purchaseId: string,
+  purchaseNo: string,
+  actor: string,
+  currency: string,
+) {
+  const eligible = lines.filter(line => line.stockPosted !== false)
+  if (!eligible.length) return
+  const { tenantId, branchId, warehouseId, supplierId } = site
+  requireBranchAccess(scope, branchId)
+  const itemIds = [...new Set(eligible.map(line => line.itemId))].sort()
+  const lineIds = eligible.map(line => line.id)
+
+  // Phase 1 - lock and validate only (LOCK_ORDER 11a items, 11c warehouse_stock,
+  // 11d serials) before a single INSERT fires track_storage / tenant_usage (12).
+  const lockedItems = await db.select().from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+    .orderBy(items.id).for('update')
+  const itemMap = new Map(lockedItems.map(row => [row.id, row]))
+  if (itemMap.size !== itemIds.length) throw uomError('UOM_REFERENCE_INVALID')
+
+  const lockedStocks = await db.select().from(warehouseStock)
+    .where(and(
+      eq(warehouseStock.tenantId, tenantId),
+      eq(warehouseStock.warehouseId, warehouseId),
+      inArray(warehouseStock.itemId, itemIds),
+    ))
+    .orderBy(warehouseStock.itemId).for('update')
+  const stockMap = new Map(lockedStocks.map(row => [row.itemId, row]))
+
+  const postedSerialMoves = await db
+    .select({
+      purchaseItemId: serialNumberMovements.purchaseItemId,
+      serialNumberId: serialNumberMovements.serialNumberId,
+    })
+    .from(serialNumberMovements)
+    .where(and(
+      eq(serialNumberMovements.tenantId, tenantId),
+      eq(serialNumberMovements.referenceType, 'purchase'),
+      eq(serialNumberMovements.referenceId, purchaseId),
+      inArray(serialNumberMovements.purchaseItemId, lineIds),
+    ))
+
+  const serialIdsByLine = new Map<string, string[]>()
+  for (const move of postedSerialMoves) {
+    const purchaseItemId = move.purchaseItemId
+    if (!purchaseItemId) continue
+    const bucket = serialIdsByLine.get(purchaseItemId) ?? []
+    if (!bucket.includes(move.serialNumberId)) bucket.push(move.serialNumberId)
+    serialIdsByLine.set(purchaseItemId, bucket)
+  }
+  for (const bucket of serialIdsByLine.values()) bucket.sort()
+  const allSerialIds = [...new Set(postedSerialMoves.map(move => move.serialNumberId))].sort()
+
+  const serialMap = new Map<string, typeof itemSerialNumbers.$inferSelect>()
+  if (allSerialIds.length > 0) {
+    const lockedSerials = await db.select().from(itemSerialNumbers)
+      .where(and(eq(itemSerialNumbers.tenantId, tenantId), inArray(itemSerialNumbers.id, allSerialIds)))
+      .orderBy(itemSerialNumbers.id).for('update')
+    for (const row of lockedSerials) serialMap.set(row.id, row)
+  }
+
+  type PreparedEntry = {
+    line: ReversalLine
+    lineMills: bigint
+    eligibleCost: string
+    baseUnitPrice: string
+  }
+  type ReversalPlan = {
+    itemId: string
+    prepared: PreparedEntry[]
+    groupReverseMills: bigint
+    beforeMills: bigint
+    afterMills: bigint
+    after: string
+    currentCost: string
+    reversedCost: string
+  }
+  const allSerialMovementValues: Array<typeof serialNumberMovements.$inferInsert> = []
+  const plans: ReversalPlan[] = []
+
+  for (const itemId of itemIds) {
+    const item = itemMap.get(itemId)
+    if (!item) throw uomError('UOM_REFERENCE_INVALID')
+    const stock = stockMap.get(itemId)
+    const group = eligible.filter(line => line.itemId === itemId)
+    const prepared: PreparedEntry[] = []
+    let groupReverseMills = zero
+    let groupEligibleMinor = zero
+    for (const line of group) {
+      const baseQtyText = line.baseQuantity ?? line.quantity
+      const lineMills = mills(baseQtyText)
+      let eligibleCost: string
+      let baseUnitPrice: string
+      if (line.allocatedComponents != null) {
+        const value = evidence(line.allocatedComponents, currency, line.total)
+        eligibleCost = value.eligibleCost
+        baseUnitPrice = unitCost({ quantity: baseQtyText, value }).amount
+      } else {
+        eligibleCost = commercial(line, line.quantity, currency)
+        baseUnitPrice = calculateBaseCost({
+          commercialValueMinor: minor(eligibleCost, currency),
+          baseMills: lineMills,
+          currency,
+        }).amount
+      }
+      const lineSerialIds = serialIdsByLine.get(line.id) ?? []
+      for (const sid of lineSerialIds) {
+        const serial = serialMap.get(sid)
+        if (!serial || serial.status !== 'available' || serial.warehouseId !== warehouseId || serial.itemId !== itemId) {
+          throw uomError('UOM_SERIAL_INVALID')
+        }
+        allSerialMovementValues.push({
+          tenantId,
+          purchaseItemId: line.id,
+          referenceType: 'purchase_cancellation',
+          referenceId: purchaseId,
+          serialNumberId: sid,
+          fromStatus: 'available' as const,
+          toStatus: 'returned' as const,
+          fromWarehouseId: warehouseId,
+          changedBy: actor,
+          notes: `Purchase ${purchaseNo} cancelled - reversal`,
+        })
+      }
+      prepared.push({ line, lineMills, eligibleCost, baseUnitPrice })
+      groupReverseMills += lineMills
+      groupEligibleMinor += minor(eligibleCost, currency)
+    }
+    const beforeMills = mills(stock?.currentStock ?? '0')
+    if (beforeMills < groupReverseMills) throw uomError('INSUFFICIENT_STOCK')
+    const afterMills = assertResultingBalance(beforeMills, -groupReverseMills).mills
+    const after = formatBaseQuantity(afterMills)
+    const currentCost = item.costPrice ?? '0'
+    let reversedCost: string
+    if (afterMills > zero) {
+      const remainder = beforeMills * minor(currentCost, currency) - groupEligibleMinor * BigInt(1000)
+      reversedCost = remainder > zero
+        ? money(roundHalfUpRatio(remainder, afterMills), currency)
+        : money(zero, currency)
+    } else {
+      reversedCost = money(zero, currency)
+    }
+    plans.push({ itemId, prepared, groupReverseMills, beforeMills, afterMills, after, currentCost, reversedCost })
+  }
+
+  // Phase 2 - all DB writes happen after every lock of 11a-11d is held.
+  if (allSerialIds.length > 0) {
+    await db.update(itemSerialNumbers)
+      .set({ status: 'returned', updatedAt: new Date() })
+      .where(and(eq(itemSerialNumbers.tenantId, tenantId), inArray(itemSerialNumbers.id, allSerialIds)))
+    await db.insert(serialNumberMovements).values(allSerialMovementValues)
+  }
+
+  for (const plan of plans) {
+    const { itemId, prepared, groupReverseMills, beforeMills, after, currentCost, reversedCost } = plan
+    if (groupReverseMills > zero) {
+      await db.update(warehouseStock)
+        .set({ currentStock: after, updatedAt: new Date() })
+        .where(and(
+          eq(warehouseStock.tenantId, tenantId),
+          eq(warehouseStock.itemId, itemId),
+          eq(warehouseStock.warehouseId, warehouseId),
+        ))
+      await db.update(items)
+        .set({ costPrice: reversedCost })
+        .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId)))
+    }
+    for (const entry of prepared) {
+      await db.insert(stockMovements).values(stockMovementInsert({
+        tenantId,
+        purchaseItemId: entry.line.id,
+        referenceType: 'purchase',
+        referenceId: purchaseId,
+        itemId,
+        warehouseId,
+        branchId,
+        type: 'out',
+        quantity: formatBaseQuantity(entry.lineMills),
+        createdBy: actor,
+        notes: `Purchase ${purchaseNo} cancelled - reversal`,
+      }))
+      await db.insert(itemCostHistory).values({
+        tenantId,
+        purchaseItemId: entry.line.id,
+        referenceId: purchaseId,
+        referenceNo: purchaseNo,
+        supplierId,
+        itemId,
+        source: 'purchase_cancellation',
+        previousCostPrice: currentCost,
+        newCostPrice: reversedCost,
+        purchasePrice: entry.baseUnitPrice,
+        quantity: formatBaseQuantity(entry.lineMills),
+        commercialValue: entry.eligibleCost,
+        stockBefore: formatBaseQuantity(beforeMills),
+        stockAfter: after,
+        notes: `Cost reversed due to cancellation of ${purchaseNo}`,
+        createdBy: actor,
+      })
+    }
+    if (supplierId && groupReverseMills > zero) {
+      await db.update(itemSupplierCosts)
+        .set({
+          totalPurchasedQty: sql`GREATEST(0, ${itemSupplierCosts.totalPurchasedQty} - ${formatBaseQuantity(groupReverseMills)})`,
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(itemSupplierCosts.tenantId, tenantId),
+          eq(itemSupplierCosts.itemId, itemId),
+          eq(itemSupplierCosts.supplierId, supplierId),
+        ))
+    }
   }
 }

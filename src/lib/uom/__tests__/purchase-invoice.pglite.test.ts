@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { purchasing, req, result, v1, ctx } from '../test-support/purchasing'
 import { seedReferenceFixture, asAppUser } from '../test-support/fixtures'
 import { POST as purchase } from '@/app/api/purchases/route'
-import { GET as read, PUT as submit } from '@/app/api/purchases/[id]/route'
+import { GET as read, PUT as submit, DELETE as removePurchase } from '@/app/api/purchases/[id]/route'
 import { DELETE as remove, PUT as edit } from '@/app/api/purchases/[id]/items/[itemId]/route'
 import { POST as append } from '@/app/api/purchases/[id]/items/route'
 import { POST as receive } from '@/app/api/purchase-orders/[id]/receive/route'
@@ -305,4 +305,180 @@ test('B2/12 commercialLines preserve historical commercial terms and source iden
       expect((await pg.query('select id from item_supplier_costs where tenant_id=$1 and item_id=$2', [a.tenantId, w.itemId])).rows).toEqual([])
       expect((await pg.query('select id from purchase_items where tenant_id=$1 and purchase_id=$2', [a.tenantId, billed.purchase.id])).rows).toEqual([])
     })
+  }), 240000)
+
+test('Codex P1 #1 direct carton purchase cancellation from zero stock reverses base stock, cost history, and supplier stats', () =>
+  purchasing(async ({ doc, line, w, sql }) => {
+    const created = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    const submitted = await result(submit(req({ status: 'pending' }), ctx(created.id)))
+    expect(submitted.total).toBe('12.000')
+    const view = await result(read(req(), ctx(created.id)))
+    const purchaseLine = view.items[0] as { id: string }
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+    expect(await sql(
+      "select source, purchase_item_id from item_cost_history where tenant_id=$1 and reference_id=$2 and source='purchase'",
+      created.id,
+    )).toEqual([{ source: 'purchase', purchase_item_id: purchaseLine.id }])
+
+    const cancelRes = await submit(req({ status: 'cancelled', cancellationReason: 'codex-p1-cancel' }), ctx(created.id))
+    if (!cancelRes) throw new Error('Expected response')
+    expect(cancelRes.status).toBe(200)
+
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '0.000' }])
+    expect(await sql(
+      "select type, quantity, purchase_item_id from stock_movements where tenant_id=$1 and reference_type='purchase' and reference_id=$2 and type='out'",
+      created.id,
+    )).toEqual([{ type: 'out', quantity: '48.000', purchase_item_id: purchaseLine.id }])
+    expect(await sql(
+      "select source, purchase_item_id, quantity, purchase_price, commercial_value from item_cost_history where tenant_id=$1 and reference_id=$2 and source='purchase_cancellation'",
+      created.id,
+    )).toEqual([{
+      source: 'purchase_cancellation',
+      purchase_item_id: purchaseLine.id,
+      quantity: '48.000',
+      purchase_price: '0.250',
+      commercial_value: '12.000',
+    }])
+    expect(await sql('select cost_price from items where tenant_id=$1 and id=$2', w.itemId))
+      .toEqual([{ cost_price: '0.000' }])
+    expect(await sql(
+      'select total_purchased_qty from item_supplier_costs where tenant_id=$1 and item_id=$2 and supplier_id=$3',
+      w.itemId,
+      doc.supplierId,
+    )).toEqual([{ total_purchased_qty: '0.000' }])
+  }), 240000)
+
+test('Codex P1 #1 direct carton purchase cancellation with pre-existing stock restores rounded weighted-average cost', () =>
+  purchasing(async ({ doc, line, w, sql }) => {
+    await sql('update warehouse_stock set current_stock=$2 where tenant_id=$1 and item_id=$3', '10.000', w.itemId)
+    await sql('update items set cost_price=$2 where tenant_id=$1 and id=$3', '0.400', w.itemId)
+
+    const created = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    await result(submit(req({ status: 'pending' }), ctx(created.id)))
+    // Weighted average: (10000 * 400 + 12000 * 1000) / 58000 = 275.862... -> 0.276
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '58.000' }])
+    expect(await sql('select cost_price from items where tenant_id=$1 and id=$2', w.itemId))
+      .toEqual([{ cost_price: '0.276' }])
+
+    const cancelRes = await submit(req({ status: 'cancelled', cancellationReason: 'codex-p1-weighted-cancel' }), ctx(created.id))
+    if (!cancelRes) throw new Error('Expected response')
+    expect(cancelRes.status).toBe(200)
+
+    // Inverse weighted average in reversePurchaseStock: (58000 * 276 - 12000 * 1000) / 10000 = 400.8 -> 0.401
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '10.000' }])
+    expect(await sql('select cost_price from items where tenant_id=$1 and id=$2', w.itemId))
+      .toEqual([{ cost_price: '0.401' }])
+  }), 240000)
+
+test('Codex P1 #1 direct carton purchase cancellation refuses when stock has been consumed', () =>
+  purchasing(async ({ doc, line, w, sql }) => {
+    const created = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    await result(submit(req({ status: 'pending' }), ctx(created.id)))
+    await sql('update warehouse_stock set current_stock=$2 where tenant_id=$1 and item_id=$3', '10.000', w.itemId)
+
+    await result(submit(req({ status: 'cancelled', cancellationReason: 'codex-p1-consumed' }), ctx(created.id)), 400, 'INSUFFICIENT_STOCK')
+
+    expect(await sql('select status from purchases where tenant_id=$1 and id=$2', created.id))
+      .toEqual([{ status: 'pending' }])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '10.000' }])
+    expect(await sql(
+      "select id from stock_movements where tenant_id=$1 and reference_type='purchase' and reference_id=$2 and type='out'",
+      created.id,
+    )).toEqual([])
+  }), 240000)
+
+test('Codex P1 #1 receipt-backed structured PO invoice cancellation preserves stock and receipt and restores billable allowance', () =>
+  purchasing(async ({ po, line, w, sql }) => {
+    const o = await po({ ...line, quantity: '2' })
+    const { receivedItems: [receivedLine] } = await result(o.accept({ ...o.entry, receivedQuantity: '2' }))
+    const billed = await result(o.bill([{ purchaseReceiptItemId: receivedLine.id, baseQuantity: '48' }]))
+    expect((await o.reload()).status).toBe('invoice_created')
+
+    const stockBefore = await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId)
+    const poItemBefore = await sql(
+      'select received_quantity, received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      o.entry.itemId,
+    )
+
+    const cancelRes = await submit(req({ status: 'cancelled', cancellationReason: 'codex-p1-po-invoice-cancel' }), ctx(billed.purchase.id))
+    if (!cancelRes) throw new Error('Expected response')
+    expect(cancelRes.status).toBe(200)
+
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual(stockBefore)
+    expect(await sql(
+      'select received_quantity, received_base_quantity from purchase_order_items where tenant_id=$1 and id=$2',
+      o.entry.itemId,
+    )).toEqual(poItemBefore)
+
+    const reloaded = await o.reload()
+    expect(reloaded.status).toBe('fully_received')
+    expect(reloaded.items[0]).toMatchObject({ billableBaseQuantity: '48.000', billableValue: '12.000' })
+
+    const rebilled = await result(o.bill([{ purchaseReceiptItemId: receivedLine.id, baseQuantity: '48' }]))
+    expect(rebilled.purchase.id).not.toBe(billed.purchase.id)
+    expect((await o.reload()).status).toBe('invoice_created')
+  }), 240000)
+
+test('Codex P2 #3 DELETE /api/purchases/[id] refuses submitted and PO-linked drafts and deletes standalone unposted drafts', () =>
+  purchasing(async ({ doc, line, w, po, sql }) => {
+    // 1. Submitted direct purchase with item_cost_history.purchase_item_id FK row
+    const direct = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    await result(submit(req({ status: 'pending' }), ctx(direct.id)))
+    const directView = await result(read(req(), ctx(direct.id)))
+    const directLineId = (directView.items[0] as { id: string }).id
+    const costBefore = await sql(
+      'select id, purchase_item_id from item_cost_history where tenant_id=$1 and purchase_item_id=$2',
+      directLineId,
+    )
+    expect(costBefore).toHaveLength(1)
+
+    const deleteSubmittedRes = await removePurchase(req(), ctx(direct.id))
+    if (!deleteSubmittedRes) throw new Error('Expected response')
+    expect(deleteSubmittedRes.status).toBe(400)
+    expect(await sql('select id, status from purchases where tenant_id=$1 and id=$2', direct.id))
+      .toEqual([{ id: direct.id, status: 'pending' }])
+    expect(await sql('select id from purchase_items where tenant_id=$1 and purchase_id=$2', direct.id))
+      .toEqual([{ id: directLineId }])
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+    expect(await sql(
+      'select id, purchase_item_id from item_cost_history where tenant_id=$1 and purchase_item_id=$2',
+      directLineId,
+    )).toEqual(costBefore)
+
+    // 2. PO-linked draft purchase
+    const o = await po({ ...line, quantity: '1' })
+    const { receivedItems: [receivedLine] } = await result(o.accept({ ...o.entry, receivedQuantity: '1' }))
+    const poDraft = await result(purchase(v1({
+      ...doc,
+      purchaseOrderId: o.id,
+      items: [{ purchaseReceiptItemId: receivedLine.id, baseQuantity: '24' }],
+    }, randomUUID())))
+    expect(poDraft.status).toBe('draft')
+
+    const deletePoDraftRes = await removePurchase(req(), ctx(poDraft.id))
+    if (!deletePoDraftRes) throw new Error('Expected response')
+    expect(deletePoDraftRes.status).toBe(400)
+    expect(await sql('select id, status, purchase_order_id from purchases where tenant_id=$1 and id=$2', poDraft.id))
+      .toEqual([{ id: poDraft.id, status: 'draft', purchase_order_id: o.id }])
+    expect(await sql('select id from purchase_items where tenant_id=$1 and purchase_id=$2', poDraft.id))
+      .toHaveLength(1)
+
+    // 3. Clean standalone unposted draft purchase
+    const standalone = await result(purchase(v1({ ...doc, items: [{ ...line, quantity: '2' }] })))
+    expect(standalone.status).toBe('draft')
+    expect(await sql('select paid_amount from purchases where tenant_id=$1 and id=$2', standalone.id))
+      .toEqual([{ paid_amount: '0.000' }])
+
+    const deleteStandaloneRes = await removePurchase(req(), ctx(standalone.id))
+    if (!deleteStandaloneRes) throw new Error('Expected response')
+    expect(deleteStandaloneRes.status).toBe(200)
+    expect(await sql('select id from purchases where tenant_id=$1 and id=$2', standalone.id)).toEqual([])
+    expect(await sql('select id from purchase_items where tenant_id=$1 and purchase_id=$2', standalone.id)).toEqual([])
   }), 240000)
