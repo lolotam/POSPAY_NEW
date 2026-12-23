@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { useState } from 'react'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { assertTouchTargets, mount, reply } from '../../attendance/test-support'
 import { PayrollPendingItems } from '../../leave/PayrollPendingItems'
@@ -781,8 +781,6 @@ describe('SalonPayrollReviewPanel', () => {
     'review panel preserves unsaved checkbox selection on cloned slips at the same reviewVersion and re-syncs when reviewVersion advances in %s',
     async (locale: Locale) => {
       const copy = LOCALE_COPY[locale]
-      let updateState!: (next: { reviewVersion: number; slips: SalonReviewSlipItem[] }) => void
-
       function SyncHarness() {
         const [state, setState] = useState<{
           reviewVersion: number
@@ -791,17 +789,42 @@ describe('SalonPayrollReviewPanel', () => {
           reviewVersion: 3,
           slips: makeProcessorSlips(),
         }))
-        updateState = setState
         return (
-          <SalonPayrollReviewPanel
-            runId="run-sync"
-            runNo="PR-2026-12"
-            status="draft"
-            reviewVersion={state.reviewVersion}
-            currency="KWD"
-            slips={state.slips}
-            onReviewed={jest.fn()}
-          />
+          <>
+            <SalonPayrollReviewPanel
+              runId="run-sync"
+              runNo="PR-2026-12"
+              status="draft"
+              reviewVersion={state.reviewVersion}
+              currency="KWD"
+              slips={state.slips}
+              onReviewed={jest.fn()}
+            />
+            <button
+              type="button"
+              data-testid="sync-same-version"
+              onClick={() =>
+                setState({
+                  reviewVersion: 3,
+                  slips: JSON.parse(JSON.stringify(makeProcessorSlips())) as SalonReviewSlipItem[],
+                })
+              }
+            >
+              same
+            </button>
+            <button
+              type="button"
+              data-testid="sync-next-version"
+              onClick={() =>
+                setState({
+                  reviewVersion: 4,
+                  slips: JSON.parse(JSON.stringify(makeProcessorSlips())) as SalonReviewSlipItem[],
+                })
+              }
+            >
+              next
+            </button>
+          </>
         )
       }
 
@@ -814,24 +837,14 @@ describe('SalonPayrollReviewPanel', () => {
       fireEvent.click(uncheckedBox)
       expect(uncheckedBox).toBeChecked()
 
-      const clonedSameVersion = JSON.parse(
-        JSON.stringify(makeProcessorSlips()),
-      ) as SalonReviewSlipItem[]
-      act(() => {
-        updateState({ reviewVersion: 3, slips: clonedSameVersion })
-      })
+      fireEvent.click(screen.getByTestId('sync-same-version'))
       expect(
         screen.getByRole('checkbox', {
           name: copy.confirmLabel('Nadia', '2026-12-04'),
         }),
       ).toBeChecked()
 
-      const clonedNextVersion = JSON.parse(
-        JSON.stringify(makeProcessorSlips()),
-      ) as SalonReviewSlipItem[]
-      act(() => {
-        updateState({ reviewVersion: 4, slips: clonedNextVersion })
-      })
+      fireEvent.click(screen.getByTestId('sync-next-version'))
       await waitFor(() =>
         expect(
           screen.getByRole('checkbox', {
@@ -1399,16 +1412,22 @@ describe('SalonCreateRunDialog', () => {
         return reply({}, 404)
       })
 
-      let setDialogOpen!: (next: boolean) => void
       function ReopenHarness() {
         const [isOpen, setIsOpen] = useState(true)
-        setDialogOpen = setIsOpen
         return (
-          <SalonCreateRunDialog
-            open={isOpen}
-            onClose={() => setIsOpen(false)}
-            onCreated={onCreated}
-          />
+          <>
+            <SalonCreateRunDialog
+              open={isOpen}
+              onClose={() => setIsOpen(false)}
+              onCreated={onCreated}
+            />
+            <button type="button" data-testid="close-dialog" onClick={() => setIsOpen(false)}>
+              close
+            </button>
+            <button type="button" data-testid="open-dialog" onClick={() => setIsOpen(true)}>
+              open
+            </button>
+          </>
         )
       }
 
@@ -1421,13 +1440,9 @@ describe('SalonCreateRunDialog', () => {
       fireEvent.click(deptCheckbox)
       expect(deptCheckbox).toBeChecked()
 
-      act(() => {
-        setDialogOpen(false)
-      })
+      fireEvent.click(screen.getByTestId('close-dialog'))
       failProfiles = true
-      act(() => {
-        setDialogOpen(true)
-      })
+      fireEvent.click(screen.getByTestId('open-dialog'))
 
       const alert = await screen.findByRole('alert')
       expect(alert).toHaveTextContent(copy.optionsLoadFailed)
