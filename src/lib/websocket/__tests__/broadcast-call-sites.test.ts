@@ -75,6 +75,8 @@ const ITEM_EXEMPT_HANDLERS: ReadonlySet<string> = new Set([
   'src/app/api/items/route.ts#POST',
   'src/app/api/items/[id]/route.ts#PUT',
   'src/app/api/items/[id]/route.ts#DELETE',
+  'src/app/api/items/[id]/units/route.ts#PUT',
+  'src/app/api/items/[id]/units/[unitId]/route.ts#DELETE',
   'src/app/api/items/[id]/image/route.ts#POST',
   'src/app/api/items/[id]/image/route.ts#DELETE',
   'src/app/api/items/[id]/compatibility/route.ts#POST',

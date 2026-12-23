@@ -1117,15 +1117,15 @@ interface PurchasePostingData {
   purchaseId: string
   invoiceNumber: string
   purchaseDate: string
-  subtotal: number
-  tax: number
+  subtotal: MoneyInput
+  tax: MoneyInput
   discount: number
-  total: number
+  total: MoneyInput
   amountPaid: number
   paymentMethod?: string
   supplierId?: string | null
   costCenterId?: string | null
-  taxBreakdown?: TaxBreakdownItem[]
+  taxBreakdown?: { accountId: string | null; amount: MoneyInput }[]
   isReturn?: boolean
 }
 
@@ -1171,7 +1171,7 @@ export async function postPurchaseToGL(
   const currency = await getTenantCurrency(tx, tenantId)
 
   // Build tax entries — per-account breakdown or single fallback (mirrors postSaleToGL pattern)
-  const taxEntries: { accountId: string; amount: number; remark: string }[] = []
+  const taxEntries: { accountId: string; amount: string; remark: string }[] = []
 
   if (data.taxBreakdown && data.taxBreakdown.length > 0) {
     // Group breakdown items by accountId (fallback to defaultTaxAccountId).
@@ -1186,19 +1186,16 @@ export async function postPurchaseToGL(
       byAccount.set(acctId, addMoney(byAccount.get(acctId) || '0', amount, currency))
     }
     for (const [acctId, amount] of byAccount) {
-      taxEntries.push({ accountId: acctId, amount: moneyNumber(amount, currency), remark: 'Input tax on purchase' })
+      taxEntries.push({ accountId: acctId, amount, remark: 'Input tax on purchase' })
     }
-  } else if (data.tax > 0 && config.defaultTaxAccountId) {
+  } else if (compareMoney(data.tax, '0', currency) > 0 && config.defaultTaxAccountId) {
     // Legacy single-account fallback
-    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyNumber(data.tax, currency), remark: 'Input tax on purchase' })
+    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyText(data.tax, currency), remark: 'Input tax on purchase' })
   }
 
   const totalTaxPosted = sumMoney(taxEntries.map((e) => e.amount), currency)
   // Net cost = total - all tax entries (ensures debits = credits)
-  const adjustedNetCost = moneyNumber(
-    subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
-    currency
-  )
+  const adjustedNetCost = subMoney(data.total, totalTaxPosted, currency)
 
   if (data.isReturn) {
     // Purchase return: reverse the original entries

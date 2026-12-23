@@ -14,6 +14,8 @@ import {
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { parseConversionFactor } from '@/lib/uom/decimal'
+import { convertToBaseExact, formatBaseQuantity, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { CancellationReasonModal, ItemModal, SupplierModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -42,6 +44,11 @@ interface PurchaseItem {
   unitPrice: string
   tax: string
   total: string
+  purchaseReceiptItemId?: string | null
+  purchaseOrderItemId?: string | null
+  baseQuantity?: string | null
+  conversionFactor?: string | null
+  unitCode?: string | null
 }
 
 interface Payment {
@@ -130,6 +137,11 @@ interface EditableItem {
   quantity: number
   unitPrice: number
   total: number
+  purchaseReceiptItemId?: string | null
+  purchaseOrderItemId?: string | null
+  baseQuantity?: string | null
+  conversionFactor?: string | null
+  unitCode?: string | null
   isNew?: boolean
 }
 
@@ -297,6 +309,11 @@ export default function PurchaseDetailPage() {
           quantity: parseFloat(item.quantity) || 0,
           unitPrice: parseFloat(item.unitPrice) || 0,
           total: parseFloat(item.total) || 0,
+          purchaseReceiptItemId: item.purchaseReceiptItemId ?? null,
+          purchaseOrderItemId: item.purchaseOrderItemId ?? null,
+          baseQuantity: item.baseQuantity ?? null,
+          conversionFactor: item.conversionFactor ?? null,
+          unitCode: item.unitCode ?? null,
         })))
         setHasUnsavedChanges(false)
         try { setTags(data.tags ? JSON.parse(data.tags) : []) } catch { setTags([]) }
@@ -497,6 +514,7 @@ export default function PurchaseDetailPage() {
       }
 
       let itemError = false
+      const isPoLinked = Boolean(purchase.purchaseOrderId)
       for (const item of editingItems) {
         if (item.isNew) {
           if (!item.itemId) continue
@@ -518,20 +536,74 @@ export default function PurchaseDetailPage() {
             break
           }
         } else {
-          const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-              tax: 0,
-            }),
-          })
-          if (!res.ok) {
-            const data = await res.json().catch(() => ({}))
-            toast.error(data.error || t('purchases.detail.updateItemFailed'))
-            itemError = true
-            break
+          const orig = originalItems.find((o: PurchaseItem) => o.id === item.id)
+          const qtyChanged = !orig || item.quantity !== (parseFloat(orig.quantity) || 0)
+          const priceChanged = !orig || item.unitPrice !== (parseFloat(orig.unitPrice) || 0)
+          if (isPoLinked) {
+            // A PO-linked line carries a receipt allocation, so it is updated
+            // through the base-quantity claim of its saved receipt share;
+            // unchanged lines stay untouched so a header-only save works
+            // without redundant item writes.
+            if (!qtyChanged && !priceChanged) continue
+            if (item.purchaseReceiptItemId) {
+              let baseQuantity: string
+              try {
+                baseQuantity = formatBaseQuantity(requireInventoryQuantity(convertToBaseExact(
+                  parseQuantity(item.quantity),
+                  parseConversionFactor(item.conversionFactor ?? '1'))).mills)
+              } catch {
+                toast.error(t('purchases.detail.updateItemFailed'))
+                itemError = true
+                break
+              }
+              const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  uomContractVersion: 1,
+                  purchaseReceiptItemId: item.purchaseReceiptItemId,
+                  baseQuantity,
+                  ...(priceChanged ? { unitPrice: String(item.unitPrice) } : {}),
+                }),
+              })
+              if (!res.ok) {
+                const data = await res.json().catch(() => ({}))
+                toast.error(data.error || t('purchases.detail.updateItemFailed'))
+                itemError = true
+                break
+              }
+            } else {
+              const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  quantity: item.quantity,
+                  unitPrice: item.unitPrice,
+                }),
+              })
+              if (!res.ok) {
+                const data = await res.json().catch(() => ({}))
+                toast.error(data.error || t('purchases.detail.updateItemFailed'))
+                itemError = true
+                break
+              }
+            }
+          } else {
+            const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                tax: 0,
+              }),
+            })
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}))
+              toast.error(data.error || t('purchases.detail.updateItemFailed'))
+              itemError = true
+              break
+            }
           }
         }
       }
@@ -1050,6 +1122,9 @@ export default function PurchaseDetailPage() {
   const isPaid = purchase.status === 'paid'
   const isCancelled = purchase.status === 'cancelled'
   const canEdit = isDraft
+  // A PO-linked draft edits its lines only through receipt claims: no add
+  // row, no row delete, and no repricing of a receipt-backed line.
+  const isPoLinkedDraft = Boolean(purchase.purchaseOrderId)
   const canSubmit = isDraft && !hasUnsavedChanges && editingItems.length > 0
   const canCancel = (isDraft || isPending || isPartial) && !isCancelled
 
@@ -1647,13 +1722,13 @@ export default function PurchaseDetailPage() {
                         <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-20 text-[11px] md:text-xs whitespace-nowrap">{t('common.qty')}</th>
                         <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-28 text-[11px] md:text-xs whitespace-nowrap">{t('common.rate')}</th>
                         <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-28 text-[11px] md:text-xs whitespace-nowrap">{t('common.amount')}</th>
-                        {canEdit && <th className="px-3 py-2 w-10 text-[11px] md:text-xs whitespace-nowrap"></th>}
+                        {canEdit && !isPoLinkedDraft && <th className="px-3 py-2 w-10 text-[11px] md:text-xs whitespace-nowrap"></th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
                       {editingItems.length === 0 ? (
                         <tr>
-                          <td colSpan={canEdit ? 6 : 5} className="px-3 py-8 text-center text-pp-fg-muted">
+                          <td colSpan={canEdit && !isPoLinkedDraft ? 6 : 5} className="px-3 py-8 text-center text-pp-fg-muted">
                             <Package size={24} className="mx-auto mb-2 text-pp-fg-muted" />
                             <p className="text-xs md:text-sm">{t('purchases.detail.noItems')}</p>
                           </td>
@@ -1663,7 +1738,7 @@ export default function PurchaseDetailPage() {
                           <tr key={item.id} className="hover:bg-pp-surface-2">
                             <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{formatting.formatCount(index + 1)}</td>
                             <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
-                              {canEdit ? (
+                              {canEdit && !(isPoLinkedDraft && item.purchaseReceiptItemId) ? (
                                 <LinkField
                                   fetchOptions={searchItems}
                                   value={item.itemId}
@@ -1677,6 +1752,9 @@ export default function PurchaseDetailPage() {
                                 <div>
                                   <div className="text-xs md:text-sm font-medium text-pp-fg">
                                     {purchaseItemLabel(item, businessType) || '-'}
+                                    {isPoLinkedDraft && item.purchaseReceiptItemId && item.unitCode && (
+                                      <span className="text-xs text-pp-fg-muted ms-1"><bdi>{item.unitCode}</bdi></span>
+                                    )}
                                   </div>
                                 </div>
                               )}
@@ -1694,7 +1772,7 @@ export default function PurchaseDetailPage() {
                               )}
                             </td>
                             <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
-                              {canEdit ? (
+                              {canEdit && !(isPoLinkedDraft && item.purchaseReceiptItemId) ? (
                                 <Input
                                   type="number"
                                   value={item.unitPrice}
@@ -1708,7 +1786,7 @@ export default function PurchaseDetailPage() {
                             <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                               <span className="text-xs md:text-sm font-medium"><bdi>{formatting.formatMoney(lineTotalOf(item), { symbol: false })}</bdi></span>
                             </td>
-                            {canEdit && (
+                            {canEdit && !isPoLinkedDraft && (
                               <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                                 <Button
                                   type="button"
@@ -1728,7 +1806,7 @@ export default function PurchaseDetailPage() {
                     </tbody>
                   </table>
                 </div>
-                {canEdit && (
+                {canEdit && !isPoLinkedDraft && (
                   <div className="px-3 py-2 border-t border-pp-border">
                     <Button
                       type="button"

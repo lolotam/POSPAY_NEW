@@ -331,6 +331,7 @@
       "empty": "No quotations to compare. Add quotation IDs to the URL.",
       "columnItem": "Item",
       "bestPrice": "Best Price",
+      "baseUnitCost": "Base unit: {cost}",
       "total": "Total",
       "lowestTotal": "Lowest Total"
     },

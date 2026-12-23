@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { items } from '@/lib/db/schema'
-import { inArray } from 'drizzle-orm'
+import { itemUnits, items, unitsOfMeasure } from '@/lib/db/schema'
+import { and, eq, inArray } from 'drizzle-orm'
+import { formatConversionFactor, parseConversionFactor } from '@/lib/uom/decimal'
+import { resolveUnitPrice } from '@/lib/uom/money'
 import { validateBody } from '@/lib/validation/helpers'
 import { bulkPriceUpdatePreviewSchema } from '@/lib/validation/schemas/items'
 import { parseMoneyInput } from '@/lib/money'
@@ -14,7 +16,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 // POST - Preview bulk price updates (shows current vs new prices)
 export async function POST(request: NextRequest) {
   try {
-    const result = await withAuthTenant(async (session, db) => {
+    const result = await withAuthTenant(async (session, db): Promise<{ error: NextResponse } | { data: unknown[] }> => {
       // Station 1.9b: the prices of the items are the pricing of the whole
       // company, so the screen is a company screen: a scoped person is refused
       // before any read (B7, OD-3).
@@ -28,7 +30,8 @@ export async function POST(request: NextRequest) {
       if (permError) return { error: permError }
 
       // The currency of the tenant decides the number of decimals of every price below.
-    const currency = await getTenantCurrency(db, session.user.tenantId)
+    const tenantId = session.user.tenantId
+    const currency = await getTenantCurrency(db, tenantId)
 
     const itemIds = body.updates.map(u => u.itemId)
     const currentItems = await db.select({
@@ -39,9 +42,43 @@ export async function POST(request: NextRequest) {
       sellingPrice: items.sellingPrice,
     })
       .from(items)
-      .where(inArray(items.id, itemIds))
+      .where(and(inArray(items.id, itemIds), eq(items.tenantId, tenantId)))
 
     const itemMap = new Map(currentItems.map(i => [i.id, i]))
+
+    const activeMappings = itemIds.length === 0
+      ? []
+      : await db
+        .select({
+          id: itemUnits.id,
+          itemId: itemUnits.itemId,
+          unitId: itemUnits.unitId,
+          conversionFactor: itemUnits.conversionFactor,
+          sellingPrice: itemUnits.sellingPrice,
+          unitCode: unitsOfMeasure.code,
+        })
+        .from(itemUnits)
+        .innerJoin(
+          unitsOfMeasure,
+          and(
+            eq(unitsOfMeasure.tenantId, itemUnits.tenantId),
+            eq(unitsOfMeasure.id, itemUnits.unitId),
+          ),
+        )
+        .where(and(
+          eq(itemUnits.tenantId, tenantId),
+          inArray(itemUnits.itemId, itemIds),
+          eq(itemUnits.isActive, true),
+          eq(unitsOfMeasure.isActive, true),
+        ))
+        .orderBy(itemUnits.isBase, itemUnits.id)
+
+    const mappingsByItem = new Map<string, typeof activeMappings>()
+    for (const mapping of activeMappings) {
+      const list = mappingsByItem.get(mapping.itemId) ?? []
+      list.push(mapping)
+      mappingsByItem.set(mapping.itemId, list)
+    }
 
     const preview = body.updates.map(update => {
       const current = itemMap.get(update.itemId)
@@ -63,6 +100,31 @@ export async function POST(request: NextRequest) {
         return { itemId: update.itemId, error: `Selling price is not valid for ${currency}: ${newSellingPrice.reason}` }
       }
 
+      const basePriceText = newSellingPrice && newSellingPrice.ok
+        ? newSellingPrice.value
+        : moneyText(current.sellingPrice, currency)
+      const unitPrices = (mappingsByItem.get(update.itemId) ?? []).map((mapping) => {
+        const factor = parseConversionFactor(mapping.conversionFactor)
+        const explicitPrice = mapping.sellingPrice === null
+          ? null
+          : moneyText(mapping.sellingPrice, currency)
+        const price = resolveUnitPrice({
+          baseUnitPrice: basePriceText,
+          explicitUnitPrice: explicitPrice,
+          currency,
+          factor,
+        })
+        return {
+          itemUnitId: mapping.id,
+          unitId: mapping.unitId,
+          unitCode: mapping.unitCode,
+          conversionFactor: formatConversionFactor(factor),
+          sellingPrice: explicitPrice,
+          effectiveSellingPrice: price.unitPrice,
+          priceSource: price.source,
+        }
+      })
+
       return {
         itemId: update.itemId,
         name: current.name,
@@ -73,6 +135,7 @@ export async function POST(request: NextRequest) {
         currentSellingPrice: current.sellingPrice,
         newSellingPrice: newSellingPrice ? newSellingPrice.value : current.sellingPrice,
         sellingPriceChanged: newSellingPrice !== null && newSellingPrice.value !== moneyText(current.sellingPrice, currency),
+        unitPrices,
       }
     })
 

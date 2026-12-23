@@ -69,7 +69,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/purchase-requisitions/[id]/convert-to-po/route.ts', table: 'purchase_orders', inserts: 1 },
   { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'purchases', inserts: 1 },
   { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'stock_movements', inserts: 1 },
-  { file: 'src/app/api/purchases/[id]/route.ts', table: 'stock_movements', inserts: 3 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'stock_movements', inserts: 2 },
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/route.ts', table: 'restaurant_orders', inserts: 1 },
@@ -116,6 +116,11 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'pos_profiles', inserts: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', inserts: 3 },
+  // Station 6.1 (UOM purchasing): both writers run under a tenant-filtered,
+  // branch-authorized parent and matching warehouse branch, with explicit
+  // branchId in values and in-file requireBranchAccess checks.
+  { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchases', inserts: 1 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'stock_movements', inserts: 2 },
 ]
 
 
@@ -178,7 +183,6 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/purchases/[id]/payments/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseOrders', mutations: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchases', mutations: 4 },
-  { file: 'src/app/api/purchases/[id]/route.ts', table: 'stockMovements', mutations: 1 },
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'restaurantOrders', mutations: 1 },
@@ -244,6 +248,11 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
+  // Station 6.1 (UOM purchasing): all mutations run on tenant-filtered rows
+  // under branch-authorized parents with in-file requireBranchAccess checks.
+  { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchases', mutations: 2 },
+  { file: 'src/lib/uom/purchase.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/lib/uom/receiving.ts', table: 'purchaseOrders', mutations: 1 },
   { file: 'src/lib/work-orders/server-totals.ts', table: 'workOrders', mutations: 1 },
 ]
 
@@ -366,6 +375,14 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
+  // Station 6.1 (UOM purchasing): child rows belong to tenant-filtered,
+  // branch-authorized purchase orders/invoices and matching warehouses with
+  // in-file requireBranchAccess checks.
+  { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchaseItems', count: 2 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'itemSerialNumbers', count: 1 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'serialNumberMovements', count: 2 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/lib/uom/receiving.ts', table: 'purchaseReceipts', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/accounting/dunnings/[id]/route.ts', table: 'dunnings', count: 1 },
@@ -407,7 +424,8 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'purchaseOrderItems', count: 1 },
   { file: 'src/app/api/purchase-orders/[id]/create-invoice/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/purchase-orders/[id]/items/[itemId]/route.ts', table: 'purchaseOrderItems', count: 2 },
-  { file: 'src/app/api/purchase-orders/[id]/items/route.ts', table: 'purchaseOrderItems', count: 3 },
+  // Station 6.1: POST duplicate-line merge update removed; PUT update + DELETE remain under scoped locked PO.
+  { file: 'src/app/api/purchase-orders/[id]/items/route.ts', table: 'purchaseOrderItems', count: 2 },
   { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'purchaseOrderItems', count: 1 },
   { file: 'src/app/api/purchase-orders/[id]/receive/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/purchase-orders/[id]/route.ts', table: 'purchaseOrderItems', count: 1 },
@@ -420,10 +438,10 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/purchases/[id]/items/[itemId]/route.ts', table: 'purchaseItems', count: 2 },
   { file: 'src/app/api/purchases/[id]/items/route.ts', table: 'purchaseItems', count: 1 },
   { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'warehouseStock', count: 1 },
-  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseItems', count: 1 },
+  // Station 6.1: PUT submit updates structured purchaseItems (under scoped locked purchase) + DELETE.
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseItems', count: 2 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseOrderItems', count: 1 },
-  { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchasePayments', count: 1 },
-  { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 3 },
+  { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/app/api/reservations/[id]/route.ts', table: 'reservations', count: 2 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'salesOrderItems', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'salesOrders', count: 1 },
@@ -497,6 +515,13 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
   { file: 'src/lib/pos/split-issuance.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
+  // Station 6.1 (UOM purchasing): child mutations run on tenant-filtered rows
+  // under branch-authorized parents with in-file requireBranchAccess checks.
+  { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'itemSerialNumbers', count: 1 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/lib/uom/purchase.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/lib/uom/receiving.ts', table: 'purchaseOrderItems', count: 1 },
 ]
 /* CHILD-MANIFEST-END */
 

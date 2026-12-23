@@ -92,6 +92,20 @@ export const itemUnitsConfigurationSchema = z.object({
  * parseCommercialUomRequestWithClient so explicit mapping references are validated
  * against the tenant before the missing-root-marker refusal.
  */
+/** Permissive request envelope of the vocabulary writes; the service validates each value with stable UOM codes. */
+export const unitVocabularyRequestSchema = z.object({
+  code: z.unknown().optional(),
+  nameEn: z.unknown().optional(),
+  nameAr: z.unknown().optional(),
+  isActive: z.unknown().optional(),
+})
+
+/** Permissive request envelope of the item unit configuration write; mappings keep their own keys. */
+export const itemUnitsConfigurationRequestSchema = z.object({
+  requiresWholeQuantity: z.unknown().optional(),
+  mappings: z.unknown().optional(),
+})
+
 export const commercialUomContractSchema = z.custom<Record<string, unknown>>(
   (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
   'The request body must be an object',

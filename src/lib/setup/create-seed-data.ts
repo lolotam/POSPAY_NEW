@@ -52,6 +52,7 @@ import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { COMPANY_SCOPE, requireBranchAccess } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
+import { tenantNamespaceLockKey } from '@/lib/uom/locks'
 
 export interface WarehouseInput {
   name: string
@@ -738,6 +739,11 @@ async function seedSalonServices(
     createdCategories.map(category => [category.name.trim().toLowerCase(), category.id])
   )
 
+  // T044: prelock the base unit namespace before the tracked item insert,
+  // matching the namespace the item base trigger locks.
+  const unitCodeKey = tenantNamespaceLockKey(tenantId, 'unit-code', 'pcs')
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${unitCodeKey}, 0))`)
+
   await tx.insert(items).values(
     salonServices.map((service) => ({
       tenantId,
@@ -745,6 +751,7 @@ async function seedSalonServices(
       categoryId: categoryIdByName.get(service.category.toLowerCase()) ?? null,
       // Both money columns keep their column default of zero until the salon
       // sets its own price list.
+      unit: 'pcs',
       trackStock: false,
       trackBatches: false,
       trackSerialNumbers: false,

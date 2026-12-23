@@ -35,7 +35,7 @@ export async function GET(
     // Verify supplier exists
     const [supplier] = await db.select({ id: suppliers.id, name: suppliers.name })
       .from(suppliers)
-      .where(eq(suppliers.id, id))
+      .where(and(eq(suppliers.tenantId, session.user.tenantId), eq(suppliers.id, id)))
 
     if (!supplier) return { notFound: true }
 
@@ -45,7 +45,7 @@ export async function GET(
     const scope = scopeOf(session)
 
     // Build date conditions for POs
-    const poConditions = [eq(purchaseOrders.supplierId, id)]
+    const poConditions = [eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.supplierId, id)]
     const scopedOrders = branchFilter(scope, purchaseOrders.branchId)
     if (scopedOrders) poConditions.push(scopedOrders)
     if (fromDate) poConditions.push(gte(purchaseOrders.createdAt, new Date(fromDate)))
@@ -62,7 +62,7 @@ export async function GET(
       .where(and(...poConditions))
 
     // Purchase invoices
-    const purchaseConditions = [eq(purchases.supplierId, id)]
+    const purchaseConditions = [eq(purchases.tenantId, session.user.tenantId), eq(purchases.supplierId, id)]
     const scopedPurchases = branchFilter(scope, purchases.branchId)
     if (scopedPurchases) purchaseConditions.push(scopedPurchases)
     if (fromDate) purchaseConditions.push(gte(purchases.createdAt, new Date(fromDate)))
@@ -73,7 +73,7 @@ export async function GET(
       totalPurchased: sql<string>`COALESCE(SUM(total::numeric), 0)`,
       totalPaid: sql<string>`COALESCE(SUM(paid_amount::numeric), 0)`,
       avgLeadTime: sql<string>`COALESCE(
-        AVG(EXTRACT(EPOCH FROM (created_at - (SELECT po.created_at FROM purchase_orders po WHERE po.id = purchases.purchase_order_id LIMIT 1))) / 86400),
+        AVG(EXTRACT(EPOCH FROM (created_at - (SELECT po.created_at FROM purchase_orders po WHERE po.tenant_id = purchases.tenant_id AND po.id = purchases.purchase_order_id LIMIT 1))) / 86400),
         0
       )`,
     })
@@ -82,11 +82,11 @@ export async function GET(
 
     // Fulfillment rate: PO items received vs ordered
     const [fulfillment] = await db.select({
-      totalOrdered: sql<string>`COALESCE(SUM(poi.quantity::numeric), 0)`,
-      totalReceived: sql<string>`COALESCE(SUM(poi.received_quantity::numeric), 0)`,
+      totalOrdered: sql<string>`COALESCE(SUM(COALESCE(purchase_order_items.base_quantity, purchase_order_items.quantity)), 0)`,
+      totalReceived: sql<string>`COALESCE(SUM(COALESCE(purchase_order_items.received_base_quantity, purchase_order_items.received_quantity)), 0)`,
     })
       .from(purchaseOrders)
-      .innerJoin(purchaseOrderItems, eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id))
+      .innerJoin(purchaseOrderItems, and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id)))
       .where(and(...poConditions))
 
     const totalOrdered = parseFloat(fulfillment.totalOrdered)

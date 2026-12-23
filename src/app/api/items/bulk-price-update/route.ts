@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { items } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
+import { bumpDerivedPrices, lockItemUnits } from '@/lib/uom/catalogue'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
@@ -16,7 +17,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 // POST - Apply bulk price updates
 export async function POST(request: NextRequest) {
   try {
-    const result = await withAuthTenantTransaction(async (session, tx) => {
+    const result = await withAuthTenantTransaction(async (session, tx): Promise<{ error: NextResponse } | { tenantId: string; changed: string[]; data: { updated: number; total: number; errors: string[] } }> => {
       // Station 1.9b: the prices of the items are the pricing of the whole
       // company, so the screen is a company screen: a scoped person is refused
       // before any read (B7, OD-3).
@@ -72,10 +73,22 @@ export async function POST(request: NextRequest) {
       checkedUpdates.push({ itemId: update.itemId, costPrice, sellingPrice })
     }
 
-    let updated = 0
+    const { tenantId } = session.user
+    const ids = [...new Set(checkedUpdates.map(u => u.itemId.toLowerCase()))]
+    const locked = await tx.select({ id: items.id, price: items.sellingPrice }).from(items)
+      .where(and(eq(items.tenantId, tenantId), inArray(items.id, ids)))
+      .orderBy(items.id).for('update')
+    const prices = new Map(locked.map(row => [row.id, row.price]))
+    await lockItemUnits(tx, tenantId, [...prices.keys()])
+    const changed: string[] = []
     const errors: string[] = []
 
     for (const update of checkedUpdates) {
+      const before = prices.get(update.itemId.toLowerCase())
+      if (before === undefined) {
+        errors.push(`Item ${update.itemId}: not found`)
+        continue
+      }
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const changes: Record<string, any> = { updatedAt: new Date() }
@@ -90,30 +103,29 @@ export async function POST(request: NextRequest) {
 
         const [updatedItem] = await tx.update(items)
           .set(changes)
-          .where(eq(items.id, update.itemId))
-          .returning({ id: items.id })
+          .where(and(eq(items.id, update.itemId), eq(items.tenantId, session.user.tenantId)))
+          .returning({ id: items.id, price: items.sellingPrice })
 
         if (updatedItem) {
-          updated++
-          logAndBroadcast(session.user.tenantId, 'item', 'updated', updatedItem.id)
+          await bumpDerivedPrices(tx, tenantId, updatedItem.id, before, updatedItem.price)
+          prices.set(updatedItem.id, updatedItem.price)
+          changed.push(updatedItem.id)
         } else {
           errors.push(`Item ${update.itemId}: not found`)
         }
       } catch (error) {
         // A price that does not fit the money column is reported with its reason.
-        errors.push(
-          error instanceof MoneyScaleError || error instanceof MoneyRangeError
-            ? `Item ${update.itemId}: ${error.message}`
-            : `Item ${update.itemId}: update failed`,
-        )
+        if (!(error instanceof MoneyScaleError || error instanceof MoneyRangeError)) throw error
+        errors.push(`Item ${update.itemId}: ${error.message}`)
       }
     }
 
-    return { data: { updated, total: updates.length, errors } }
+    return { tenantId, changed, data: { updated: changed.length, total: updates.length, errors } }
   })
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
+  for (const id of result.changed) logAndBroadcast(result.tenantId, 'item', 'updated', id)
   return NextResponse.json(result.data)
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.

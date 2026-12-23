@@ -9,13 +9,40 @@ import {
 
 // ==================== SHARED PURCHASE ITEM SCHEMAS ====================
 
+const decimal = z.union([z.string().trim().min(1).max(40), z.number()]).transform(String)
+const contract = { uomContractVersion: z.unknown().optional(), total: decimal.optional() }
+const selection = {
+  itemUnitId: z.unknown().optional(), unitVersion: z.unknown().optional(),
+  conversionFactor: z.unknown().optional(), baseQuantity: z.unknown().optional(),
+  total: decimal.optional(), unitCode: z.unknown().optional(), quantityIncrement: z.unknown().optional(),
+  stockPosted: z.never().optional(), allocatedComponents: z.never().optional(),
+  orderedComponents: z.never().optional(), receivedComponents: z.never().optional(), acceptedComponents: z.never().optional(),
+}
+const command = {
+  ...contract, poCommandId: z.never().optional(), poCommandActorId: z.never().optional(),
+  poCommandHash: z.never().optional(), poCommandResult: z.never().optional(),
+}
+
+const claim = z.object({
+  serialNumbers: z.array(z.string().trim().min(1).max(255)).optional(),
+  serialIds: z.array(uuidSchema).optional(),
+  purchaseReceiptItemId: uuidSchema, purchaseOrderItemId: uuidSchema.optional(),
+  baseQuantity: decimal, total: decimal.optional(), components: z.unknown().optional(),
+  itemId: uuidSchema.optional(), itemName: z.string().optional(), quantity: decimal.optional(),
+  unitPrice: decimal.optional(), tax: decimal.optional(), itemUnitId: uuidSchema.optional(),
+  unitVersion: z.number().int().positive().optional(), conversionFactor: decimal.optional(),
+}).strict()
+const claimEdit = claim.extend({ uomContractVersion: z.literal(1) })
+
 /** Item for purchases and purchase orders */
 const purchaseItemSchema = z.object({
+  ...selection,
+  uomContractVersion: z.never().optional(),
   itemId: z.string().uuid().optional(),
   itemName: z.string().trim().min(1, 'Item name is required').max(255),
-  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
-  tax: z.coerce.number().min(0).optional(),
+  quantity: decimal,
+  unitPrice: decimal,
+  tax: decimal.optional(),
 })
 
 // ==================== PURCHASES (Purchase Invoices) ====================
@@ -30,17 +57,23 @@ export const purchasesListSchema = paginatedSearchSchema.extend({
 })
 
 // POST /api/purchases
-export const createPurchaseSchema = z.object({
+const directPurchase = z.object({
+  ...command,
   supplierId: uuidSchema,
   warehouseId: uuidSchema,
-  purchaseOrderId: optionalUuid,
+  purchaseOrderId: z.null().optional(),
   supplierInvoiceNo: z.string().max(100).optional(),
   supplierBillDate: z.string().optional(),
   paymentTerm: z.string().max(50).optional(),
   notes: z.string().max(2000).optional(),
   costCenterId: optionalUuid,
-  items: z.array(purchaseItemSchema).max(500, 'Maximum 500 items').optional(),
+  items: z.array(purchaseItemSchema.strict()).max(500, 'Maximum 500 items').optional(),
 })
+export const createPurchaseSchema = directPurchase.or(directPurchase.extend({
+  purchaseOrderId: uuidSchema, items: z.array(claim).min(1).max(500),
+}).strict()).or(directPurchase.extend({
+  purchaseOrderId: uuidSchema, items: z.array(purchaseItemSchema.strict()).min(1).max(500),
+}).strict().transform(({ items, ...header }) => ({ ...header, legacyLines: items, items: undefined })))
 
 // ==================== PURCHASE ORDERS ====================
 
@@ -55,12 +88,14 @@ export const purchaseOrdersListSchema = paginatedSearchSchema.extend({
 
 // POST /api/purchase-orders
 export const createPurchaseOrderSchema = z.object({
+  ...contract,
   supplierId: uuidSchema,
   warehouseId: uuidSchema,
   expectedDeliveryDate: z.string().optional(),
   notes: z.string().max(2000).optional(),
   tags: z.array(z.string().max(50)).max(20).optional(),
-  items: z.array(purchaseItemSchema).optional(),
+  documentDiscount: decimal.optional(),
+  items: z.array(purchaseItemSchema.extend({ lineDiscount: decimal.optional() })).optional(),
 })
 
 // POST /api/purchase-orders/bulk-action
@@ -155,17 +190,20 @@ export const supplierQuotationsListSchema = paginatedSearchSchema.extend({
 
 /** Item for supplier quotations */
 const quotationItemSchema = z.object({
+  ...selection,
+  uomContractVersion: z.never().optional(),
   itemId: z.string().uuid().optional(),
   itemName: z.string().trim().min(1, 'Item name is required').max(255),
-  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0).optional(),
-  tax: z.coerce.number().min(0).optional(),
+  quantity: decimal,
+  unitPrice: decimal.optional(),
+  tax: decimal.optional(),
   deliveryDays: z.coerce.number().int().min(0).optional(),
   notes: z.string().max(500).optional(),
 })
 
 // POST /api/supplier-quotations
 export const createSupplierQuotationSchema = z.object({
+  ...contract,
   supplierId: uuidSchema,
   requisitionId: optionalUuid,
   validUntil: z.string().optional(),
@@ -185,11 +223,13 @@ export const convertQuotationToPOSchema = z.object({
 
 // POST /api/supplier-quotations/[id]/items
 export const addQuotationItemSchema = z.object({
+  ...selection,
+  uomContractVersion: z.unknown().optional(),
   itemId: z.string().uuid().optional(),
   itemName: z.string().trim().min(1, 'Item name is required').max(255),
-  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0).optional(),
-  tax: z.coerce.number().min(0).optional(),
+  quantity: decimal,
+  unitPrice: decimal.optional(),
+  tax: decimal.optional(),
   deliveryDays: z.coerce.number().int().min(0).optional(),
   notes: z.string().max(500).optional(),
 })
@@ -225,32 +265,38 @@ export const updatePurchaseSchema = z.object({
 // POST /api/purchases/[id]/items
 // POST /api/purchase-orders/[id]/items
 export const addPurchaseOrderItemSchema = z.object({
+  ...selection,
+  uomContractVersion: z.unknown().optional(),
   itemId: z.string().uuid().optional(),
   itemName: z.string().trim().min(1, 'Item name is required').max(255),
-  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
-  tax: z.coerce.number().min(0).optional(),
+  quantity: decimal,
+  unitPrice: decimal,
+  tax: decimal.optional(),
 })
 
 // R33: a line linked to a catalogue item takes the name of that item on the
 // server, so only a free-text line has to name itself.
 export const addPurchaseItemSchema = z.object({
+  ...selection,
+  uomContractVersion: z.unknown().optional(),
   itemId: z.string().uuid().optional(),
   itemName: z.string().trim().max(255).optional(),
-  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
-  tax: z.coerce.number().min(0).optional(),
+  quantity: decimal,
+  unitPrice: decimal,
+  tax: decimal.optional(),
 }).refine((line) => Boolean(line.itemId) || Boolean(line.itemName), {
   message: 'Item name is required',
   path: ['itemName'],
-})
+}).strict().or(claimEdit)
 
 // PUT /api/purchases/[id]/items/[itemId]
 export const updatePurchaseItemSchema = z.object({
-  quantity: z.coerce.number().positive('Quantity must be greater than zero').optional(),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative').optional(),
-  tax: z.coerce.number().min(0).optional(),
-})
+  ...selection,
+  uomContractVersion: z.unknown().optional(),
+  quantity: decimal.optional(),
+  unitPrice: decimal.optional(),
+  tax: decimal.optional(),
+}).strict().or(claimEdit)
 
 // POST /api/purchases/[id]/payments
 export const addPurchasePaymentSchema = z.object({
@@ -288,20 +334,30 @@ export const updatePurchaseOrderSchema = z.object({
 
 // PUT /api/purchase-orders/[id]/items/[itemId]
 export const updatePurchaseOrderItemSchema = z.object({
+  ...selection,
+  uomContractVersion: z.unknown().optional(),
   itemId: z.string().uuid().optional(),
   itemName: z.string().trim().min(1).max(255).optional(),
-  quantity: z.coerce.number().positive().optional(),
-  unitPrice: z.coerce.number().min(0).optional(),
-  tax: z.coerce.number().min(0).optional(),
+  quantity: decimal.optional(),
+  unitPrice: decimal.optional(),
+  tax: decimal.optional(),
 })
 
 // POST /api/purchase-orders/[id]/receive
 const receiveItemSchema = z.object({
+  ...selection,
+  receivedAssertion: z.unknown().optional(), acceptedAssertion: z.unknown().optional(),
   itemId: uuidSchema,
-  receivedQuantity: z.coerce.number().min(0, 'Received quantity cannot be negative'),
+  receivedQuantity: decimal,
+  acceptedQuantity: decimal.optional(), rejectedQuantity: decimal.optional(),
+  baseQuantityReceived: decimal.optional(), baseQuantityAccepted: decimal.optional(), baseQuantityRejected: decimal.optional(),
+  receivedValue: decimal.optional(), acceptedValue: decimal.optional(), rejectionReason: z.string().max(500).optional(),
+  serialNumbers: z.array(z.string().trim().min(1).max(255)).optional(),
+  serialIds: z.array(uuidSchema).optional(),
   notes: z.string().max(500).optional(),
-})
+}).strict()
 export const receivePurchaseOrderSchema = z.object({
+  ...contract,
   items: z.array(receiveItemSchema).min(1, 'At least one item is required'),
   notes: z.string().max(2000).optional(),
   warehouseId: z.string().uuid().optional(),
@@ -312,6 +368,9 @@ export const receivePurchaseOrderSchema = z.object({
 
 // POST /api/purchase-orders/[id]/create-invoice
 export const createPurchaseInvoiceSchema = z.object({
+  ...command,
+  items: z.array(claim).min(1).max(500).optional(),
+  receiveItems: z.array(receiveItemSchema).min(1).max(500).optional(),
   supplierInvoiceNo: z.string().max(100).optional(),
   supplierBillDate: z.string().optional(),
   paymentTerm: z.string().max(50).optional(),

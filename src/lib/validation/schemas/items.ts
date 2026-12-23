@@ -50,6 +50,7 @@ export const createItemSchema = z.object({
   trackStock: z.boolean().optional(),
   trackBatches: z.boolean().optional(),
   trackSerialNumbers: z.boolean().optional(),
+  requiresWholeQuantity: z.boolean().optional(),
 
   // Salon station 4.2: a product is a good the company keeps, a service is
   // something the company performs and lasts a number of minutes.

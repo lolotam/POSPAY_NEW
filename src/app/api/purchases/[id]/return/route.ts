@@ -7,6 +7,7 @@ import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import {
   purchases, purchaseItems, suppliers, warehouseStock, stockMovements, supplierBalanceAudit,
+  items as itemsTable, purchaseReceiptItems,
 } from '@/lib/db/schema'
 import { eq, and, sql, inArray, ne } from 'drizzle-orm'
 import { addMoney, allocate, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
@@ -32,6 +33,11 @@ import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writ
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { parseConversionFactor } from '@/lib/uom/decimal'
+import { convertToBaseExact, formatBaseQuantity, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
+import { mills, zero } from '@/lib/uom/cost'
+import { uomError } from '@/lib/uom/errors'
+import { uomErrorResponse } from '@/lib/uom/purchase'
 
 export async function POST(
   request: NextRequest,
@@ -134,7 +140,9 @@ export async function POST(
       const originalItems = await tx
         .select()
         .from(purchaseItems)
-        .where(eq(purchaseItems.purchaseId, id))
+        .where(and(eq(purchaseItems.tenantId, session.user.tenantId), eq(purchaseItems.purchaseId, id)))
+        .orderBy(purchaseItems.id)
+        .for('update')
 
       const originalItemMap = new Map(originalItems.map(i => [i.id, i]))
 
@@ -143,6 +151,7 @@ export async function POST(
         .select({ id: purchases.id })
         .from(purchases)
         .where(and(
+          eq(purchases.tenantId, session.user.tenantId),
           eq(purchases.returnAgainst, id),
           eq(purchases.isReturn, true),
           ne(purchases.status, 'cancelled')
@@ -153,7 +162,10 @@ export async function POST(
         existingReturnItems = await tx
           .select()
           .from(purchaseItems)
-          .where(inArray(purchaseItems.purchaseId, existingReturns.map(r => r.id)))
+          .where(and(
+            eq(purchaseItems.tenantId, session.user.tenantId),
+            inArray(purchaseItems.purchaseId, existingReturns.map(r => r.id))
+          ))
       }
 
       // Track original line identity (purchase_items.id), so same-SKU lines keep their
@@ -223,6 +235,13 @@ export async function POST(
       }
 
       for (const eri of existingReturnItems) {
+        if (eri.originalPurchaseItemId) {
+          const direct = lineStateById.get(eri.originalPurchaseItemId)
+          if (direct && direct.origQty - direct.returnedQty > 0) {
+            attributeReturnItem(eri, [direct])
+            continue
+          }
+        }
         const sameItem = (s: PurchaseLineRefundState) =>
           eri.itemId ? s.item.itemId === eri.itemId : s.item.itemName === eri.itemName
         const exactPriceMatches = lineStates.filter(
@@ -275,6 +294,11 @@ export async function POST(
         total: string
         taxRate: number
         taxBreakdown: TaxBreakdownItem[]
+        isStructuredLine: boolean
+        returnBaseMills: bigint
+        returnBaseQty: string | null
+        shouldDeductStock: boolean
+        createdPurchaseItemId?: string
       }> = []
 
       for (const { item, returnQty } of validatedItems) {
@@ -317,6 +341,38 @@ export async function POST(
           })
         }
 
+        const isStructuredLine = item.itemUnitId != null && item.conversionFactor != null &&
+          item.baseQuantity != null && item.unitCode != null && item.baseUnitCode != null &&
+          item.quantityIncrement != null && item.unitVersion != null
+        let returnBaseMills = zero
+        let returnBaseQty: string | null = null
+        let shouldDeductStock: boolean
+        if (isStructuredLine) {
+          const factor = parseConversionFactor(item.conversionFactor!)
+          returnBaseMills = requireInventoryQuantity(
+            convertToBaseExact(parseQuantity(String(returnQty)), factor)
+          ).mills
+          returnBaseQty = formatBaseQuantity(returnBaseMills)
+          if (!originalPurchase.warehouseId || !item.itemId || !returnMovementBranchId) {
+            shouldDeductStock = false
+          } else if (item.stockPosted === true) {
+            shouldDeductStock = true
+          } else if (item.purchaseReceiptItemId != null) {
+            const [receiptItem] = await tx
+              .select({ stockPosted: purchaseReceiptItems.stockPosted })
+              .from(purchaseReceiptItems)
+              .where(and(
+                eq(purchaseReceiptItems.tenantId, session.user.tenantId),
+                eq(purchaseReceiptItems.id, item.purchaseReceiptItemId)
+              ))
+            shouldDeductStock = receiptItem?.stockPosted === true
+          } else {
+            shouldDeductStock = false
+          }
+        } else {
+          shouldDeductStock = Boolean(originalPurchase.warehouseId && item.itemId && returnMovementBranchId)
+        }
+
         returnLines.push({
           item,
           returnQty,
@@ -325,6 +381,10 @@ export async function POST(
           total: addMoney(lineTotal, taxAmount, currency),
           taxRate: parseFloat(item.taxRate),
           taxBreakdown,
+          isStructuredLine,
+          returnBaseMills,
+          returnBaseQty,
+          shouldDeductStock,
         })
       }
 
@@ -342,15 +402,89 @@ export async function POST(
         return { error: NextResponse.json({ error: `Invalid return reason. Valid values: ${validReturnReasons.join(', ')}` }, { status: 400 }) }
       }
 
-      // Generate return purchase number from daily counter, right before the insert
-      const returnPurchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PR', new Date())
-
-      // Create the return purchase record with template tax breakdown
       // Station 1.9, K6: the return of an invoice belongs to the branch that
       // invoice was stamped with, so that branch has to be inside the scope of
       // the person. The movements of the return carry the same branch.
       requireBranchAccess(scopeOf(session), returnBranchId)
 
+      // Phase 1 - lock and validate only, before any write (LOCK_ORDER).
+      let supplierReversal: {
+        supplierId: string
+        previousBalance: string
+        newBalance: string
+      } | null = null
+      if (originalPurchase.supplierId && compareMoney(returnTotal, '0', currency) > 0) {
+        const [currentSupplier] = await tx
+          .select({ balance: suppliers.balance })
+          .from(suppliers)
+          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+          .for('update')
+        const previousBalance = moneyText(currentSupplier?.balance || '0', currency)
+        const newBalance = subMoney(previousBalance, returnTotal, currency)
+        supplierReversal = {
+          supplierId: originalPurchase.supplierId,
+          previousBalance,
+          newBalance,
+        }
+      }
+
+      const structuredItemIds = [...new Set(returnLines.flatMap(line =>
+        line.isStructuredLine && line.shouldDeductStock && line.item.itemId != null
+          ? [line.item.itemId]
+          : []))].sort()
+      const structuredWarehouseId = originalPurchase.warehouseId
+
+      // Acquire the daily counter (LOCK_ORDER slot 10, shared 'purchase_invoice_'
+      // advisory lock with 'PI') BEFORE locking items (11a) and warehouse_stock (11c).
+      const returnPurchaseNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PR', new Date())
+
+      if (structuredItemIds.length > 0 && structuredWarehouseId) {
+        const lockedItems = await tx
+          .select()
+          .from(itemsTable)
+          .where(and(eq(itemsTable.tenantId, session.user.tenantId), inArray(itemsTable.id, structuredItemIds)))
+          .orderBy(itemsTable.id)
+          .for('update')
+        const itemMap = new Map(lockedItems.map(row => [row.id, row]))
+        if (itemMap.size !== structuredItemIds.length) throw uomError('UOM_REFERENCE_INVALID')
+        for (const line of returnLines) {
+          if (!line.isStructuredLine || !line.shouldDeductStock || line.item.itemId == null) continue
+          const catalogItem = itemMap.get(line.item.itemId)
+          if (!catalogItem) throw uomError('UOM_REFERENCE_INVALID')
+          if (catalogItem.trackSerialNumbers) {
+            throw uomError('UOM_SERIAL_INVALID', 'Serialised UOM purchase returns must be reversed by cancelling the purchase.')
+          }
+          if (catalogItem.requiresWholeQuantity && line.returnBaseMills % BigInt(1000) !== zero) {
+            throw uomError('UOM_QTY_NOT_DIVISIBLE')
+          }
+        }
+
+        const lockedStocks = await tx
+          .select()
+          .from(warehouseStock)
+          .where(and(
+            eq(warehouseStock.tenantId, session.user.tenantId),
+            eq(warehouseStock.warehouseId, structuredWarehouseId),
+            inArray(warehouseStock.itemId, structuredItemIds)
+          ))
+          .orderBy(warehouseStock.itemId)
+          .for('update')
+        const stockByItem = new Map(lockedStocks.map(row => [row.itemId, row]))
+        const totalReturnByItem = new Map<string, bigint>()
+        for (const line of returnLines) {
+          if (!line.isStructuredLine || !line.shouldDeductStock || line.item.itemId == null) continue
+          totalReturnByItem.set(
+            line.item.itemId,
+            (totalReturnByItem.get(line.item.itemId) ?? zero) + line.returnBaseMills
+          )
+        }
+        for (const [itemId, totalReturnMills] of totalReturnByItem) {
+          const stock = stockByItem.get(itemId)
+          if (mills(stock?.currentStock ?? '0') < totalReturnMills) throw uomError('INSUFFICIENT_STOCK')
+        }
+      }
+
+      // Create the return purchase record with template tax breakdown
       const [returnPurchase] = await tx.insert(purchases).values(purchaseInsert({
         tenantId: session.user.tenantId,
         purchaseNo: returnPurchaseNo,
@@ -389,7 +523,7 @@ export async function POST(
         returnLines.map((line) => line.item.itemId).filter((value): value is string => Boolean(value))
       )
       for (const line of returnLines) {
-        await tx.insert(purchaseItems).values({
+        const [createdItem] = await tx.insert(purchaseItems).values({
           tenantId: session.user.tenantId,
           purchaseId: returnPurchase.id,
           itemId: line.item.itemId,
@@ -397,79 +531,87 @@ export async function POST(
             ? catalogueNameOf(returnItemNames, line.item.itemId) ?? line.item.itemName
             : line.item.itemName,
           quantity: (-line.returnQty).toString(),
+          originalPurchaseItemId: line.isStructuredLine ? line.item.id : null,
+          stockPosted: line.isStructuredLine ? line.shouldDeductStock : null,
+          ...(line.isStructuredLine ? {
+            itemUnitId: line.item.itemUnitId,
+            unitCode: line.item.unitCode,
+            baseUnitCode: line.item.baseUnitCode,
+            conversionFactor: line.item.conversionFactor,
+            quantityIncrement: line.item.quantityIncrement,
+            unitVersion: line.item.unitVersion,
+            baseQuantity: `-${line.returnBaseQty!}`,
+          } : {}),
           unitPrice: toDbAmount(line.item.unitPrice, currency, { integerDigits: 11 }),
           tax: toDbAmount(subMoney('0', line.taxAmount, currency), currency, { integerDigits: 13 }),
           taxRate: line.taxRate.toString(),
           taxAmount: toDbAmount(subMoney('0', line.taxAmount, currency), currency, { integerDigits: 13 }),
           taxBreakdown: toTaxBreakdownJson(line.taxBreakdown.length > 0 ? line.taxBreakdown : null),
           total: toDbAmount(subMoney('0', line.total, currency), currency, { integerDigits: 11 }),
-        })
+        }).returning({ id: purchaseItems.id })
+        line.createdPurchaseItemId = createdItem.id
       }
 
       // Reverse stock for returned items
-      if (originalPurchase.warehouseId) {
-        for (const { item, returnQty } of validatedItems) {
-          if (item.itemId && returnMovementBranchId) {
-            const [existingStock] = await tx
-              .select()
-              .from(warehouseStock)
-              .where(and(
-                eq(warehouseStock.tenantId, session.user.tenantId),
-              eq(warehouseStock.warehouseId, originalPurchase.warehouseId!),
-                eq(warehouseStock.itemId, item.itemId)
-              ))
-              .for('update')
+      const reversalWarehouseId = originalPurchase.warehouseId
+      if (reversalWarehouseId) {
+        for (const line of returnLines) {
+          if (!line.shouldDeductStock || !line.item.itemId || !returnMovementBranchId) continue
+          const itemId = line.item.itemId
 
-            if (existingStock) {
-              await tx.update(warehouseStock)
-                .set({
-                  currentStock: sql`GREATEST(0, ${warehouseStock.currentStock} - ${returnQty})`,
-                  updatedAt: new Date(),
-                })
-                .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
-            }
+          const [existingStock] = await tx
+            .select()
+            .from(warehouseStock)
+            .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
+              eq(warehouseStock.warehouseId, reversalWarehouseId),
+              eq(warehouseStock.itemId, itemId)
+            ))
+            .for('update')
 
-            // Create stock movement record
-            await tx.insert(stockMovements).values(stockMovementInsert({
-              tenantId: session.user.tenantId,
-              warehouseId: originalPurchase.warehouseId!,
-              itemId: item.itemId,
-              type: 'out',
-              quantity: returnQty.toString(),
-              // Station 1.8: the movement carries the branch of its own stock
-              // location.
-              branchId: returnMovementBranchId,
-              notes: `Purchase return ${returnPurchaseNo} against ${originalPurchase.purchaseNo}`,
-              referenceType: 'purchase',
-              referenceId: returnPurchase.id,
-              createdBy: session.user.id,
-            }))
+          if (existingStock) {
+            await tx.update(warehouseStock)
+              .set({
+                currentStock: line.isStructuredLine
+                  ? sql`${warehouseStock.currentStock} - ${line.returnBaseQty!}`
+                  : sql`GREATEST(0, ${warehouseStock.currentStock} - ${line.returnQty})`,
+                updatedAt: new Date(),
+              })
+              .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
           }
+
+          // Create stock movement record
+          await tx.insert(stockMovements).values(stockMovementInsert({
+            tenantId: session.user.tenantId,
+            warehouseId: reversalWarehouseId,
+            itemId,
+            type: 'out',
+            quantity: line.isStructuredLine ? line.returnBaseQty! : line.returnQty.toString(),
+            ...(line.isStructuredLine ? { purchaseItemId: line.createdPurchaseItemId } : {}),
+            // Station 1.8: the movement carries the branch of its own stock
+            // location.
+            branchId: returnMovementBranchId,
+            notes: `Purchase return ${returnPurchaseNo} against ${originalPurchase.purchaseNo}`,
+            referenceType: 'purchase',
+            referenceId: returnPurchase.id,
+            createdBy: session.user.id,
+          }))
         }
       }
 
-      // Reverse supplier balance
-      if (originalPurchase.supplierId && Number(returnTotal) > 0) {
-        const [currentSupplier] = await tx
-          .select({ balance: suppliers.balance })
-          .from(suppliers)
-          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
-          .for('update')
-
-        const previousBalance = moneyText(currentSupplier?.balance || '0', currency)
-        const newBalance = subMoney(previousBalance, returnTotal, currency)
-
+      // Reverse supplier balance (deferred until after the stock reversal)
+      if (supplierReversal) {
         await tx.update(suppliers)
-          .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }) })
-          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+          .set({ balance: toDbAmount(supplierReversal.newBalance, currency, { integerDigits: 11 }) })
+          .where(and(eq(suppliers.id, supplierReversal.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
         await tx.insert(supplierBalanceAudit).values({
           tenantId: session.user.tenantId,
-          supplierId: originalPurchase.supplierId,
+          supplierId: supplierReversal.supplierId,
           type: 'return',
           amount: toDbAmount(subMoney('0', returnTotal, currency), currency, { integerDigits: 11 }),
-          previousBalance: toDbAmount(previousBalance, currency, { integerDigits: 11 }),
-          newBalance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+          previousBalance: toDbAmount(supplierReversal.previousBalance, currency, { integerDigits: 11 }),
+          newBalance: toDbAmount(supplierReversal.newBalance, currency, { integerDigits: 11 }),
           referenceType: 'purchase',
           referenceId: returnPurchase.id,
           notes: `Purchase return ${returnPurchaseNo} against ${originalPurchase.purchaseNo}`,
@@ -516,6 +658,9 @@ export async function POST(
 
     return NextResponse.json(result.data, { status: 201 })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
+
     // Station R36: the ledger refused the posting of the money (a KNET amount
     // needs a bank account of the company, and a mode of payment that points
     // at an account that cannot carry the voucher is refused). The refusal

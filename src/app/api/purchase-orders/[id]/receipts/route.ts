@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseReceipts, purchaseReceiptItems, users, items as itemsTable } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
+import { and, getTableColumns, eq, desc } from 'drizzle-orm'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { scopeOf, visibleRow } from '@/lib/branches/scope'
@@ -28,7 +28,7 @@ export async function GET(
     const [order] = await db
       .select({ id: purchaseOrders.id, branchId: purchaseOrders.branchId })
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
     if (!visibleRow(scopeOf(session), order)) {
       return { error: NextResponse.json({ error: 'Purchase order not found' }, { status: 404 }) }
@@ -50,8 +50,8 @@ export async function GET(
         createdAt: purchaseReceipts.createdAt,
       })
       .from(purchaseReceipts)
-      .leftJoin(users, eq(purchaseReceipts.receivedBy, users.id))
-      .where(eq(purchaseReceipts.purchaseOrderId, id))
+      .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchaseReceipts.receivedBy, users.id)))
+      .where(and(eq(purchaseReceipts.tenantId, session.user.tenantId), eq(purchaseReceipts.purchaseOrderId, id)))
       .orderBy(desc(purchaseReceipts.createdAt))
 
     // Fetch items for each receipt
@@ -59,7 +59,7 @@ export async function GET(
       receipts.map(async (receipt) => {
         const items = await db
           .select({
-            id: purchaseReceiptItems.id,
+            ...getTableColumns(purchaseReceiptItems),
             itemId: purchaseReceiptItems.itemId,
             itemName: purchaseReceiptItems.itemName,
             itemSku: itemsTable.sku,
@@ -73,8 +73,8 @@ export async function GET(
             notes: purchaseReceiptItems.notes,
           })
           .from(purchaseReceiptItems)
-          .leftJoin(itemsTable, eq(purchaseReceiptItems.itemId, itemsTable.id))
-          .where(eq(purchaseReceiptItems.receiptId, receipt.id))
+          .leftJoin(itemsTable, and(eq(itemsTable.tenantId, session.user.tenantId), eq(purchaseReceiptItems.itemId, itemsTable.id)))
+          .where(and(eq(purchaseReceiptItems.tenantId, session.user.tenantId), eq(purchaseReceiptItems.receiptId, receipt.id)))
 
         const totalQtyReceived = items.reduce((sum, i) => sum + parseFloat(i.quantityReceived), 0)
 

@@ -50,14 +50,18 @@ async function runPurchaseAudit(tenantId: string): Promise<AuditFinding[]> {
     }>(sql`
       SELECT DISTINCT p.id, p.purchase_no, pi.item_name
       FROM purchases p
-      JOIN purchase_items pi ON pi.purchase_id = p.id
-      JOIN items i ON i.id = pi.item_id AND i.track_stock = true
-      LEFT JOIN stock_movements sm ON sm.reference_id = p.id
-        AND sm.reference_type = 'purchase'
-        AND sm.item_id = pi.item_id
-        AND sm.type = 'in'
+      JOIN purchase_items pi ON pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id
+      JOIN items i ON i.tenant_id = p.tenant_id AND i.id = pi.item_id AND i.track_stock
+      LEFT JOIN purchase_receipt_items r ON r.tenant_id = p.tenant_id AND r.id = pi.purchase_receipt_item_id
+        AND r.item_id = pi.item_id AND r.purchase_order_item_id = pi.purchase_order_item_id
+      LEFT JOIN stock_movements sm ON sm.tenant_id = p.tenant_id AND sm.branch_id = p.branch_id
+        AND sm.item_id = pi.item_id AND sm.warehouse_id = p.warehouse_id AND sm.type = 'in'
+        AND ((pi.stock_posted AND sm.purchase_item_id = pi.id AND sm.quantity = pi.base_quantity)
+          OR (NOT pi.stock_posted AND r.stock_posted AND sm.purchase_receipt_item_id = r.id AND sm.quantity = r.base_quantity_accepted)
+          OR (pi.stock_posted IS NULL AND sm.reference_id = p.id AND sm.reference_type = 'purchase'))
       WHERE p.tenant_id = ${tenantId}
-        AND p.status NOT IN ('cancelled')
+        AND p.status NOT IN ('cancelled', 'draft')
+        AND (pi.stock_posted IS DISTINCT FROM false OR r.stock_posted)
         AND p.is_return = false
         AND sm.id IS NULL
       LIMIT 500
@@ -79,11 +83,11 @@ async function runPurchaseAudit(tenantId: string): Promise<AuditFinding[]> {
     }>(sql`
       SELECT p.id, p.purchase_no, s.name AS supplier_name
       FROM purchases p
-      JOIN suppliers s ON s.id = p.supplier_id
-      LEFT JOIN supplier_balance_audit sba ON sba.reference_id = p.id
+      JOIN suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
+      LEFT JOIN supplier_balance_audit sba ON sba.tenant_id = p.tenant_id AND sba.reference_id = p.id
         AND sba.reference_type = 'purchase'
       WHERE p.tenant_id = ${tenantId}
-        AND p.status != 'cancelled'
+        AND p.status NOT IN ('cancelled', 'draft')
         AND p.payment_term = 'credit'
         AND p.supplier_id IS NOT NULL
         AND sba.id IS NULL

@@ -1,16 +1,18 @@
+import { randomUUID } from 'node:crypto'
+import { freezeOrders } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { assertAmount } from '@/lib/uom/cost'
+import { selections, draftTax, parents, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { withAuthTenant } from '@/lib/db'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import { purchaseOrders, purchaseOrderItems, suppliers, warehouses, users } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, asc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { logError } from '@/lib/ai/error-logger'
-import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
-import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { addMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -44,7 +46,7 @@ export async function GET(request: NextRequest) {
       if (permError) return { error: permError }
 
       // Build where conditions - RLS handles tenant filtering
-      const conditions: ReturnType<typeof eq>[] = []
+      const conditions: ReturnType<typeof eq>[] = [eq(purchaseOrders.tenantId, session.user.tenantId)]
 
       // Station 1.9b, disposition F: the list is filtered by the branches of
       // the person, on the count as well as on the rows (B10).
@@ -115,9 +117,9 @@ export async function GET(request: NextRequest) {
             updatedAt: purchaseOrders.updatedAt,
           })
           .from(purchaseOrders)
-          .leftJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
-          .leftJoin(warehouses, eq(purchaseOrders.warehouseId, warehouses.id))
-          .leftJoin(users, eq(purchaseOrders.createdBy, users.id))
+          .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchaseOrders.supplierId, suppliers.id)))
+          .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchaseOrders.warehouseId, warehouses.id)))
+          .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchaseOrders.createdBy, users.id)))
           .where(whereClause)
           .orderBy(orderByClause)
           .limit(1000)
@@ -129,7 +131,7 @@ export async function GET(request: NextRequest) {
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)` })
         .from(purchaseOrders)
-        .leftJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchaseOrders.supplierId, suppliers.id)))
         .where(whereClause)
 
       const total = Number(count)
@@ -162,9 +164,9 @@ export async function GET(request: NextRequest) {
           updatedAt: purchaseOrders.updatedAt,
         })
         .from(purchaseOrders)
-        .leftJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
-        .leftJoin(warehouses, eq(purchaseOrders.warehouseId, warehouses.id))
-        .leftJoin(users, eq(purchaseOrders.createdBy, users.id))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchaseOrders.supplierId, suppliers.id)))
+        .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchaseOrders.warehouseId, warehouses.id)))
+        .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchaseOrders.createdBy, users.id)))
         .where(whereClause)
         .orderBy(orderByClause)
         .limit(pageSize)
@@ -200,7 +202,7 @@ export async function GET(request: NextRequest) {
 // POST create new purchase order
 export async function POST(request: NextRequest) {
   try {
-  const parsed = await validateBody(request, createPurchaseOrderSchema)
+  const parsed = await validateBody(request, createPurchaseOrderSchema, purchaseBody)
   if (!parsed.success) return parsed.response
   const { supplierId, warehouseId, expectedDeliveryDate, notes, tags, items } = parsed.data
 
@@ -210,15 +212,16 @@ export async function POST(request: NextRequest) {
   const quotaError = await requireQuota(preSession.user.tenantId, 'standard')
   if (quotaError) return quotaError
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
     // Validate supplier exists (RLS filters by tenant)
+    await parents(tx, session.user.tenantId, session.user.id, supplierId)
     const [supplier] = await tx
       .select({ id: suppliers.id })
       .from(suppliers)
-      .where(eq(suppliers.id, supplierId))
+      .where(and(eq(suppliers.tenantId, session.user.tenantId), eq(suppliers.id, supplierId)))
 
     if (!supplier) {
       return { error: NextResponse.json({ error: 'Supplier not found' }, { status: 404 }) }
@@ -263,6 +266,9 @@ export async function POST(request: NextRequest) {
 
     const orderNo = await nextDailyCounterNumber(tx, session.user.tenantId, 'PO', new Date())
 
+    const terms = parsed.data.documentDiscount !== undefined || items?.some(i => i.lineDiscount !== undefined)
+    const snapshots = await selections(tx, client, session.user.tenantId, parsed.data,
+      (items ?? []).map(i => terms ? { ...i, total: undefined } : i))
     const [newOrder] = await tx.insert(purchaseOrders).values(purchaseOrderInsert({
       tenantId: session.user.tenantId,
       orderNo,
@@ -286,7 +292,7 @@ export async function POST(request: NextRequest) {
         for (const [name, value] of [
           [`Unit price of "${item.itemName}"`, item.unitPrice],
           [`Tax of "${item.itemName}"`, item.tax ?? 0],
-        ] as Array<[string, number]>) {
+        ] as Array<[string, string | number]>) {
           const error = moneyError(name, value, currency)
           if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
         }
@@ -297,16 +303,18 @@ export async function POST(request: NextRequest) {
 
       const orderItems = items.map((item, index) => {
         const itemTotal = mulMoney(item.unitPrice, item.quantity, currency)
-        const itemTax = moneyText(Math.max(0, item.tax || 0), currency)
+        const itemTax = moneyText(item.tax ?? '0', currency)
         itemTotals.push(itemTotal)
         taxAmount = addMoney(taxAmount, itemTax, currency)
 
         return {
+          id: randomUUID(),
           tenantId: session.user.tenantId,
           purchaseOrderId: newOrder.id,
           itemId: item.itemId || null,
           itemName: item.itemName,
           quantity: item.quantity.toString(), // A quantity is not money
+          ...snapshots[index],
           unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
           tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
           total: toDbAmount(addMoney(itemTotal, itemTax, currency), currency, { integerDigits: 11 }),
@@ -315,12 +323,21 @@ export async function POST(request: NextRequest) {
 
       await tx.insert(purchaseOrderItems).values(orderItems)
 
+      if (terms) {
+        await freezeOrders(tx, scopeOf(session), session.user.tenantId, [newOrder], {
+          lines: new Map(orderItems.map((l, i) => [l.id, items[i].lineDiscount ?? '0'])),
+          document: parsed.data.documentDiscount ?? '0',
+        })
+        const saved = await tx.select().from(purchaseOrderItems).where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId),
+          eq(purchaseOrderItems.purchaseOrderId, newOrder.id)))
+        orderItems.forEach((l, i) => assertAmount(items[i].total, saved.find(s => s.id === l.id)!.total, currency))
+      } else {
       // Dual mode: try template-based tax recalculation
       const lineItems = items.map((item, index) => ({
         itemId: item.itemId || null,
         lineTotal: itemTotals[index],
       }))
-      const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
+      const taxResult = await draftTax(tx, session.user.tenantId, lineItems, items)
 
       if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
         // Template configured — use computed values
@@ -328,11 +345,11 @@ export async function POST(request: NextRequest) {
           .set({
             subtotal: toDbAmount(taxResult.subtotal, currency, { integerDigits: 11 }),
             taxAmount: toDbAmount(taxResult.totalTax, currency, { integerDigits: 11 }),
-            taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+            taxBreakdown: taxResult.taxBreakdown,
             total: toDbAmount(taxResult.total, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
-          .where(eq(purchaseOrders.id, newOrder.id))
+          .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, newOrder.id)))
       } else {
         // No template — use manual flat tax
         const subtotal = sumMoney(itemTotals, currency)
@@ -344,17 +361,21 @@ export async function POST(request: NextRequest) {
             total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
-          .where(eq(purchaseOrders.id, newOrder.id))
+          .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, newOrder.id)))
+      }
       }
     }
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, {
+    const [saved] = await tx.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, newOrder.id),
+      eq(purchaseOrders.tenantId, session.user.tenantId)))
+    assertAmount(parsed.data.total, saved.total, await getTenantCurrency(tx, session.user.tenantId))
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'created', newOrder.id, {
       userId: session.user.id,
       entityName: newOrder.orderNo,
       branchIds: [newOrder.branchId],
-    })
+    }))
 
-    return { data: newOrder }
+    return { data: saved }
   })
 
   if (!result) {
@@ -365,6 +386,8 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

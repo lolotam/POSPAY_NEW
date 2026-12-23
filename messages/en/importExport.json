@@ -75,6 +75,8 @@
       "costPrice": "Cost Price",
       "sellingPrice": "Selling Price",
       "unit": "Unit",
+      "trackSerialNumbers": "Track Serial Numbers",
+      "requiresWholeQuantity": "Whole Quantity Only",
       "trackStock": "Track Stock",
       "kind": "Kind",
       "durationMinutes": "Duration (min)",

@@ -638,7 +638,9 @@ export function requirePermission(session: Session | CompanySession | null, perm
   }
 
   if (!hasPermission(session.user.role, permission, tenantId, customRoleId)) {
-    return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    return NextResponse.json({ error: 'Insufficient permissions',
+      ...(permission === 'managePurchases' && { code: 'UOM_PERMISSION_DENIED' }),
+    }, { status: 403 })
   }
 
   return null // User has permission
