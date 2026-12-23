@@ -221,9 +221,15 @@ export const updateSerialNumberSchema = z.object({
 })
 
 // GET /api/items/barcode-lookup
+// Station 6.1 (plan 4.5): the barcode is identifier text — it is trimmed and
+// never coerced to a number, so leading zeros ('000123' != '123') and case
+// survive the request exactly as they were scanned.
 export const barcodeLookupSchema = z.object({
-  barcode: z.string().min(1, 'Barcode is required').max(200),
+  barcode: z.string().trim().min(1, 'Barcode is required').max(200),
   warehouseId: z.string().uuid().optional(),
+  context: z.enum(['sale', 'purchase']).default('sale'),
+  supplierId: z.string().uuid().optional(),
+  sourceLineId: z.string().uuid().optional(),
 })
 
 // GET /api/serial-numbers/search
