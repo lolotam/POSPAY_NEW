@@ -28,3 +28,94 @@ test.each([true, false])('unavailable differs from zero, proceeding stays option
   expect(screen.getByRole('button', { name: 'Process' })).toBeEnabled()
   expect(process).not.toHaveBeenCalled()
 })
+
+const makeDraftSlips = (count: number) => Array.from({ length: count }, () => ({ status: 'draft' }))
+
+function dialogDescriptionText(dialog: HTMLElement): string {
+  const describedBy = dialog.getAttribute('aria-describedby')
+  expect(describedBy).toBeTruthy()
+  const ids = (describedBy ?? '').split(/\s+/).filter(Boolean)
+  expect(ids.length).toBeGreaterThan(0)
+  return ids.map(id => document.getElementById(id)?.textContent ?? '').join(' ')
+}
+
+function expectedConfirmMessage(locale: 'en' | 'ar', runNo: string, count: number): string {
+  if (locale === 'en') {
+    if (count === 0) return `Process ${runNo}? This will submit no draft salary slips.`
+    if (count === 1) return `Process ${runNo}? This will submit 1 draft salary slip.`
+    return `Process ${runNo}? This will submit all ${count} draft salary slips.`
+  }
+  const arBody: Record<number, string> = {
+    0: 'لا توجد قسائم رواتب مسودة لإرسالها.',
+    1: 'سيؤدي هذا إلى إرسال قسيمة راتب مسودة واحدة.',
+    2: 'سيؤدي هذا إلى إرسال قسيمتي راتب مسودتين.',
+    3: 'سيؤدي هذا إلى إرسال 3 قسائم رواتب مسودة.',
+    11: 'سيؤدي هذا إلى إرسال 11 قسيمة راتب مسودة.',
+    100: 'سيؤدي هذا إلى إرسال 100 قسيمة راتب مسودة.',
+  }
+  return `تنفيذ ${runNo}؟ ${arBody[count]}`
+}
+
+test.each(['en', 'ar'] as const)('true zero-slip run avoids broken wording and keeps confirm enabled in %s', async locale => {
+  const process = jest.fn()
+  global.fetch = jest.fn().mockResolvedValue(reply({ pendingLeaveCount: 2, pendingOvertimeCount: 3 }))
+  mount(
+    <PayrollPendingItems
+      run={{ id: 'id', runNo: 'R-0', totalEmployees: 0, salarySlips: [] }}
+      onConfirm={process}
+      onClose={jest.fn()}
+    />,
+    locale,
+  )
+  const dialog = await screen.findByRole('dialog')
+  expect(await screen.findByText(/: 3$/)).toBeVisible()
+  expect(screen.getByText(/: 2$/)).toBeVisible()
+  expect(dialogDescriptionText(dialog)).toBe(expectedConfirmMessage(locale, 'R-0', 0))
+  expect(screen.getByRole('button', { name: locale === 'en' ? 'Process' : 'تنفيذ' })).toBeEnabled()
+})
+
+test.each([
+  ['en', 0, makeDraftSlips(3), 3],
+  ['ar', 0, makeDraftSlips(3), 3],
+  ['en', 3, [{ status: 'draft' }, { status: 'draft' }, { status: 'submitted' }], 2],
+  ['ar', 3, [{ status: 'draft' }, { status: 'draft' }, { status: 'submitted' }], 2],
+] as const)('derives draft slip count from run.salarySlips in %s (totalEmployees=%i -> %i draft)', async (locale, totalEmployees, salarySlips, expectedDraft) => {
+  global.fetch = jest.fn().mockResolvedValue(reply({ pendingLeaveCount: 0, pendingOvertimeCount: 0 }))
+  mount(
+    <PayrollPendingItems
+      run={{ id: 'id', runNo: 'R-MIX', totalEmployees, salarySlips: [...salarySlips] }}
+      onConfirm={jest.fn()}
+      onClose={jest.fn()}
+    />,
+    locale,
+  )
+  const dialog = await screen.findByRole('dialog')
+  await screen.findByText(locale === 'en' ? /Pending leave: 0/ : /إجازات معلّقة: 0/)
+  expect(dialogDescriptionText(dialog)).toBe(expectedConfirmMessage(locale, 'R-MIX', expectedDraft))
+})
+
+test.each([
+  ['en', 1],
+  ['en', 2],
+  ['en', 3],
+  ['en', 11],
+  ['en', 100],
+  ['ar', 1],
+  ['ar', 2],
+  ['ar', 3],
+  ['ar', 11],
+  ['ar', 100],
+] as const)('renders plural draft slip wording cleanly in %s for count %i', async (locale, count) => {
+  global.fetch = jest.fn().mockResolvedValue(reply({ pendingLeaveCount: 0, pendingOvertimeCount: 0 }))
+  mount(
+    <PayrollPendingItems
+      run={{ id: 'id', runNo: `R-${count}`, totalEmployees: count, salarySlips: makeDraftSlips(count) }}
+      onConfirm={jest.fn()}
+      onClose={jest.fn()}
+    />,
+    locale,
+  )
+  const dialog = await screen.findByRole('dialog')
+  await screen.findByText(locale === 'en' ? /Pending leave: 0/ : /إجازات معلّقة: 0/)
+  expect(dialogDescriptionText(dialog)).toBe(expectedConfirmMessage(locale, `R-${count}`, count))
+})

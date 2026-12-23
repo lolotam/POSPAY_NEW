@@ -23,8 +23,8 @@ export function MovementHistory({ rows }: { rows: Movement[] }) {
       <div className="border-s-2 ps-3" key={row.id}>
         <time dir="ltr">{row.recordedAt?.slice(0, 10)}</time>
         <p>{row.kind === 'credit' ? t('history.cancellationCredit', {
-          daysReturned: String(row.daysReturned), calendarYear: String(row.calendarYear),
-          balanceBefore: String(row.balanceBefore), balanceAfter: String(row.balanceAfter),
+          daysReturned: row.daysReturned, calendarYear: String(row.calendarYear),
+          balanceBefore: String(row.balanceBefore), balanceAfter: row.balanceAfter,
         }) : <>{t(row.kind === 'debit' ? 'debit' : 'adjustments')} · <bdi>{row.deltaDays}</bdi> {row.reason}</>}</p>
       </div>)}
   </section>

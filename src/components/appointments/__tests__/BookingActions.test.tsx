@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import en from '../../../../messages/en/serviceAppointments.json'
+import ar from '../../../../messages/ar/serviceAppointments.json'
 import { BookingActions } from '../BookingActions'
 import { ServiceBufferEditor } from '../ServiceBufferEditor'
 import { reply } from '@/components/attendance/test-support'
@@ -216,4 +217,25 @@ it('restores a pending buffer write after remount and ends it on an unfamiliar c
   expect(screen.queryByRole('button', { name: en.retryWrite })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: en.save }))
   expect(calls.mock.calls[4][1].headers['Idempotency-Key']).not.toBe(calls.mock.calls[3][1].headers['Idempotency-Key'])
+})
+
+test.each(['en', 'ar'] as const)('renders exact localized BOOKING_PAYROLL_CLOSING error in %s', async locale => {
+  const dict = locale === 'en' ? en : ar
+  const id = `appointment-payroll-closing-${locale}`
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce(reply({ ...visit, id, actions: ['cancel'] }))
+    .mockResolvedValueOnce(reply({ code: 'BOOKING_PAYROLL_CLOSING' }, 503))
+    .mockResolvedValueOnce(reply({ id, version: 4, status: 'cancelled' }))
+  render(<NextIntlClientProvider locale={locale} messages={{ serviceAppointments: dict }} timeZone="UTC">
+    <BookingActions id={id} branches={branches} refresh={0} close={jest.fn()} changed={jest.fn()} />
+  </NextIntlClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: dict.actions.cancel }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText(dict.reason), { target: { value: 'Staff changed' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: dict.cancelVisit }))
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    locale === 'en' ? 'Payroll is closing. Try again.' : 'جارٍ إقفال الرواتب. جرّب مرة أخرى.',
+  )
+  fireEvent.click(await screen.findByRole('button', { name: dict.retryWrite }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: dict.retryWrite })).toBeNull())
 })
