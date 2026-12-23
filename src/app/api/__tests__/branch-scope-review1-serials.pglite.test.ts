@@ -301,12 +301,12 @@ describe('Station 1.9b review round 1: serial numbers and branch switcher (PGlit
 
   it('GET /api/branches/options lists only the branches of the person (Carbon 8)', async () => {
     actAs(USER_A, 'manager')
-    const scoped = await getBranchOptions()
+    const scoped = await getBranchOptions(makeRequest('http://localhost/api/branches/options', 'GET'))
     expect(scoped.status).toBe(200)
     expect(((await scoped.json()) as Array<{ id: string }>).map((b) => b.id)).toEqual([BRANCH_A])
 
     actAs(OWNER_ID, 'owner')
-    const company = await getBranchOptions()
+    const company = await getBranchOptions(makeRequest('http://localhost/api/branches/options', 'GET'))
     expect(company.status).toBe(200)
     expect(((await company.json()) as Array<{ id: string }>).map((b) => b.id).sort()).toEqual([BRANCH_A, BRANCH_B].sort())
   })

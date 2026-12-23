@@ -1220,20 +1220,20 @@ describe('Station 1.8 dispatch 4: branch reports filtering & /api/branches/optio
     it('lists only active branches of the caller tenant and enforces authentication + viewReports or managePOS', async () => {
       // Unauthenticated -> 401
       mockAuthWithCompany.mockResolvedValueOnce(null)
-      expect((await getBranchOptions()).status).toBe(401)
+      expect((await getBranchOptions(makeRequest('http://localhost/api/branches/options'))).status).toBe(401)
 
       // Role without viewReports but with managePOS (cashier) -> 200: the
       // switcher is shown to the users who work on the register too.
       mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'cashier'))
-      expect((await getBranchOptions()).status).toBe(200)
+      expect((await getBranchOptions(makeRequest('http://localhost/api/branches/options'))).status).toBe(200)
 
       // Role without viewReports and without managePOS (waiter) -> 403
       mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'waiter'))
-      expect((await getBranchOptions()).status).toBe(403)
+      expect((await getBranchOptions(makeRequest('http://localhost/api/branches/options'))).status).toBe(403)
 
       // Role with viewReports (report_user, not owner) -> 200 and active own-tenant branches only
       mockAuthWithCompany.mockResolvedValueOnce(buildSession(TENANT_A, 'report_user'))
-      const res = await getBranchOptions()
+      const res = await getBranchOptions(makeRequest('http://localhost/api/branches/options'))
       expect(res.status).toBe(200)
       const rows = (await res.json()) as Array<{ id: string; name: string }>
       expect(rows.map((r) => r.id)).toEqual([BRANCH_A, BRANCH_B])

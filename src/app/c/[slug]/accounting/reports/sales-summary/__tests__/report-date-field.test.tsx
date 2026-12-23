@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
-import { ReportDateField } from '../page'
+import { ReportDateField } from '../ReportDateField'
 
 /**
  * The date field of the sales report (2.7-gap item 1).
