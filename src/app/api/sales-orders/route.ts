@@ -17,6 +17,12 @@ import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { uomErrorResponse } from '@/lib/uom/http'
+import {
+  resolveSalesOrderLineSnapshots,
+  salesOrderBodyOptions,
+} from '@/lib/uom/sales-order-reservations'
+import type { StructuredUnitSnapshot } from '@/lib/uom/types'
 
 // GET all sales orders for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -179,12 +185,12 @@ export async function GET(request: NextRequest) {
 // POST create new sales order
 export async function POST(request: NextRequest) {
   try {
-  const parsed = await validateBody(request, createSalesOrderSchema)
+  const parsed = await validateBody(request, createSalesOrderSchema, salesOrderBodyOptions)
   if (!parsed.success) return parsed.response
 
   const { customerId, customerName, vehicleId, vehiclePlate, vehicleDescription, warehouseId, expectedDeliveryDate, deliveryAddress, notes, items } = parsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await withAuthTenantTransaction(async (session, tx, client) => {
     const permError = requirePermission(session, 'createSales')
     if (permError) return { error: permError }
 
@@ -220,6 +226,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Station 6.1 (T074): the UOM contract of every catalogue line is
+    // validated and its accepted snapshot is built before the first write,
+    // so a refused request leaves no partial order behind. A legacy
+    // metadata-free request resolves its lines at factor one.
+    let itemUomSnapshots: Array<StructuredUnitSnapshot | null> = []
+    if (items && items.length > 0) {
+      try {
+        itemUomSnapshots = await resolveSalesOrderLineSnapshots(tx, client, session.user.tenantId, parsed.data, items)
+      } catch (error) {
+        const uomRefusal = uomErrorResponse(error)
+        if (uomRefusal) return { error: uomRefusal }
+        throw error
+      }
+    }
+
     // Generate order number with lock
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.salesOrder, `SO-${dateStr}-`)
@@ -247,7 +268,8 @@ export async function POST(request: NextRequest) {
       const itemDiscounts: string[] = []
       const itemTaxes: string[] = []
 
-      const orderItems = items.map((item) => {
+      const orderItems = items.map((item, index) => {
+        const unitSnapshot = itemUomSnapshots[index]
         const unitPriceText = toAmountText(item.unitPrice)
         const itemSubtotal = mulMoney(unitPriceText, item.quantity, currency)
         const itemDiscount = roundMoney(toAmountText(Math.max(0, item.discount || 0)), currency)
@@ -263,6 +285,19 @@ export async function POST(request: NextRequest) {
           itemId: item.itemId || null,
           itemName: item.itemName,
           quantity: item.quantity.toString(),
+          // Station 6.1: the accepted snapshot is complete or absent, and a
+          // new eligible line always carries it, factor-one legacy clients
+          // included. The accepted snapshot never changes afterwards.
+          ...(unitSnapshot ? {
+            itemUnitId: unitSnapshot.itemUnitId,
+            unitCode: unitSnapshot.unitCode,
+            baseUnitCode: unitSnapshot.baseUnitCode,
+            conversionFactor: unitSnapshot.conversionFactor,
+            quantityIncrement: unitSnapshot.quantityIncrement,
+            unitVersion: unitSnapshot.unitVersion,
+            baseQuantity: unitSnapshot.baseQuantity,
+            fulfilledBaseQuantity: '0',
+          } : {}),
           unitPrice: toDbAmount(unitPriceText, currency, { integerDigits: 11 }),
           discount: toDbAmount(itemDiscount, currency, { integerDigits: 11 }),
           discountType: item.discountType || null,
@@ -330,6 +365,10 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json(result.data)
   } catch (error) {
+    // Station 6.1: a refused unit contract answers with its stable code.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

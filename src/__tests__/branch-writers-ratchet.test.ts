@@ -448,7 +448,6 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrderItems', count: 2 },
   { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrders', count: 2 },
-  { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/app/api/sales-orders/route.ts', table: 'salesOrders', count: 2 },
   { file: 'src/app/api/sales/[id]/payment-link/route.ts', table: 'gatewayTransactions', count: 5 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'salesOrderItems', count: 1 },
@@ -522,6 +521,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/lib/uom/purchase.ts', table: 'purchaseOrderItems', count: 1 },
   { file: 'src/lib/uom/receiving.ts', table: 'purchaseOrderItems', count: 1 },
+  { file: 'src/lib/uom/sales-order-reservations.ts', table: 'warehouseStock', count: 2 },
 ]
 /* CHILD-MANIFEST-END */
 

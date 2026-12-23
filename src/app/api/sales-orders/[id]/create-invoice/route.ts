@@ -1,11 +1,11 @@
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
+import { salesOrders, salesOrderItems, sales, saleItems, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
 import { addMoney, mulDivMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
@@ -24,6 +24,18 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import {
+  assertWholeFulfilment,
+  fulfilmentSnapshotColumns,
+  groupFulfilmentStockDemand,
+  planSalesOrderFulfilment,
+  type FulfilmentPlan,
+} from '@/lib/uom/fulfilment'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { uomError } from '@/lib/uom/errors'
+import { lockItems } from '@/lib/uom/purchase'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 
 // POST create sales invoice from sales order
 export async function POST(
@@ -48,7 +60,7 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  result = await withAuthTenantTransaction(async (session, tx) => {
+  result = await withAuthTenantTransaction(async (session, tx, client) => {
     // Permission check
     const permError = requirePermission(session, 'createSales')
     if (permError) return { error: permError }
@@ -147,27 +159,25 @@ export async function POST(
         eq(salesOrderItems.salesOrderId, id),
         eq(salesOrderItems.tenantId, session.user.tenantId),
       ))
+      .orderBy(salesOrderItems.id)
 
     if (orderItems.length === 0) {
       return { error: NextResponse.json({ error: 'Sales order has no items' }, { status: 400 }) }
     }
 
-    // Validate fulfilled quantities
-    if (fulfilledQuantities) {
-      for (const item of orderItems) {
-        const fulfillQty = fulfilledQuantities[item.id] !== undefined
-          ? parseFloat(String(fulfilledQuantities[item.id]))
-          : 0
-        if (fulfillQty < 0) {
-          return { error: NextResponse.json({ error: `Fulfilled quantity cannot be negative for ${item.itemName}` }, { status: 400 }) }
-        }
-        const orderedQty = parseFloat(item.quantity)
-        const previouslyFulfilled = parseFloat(item.fulfilledQuantity || '0')
-        const maxFulfillable = orderedQty - previouslyFulfilled
-        if (fulfillQty > maxFulfillable) {
-          return { error: NextResponse.json({ error: `Fulfilled quantity (${fulfillQty}) exceeds remaining fulfillable quantity (${maxFulfillable}) for ${item.itemName}` }, { status: 400 }) }
-        }
-      }
+    // Station 6.1 (T074/T076): the fulfilment plan is built from the locked,
+    // scoped lines before anything is written, so a refused request leaves no
+    // write behind — not even an INV number. Repeated entries are aggregated
+    // per source line first, every positive key must name a line of this
+    // exact order, and each take is checked against the remaining commercial
+    // and base allowance of its own line.
+    let fulfilmentPlan: FulfilmentPlan
+    try {
+      fulfilmentPlan = planSalesOrderFulfilment(orderItems, fulfilledQuantities)
+    } catch (error) {
+      const uomRefusal = uomErrorResponse(error)
+      if (uomRefusal) return { error: uomRefusal }
+      throw error
     }
 
     // Calculate invoice items and totals
@@ -175,15 +185,12 @@ export async function POST(
     const itemDiscounts: string[] = []
     const itemTaxes: string[] = []
 
-    const invoiceItems = orderItems.map(item => {
+    const plannedByOrderLineId = new Map(fulfilmentPlan.lines.map(planned => [planned.line.id, planned]))
+    const invoiceItems = orderItems.flatMap(item => {
+      const planned = plannedByOrderLineId.get(item.id)
+      if (!planned) return []
       const orderedQty = parseFloat(item.quantity)
-      const previouslyFulfilled = parseFloat(item.fulfilledQuantity || '0')
-      const remaining = orderedQty - previouslyFulfilled
-
-      // Use provided quantity or default to remaining
-      const fulfillQty = fulfilledQuantities?.[item.id] !== undefined
-        ? parseFloat(String(fulfilledQuantities[item.id]))
-        : remaining
+      const fulfillQty = planned.takeQuantity
 
       const itemDiscountStr = orderedQty > 0
         ? mulDivMoney(item.discount, String(fulfillQty), String(orderedQty), currency)
@@ -203,7 +210,7 @@ export async function POST(
         itemTaxes.push(itemTaxAmountStr)
       }
 
-      return {
+      return [{
         tenantId: session.user.tenantId,
         itemId: item.itemId,
         itemName: item.itemName,
@@ -215,10 +222,17 @@ export async function POST(
         taxAmount: toDbAmount(itemTaxAmountStr, currency, { integerDigits: 13 }),
         taxRate: item.taxRate,
         total: toDbAmount(itemTotalStr, currency, { integerDigits: 11 }),
+        pricingBaseAmount: item.pricingBaseAmount,
         soItemId: item.id,
         fulfillQty,
-      }
-    }).filter(item => item.fulfillQty > 0)
+        // Station 6.1 (T076): the physical take, the new cumulative counters
+        // and the accepted snapshot columns of the source line.
+        takeBaseMills: planned.takeBaseMills,
+        newFulfilledQuantity: planned.newFulfilledQuantity,
+        newFulfilledBaseQuantity: planned.newFulfilledBaseQuantity,
+        snapshot: fulfilmentSnapshotColumns(item),
+      }]
+    })
 
     if (invoiceItems.length === 0) {
       return { error: NextResponse.json({ error: 'No items to fulfill (all quantities are 0)' }, { status: 400 }) }
@@ -262,6 +276,82 @@ export async function POST(
 
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
+    // Station 6.1 (T076): the inventory set is prelocked in the canonical
+    // order after the counter and before the first tracked insert — items
+    // (11a), the vocabulary and mappings of the items (11b), then the
+    // warehouse stock rows (11c) — so the sale, its lines and its movements
+    // never precede the locks they depend on.
+    const stockDemand = groupFulfilmentStockDemand(fulfilmentPlan)
+    // Every fulfilled catalogue line of the plan is locked — the non-stock
+    // lines too, because their line COGS reads the valuation of the item —
+    // while the stock demand of the plan drives the stock locks and writes.
+    const fulfilmentItemIds = [...new Set(fulfilmentPlan.lines
+      .map(planned => planned.line.itemId)
+      .filter((itemId): itemId is string => itemId != null)
+      .map(itemId => itemId.toLowerCase()))]
+    const itemCatalogue: Awaited<ReturnType<typeof lockItems>> = fulfilmentItemIds.length > 0
+      ? await lockItems(tx, client, session.user.tenantId, fulfilmentItemIds, order.warehouseId)
+      : new Map()
+    const stockRows: Array<typeof warehouseStock.$inferSelect> = fulfilmentItemIds.length > 0
+      ? await tx
+        .select()
+        .from(warehouseStock)
+        .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
+          eq(warehouseStock.warehouseId, order.warehouseId),
+          inArray(warehouseStock.itemId, fulfilmentItemIds),
+        ))
+        .for('update')
+      : []
+    const stockByItem = new Map(stockRows.map(row => [row.itemId, row]))
+
+    // Station 6.1 (T076): whole-quantity and serial-tracked stock accepts
+    // only integral physical takes. The rule comes from the LOCKED item, so
+    // the check runs after the inventory prelock and throws — the rollback of
+    // the transaction returns every write it already made, including the
+    // reserved INV number — never a committed fractional take.
+    for (const planned of fulfilmentPlan.lines) {
+      const itemId = planned.line.itemId
+      if (!itemId) continue
+      const itemRecord = itemCatalogue.get(itemId.toLowerCase())
+      if (!itemRecord?.requiresWholeQuantity && !itemRecord?.trackSerialNumbers) continue
+      assertWholeFulfilment(planned)
+    }
+
+    // Station 6.1 (T076): the sufficiency of the grouped demand counts the
+    // stock of the location ONCE per item, exact: current less the persistent
+    // reservation less the dynamic commitments of unrelated documents (the
+    // shared reader of T075, under the same locks), plus ONLY the fulfilled
+    // share when the persistent reservation actually backs it — the share
+    // this order reserved at confirmation, credited once. A stock count that
+    // consumed the free balance refuses with the mapped INSUFFICIENT_STOCK
+    // thrown inside the transaction, so the rollback returns every write,
+    // including the reserved INV number. A valid historic order whose
+    // reservation never entered reserved_stock is fulfilled from the free
+    // balance alone and receives no unbacked credit.
+    const reservations = fulfilmentItemIds.length > 0
+      ? await loadSaleStockReservations(tx, {
+        tenantId: session.user.tenantId,
+        warehouseId: order.warehouseId,
+      })
+      : null
+    const backedRelease = new Map<string, bigint>()
+    for (const [itemId, demand] of stockDemand) {
+      const itemRecord = itemCatalogue.get(itemId)
+      if (!itemRecord?.trackStock) continue
+      const stockRow = stockByItem.get(itemId)
+      const currentMills = stockRow ? parseBaseQuantityText(stockRow.currentStock).mills : BigInt(0)
+      const persistentReservedMills = stockRow ? parseBaseQuantityText(stockRow.reservedStock).mills : BigInt(0)
+      const dynamicMills = reservations?.snapshotMills.get(itemId) ?? BigInt(0)
+      const freeMills = currentMills - persistentReservedMills - dynamicMills
+      const ownBacked = persistentReservedMills >= demand.demandMills
+      const availableMills = ownBacked ? freeMills + demand.demandMills : freeMills
+      if (availableMills < demand.demandMills) {
+        throw uomError('INSUFFICIENT_STOCK', `${demand.label} (need: ${formatBaseQuantity(demand.demandMills)}, available: ${formatBaseQuantity(availableMills > BigInt(0) ? availableMills : BigInt(0))})`)
+      }
+      if (ownBacked) backedRelease.set(itemId, demand.demandMills)
+    }
+
     // Create sales invoice (sale record) with salesOrderId
     // Station 1.9, K6: the invoice lands in the branch of its own stock
     // location, and that branch was checked against the scope of the person
@@ -297,97 +387,105 @@ export async function POST(
       })),
     })).returning()
 
-    // Create sale items
-    const saleItemsData = invoiceItems.map(item => ({
-      tenantId: session.user.tenantId,
-      saleId: newSale.id,
-      itemId: item.itemId,
-      itemName: item.itemName,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      discount: item.discount,
-      discountType: item.discountType,
-      tax: item.tax,
-      taxAmount: item.taxAmount,
-      taxRate: item.taxRate,
-      total: item.total,
-    }))
+    // Create sale items. Station 6.1 (T076): every line carries the exact
+    // `sales_order_item_id` lineage, the proportional base quantity of the
+    // accepted snapshot of its order line (or no snapshot at all for a valid
+    // legacy line), and the immutable line COGS of its locked base demand at
+    // the valuation the items carry at issue.
+    const saleItemsData = invoiceItems.map(item => {
+      const itemRecord = item.itemId ? itemCatalogue.get(item.itemId.toLowerCase()) : undefined
+      const lineCogs = itemRecord
+        ? mulMoney(itemRecord.costPrice, formatBaseQuantity(item.takeBaseMills), currency)
+        : null
+      return {
+        tenantId: session.user.tenantId,
+        saleId: newSale.id,
+        itemId: item.itemId,
+        itemName: item.itemName,
+        quantity: item.quantity,
+        salesOrderItemId: item.soItemId,
+        ...(item.snapshot ? {
+          itemUnitId: item.snapshot.itemUnitId,
+          unitCode: item.snapshot.unitCode,
+          baseUnitCode: item.snapshot.baseUnitCode,
+          conversionFactor: item.snapshot.conversionFactor,
+          quantityIncrement: item.snapshot.quantityIncrement,
+          unitVersion: item.snapshot.unitVersion,
+          baseQuantity: formatBaseQuantity(item.takeBaseMills),
+        } : {}),
+        unitPrice: item.unitPrice,
+        discount: item.discount,
+        discountType: item.discountType,
+        tax: item.tax,
+        taxAmount: item.taxAmount,
+        taxRate: item.taxRate,
+        total: item.total,
+        // The accepted basis of a derived rate travels with the line (§1.5),
+        // so a return of the line knows the rate it reverses.
+        ...(item.pricingBaseAmount != null ? { pricingBaseAmount: item.pricingBaseAmount } : {}),
+        lineCogs: lineCogs === null ? null : toDbAmount(lineCogs, currency, { integerDigits: 13 }),
+      }
+    })
     await tx.insert(saleItems).values(saleItemsData)
 
-    // Deduct stock and update reserved stock
-    for (const item of invoiceItems) {
-      if (!item.itemId) continue
-
-      // Check if item tracks stock
-      const [itemRecord] = await tx
-        .select({ trackStock: itemsTable.trackStock })
-        .from(itemsTable)
-        .where(and(
-          eq(itemsTable.id, item.itemId),
-          eq(itemsTable.tenantId, session.user.tenantId),
-        ))
-
+    // Deduct the exact grouped physical demand once per item and release only
+    // the BACKED fulfilled share of this order's own reservation — exact, no
+    // silent clamp: the reservations of unrelated orders and the unfulfilled
+    // remainder of this order stay untouched, and an unbacked historic order
+    // releases nothing it never reserved. The rows are locked and the
+    // eligibility was validated above under the same locks, so the exact
+    // subtraction can never go below zero.
+    for (const [itemId, demand] of stockDemand) {
+      const itemRecord = itemCatalogue.get(itemId)
       if (!itemRecord?.trackStock) continue
-
-      const qty = item.fulfillQty
-
-      // Lock warehouse stock row
-      const [stock] = await tx
-        .select()
-        .from(warehouseStock)
+      const stockRow = stockByItem.get(itemId)
+      if (!stockRow) continue
+      const currentMills = parseBaseQuantityText(stockRow.currentStock).mills
+      const releaseMills = backedRelease.get(itemId) ?? BigInt(0)
+      await tx.update(warehouseStock)
+        .set({
+          currentStock: formatBaseQuantity(currentMills - demand.demandMills),
+          ...(releaseMills > BigInt(0) ? {
+            reservedStock: sql`${warehouseStock.reservedStock} - ${formatBaseQuantity(releaseMills)}::numeric`,
+          } : {}),
+          updatedAt: new Date(),
+        })
         .where(and(
-          eq(warehouseStock.warehouseId, order.warehouseId),
-          eq(warehouseStock.itemId, item.itemId),
+          eq(warehouseStock.id, stockRow.id),
           eq(warehouseStock.tenantId, session.user.tenantId),
         ))
-        .for('update')
-
-      if (stock) {
-        // Validate sufficient stock before deducting
-        const currentStock = parseFloat(stock.currentStock)
-        if (currentStock < qty) {
-          throw new Error(`INSUFFICIENT_STOCK:${item.itemName} (need: ${qty}, available: ${currentStock})`)
-        }
-
-        // Deduct currentStock and release reservedStock
-        await tx.update(warehouseStock)
-          .set({
-            currentStock: sql`${warehouseStock.currentStock} - ${qty}`,
-            reservedStock: sql`GREATEST(${warehouseStock.reservedStock} - ${qty}, 0)`,
-            updatedAt: new Date(),
-          })
-          .where(and(
-            eq(warehouseStock.id, stock.id),
-            eq(warehouseStock.tenantId, session.user.tenantId),
-          ))
-
-        // Create stock movement
-        await tx.insert(stockMovements).values(stockMovementInsert({
-          tenantId: session.user.tenantId,
-          warehouseId: order.warehouseId,
-          // Station 1.8: the movement carries the branch of its own stock
-          // location, which is the branch of this invoice.
-          branchId: movementBranchId,
-          itemId: item.itemId,
-          type: 'out',
-          quantity: qty.toString(),
-          notes: `Sales Invoice ${invoiceNo} (from SO ${order.orderNo})`,
-          referenceType: 'sale',
-          referenceId: newSale.id,
-          createdBy: session.user.id,
-        }))
-      }
     }
 
-    // Update fulfilled quantities cumulatively on SO items
+    // One movement per fulfilled line, at its exact physical base quantity.
     for (const item of invoiceItems) {
-      const previouslyFulfilled = parseFloat(
-        orderItems.find(oi => oi.id === item.soItemId)?.fulfilledQuantity || '0'
-      )
-      const newCumulative = previouslyFulfilled + item.fulfillQty
+      if (!item.itemId || item.takeBaseMills <= BigInt(0)) continue
+      const itemRecord = itemCatalogue.get(item.itemId.toLowerCase())
+      if (!itemRecord?.trackStock) continue
 
+      await tx.insert(stockMovements).values(stockMovementInsert({
+        tenantId: session.user.tenantId,
+        warehouseId: order.warehouseId,
+        // Station 1.8: the movement carries the branch of its own stock
+        // location, which is the branch of this invoice.
+        branchId: movementBranchId,
+        itemId: item.itemId,
+        type: 'out',
+        quantity: formatBaseQuantity(item.takeBaseMills),
+        notes: `Sales Invoice ${invoiceNo} (from SO ${order.orderNo})`,
+        referenceType: 'sale',
+        referenceId: newSale.id,
+        createdBy: session.user.id,
+      }))
+    }
+
+    // Advance the commercial and the physical fulfilment counters of every
+    // source line together (T076).
+    for (const item of invoiceItems) {
       await tx.update(salesOrderItems)
-        .set({ fulfilledQuantity: newCumulative.toString() })
+        .set({
+          fulfilledQuantity: item.newFulfilledQuantity,
+          ...(item.newFulfilledBaseQuantity !== null ? { fulfilledBaseQuantity: item.newFulfilledBaseQuantity } : {}),
+        })
         .where(and(
           eq(salesOrderItems.id, item.soItemId),
           eq(salesOrderItems.tenantId, session.user.tenantId),
@@ -438,14 +536,15 @@ export async function POST(
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
 
+    // Station 6.1 (T074): a stable UOM refusal of the fulfilment plan or of
+    // the physical conversion is thrown INSIDE the transaction and reaches
+    // this catch only after the rollback, so the refusal is atomic — no
+    // partial write and no burnt counter number leaves the transaction.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
+
     if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
       return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
-    }
-
-    const message = error instanceof Error ? error.message : ''
-    if (message.startsWith('INSUFFICIENT_STOCK:')) {
-      const detail = message.replace('INSUFFICIENT_STOCK:', '')
-      return NextResponse.json({ error: `Insufficient stock: ${detail}` }, { status: 400 })
     }
 
     logError('api/sales-orders/[id]/create-invoice', error)

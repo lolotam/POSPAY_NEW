@@ -6,6 +6,11 @@ import { workOrderParts, items, insuranceEstimateItems, warehouseStock, heldSale
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { isWorkOrderReservingStatus } from '@/lib/sales/stock-reservations'
+import { uomError } from '@/lib/uom/errors'
+import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { uomErrorResponse } from '@/lib/uom/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -56,7 +61,7 @@ export async function GET(
           )
         : eq(workOrderParts.itemId, itemId)
 
-      // 1. Get reservations from draft work orders (RLS scopes)
+      // 1. Get reservations from active work orders (RLS scopes)
       const workOrderReservations = await db.query.workOrderParts.findMany({
         where: workOrderPartsWhere,
         with: {
@@ -69,19 +74,22 @@ export async function GET(
         },
       })
 
-      const draftWorkOrderReservations = workOrderReservations
+      let totalReservedMills = BigInt(0)
+      const activeWorkOrderReservations = workOrderReservations
         .filter(r => {
           const workOrder = Array.isArray(r.workOrder) ? r.workOrder[0] : r.workOrder
-          return workOrder?.status === 'draft'
+          return isWorkOrderReservingStatus(workOrder?.status)
         })
         .map(r => {
           const workOrder = Array.isArray(r.workOrder) ? r.workOrder[0] : r.workOrder
           const customer = workOrder ? (Array.isArray(workOrder.customer) ? workOrder.customer[0] : workOrder.customer) : null
           const vehicle = workOrder ? (Array.isArray(workOrder.vehicle) ? workOrder.vehicle[0] : workOrder.vehicle) : null
+          const quantityMills = parseBaseQuantityText(r.quantity, { allowNegative: false }).mills
+          totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
           return {
             id: r.id,
             type: 'work_order' as const,
-            quantity: parseFloat(r.quantity),
+            quantity: Number(quantityMills) / 1000,
             referenceId: r.workOrderId,
             referenceNo: workOrder?.orderNo,
             customer: customer?.name || 'Walk-in',
@@ -113,22 +121,28 @@ export async function GET(
       }> = []
 
       for (const held of heldSalesData) {
-        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
+        const cartItems = held.cartItems as Array<Record<string, unknown>>
         const customer = Array.isArray(held.customer) ? held.customer[0] : held.customer
-        if (Array.isArray(cartItems)) {
-          for (const cartItem of cartItems) {
-            if (cartItem.itemId === itemId) {
-              heldSaleReservations.push({
-                id: `held-${held.id}`,
-                type: 'held_sale',
-                quantity: cartItem.quantity || 0,
-                referenceId: held.id,
-                referenceNo: held.holdNumber || 'Held Sale',
-                customer: customer?.name || 'Walk-in',
-                vehicle: null,
-                createdAt: held.createdAt,
-              })
-            }
+        if (!Array.isArray(cartItems)) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+        }
+        for (const cartItem of cartItems) {
+          if (typeof cartItem !== 'object' || cartItem === null || Array.isArray(cartItem)) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
+          }
+          if (cartItem.itemId === itemId) {
+            const quantityMills = readHeldLineBaseMills(cartItem)
+            totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
+            heldSaleReservations.push({
+              id: `held-${held.id}`,
+              type: 'held_sale',
+              quantity: Number(quantityMills) / 1000,
+              referenceId: held.id,
+              referenceNo: held.holdNumber || 'Held Sale',
+              customer: customer?.name || 'Walk-in',
+              vehicle: null,
+              createdAt: held.createdAt,
+            })
           }
         }
       }
@@ -170,10 +184,12 @@ export async function GET(
           const estimate = Array.isArray(r.estimate) ? r.estimate[0] : r.estimate
           const customer = estimate ? (Array.isArray(estimate.customer) ? estimate.customer[0] : estimate.customer) : null
           const vehicle = estimate ? (Array.isArray(estimate.vehicle) ? estimate.vehicle[0] : estimate.vehicle) : null
+          const quantityMills = parseBaseQuantityText(r.quantity || '0', { allowNegative: false }).mills
+          totalReservedMills = assertResultingBalance(totalReservedMills, quantityMills).mills
           return {
             id: r.id,
             type: 'estimate' as const,
-            quantity: parseFloat(r.quantity || '0'),
+            quantity: Number(quantityMills) / 1000,
             referenceId: r.estimateId,
             referenceNo: estimate?.estimateNo || 'Estimate',
             customer: customer?.name || 'Walk-in',
@@ -186,28 +202,32 @@ export async function GET(
 
       // Combine all reservations
       const allReservations = [
-        ...draftWorkOrderReservations,
+        ...activeWorkOrderReservations,
         ...heldSaleReservations,
         ...holdStockEstimateReservations,
       ]
 
-      const totalReserved = allReservations.reduce(
-        (sum, r) => sum + r.quantity,
-        0
-      )
-
-      // Get aggregated stock from all warehouses (RLS scopes)
+      // Get aggregated stock and persistent reservations from visible warehouses (RLS scopes)
       const [stockData] = await db
         .select({
           totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
+          warehouseReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
         })
         .from(warehouseStock)
-        .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
         .where(and(
+          eq(warehouseStock.tenantId, session.user.tenantId),
           eq(warehouseStock.itemId, itemId),
           warehouseBranchFilter(scope, warehouses.branchId)
         ))
       const currentStock = stockData?.totalStock || '0'
+      const currentMills = parseBaseQuantityText(currentStock).mills
+      const persistentReservedMills = parseBaseQuantityText(stockData?.warehouseReserved || '0', { allowNegative: false }).mills
+      totalReservedMills = assertResultingBalance(totalReservedMills, persistentReservedMills).mills
+      const totalReserved = Number(totalReservedMills) / 1000
+      const availableMills = currentMills > totalReservedMills
+        ? currentMills - totalReservedMills
+        : BigInt(0)
 
       return NextResponse.json({
         item: {
@@ -218,7 +238,7 @@ export async function GET(
         totalReserved,
         // The available stock is a quantity, not money: it is not rounded at the
         // currency's decimals.
-        availableStock: Math.max(0, Math.round((parseFloat(currentStock) - totalReserved) * 100) / 100),
+        availableStock: Number(availableMills) / 1000,
         reservations: allReservations,
       })
     })
@@ -227,6 +247,8 @@ export async function GET(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/items/[id]/reservations', error)
     return NextResponse.json({ error: 'Failed to fetch reservations' }, { status: 500 })
   }

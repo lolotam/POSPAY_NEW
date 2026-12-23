@@ -28,6 +28,10 @@ import {
 } from '@/lib/uom/catalogue'
 import type { UomQueryable } from '@/lib/uom/resolve'
 import { uomErrorResponse } from '@/lib/uom/http'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
+import { uomError } from '@/lib/uom/errors'
+import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -155,12 +159,12 @@ export async function GET(request: NextRequest) {
         offset,
       })
 
-      // Get reserved quantities from draft work orders (warehouse-aware if warehouseId provided)
+      // Get reserved quantities from active work orders (warehouse-aware if warehouseId provided)
       // Station 1.9b: a scoped person sees the reservations of their own
       // branches only.
       const workOrderScope = branchFilter(scopeOf(session), workOrders.branchId)
       const workOrderReservedWhere = and(
-        eq(workOrders.status, 'draft'),
+        inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
         warehouseId ? eq(workOrders.warehouseId, warehouseId) : undefined,
         workOrderScope
       )
@@ -217,35 +221,43 @@ export async function GET(request: NextRequest) {
         .where(estimatesReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
 
-      // Create a map of itemId -> reservedQty combining all sources
-      const reservedMap = new Map<string, number>()
+      // Create a map of itemId -> reserved base mills combining all sources
+      const reservedMap = new Map<string, bigint>()
+      const addReservedMills = (itemId: string, mills: bigint): void => {
+        const current = reservedMap.get(itemId) ?? BigInt(0)
+        reservedMap.set(itemId, assertResultingBalance(current, mills).mills)
+      }
 
       // Add work order reservations
       for (const r of reservedFromWorkOrders) {
-        reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+        addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
       }
 
       // Add held sales reservations (parse JSONB cart items)
       for (const held of heldSalesData) {
-        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-        if (Array.isArray(cartItems)) {
-          for (const item of cartItems) {
-            if (item.itemId) {
-              reservedMap.set(item.itemId, (reservedMap.get(item.itemId) || 0) + (item.quantity || 0))
-            }
+        const cartItems = held.cartItems as Array<Record<string, unknown>>
+        if (!Array.isArray(cartItems)) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+        }
+        for (const item of cartItems) {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
           }
+          const itemId = item.itemId
+          if (typeof itemId !== 'string' || itemId.length === 0) continue
+          addReservedMills(itemId, readHeldLineBaseMills(item))
         }
       }
 
       // Add estimate reservations (with holdStock enabled)
       for (const r of reservedFromEstimates) {
         if (r.itemId) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+          addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
         }
       }
 
       // Get stock data from warehouseStock table
-      const warehouseStockMap = new Map<string, { currentStock: number; transferReserved: number; minStock: number; binLocation: string | null }>()
+      const warehouseStockMap = new Map<string, { currentMills: bigint; reservedMills: bigint; minStock: number; binLocation: string | null }>()
       const itemIds = result.map(item => item.id)
 
       if (itemIds.length > 0) {
@@ -260,9 +272,10 @@ export async function GET(request: NextRequest) {
               binLocation: warehouseStock.binLocation,
             })
             .from(warehouseStock)
-            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+            .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
             .where(
               and(
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 eq(warehouseStock.warehouseId, warehouseId),
                 inArray(warehouseStock.itemId, itemIds),
                 warehouseBranchFilter(scopeOf(session), warehouses.branchId)
@@ -270,11 +283,13 @@ export async function GET(request: NextRequest) {
             )
 
           for (const ws of warehouseStockData) {
+            const currentMills = parseBaseQuantityText(ws.currentStock).mills
+            const reservedMills = parseBaseQuantityText(ws.reservedStock || '0', { allowNegative: false }).mills
             warehouseStockMap.set(ws.itemId, {
-              currentStock: parseFloat(ws.currentStock),
-              transferReserved: parseFloat(ws.reservedStock || '0'),
               minStock: parseFloat(ws.minStock || '0'),
               binLocation: ws.binLocation,
+              currentMills,
+              reservedMills,
             })
           }
         } else {
@@ -287,19 +302,22 @@ export async function GET(request: NextRequest) {
               maxMinStock: sql<string>`COALESCE(MAX(CAST(${warehouseStock.minStock} AS DECIMAL)), 0)`,
             })
             .from(warehouseStock)
-            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+            .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
             .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
               inArray(warehouseStock.itemId, itemIds),
               warehouseBranchFilter(scopeOf(session), warehouses.branchId)
             ))
             .groupBy(warehouseStock.itemId)
 
           for (const ws of aggregatedStockData) {
+            const currentMills = parseBaseQuantityText(ws.totalStock).mills
+            const reservedMills = parseBaseQuantityText(ws.totalReserved || '0', { allowNegative: false }).mills
             warehouseStockMap.set(ws.itemId, {
-              currentStock: parseFloat(ws.totalStock),
-              transferReserved: parseFloat(ws.totalReserved || '0'),
               minStock: parseFloat(ws.maxMinStock || '0'),
               binLocation: null, // No single bin location when aggregating
+              currentMills,
+              reservedMills,
             })
           }
         }
@@ -324,19 +342,21 @@ export async function GET(request: NextRequest) {
       // Add reserved and available stock to each item
       const itemsWithReserved = result.map(item => {
         // Combine work order / held sale / estimate reservations with transfer reservations (8G)
-        const otherReserved = reservedMap.get(item.id) || 0
-        const transferReserved = warehouseStockMap.get(item.id)?.transferReserved || 0
-        const reserved = otherReserved + transferReserved
-
-        // Get stock from warehouseStock (aggregated or warehouse-specific)
+        const otherReservedMills = reservedMap.get(item.id) ?? BigInt(0)
         const warehouseStockInfo = warehouseStockMap.get(item.id)
-        const current = warehouseStockInfo ? warehouseStockInfo.currentStock : 0
+        const transferReservedMills = warehouseStockInfo?.reservedMills ?? BigInt(0)
+        const reservedMills = assertResultingBalance(otherReservedMills, transferReservedMills).mills
+        const currentMills = warehouseStockInfo?.currentMills ?? BigInt(0)
+        const current = Number(currentMills) / 1000
+        const otherReserved = Number(otherReservedMills) / 1000
+        const transferReserved = Number(transferReservedMills) / 1000
+        const reserved = Number(reservedMills) / 1000
 
         // Items that don't track stock should always appear available
         const available = item.trackStock
           ? Math.max(0, item.trackSerialNumbers
             ? availableSerialStock(current, transferReserved, otherReserved)
-            : current - reserved)
+            : Number(currentMills > reservedMills ? currentMills - reservedMills : BigInt(0)) / 1000)
           : 999999
 
         return {
@@ -374,6 +394,8 @@ export async function GET(request: NextRequest) {
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/items', error)
     return NextResponse.json({ error: 'Failed to fetch items' }, { status: 500 })
   }

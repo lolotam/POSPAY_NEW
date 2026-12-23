@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, costCenters, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
+import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, costCenters, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, files, workOrderServices } from '@/lib/db/schema'
 import { eq, and, sql, inArray, or, type SQL } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
@@ -46,6 +46,10 @@ import { hasForeignFileDependencies, hasForeignInspectionChildren } from '@/lib/
 import { resolveAttachmentBranch } from '@/lib/files/attachment-access'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { releaseDocumentFiles } from '@/lib/utils/file-cleanup'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
 
 /**
  * The estimates that are the parents of the rows this request consumes.
@@ -255,8 +259,18 @@ export async function GET(
 
       const warehouseId = workOrder.warehouseId
 
-      // 1. Get warehouse stock (batch)
-      const currentStockMap = new Map<string, number>()
+      // 1. Get warehouse stock and its persistent reservation (batch), in
+      // exact base mills. The persistent reservation of a stock location is
+      // one balance that already includes the outbound transfers reserved
+      // there (8G), so it is counted once and the transfers are not read a
+      // second time.
+      const scopedWarehouseBranches = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+      const currentStockMills = new Map<string, bigint>()
+      const reservedMills = new Map<string, bigint>()
+      const addReservedMills = (itemId: string, mills: bigint): void => {
+        const current = reservedMills.get(itemId) ?? BigInt(0)
+        reservedMills.set(itemId, assertResultingBalance(current, mills).mills)
+      }
       if (warehouseId) {
         const stockData = await tenantDb
           .select({
@@ -265,13 +279,16 @@ export async function GET(
             reservedStock: warehouseStock.reservedStock,
           })
           .from(warehouseStock)
+          .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
           .where(and(
             eq(warehouseStock.tenantId, tenantId),
             eq(warehouseStock.warehouseId, warehouseId),
-            inArray(warehouseStock.itemId, stockItemIds)
+            inArray(warehouseStock.itemId, stockItemIds),
+            scopedWarehouseBranches
           ))
         for (const s of stockData) {
-          currentStockMap.set(s.itemId, parseFloat(s.currentStock))
+          currentStockMills.set(s.itemId, parseBaseQuantityText(s.currentStock).mills)
+          addReservedMills(s.itemId, parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
         }
       } else {
         // Station 1.9b, review round 2 (finding 3): without a stock location the
@@ -282,34 +299,38 @@ export async function GET(
           .select({
             itemId: warehouseStock.itemId,
             totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
+            totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
           })
           .from(warehouseStock)
           .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
           .where(and(
             eq(warehouseStock.tenantId, tenantId),
             inArray(warehouseStock.itemId, stockItemIds),
-            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+            scopedWarehouseBranches
           ))
           .groupBy(warehouseStock.itemId)
         for (const s of stockData) {
-          currentStockMap.set(s.itemId, parseFloat(s.totalStock))
+          currentStockMills.set(s.itemId, parseBaseQuantityText(s.totalStock).mills)
+          addReservedMills(s.itemId, parseBaseQuantityText(s.totalReserved, { allowNegative: false }).mills)
         }
       }
 
-      // 2. Reservations from other work orders (excluding this one)
-      const reservedMap = new Map<string, number>()
-      const woReservedWhere = warehouseId
-        ? and(
-            inArray(workOrderParts.itemId, stockItemIds),
-            sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
-            eq(workOrders.warehouseId, warehouseId),
-            sql`${workOrders.id} != ${id}`
-          )
-        : and(
-            inArray(workOrderParts.itemId, stockItemIds),
-            sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
-            sql`${workOrders.id} != ${id}`
-          )
+      // 2. Reservations from OTHER work orders (this one is excluded as a
+      // whole, so its repeated lines of the same item never reserve twice).
+      // The parts of every ACTIVE work order — draft included — stay
+      // committed until the invoice consumes the stock or the cancellation
+      // releases it, so a competing draft of another order holds the same
+      // stock this one competes for (WORK_ORDER_RESERVING_STATUSES, T071
+      // §5.4, FR-044 AC-4).
+      const woReservedWhere = and(
+        inArray(workOrderParts.itemId, stockItemIds),
+        inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
+        warehouseId ? eq(workOrders.warehouseId, warehouseId) : undefined,
+        sql`${workOrders.id} != ${id}`,
+        // Station 1.9b: a scoped person sees the reservations of their own
+        // branches only.
+        branchFilter(scopeOf(session), workOrders.branchId),
+      )
       const woReserved = await tenantDb
         .select({
           itemId: workOrderParts.itemId,
@@ -320,44 +341,50 @@ export async function GET(
         .where(and(eq(workOrderParts.tenantId, tenantId), woReservedWhere))
         .groupBy(workOrderParts.itemId)
       for (const r of woReserved) {
-        reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+        addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
       }
 
       // 3. Reservations from held sales
-      const heldSalesWhere = warehouseId
-        ? and(eq(heldSales.warehouseId, warehouseId), sql`${heldSales.expiresAt} > NOW()`)
-        : sql`${heldSales.expiresAt} > NOW()`
-      const heldSalesData = await tenantDb.query.heldSales.findMany({ where: and(eq(heldSales.tenantId, tenantId), heldSalesWhere) })
+      const heldSalesWhere = and(
+        eq(heldSales.tenantId, tenantId),
+        warehouseId ? eq(heldSales.warehouseId, warehouseId) : undefined,
+        sql`${heldSales.expiresAt} > NOW()`,
+        // Station 1.9b: a scoped person sees the holds of their own branches
+        // only.
+        branchFilter(scopeOf(session), heldSales.branchId),
+      )
+      const heldSalesData = await tenantDb.query.heldSales.findMany({ where: heldSalesWhere })
       for (const held of heldSalesData) {
         const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
         if (Array.isArray(cartItems)) {
           for (const ci of cartItems) {
             if (ci.itemId && stockItemIds.includes(ci.itemId)) {
-              reservedMap.set(ci.itemId, (reservedMap.get(ci.itemId) || 0) + (ci.quantity || 0))
+              addReservedMills(ci.itemId, readHeldLineBaseMills(ci))
             }
           }
         }
       }
 
       // 4. Reservations from estimates with holdStock
-      const estReservedWhere = warehouseId
-        ? and(
-            inArray(insuranceEstimateItems.itemId, stockItemIds),
-            eq(insuranceEstimates.holdStock, true),
-            eq(insuranceEstimates.warehouseId, warehouseId),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
-          )
-        : and(
-            inArray(insuranceEstimateItems.itemId, stockItemIds),
-            eq(insuranceEstimates.holdStock, true),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
-            // Station 1.9b, review round 2 (finding 3): the reservations of the
-            // estimates of the stock locations of the other branches are not
-            // part of the available stock of a scoped person.
-            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
-          )
+      const estReservedWhere = and(
+        inArray(insuranceEstimateItems.itemId, stockItemIds),
+        eq(insuranceEstimates.holdStock, true),
+        warehouseId ? eq(insuranceEstimates.warehouseId, warehouseId) : undefined,
+        sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
+        sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+        // Station 1.9b, review round 2 (finding 3): the reservations of the
+        // estimates of the stock locations of the other branches are not
+        // part of the available stock of a scoped person.
+        scopedWarehouseBranches
+          ? inArray(
+              insuranceEstimates.id,
+              tenantDb.select({ id: insuranceEstimates.id })
+                .from(insuranceEstimates)
+                .leftJoin(warehouses, and(eq(insuranceEstimates.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+                .where(and(scopedWarehouseBranches, eq(insuranceEstimates.tenantId, tenantId)))
+            )
+          : undefined
+      )
       const estReserved = await tenantDb
         .select({
           itemId: insuranceEstimateItems.itemId,
@@ -365,47 +392,29 @@ export async function GET(
         })
         .from(insuranceEstimateItems)
         .innerJoin(insuranceEstimates, and(eq(insuranceEstimateItems.estimateId, insuranceEstimates.id), eq(insuranceEstimates.tenantId, tenantId)))
-        .leftJoin(warehouses, and(eq(insuranceEstimates.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
         .where(and(eq(insuranceEstimateItems.tenantId, tenantId), estReservedWhere))
         .groupBy(insuranceEstimateItems.itemId)
       for (const r of estReserved) {
         if (r.itemId) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+          addReservedMills(r.itemId, parseBaseQuantityText(r.reservedQty, { allowNegative: false }).mills)
         }
       }
 
-      // 5. Reservations from outbound stock transfers
-      if (warehouseId) {
-        const transferReserved = await tenantDb
-          .select({
-            itemId: stockTransferItems.itemId,
-            reservedQty: sql<string>`COALESCE(SUM(CAST(${stockTransferItems.quantity} AS DECIMAL)), 0)`,
-          })
-          .from(stockTransferItems)
-          .innerJoin(stockTransfers, and(eq(stockTransferItems.transferId, stockTransfers.id), eq(stockTransfers.tenantId, tenantId)))
-          .where(and(
-            eq(stockTransferItems.tenantId, tenantId),
-            inArray(stockTransferItems.itemId, stockItemIds),
-            eq(stockTransfers.fromWarehouseId, warehouseId),
-            sql`${stockTransfers.status} IN ('approved', 'in_transit')`
-          ))
-          .groupBy(stockTransferItems.itemId)
-        for (const r of transferReserved) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+      // Attach availableStock to each part's item, clamped at zero, from the
+      // exact base-mill balances read above.
+      const enrichedParts = workOrder.parts.map(p => {
+        const currentMills = p.itemId ? (currentStockMills.get(p.itemId) ?? BigInt(0)) : BigInt(0)
+        const partReservedMills = p.itemId ? (reservedMills.get(p.itemId) ?? BigInt(0)) : BigInt(0)
+        const availableMills = currentMills > partReservedMills ? currentMills - partReservedMills : BigInt(0)
+        return {
+          ...p,
+          item: p.item ? {
+            ...p.item,
+            availableStock: String(Number(availableMills) / 1000),
+            currentStock: String(Number(currentMills) / 1000),
+          } : p.item,
         }
-      }
-
-      // Attach availableStock to each part's item
-      const enrichedParts = workOrder.parts.map(p => ({
-        ...p,
-        item: p.item ? {
-          ...p.item,
-          availableStock: String(Math.max(0,
-            (currentStockMap.get(p.itemId) ?? 0) - (reservedMap.get(p.itemId) ?? 0)
-          )),
-          currentStock: String(currentStockMap.get(p.itemId) ?? 0),
-        } : p.item,
-      }))
+      })
 
       return NextResponse.json({ ...printableWorkOrder, parts: enrichedParts })
     })
@@ -414,6 +423,11 @@ export async function GET(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+
+    // T071 §5.4: a stored balance or a held line that is not a valid decimal
+    // is the stable refusal of the shared reader, never a 500.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     logError('api/work-orders/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch work order' }, { status: 500 })

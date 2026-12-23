@@ -1,7 +1,7 @@
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { withTenant } from '@/lib/db'
+import { withTenantTransaction } from '@/lib/db'
 import { workOrders, workOrderParts, sales, saleItems, stockMovements, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, payments, customers, customerCreditTransactions, appointments, itemSerialNumbers, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
@@ -36,6 +36,12 @@ import {
   ReferenceUnavailableError,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
+import { parseConversionFactor } from '@/lib/uom/decimal'
+import { uomError } from '@/lib/uom/errors'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { lockItems } from '@/lib/uom/purchase'
+import { resolveItemUnits, type ResolvedItemUnit } from '@/lib/uom/resolve'
+import { buildStructuredSnapshot } from '@/lib/uom/snapshot'
 
 // POST convert work order to invoice
 export async function POST(
@@ -66,7 +72,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    return await withTenantTransaction(session, async (db, client) => {
       // Get work order with services and parts (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: and(
@@ -643,6 +649,64 @@ export async function POST(
           lockedItemRows.set(reference.id, row)
         }
 
+        // Station 6.1 (T071): a work-order part is entered in the base unit.
+        // Its invoice line freezes the accepted factor-one snapshot and the
+        // historical cost at issue. Lock the referenced mappings after the
+        // items (lock order 11a -> 11b) and before the first tracked write,
+        // then resolve the active base mapping with the shared resolver.
+        // Legacy work-order lines carry no unit metadata; they resolve to the
+        // active base mapping of the item and never receive a synthetic one.
+        const trackedPartItemIds = Array.from(new Set(
+          workOrder.parts
+            .filter((part) => part.itemId && lockedItemRows.get(part.itemId)?.trackStock)
+            .map((part) => part.itemId as string),
+        ))
+        const resolvedBaseByItem = new Map<string, ResolvedItemUnit>()
+        if (trackedPartItemIds.length > 0) {
+          await lockItems(tx as unknown as TenantDb, client, session.user.tenantId, trackedPartItemIds)
+          const resolvedUnits = await resolveItemUnits(client, trackedPartItemIds.map((itemId) => ({
+            tenantId: session.user.tenantId,
+            itemId,
+            context: 'sale' as const,
+            allowLegacyOmission: true,
+          })))
+          const oneFactor = parseConversionFactor('1')
+          resolvedUnits.forEach((unit, index) => {
+            if (!unit.isBase || parseConversionFactor(unit.conversionFactor).scaled9 !== oneFactor.scaled9) {
+              throw uomError('UOM_BASE_FACTOR_INVALID')
+            }
+            resolvedBaseByItem.set(trackedPartItemIds[index], unit)
+          })
+        }
+
+        // Build every tracked part's immutable snapshot and exact issue cost
+        // from the locked item and mapping before the first header or line is
+        // written. Zero is an explicit cost, never null; a non-stock part
+        // keeps its existing unsnapshotted treatment.
+        const partEvidenceById = new Map<string, {
+          snapshot: ReturnType<typeof buildStructuredSnapshot>
+          lineCogs: string
+        }>()
+        for (const part of workOrder.parts) {
+          if (!part.itemId) continue
+          const item = lockedItemRows.get(part.itemId)
+          if (!item?.trackStock) continue
+          const unit = resolvedBaseByItem.get(part.itemId)
+          if (!unit) throw uomError('UOM_UNIT_REQUIRED')
+          const snapshot = buildStructuredSnapshot({
+            itemUnitId: unit.itemUnitId,
+            unitCode: unit.unitCode,
+            baseUnitCode: unit.baseUnitCode,
+            conversionFactor: unit.conversionFactor,
+            quantityIncrement: unit.quantityIncrement,
+            unitVersion: unit.unitVersion,
+            quantity: part.quantity,
+            whole: item.requiresWholeQuantity || item.trackSerialNumbers,
+          })
+          const lineCogs = mulMoney(snapshot.baseQuantity, moneyText(item.costPrice, currency), currency)
+          partEvidenceById.set(part.id, { snapshot, lineCogs })
+        }
+
         // The stock check above was made on the rows that were read before
         // the move. It is made again on the locked rows: an item that turned
         // to a tracked item after that read was never checked, and the
@@ -709,11 +773,15 @@ export async function POST(
         for (const part of workOrder.parts) {
           const item = part.itemId ? lockedItemRows.get(part.itemId) : undefined
           if (!item) continue
+          const evidence = partEvidenceById.get(part.id)
+          const snapshot = evidence?.snapshot ?? null
+          const lineCogs = evidence?.lineCogs ?? null
+          const physicalQuantity = snapshot?.baseQuantity ?? part.quantity
 
           // Auto-pick serial numbers for serial-tracked items
           let pickedSerialIds: string[] | null = null
           if (item.trackSerialNumbers && workOrder.warehouseId) {
-            const requiredQty = Math.ceil(parseFloat(part.quantity))
+            const requiredQty = Math.ceil(parseFloat(physicalQuantity))
             const availableSerials = await tx.select()
               .from(itemSerialNumbers)
               .where(and(
@@ -744,16 +812,26 @@ export async function POST(
             itemId: part.itemId,
             itemName: item.name,
             quantity: part.quantity,
+            ...(snapshot ? {
+              itemUnitId: snapshot.itemUnitId,
+              unitCode: snapshot.unitCode,
+              baseUnitCode: snapshot.baseUnitCode,
+              conversionFactor: snapshot.conversionFactor,
+              quantityIncrement: snapshot.quantityIncrement,
+              unitVersion: snapshot.unitVersion,
+              baseQuantity: snapshot.baseQuantity,
+            } : {}),
             unitPrice: toDbAmount(part.unitPrice, currency, { integerDigits: 11 }),
             discount: toDbAmount('0', currency, { integerDigits: 11 }),
             tax: toDbAmount('0', currency, { integerDigits: 11 }),
             total: toDbAmount(part.total, currency, { integerDigits: 11 }),
+            lineCogs: lineCogs === null ? null : toDbAmount(lineCogs, currency, { integerDigits: 13 }),
             serialNumberIds: pickedSerialIds,
           })
 
           // Update warehouse stock (safe now because row is locked)
           if (item.trackStock && workOrder.warehouseId) {
-            const requiredQty = parseFloat(part.quantity)
+            const requiredQty = parseFloat(physicalQuantity)
 
             // Lock and verify stock inside transaction to prevent race conditions
             const [lockedStock] = await tx
@@ -776,7 +854,7 @@ export async function POST(
             if (lockedStock) {
               await tx.update(warehouseStock)
                 .set({
-                  currentStock: sql`${warehouseStock.currentStock} - ${part.quantity}`,
+                  currentStock: sql`${warehouseStock.currentStock} - ${physicalQuantity}`,
                   updatedAt: new Date(),
                 })
                 .where(and(
@@ -799,7 +877,7 @@ export async function POST(
               branchId: movementBranchId,
               itemId: part.itemId,
               type: 'out',
-              quantity: part.quantity,
+              quantity: physicalQuantity,
               referenceType: 'work_order',
               referenceId: workOrderId,
               notes: `Work Order ${workOrder.orderNo}`,
@@ -912,6 +990,13 @@ export async function POST(
           // part, summed exactly at the currency's decimals.
           const cogsLines: string[] = []
           for (const part of workOrder.parts) {
+            const evidence = partEvidenceById.get(part.id)
+            if (evidence) {
+              // Structured tracked lines post the frozen historical issue cost.
+              cogsLines.push(evidence.lineCogs)
+              continue
+            }
+            // Non-stock parts keep their existing treatment.
             const item = part.itemId ? lockedItemRows.get(part.itemId) : undefined
             if (item?.costPrice) {
               cogsLines.push(mulMoney(part.quantity, moneyText(item.costPrice, currency), currency))
@@ -1001,6 +1086,11 @@ export async function POST(
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
+
+    // Station 6.1 (T071): a unit, snapshot or whole-quantity refusal of the
+    // shared resolver is the stable 400 of the UOM contract, not a 500.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     logError('api/work-orders/[id]/invoice', error)
 

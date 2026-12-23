@@ -294,7 +294,25 @@ export const salesOrdersListSchema = paginatedSearchSchema.extend({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 })
 
+// Station 6.1: the UOM request fields of a sales order. They are carried
+// through untouched, so the route can read the raw keys (an absent marker
+// versus null, blank or malformed values) before any numeric coercion; the
+// route owns the refusal contract for them.
+const salesOrderUomSelection = {
+  itemUnitId: z.unknown().optional(),
+  unitCode: z.unknown().optional(),
+  baseUnitCode: z.unknown().optional(),
+  unitVersion: z.unknown().optional(),
+  conversionFactor: z.unknown().optional(),
+  quantityIncrement: z.unknown().optional(),
+  baseQuantity: z.unknown().optional(),
+  pricingBaseAmount: z.unknown().optional(),
+  measuredQuantity: z.unknown().optional(),
+  measurementUnitCode: z.unknown().optional(),
+}
+
 const salesOrderItemSchema = z.object({
+  ...salesOrderUomSelection,
   itemId: optionalUuid,
   itemName: z.string().max(255),
   quantity: z.coerce.number().positive('Quantity must be greater than zero'),
@@ -308,6 +326,7 @@ const salesOrderItemSchema = z.object({
 
 // POST /api/sales-orders
 export const createSalesOrderSchema = z.object({
+  uomContractVersion: z.unknown().optional(),
   customerId: optionalUuid,
   customerName: z.string().max(255).optional(),
   vehicleId: optionalUuid,
@@ -340,6 +359,7 @@ export const addSalePaymentSchema = z.object({
 
 // PUT /api/sales-orders/[id]
 export const updateSalesOrderSchema = z.object({
+  uomContractVersion: z.unknown().optional(),
   customerId: optionalUuid,
   customerName: z.string().max(255).nullish(),
   vehicleId: optionalUuid,

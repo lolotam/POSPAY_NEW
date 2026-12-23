@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { withTenant } from '@/lib/db'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { workOrders, workOrderServices, workOrderParts, items, vehicles, customers, warehouseStock, warehouses, sales } from '@/lib/db/schema'
 import { eq, desc, and, sql, or, ilike, inArray, type SQL } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -25,63 +25,147 @@ import { workOrderPartTotal, workOrderServiceTotal } from '@/lib/work-orders/scr
 import {
   assertReferencesAvailable,
   referenceErrorResponse,
+  ReferenceUnavailableError,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { lockItems } from '@/lib/uom/purchase'
+import { prelockInventory } from '@/lib/uom/locks'
+import { checkAvailability } from '@/lib/uom/availability'
+import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { isUomError, uomError } from '@/lib/uom/errors'
+import { uomErrorResponse } from '@/lib/uom/http'
 
-// Helper function to get available stock (current - reserved from draft work orders)
-// Requires RLS-aware db connection to be passed in
-async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, scope: BranchScope) {
-  const item = await db.query.items.findFirst({
-    where: and(eq(items.id, itemId), eq(items.tenantId, tenantId)),
-  })
-
-  if (!item) return { available: 0, itemName: 'Unknown' }
-
-  // Get reserved quantity from draft work orders
-  const reservedResult = await db
-    .select({
-      reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
-    })
-    .from(workOrderParts)
-    .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
+/**
+ * The stock locations whose stock the work-order oracle may read.
+ *
+ * Station 1.9b, B5: the stock is summed over the warehouses of the branches
+ * of the person. A company-wide person reads every warehouse, and a scoped
+ * person reads only the warehouses of the branches of that person, so a
+ * warehouse of a hidden branch is never read and its stock and commitments
+ * never reach the answer.
+ */
+async function loadVisibleWarehouseIds(
+  db: TenantDb,
+  tenantId: string,
+  scope: BranchScope,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: warehouses.id })
+    .from(warehouses)
     .where(
       and(
-        eq(workOrderParts.tenantId, tenantId),
-        eq(workOrderParts.itemId, itemId),
-        eq(workOrderParts.tenantId, tenantId),
-        eq(workOrders.tenantId, tenantId),
-        eq(workOrders.status, 'draft'),
-        // Station 1.9b, B5: a reservation of a branch outside the scope of the
-        // person is not part of the stock this person may read.
-        branchFilter(scope, workOrders.branchId)
-      )
-    )
-
-  const reserved = parseFloat(reservedResult[0]?.reservedQty || '0')
-
-  // Station 1.9b, B5: the stock is summed over the warehouses of the branches
-  // of the person. A company-wide person still reads every warehouse, so the
-  // answer of a company user does not change.
-  const [stockData] = await db
-    .select({
-      totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-    })
-    .from(warehouseStock)
-    .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
-    .where(
-      and(
-        eq(warehouseStock.tenantId, tenantId),
-        eq(warehouseStock.itemId, itemId),
-        eq(warehouseStock.tenantId, tenantId),
         eq(warehouses.tenantId, tenantId),
         warehouseBranchFilter(scope, warehouses.branchId)
       )
     )
-  const current = parseFloat(stockData?.totalStock || '0')
+    .orderBy(warehouses.id)
 
-  return {
-    available: Math.max(0, current - reserved),
-    itemName: item.name
+  const unique = new Set<string>()
+  for (const row of rows) unique.add(row.id.toLowerCase())
+  return [...unique].sort()
+}
+
+/**
+ * The available stock per item of the authorized stock locations, in exact
+ * base mills.
+ *
+ * Station 1.9b, B5: the physical stock and the persistent reservation
+ * (reserved_stock) of the visible warehouses are summed per item. The shared
+ * reservation reader of every visible location is the source of the dynamic
+ * commitments: the parts of the draft work orders, the active holds and the
+ * stock-holding estimates of that location. Every commitment belongs to one
+ * location, so each visible reservation is counted once (FR-044, T071).
+ */
+async function loadAvailableStockMills(
+  db: TenantDb,
+  tenantId: string,
+  warehouseIds: string[],
+  itemIds: string[],
+): Promise<Map<string, bigint>> {
+  const available = new Map<string, bigint>()
+  if (itemIds.length === 0) return available
+
+  const currentByItem = new Map<string, bigint>()
+  const reservedByItem = new Map<string, bigint>()
+  if (warehouseIds.length > 0) {
+    const stockRows = await db
+      .select({
+        itemId: warehouseStock.itemId,
+        currentStock: warehouseStock.currentStock,
+        reservedStock: warehouseStock.reservedStock,
+      })
+      .from(warehouseStock)
+      .where(
+        and(
+          eq(warehouseStock.tenantId, tenantId),
+          inArray(warehouseStock.warehouseId, warehouseIds),
+          inArray(warehouseStock.itemId, itemIds)
+        )
+      )
+
+    for (const row of stockRows) {
+      const key = row.itemId.toLowerCase()
+      const currentMills = parseBaseQuantityText(row.currentStock).mills
+      const reservedMills = parseBaseQuantityText(row.reservedStock, { allowNegative: false }).mills
+      currentByItem.set(key, assertResultingBalance(currentByItem.get(key) ?? BigInt(0), currentMills).mills)
+      reservedByItem.set(key, assertResultingBalance(reservedByItem.get(key) ?? BigInt(0), reservedMills).mills)
+    }
+  }
+
+  const dynamicByItem = new Map<string, bigint>()
+  for (const warehouseId of warehouseIds) {
+    const reservations = await loadSaleStockReservations(db, { tenantId, warehouseId })
+    for (const [itemId, mills] of reservations.snapshotMills) {
+      const key = itemId.toLowerCase()
+      dynamicByItem.set(key, assertResultingBalance(dynamicByItem.get(key) ?? BigInt(0), mills).mills)
+    }
+  }
+
+  for (const itemId of itemIds) {
+    const key = itemId.toLowerCase()
+    const currentMills = currentByItem.get(key) ?? BigInt(0)
+    const reservedMills = reservedByItem.get(key) ?? BigInt(0)
+    const dynamicMills = dynamicByItem.get(key) ?? BigInt(0)
+    available.set(key, currentMills - reservedMills - dynamicMills)
+  }
+  return available
+}
+
+/** The aggregated demand of the submitted parts in exact base mills (repeated items are summed). */
+function partDemandMills(parts: Array<{ itemId: string; quantity: number }>): Map<string, bigint> {
+  const demand = new Map<string, bigint>()
+  for (const part of parts) {
+    const key = part.itemId.toLowerCase()
+    const quantityMills = parseBaseQuantityText(String(part.quantity), { allowNegative: false }).mills
+    demand.set(key, assertResultingBalance(demand.get(key) ?? BigInt(0), quantityMills).mills)
+  }
+  return demand
+}
+
+/** Refuses a shortage through the shared availability contract with the exact amounts. */
+function assertDemandCovered(
+  demandByItem: ReadonlyMap<string, bigint>,
+  availableByItem: ReadonlyMap<string, bigint>,
+  itemRows: ReadonlyMap<string, { name: string; trackStock: boolean }>,
+): void {
+  for (const itemId of [...demandByItem.keys()].sort()) {
+    const item = itemRows.get(itemId)
+    if (!item?.trackStock) continue
+    const demandMills = demandByItem.get(itemId) ?? BigInt(0)
+    const availableMills = availableByItem.get(itemId) ?? BigInt(0)
+    try {
+      checkAvailability(availableMills, demandMills)
+    } catch (error) {
+      if (isUomError(error) && error.code === 'INSUFFICIENT_STOCK') {
+        const available = availableMills > BigInt(0) ? availableMills : BigInt(0)
+        throw uomError(
+          'INSUFFICIENT_STOCK',
+          `Insufficient stock for "${item.name}". Available: ${formatBaseQuantity(available)}, Requested: ${formatBaseQuantity(demandMills)}`,
+        )
+      }
+      throw error
+    }
   }
 }
 
@@ -264,7 +348,7 @@ export async function POST(request: NextRequest) {
     const { customerId, vehicleId, priority, odometerIn, customerComplaint, assignedTo, warehouseId, costCenterId, services, parts, confirmCustomerMismatch } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    return await withTenantTransaction(session, async (db, client) => {
       // Spec 007 (WSR-012): every client-supplied relationship of this
       // operation is checked against the authenticated tenant and the
       // effective scope before any read of business data, any stock query,
@@ -279,8 +363,23 @@ export async function POST(request: NextRequest) {
       for (const service of services) {
         if (service.serviceTypeId) supplied.push({ kind: 'serviceType', id: service.serviceTypeId })
       }
-      for (const part of parts) supplied.push({ kind: 'item', id: part.itemId })
       await assertReferencesAvailable(db, session, supplied)
+
+      // The inventory items are validated before the stock is read, without
+      // a row lock: the inventory prelock of plan §6.3 takes the complete set
+      // FOR UPDATE after the document counter. A FOR SHARE here followed by
+      // that FOR UPDATE would deadlock two writers that share an item.
+      const partItemIds = [...new Set(parts.map((part) => part.itemId.toLowerCase()))].sort()
+      const itemRowsById = new Map<string, typeof items.$inferSelect>()
+      if (partItemIds.length > 0) {
+        const itemRows = await db
+          .select()
+          .from(items)
+          .where(and(eq(items.tenantId, session.user.tenantId), inArray(items.id, partItemIds)))
+          .orderBy(items.id)
+        for (const row of itemRows) itemRowsById.set(row.id.toLowerCase(), row)
+        if (itemRowsById.size !== partItemIds.length) throw new ReferenceUnavailableError()
+      }
 
       // Validate customerId belongs to tenant (RLS scopes the query)
       let customerSnapshot: string | null = null
@@ -359,16 +458,26 @@ export async function POST(request: NextRequest) {
 
       // Station 1.9, K6: the work order lands in this branch, so the branch
       // has to be inside the scope of the person.
-      requireBranchAccess(scopeOf(session), workOrderBranchId)
+      const scope = scopeOf(session)
+      requireBranchAccess(scope, workOrderBranchId)
 
-      // Validate stock availability for all parts before transaction
-      for (const part of parts) {
-        const { available, itemName } = await getAvailableStock(db, part.itemId, session.user.tenantId, scopeOf(session))
-        if (part.quantity > available) {
-          return NextResponse.json({
-            error: `Insufficient stock for "${itemName}". Available: ${available.toFixed(0)}, Requested: ${part.quantity}`
-          }, { status: 400 })
-        }
+      // The stock availability of every part is checked before the counter
+      // and before any write. The oracle of a work order is the stock of the
+      // stock locations visible to the person, as the branch-visible contract
+      // always read it: every warehouse of the branches of the branch scope.
+      // The supplied stock location stays authorized above as a reference of
+      // the operation. The shared reservation reader of each visible location
+      // counts the parts of the draft work orders, the active holds and the
+      // stock-holding estimates of that location, and the repeated demand of
+      // one item is aggregated (FR-044, T071).
+      const demandMillsByItem = partDemandMills(parts)
+      const demandItemIds = [...demandMillsByItem.keys()].sort()
+      const visibleWarehouseIds = demandItemIds.length > 0
+        ? await loadVisibleWarehouseIds(db, session.user.tenantId, scope)
+        : []
+      if (demandItemIds.length > 0) {
+        const availableByItem = await loadAvailableStockMills(db, session.user.tenantId, visibleWarehouseIds, demandItemIds)
+        assertDemandCovered(demandMillsByItem, availableByItem, itemRowsById)
       }
 
       // Calculate totals from services and parts
@@ -409,8 +518,38 @@ export async function POST(request: NextRequest) {
 
       const totals = await workOrderTotalsForWrite(db, session.user.tenantId, currency, services, parts)
 
-      // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
+      // withTenantTransaction already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextCounterNumber(db, session.user.tenantId, 'WO')
+
+      // Pre-lock the complete inventory set in the documented order (plan
+      // §6.3): after the document counter, the items (11a), the vocabulary
+      // and the mappings (11b) and the warehouse stock rows of every visible
+      // stock location (11c), before the first insert. The visible location
+      // set is read again here and the shared prelock deduplicates and sorts
+      // the stock pairs, so the complete set is locked once. The commitments
+      // are rechecked under these locks.
+      if (demandItemIds.length > 0) {
+        const lockedWarehouseIds = await loadVisibleWarehouseIds(db, session.user.tenantId, scope)
+        const lockedItemRows = await db
+          .select()
+          .from(items)
+          .where(and(eq(items.tenantId, session.user.tenantId), inArray(items.id, demandItemIds)))
+          .orderBy(items.id)
+          .for('update')
+        for (const row of lockedItemRows) itemRowsById.set(row.id.toLowerCase(), row)
+        await lockItems(db, client, session.user.tenantId, demandItemIds)
+        if (lockedWarehouseIds.length > 0) {
+          await prelockInventory(client, {
+            tenantId: session.user.tenantId,
+            itemIds: [],
+            stockPairs: demandItemIds.flatMap((itemId) =>
+              lockedWarehouseIds.map((warehouseId) => ({ itemId, warehouseId }))
+            ),
+          })
+        }
+        const lockedAvailable = await loadAvailableStockMills(db, session.user.tenantId, lockedWarehouseIds, demandItemIds)
+        assertDemandCovered(demandMillsByItem, lockedAvailable, itemRowsById)
+      }
 
       const [result] = await db.insert(workOrders).values(workOrderInsert({
         tenantId: session.user.tenantId,
@@ -484,6 +623,11 @@ export async function POST(request: NextRequest) {
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+
+    // Station 6.1 (T071): an insufficient stock refusal keeps its stable 400
+    // refusal contract, never a 500.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {

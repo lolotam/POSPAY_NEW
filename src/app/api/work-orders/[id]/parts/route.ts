@@ -15,6 +15,9 @@ import { assertRowFoundInScope, branchFilter, scopeOf, warehouseBranchFilter, ty
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { recalculateWorkOrderTotals } from '@/lib/work-orders/server-totals'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { parseBaseQuantityText, parseQuantity, exactRatioOfDecimal, requireInventoryQuantity } from '@/lib/uom/quantity'
+import { uomErrorResponse } from '@/lib/uom/http'
 // Helper function to get available stock for a specific warehouse
 async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeWorkOrderId: string | undefined, scope: BranchScope) {
   const item = await db.query.items.findFirst({
@@ -182,6 +185,55 @@ async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string,
   return Math.max(0, current - totalReserved)
 }
 
+/**
+ * T071 §5.4: the available stock of one tracked item at one stock location, in
+ * exact base mills, keyed by the canonical item identifier of the database.
+ * The stock row is locked first; the active commitments are read after the
+ * lock through the shared T068 reader, inside the same transaction, so the
+ * decision pairs the locked row with a fresh reading of the reservations.
+ * The persistent `reserved_stock` column (the approved transfers among
+ * others) is subtracted once, and the shared reader answers work orders,
+ * holds and estimates only, so no commitment is deducted twice.
+ */
+async function lockStockAndLoadAvailableMills(db: TenantDb, tenantId: string, warehouseId: string, itemId: string): Promise<bigint> {
+  const [stockRow] = await db
+    .select({
+      currentStock: warehouseStock.currentStock,
+      reservedStock: warehouseStock.reservedStock,
+    })
+    .from(warehouseStock)
+    .where(
+      and(
+        eq(warehouseStock.warehouseId, warehouseId),
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.itemId, itemId)
+      )
+    )
+    .for('update')
+
+  const { snapshotMills } = await loadSaleStockReservations(db, { tenantId, warehouseId })
+  const currentMills = parseBaseQuantityText(stockRow?.currentStock ?? '0').mills
+  const reservedMills = parseBaseQuantityText(stockRow?.reservedStock ?? '0', { allowNegative: false }).mills
+  const committedMills = snapshotMills.get(itemId) ?? BigInt(0)
+  return currentMills - reservedMills - committedMills
+}
+
+/** The available count of the refusal message: the clamped available base units, formatted with the legacy toFixed(0) rounding. */
+function availableText(availableMills: bigint): string {
+  const clamped = availableMills > BigInt(0) ? availableMills : BigInt(0)
+  return (Number(clamped) / 1000).toFixed(0)
+}
+
+/**
+ * The exact base mills of a user-entered quantity: valid, non-negative and
+ * exactly representable at three decimals. Unlike the stored-snapshot parser,
+ * its refusals are user errors (UOM_QTY_*), which uomErrorResponse maps to
+ * HTTP 400 instead of a snapshot integrity failure.
+ */
+function parseUserQuantityMills(quantity: number): bigint {
+  return requireInventoryQuantity(exactRatioOfDecimal(parseQuantity(String(quantity)))).mills
+}
+
 // POST add part to work order
 export async function POST(
   request: NextRequest,
@@ -212,6 +264,11 @@ export async function POST(
     const parsed = await validateBody(request, addWorkOrderPartSchema)
     if (!parsed.success) return { error: parsed.response }
     const { itemId, quantity: parsedQuantity, unitPrice } = parsed.data
+
+    // T071 §5.4: the quantity of the request is a user quantity, so it must be
+    // exactly representable at three decimals before anything is written. A
+    // refusal here is a user error, mapped to 400 UOM_QTY_NOT_REPRESENTABLE.
+    const demandMills = parseUserQuantityMills(parsedQuantity)
 
     // Use transaction for stock locking
 
@@ -248,16 +305,6 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    // Check stock if tracked
-    if (item.trackStock && workOrder.warehouseId) {
-      const availableStock = await getAvailableStock(db, itemId, session.user.tenantId, workOrder.warehouseId, workOrderId, scopeOf(session))
-      if (parsedQuantity > availableStock) {
-        return { error: NextResponse.json({
-          error: `Insufficient stock. Available: ${availableStock.toFixed(0)}`
-        }, { status: 400 }) }
-      }
-    }
-
     // The price of the part is money: the one of the request or the selling price of the
     // item, read at the currency's decimals.
     const price = unitPrice !== undefined
@@ -281,13 +328,32 @@ export async function POST(
       Math.abs(Number(moneyText(p.unitPrice, currency)) - Number(price)) < 0.001
     )
 
-    let resultPart
     if (matchingPart) {
       // Ticket A (T040): the line this request merges into belongs to this work order.
+      // LOCK_ORDER: the merge target is locked before the stock row, so two
+      // writers of the same line always meet the two rows in one order.
       await assertReferencesAvailable(db, session, [
         { kind: 'workOrderPart', id: matchingPart.id, workOrderId, lock: 'update' },
       ])
+    }
 
+    // Check stock if tracked (T071 §5.4): the whole addition is compared in
+    // exact base mills against the canonical item identifier of the database,
+    // so a different letter case of the same UUID shares one commitment set.
+    // The commitments of the active work orders include every existing own
+    // line of this order, so the addition is judged with no credit for the
+    // line it merges into nor for a sibling line.
+    if (item.trackStock && workOrder.warehouseId) {
+      const availableMills = await lockStockAndLoadAvailableMills(db, session.user.tenantId, workOrder.warehouseId, item.id)
+      if (demandMills > availableMills) {
+        return { error: NextResponse.json({
+          error: `Insufficient stock. Available: ${availableText(availableMills)}`
+        }, { status: 400 }) }
+      }
+    }
+
+    let resultPart
+    if (matchingPart) {
       // Combine quantities (preserve existing discount)
       const newQty = parseFloat(matchingPart.quantity) + parsedQuantity
       const existingDiscount = moneyText(matchingPart.discount || '0', currency)
@@ -356,6 +422,11 @@ export async function POST(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return { error: refusal }
 
+    // A user quantity the base unit cannot represent exactly is a bad request
+    // of the UOM contract, not a server fault.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return { error: uomRefusal }
+
     // A money value that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
       return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
@@ -399,6 +470,12 @@ export async function PUT(
     const parsed = await validateBody(request, updateWorkOrderPartSchema)
     if (!parsed.success) return { error: parsed.response }
     const { partId, quantity: parsedQuantity, unitPrice: parsedUnitPrice, expectedUpdatedAt } = parsed.data
+
+    // T071 §5.4: the quantity of the request is a user quantity, so it must be
+    // exactly representable at three decimals before anything is written — a
+    // reduction is judged by the same rule as a raise. A refusal here is a
+    // user error, mapped to 400 UOM_QTY_NOT_REPRESENTABLE.
+    const targetMills = parseUserQuantityMills(parsedQuantity)
 
     // Use transaction to ensure part update + total recalculation are atomic
 
@@ -453,17 +530,32 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Part not found' }, { status: 404 }) }
     }
 
-    // Check stock for increased quantity
-    const currentQty = parseFloat(currentPart.quantity)
-    if (parsedQuantity > currentQty && currentPart.itemId) {
+    // Check stock for an increase, compared in exact base mills (T071 §5.4):
+    // the target comes from the user-quantity parser, the stored line from the
+    // stored-snapshot parser, so stored corruption stays a distinct integrity
+    // failure. The edited line keeps its current quantity in the commitments,
+    // and so does every sibling line of the same item, so an increase is
+    // judged on its increment alone, with no credit for either.
+    const raiseMills = targetMills - parseBaseQuantityText(currentPart.quantity).mills
+    if (raiseMills > BigInt(0) && currentPart.itemId) {
       // Ticket A (T040): an increase consumes the stored item of the line.
       await assertReferencesAvailable(db, session, [{ kind: 'item', id: currentPart.itemId }])
-      const additionalNeeded = parsedQuantity - currentQty
-      const availableStock = await getAvailableStock(db, currentPart.itemId, session.user.tenantId, workOrder.warehouseId, workOrderId, scopeOf(session))
-      if (additionalNeeded > availableStock) {
-        return { error: NextResponse.json({
-          error: `Insufficient stock. Available: ${availableStock.toFixed(0)}`
-        }, { status: 400 }) }
+      if (workOrder.warehouseId) {
+        const availableMills = await lockStockAndLoadAvailableMills(db, session.user.tenantId, workOrder.warehouseId, currentPart.itemId)
+        if (raiseMills > availableMills) {
+          return { error: NextResponse.json({
+            error: `Insufficient stock. Available: ${availableText(availableMills)}`
+          }, { status: 400 }) }
+        }
+      } else {
+        // Without a stock location the availability stays the company-wide
+        // reading it has always been.
+        const availableStock = await getAvailableStock(db, currentPart.itemId, session.user.tenantId, workOrder.warehouseId, workOrderId, scopeOf(session))
+        if (Number(raiseMills) / 1000 > availableStock) {
+          return { error: NextResponse.json({
+            error: `Insufficient stock. Available: ${availableStock.toFixed(0)}`
+          }, { status: 400 }) }
+        }
       }
     }
 
@@ -522,6 +614,11 @@ export async function PUT(
     // server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return { error: refusal }
+
+    // A user quantity the base unit cannot represent exactly is a bad request
+    // of the UOM contract, not a server fault.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return { error: uomRefusal }
 
     // A money value that does not fit the money column is a bad request, not a server fault.
     if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {

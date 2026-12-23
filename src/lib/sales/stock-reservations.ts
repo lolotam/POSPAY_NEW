@@ -3,7 +3,8 @@
  * every sale reads them (B9).
  *
  * Three things reserve stock of a location:
- * - the parts of the draft work orders of that location;
+ * - the parts of the active work orders of that location (draft, confirmed,
+ *   in_progress and completed), which stay committed until invoicing;
  * - the items of the insurance estimates that hold their stock there;
  * - the holds (held sales) that are still alive there.
  *
@@ -18,7 +19,7 @@
  * subtracted twice (station 1.10, F5).
  */
 
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import {
   heldSales,
   insuranceEstimateItems,
@@ -26,6 +27,21 @@ import {
   workOrderParts,
   workOrders,
 } from '@/lib/db/schema'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { uomError } from '@/lib/uom/errors'
+import { assertResultingBalance, parseBaseQuantityText } from '@/lib/uom/quantity'
+
+/**
+ * Work-order statuses whose parts still commit stock. The parts of an active
+ * work order stay committed until the work order is invoiced (which consumes
+ * the stock) or cancelled (which releases the reservation).
+ */
+export const WORK_ORDER_RESERVING_STATUSES = ['draft', 'confirmed', 'in_progress', 'completed'] as const
+export type WorkOrderReservingStatus = (typeof WORK_ORDER_RESERVING_STATUSES)[number]
+
+export function isWorkOrderReservingStatus(status: string | null | undefined): status is WorkOrderReservingStatus {
+  return status != null && (WORK_ORDER_RESERVING_STATUSES as readonly string[]).includes(status)
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ReservationsDb = any
@@ -36,6 +52,8 @@ export interface SaleStockReservationSnapshot {
   snapshot: Map<string, number>
   /** The part of `snapshot` that comes from the holds. */
   heldSnapshot: Map<string, number>
+  /** The exact mill values of `snapshot`, for bigint quantity checks without floats. */
+  snapshotMills: Map<string, bigint>
 }
 
 /**
@@ -55,7 +73,15 @@ export async function loadSaleStockReservations(
   const snapshot = new Map<string, number>()
   const heldSnapshot = new Map<string, number>()
 
-  // 1. The parts of the draft work orders of the location.
+  const snapshotMills = new Map<string, bigint>()
+  const heldMills = new Map<string, bigint>()
+
+  const addMills = (target: Map<string, bigint>, itemId: string, mills: bigint): void => {
+    const current = target.get(itemId) ?? BigInt(0)
+    target.set(itemId, assertResultingBalance(current, mills).mills)
+  }
+
+  // 1. The parts of the active work orders of the location.
   const reservedFromWorkOrders = await db
     .select({
       itemId: workOrderParts.itemId,
@@ -65,7 +91,7 @@ export async function loadSaleStockReservations(
     .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
     .where(and(
       eq(workOrders.tenantId, input.tenantId),
-      eq(workOrders.status, 'draft'),
+      inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
       eq(workOrders.warehouseId, input.warehouseId),
     ))
     .groupBy(workOrderParts.itemId)
@@ -103,25 +129,37 @@ export async function loadSaleStockReservations(
 
   for (const row of reservedFromWorkOrders) {
     if (!row.itemId) continue
-    snapshot.set(row.itemId, (snapshot.get(row.itemId) || 0) + parseFloat(row.reservedQty))
+    addMills(snapshotMills, row.itemId, parseBaseQuantityText(row.reservedQty, { allowNegative: false }).mills)
   }
 
   for (const held of heldSalesData) {
-    const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-    if (!Array.isArray(cartItems)) continue
-    for (const item of cartItems) {
-      if (!item.itemId) continue
-      heldSnapshot.set(item.itemId, (heldSnapshot.get(item.itemId) || 0) + (item.quantity || 0))
+    const cartItems = held.cartItems as Array<Record<string, unknown>>
+    if (!Array.isArray(cartItems)) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
     }
-  }
-  for (const [heldItemId, heldQty] of heldSnapshot) {
-    snapshot.set(heldItemId, (snapshot.get(heldItemId) || 0) + heldQty)
+    for (const item of cartItems) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
+      }
+      const itemId = item.itemId
+      if (typeof itemId !== 'string' || itemId.length === 0) continue
+      const mills = readHeldLineBaseMills(item)
+      addMills(heldMills, itemId, mills)
+      addMills(snapshotMills, itemId, mills)
+    }
   }
 
   for (const row of reservedFromEstimates) {
     if (!row.itemId) continue
-    snapshot.set(row.itemId, (snapshot.get(row.itemId) || 0) + parseFloat(row.reservedQty))
+    addMills(snapshotMills, row.itemId, parseBaseQuantityText(row.reservedQty, { allowNegative: false }).mills)
   }
 
-  return { snapshot, heldSnapshot }
+  for (const [itemId, mills] of heldMills) {
+    heldSnapshot.set(itemId, Number(mills) / 1000)
+  }
+  for (const [itemId, mills] of snapshotMills) {
+    snapshot.set(itemId, Number(mills) / 1000)
+  }
+
+  return { snapshot, heldSnapshot, snapshotMills }
 }
