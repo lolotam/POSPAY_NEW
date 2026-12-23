@@ -1,0 +1,104 @@
+# Owner and PM decision register — 033
+
+**2026-12-23 · Owner Approved (owner (card), 2026-12-23 Kuwait, baseline `3240a520`): `Approve` on 033 plan + Option A on `OQ-01`–`OQ-12`.** A is the recommendation in each card. B is the fallback. The lead presents owner cards in Arabic. Record each reply with date, scope, revision, evidence and attribution (owner (card) or PM). Record dated owner (card) or PM confirmations and accepted behaviour in the specification before approving affected plans. Silence, a timeout or an earlier unrelated exception grants no authority. Keep [032 decisions D1–D5](../032-salon-payroll/spec.md#session-2026-12-20) and the other merged decisions intact.
+
+## Session 2026-12-23 — Owner Approval
+
+Owner (card) granted `Approve` on `specs/033-salon-phase4-e2e-closure/` and selected **Option A** on all 12 cards (`OQ-01`–`OQ-12`) against baseline `3240a520d1e4f49aa162dc0e0d44f7029d4f14a6`. Standing owner reporting rule: display the 6-phase Arabic progress table after every merge and whenever asked.
+
+| Release Bucket | Cards | Effective State on 2026-12-23 |
+| --- | --- | --- |
+| Owner-cleared & ready | `OQ-11`, `OQ-12`, `OQ-07` (policy), `OQ-08` (default) | `OQ-11`: existing `016`/`010` contracts confirmed (`016 T051`/`T065` reopened). `OQ-12`: local loopback/in-process simulation approved under isolation proof (`MyFatoorah`/`Tap`/`UPayments`). `OQ-07`: OFL font policy approved; `pdfkit` stays conditional on offline `033 T065` proof, `Inter` excluded. `OQ-08`: `15000ms` local default approved; Ops read-only prod check pending. |
+| Owner-approved, awaiting PM operational coordination | `OQ-01`, `OQ-02`, `OQ-03`, `OQ-04`, `OQ-05`, `OQ-06`, `OQ-09`, `OQ-10` | `OQ-01`: PG 18 supervisor slot. `OQ-02`/`OQ-03`: `biom5z5ca` terminal status & sole `032` writer lock for 17 files. `OQ-04`/`OQ-06`: `credit-lines`/`credit-gift` (`43/44`) terminal status, Gift Card predicate release & `sales/route.ts`/`r36` writer order. `OQ-05`: final PM migration slot after `019-service-charge` conditional `0185`. `OQ-09`: `boundaryCheck03`/`waitlistSequence03` receipts beyond `case04Browser03`. `OQ-10`: physical iPhone Safari + Android test window. |
+
+## Pre-Approval Confirmations (OQ-07, OQ-08, OQ-11, OQ-12)
+
+Obtain these confirmations and owner approval at this HARD STOP. The conditional design is fixed. A deferral withholds release.
+
+### OQ-07 — Owner and PM · Asset/licence verification and sign-off
+
+**Will the owner and PM sign off the identified font sources, redistribution rights and offline proof requirements?**
+
+- **A — Recommended.** Confirm a licensed Arabic TTF/OTF and Latin face, provenance and licence evidence. Inherit 032 T038. Adopt `pdfkit` only after offline proof of Arabic TTF/OTF shaping, font embedding, bundled OFL licence text, mixed-direction text, page breaks and deployed packaging. Exclude Inter from PDFs unless the owner expressly permits it and its licence covers embedding and redistribution. Only failed 032 T038 proof may trigger a separate owner/PM decision to switch renderers.
+- **B.** Withhold sign-off pending asset or licence evidence. Keep PDF adoption on hold. Web use grants no PDF rights.
+
+### OQ-08 — PM and Ops · Booking deadline confirmation
+
+**Will PM and Ops confirm the bounded default and document any qualifying override?**
+
+- **A — Recommended.** For create/change in `src/lib/appointments/booking/http.ts`, keep `SET LOCAL lock_timeout = '5000ms'` and exclude `buffer` from both settings. Ops must check the effective production role/session `statement_timeout` and its source read-only. Add `SET LOCAL statement_timeout = '15000ms'` unless PM/Ops formally certify and record an override covering all eligible writers with an equal or tighter positive production deadline (1–15000 ms). Attach values, scope, source, date and signatories. No production change.
+- **B.** Defer confirmation. Missing or unbounded production evidence never waives the local deadline. Keep release on hold.
+
+### OQ-11 — Owner and PM · confirmation before reopening
+
+**Do existing renewal protection and branch reporting requirements still stand?**
+
+- **A — Recommended.** Confirm no change. Apply [010 SC-008](../010-salon-staff-file/spec.md) to 4.13 (010 AC19) and current staff access rules to transfers. Reopen 016 T065 for 016 FR-017 scoped alerts and 016 T051 for 016 FR-024 collecting-branch reports, including masked latest-100 lists per category. No change to payout authority.
+- **B.** If a change is requested, record a separate dated owner decision and reconcile the affected contract before implementation. Until then the [016 specification](../016-salon-waitlist-deposit-noshow/spec.md) governs. Do not infer company-only alerts from current rendering.
+
+### OQ-12 — Local Provider Simulation Release
+
+**Will PM & QA / Owner authorise both isolated simulation runs under the following limits?**
+
+- **A — Recommended.** [GATED: OQ-12] PM & QA / Owner must release local provider simulation before the 4.11 matrix (033 T032) and final integrated walkthrough (033 T110). Use only in-process or loopback mocks for MyFatoorah, Tap and UPayments, zero live credentials and zero outbound network. Record mock bindings, credential absence, blocked egress probe and sanitised traffic logs proving isolation. Check app, worker and browser before each run. Use synthetic keys only. Verify denials without contacting a remote host. Bind the release to scope, revision and named approvers.
+- **B.** Defer simulation and integrated acceptance. Stop on missing proof, unexpected destinations or real credentials. No live fallback.
+
+## Operational, Recovery & Release Holds (OQ-01–OQ-06, OQ-09, OQ-10)
+
+These govern scheduling, custody, operator disposition, numbering, writer locks and device access. They leave no architecture undecided. Record all holds before implementation and release each before its dependent work.
+
+### OQ-01 — Owner and PM · HOLD on real races
+
+**May the PM reserve an isolated PostgreSQL 18 supervisor window for 4.11, 4.12, 4.10 and 4.13?**
+
+- **A — Recommended.** Authorise disposable local Docker execution under the PM supervisor, separately identified targets and bounded cleanup. Require actual runner exits, both winners, blocker evidence and restored controls. Reuse a matching booking receipt once.
+- **B.** Defer live races. Keep concurrency claims open. No shared or production substitute.
+
+### OQ-02 — PM and owner · 032 HOLD
+
+**May one writer recover and integrate the 17 payroll foundation files?**
+
+- **A — Recommended.** Preserve the source unchanged, inventory all 17 against current main, grant one named integration branch and release foundation only after OQ-03. Release dependent slices after their foundation checks.
+- **B.** Keep the branch frozen and retain its inventory. Prior document approval covers no implementation.
+
+### OQ-03 — Original operator and PM · HOLD
+
+**What happened to request `biom5z5ca`?**
+
+- **A — Recommended.** Obtain the original operator's terminal status and any saved result. Compare and attribute it once before allocating work. Require explicit disposition even if no output survived.
+- **B.** Leave the request stalled and overlapping work frozen. Do not retry, reroute or resubmit.
+
+### OQ-04 — Original operator, owner and PM · decisions 43/44 HOLD
+
+**Can the timed-out credit work and mixed gift-card posting condition be released?**
+
+- **A — Recommended.** Reconcile `credit-lines` and `credit-gift` separately with the operator. Record each terminal outcome and preserved delta. Obtain explicit release for the two fixes, changed assertions and gift-card posting predicate before writing. No provider retry is implied.
+- **B.** Preserve both holds and the predicate unchanged. The earlier `money-sales` exception covered three return keys only.
+
+### OQ-05 — PM · migration HOLD
+
+**Which number follows the actual preceding migration at payroll merge time?**
+
+- **A — Recommended.** Honour Restaurant `019-service-charge`'s conditional first claim, then assign the next contiguous slot. Relink SQL, snapshot, predecessor and journal together. Treat `0185_salon_payroll.sql` as provisional.
+- **B.** Wait for order to settle. Never reserve a number by committing a draft or editing applied SQL.
+
+### OQ-06 — PM and four leads · shared-file HOLD
+
+**Who owns `src/app/api/sales/route.ts` and the `r36` checks next?**
+
+- **A — Recommended.** Confirm Payments, Inventory and Restaurant positions with Salon. Record ordered heads, current writer, release point and next writer. Rebase each authorised slice on its predecessor and rerun shared sales and `r36` checks before handoff.
+- **B.** Defer shared changes while isolated evidence preparation proceeds where authorised.
+
+### OQ-09 — Dispatching manager · receipt gate
+
+**Which existing QA steps can be reused?**
+
+- **A — Recommended.** Receive `boundaryCheck03` and `waitlistSequence03` separately. Match revision, fixtures, order, omissions and actual results to the matrix. Assign only uncovered work and record any necessary fresh-revision retest.
+- **B.** Await missing receipts or explicit manager reassignment. Never launch duplicate dispatches.
+
+### OQ-10 — Owner and QA · device window pending
+
+**When can both real phone families be used?**
+
+- **A — Recommended.** Reserve iPhone Safari and Android camera/location access on the same approved build. Record separate eligible in/out denominators and timings for 011 SC-001, plus build and native/fallback observations for 011 SC-013.
+- **B.** Defer physical sign-off. Emulation and bundle analysis alone cannot establish the timing result.
