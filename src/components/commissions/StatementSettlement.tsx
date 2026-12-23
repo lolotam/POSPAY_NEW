@@ -154,7 +154,12 @@ export function StatementSettlement({
   // The attempt that owns the in-flight answer: a late answer of an earlier
   // attempt (another statement or another key) is dropped instead of settling
   // the wrong action or calling the callbacks of the page.
-  const activeAttemptRef = useRef<{ id: string; key: string; seq: number } | null>(null)
+  const activeAttemptRef = useRef<{
+    id: string
+    key: string
+    seq: number
+    inFlight: boolean
+  } | null>(null)
   const sendSeqRef = useRef(0)
   const lastStatementIdRef = useRef(statement.id)
   useEffect(() => {
@@ -229,7 +234,7 @@ export function StatementSettlement({
     // A confirmation is a new attempt: it starts with a key of its own and
     // with no reference.
     const key = newIdempotencyKey()
-    activeAttemptRef.current = { id: statement.id, key, seq: 0 }
+    activeAttemptRef.current = { id: statement.id, key, seq: 0, inFlight: false }
     setConfirmation({
       id: statement.id,
       key,
@@ -249,35 +254,35 @@ export function StatementSettlement({
 
   const typeReference = useCallback(
     (value: string) => {
-      const currentAttempt = attempt
-      if (currentAttempt === null) return
-      if (currentAttempt.submitting) return
-      // The reference is PART of the request: a change of it after an
-      // attempt is another request, and it needs a key of its own. The
-      // same key with another reference would answer a conflict of the
-      // key instead of settling (P2 of the fourth review).
-      const changed = currentAttempt.reference.trim() !== value.trim()
-      const rotateKey = changed && currentAttempt.failed
-      const nextKey = rotateKey ? newIdempotencyKey() : currentAttempt.key
-      if (rotateKey) {
-        activeAttemptRef.current = { id: statement.id, key: nextKey, seq: 0 }
+      if (activeAttemptRef.current?.id === statement.id && activeAttemptRef.current.inFlight) {
+        return
       }
       setConfirmation((current) => {
         if (current === null || current.id !== statement.id) return current
         if (current.submitting) return current
+        // The reference is PART of the request: a change of it after an
+        // attempt is another request, and it needs a key of its own. The
+        // same key with another reference would answer a conflict of the
+        // key instead of settling (P2 of the fourth review).
+        const changed = current.reference.trim() !== value.trim()
         return {
           ...current,
           reference: value,
           referenceMissing: value.trim().length > 0 ? false : current.referenceMissing,
-          key: changed && current.failed ? nextKey : current.key,
+          key: changed && current.failed ? newIdempotencyKey() : current.key,
         }
       })
     },
-    [attempt, statement.id],
+    [statement.id],
   )
 
   const confirm = useCallback(async () => {
-    if (attempt?.submitting) return
+    if (
+      (activeAttemptRef.current?.id === statement.id && activeAttemptRef.current.inFlight) ||
+      attempt?.submitting
+    ) {
+      return
+    }
     const trimmed = reference.trim()
     // The transfer reference is required, and nothing is sent while it is blank.
     if (trimmed.length === 0) {
@@ -297,12 +302,12 @@ export function StatementSettlement({
       activeAttemptRef.current?.key === requestKey &&
       activeAttemptRef.current?.seq === seq
     try {
-      activeAttemptRef.current = { id: statement.id, key: requestKey, seq }
       setConfirmation((current) =>
         current === null || current.id !== statement.id
           ? current
           : { ...current, key: requestKey, submitting: true },
       )
+      activeAttemptRef.current = { id: statement.id, key: requestKey, seq, inFlight: true }
       const response = await fetch(
         `/api/salon-statements/${statement.id}/pay`,
         {
@@ -365,6 +370,7 @@ export function StatementSettlement({
 
       // The confirmation stays open: the payer keeps the reference and the key,
       // so the retry is the same confirmed action.
+      activeAttemptRef.current = { id: statement.id, key: requestKey, seq, inFlight: false }
       setConfirmation((current) =>
         current === null || current.id !== statement.id || current.key !== requestKey
           ? current
@@ -393,6 +399,7 @@ export function StatementSettlement({
       }
     } catch {
       if (!isCurrentAttempt()) return
+      activeAttemptRef.current = { id: statement.id, key: requestKey, seq, inFlight: false }
       setConfirmation((current) =>
         current === null || current.id !== statement.id || current.key !== requestKey
           ? current

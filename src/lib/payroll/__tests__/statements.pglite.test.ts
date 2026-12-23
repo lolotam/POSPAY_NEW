@@ -653,13 +653,6 @@ describe('slice 3 salon payroll statements (032 T017 / 033 T051)', () => {
       }),
     )
 
-    const draftStmt = await seedSalonStatement(fx.a, {
-      userId: emp.userId,
-      period,
-      edition: 2,
-      totalAmount: '10.000',
-      status: 'draft',
-    })
     const paidStmt = await seedSalonStatement(fx.a, {
       userId: emp.userId,
       period,
@@ -700,6 +693,15 @@ describe('slice 3 salon payroll statements (032 T017 / 033 T051)', () => {
       totalAmount: '9.000',
       status: 'approved',
       disposition: 'payable',
+    })
+    // Seed draft last: salon_payout_active_draft_uq allows only one active draft per (tenant, user, currency, month),
+    // and seedSalonStatement inserts every row as draft first before transitioning it.
+    const draftStmt = await seedSalonStatement(fx.a, {
+      userId: emp.userId,
+      period,
+      edition: 8,
+      totalAmount: '10.000',
+      status: 'draft',
     })
     const legacyId = await seedLegacyPayout(fx.a, emp.userId, period, '50.000')
     const wrongMonthStmt = await seedSalonStatement(fx.a, {
