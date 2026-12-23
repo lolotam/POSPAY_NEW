@@ -14,10 +14,25 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
 2. The POS branch-bills advisory lock — `pg_advisory_xact_lock('pos_open_table_bills', …)`,
    one per branch, taken in the order of the branch ids
    (`src/lib/pos/open-table-bills.ts:117`).
+2b. *(Phase 5 planned, Station 020)* Direct-delivery policy lock (`restaurant_delivery_policies`) —
+   after all affected branch-bills advisory locks (slot 2, sorted by `branch_id`) and before
+   slots 3a and 4.
+2c. *(Phase 5 planned, Station 023)* Delivery platform catalogue and branch assignments —
+   the parent platform row first, then the assignments sorted by `(platform_id, branch_id)`.
+   Slots 2b and 2c are mutually exclusive on a saved order.
 3. Booking/staff advisory keys (sorted by staff id), then the waitlist queue lock (per tenant), then the salon service-deposit advisory key,
    keyed by (tenant, appointment), even when no deposit exists. Waitlist promotion holds both keys; its normal booking writer reacquires only the already-held staff key. Queue-only join, withdraw and message operations skip the staff and deposit keys. The row of the deposit
    (`service_deposits`) is locked with that key, right after the appointment: a return that a
    deposit funded and a payout of a deposit take it in the same order.
+3a. *(Phase 5 planned, Station 022)* Kitchen station routing lock — after the salon resources
+   (slot 3) and before slots 3b and 4. Direct delivery with routing takes 2b → 3a → 4.
+   Routed QR approval takes 3a → 3b → 4.
+3b. *(Phase 5 planned, Station 024 §9.2)* QR advisory keys — keyed solely by
+   `(tenant_id, physical_table_id)`, sorted by `table_id`. A physical table keeps the same
+   key across branch reassignment. Ordinary table merges, reassignments, every `releaseTable`
+   path and QR openings and requests take all affected keys before locking `restaurant_orders`
+   (slot 4). Recheck the physical table and branch against the locked order. If either differs,
+   roll back and rediscover both. Never take an earlier lock while holding slot 4.
 4. `restaurant_orders`, `sales_orders` — the order a table bill or a sales order belongs to.
 5. `work_orders`.
 6. `sales` — the invoice a request voids, pays, returns or cancels.
@@ -41,6 +56,8 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
     in `createGLEntries`), and the `fiscal_years` rows `FOR KEY SHARE`
     (`src/lib/accounting/gl.ts:403`) that precede them inside the same plan. Then the
     writes themselves.
+
+Slots 2b, 2c, 3a and 3b are **Phase 5 planned/conditional subpositions** recorded ahead of the implementation merges for Stations 020, 022, 023 and 024. They do not move anchors 1–13. Add each station's paths to **Verified paths** only after it lands on `main` and passes its PG18 contention tests.
 
 Station 6.1 adds the positions 10a and 11a–11d as subpositions of the existing order; they do not move the established shift, order, invoice, customer, counter, stock or ledger anchors. A whole request locks items first (`FOR UPDATE`), then vocabulary and mappings, then warehouse stock, then serials. Deferred base-integrity triggers verify the locked final state and take no later locks.
 
