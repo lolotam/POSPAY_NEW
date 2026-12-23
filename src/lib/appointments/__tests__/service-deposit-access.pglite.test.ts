@@ -11,6 +11,8 @@ import { POST as preview } from '@/app/api/service-appointments/preview/route'
 import { POST as move } from '@/app/api/service-appointments/[id]/move/route'
 import { POST as cancel } from '@/app/api/service-appointments/[id]/status/route'
 import { GET as refunds } from '@/app/api/service-appointments/deposit-refunds/route'
+import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
+import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
 const post = (body: object, key = randomUUID()) => request('POST', body, key)
@@ -145,4 +147,82 @@ it('appends an approved increase and reserves an approved reduction without chan
     .toEqual([{ kind: 'collect', amount: '2.000' }, { kind: 'adjust_in', amount: '1.000' }])
   expect((await (await refunds(request('GET', undefined, undefined, { branchId: a.east }))).json()).rows)
     .toEqual([expect.objectContaining({ amount: '0.500', purpose: 'adjustment' })])
+})
+
+it('denies payout select and confirm idempotent replays after payServiceDepositRefunds is revoked', async () => {
+  const { a, id } = await fixture(true)
+  expect((await cancel(post({ action: 'cancel', expectedVersion: 1, reason: 'Customer request' }), ctx(id))).status).toBe(200)
+  const refundRow = (await pg.query<{ id: string }>(
+    `SELECT id FROM service_deposit_refunds WHERE tenant_id = $1 AND purpose = 'cancel' AND state = 'due'`,
+    [a.tenantId],
+  )).rows[0]
+  expect(refundRow).toBeDefined()
+  const refundCtx = { params: Promise.resolve({ id, refundId: refundRow.id }) }
+
+  const selectKey = randomUUID()
+  const selectCall = () => selectRefund(post({ version: 1, method: 'cash', amount: '2.000' }, selectKey), refundCtx)
+  const firstSelect = await selectCall()
+  expect(firstSelect.status).toBe(200)
+  const replaySelect = await selectCall()
+  expect(replaySelect.status).toBe(200)
+  expect(replaySelect.headers.get('Idempotent-Replay')).toBe('true')
+
+  const confirmKey = randomUUID()
+  const confirmCall = () => confirmRefund(post({
+    version: 2,
+    reference: 'cash-revoke-proof',
+    confirmed: true,
+    openingId: a.register.openingId,
+    profileId: a.register.profileId,
+  }, confirmKey), refundCtx)
+  const firstConfirm = await confirmCall()
+  expect(firstConfirm.status).toBe(200)
+  const replayConfirm = await confirmCall()
+  expect(replayConfirm.status).toBe(200)
+  expect(replayConfirm.headers.get('Idempotent-Replay')).toBe('true')
+
+  const eventsBefore = (await pg.query(
+    `SELECT id, sequence, kind, amount, source_event_id, refund_id, posting_state
+     FROM service_deposit_events WHERE tenant_id = $1 ORDER BY sequence`,
+    [a.tenantId],
+  )).rows
+  const refundsBefore = (await pg.query(
+    `SELECT id, state, amount, purpose, version FROM service_deposit_refunds WHERE tenant_id = $1 ORDER BY id`,
+    [a.tenantId],
+  )).rows
+  const instructionsBefore = (await pg.query(
+    `SELECT id, refund_id, state, method, version FROM service_deposit_refund_instructions WHERE tenant_id = $1 ORDER BY id`,
+    [a.tenantId],
+  )).rows
+
+  await pg.query(
+    `INSERT INTO role_permission_overrides (tenant_id, role, permission_key, is_granted)
+     VALUES ($1, 'manager', 'payServiceDepositRefunds', false)`,
+    [a.tenantId],
+  )
+
+  const deniedSelect = await selectCall()
+  expect(deniedSelect.status).toBe(404)
+  expect(await deniedSelect.json()).toMatchObject({ code: 'NOT_FOUND' })
+  const deniedConfirm = await confirmCall()
+  expect(deniedConfirm.status).toBe(404)
+  expect(await deniedConfirm.json()).toMatchObject({ code: 'NOT_FOUND' })
+
+  const eventsAfter = (await pg.query(
+    `SELECT id, sequence, kind, amount, source_event_id, refund_id, posting_state
+     FROM service_deposit_events WHERE tenant_id = $1 ORDER BY sequence`,
+    [a.tenantId],
+  )).rows
+  const refundsAfter = (await pg.query(
+    `SELECT id, state, amount, purpose, version FROM service_deposit_refunds WHERE tenant_id = $1 ORDER BY id`,
+    [a.tenantId],
+  )).rows
+  const instructionsAfter = (await pg.query(
+    `SELECT id, refund_id, state, method, version FROM service_deposit_refund_instructions WHERE tenant_id = $1 ORDER BY id`,
+    [a.tenantId],
+  )).rows
+
+  expect(eventsAfter).toEqual(eventsBefore)
+  expect(refundsAfter).toEqual(refundsBefore)
+  expect(instructionsAfter).toEqual(instructionsBefore)
 })
