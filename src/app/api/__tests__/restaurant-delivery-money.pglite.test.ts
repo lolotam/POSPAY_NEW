@@ -29,7 +29,7 @@ async function deliveryBill() {
   const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
     update restaurant_orders set order_type='delivery', delivery_status='pending',
       delivery_fee=0.750, subtotal=2.500, total=2.500
-    where id=$1 returning updated_at`, [body.restaurantOrderId])
+    where id=$1 returning updated_at AT TIME ZONE 'UTC' AS updated_at`, [body.restaurantOrderId])
   const [line] = body.cartItems
   await pg.query('update restaurant_order_items set quantity=2 where id=$1', [line.restaurantOrderItemId])
   return {
@@ -48,7 +48,7 @@ async function payDeliveryBill(body: Awaited<ReturnType<typeof deliveryBill>>, f
 
   // Reproduce a pre-deploy invoice with no recorded fee and a positive fee on the order.
   const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
-    update restaurant_orders set delivery_fee=0 where id=$1 returning updated_at`,
+    update restaurant_orders set delivery_fee=0 where id=$1 returning updated_at AT TIME ZONE 'UTC' AS updated_at`,
   [body.restaurantOrderId])
   const response = await pay({ ...body, total: body.subtotal, expectedUpdatedAt: order.updated_at.toISOString() })
   await pg.query('update sales set delivery_fee_charged=null where restaurant_order_id=$1', [body.restaurantOrderId])
@@ -129,7 +129,7 @@ it.each([
     await pg.query(`insert into loyalty_programs (tenant_id, name, conversion_factor, status, min_redemption_points)
       values ($1, 'Delivery loyalty', 0.0100, 'active', 0)`, [tenantId])
     const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
-      update restaurant_orders set customer_id=$1 where id=$2 returning updated_at`,
+      update restaurant_orders set customer_id=$1 where id=$2 returning updated_at AT TIME ZONE 'UTC' AS updated_at`,
     [customerId, body.restaurantOrderId])
     body = { ...body, total, expectedUpdatedAt: order.updated_at.toISOString() }
   }

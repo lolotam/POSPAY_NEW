@@ -42,7 +42,7 @@ async function deliveryWaitingForItsDriver() {
     [id],
   )
   const { rows } = await pg.query<{ updated_at: Date }>(
-    'select updated_at from restaurant_orders where id=$1',
+    "select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",
     [id],
   )
   return { id, expectedUpdatedAt: rows[0].updated_at.toISOString() }
@@ -95,7 +95,7 @@ it('refuses the dispatch of a delivery to the waiter and leaves the row unchange
     driver_phone: string | null
     updated_at: Date
   }>(
-    'select delivery_status,driver_name,driver_phone,updated_at from restaurant_orders where id=$1',
+    "select delivery_status,driver_name,driver_phone,updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",
     [order.id],
   )
   expect(rows[0].delivery_status).toBe('pending')

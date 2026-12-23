@@ -60,7 +60,7 @@ async function bill() {
   await pg.query('update items set track_stock=false where tenant_id=$1 and id=$2', [a.tenantId, itemId])
   const result = await pg.query<{ updated_at: Date }>(`insert into restaurant_orders
     (id,tenant_id,branch_id,order_no,order_type,status,subtotal,total,created_by)
-    values ($1,$2,$3,$4,'takeaway','closed',1.250,1.250,$5) returning updated_at`, [id, a.tenantId, a1.branchId, id, cashier])
+    values ($1,$2,$3,$4,'takeaway','closed',1.250,1.250,$5) returning updated_at AT TIME ZONE 'UTC' AS updated_at`, [id, a.tenantId, a1.branchId, id, cashier])
   await pg.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
     values ($1,$2,$3,$4,'Hummus',1,1.250)`, [lineId, a.tenantId, id, itemId])
   return {
@@ -142,7 +142,7 @@ it.each(['forward', 'reverse', 'mixed', 'exempt'])('uses stable persisted lines 
   }
   const updated = await pg.query<{ updated_at: Date }>(`update restaurant_orders set
     customer_id=$1,subtotal=$2,tax_amount=$3,total=$4,discount_type='fixed',discount_value=0.001,
-    discount_amount=0.001,discount_reason='Promotion' where tenant_id=$5 and id=$6 returning updated_at`,
+    discount_amount=0.001,discount_reason='Promotion' where tenant_id=$5 and id=$6 returning updated_at AT TIME ZONE 'UTC' AS updated_at`,
   [guest, subtotal, tax, total, tenantId, orderId])
   const lines = ids.map((restaurantOrderItemId, index) => ({
     itemId: first.itemId, name: first.name, quantity: 1, restaurantOrderItemId, unitPrice: price,

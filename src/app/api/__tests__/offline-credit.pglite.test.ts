@@ -22,7 +22,7 @@ it('excludes archived buyers from online order creation, header changes and cred
       method,headers:{host:'kitchen-a.test','content-type':'application/json','Idempotency-Key':crypto.randomUUID()},
       body:JSON.stringify(body)})
     const orderId=a1.order.id
-    const version=async()=> (await pg.query<{updated_at:Date}>('select updated_at from restaurant_orders where tenant_id=$1 and id=$2',[a.tenantId,orderId])).rows[0].updated_at
+    const version=async()=> (await pg.query<{updated_at:Date}>("select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where tenant_id=$1 and id=$2",[a.tenantId,orderId])).rows[0].updated_at
     const credit='customers/'+customerId+'/credit'
     const ctx={params:Promise.resolve({id:customerId})}
     const create=()=>createOrder(request('restaurant-orders','POST',{orderType:'takeaway',posOpeningEntryId:f.openings[0].id,customerId,
