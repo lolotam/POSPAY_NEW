@@ -70,7 +70,7 @@ export function NoShowAttention({ customerId }: { customerId?: string }) {
     {data?.rows.map(row => <div key={row.id} className="grid gap-2 border-b border-pp-border py-2">
       <p>{row.status !== 'no_show' ? t('overdue') : row.state === 'refund_due' ? t('refundDue') : t('pending')}</p>
       <p>{row.customerName}</p>
-      <Link href={`./service-appointments?appointment=${encodeURIComponent(row.id)}`}>{t('openVisit')}</Link>
+      <Link className="inline-flex min-h-[44px] min-w-[44px] items-center underline" href={`./service-appointments?appointment=${encodeURIComponent(row.id)}`}>{t('openVisit')}</Link>
       <p>{row.amount} {row.currency}</p>
       {row.status !== 'no_show' && <Button className={button} disabled={busy || !!pending} onClick={() => act(row)}>{t('mark')}</Button>}
       {row.state === 'decision_due' && row.canDecide && <>
