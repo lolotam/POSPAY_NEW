@@ -18,7 +18,7 @@ import { branchFilter, scopeOf } from '@/lib/branches/scope'
  * Every query filters on the tenant (WSR-012), so a branch of another company
  * is never in the list.
  */
-export async function GET(request?: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -32,7 +32,7 @@ export async function GET(request?: NextRequest) {
     const customRoleId = (session.user as Record<string, unknown>).customRoleId as
       | string
       | undefined
-    const includeInactive = request?.nextUrl.searchParams.get('includeInactive') === 'true'
+    const includeInactive = request.nextUrl.searchParams.get('includeInactive') === 'true'
     const canReadBranches =
       hasPermission(session.user.role, 'viewReports', tenantId, customRoleId) ||
       hasPermission(session.user.role, 'managePOS', tenantId, customRoleId) ||
