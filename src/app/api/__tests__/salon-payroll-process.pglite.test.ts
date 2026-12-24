@@ -535,19 +535,29 @@ async function seedApprovedOvertime(
   period: Period,
 ): Promise<string> {
   const { occId } = await seedOccurrence(c, userId, branchId, day, `${day}T00:00:00Z`)
-  const recordId = randomUUID()
   await q(
     c,
-    `INSERT INTO attendance_records (
-       id, tenant_id, user_id, branch_id,
-       clock_in_at, clock_in_timezone, clock_in_local_date, clock_in_local_time, clock_in_offset_minutes,
-       clock_out_at, clock_out_timezone, clock_out_local_date, clock_out_local_time, clock_out_offset_minutes
+    `INSERT INTO attendance_past_corrections (
+       tenant_id, recorded_by, recorded_at, branch_id, user_id, kind,
+       reason, before_results, after_results,
+       start_at, start_timezone, start_local_date, start_local_time, start_offset_minutes,
+       end_at, end_timezone, end_local_date, end_local_time, end_offset_minutes
      ) VALUES (
-       $1, $2, $3, $4,
-       $5::timestamptz, 'UTC', $6::date, '08:00:00', 0,
-       $7::timestamptz, 'UTC', $6::date, '17:00:00', 0
+       $1, $2, $3::timestamptz, $4, $5, 'visit',
+       'Overtime evidence', '[]', '[]',
+       $6::timestamptz, 'UTC', $7::date, '08:00', 0,
+       $8::timestamptz, 'UTC', $7::date, '17:00', 0
      )`,
-    [recordId, c.tenantId, userId, branchId, `${day}T08:00:00Z`, day, `${day}T17:00:00Z`],
+    [
+      c.tenantId,
+      c.owner,
+      `${day}T18:00:00Z`,
+      branchId,
+      userId,
+      `${day}T08:00:00Z`,
+      day,
+      `${day}T17:00:00Z`,
+    ],
   )
   const { startDate, endDate } = monthBounds(period)
   const ownerSession = {
