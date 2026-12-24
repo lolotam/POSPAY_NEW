@@ -1079,14 +1079,18 @@ it('replaces held credit on partial and full sales-order invoicing at exact limi
       [soItemA, soItemB, tenantId, soA, soB, line.itemId],
     )
 
-    const callSo = (orderId: string, body: Record<string, unknown>) => createSalesOrderInvoice(
-      new NextRequest(`https://kitchen-a.test/api/sales-orders/${orderId}/create-invoice`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
-        body: JSON.stringify(body),
-      }),
-      { params: Promise.resolve({ id: orderId }) },
-    )
+    const callSo = async (orderId: string, body: Record<string, unknown>) => {
+      const res = await createSalesOrderInvoice(
+        new NextRequest(`https://kitchen-a.test/api/sales-orders/${orderId}/create-invoice`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ id: orderId }) },
+      )
+      if (!res) throw new Error('Expected response')
+      return res
+    }
 
     const partial1 = await callSo(soA, { fulfilledQuantities: { [soItemA]: 1 } })
     expect(partial1.status).toBe(200)

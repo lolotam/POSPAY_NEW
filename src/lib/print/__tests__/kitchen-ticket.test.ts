@@ -128,6 +128,8 @@ test.each(['charged','removed'] as const)(
       }],
     }
     const order:Parameters<typeof ticketState>[0]={
+      policyCursor:'0',
+      revision:'0',
       splitMode:null,
       splitCurrency:null,
       splitAutomaticBatchId:null,
