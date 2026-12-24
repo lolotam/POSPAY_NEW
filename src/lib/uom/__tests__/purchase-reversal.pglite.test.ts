@@ -1529,3 +1529,173 @@ test('US4 FR-029 T099 T106 regressions: invoice-only return cancel receipt parit
     )
     expect(await captureState(sql)).toEqual(beforeC4)
   }), 240000)
+
+test('PRRT_kwDOWEI51s7IpIVe serial reversal follows historical posting evidence across live trackSerialNumbers toggles', () =>
+  purchasing(async (f) => {
+    const { pg, a, w, line, po, sql } = f
+
+    // Part A: false -> true (non-serialized purchase and receipt posted with 0 serials, then W toggled to track serials)
+    const directW = await createDirectPurchase(f, { ...line, quantity: '1', unitPrice: '6' })
+    const poW = await po({ ...line, quantity: '1', unitPrice: '6' })
+    const { receiptId: receiptWId } = await result(poW.accept({ ...poW.entry, receivedQuantity: '1' }))
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '48.000' }])
+
+    await pg.query(
+      'update items set track_serial_numbers=true, requires_whole_quantity=true where tenant_id=$1 and id=$2',
+      [a.tenantId, w.itemId],
+    )
+
+    await result(
+      updatePurchase(req({ status: 'cancelled', cancellationReason: 'codex-p2-direct' }), ctx(directW.id)),
+      200,
+    )
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '24.000' }])
+    expect(await sql(
+      `select id from serial_number_movements
+       where tenant_id=$1 and reference_type='purchase_cancellation' and reference_id=$2`,
+      directW.id,
+    )).toEqual([])
+
+    await result(
+      cancelReceipt(req({ cancellationReason: 'codex-p2-receipt' }), ctx(receiptWId)),
+      200,
+    )
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', w.itemId))
+      .toEqual([{ current_stock: '0.000' }])
+    expect((await poW.reload()).status).toBe('confirmed')
+    expect(await sql(
+      `select id from serial_number_movements
+       where tenant_id=$1 and reference_type='purchase_receipt_cancel' and reference_id=$2`,
+      receiptWId,
+    )).toEqual([])
+
+    // Part B: true -> false + partial evidence guard (serialized S purchase posted with 12 serials, then S toggled off)
+    const s = await seedReferenceFixture(pg, a, 'S')
+    await setStock(pg, a.tenantId, a.warehouseId, s.itemId, '0')
+    const directS = await createDirectPurchase(
+      f,
+      {
+        ...line,
+        itemId: s.itemId,
+        itemName: 'S',
+        itemUnitId: s.cartonMappingId,
+        unitVersion: 1,
+        quantity: '1',
+        unitPrice: '12',
+      },
+      { [s.itemId]: 'W01-W12' },
+    )
+    const wSerialRows = await sql(
+      `select id, serial_number from item_serial_numbers
+       where tenant_id=$1 and item_id=$2 and serial_number like 'W%'
+       order by serial_number`,
+      s.itemId,
+    )
+    const wSerialIds = wSerialRows.map(r => String(r.id))
+    expect(wSerialIds).toHaveLength(12)
+    const sortedWSerialIds = [...wSerialIds].sort()
+
+    await pg.query(
+      'update items set track_serial_numbers=false where tenant_id=$1 and id=$2',
+      [a.tenantId, s.itemId],
+    )
+
+    const deletedMoveRes = await pg.query<{
+      id: string
+      tenant_id: string
+      serial_number_id: string
+      from_status: string | null
+      to_status: string
+      from_warehouse_id: string | null
+      to_warehouse_id: string | null
+      reference_type: string | null
+      reference_id: string | null
+      purchase_item_id: string | null
+      purchase_receipt_item_id: string | null
+      changed_by: string | null
+      notes: string | null
+    }>(
+      `delete from serial_number_movements
+       where tenant_id=$1 and reference_type='purchase' and reference_id=$2
+         and purchase_item_id=$3 and serial_number_id=$4
+       returning id, tenant_id, serial_number_id, from_status, to_status,
+         from_warehouse_id, to_warehouse_id, reference_type, reference_id,
+         purchase_item_id, purchase_receipt_item_id, changed_by, notes`,
+      [a.tenantId, directS.id, directS.line.id, wSerialIds[0]],
+    )
+    expect(deletedMoveRes.rows).toHaveLength(1)
+    const deletedMove = deletedMoveRes.rows[0]
+
+    const beforePartialGuard = await captureState(sql)
+    await result(
+      updatePurchase(req({ status: 'cancelled', cancellationReason: 'codex-p2-partial-evidence' }), ctx(directS.id)),
+      400,
+      'UOM_SERIAL_INVALID',
+    )
+    expect(await captureState(sql)).toEqual(beforePartialGuard)
+
+    await pg.query(
+      `insert into serial_number_movements (
+         id, tenant_id, serial_number_id, from_status, to_status,
+         from_warehouse_id, to_warehouse_id, reference_type, reference_id,
+         purchase_item_id, purchase_receipt_item_id, changed_by, notes
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [
+        deletedMove.id,
+        deletedMove.tenant_id,
+        deletedMove.serial_number_id,
+        deletedMove.from_status,
+        deletedMove.to_status,
+        deletedMove.from_warehouse_id,
+        deletedMove.to_warehouse_id,
+        deletedMove.reference_type,
+        deletedMove.reference_id,
+        deletedMove.purchase_item_id,
+        deletedMove.purchase_receipt_item_id,
+        deletedMove.changed_by,
+        deletedMove.notes,
+      ],
+    )
+
+    await result(
+      updatePurchase(req({ status: 'cancelled', cancellationReason: 'codex-p2-serial-toggle-off' }), ctx(directS.id)),
+      200,
+    )
+    expect(await sql('select current_stock from warehouse_stock where tenant_id=$1 and item_id=$2', s.itemId))
+      .toEqual([{ current_stock: '0.000' }])
+    expect(await sql(
+      `select id, status from item_serial_numbers
+       where tenant_id=$1 and item_id=$2 and id = any($3::uuid[])
+       order by id`,
+      s.itemId,
+      sortedWSerialIds,
+    )).toEqual(sortedWSerialIds.map(id => ({ id, status: 'returned' })))
+    const cancelMoves = await sql(
+      `select serial_number_id, from_status, to_status, reference_type, reference_id, purchase_item_id
+       from serial_number_movements
+       where tenant_id=$1 and reference_type='purchase_cancellation' and reference_id=$2
+       order by serial_number_id`,
+      directS.id,
+    )
+    expect(cancelMoves).toHaveLength(12)
+    expect(cancelMoves.map(m => String(m.serial_number_id)).sort()).toEqual(sortedWSerialIds)
+    for (const move of cancelMoves) {
+      expect(move).toMatchObject({
+        from_status: 'available',
+        to_status: 'returned',
+        reference_type: 'purchase_cancellation',
+        reference_id: directS.id,
+        purchase_item_id: directS.line.id,
+      })
+    }
+    const seededSerialIds = [...s.serialIds].sort()
+    expect(await sql(
+      `select id, status from item_serial_numbers
+       where tenant_id=$1 and item_id=$2 and id = any($3::uuid[])
+       order by id`,
+      s.itemId,
+      seededSerialIds,
+    )).toEqual(seededSerialIds.map(id => ({ id, status: 'available' })))
+  }), 240000)

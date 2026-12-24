@@ -594,7 +594,7 @@ async function reverseStockLines(
           }).amount
         }
         const lineSerialIds = serialIdsByLine.get(line.id.toLowerCase()) ?? []
-        if (item.trackSerialNumbers || lineSerialIds.length > 0) {
+        if (lineSerialIds.length > 0) {
           const expectedCount = expectedWholeSerialCount(lineMills)
           if (lineSerialIds.length !== expectedCount) {
             throw uomError('UOM_SERIAL_INVALID', 'The serial count does not match the reversed quantity')
