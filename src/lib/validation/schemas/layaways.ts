@@ -7,19 +7,54 @@ export const layawaysListSchema = paginatedSearchSchema.extend({
   customerId: z.string().uuid().optional(),
 })
 
+// A quantity or an amount as exact decimal text, or as a finite number. Text
+// stays text, so a decimal like "8.400" is never rounded through a float before
+// the route reads it with the money module.
+const decimalInputSchema = (options: { positive?: boolean; message: string }) =>
+  z.union([z.number(), z.string()]).superRefine((value, ctx) => {
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value) || (options.positive ? value <= 0 : value < 0)) {
+        ctx.addIssue({ code: 'custom', message: options.message })
+      }
+      return
+    }
+    if (!/^\+?\d+(?:\.\d+)?$/.test(value)) {
+      ctx.addIssue({ code: 'custom', message: options.message })
+      return
+    }
+    if (options.positive && /^\+?0+(?:\.0+)?$/.test(value)) {
+      ctx.addIssue({ code: 'custom', message: options.message })
+    }
+  })
+
+const layawayUomSelection = {
+  itemUnitId: z.unknown().optional(),
+  unitVersion: z.unknown().optional(),
+  conversionFactor: z.unknown().optional(),
+  baseQuantity: z.unknown().optional(),
+  unitCode: z.unknown().optional(),
+  baseUnitCode: z.unknown().optional(),
+  quantityIncrement: z.unknown().optional(),
+  pricingBaseAmount: z.unknown().optional(),
+  measuredQuantity: z.unknown().optional(),
+  measurementUnitCode: z.unknown().optional(),
+}
+
 const layawayItemSchema = z.object({
+  ...layawayUomSelection,
   itemId: optionalUuid,
   itemName: z.string().max(255),
-  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
+  quantity: decimalInputSchema({ positive: true, message: 'Quantity must be greater than zero' }),
+  unitPrice: decimalInputSchema({ message: 'Unit price cannot be negative' }),
 })
 
 // POST /api/layaways
 export const createLayawaySchema = z.object({
+  uomContractVersion: z.unknown().optional(),
   customerId: uuidSchema,
   items: z.array(layawayItemSchema).min(1, 'At least one item is required').max(500),
-  depositAmount: z.coerce.number().min(0).optional(),
-  taxAmount: z.coerce.number().min(0).default(0),
+  depositAmount: decimalInputSchema({ message: 'Amount cannot be negative' }).optional(),
+  taxAmount: decimalInputSchema({ message: 'Amount cannot be negative' }).default(0),
   dueDate: z.string().optional(),
   notes: z.string().max(2000).optional(),
 })

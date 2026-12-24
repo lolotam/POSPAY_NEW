@@ -1290,9 +1290,11 @@ export async function PUT(
             for (const saleItem of saleItemsList) {
               const item = Array.isArray(saleItem.item) ? saleItem.item[0] : saleItem.item
               if (!item?.trackStock || !saleItem.itemId) continue
-              const qtyMinor = parseMoney(saleItem.quantity)
-              if (qtyMinor <= BigInt(0)) continue
-              stockRestores.push({ itemId: saleItem.itemId, qty: formatMinorUnits(qtyMinor) })
+              const qtyMills = saleItem.baseQuantity != null
+                ? parseBaseQuantityText(saleItem.baseQuantity, { allowNegative: false }).mills
+                : parseBaseQuantityText(saleItem.quantity, { allowNegative: true }).mills
+              if (qtyMills <= BigInt(0)) continue
+              stockRestores.push({ itemId: saleItem.itemId, qty: formatBaseQuantity(qtyMills) })
             }
           }
 
