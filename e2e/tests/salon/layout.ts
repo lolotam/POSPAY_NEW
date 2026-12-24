@@ -283,14 +283,20 @@ function escapeRegExp(raw: string): string {
 }
 
 function buildCurrencyTokenGroup(currency: GccCurrency): string {
-  const tokens = [currency, ...GCC_CURRENCY_SYMBOLS[currency]]
+  const allTokens = [currency, ...GCC_CURRENCY_SYMBOLS[currency]]
+  const tokenSet = new Set(allTokens)
+  const tokens = [...allTokens]
     .sort((a, b) => b.length - a.length)
     .map((token) => {
       const escaped = escapeRegExp(token)
       if (/^[A-Za-z]+$/.test(token)) {
         return `(?<![A-Za-z])${escaped}(?![A-Za-z])`
       }
-      return `(?<![A-Za-z\\u0621-\\u064A])${escaped}(?![A-Za-z\\u0621-\\u064A])`
+      const trailingLookahead =
+        !token.endsWith('.') && tokenSet.has(`${token}.`)
+          ? '(?![A-Za-z\\u0621-\\u064A.])'
+          : '(?![A-Za-z\\u0621-\\u064A])'
+      return `(?<![A-Za-z\\u0621-\\u064A])${escaped}${trailingLookahead}`
     })
   return `(?:${tokens.join('|')})`
 }
@@ -1322,6 +1328,38 @@ export function validateSingleAmountText(
   return { valid: false, precisionViolation: false }
 }
 
+const GCC_AMOUNT_TOKEN_SHAPE_PATTERN =
+  '(?:KWD|BHD|OMR|SAR|AED|QAR|د\\.ك\\.?|د\\.ب\\.?|ر\\.ع\\.?|ر\\.س\\.?|د\\.إ\\.?|ر\\.ق\\.?)'
+const MASKED_AMOUNT_SHAPE_PATTERN = new RegExp(
+  `^(?:${GCC_AMOUNT_TOKEN_SHAPE_PATTERN} ?[+-]?[#.,]+|[+-]?[#.,]+ ?${GCC_AMOUNT_TOKEN_SHAPE_PATTERN})$`,
+)
+const MASKED_NAN_OR_INFINITY_SHAPE_PATTERN = new RegExp(
+  '^(?:(?:KWD|BHD|OMR|SAR|AED|QAR) ?(?:NaN|-?Infinity)|(?:NaN|-?Infinity) ?(?:KWD|BHD|OMR|SAR|AED|QAR))$',
+  'i',
+)
+
+/**
+ * Produces a PII-safe masked shape for a formatting diagnostic amount, e.g.
+ * `KWD 0.000` -> `KWD #.###` or `د.ك 12.000` -> `د.ك #.###`. Real digits,
+ * names, and arbitrary DOM text can never pass through: anything that does not
+ * reduce to a GCC currency token plus a numeric shape (or NaN/Infinity) maps to
+ * `UNKNOWN_SHAPE`.
+ */
+export function maskAmountShapeForDiagnostic(raw: string): string {
+  const masked = raw
+    .replace(BIDI_MARKS_PATTERN, '')
+    .replace(/[0-9]/g, '#')
+    .replace(/[ \t\u00A0\u202F]+/g, ' ')
+    .trim()
+  if (MASKED_NAN_OR_INFINITY_SHAPE_PATTERN.test(masked)) {
+    return 'NAN_OR_INFINITY_AMOUNT'
+  }
+  if (!MASKED_AMOUNT_SHAPE_PATTERN.test(masked)) {
+    return 'UNKNOWN_SHAPE'
+  }
+  return masked.length > 32 ? masked.slice(0, 32) : masked
+}
+
 function collectCurrencyMatches(
   text: string,
   currency: GccCurrency,
@@ -1460,25 +1498,34 @@ function validateGregorianDateToken(raw: string): boolean {
  * - Rejects malformed amounts (`NaN`, `Infinity`, wrong decimal count, non-Latin digits)
  * - Requires at least `minExpectedCurrencyMatches` (default `1`) currency matches
  */
-export function validateFormattingText(
-  text: string,
+export function validateFormattingSegments(
+  segments: readonly string[],
+  fullText: string,
   options: ValidateFormattingOptions,
 ): FormattingCheckResult {
   const expectedDecimals = GCC_CURRENCY_DECIMALS[options.currency]
   const minExpectedCurrencyMatches = options.minExpectedCurrencyMatches ?? 1
-  const hasArabicIndicDigits = ARABIC_INDIC_DIGIT_PATTERN.test(text)
-  const hasEasternArabicIndicDigits = EASTERN_ARABIC_INDIC_DIGIT_PATTERN.test(text)
-  const hasHijriDateMarker = HIJRI_DATE_PATTERN.test(text)
+  const hasArabicIndicDigits = ARABIC_INDIC_DIGIT_PATTERN.test(fullText)
+  const hasEasternArabicIndicDigits = EASTERN_ARABIC_INDIC_DIGIT_PATTERN.test(fullText)
+  const hasHijriDateMarker = HIJRI_DATE_PATTERN.test(fullText)
 
-  const currencyScan = collectCurrencyMatches(text, options.currency, expectedDecimals)
-  const malformedAmounts = [...currencyScan.malformedAmounts]
-  if (MALFORMED_AMOUNT_TOKEN_PATTERN.test(text) && malformedAmounts.length === 0) {
+  let currencyMatchesCount = 0
+  const precisionViolations: string[] = []
+  const segmentedMalformedAmounts: string[] = []
+  for (const segment of segments) {
+    const segmentScan = collectCurrencyMatches(segment, options.currency, expectedDecimals)
+    currencyMatchesCount += segmentScan.count
+    precisionViolations.push(...segmentScan.precisionViolations)
+    segmentedMalformedAmounts.push(...segmentScan.malformedAmounts)
+  }
+  const malformedAmounts = [...segmentedMalformedAmounts]
+  if (MALFORMED_AMOUNT_TOKEN_PATTERN.test(fullText) && malformedAmounts.length === 0) {
     malformedAmounts.push('NaN/Infinity')
   }
 
   const missingExpectedDates: string[] = []
   for (const expectedDate of options.expectedDates ?? []) {
-    if (!text.includes(expectedDate)) {
+    if (!fullText.includes(expectedDate)) {
       missingExpectedDates.push(expectedDate)
     }
   }
@@ -1492,10 +1539,10 @@ export function validateFormattingText(
     reason = 'Detected Hijri calendar marker (expected Gregorian dates only).'
   } else if (malformedAmounts.length > 0) {
     reason = `Detected malformed monetary amount(s): ${malformedAmounts.join(', ')}.`
-  } else if (currencyScan.precisionViolations.length > 0) {
+  } else if (precisionViolations.length > 0) {
     reason = `Currency precision mismatch for ${options.currency} (expected ${expectedDecimals} decimals).`
-  } else if (currencyScan.count < minExpectedCurrencyMatches) {
-    reason = `Expected at least ${minExpectedCurrencyMatches} ${options.currency} formatted amount(s), observed ${currencyScan.count}.`
+  } else if (currencyMatchesCount < minExpectedCurrencyMatches) {
+    reason = `Expected at least ${minExpectedCurrencyMatches} ${options.currency} formatted amount(s), observed ${currencyMatchesCount}.`
   } else if (missingExpectedDates.length > 0) {
     reason = `Missing expected Gregorian dates: ${missingExpectedDates.join(', ')}.`
   }
@@ -1504,17 +1551,24 @@ export function validateFormattingText(
     passed: reason === null,
     currency: options.currency,
     expectedDecimals,
-    currencyMatchesCount: currencyScan.count,
+    currencyMatchesCount,
     hasArabicIndicDigits,
     hasEasternArabicIndicDigits,
     hasHijriDateMarker,
-    currencyPrecisionViolations: currencyScan.precisionViolations,
+    currencyPrecisionViolations: precisionViolations,
     malformedAmounts,
     missingExpectedDates,
     missingSelectors: [],
     invalidDates: [],
     reason,
   }
+}
+
+export function validateFormattingText(
+  text: string,
+  options: ValidateFormattingOptions,
+): FormattingCheckResult {
+  return validateFormattingSegments([text], text, options)
 }
 
 export interface CheckPageFormattingOptions extends ValidateFormattingOptions {
@@ -1560,6 +1614,65 @@ export async function checkPageFormatting(
       const target = rootSel ? document.querySelector(rootSel) : document.body
       const bodyText = target instanceof HTMLElement ? target.innerText : (target?.textContent ?? '')
 
+      const segments: string[] = []
+      if (target !== null) {
+        let buffer = ''
+        const flush = () => {
+          const trimmed = buffer.trim()
+          if (trimmed.length > 0) {
+            segments.push(trimmed)
+          }
+          buffer = ''
+        }
+        const walk = (node: Node) => {
+          if (node.nodeType === Node.TEXT_NODE) {
+            buffer += node.nodeValue ?? ''
+            return
+          }
+          if (node.nodeType !== Node.ELEMENT_NODE) {
+            return
+          }
+          const el = node as Element
+          const tag = el.tagName.toUpperCase()
+          if (
+            tag === 'SCRIPT'
+            || tag === 'STYLE'
+            || tag === 'NOSCRIPT'
+            || tag === 'TEMPLATE'
+            || tag === 'SVG'
+          ) {
+            return
+          }
+          if (el.hasAttribute('hidden')) {
+            return
+          }
+          const style = window.getComputedStyle(el)
+          if (
+            style.display === 'none'
+            || style.visibility === 'hidden'
+            || style.visibility === 'collapse'
+          ) {
+            return
+          }
+          if (tag === 'BR') {
+            buffer += '\n'
+            return
+          }
+          const isBoundary = style.display !== 'inline' && style.display !== 'contents'
+          if (isBoundary) {
+            flush()
+          }
+          for (const child of Array.from(el.childNodes)) {
+            walk(child)
+          }
+          if (isBoundary) {
+            flush()
+          }
+        }
+        walk(target)
+        flush()
+      }
+
       const readSelectors = (selectors: readonly string[]) =>
         selectors.map((selector) => {
           const nodes = Array.from(document.querySelectorAll(selector))
@@ -1574,6 +1687,7 @@ export async function checkPageFormatting(
         bodyText,
         amounts: readSelectors(amountSels),
         dates: readSelectors(dateSels),
+        segments,
       }
     },
     {
@@ -1583,13 +1697,17 @@ export async function checkPageFormatting(
     },
   )
 
-  const baseResult = validateFormattingText(snapshot.bodyText, {
-    currency: options.currency,
-    expectedDates: options.expectedDates,
-    minExpectedCurrencyMatches: effectiveMinExpectedCurrencyMatches,
-    locale: options.locale,
-    timeZone: options.timeZone,
-  })
+  const baseResult = validateFormattingSegments(
+    snapshot.segments.length > 0 ? snapshot.segments : [snapshot.bodyText],
+    snapshot.bodyText,
+    {
+      currency: options.currency,
+      expectedDates: options.expectedDates,
+      minExpectedCurrencyMatches: effectiveMinExpectedCurrencyMatches,
+      locale: options.locale,
+      timeZone: options.timeZone,
+    },
+  )
 
   const missingSelectors: string[] = []
   const malformedAmounts = [...baseResult.malformedAmounts]
@@ -1745,11 +1863,13 @@ export interface AuditSalonViewportSurfaceOptions {
 }
 
 /**
- * Sets the viewport to `layout`, runs RTL, overflow, touch target, keyboard,
- * table column, and formatting checks, optionally captures a sanitized
- * screenshot (requiring explicit `redactSelectors` or `noExtraScreenPii: true`),
- * and records a `ViewportMeasurementRecord`.
- * Never counts `skipped` or `blocked` outcomes as `passed`.
+ * Sets the viewport to `layout`, runs the non-mutating checks in order (RTL and
+ * locale, horizontal overflow, touch targets, scrollable table columns, and
+ * page formatting), optionally captures a sanitized screenshot (requiring
+ * explicit `redactSelectors` or `noExtraScreenPii: true`), and only then runs
+ * keyboard navigation traversal so focus wrapping cannot perturb formatting or
+ * screenshot capture. Records a `ViewportMeasurementRecord`. Never counts
+ * `skipped` or `blocked` outcomes as `passed`.
  */
 export async function auditSalonViewportSurface(
   page: Page,
@@ -1787,7 +1907,6 @@ export async function auditSalonViewportSurface(
     excludeSelectors: options.excludeTouchSelectors,
     minExpectedControls: options.minExpectedControls,
   })
-  const keyboard = await checkKeyboardNavigation(page, options.keyboard)
   const tables = await checkScrollableTableColumns(page, options.tables ?? [], options.layout.width)
   const formatting = await checkPageFormatting(page, {
     currency: options.currency,
@@ -1809,6 +1928,8 @@ export async function auditSalonViewportSurface(
         noExtraScreenPii: options.noExtraScreenPii,
       })
     : null
+
+  const keyboard = await checkKeyboardNavigation(page, options.keyboard)
 
   const allPassed =
     rtl.passed &&

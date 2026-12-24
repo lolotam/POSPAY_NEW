@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import bcrypt from 'bcryptjs'
-import type { APIResponse, Browser, Page } from '@playwright/test'
+import type { APIResponse, Browser, Locator, Page } from '@playwright/test'
 import type pg from 'pg'
 import {
   assertClosureRuntimeReady,
@@ -45,6 +45,7 @@ import {
 import {
   auditSalonViewportSurface,
   evaluateViewportMatrixCompleteness,
+  maskAmountShapeForDiagnostic,
   resolveBaselineSha,
   validateLangTagForLocale,
   writeSanitizedClosureEvidence,
@@ -926,6 +927,41 @@ async function revokeReceptionRefundPermission(
       [tenantId, receptionRoleId, ownerId],
     )
   })
+}
+
+async function waitForSectionParagraphExact(
+  locator: Locator,
+  expectedLine: string,
+  failureCode: string,
+  timeout = 15_000,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        try {
+          if ((await locator.count()) !== 1) return false
+          return await locator.first().locator('p:visible').evaluateAll(
+            (paragraphs, expected) => {
+              const normalize = (value: string) =>
+                value
+                  .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+                  .replace(/\s+/g, ' ')
+                  .trim()
+              const target = normalize(expected)
+              return paragraphs.some((p) => {
+                const text = p instanceof HTMLElement ? p.innerText : (p.textContent ?? '')
+                return normalize(text) === target
+              })
+            },
+            expectedLine,
+          )
+        } catch {
+          return false
+        }
+      },
+      { timeout, message: failureCode },
+    )
+    .toBe(true)
 }
 
 test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure (CASE-01..CASE-18)', () => {
@@ -2526,6 +2562,8 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               depositInvalidAmount: isAr
                 ? 'أدخل مبلغًا صالحًا لهذه العملة.'
                 : 'Enter a valid amount for this currency.',
+              depositQuote12: isAr ? 'السعر المقدّر 12.000 KWD' : 'Quoted price 12.000 KWD',
+              refundDue2: isAr ? 'المبلغ المستحق 2.000 KWD' : 'Refund due 2.000 KWD',
               dailyTitle: isAr ? 'الملخص اليومي' : 'Daily Summary',
               movementsHeading: isAr ? 'حركات العربون' : 'Deposit movements',
             }
@@ -2653,14 +2691,11 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             expect(depositAfter.status).toBe(200)
             expect(depositAfter.json).toEqual(depositBefore.json)
 
-            // Explicit keyboard Tab focus check kept inside the draft appointment root.
-            await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).focus()
-            await page.keyboard.press('Tab')
-            const hasDraftFocus = await apptRoot.evaluate((root) => {
-              const active = document.activeElement
-              return active !== null && active !== document.body && active !== document.documentElement && root.contains(active)
-            })
-            expect(hasDraftFocus).toBe(true)
+            await waitForSectionParagraphExact(
+              depositSection,
+              labels.depositQuote12,
+              'CASE18_DRAFT_QUOTE_AMOUNT_NOT_VISIBLE',
+            )
 
             const draftRecord = await auditSalonViewportSurface(page, {
               station: STATION_ID,
@@ -2682,6 +2717,15 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             })
             records.push(draftRecord)
 
+            // Explicit keyboard Tab focus check kept inside the draft appointment root.
+            await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).focus()
+            await page.keyboard.press('Tab')
+            const hasDraftFocus = await apptRoot.evaluate((root) => {
+              const active = document.activeElement
+              return active !== null && active !== document.body && active !== document.documentElement && root.contains(active)
+            })
+            expect(hasDraftFocus).toBe(true)
+
             // Surface 1b: Cancelled paid booking — verify waitlist, deposit summary, and refund panel together.
             await page.goto(
               `${closureBoundary.baseURL}/c/${dataset.companyA.slug}/service-appointments?appointment=${refundApptId}`,
@@ -2694,14 +2738,16 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             await apptRoot.locator(`section[aria-label="${labels.depositTitle}"]`).waitFor({ state: 'visible', timeout: 15_000 })
             await apptRoot.locator(`section[aria-label="${labels.refundTitle}"]`).waitFor({ state: 'visible', timeout: 15_000 })
 
-            // Explicit keyboard Tab focus check kept inside the appointment root.
-            await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).focus()
-            await page.keyboard.press('Tab')
-            const hasFocusedElement = await apptRoot.evaluate((root) => {
-              const active = document.activeElement
-              return active !== null && active !== document.body && active !== document.documentElement && root.contains(active)
-            })
-            expect(hasFocusedElement).toBe(true)
+            await waitForSectionParagraphExact(
+              apptRoot.locator(`section[aria-label="${labels.depositTitle}"]`),
+              labels.depositQuote12,
+              'CASE18_REFUND_DEPOSIT_AMOUNT_NOT_VISIBLE',
+            )
+            await waitForSectionParagraphExact(
+              apptRoot.locator(`section[aria-label="${labels.refundTitle}"]`),
+              labels.refundDue2,
+              'CASE18_REFUND_DUE_AMOUNT_NOT_VISIBLE',
+            )
 
             const apptRecord = await auditSalonViewportSurface(page, {
               station: STATION_ID,
@@ -2722,6 +2768,15 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               timeZone: TIMEZONE_KUWAIT,
             })
             records.push(apptRecord)
+
+            // Explicit keyboard Tab focus check kept inside the appointment root.
+            await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).focus()
+            await page.keyboard.press('Tab')
+            const hasFocusedElement = await apptRoot.evaluate((root) => {
+              const active = document.activeElement
+              return active !== null && active !== document.body && active !== document.documentElement && root.contains(active)
+            })
+            expect(hasFocusedElement).toBe(true)
 
             // Surface 2: POS Daily Summary with seeded deposit movements visible.
             await page.goto(
@@ -2814,6 +2869,18 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
           if (!record.keyboard.passed) failedCodes.push('KEYBOARD_FAILED')
           if (record.tables.some((table) => !table.passed)) failedCodes.push('TABLES_FAILED')
           if (!record.formatting.passed) failedCodes.push('FORMATTING_FAILED')
+          const formattingFailureCodes: string[] = []
+          if (!record.formatting.passed) {
+            if (record.formatting.hasArabicIndicDigits) formattingFailureCodes.push('ARABIC_INDIC_DIGITS')
+            if (record.formatting.hasEasternArabicIndicDigits) formattingFailureCodes.push('EASTERN_ARABIC_INDIC_DIGITS')
+            if (record.formatting.hasHijriDateMarker) formattingFailureCodes.push('HIJRI_DATE_MARKER')
+            if (record.formatting.missingSelectors.length > 0) formattingFailureCodes.push('MISSING_SELECTOR')
+            if (record.formatting.invalidDates.length > 0) formattingFailureCodes.push('INVALID_DATE')
+            if (record.formatting.malformedAmounts.length > 0) formattingFailureCodes.push('MALFORMED_AMOUNT')
+            if (record.formatting.currencyPrecisionViolations.length > 0) formattingFailureCodes.push('PRECISION_VIOLATION')
+            if (record.formatting.currencyMatchesCount < 1) formattingFailureCodes.push('LOW_CURRENCY_MATCHES')
+            if (record.formatting.missingExpectedDates.length > 0) formattingFailureCodes.push('MISSING_EXPECTED_DATE')
+          }
           return {
             screen: record.screen,
             layout: `${record.locale}-${record.width}`,
@@ -2898,6 +2965,17 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
                     missingExpectedDateCount: record.formatting.missingExpectedDates.length,
                     missingSelectorCount: record.formatting.missingSelectors.length,
                     invalidDateCount: record.formatting.invalidDates.length,
+                    failureCodes: formattingFailureCodes,
+                    precisionViolationShapes: record.formatting.currencyPrecisionViolations
+                      .slice(0, 3)
+                      .map(maskAmountShapeForDiagnostic),
+                    missingSelectorKinds: record.formatting.missingSelectors
+                      .slice(0, 3)
+                      .map((sel) =>
+                        sel === 'div.p-5 > main' || sel === 'div.flex-1 > main'
+                          ? 'ROOT_SELECTOR'
+                          : 'FIELD_SELECTOR',
+                      ),
                   },
                 }),
           }
