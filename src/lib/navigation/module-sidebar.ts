@@ -698,7 +698,7 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
         { href: '/leave/allowances', label: 'Leave Allowances', icon: 'Calendar', attendance: 'leaveAllowances' },
         { href: '/leave', label: 'My Leave', icon: 'Calendar', attendance: 'myLeave' },
         { href: '/leave/overtime', label: 'Overtime', icon: 'CalendarCheck', attendance: 'leaveRequests' },
-        { href: '/leave/period', label: 'Period Review', icon: 'CalendarCheck', attendance: 'leaveRequests' },
+        { href: '/leave/period', label: 'Period Review', icon: 'CalendarCheck', attendance: 'leavePeriod' },
         { href: '/leave/requests', label: 'Leave Requests', icon: 'CalendarCheck', attendance: 'leaveRequests' },
         { href: '/attendance/roster', label: 'Shift Roster', icon: 'Calendar', attendance: ['personalRoster', 'management'] },
         { href: '/attendance/results', label: 'Attendance Results', icon: 'CalendarCheck', attendance: ['personalRoster', 'management'] },
@@ -906,6 +906,7 @@ export type AttendanceNavigation = { personal: boolean; display: boolean; correc
   leaveAllowances?: boolean
   myLeave?: boolean
   leaveRequests?: boolean
+  leavePeriod?: boolean
   settings?: boolean; personalRoster?: boolean; management?: boolean; past?: boolean }
 
 /**
