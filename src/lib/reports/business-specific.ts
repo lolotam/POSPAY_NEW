@@ -1,10 +1,11 @@
 // Business-type specific report logic
 
-import { eq, and, sql, gte, lte } from 'drizzle-orm'
+import { eq, and, sql, gte, lte, lt } from 'drizzle-orm'
 import { workOrders, workOrderServices, workOrderParts, restaurantOrders, restaurantOrderItems, restaurantTables, sales, saleItems, items, categories, warehouses, serviceTypes } from '@/lib/db/schema'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, mulDivMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { salesPeriod, type SalesDates } from './sales-period'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -238,10 +239,11 @@ export async function getMenuPerformance(
 export async function getCategorySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: SalesDates,
   currency: string,
   scope: BranchScope
 ) {
+  const { start, endExclusive } = salesPeriod(filters)
   const data = await db.select({
     categoryId: categories.id,
     categoryName: sql<string>`COALESCE(${categories.name}, 'Uncategorized')`,
@@ -250,15 +252,15 @@ export async function getCategorySales(
     totalRevenue: sql<string>`COALESCE(SUM(CAST(${saleItems.total} AS numeric)), 0)`,
   })
     .from(saleItems)
-    .innerJoin(sales, eq(saleItems.saleId, sales.id))
-    .leftJoin(items, eq(saleItems.itemId, items.id))
-    .leftJoin(categories, eq(items.categoryId, categories.id))
+    .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
+    .leftJoin(items, and(eq(saleItems.itemId, items.id), eq(items.tenantId, tenantId)))
+    .leftJoin(categories, and(eq(items.categoryId, categories.id), eq(categories.tenantId, tenantId)))
     .where(and(
       eq(saleItems.tenantId, tenantId),
       // Station 5.2: a dedicated service_charge line is not merchandise.
       sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, start),
+      lt(sales.createdAt, endExclusive),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
       // The sale carries the branch it was made at, so the scope of the person
@@ -299,10 +301,11 @@ export async function getCategorySales(
 export async function getItemVelocity(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: SalesDates,
   currency: string,
   scope: BranchScope
 ) {
+  const { start, endExclusive } = salesPeriod(filters)
   // The stock of the item in the stock locations of the scope: the stock
   // of the whole company would tell a scoped person about the stock of the
   // other branches (station 1.9b, B2 and B1a).
@@ -325,15 +328,16 @@ export async function getItemVelocity(
     .leftJoin(saleItems, and(eq(saleItems.itemId, items.id), eq(saleItems.tenantId, tenantId)))
     .leftJoin(sales, and(
       eq(saleItems.saleId, sales.id),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      eq(sales.tenantId, tenantId),
+      gte(sales.createdAt, start),
+      lt(sales.createdAt, endExclusive),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
       // The sale carries the branch it was made at, so the scope of the person
       // is the filter of the rows (station 1.9b, B2).
       branchFilter(scope, sales.branchId),
     ))
-    .leftJoin(categories, eq(items.categoryId, categories.id))
+    .leftJoin(categories, and(eq(items.categoryId, categories.id), eq(categories.tenantId, tenantId)))
     .where(and(
       eq(items.tenantId, tenantId),
       eq(items.trackStock, true),
