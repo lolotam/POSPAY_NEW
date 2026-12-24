@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { salarySlips, salarySlipComponents, employeeProfiles, users } from '@/lib/db/schema'
+import { salarySlips, salarySlipComponents, employeeProfiles, users, payrollRuns, tenants } from '@/lib/db/schema'
 import { and, asc, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -13,7 +13,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { authorizeSalonPayrollRead, redactSlipEvidenceForViewer } from '@/lib/payroll/draft'
-import { withPrivateNoStore } from '@/lib/payroll/transaction'
+import { AbortWrite } from '@/lib/idempotency/server'
+import { requireFreshPayrollAuthorityWithScope, withPrivateNoStore } from '@/lib/payroll/transaction'
 
 export async function GET(
   request: NextRequest,
@@ -95,11 +96,36 @@ export async function GET(
         .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.id, slip.employeeProfileId)))
         .limit(1)
 
+      let payrollRun: {
+        id: string
+        runNo: string
+        status: string
+        reviewVersion: number | null
+        totalEmployees: number
+        posting: unknown
+      } | null = null
+      if (slip.payrollRunId !== null) {
+        const [runRow] = await db
+          .select({
+            id: payrollRuns.id,
+            runNo: payrollRuns.runNo,
+            status: payrollRuns.status,
+            reviewVersion: payrollRuns.reviewVersion,
+            totalEmployees: payrollRuns.totalEmployees,
+            posting: payrollRuns.posting,
+          })
+          .from(payrollRuns)
+          .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, slip.payrollRunId)))
+          .limit(1)
+        payrollRun = runRow ?? null
+      }
+
       return withPrivateNoStore(
         NextResponse.json({
           ...slip,
           evidence: redactSlipEvidenceForViewer(slip.evidence, canProcess),
           components,
+          payrollRun,
           employeeProfile: profileRow
             ? {
                 id: profileRow.id,
@@ -148,6 +174,22 @@ export async function PUT(
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
+      const [tenant] = await db
+        .select({ businessType: tenants.businessType, status: tenants.status })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .for('share')
+        .limit(1)
+      if (!tenant) {
+        return withPrivateNoStore(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+      }
+      if (tenant.businessType === 'salon') {
+        if (tenant.status !== 'active') {
+          return withPrivateNoStore(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+        }
+        await requireFreshPayrollAuthorityWithScope(db, session)
+      }
+
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return withPrivateNoStore(paramsParsed.response)
       const { id } = paramsParsed.data
@@ -192,6 +234,9 @@ export async function PUT(
       return withPrivateNoStore(NextResponse.json(updated))
     })
   } catch (error) {
+    if (error instanceof AbortWrite) {
+      return withPrivateNoStore(error.response)
+    }
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return withPrivateNoStore(refusal)

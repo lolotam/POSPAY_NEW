@@ -186,7 +186,7 @@ export type SalonRunReviewInput = {
   confirmations: Array<{ slipId: string; factId: string; revision: string }>
 }
 
-interface SalonSlipPreparationInput {
+export interface SalonSlipPreparationInput {
   tenantId: string
   currency: CurrencyCode
   companyName: string
@@ -212,7 +212,7 @@ interface SalonSlipPreparationInput {
  * The evidence is a JSONB column: anything may be in it, so every row is
  * checked before its pair is trusted.
  */
-function revisionRefsOf(evidence: unknown): Reference[] {
+export function revisionRefsOf(evidence: unknown): Reference[] {
   if (!isPlainRecord(evidence)) return []
   const refs: Reference[] = []
   for (const key of ['facts', 'unresolvedFacts']) {
@@ -232,8 +232,32 @@ function revisionRefsOf(evidence: unknown): Reference[] {
   return refs
 }
 
+/**
+ * Safely reads the confirmations a review stamped into the evidence of a slip.
+ * Only rows carrying all four non-empty strings are trusted.
+ */
+export function extractStoredConfirmations(evidence: unknown): SalonSlipConfirmation[] {
+  if (!isPlainRecord(evidence)) return []
+  const rows = evidence.confirmations
+  if (!Array.isArray(rows)) return []
+  const confirmations: SalonSlipConfirmation[] = []
+  for (const row of rows) {
+    if (!isPlainRecord(row)) continue
+    const { factId, revision, confirmedBy, confirmedAt } = row
+    if (
+      typeof factId === 'string' && factId.length > 0 &&
+      typeof revision === 'string' && revision.length > 0 &&
+      typeof confirmedBy === 'string' && confirmedBy.length > 0 &&
+      typeof confirmedAt === 'string' && confirmedAt.length > 0
+    ) {
+      confirmations.push({ factId, revision, confirmedBy, confirmedAt })
+    }
+  }
+  return confirmations
+}
+
 /** The HR inputs of one salon slip, loaded and locked before commission locks. */
-interface LoadedSalonSlipInputs {
+export interface LoadedSalonSlipInputs {
   profile: SalonProfileRow
   slice: PeriodSlice
   classified: DetailedClassifiedPeriodSlice
@@ -256,6 +280,8 @@ interface LoadedSalonSlipInputs {
     isStatutory: boolean
     doNotIncludeInTotal: boolean
     isPayableByEmployer: boolean
+    expenseAccountId: string | null
+    payableAccountId: string | null
     sortOrder: number
   }>
   structureId: string | null
@@ -276,7 +302,7 @@ interface LoadedSalonSlipInputs {
  * and no bank details ever enter it, while `confirmableAbsenceIds` names the
  * absence rows a processor may confirm.
  */
-async function loadSalonSlipInputs(
+export async function loadSalonSlipInputs(
   tx: TenantDb,
   session: TenantSessionContext,
   input: SalonSlipPreparationInput,
@@ -336,6 +362,8 @@ async function loadSalonSlipInputs(
         isStatutory: salaryComponents.isStatutory,
         doNotIncludeInTotal: salaryComponents.doNotIncludeInTotal,
         isPayableByEmployer: salaryComponents.isPayableByEmployer,
+        expenseAccountId: salaryComponents.expenseAccountId,
+        payableAccountId: salaryComponents.payableAccountId,
       })
       .from(salaryStructureComponents)
       .innerJoin(salaryComponents, and(
@@ -371,6 +399,8 @@ async function loadSalonSlipInputs(
         isStatutory: row.isStatutory,
         doNotIncludeInTotal: row.doNotIncludeInTotal,
         isPayableByEmployer: row.isPayableByEmployer,
+        expenseAccountId: row.expenseAccountId,
+        payableAccountId: row.payableAccountId,
         sortOrder: row.sortOrder,
       })
     }
@@ -458,7 +488,7 @@ async function loadSalonSlipInputs(
  * Purely in memory — it opens no query and takes no lock, so it can run after
  * the commission streams are locked without ever reacquiring an HR lock.
  */
-function finalizeSalonSlip(
+export function finalizeSalonSlip(
   loaded: LoadedSalonSlipInputs,
   input: SalonSlipPreparationInput,
   commissions: SalonCommissionSelection,

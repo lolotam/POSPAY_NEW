@@ -642,6 +642,93 @@ export async function assertSlipCreateReceipt(response: NextResponse): Promise<v
   }
 }
 
+/** The exact six keys a salon payroll process receipt carries. */
+const PROCESS_RECEIPT_KEYS = [
+  'id',
+  'status',
+  'reviewVersion',
+  'submittedSlips',
+  'posting',
+  'slipIds',
+] as const
+
+/** The exact six keys a salon payroll cancel receipt carries. */
+const CANCEL_RECEIPT_KEYS = [
+  'id',
+  'status',
+  'reviewVersion',
+  'cancelledSlips',
+  'posting',
+  'slipIds',
+] as const
+
+async function assertPayrollMutationReceipt(
+  response: NextResponse,
+  expectedRunId: string,
+  kind: 'process' | 'cancel',
+): Promise<void> {
+  const fail = (): Error =>
+    new Error(
+      kind === 'process'
+        ? 'Invalid payroll process receipt'
+        : 'Invalid payroll cancel receipt',
+    )
+  if (response.status !== 200) throw fail()
+  const body: unknown = await response.clone().json()
+  if (!isPlainRecord(body)) throw fail()
+  const expectedKeys = kind === 'process' ? PROCESS_RECEIPT_KEYS : CANCEL_RECEIPT_KEYS
+  const keys = Object.keys(body)
+  if (
+    keys.length !== expectedKeys.length ||
+    expectedKeys.some((key) => !Object.prototype.hasOwnProperty.call(body, key))
+  ) {
+    throw fail()
+  }
+  if (
+    typeof body.id !== 'string' ||
+    !UUID_PATTERN.test(body.id) ||
+    body.id.toLowerCase() !== expectedRunId.toLowerCase()
+  ) {
+    throw fail()
+  }
+  if (body.status !== (kind === 'process' ? 'completed' : 'cancelled')) throw fail()
+  if (
+    typeof body.reviewVersion !== 'number' ||
+    !Number.isInteger(body.reviewVersion) ||
+    body.reviewVersion <= 0
+  ) {
+    throw fail()
+  }
+  const countKey = kind === 'process' ? 'submittedSlips' : 'cancelledSlips'
+  const count = body[countKey]
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) throw fail()
+  if (body.posting !== null && !isPlainRecord(body.posting)) throw fail()
+  if (!Array.isArray(body.slipIds)) throw fail()
+  for (const slipId of body.slipIds) {
+    if (typeof slipId !== 'string' || !UUID_PATTERN.test(slipId)) throw fail()
+  }
+}
+
+/**
+ * Validate a salon payroll process receipt.
+ */
+export async function assertProcessReceipt(
+  response: NextResponse,
+  expectedRunId: string,
+): Promise<void> {
+  await assertPayrollMutationReceipt(response, expectedRunId, 'process')
+}
+
+/**
+ * Validate a salon payroll cancel receipt.
+ */
+export async function assertCancelReceipt(
+  response: NextResponse,
+  expectedRunId: string,
+): Promise<void> {
+  await assertPayrollMutationReceipt(response, expectedRunId, 'cancel')
+}
+
 /** What a salon individual slip creation answers with, besides the response itself. */
 export interface SalonSlipCreateResult {
   response: NextResponse
@@ -849,6 +936,553 @@ export async function runPayrollCreate(
     }
     if (error instanceof BranchScopeError) {
       return withPrivateNoStore(forbidden())
+    }
+    throw error
+  }
+}
+
+/** The ids broadcast after a salon payroll mutation commits — never salaries. */
+export interface PostCommit {
+  runId: string
+  slipIds: string[]
+  advanceIds: string[]
+  glTouched: boolean
+}
+
+/** What a salon payroll run or slip mutation answers with. */
+export interface SalonPayrollMutationResult {
+  response: NextResponse
+  replayed: boolean
+  postCommit?: PostCommit
+}
+
+/**
+ * Run one salon payroll run mutation (process or cancel) under an idempotency
+ * key inside the caller's transaction.
+ *
+ * The caller has already taken the payroll period barrier and the legacy
+ * cutover advisory lock and established fresh authority. This reserves the key
+ * under the operation scope, locks the run and all its slips FOR UPDATE in
+ * identifier order, and wraps the handler in the final authority check. A
+ * refusal or non-2xx response aborts the transaction so the reservation and
+ * every effect roll back together.
+ */
+export async function runSalonPayrollRunMutationInTx(
+  tx: TenantDb,
+  session: TenantSessionContext,
+  scope: BranchScope,
+  actor: Identity,
+  key: string,
+  command: {
+    operation: 'payroll.process' | 'payroll.cancel'
+    resourceId: string
+    payload: Record<string, unknown>
+  },
+  handler: (ctx: {
+    tx: TenantDb
+    tenantId: string
+    actorId: string
+    actor: Identity
+    audit: (details: { version: number; reason: string }) => Promise<void>
+  }) => Promise<{ response: NextResponse; postCommit?: PostCommit }>,
+): Promise<SalonPayrollMutationResult> {
+  const tenantId = session.user.tenantId
+  const resourceId = command.resourceId.toLowerCase()
+  const routeResources = { id: resourceId }
+  const reservation = {
+    tenantId,
+    scope: command.operation,
+    key,
+    userId: actor.id,
+    membershipId: actor.membershipId,
+    membershipActive: true,
+    routeResources,
+    requestHash: hashRequest(command.operation, routeResources, command.payload),
+  }
+
+  let handlerPostCommit: PostCommit | undefined
+  const response = await runIdempotentWrite(
+    tx,
+    reservation,
+    async () => {
+      const [run] = await tx
+        .select({ id: payrollRuns.id })
+        .from(payrollRuns)
+        .where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, resourceId)))
+        .for('update')
+      if (!run) {
+        await freshAuthority(tx, session, actor)
+        return notFound()
+      }
+
+      await tx
+        .select({ id: salarySlips.id })
+        .from(salarySlips)
+        .where(and(
+          eq(salarySlips.tenantId, tenantId),
+          eq(salarySlips.payrollRunId, resourceId),
+        ))
+        .orderBy(asc(salarySlips.id))
+        .for('update')
+      await freshAuthority(tx, session, actor)
+
+      let auditCalls = 0
+      let auditDone = false
+      const audit = async (details: {
+        version: number
+        reason: string
+      }): Promise<void> => {
+        auditCalls += 1
+        if (auditCalls !== 1) {
+          throw new Error('Duplicate payroll mutation audit')
+        }
+        await tx.insert(activityLogs).values({
+          tenantId,
+          userId: actor.id,
+          action: 'update',
+          entityType: 'payroll_run',
+          entityId: resourceId,
+          metadata: {
+            operation: command.operation,
+            version: details.version,
+            reason: details.reason,
+          },
+        })
+        auditDone = true
+      }
+
+      return runWithFinalAuthorityCheck(
+        tx,
+        session,
+        actor,
+        async () => {
+          const handled = await handler({
+            tx,
+            tenantId,
+            actorId: actor.id,
+            actor,
+            audit,
+          })
+          handlerPostCommit = handled.postCommit
+          return handled.response
+        },
+        () => {
+          if (auditCalls !== 1 || !auditDone) {
+            throw new Error('Payroll mutation success requires one completed audit')
+          }
+        },
+      )
+    },
+    {
+      scope,
+      resourceIdFromBody: () => resourceId,
+      authorizeReplay: async (
+        evidence: ReplayKeyEvidence,
+      ): Promise<NextResponse | null> => {
+        const storedId = evidence.resourceId
+        const storedResources = evidence.routeResources
+        if (
+          evidence.branchId !== null ||
+          storedId === null ||
+          storedId !== resourceId ||
+          !isPlainRecord(storedResources) ||
+          storedResources['id'] !== storedId
+        ) {
+          return forbidden()
+        }
+        const [storedRun] = await tx
+          .select({ id: payrollRuns.id })
+          .from(payrollRuns)
+          .where(and(
+            eq(payrollRuns.tenantId, tenantId),
+            eq(payrollRuns.id, storedId),
+          ))
+          .limit(1)
+        if (!storedRun) return notFound()
+        await freshAuthority(tx, session, actor)
+        return null
+      },
+    },
+  )
+
+  if (!response.ok) {
+    throw new AbortWrite(response)
+  }
+  if (command.operation === 'payroll.process') {
+    await assertProcessReceipt(response, resourceId)
+  } else {
+    await assertCancelReceipt(response, resourceId)
+  }
+  const replayed = response.headers.get('Idempotent-Replay') === 'true'
+  return {
+    response: withPrivateNoStore(response),
+    replayed,
+    postCommit: !replayed && response.ok ? handlerPostCommit : undefined,
+  }
+}
+
+/**
+ * Run one salon payroll run mutation (process or cancel) under an idempotency
+ * key: the period barrier and cutover advisory lock first, the run and all its
+ * slips locked FOR UPDATE in identifier order, and the handler wrapped in the
+ * final authority check. A refusal or non-2xx response aborts the transaction
+ * so the reservation and every effect roll back together.
+ */
+export async function runSalonPayrollRunMutation(
+  session: TenantSessionContext,
+  request: Request,
+  command: {
+    operation: 'payroll.process' | 'payroll.cancel'
+    resourceId: string
+    payload: Record<string, unknown>
+  },
+  handler: (ctx: {
+    tx: TenantDb
+    tenantId: string
+    actorId: string
+    actor: Identity
+    audit: (details: { version: number; reason: string }) => Promise<void>
+  }) => Promise<{ response: NextResponse; postCommit?: PostCommit }>,
+): Promise<SalonPayrollMutationResult> {
+  const parsed = parseIdempotencyKey(request)
+  if ('error' in parsed) {
+    return { response: withPrivateNoStore(parsed.error), replayed: false }
+  }
+  if (parsed.key === null) {
+    return {
+      response: withPrivateNoStore(badRequest('Idempotency-Key header is required')),
+      replayed: false,
+    }
+  }
+  if (!z.uuid().safeParse(command.resourceId).success) {
+    return { response: withPrivateNoStore(badRequest('Invalid payroll run id')), replayed: false }
+  }
+  const resourceId = command.resourceId.toLowerCase()
+  const key = parsed.key
+
+  try {
+    return await withTenantTransaction(session, async (tx) => {
+      const tenantId = session.user.tenantId
+      await lockPayrollPeriods(tx, tenantId)
+      await lockLegacyCommissionCutover(tx, tenantId)
+      const { actor, scope } = await freshAuthority(tx, session)
+      return runSalonPayrollRunMutationInTx(
+        tx,
+        session,
+        scope,
+        actor,
+        key,
+        { ...command, resourceId },
+        handler,
+      )
+    })
+  } catch (error) {
+    if (error instanceof AbortWrite) {
+      return { response: withPrivateNoStore(error.response), replayed: false }
+    }
+    if (error instanceof BranchScopeError) {
+      return { response: withPrivateNoStore(forbidden()), replayed: false }
+    }
+    throw error
+  }
+}
+
+/**
+ * Run one salon single-member salary slip mutation (submit or cancel) under
+ * the same idempotency envelope and lock order as a run mutation, inside the
+ * caller's transaction.
+ *
+ * The target slip is read WITHOUT a lock first to learn its run; the run row
+ * is locked BEFORE the slips of the run so this path never takes the salary
+ * slip lock ahead of payroll_runs. A run with more than one slip answers 409
+ * USE_PAYROLL_RUN.
+ */
+export async function runSalonSlipMutationInTx(
+  tx: TenantDb,
+  session: TenantSessionContext,
+  scope: BranchScope,
+  actor: Identity,
+  key: string,
+  command: {
+    operation: 'payroll.slip.submit' | 'payroll.slip.cancel'
+    slipId: string
+    payload: Record<string, unknown>
+  },
+  handler: (ctx: {
+    tx: TenantDb
+    tenantId: string
+    actorId: string
+    actor: Identity
+    runId: string
+    slipId: string
+    audit: (details: { version: number; reason: string }) => Promise<void>
+  }) => Promise<{ response: NextResponse; postCommit?: PostCommit }>,
+): Promise<SalonPayrollMutationResult> {
+  const tenantId = session.user.tenantId
+  const slipId = command.slipId.toLowerCase()
+  const routeResources = { id: slipId }
+  const reservation = {
+    tenantId,
+    scope: command.operation,
+    key,
+    userId: actor.id,
+    membershipId: actor.membershipId,
+    membershipActive: true,
+    routeResources,
+    requestHash: hashRequest(command.operation, routeResources, command.payload),
+  }
+
+  let handlerPostCommit: PostCommit | undefined
+  let handlerRunId: string | null = null
+  let replayRunId: string | null = null
+  const response = await runIdempotentWrite(
+    tx,
+    reservation,
+    async () => {
+      // Unlocked read of the target slip: never take salary_slips ahead of payroll_runs.
+      const [unlockedSlip] = await tx
+        .select({
+          id: salarySlips.id,
+          payrollRunId: salarySlips.payrollRunId,
+          evidence: salarySlips.evidence,
+        })
+        .from(salarySlips)
+        .where(and(
+          eq(salarySlips.tenantId, tenantId),
+          eq(salarySlips.id, slipId),
+        ))
+        .limit(1)
+      if (!unlockedSlip) {
+        await freshAuthority(tx, session, actor)
+        return notFound()
+      }
+      if (unlockedSlip.evidence === null || unlockedSlip.payrollRunId === null) {
+        await freshAuthority(tx, session, actor)
+        return NextResponse.json(
+          {
+            error: 'Salon salary slips require the salon payroll workflow',
+            code: 'SALON_PAYROLL_WORKFLOW_REQUIRED',
+          },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+        )
+      }
+
+      const runId = unlockedSlip.payrollRunId
+      handlerRunId = runId
+      const [run] = await tx
+        .select({ id: payrollRuns.id })
+        .from(payrollRuns)
+        .where(and(
+          eq(payrollRuns.tenantId, tenantId),
+          eq(payrollRuns.id, runId),
+        ))
+        .for('update')
+      if (!run) {
+        await freshAuthority(tx, session, actor)
+        return notFound()
+      }
+
+      const lockedSlips = await tx
+        .select({ id: salarySlips.id })
+        .from(salarySlips)
+        .where(and(
+          eq(salarySlips.tenantId, tenantId),
+          eq(salarySlips.payrollRunId, runId),
+        ))
+        .orderBy(asc(salarySlips.id))
+        .for('update')
+
+      if (lockedSlips.length > 1) {
+        await freshAuthority(tx, session, actor)
+        return NextResponse.json(
+          {
+            error: 'Use the payroll run workflow for a multi-member run',
+            code: 'USE_PAYROLL_RUN',
+          },
+          { status: 409 },
+        )
+      }
+      if (lockedSlips.length !== 1 || lockedSlips[0].id !== slipId) {
+        await freshAuthority(tx, session, actor)
+        return NextResponse.json(
+          { error: 'Payroll review changed; refresh and retry', code: 'PAYROLL_REVIEW_CHANGED' },
+          { status: 409 },
+        )
+      }
+      await freshAuthority(tx, session, actor)
+
+      let auditCalls = 0
+      let auditDone = false
+      const audit = async (details: {
+        version: number
+        reason: string
+      }): Promise<void> => {
+        auditCalls += 1
+        if (auditCalls !== 1) {
+          throw new Error('Duplicate payroll mutation audit')
+        }
+        await tx.insert(activityLogs).values({
+          tenantId,
+          userId: actor.id,
+          action: 'update',
+          entityType: 'payroll_run',
+          entityId: runId,
+          metadata: {
+            operation: command.operation,
+            slipId,
+            version: details.version,
+            reason: details.reason,
+          },
+        })
+        auditDone = true
+      }
+
+      return runWithFinalAuthorityCheck(
+        tx,
+        session,
+        actor,
+        async () => {
+          const handled = await handler({
+            tx,
+            tenantId,
+            actorId: actor.id,
+            actor,
+            runId,
+            slipId,
+            audit,
+          })
+          handlerPostCommit = handled.postCommit
+          return handled.response
+        },
+        () => {
+          if (auditCalls !== 1 || !auditDone) {
+            throw new Error('Payroll mutation success requires one completed audit')
+          }
+        },
+      )
+    },
+    {
+      scope,
+      resourceIdFromBody: () => slipId,
+      authorizeReplay: async (
+        evidence: ReplayKeyEvidence,
+      ): Promise<NextResponse | null> => {
+        const storedId = evidence.resourceId
+        const storedResources = evidence.routeResources
+        if (
+          evidence.branchId !== null ||
+          storedId === null ||
+          storedId !== slipId ||
+          !isPlainRecord(storedResources) ||
+          storedResources['id'] !== storedId
+        ) {
+          return forbidden()
+        }
+        const [storedSlip] = await tx
+          .select({ id: salarySlips.id, payrollRunId: salarySlips.payrollRunId })
+          .from(salarySlips)
+          .where(and(
+            eq(salarySlips.tenantId, tenantId),
+            eq(salarySlips.id, storedId),
+          ))
+          .limit(1)
+        if (!storedSlip) return notFound()
+        await freshAuthority(tx, session, actor)
+        replayRunId = storedSlip.payrollRunId
+        return null
+      },
+    },
+  )
+
+  if (!response.ok) {
+    throw new AbortWrite(response)
+  }
+  const replayed = response.headers.get('Idempotent-Replay') === 'true'
+  const expectedRunId = replayed ? replayRunId : handlerRunId
+  if (expectedRunId === null) {
+    throw new Error(
+      command.operation === 'payroll.slip.submit'
+        ? 'Invalid payroll process receipt'
+        : 'Invalid payroll cancel receipt',
+    )
+  }
+  if (command.operation === 'payroll.slip.submit') {
+    await assertProcessReceipt(response, expectedRunId)
+  } else {
+    await assertCancelReceipt(response, expectedRunId)
+  }
+  return {
+    response: withPrivateNoStore(response),
+    replayed,
+    postCommit: !replayed && response.ok ? handlerPostCommit : undefined,
+  }
+}
+
+/**
+ * Run one salon single-member salary slip mutation (submit or cancel) under
+ * the same idempotency envelope and lock order as a run mutation.
+ *
+ * The target slip is read WITHOUT a lock first to learn its run; the run row
+ * is locked BEFORE the slips of the run so this path never takes the salary
+ * slip lock ahead of payroll_runs. A run with more than one slip answers 409
+ * USE_PAYROLL_RUN.
+ */
+export async function runSalonSlipMutation(
+  session: TenantSessionContext,
+  request: Request,
+  command: {
+    operation: 'payroll.slip.submit' | 'payroll.slip.cancel'
+    slipId: string
+    payload: Record<string, unknown>
+  },
+  handler: (ctx: {
+    tx: TenantDb
+    tenantId: string
+    actorId: string
+    actor: Identity
+    runId: string
+    slipId: string
+    audit: (details: { version: number; reason: string }) => Promise<void>
+  }) => Promise<{ response: NextResponse; postCommit?: PostCommit }>,
+): Promise<SalonPayrollMutationResult> {
+  const parsed = parseIdempotencyKey(request)
+  if ('error' in parsed) {
+    return { response: withPrivateNoStore(parsed.error), replayed: false }
+  }
+  if (parsed.key === null) {
+    return {
+      response: withPrivateNoStore(badRequest('Idempotency-Key header is required')),
+      replayed: false,
+    }
+  }
+  if (!z.uuid().safeParse(command.slipId).success) {
+    return { response: withPrivateNoStore(badRequest('Invalid salary slip id')), replayed: false }
+  }
+  const slipId = command.slipId.toLowerCase()
+  const key = parsed.key
+
+  try {
+    return await withTenantTransaction(session, async (tx) => {
+      const tenantId = session.user.tenantId
+      await lockPayrollPeriods(tx, tenantId)
+      await lockLegacyCommissionCutover(tx, tenantId)
+      const { actor, scope } = await freshAuthority(tx, session)
+      return runSalonSlipMutationInTx(
+        tx,
+        session,
+        scope,
+        actor,
+        key,
+        { ...command, slipId },
+        handler,
+      )
+    })
+  } catch (error) {
+    if (error instanceof AbortWrite) {
+      return { response: withPrivateNoStore(error.response), replayed: false }
+    }
+    if (error instanceof BranchScopeError) {
+      return { response: withPrivateNoStore(forbidden()), replayed: false }
     }
     throw error
   }

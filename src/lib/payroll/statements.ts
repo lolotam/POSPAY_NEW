@@ -760,19 +760,21 @@ export async function allocateSalonCommissionStatements(
 
   if (verified.length > 0) {
     try {
-      await tx.insert(salonPayrollAllocations).values(
-        verified.map((item) => ({
-          tenantId: input.tenantId,
-          slipId: item.slipId,
-          payoutId: item.payoutId,
-          userId: item.userId,
-          currency: input.currency,
-          approvedDue: item.approvedDue,
-          payable: item.payableDb,
-          difference: item.difference,
-          createdBy: input.actorId,
-        })),
-      )
+      await tx.transaction(async (sp) => {
+        await sp.insert(salonPayrollAllocations).values(
+          verified.map((item) => ({
+            tenantId: input.tenantId,
+            slipId: item.slipId,
+            payoutId: item.payoutId,
+            userId: item.userId,
+            currency: input.currency,
+            approvedDue: item.approvedDue,
+            payable: item.payableDb,
+            difference: item.difference,
+            createdBy: input.actorId,
+          })),
+        )
+      })
     } catch (error) {
       if (!isAllocationConflict(error)) throw error
       throw commissionChangedAbort()

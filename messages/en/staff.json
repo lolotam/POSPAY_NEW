@@ -1428,6 +1428,27 @@
       "overtime_review": "Overtime requires review",
       "leave_paid_conflict": "Paid and unpaid leave both claim this date"
     },
+    "posting": {
+      "title": "Accounting posting",
+      "processingDay": "Processing day",
+      "voucherNumber": "Voucher number",
+      "outcomePosted": "Posted to accounting",
+      "outcomeAutoPostOff": "Posting skipped: auto-post is off",
+      "outcomeZeroAccrual": "Posting skipped: zero accrual",
+      "autoPostOffReason": "Auto-post off reason",
+      "zeroAccrualReason": "Zero accrual reason",
+      "reversedTitle": "Posting reversed",
+      "reversedEntriesCount": "Reversed entries"
+    },
+    "feedback": {
+      "rollbackNotice": "The payroll change was rolled back. No partial changes were saved.",
+      "reviewChangedRefresh": "The payroll review changed. The latest data was loaded; review it and try again.",
+      "multiMemberBanner": "This salary slip belongs to a multi-member payroll run. Submit or cancel the whole run from the payroll run page.",
+      "openParentRun": "Open payroll run",
+      "processSuccess": "Payroll processed successfully",
+      "cancelSuccess": "Payroll cancelled successfully",
+      "retryAction": "Retry"
+    },
     "errors": {
       "NO_ELIGIBLE_EMPLOYEES": "No eligible employees were found for this payroll run.",
       "BRANCH_NOT_FOUND": "The selected branch was not found.",
@@ -1439,7 +1460,7 @@
       "NEGATIVE_NET": "Net pay cannot be negative after advance recovery.",
       "EMPLOYEE_INELIGIBLE": "This employee is not eligible for a salary slip in this period.",
       "EXISTING_LIVE_SLIP": "A live salary slip already exists for this employee and period.",
-      "PAYROLL_RUN_NOT_DRAFT": "Only draft payroll runs can be reviewed.",
+      "PAYROLL_RUN_NOT_DRAFT": "Only draft payroll runs can be reviewed or processed.",
       "PAYROLL_REVIEW_VERSION_MISMATCH": "The payroll run was reviewed by someone else. Refresh and try again.",
       "PAYROLL_ROSTER_CHANGED": "The payroll roster changed. Refresh the run before trying again.",
       "UNKNOWN_CONFIRMATION_SLIP": "A confirmation belongs to a salary slip outside this run.",
@@ -1457,6 +1478,17 @@
       "MONEY_OVERFLOW": "A payroll amount exceeds the supported range.",
       "INVALID_INPUT": "Some payroll input is invalid. Check the values and try again.",
       "INVALID_CONFIRMATION": "A confirmation is invalid. Refresh and try again.",
+      "PAYROLL_REVIEW_CHANGED": "The payroll review changed. Refresh and try again.",
+      "ACCOUNTING_CONFIGURATION_REQUIRED": "Accounting settings for payroll posting are missing or incomplete. Configure them first.",
+      "ACCOUNTING_PERIOD_CLOSED": "The accounting period is closed for the payroll processing day.",
+      "PAYROLL_POSTING_FAILED": "Payroll could not be posted to accounting. No changes were saved.",
+      "PAYROLL_REVERSAL_FAILED": "The previous payroll posting could not be reversed. No changes were saved.",
+      "PAYROLL_RUN_PAID": "A salary slip in this run is already paid and the run cannot be cancelled.",
+      "PAYROLL_RUN_ALREADY_CANCELLED": "This payroll run is already cancelled.",
+      "PAYROLL_RUN_NOT_CANCELLABLE": "This payroll run cannot be cancelled in its current state.",
+      "USE_PAYROLL_RUN": "Submit or cancel this salary slip from its payroll run.",
+      "ADVANCE_HAS_LIVE_RECOVERIES": "This advance has live recoveries and cannot be cancelled.",
+      "ADVANCE_RECOVERY_REVERSAL_INVALID": "The advance recovery reversal is invalid. No changes were saved.",
       "GENERIC": "The payroll request failed. Refresh and try again."
     }
   },

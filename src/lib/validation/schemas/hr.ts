@@ -209,6 +209,18 @@ export const reviewPayrollRunSchema = z.object({
   confirmations: z.array(reviewConfirmationSchema).max(5000),
 }).strict()
 
+// POST /api/payroll-runs/[id]/process and /salary-slips/[id]/submit (salon): the
+// caller names the reviewed version it saw and nothing else.
+export const processSalonPayrollRunSchema = z.object({
+  reviewVersion: z.number().int().positive(),
+}).strict()
+
+// POST /api/payroll-runs/[id]/cancel and /salary-slips/[id]/cancel (salon).
+export const cancelSalonPayrollRunSchema = z.object({
+  reviewVersion: z.number().int().positive(),
+  cancellationReason: z.string().trim().min(1, 'Cancellation reason is required').max(1000),
+}).strict()
+
 // ==================== SALARY SLIPS ====================
 
 // GET /api/salary-slips

@@ -1,4 +1,5 @@
 import type { AppMessages } from '@/i18n/messages'
+import { isSupportedCurrency } from '@/lib/money/currencies'
 
 export interface SalonEvidenceLeave {
   dateId: string
@@ -86,6 +87,28 @@ export interface SalonReviewReceipt {
   id: string
   reviewVersion: number
   slipChanges: Array<{ slipId: string; changed: boolean }>
+}
+
+export interface SalonPostingOutcome {
+  version: 1
+  autoPostSales: boolean
+  processingDay: string
+  currency: string
+  outcome: 'posted' | 'skipped_auto_post_off' | 'zero_accrual'
+  reason: string | null
+  voucher: {
+    type: 'payroll_run'
+    id: string
+    number: string
+    fiscalYearId: string
+  } | null
+  entryIds: string[]
+  mappings: Record<string, unknown> | null
+  reversal: {
+    reversedAt: string
+    reversedBy: string
+    entryIds: string[]
+  } | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -359,6 +382,134 @@ export function parseSalonReviewReceipt(raw: unknown): SalonReviewReceipt | null
   return { id: raw.id, reviewVersion: raw.reviewVersion, slipChanges }
 }
 
+const POSTING_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+const POSTING_KEYS = [
+  'version',
+  'autoPostSales',
+  'processingDay',
+  'currency',
+  'outcome',
+  'reason',
+  'voucher',
+  'entryIds',
+  'mappings',
+  'reversal',
+] as const
+
+function parsePostingStringArray(raw: unknown, allowEmpty: boolean): string[] | null {
+  if (!Array.isArray(raw)) return null
+  if (!allowEmpty && raw.length === 0) return null
+  const values: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string' || item.length === 0) return null
+    values.push(item)
+  }
+  return values
+}
+
+function hasExactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(record)
+  return actual.length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(record, key))
+}
+
+export function parseSalonPostingOutcome(raw: unknown): SalonPostingOutcome | null {
+  if (!isRecord(raw) || !hasExactKeys(raw, POSTING_KEYS)) return null
+  if (raw.version !== 1) return null
+
+  const autoPostSales = raw.autoPostSales
+  if (typeof autoPostSales !== 'boolean') return null
+  const processingDay = raw.processingDay
+  if (typeof processingDay !== 'string' || !POSTING_DATE_PATTERN.test(processingDay)) return null
+  const currency = raw.currency
+  if (typeof currency !== 'string' || !isSupportedCurrency(currency)) return null
+
+  const outcome = raw.outcome
+  if (outcome !== 'posted' && outcome !== 'skipped_auto_post_off' && outcome !== 'zero_accrual') return null
+
+  const reason = raw.reason
+  if (reason !== null && typeof reason !== 'string') return null
+
+  let voucher: SalonPostingOutcome['voucher'] = null
+  const voucherRaw = raw.voucher
+  if (voucherRaw !== null) {
+    if (!isRecord(voucherRaw) || !hasExactKeys(voucherRaw, ['type', 'id', 'number', 'fiscalYearId'])) {
+      return null
+    }
+    if (
+      voucherRaw.type !== 'payroll_run' ||
+      typeof voucherRaw.id !== 'string' ||
+      voucherRaw.id.length === 0 ||
+      typeof voucherRaw.number !== 'string' ||
+      voucherRaw.number.length === 0 ||
+      typeof voucherRaw.fiscalYearId !== 'string' ||
+      voucherRaw.fiscalYearId.length === 0
+    ) {
+      return null
+    }
+    voucher = {
+      type: 'payroll_run',
+      id: voucherRaw.id,
+      number: voucherRaw.number,
+      fiscalYearId: voucherRaw.fiscalYearId,
+    }
+  }
+
+  const entryIds = parsePostingStringArray(raw.entryIds, true)
+  if (entryIds === null) return null
+
+  let mappings: Record<string, unknown> | null = null
+  const mappingsRaw = raw.mappings
+  if (mappingsRaw !== null) {
+    if (!isRecord(mappingsRaw)) return null
+    mappings = mappingsRaw
+  }
+
+  let reversal: SalonPostingOutcome['reversal'] = null
+  const reversalRaw = raw.reversal
+  if (reversalRaw !== null) {
+    if (!isRecord(reversalRaw) || !hasExactKeys(reversalRaw, ['reversedAt', 'reversedBy', 'entryIds'])) {
+      return null
+    }
+    const reversedEntryIds = parsePostingStringArray(reversalRaw.entryIds, false)
+    if (
+      typeof reversalRaw.reversedAt !== 'string' ||
+      reversalRaw.reversedAt.length === 0 ||
+      typeof reversalRaw.reversedBy !== 'string' ||
+      reversalRaw.reversedBy.length === 0 ||
+      reversedEntryIds === null
+    ) {
+      return null
+    }
+    reversal = {
+      reversedAt: reversalRaw.reversedAt,
+      reversedBy: reversalRaw.reversedBy,
+      entryIds: reversedEntryIds,
+    }
+  }
+
+  if (outcome === 'posted') {
+    if (autoPostSales !== true || reason !== null || voucher === null || entryIds.length === 0) return null
+  } else {
+    if (outcome === 'skipped_auto_post_off' && autoPostSales !== false) return null
+    if (outcome === 'zero_accrual' && autoPostSales !== true) return null
+    if (reason === null || reason.length === 0) return null
+    if (voucher !== null || entryIds.length !== 0 || mappings !== null || reversal !== null) return null
+  }
+
+  return {
+    version: 1,
+    autoPostSales,
+    processingDay,
+    currency,
+    outcome,
+    reason,
+    voucher,
+    entryIds,
+    mappings,
+    reversal,
+  }
+}
+
 export const SALON_EXCLUSION_KEYS = { EXISTING_LIVE_SLIP: 'EXISTING_LIVE_SLIP' } as const
 
 type SalonPayrollMessages = AppMessages['staff']['salonPayroll']
@@ -404,6 +555,17 @@ export const SALON_PAYROLL_ERROR_KEYS = {
   MONEY_OVERFLOW: 'MONEY_OVERFLOW',
   INVALID_INPUT: 'INVALID_INPUT',
   INVALID_CONFIRMATION: 'INVALID_CONFIRMATION',
+  PAYROLL_REVIEW_CHANGED: 'PAYROLL_REVIEW_CHANGED',
+  ACCOUNTING_CONFIGURATION_REQUIRED: 'ACCOUNTING_CONFIGURATION_REQUIRED',
+  ACCOUNTING_PERIOD_CLOSED: 'ACCOUNTING_PERIOD_CLOSED',
+  PAYROLL_POSTING_FAILED: 'PAYROLL_POSTING_FAILED',
+  PAYROLL_REVERSAL_FAILED: 'PAYROLL_REVERSAL_FAILED',
+  PAYROLL_RUN_PAID: 'PAYROLL_RUN_PAID',
+  PAYROLL_RUN_ALREADY_CANCELLED: 'PAYROLL_RUN_ALREADY_CANCELLED',
+  PAYROLL_RUN_NOT_CANCELLABLE: 'PAYROLL_RUN_NOT_CANCELLABLE',
+  USE_PAYROLL_RUN: 'USE_PAYROLL_RUN',
+  ADVANCE_HAS_LIVE_RECOVERIES: 'ADVANCE_HAS_LIVE_RECOVERIES',
+  ADVANCE_RECOVERY_REVERSAL_INVALID: 'ADVANCE_RECOVERY_REVERSAL_INVALID',
   GENERIC: 'GENERIC',
 } as const satisfies Record<SalonPayrollErrorKey, SalonPayrollErrorKey>
 

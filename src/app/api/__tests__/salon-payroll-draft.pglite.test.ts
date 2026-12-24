@@ -2431,7 +2431,7 @@ describe('Group 4: Protected HR reads, evidence redaction, access refusals and t
 // Group 5: Slice 1 P2-1 legacy workflow guards & own-slip privacy
 // ============================================================================
 describe('Group 5: Legacy workflow guards and own-slip evidence omission', () => {
-  it('refuses all 5 legacy write endpoints with 409 SALON_PAYROLL_WORKFLOW_REQUIRED and leaves DB untouched', async () => {
+  it('refuses PUT directly with 409 SALON_PAYROLL_WORKFLOW_REQUIRED and refuses implemented salon endpoints without Idempotency-Key with 400 leaving DB untouched', async () => {
     const period = allocatePeriod()
     const emp = await seedEmployee(fixture.a)
     const created = await createSalonSlipViaApi(fixture.a, emp.profileId, period)
@@ -2440,44 +2440,54 @@ describe('Group 5: Legacy workflow guards and own-slip evidence omission', () =>
     const before = await snapshot(fixture.a)
 
     asOwner(fixture.a)
+    const updateRes = await updateSlip(
+      makeReq(`https://example.test/api/salary-slips/${slipId}`, 'PUT', {
+        body: { paymentDays: 20 },
+      }),
+      params(slipId),
+    )
+    if (!updateRes) throw new Error('Expected legacy workflow guard response')
+    expectPrivateNoStore(updateRes)
+    const updateParsed = await readJson(updateRes)
+    expect(updateRes.status).toBe(409)
+    expect(updateParsed.record.code).toBe('SALON_PAYROLL_WORKFLOW_REQUIRED')
+
     const rawResponses = [
       await processRun(
-        makeReq(`https://example.test/api/payroll-runs/${runId}/process`, 'POST'),
+        makeReq(`https://example.test/api/payroll-runs/${runId}/process`, 'POST', {
+          body: { reviewVersion: 1 },
+        }),
         params(runId),
       ),
       await cancelRun(
         makeReq(`https://example.test/api/payroll-runs/${runId}/cancel`, 'POST', {
-          body: { cancellationReason: 'test' },
+          body: { reviewVersion: 1, cancellationReason: 'test' },
         }),
         params(runId),
       ),
-      await updateSlip(
-        makeReq(`https://example.test/api/salary-slips/${slipId}`, 'PUT', {
-          body: { paymentDays: 20 },
-        }),
-        params(slipId),
-      ),
       await submitSlip(
-        makeReq(`https://example.test/api/salary-slips/${slipId}/submit`, 'POST'),
+        makeReq(`https://example.test/api/salary-slips/${slipId}/submit`, 'POST', {
+          body: { reviewVersion: 1 },
+        }),
         params(slipId),
       ),
       await cancelSlip(
         makeReq(`https://example.test/api/salary-slips/${slipId}/cancel`, 'POST', {
-          body: { cancellationReason: 'test' },
+          body: { reviewVersion: 1, cancellationReason: 'test' },
         }),
         params(slipId),
       ),
     ]
     const responses: Response[] = rawResponses.map((res) => {
-      if (!res) throw new Error('Expected legacy workflow guard response')
+      if (!res) throw new Error('Expected salon endpoint response')
       return res
     })
 
     for (const res of responses) {
       expectPrivateNoStore(res)
+      expect(res.status).toBe(400)
       const parsed = await readJson(res)
-      expect(res.status).toBe(409)
-      expect(parsed.record.code).toBe('SALON_PAYROLL_WORKFLOW_REQUIRED')
+      expect(parsed.record.error).toBe('Idempotency-Key header is required')
     }
 
     const [runRow] = await q<{ status: string; review_version: number }>(

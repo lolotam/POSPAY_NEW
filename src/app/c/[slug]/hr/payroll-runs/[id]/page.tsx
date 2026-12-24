@@ -1,7 +1,7 @@
 'use client'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
-import { useState, useCallback, use } from 'react'
+import { useState, useCallback, useRef, use } from 'react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -22,6 +22,12 @@ import { PayrollPendingItems } from '@/components/leave/PayrollPendingItems'
 import { touchTarget } from '@/components/attendance/presentation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { SalonPayrollReviewPanel } from '@/components/payroll/SalonPayrollReviewPanel'
+import type { Submission } from '@/components/attendance/submission'
+import {
+  parseSalonPostingOutcome,
+  salonPayrollErrorKey,
+  type SalonPayrollErrorKey,
+} from '@/components/payroll/salon-payroll-types'
 
 interface PayrollRunDetail {
   id: string
@@ -39,6 +45,7 @@ interface PayrollRunDetail {
   branchId?: string | null
   cancellationReason: string | null
   notes: string | null
+  posting?: unknown
   salarySlips: Array<{
     id: string
     slipNo: string
@@ -50,7 +57,23 @@ interface PayrollRunDetail {
     baseSalary?: string
     advanceDeduction?: string
     evidence?: unknown
+    paidAt?: string | null
+    paymentReference?: string | null
+    paymentMethod?: string | null
   }>
+}
+
+interface SalonRunRetry {
+  kind: 'process' | 'cancel'
+  signature: string
+  request: Submission
+}
+
+function readErrorCode(data: unknown): unknown {
+  if (typeof data === 'object' && data !== null && 'code' in data) {
+    return (data as { code?: unknown }).code
+  }
+  return undefined
 }
 
 function fmt(val: string | number, currency: string) {
@@ -84,6 +107,11 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
   const [processing, setProcessing] = useState(false)
   const [confirmRun, setConfirmRun] = useState<string>()
   const [showCancelModal, setShowCancelModal] = useState(false)
+  type MessageKey = Parameters<typeof t>[0]
+  const salonKeysRef = useRef<Partial<Record<'process' | 'cancel', { signature: string; key: string }>>>({})
+  const [salonError, setSalonError] = useState<SalonPayrollErrorKey | null>(null)
+  const [salonNotice, setSalonNotice] = useState<MessageKey | null>(null)
+  const [salonRetry, setSalonRetry] = useState<SalonRunRetry | null>(null)
 
   const fetchRun = useCallback(async () => {
     try {
@@ -139,6 +167,122 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
     }
   }
 
+  function salonKey(kind: 'process' | 'cancel', signature: string): string {
+    const current = salonKeysRef.current[kind]
+    if (current && current.signature === signature) return current.key
+    const key = crypto.randomUUID()
+    salonKeysRef.current = { ...salonKeysRef.current, [kind]: { signature, key } }
+    return key
+  }
+
+  function clearSalonKey(kind: 'process' | 'cancel', signature: string) {
+    const current = salonKeysRef.current[kind]
+    if (!current || current.signature !== signature) return
+    const next = { ...salonKeysRef.current }
+    delete next[kind]
+    salonKeysRef.current = next
+  }
+
+  async function sendSalonRunAction(pending: SalonRunRetry) {
+    if (processing) return
+    setProcessing(true)
+    setSalonError(null)
+    setSalonNotice(null)
+    setSalonRetry(null)
+    try {
+      let response: Response
+      try {
+        response = await fetch(`/api/payroll-runs/${id}/${pending.kind}`, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': pending.request.key,
+          },
+          body: pending.request.body,
+        })
+      } catch {
+        setSalonRetry(pending)
+        setSalonError('GENERIC')
+        return
+      }
+
+      let data: unknown = null
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
+
+      if (response.status >= 500) {
+        setSalonRetry(pending)
+        setSalonError(salonPayrollErrorKey(readErrorCode(data), response.status))
+        return
+      }
+
+      if (!response.ok) {
+        const error = salonPayrollErrorKey(readErrorCode(data), response.status)
+        clearSalonKey(pending.kind, pending.signature)
+        setSalonError(error)
+        if (error === 'PAYROLL_REVIEW_CHANGED' || error === 'PAYROLL_REVIEW_VERSION_MISMATCH') {
+          await fetchRun()
+          setSalonNotice('salonPayroll.feedback.reviewChangedRefresh')
+        }
+        return
+      }
+
+      clearSalonKey(pending.kind, pending.signature)
+      toast.success(
+        t(
+          pending.kind === 'process'
+            ? 'salonPayroll.feedback.processSuccess'
+            : 'salonPayroll.feedback.cancelSuccess',
+        ),
+      )
+      await fetchRun()
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  async function handleSalonProcess() {
+    const version = run?.reviewVersion
+    if (version === null || version === undefined) return
+    const signature = String(version)
+    const pending: SalonRunRetry = {
+      kind: 'process',
+      signature,
+      request: {
+        key: salonKey('process', signature),
+        body: JSON.stringify({ reviewVersion: version }),
+      },
+    }
+    await sendSalonRunAction(pending)
+  }
+
+  async function handleSalonCancel(reason: string) {
+    const version = run?.reviewVersion
+    if (version === null || version === undefined) return
+    const trimmedReason = reason.trim()
+    if (!trimmedReason) return
+    const signature = `${version}|${trimmedReason}`
+    const pending: SalonRunRetry = {
+      kind: 'cancel',
+      signature,
+      request: {
+        key: salonKey('cancel', signature),
+        body: JSON.stringify({ reviewVersion: version, cancellationReason: trimmedReason }),
+      },
+    }
+    await sendSalonRunAction(pending)
+    setShowCancelModal(false)
+  }
+
+  function handleSalonRetry() {
+    if (!salonRetry || processing) return
+    void sendSalonRunAction(salonRetry)
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
@@ -153,6 +297,10 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
 
   const reviewVersion = run.reviewVersion
   const isSalonRun = reviewVersion !== null && reviewVersion !== undefined
+  const hasPaidSlip = (run.salarySlips || []).some(
+    (slip) => slip.paidAt != null || slip.paymentReference != null || slip.paymentMethod != null,
+  )
+  const salonPosting = isSalonRun ? parseSalonPostingOutcome(run.posting) : null
 
   return (
     <PermissionGuard permission="viewPayroll">
@@ -205,6 +353,38 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
           )}
         </div>
 
+        {salonError && (
+          <div
+            role="alert"
+            className="grid gap-2 rounded border border-pp-danger bg-pp-danger-soft p-4 text-sm text-pp-danger break-words"
+          >
+            <p className="font-semibold">{t('salonPayroll.feedback.rollbackNotice')}</p>
+            <p>{t(`salonPayroll.errors.${salonError}` as MessageKey)}</p>
+            {salonRetry && (
+              <button
+                type="button"
+                disabled={processing}
+                onClick={handleSalonRetry}
+                className={
+                  touchTarget +
+                  ' inline-flex w-fit items-center justify-center rounded border border-pp-danger px-3 font-medium disabled:opacity-60'
+                }
+              >
+                {t('salonPayroll.feedback.retryAction')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {salonNotice && (
+          <p
+            role="status"
+            className="rounded border border-pp-info/40 bg-pp-info-soft p-3 text-sm text-pp-info break-words"
+          >
+            {t(salonNotice)}
+          </p>
+        )}
+
         {/* Summary */}
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
           <div className="bg-pp-surface rounded border border-pp-border p-4">
@@ -228,6 +408,69 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
             <p className="text-lg font-semibold mt-1 text-pp-primary"><bdi dir="ltr">{fmt(run.totalCommissions, currency)}</bdi></p>
           </div>
         </div>
+
+        {salonPosting && (
+          <section
+            aria-label={t('salonPayroll.posting.title')}
+            className="min-w-0 rounded border border-pp-border bg-pp-surface p-4 break-words"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h3 className="text-sm font-semibold">{t('salonPayroll.posting.title')}</h3>
+              {salonPosting.reversal && (
+                <span className="inline-flex rounded-full bg-pp-warning-soft px-2 py-0.5 text-xs font-medium text-pp-warning">
+                  {t('salonPayroll.posting.reversedTitle')}
+                </span>
+              )}
+            </div>
+            <p className="mt-2 text-sm font-medium">
+              {salonPosting.outcome === 'posted'
+                ? t('salonPayroll.posting.outcomePosted')
+                : salonPosting.outcome === 'skipped_auto_post_off'
+                  ? t('salonPayroll.posting.outcomeAutoPostOff')
+                  : t('salonPayroll.posting.outcomeZeroAccrual')}
+            </p>
+            <dl className="mt-3 grid min-w-0 grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-xs text-pp-fg-muted">{t('salonPayroll.posting.processingDay')}</dt>
+                <dd className="font-medium">
+                  <bdi dir="ltr">{salonPosting.processingDay}</bdi>
+                </dd>
+              </div>
+              {salonPosting.outcome === 'posted' && salonPosting.voucher && (
+                <div className="min-w-0">
+                  <dt className="text-xs text-pp-fg-muted">{t('salonPayroll.posting.voucherNumber')}</dt>
+                  <dd className="font-medium">
+                    <bdi dir="ltr">{salonPosting.voucher.number}</bdi>
+                  </dd>
+                </div>
+              )}
+              {salonPosting.outcome === 'skipped_auto_post_off' && salonPosting.reason !== null && (
+                <div className="min-w-0">
+                  <dt className="text-xs text-pp-fg-muted">{t('salonPayroll.posting.autoPostOffReason')}</dt>
+                  <dd className="font-medium">
+                    {t('salonPayroll.posting.outcomeAutoPostOff')}
+                  </dd>
+                </div>
+              )}
+              {salonPosting.outcome === 'zero_accrual' && salonPosting.reason !== null && (
+                <div className="min-w-0">
+                  <dt className="text-xs text-pp-fg-muted">{t('salonPayroll.posting.zeroAccrualReason')}</dt>
+                  <dd className="font-medium">
+                    {t('salonPayroll.posting.outcomeZeroAccrual')}
+                  </dd>
+                </div>
+              )}
+              {salonPosting.reversal && (
+                <div className="min-w-0">
+                  <dt className="text-xs text-pp-fg-muted">{t('salonPayroll.posting.reversedEntriesCount')}</dt>
+                  <dd className="font-medium">
+                    <bdi dir="ltr">{String(salonPosting.reversal.entryIds.length)}</bdi>
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </section>
+        )}
 
         {/* Salary Slips Table */}
         <div className="bg-pp-surface rounded border border-pp-border">
@@ -309,6 +552,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
               icon: <XCircle className="w-4 h-4" />,
               variant: 'danger',
               position: 'left',
+              disabled: processing,
               onClick: () => setShowCancelModal(true),
             })
             a.push({
@@ -317,19 +561,59 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
               icon: <Play className="w-4 h-4" />,
               variant: 'success',
               className: touchTarget + ' xl:min-h-[44px]',
+              disabled: processing,
               onClick: () => setConfirmRun(run.id),
             })
+          }
+          if (isSalonRun && canProcess) {
+            if (run.status === 'draft' || (run.status === 'completed' && !hasPaidSlip)) {
+              a.push({
+                key: 'cancel',
+                className: touchTarget + ' xl:min-h-[44px]',
+                label: t('payrollRunDetail.actions.cancel'),
+                icon: <XCircle className="w-4 h-4" />,
+                variant: 'danger',
+                position: 'left',
+                disabled: processing,
+                onClick: () => {
+                  setSalonError(null)
+                  setSalonNotice(null)
+                  setShowCancelModal(true)
+                },
+              })
+            }
+            if (run.status === 'draft') {
+              a.push({
+                key: 'process',
+                label: t('payrollRunDetail.actions.process'),
+                icon: <Play className="w-4 h-4" />,
+                variant: 'success',
+                className: touchTarget + ' xl:min-h-[44px]',
+                disabled: processing,
+                onClick: () => {
+                  setSalonError(null)
+                  setSalonNotice(null)
+                  setConfirmRun(run.id)
+                },
+              })
+            }
           }
           return a
         })()} />
 
-        {run.status === 'draft' && canProcess && !isSalonRun && confirmRun === run.id && <PayrollPendingItems key={run.id} run={run}
-          onClose={() => setConfirmRun(undefined)} onConfirm={handleProcess} />}
+        {run.status === 'draft' && canProcess && confirmRun === run.id && (
+          <PayrollPendingItems
+            key={run.id}
+            run={run}
+            onClose={() => setConfirmRun(undefined)}
+            onConfirm={isSalonRun ? handleSalonProcess : handleProcess}
+          />
+        )}
 
         <CancellationReasonModal
           isOpen={showCancelModal}
           onClose={() => setShowCancelModal(false)}
-          onConfirm={handleCancel}
+          onConfirm={isSalonRun ? handleSalonCancel : handleCancel}
           title={t('payrollRunDetail.cancelModal.title')}
           itemName={t('payrollRunDetail.cancelModal.itemName', { runNo: run.runNo })}
           processing={processing}
