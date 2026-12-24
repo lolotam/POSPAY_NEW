@@ -3,8 +3,8 @@
  *
  * A report asks for "2026-12-14". The day starts and ends where the business
  * is, not where the server runs: in Asia/Kuwait that day starts at
- * 2026-12-13T21:00:00Z. The bounds are the first instant of the first day and
- * the last millisecond of the last day, both inclusive.
+ * 2026-12-13T21:00:00Z. The bounds include both the next midnight
+ * (exclusive) and the last whole millisecond of the final day (inclusive).
  *
  * No imports: the module is pure and usable from the client too.
  */
@@ -15,7 +15,8 @@ function parseCivilDay(value: string): { y: number; m: number; d: number } {
   const match = CIVIL_DAY.exec(value.trim().slice(0, 10))
   if (!match) throw new RangeError(`Not a civil day: ${value}`)
   const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])]
-  if (new Date(Date.UTC(y, m - 1, d)).getUTCDate() !== d) {
+  const date = new Date(Date.UTC(y, m - 1, d))
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
     throw new RangeError(`Not a civil day: ${value}`)
   }
   return { y, m, d }
@@ -54,9 +55,13 @@ function nextCivilDay(day: string): string {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
 }
 
-/** `start` is the first instant of `fromDay`; `end` the last millisecond of `toDay`. */
-export function zonedDayBounds(fromDay: string, toDay: string, timeZone: string): { start: Date; end: Date } {
+/** Use endExclusive for timestamp comparisons at database precision. */
+export function zonedDayBounds(
+  fromDay: string,
+  toDay: string,
+  timeZone: string,
+): { start: Date; end: Date; endExclusive: Date } {
   const start = startOfZonedDay(fromDay, timeZone)
-  const end = new Date(startOfZonedDay(nextCivilDay(toDay), timeZone).getTime() - 1)
-  return { start, end }
+  const endExclusive = startOfZonedDay(nextCivilDay(toDay), timeZone)
+  return { start, end: new Date(endExclusive.getTime() - 1), endExclusive }
 }
