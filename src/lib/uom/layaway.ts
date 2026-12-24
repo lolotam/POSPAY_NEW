@@ -44,6 +44,7 @@ import type { StructuredUnitSnapshot } from './types'
 /** One request line of a layaway create, as the validated body carries it. */
 export interface LayawayItemLineInput {
   itemId?: string | null
+  itemUnitId?: unknown
   quantity: number | string
 }
 
@@ -157,7 +158,7 @@ export async function resolveLayawayLineSnapshots(
   if (versioned) {
     const missingItemUnitId = lines.some((line) =>
       isValidUuid(line.itemId) &&
-      (!hasOwnKey(line, 'itemUnitId') || (line as Record<string, unknown>).itemUnitId === undefined))
+      (!hasOwnKey(line, 'itemUnitId') || line.itemUnitId === undefined))
     if (missingItemUnitId) throw uomError('UOM_UNIT_REQUIRED')
   } else {
     // Validate every explicit legacy mapping reference before any metadata refusal.
