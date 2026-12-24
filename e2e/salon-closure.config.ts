@@ -57,6 +57,9 @@ export const FORBIDDEN_LIVE_CREDENTIAL_ENV_VARS = [
   'PAYMENT_SECRETS_KEY',
   'PAYMENT_SECRETS_KEY_VERSION',
   'PAYMENT_SECRETS_KEY_PREVIOUS',
+  // Attendance QR signing
+  'ATTENDANCE_QR_HMAC_KEYS',
+  'ATTENDANCE_QR_ACTIVE_KID',
   // Cron / internal
   'CRON_SECRET',
   // R2 / S3 (public + private)
@@ -156,6 +159,50 @@ export function ensureClosureCronSecret(): string {
     process.env[EPHEMERAL_CRON_SECRET_ENV] = randomBytes(32).toString('hex')
   }
   return getClosureCronSecret(process.env)
+}
+
+const EPHEMERAL_ATTENDANCE_QR_KEY_ENV = 'SALON_CLOSURE_EPHEMERAL_ATTENDANCE_QR_KEY'
+const EPHEMERAL_ATTENDANCE_QR_KID = 'closure-1'
+const ATTENDANCE_QR_KEY_BYTES = 32
+
+/**
+ * Reads and validates the ephemeral attendance QR signing key used by the
+ * isolated closure server. The key must be canonical base64 that decodes to
+ * exactly 32 bytes. Never includes the value in a thrown error.
+ */
+export function getClosureAttendanceQrKey(
+  sourceEnv: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const trimmed = (sourceEnv[EPHEMERAL_ATTENDANCE_QR_KEY_ENV] ?? '').trim()
+  if (trimmed === '') {
+    throw new Error(
+      `${EPHEMERAL_ATTENDANCE_QR_KEY_ENV} is required and must be base64 that decodes to exactly ${ATTENDANCE_QR_KEY_BYTES} bytes.`,
+    )
+  }
+  if (!BASE64_PATTERN.test(trimmed)) {
+    throw new Error(
+      `${EPHEMERAL_ATTENDANCE_QR_KEY_ENV} must be valid base64 that decodes to exactly ${ATTENDANCE_QR_KEY_BYTES} bytes.`,
+    )
+  }
+  const decoded = Buffer.from(trimmed, 'base64')
+  if (decoded.length !== ATTENDANCE_QR_KEY_BYTES) {
+    throw new Error(
+      `${EPHEMERAL_ATTENDANCE_QR_KEY_ENV} must decode to exactly ${ATTENDANCE_QR_KEY_BYTES} bytes.`,
+    )
+  }
+  if (decoded.toString('base64') !== trimmed) {
+    throw new Error(`${EPHEMERAL_ATTENDANCE_QR_KEY_ENV} must be canonical base64.`)
+  }
+  return trimmed
+}
+
+function ensureClosureAttendanceQrKey(): string {
+  if ((process.env[EPHEMERAL_ATTENDANCE_QR_KEY_ENV] ?? '').trim() === '') {
+    process.env[EPHEMERAL_ATTENDANCE_QR_KEY_ENV] = randomBytes(ATTENDANCE_QR_KEY_BYTES).toString(
+      'base64',
+    )
+  }
+  return getClosureAttendanceQrKey(process.env)
 }
 
 const UNPRIVILEGED_PORT_MIN = 1024
@@ -2084,7 +2131,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "okOr((env.SALON_CLOSURE_PROVIDER_MOCK_MODE||'').trim()==='loopback','SALON_CLOSURE_PROVIDER_MOCK_MODE=loopback required');",
     "['SALON_CLOSURE_MYFATOORAH_MOCK_URL','SALON_CLOSURE_TAP_MOCK_URL','SALON_CLOSURE_UPAYMENTS_MOCK_URL'].forEach((k)=>{okOr(ne(k)&&isLb(env[k].trim())!==null,'Invalid mock URL: '+k);});",
     `const r2v=${toSingleQuotedJsList(R2_ENV_VARS)},amb=${toSingleQuotedJsList(FORBIDDEN_AMBIENT_PG_ENV_VARS)};`,
-    'const lr=/^CRON_SECRET$|^PAYMENT_SECRETS_KEY(_VERSION|_PREVIOUS)?$|(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
+    'const lr=/^CRON_SECRET$|^PAYMENT_SECRETS_KEY(_VERSION|_PREVIOUS)?$|^ATTENDANCE_QR_(HMAC_KEYS|ACTIVE_KID)$|(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
     'const live=Object.keys(env).filter((k)=>lr.test(k)&&ne(k));',
     "okOr(live.length===0,'Live creds: '+live.join(','));",
     "const ms=['MYFATOORAH_MODE','TAP_MODE','UPAYMENTS_MODE'].filter((k)=>ne(k)&&env[k].trim().toLowerCase()==='live');",
@@ -2094,6 +2141,8 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "okOr(eb.length===32,'Ephemeral key not 32 bytes');",
     "const ec=(env.SALON_CLOSURE_EPHEMERAL_CRON_SECRET||'').trim();",
     "okOr(/^[a-f0-9]{64}$/.test(ec),'Bad ephemeral cron secret');",
+    "const eqk=(env.SALON_CLOSURE_EPHEMERAL_ATTENDANCE_QR_KEY||'').trim(),eqb=Buffer.from(eqk,'base64');",
+    "okOr(eqk.length>0&&/^[A-Za-z0-9+/]+={0,2}$/.test(eqk)&&eqb.length===32&&eqb.toString('base64')===eqk,'Bad ephemeral attendance QR key');",
     "const r2Mock=(env.SALON_CLOSURE_R2_MOCK_ENDPOINT||'').trim(),r2Set=r2v.filter(ne);",
     "okOr(r2Mock.length>0||r2Set.length===0,'R2 vars without mock: '+r2Set.join(','));",
     'if(r2Mock.length>0){',
@@ -2130,6 +2179,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'if(r2Mock.length>0){for(const k of r2v){if(isS(k))cleanEnv[k]=env[k];}}',
     "cleanEnv.E2E_SALON_SUBDOMAIN_URL='';",
     "cleanEnv.PAYMENT_SECRETS_KEY=ek;cleanEnv.PAYMENT_SECRETS_KEY_VERSION='1';cleanEnv.CRON_SECRET=ec;",
+    `cleanEnv.ATTENDANCE_QR_ACTIVE_KID='${EPHEMERAL_ATTENDANCE_QR_KID}';cleanEnv.ATTENDANCE_QR_HMAC_KEYS=JSON.stringify({'${EPHEMERAL_ATTENDANCE_QR_KID}':eqk});`,
     "cleanEnv.NODE_OPTIONS='--require '+dq+absPosix+dq;",
     'cleanEnv.NEXT_FONT_GOOGLE_MOCKED_RESPONSES=fontMock;',
     `const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next'),child=spawn(process.execPath,[nextBin,'${appMode}',${appMode === 'dev' ? "'--webpack'," : ''}'-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
@@ -2209,6 +2259,7 @@ function buildWebServerEnv(
     SALON_CLOSURE_R2_MOCK_ENDPOINT: boundary.r2MockEndpoint ?? '',
     SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY: getClosurePaymentSecretsKey(sourceEnv),
     SALON_CLOSURE_EPHEMERAL_CRON_SECRET: getClosureCronSecret(sourceEnv),
+    SALON_CLOSURE_EPHEMERAL_ATTENDANCE_QR_KEY: getClosureAttendanceQrKey(sourceEnv),
     NEXT_FONT_GOOGLE_MOCKED_RESPONSES: googleFontsMockFile,
   })
 
@@ -2235,6 +2286,7 @@ function ensureClosurePaymentSecretsKey(): string {
 
 ensureClosurePaymentSecretsKey()
 ensureClosureCronSecret()
+ensureClosureAttendanceQrKey()
 ensureClosureR2MockEndpoint()
 const boundary = resolveSalonClosureBoundary(process.env)
 process.env.TEST_BASE_URL = boundary.baseURL

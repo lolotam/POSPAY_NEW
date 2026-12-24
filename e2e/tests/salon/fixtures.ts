@@ -151,6 +151,7 @@ export const CONTROL_SNAPSHOT_TABLES = [
   'stock_movements',
   'payroll_runs',
   'salary_slips',
+  'salon_payroll_allocations',
   'salon_commission_entries',
   'commission_payouts',
   'salon_statement_lines',
@@ -348,6 +349,7 @@ const TEARDOWN_TENANT_TABLES_ORDERED: readonly string[] = [
   'attendance_records',
   'attendance_qr_settings',
   // Payroll & advances
+  'salon_payroll_allocations',
   'advance_recovery_records',
   'employee_advances',
   'payroll_runs',
