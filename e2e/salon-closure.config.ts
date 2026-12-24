@@ -2108,6 +2108,7 @@ export default defineConfig({
       testMatch: [
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase4-closure\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]deposits\.spec\.ts$/,
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]stations-48-410-t089\.spec\.ts$/,
       ],
       use: { ...devices['Desktop Chrome'] },
       timeout: 300_000,

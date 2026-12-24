@@ -157,7 +157,17 @@ export const CONTROL_SNAPSHOT_TABLES = [
   'staff_documents',
   'staff_document_reminders',
   'leave_requests',
+  'leave_types',
+  'leave_allowances',
+  'leave_dates',
   'attendance_records',
+  'attendance_policies',
+  'attendance_shift_definitions',
+  'attendance_occurrences',
+  'attendance_past_corrections',
+  'service_booking_buffers',
+  'service_appointment_lines',
+  'service_appointment_events',
   'activity_logs',
 ] as const
 
