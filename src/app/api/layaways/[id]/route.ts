@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/roles'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { layaways, layawayItems, layawayPayments, customers, customerCreditTransactions, users, items as itemsTable } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { addMoney, compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, roundMoney, sumDecimals, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -228,6 +228,43 @@ export async function PUT(
         return { error: NextResponse.json({ error: 'Only active or fully paid layaways can be cancelled' }, { status: 400 }) }
       }
 
+      // Station layaway-cash (R07): the receipts of the contract are locked
+      // with it, so the amount that is given back is the sum of the receipts.
+      const receiptRows = await tx
+        .select({ id: layawayPayments.id, amount: layawayPayments.amount })
+        .from(layawayPayments)
+        .where(
+          and(
+            eq(layawayPayments.layawayId, id),
+            eq(layawayPayments.tenantId, session.user.tenantId),
+          )
+        )
+        .for('update')
+
+      let receiptsMatchPaid = false
+      if (currentLayaway.paidAmount != null) {
+        try {
+          const receiptSum = sumDecimals(
+            receiptRows.map((row: { amount: string }) => String(row.amount))
+          )
+          const paidValue = String(currentLayaway.paidAmount)
+          const roundedPaid = roundMoney(paidValue, currency)
+          receiptsMatchPaid =
+            compareMoneyExact(paidValue, roundedPaid) === 0 &&
+            compareMoneyExact(receiptSum, paidValue) === 0
+        } catch {
+          receiptsMatchPaid = false
+        }
+      }
+      if (!receiptsMatchPaid) {
+        return {
+          error: NextResponse.json(
+            { error: 'The layaway balance requires reconciliation.', code: 'LAYAWAY_BALANCE_MISMATCH' },
+            { status: 409 }
+          ),
+        }
+      }
+
       // Refund paid amount to customer credit balance if any payments were made
       const paidAmount = moneyText(currentLayaway.paidAmount, currency)
       let refundProcessed = false
@@ -367,9 +404,6 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageSales')
     if (permError) return { error: permError }
 
-    // The currency of the tenant decides the decimals of every amount below.
-    const currency = await getTenantCurrency(tx, session.user.tenantId)
-
     // Get current layaway with lock (RLS filters by tenant)
     const [currentLayaway] = await tx
       .select()
@@ -385,23 +419,32 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Only active layaways can be deleted' }, { status: 400 }) }
     }
 
-    // Check if there are payments beyond the initial deposit
+    // Station layaway-cash (R07): lock all receipts of the contract before
+    // checking whether any money was collected.
     const paymentsResult = await tx
       .select({ id: layawayPayments.id, amount: layawayPayments.amount })
       .from(layawayPayments)
-      .where(eq(layawayPayments.layawayId, id))
+      .where(
+        and(
+          eq(layawayPayments.layawayId, id),
+          eq(layawayPayments.tenantId, session.user.tenantId),
+        )
+      )
+      .for('update')
 
-    // Calculate total payments
-    const totalPayments = sumMoney(paymentsResult.map(p => p.amount), currency)
-    const depositAmount = moneyText(currentLayaway.depositAmount, currency)
+    // Calculate exact total payments without currency rounding hiding sub-minor receipts
+    const totalPayments = sumDecimals(paymentsResult.map((p: { amount: string }) => String(p.amount)))
 
-    // Allow deletion only if payments equal the deposit (no additional payments).
-    // The tolerance is a money amount, not a percentage.
-    if (compareMoney(totalPayments, addMoney(depositAmount, '0.01', currency), currency) > 0) {
+    // Station layaway-cash (R07): a contract that took money is never
+    // deleted. The money of a receipt is either the money of a drawer or a
+    // liability of the customer: deleting the contract would leave both
+    // without a document. It is cancelled or forfeited instead.
+    if (compareMoneyExact(totalPayments, '0') > 0) {
       return {
         error: NextResponse.json({
-          error: 'Cannot delete layaway with payments beyond the initial deposit. Cancel or forfeit instead.'
-        }, { status: 400 })
+          error: 'Cancel or forfeit this layaway instead.',
+          code: 'LAYAWAY_HAS_RECEIPTS'
+        }, { status: 409 })
       }
     }
 
