@@ -217,6 +217,59 @@ describe('US2 policy mode selection and ordered common rules', () => {
     })
   })
 
+  const MANUAL_TOTAL_CASES: Array<[string, DeliveryDecisionPolicy | null]> = [
+    ['absent policy', null],
+    ['inactive policy', { revision: 5, isActive: false, weeklyHours: ALL_CLOSED_WEEK }],
+  ]
+  it.each(MANUAL_TOTAL_CASES)(
+    'uses totalBeforeDelivery for the manual amount due with an %s and falls back to eligibleAmount',
+    (_name, policy) => {
+      expect(quote({
+        policy,
+        eligibleAmount: '6.000',
+        totalBeforeDelivery: '7.250',
+        manualFee: '0.5',
+        destination: null,
+      })).toMatchObject({
+        policyMode: 'manual',
+        eligibleAmount: '6.000',
+        deliveryFee: '0.500',
+        amountDue: '7.750',
+      })
+      expect(quote({
+        policy,
+        eligibleAmount: '6.000',
+        totalBeforeDelivery: '7.250',
+        manualFee: null,
+        destination: null,
+      })).toMatchObject({
+        policyMode: 'manual',
+        deliveryFee: '0.000',
+        amountDue: '7.250',
+      })
+      expect(quote({
+        policy,
+        eligibleAmount: '6.000',
+        manualFee: '0.5',
+        destination: null,
+      })).toMatchObject({
+        policyMode: 'manual',
+        deliveryFee: '0.500',
+        amountDue: '6.500',
+      })
+      expect(quote({
+        policy,
+        eligibleAmount: '6.000',
+        manualFee: null,
+        destination: null,
+      })).toMatchObject({
+        policyMode: 'manual',
+        deliveryFee: '0.000',
+        amountDue: '6.000',
+      })
+    },
+  )
+
   it('keeps a confirmed zero manual fee as a zero charge distinct from an unknown fee', () => {
     const result = quote({ policy: null, manualFee: '0.000', destination: null })
     expect(result).toMatchObject({

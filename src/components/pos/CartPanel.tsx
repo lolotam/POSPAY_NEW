@@ -1078,7 +1078,7 @@ export function CartPanel({
               // the tip and opens the payment after the save resolves.
               if (hasUncommittedTip()) e.preventDefault()
             }}
-            disabled={cancelOutcomeUnknown || restaurantPending || !!activeDeliveryDraft || deliveryBill?.deliveryPolicyState === 'draft' || cart.length === 0 || paymentDisabled}
+            disabled={cancelOutcomeUnknown || restaurantPending || !!activeDeliveryDraft || (!isReturnMode && orderType === 'delivery' && deliveryBill?.deliveryPolicyState === 'draft') || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-gradient-to-r from-pp-danger to-pp-danger'

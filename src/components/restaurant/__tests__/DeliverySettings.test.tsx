@@ -276,4 +276,104 @@ describe('delivery settings screen', () => {
     expect(gets).toBe(2)
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true)
   })
+
+  it('normalizes three-decimal stored SAR amounts on load and keeps consecutive saves normalized', async () => {
+    const user = userEvent.setup()
+    const initial = policyView({
+      currency: 'SAR',
+      revision: 3,
+      areas: [
+        areaFixture({ fee: '1.000', minimumOrder: '3.000', freeDeliveryFrom: '10.000' }),
+      ],
+    })
+    const afterFirstSave = policyView({
+      currency: 'SAR',
+      revision: 4,
+      areas: [
+        areaFixture({ fee: '1.000', minimumOrder: '3.000', freeDeliveryFrom: '10.000' }),
+      ],
+    })
+    const afterSecondSave = policyView({
+      currency: 'SAR',
+      revision: 5,
+      areas: [
+        areaFixture({ fee: '1.000', minimumOrder: '3.000', freeDeliveryFrom: '10.000' }),
+      ],
+    })
+    const fetchMock = mockFetch((url, init) => {
+      if (url === '/api/branches/options') return response([BRANCH])
+      if (url === POLICY_URL) {
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as { expectedRevision: number }
+          return response(body.expectedRevision === 3 ? afterFirstSave : afterSecondSave)
+        }
+        return response(initial)
+      }
+      throw new Error('unexpected request: ' + url)
+    })
+    renderWithIntl(<DeliverySettingsPage />)
+    expect(await screen.findByLabelText('Delivery fee')).toHaveValue('1.00')
+    expect(screen.getByLabelText('Minimum order')).toHaveValue('3.00')
+    expect(screen.getByLabelText('Free delivery from')).toHaveValue('10.00')
+
+    await user.click(screen.getByRole('button', { name: /Save configuration/i }))
+    expect(await screen.findByText(/Delivery settings saved/i)).toBeVisible()
+    expect(await screen.findByText('Revision 4')).toBeVisible()
+    const firstPut = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(firstPut).toBeDefined()
+    expect(JSON.parse(String(firstPut?.[1]?.body))).toMatchObject({
+      expectedRevision: 3,
+      areas: [
+        expect.objectContaining({
+          id: AREA_ID,
+          fee: '1.00',
+          minimumOrder: '3.00',
+          freeDeliveryFrom: '10.00',
+        }),
+      ],
+    })
+    expect(screen.getByLabelText('Delivery fee')).toHaveValue('1.00')
+    expect(screen.getByLabelText('Minimum order')).toHaveValue('3.00')
+    expect(screen.getByLabelText('Free delivery from')).toHaveValue('10.00')
+
+    await user.click(screen.getByRole('button', { name: /Save configuration/i }))
+    await waitFor(() => expect(screen.getByText('Revision 5')).toBeVisible())
+    const putCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+    expect(putCalls).toHaveLength(2)
+    expect(JSON.parse(String(putCalls[1]?.[1]?.body))).toMatchObject({
+      expectedRevision: 4,
+      areas: [
+        expect.objectContaining({
+          id: AREA_ID,
+          fee: '1.00',
+          minimumOrder: '3.00',
+          freeDeliveryFrom: '10.00',
+        }),
+      ],
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps a non-zero third decimal SAR amount unrounded and blocks saving', async () => {
+    const user = userEvent.setup()
+    const view = policyView({
+      currency: 'SAR',
+      areas: [
+        areaFixture({ fee: '1.255', minimumOrder: '3.000', freeDeliveryFrom: '10.000' }),
+      ],
+    })
+    const fetchMock = mockFetch((url, init) => {
+      if (url === '/api/branches/options') return response([BRANCH])
+      if (url === POLICY_URL && !init?.method) return response(view)
+      throw new Error('unexpected request: ' + url)
+    })
+    renderWithIntl(<DeliverySettingsPage />)
+    const fee = await screen.findByLabelText('Delivery fee')
+    expect(fee).toHaveValue('1.255')
+    expect(screen.getByLabelText('Minimum order')).toHaveValue('3.00')
+    expect(screen.getByLabelText('Free delivery from')).toHaveValue('10.00')
+    await user.click(screen.getByRole('button', { name: /Save configuration/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid/i)
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
 })

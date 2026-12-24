@@ -2262,6 +2262,90 @@ describe('US2 accepted terms through the header write', () => {
     })
   })
 
+  it('keeps the reclassified delivery draft fee null through a later header edit', async () => {
+    const editedFields = {
+      tipAmount: '1.500',
+      discountType: 'fixed',
+      discountValue: '0.500',
+      discountReason: 'Adjustment',
+    }
+    const expectedConverted = {
+      orderType: 'takeaway',
+      deliveryPolicyState: 'draft',
+      deliveryFee: null,
+      deliveryDecisionRevision: 1,
+    }
+    const expectedEdited = { ...expectedConverted, ...editedFields }
+
+    const acceptedDraft = await draftA1()
+    const destination = a1Destination()
+    signIn(asCashierA())
+    const quoted = await quoteOrder(acceptedDraft.id, { destination })
+    expect(quoted.status).toBe(200)
+    const accepted = await confirmOrder(
+      acceptedDraft.id,
+      confirmation(acceptedDraft, quoted.body, destination, '0.750'),
+    )
+    expect(accepted.status).toBe(200)
+    signIn(asCashierA())
+    const acceptedLeft = await updateOrder(acceptedDraft.id, {
+      expectedUpdatedAt: String(accepted.body.updatedAt),
+      orderType: 'takeaway',
+    })
+    expect(acceptedLeft.status).toBe(200)
+    expect(acceptedLeft.body).toMatchObject(expectedConverted)
+    const acceptedEdited = await updateOrder(acceptedDraft.id, {
+      expectedUpdatedAt: String(acceptedLeft.body.updatedAt),
+      ...editedFields,
+    })
+    expect(acceptedEdited.status).toBe(200)
+    expect(acceptedEdited.body).toMatchObject(expectedEdited)
+    const acceptedRead = await getOrder(acceptedDraft.id)
+    expect(acceptedRead.status).toBe(200)
+    expect(acceptedRead.body).toMatchObject(expectedEdited)
+
+    const manual = await createDelivery(branchA2(), a2Basket(), { deliveryFee: '1.250' })
+    expect(manual.status).toBe(200)
+    const manualId = String(manual.body.id)
+    signIn(asCashierA())
+    const manualLeft = await updateOrder(manualId, {
+      expectedUpdatedAt: String(manual.body.updatedAt),
+      orderType: 'takeaway',
+    })
+    expect(manualLeft.status).toBe(200)
+    expect(manualLeft.body).toMatchObject(expectedConverted)
+    const manualEdited = await updateOrder(manualId, {
+      expectedUpdatedAt: String(manualLeft.body.updatedAt),
+      ...editedFields,
+    })
+    expect(manualEdited.status).toBe(200)
+    expect(manualEdited.body).toMatchObject(expectedEdited)
+    const manualRead = await getOrder(manualId)
+    expect(manualRead.status).toBe(200)
+    expect(manualRead.body).toMatchObject(expectedEdited)
+
+    for (const orderId of [acceptedDraft.id, manualId]) {
+      const stored = await pg.query<{
+        delivery_fee: string | null
+        tip_amount: string
+        discount_type: string | null
+        discount_value: string | null
+        discount_reason: string | null
+      }>(
+        'select delivery_fee, tip_amount, discount_type, discount_value, discount_reason ' +
+          'from restaurant_orders where tenant_id = $1 and id = $2',
+        [f.a.tenantId, orderId],
+      )
+      expect(stored.rows).toEqual([{
+        delivery_fee: null,
+        tip_amount: '1.500',
+        discount_type: 'fixed',
+        discount_value: '0.500',
+        discount_reason: 'Adjustment',
+      }])
+    }
+  })
+
   it('projects the accepted and manual terms on the order read and nothing for drafts', async () => {
     const draft = await draftA1()
     signIn(asCashierA())

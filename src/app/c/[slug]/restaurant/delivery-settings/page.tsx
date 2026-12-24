@@ -9,6 +9,7 @@ import { useCanConfigureDelivery, usePermissionsPending } from '@/hooks/usePermi
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { deliveryPolicyConfigSchema } from '@/lib/validation/schemas/restaurant-delivery'
+import { normalizeDeliveryAmount } from '@/lib/pos/delivery/calc'
 import type { DeliveryDayHours, WeeklyHours } from '@/lib/pos/delivery/types'
 import { DeliveryAreaEditor, type DeliveryAreaDraft } from '@/components/restaurant/DeliveryAreaEditor'
 import {
@@ -64,6 +65,17 @@ interface DraftState {
   exceptions: DeliveryExceptionDraft[]
 }
 
+function normalizeDraftAmount(value: string | null, currency: string): string {
+  if (value === null) return ''
+  const trimmed = value.trim()
+  if (trimmed === '') return ''
+  try {
+    return normalizeDeliveryAmount(trimmed, currency)
+  } catch {
+    return value
+  }
+}
+
 function viewToDraft(view: PolicyView): DraftState {
   return {
     areas: view.areas.map((area) => ({
@@ -71,9 +83,9 @@ function viewToDraft(view: PolicyView): DraftState {
       id: area.id,
       nameAr: area.nameAr,
       nameEn: area.nameEn,
-      fee: area.fee,
-      minimumOrder: area.minimumOrder ?? '',
-      freeDeliveryFrom: area.freeDeliveryFrom ?? '',
+      fee: normalizeDraftAmount(area.fee, view.currency),
+      minimumOrder: normalizeDraftAmount(area.minimumOrder, view.currency),
+      freeDeliveryFrom: normalizeDraftAmount(area.freeDeliveryFrom, view.currency),
       isActive: area.isActive,
     })),
     hours: weeklyHoursToDraft(view.weeklyHours),

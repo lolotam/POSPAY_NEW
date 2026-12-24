@@ -478,8 +478,15 @@ export function evaluateDeliveryQuotation(
       fee,
       confirmed: true,
     })
+    const totalBeforeDelivery = normalizeDeliveryAmount(
+      input.totalBeforeDelivery ?? eligibleAmount,
+      input.currency,
+      'total before delivery',
+    )
     quotation.deliveryFee = calculation.deliveryFee
-    quotation.amountDue = calculation.amountDue
+    quotation.amountDue = calculation.deliveryFee === null
+      ? null
+      : addDeliveryChargeToTotal(totalBeforeDelivery, calculation.deliveryFee, input.currency)
     return finalizeQuotation(quotation, identity, {
       status: 'manual',
       timeZone: quotation.timeZone,
@@ -731,6 +738,7 @@ export interface BranchDeliveryQuotationParams {
   tenantId: string
   branch: { branchId: string; currency: string; timeZone: string | null }
   eligibleAmount: string
+  totalBeforeDelivery?: string
   destination?: DeliveryDecisionDestination | null
   manualFee?: string | null
   orderId?: string | null
@@ -755,6 +763,7 @@ export async function evaluateBranchDeliveryQuotation(
     surface: params.surface,
     currency: params.branch.currency,
     eligibleAmount: params.eligibleAmount,
+    totalBeforeDelivery: params.totalBeforeDelivery,
     policy: source.policy,
     areas: source.areas,
     exceptions: source.exceptions,

@@ -190,6 +190,7 @@ export async function commitDeliveryGuard(
       surface: 'restaurant_orders',
       currency,
       eligibleAmount: priced.eligibleAmount,
+      totalBeforeDelivery: priced.header.total,
       policy: source.policy,
       areas: source.areas,
       exceptions: source.exceptions,

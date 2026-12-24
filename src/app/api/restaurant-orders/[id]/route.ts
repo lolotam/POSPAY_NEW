@@ -739,7 +739,7 @@ export async function PUT(
           deliveryFee: policyClassification
             ? policyClassification.deliveryFee
             : orderType !== 'delivery'
-              ? '0'
+              ? (order.deliveryPolicyState === 'draft' ? null : '0')
               : deliveryFee === undefined
                 ? order.deliveryFee
                 : amount(deliveryFee, currency),

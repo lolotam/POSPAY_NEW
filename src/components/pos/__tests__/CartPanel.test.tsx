@@ -1274,6 +1274,39 @@ describe('CartPanel layout (restaurant register)', () => {
       expect(within(summary).queryByText('Delivery fee')).toBeNull()
       expect(screen.getByTestId('pos-payment')).toBeEnabled()
     })
+
+    it('keeps payment available for a takeaway converted from a governed delivery draft', async () => {
+      const user = userEvent.setup({ delay: null })
+      installFetch()
+      const draft = makeGovernedDraft({
+        deliveryPolicyState: 'draft',
+        deliveryFee: null,
+      })
+      const { props, rerender } = renderRestaurantCart({
+        orderType: 'delivery',
+        deliveryBill: draft,
+        onDeliveryChange: jest.fn(),
+      })
+
+      expect(screen.getByTestId('delivery-quote')).toBeInTheDocument()
+      expect(screen.getByTestId('pos-payment')).toBeDisabled()
+
+      rerender(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel
+            {...props}
+            orderType="takeaway"
+            deliveryBill={{ ...draft, orderType: 'takeaway', deliveryPolicyState: 'draft', deliveryFee: null }}
+          />
+        </CompanyContextProvider>,
+      )
+
+      expect(screen.queryByTestId('delivery-quote')).toBeNull()
+      const pay = screen.getByTestId('pos-payment')
+      expect(pay).toBeEnabled()
+      await user.click(pay)
+      await waitFor(() => expect(props.onOpenPayment).toHaveBeenCalledTimes(1))
+    })
   })
 })
 

@@ -1160,6 +1160,43 @@ describe('kitchen submission refusals', () => {
     expect(await acceptanceAudits(draft.id)).toHaveLength(0)
   })
 
+  it('reports the tip-bearing amount due when a deactivated policy asks for a manual fee', async () => {
+    const draft = await draftA1()
+    const updated = await updateOrder(draft.id, { expectedUpdatedAt: draft.updatedAt, tipAmount: '1.250' })
+    expect(updated.status).toBe(200)
+    const eligibleAmount = String(updated.body.subtotal)
+    const total = String(updated.body.total)
+    expect(eligibleAmount).toBe(f.money.eligibleAmount)
+    expect(total).toBe('7.250')
+    expect(Number(total)).toBeGreaterThan(Number(eligibleAmount))
+    await pg.query(
+      'update restaurant_delivery_policies set is_active = false, revision = 4 where tenant_id = $1 and branch_id = $2',
+      [f.a.tenantId, f.a1.branchId],
+    )
+    const refused = await sendNow(draft.id, String(updated.body.updatedAt))
+    expect(refused.status).toBe(409)
+    expect(refused.body).toMatchObject({
+      error: 'Delivery terms changed',
+      outcome: 'FEE_CHANGED',
+      code: 'DELIVERY_QUOTE_CHANGED',
+      previousDeliveryFee: null,
+      deliveryFee: null,
+      requiresManualFee: true,
+      policyMode: 'manual',
+      policyRevision: null,
+      changedComponents: ['policyMode', 'deliveryFee'],
+      currency: 'KWD',
+      quotation: {
+        eligibleAmount,
+        deliveryFee: '0.000',
+        amountDue: total,
+      },
+    })
+    expect(await orderRow(draft.id)).toMatchObject({ delivery_policy_state: 'draft', delivery_fee: null, delivery_decision_revision: 0 })
+    expect(await kitchenBatchCount(draft.id)).toBe(0)
+    expect(await acceptanceAudits(draft.id)).toHaveLength(0)
+  })
+
   it('refuses to send a draft while an offline action awaits payment verification', async () => {
     const draft = await draftA1()
     await installPendingOffline(draft.id)
