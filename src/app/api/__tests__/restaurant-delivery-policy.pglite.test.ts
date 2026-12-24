@@ -533,25 +533,25 @@ describe('PUT /api/branches/[id]/delivery-policy', () => {
   it.each([
     {
       name: 'negative fee',
-      areas: [salmiya({ id: f.areas.a1Active!.id, fee: '-0.001' })],
+      areas: () => [salmiya({ id: f.areas.a1Active!.id, fee: '-0.001' })],
       code: 'DELIVERY_ZONE_INVALID',
       weeklyHours: undefined,
     },
     {
       name: 'excessive KWD precision',
-      areas: [salmiya({ id: f.areas.a1Active!.id, fee: '0.7501' })],
+      areas: () => [salmiya({ id: f.areas.a1Active!.id, fee: '0.7501' })],
       code: 'DELIVERY_ZONE_INVALID',
       weeklyHours: undefined,
     },
     {
       name: 'free threshold below minimum',
-      areas: [salmiya({ id: f.areas.a1Active!.id, minimumOrder: '3.000', freeDeliveryFrom: '2.000' })],
+      areas: () => [salmiya({ id: f.areas.a1Active!.id, minimumOrder: '3.000', freeDeliveryFrom: '2.000' })],
       code: 'DELIVERY_ZONE_INVALID',
       weeklyHours: undefined,
     },
     {
       name: 'duplicate active coverage',
-      areas: [salmiya({ id: f.areas.a1Active!.id }), salmiya()],
+      areas: () => [salmiya({ id: f.areas.a1Active!.id }), salmiya()],
       code: 'DELIVERY_ZONE_OVERLAP',
       weeklyHours: undefined,
     },
@@ -586,7 +586,7 @@ describe('PUT /api/branches/[id]/delivery-policy', () => {
       expectedRevision: 3,
       isActive: false,
       weeklyHours: weeklyHours ?? standardWeekly(),
-      areas: areas ?? [salmiya({ id: f.areas.a1Active!.id })],
+      areas: areas ? areas() : [salmiya({ id: f.areas.a1Active!.id })],
       ...('calendarExceptions' in extra ? { calendarExceptions: extra.calendarExceptions } : {}),
     })
     expect(response.status).toBe(400)

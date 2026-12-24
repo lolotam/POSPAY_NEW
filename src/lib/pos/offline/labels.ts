@@ -33,7 +33,6 @@ function labels(locale: 'ar' | 'en') {
     const codes=(locale==='ar'?errorsAr:errorsEn).codes
     if(value.startsWith('DELIVERY_')&&Object.hasOwn(codes,value))return codes[value as keyof typeof codes]
     switch (value) {
-      case 'SHIFT_NOT_OPEN':
       case 'INVALID_OPENING':
       case 'SHIFT_CLOSED':
       case 'Shift closed': return errors('OFFLINE_SHIFT_CLOSED')

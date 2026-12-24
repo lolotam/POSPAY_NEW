@@ -298,8 +298,9 @@ describe('delivery access capabilities', () => {
     expect(cashier).toMatchObject({
       canConfigureDelivery: false,
       canOverrideDelivery: false,
-      canDispatchDelivery: false,
+      canDispatchDelivery: true,
     })
+    expect(cashier.permissions.manageRestaurantOrders).toBe(false)
     expect(cashier.allowedOrderTypes).toEqual(expect.arrayContaining(['delivery']))
 
     await setOverride(f.a.tenantId, 'cashier', 'overrideDeliveryRules', true)
@@ -307,8 +308,9 @@ describe('delivery access capabilities', () => {
     expect(grantedCashier).toMatchObject({
       canConfigureDelivery: false,
       canOverrideDelivery: true,
-      canDispatchDelivery: false,
+      canDispatchDelivery: true,
     })
+    expect(grantedCashier.permissions.manageRestaurantOrders).toBe(false)
     expect(grantedCashier.permissions.overrideDeliveryRules).toBe(true)
 
     await setOverride(f.a.tenantId, 'sales_manager', 'takeRestaurantOrders', true)

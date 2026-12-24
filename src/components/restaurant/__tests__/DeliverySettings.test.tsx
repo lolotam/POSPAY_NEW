@@ -17,6 +17,7 @@ jest.mock('@/components/pospay/CompanyScopeGuard', () => ({
 }))
 
 const BRANCH = { id: 'branch-a', name: 'Salmiya Branch', nameAr: 'فرع السالمية', code: 'A1' }
+const AREA_ID = '11111111-1111-4111-8111-111111111111'
 const POLICY_URL = `/api/branches/${BRANCH.id}/delivery-policy`
 
 interface MockResponse {
@@ -41,7 +42,7 @@ function mockFetch(handler: FetchHandler) {
 
 function areaFixture(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'area-1',
+    id: AREA_ID,
     nameAr: 'السالمية',
     nameEn: 'Salmiya',
     normalizedNameAr: 'السالمية',
@@ -225,7 +226,7 @@ describe('delivery settings screen', () => {
       isActive: true,
       areas: [
         expect.objectContaining({
-          id: 'area-1',
+          id: AREA_ID,
           nameAr: 'السالمية',
           nameEn: 'Salmiya',
           fee: '0.750',

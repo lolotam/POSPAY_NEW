@@ -443,10 +443,16 @@ async function setOrderArea(orderId: string, areaId: string): Promise<void> {
 }
 
 async function setOrderSplitActive(orderId: string): Promise<void> {
-  await pg.query(
-    "update restaurant_orders set split_mode = 'equal', split_currency = 'KWD', split_allocation_digest = $1 where tenant_id = $2 and id = $3",
-    ['b'.repeat(64), f.a.tenantId, orderId],
-  )
+  await pg.transaction(async (tx) => {
+    await tx.query(
+      "update restaurant_orders set split_mode = 'equal', split_currency = 'KWD', split_allocation_digest = $1 where tenant_id = $2 and id = $3",
+      ['b'.repeat(64), f.a.tenantId, orderId],
+    )
+    await tx.query(
+      "insert into restaurant_bill_parts (tenant_id, branch_id, order_id, part_no, mode, subtotal, discount_amount, tax_amount, tax_breakdown, tip_amount, delivery_fee, total, created_by) values ($1, $2, $3, 1, 'equal', '6.000', '0.000', '0.000', '[]'::jsonb, '0.000', '0.000', '6.000', $4)",
+      [f.a.tenantId, f.a1.branchId, orderId, f.cashierA.id],
+    )
+  })
 }
 
 function millis(value: string): number {
@@ -815,8 +821,8 @@ describe('explicit confirmation refusals', () => {
     expect(refused.body).toMatchObject({
       outcome: 'REJECTED',
       code: 'DELIVERY_BRANCH_CLOSED',
-      cutoffLocal: null,
-      closingLocal: null,
+      cutoffLocal: '22:30',
+      closingLocal: '23:00',
       nextOpening: { localDate: '2026-12-21', openLocal: '10:00' },
     })
     expect(await acceptanceAudits(draft.id)).toHaveLength(0)
@@ -1795,6 +1801,7 @@ describe('split refusals', () => {
       allocationDigest: 'e'.repeat(64),
       allocatedTotal: '6.750',
       total: '6.750',
+      currency: 'KWD',
       payments: [{ method: 'knet', amount: '6.750', terminalId: 'POS-1', businessDate: '2026-12-20' }],
     }, crypto.randomUUID())
     expect(refused.status).toBe(409)

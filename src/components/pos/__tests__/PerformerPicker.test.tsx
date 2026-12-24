@@ -7,6 +7,12 @@ import { PerformerPicker } from '@/components/pos/PerformerPicker'
 import { CartPanel } from '@/components/pos/CartPanel'
 import type { CartItem, POSBusinessConfig, PerformerShare, StaffOption } from '@/components/pos/types'
 
+// DeliveryQuote imports usePermission, whose role helpers import next/server,
+// which the jsdom runtime has no Request for.
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
+
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
   Element.prototype.scrollIntoView = jest.fn()

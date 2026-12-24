@@ -639,6 +639,7 @@ describe('DeliveryQuote', () => {
       orderId: 'order-1',
       order: draftOrder(),
       initial: { ...ADDRESS_DRAFT, deliveryAreaId: AREA_SALMIYA.id },
+      onConfirmDelivery: jest.fn(),
       onQuoteChange,
     })
 

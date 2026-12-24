@@ -259,25 +259,26 @@ it('accepts an uppercase top-level restaurantOrderId through protection, edit bl
 it('settles a legacy delivery attempt whose terms carry an uppercase order id', async () => {
   const order = await accepted()
   const upperOrderId = order.restaurantOrderId.toUpperCase()
-  const created = await read(await attempt(order.restaurantOrderId)) as {
-    attemptKey: string
-    state: string
-    attemptRevision: number
-    restaurantOrderId?: string
+  const attemptKey = crypto.randomUUID()
+  const legacyTerms = {
+    action: 'protect_payment',
+    operation: 'pos_sale',
+    attemptKey,
+    posOpeningEntryId: f.openings[0].id,
+    currency: 'KWD',
+    total: '6.750',
+    depositApplied: '0',
+    creditAmount: '0',
+    tipAmount: '0',
+    loyaltyPointsRedeemed: 0,
+    payments: [{ method: 'knet', amount: '6.750', terminalId: 'POS-1', businessDate: '2026-12-20' }],
+    sale: { restaurantOrderId: upperOrderId },
   }
-  expect(created).toMatchObject({
-    state: 'pending',
-    attemptRevision: 1,
-    restaurantOrderId: order.restaurantOrderId,
-  })
-  const attemptKey = created.attemptKey
-
   await pg.query(
-    `update pos_payment_attempts
-     set restaurant_order_id = null,
-         terms = jsonb_set(terms, '{sale,restaurantOrderId}', to_jsonb($2::text))
-     where tenant_id = $1 and attempt_key = $3`,
-    [f.a.tenantId, upperOrderId, attemptKey],
+    `insert into pos_payment_attempts
+       (tenant_id, branch_id, attempt_key, actor, terms, amount, currency, state, restaurant_order_id)
+     values ($1, $2, $3, $4, $5::jsonb, '6.750', 'KWD', 'pending', null)`,
+    [f.a.tenantId, f.a1.branchId, attemptKey, f.cashier, JSON.stringify(legacyTerms)],
   )
   expect((await pg.query<{ restaurant_order_id: string | null; legacy_order_id: string | null }>(
     `select restaurant_order_id, terms #>> '{sale,restaurantOrderId}' as legacy_order_id
@@ -293,7 +294,7 @@ it('settles a legacy delivery attempt whose terms carry an uppercase order id', 
   const approved = await read(await protect(request('pos/payment-attempts', 'POST', {
     action: 'record_terminal_evidence',
     attemptKey,
-    expectedAttemptRevision: created.attemptRevision,
+    expectedAttemptRevision: 1,
     terminalId: 'POS-1',
     businessDate: '2026-12-20',
     legIndex: 0,

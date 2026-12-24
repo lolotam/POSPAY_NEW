@@ -13,6 +13,12 @@ import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import SalesPage from '@/app/c/[slug]/sales/page'
 
+// DeliveryQuote imports usePermission, whose role helpers import next/server,
+// which the jsdom runtime has no Request for.
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
+
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), refresh: jest.fn() }),
   useSearchParams: () => new URLSearchParams(),
