@@ -1,4 +1,7 @@
 /** @jest-environment node */
+jest.mock('../delivery/audit', () => ({
+  recordDeliveryPolicyAudit: jest.fn(),
+}))
 import {
   classifyDeliveryPolicyIssues,
   effectiveDeliveryTimeZone,

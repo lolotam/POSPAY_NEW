@@ -112,7 +112,7 @@ function Grant({ quote, onConfirm }: Required<Pick<Props, 'quote' | 'onConfirm'>
             className="min-h-11 rounded bg-pp-primary px-3 text-pp-primary-fg disabled:opacity-50"
             onClick={() => {
               if (!valid || finalFee === null || !navigator.onLine) return
-              onConfirm({ types, reason: reason.trim(), ...(replace && { newFee: finalFee }) }, finalFee)
+              onConfirm({ types: choices.filter(type => types.includes(type)), reason: reason.trim(), ...(replace && { newFee: finalFee }) }, finalFee)
               toggle(false)
             }}>{t('confirm')}</Button>
         </div>

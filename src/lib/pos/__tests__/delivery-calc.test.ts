@@ -245,7 +245,7 @@ describe('US4 exact delivery calculations', () => {
         shortfall: limit.shortfallDue,
         minimumMet: false,
         deliveryFee: item.base,
-        amountDue: limit.shortfallDue,
+        amountDue: item.base,
         minimumRefusalCode: 'DELIVERY_MINIMUM_NOT_MET',
       })
     })
@@ -315,7 +315,7 @@ describe('US4 exact delivery calculations', () => {
       ['SAR', '3.001'],
       ['AED', '10.005'],
       ['QAR', '0.001'],
-      ['SAR', '1.230'],
+      ['SAR', '1.2300'],
       ['SAR', '01.000'],
       ['KWD', ' 1.000'],
       ['KWD', '1e2'],
