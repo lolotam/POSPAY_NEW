@@ -1,10 +1,13 @@
 [phases.setup]
-# Specify Node.js 20 instead of 18
-# Nixpacks configuration for Railway deployment
-# Ensures Node.js 20 is used for Next.js compatibility
+# Node.js 24 LTS matches .github/workflows/ci.yml (node-version: 24) and closes
+# issue #233 (AWS SDK v3 requires Node >= 22 starting January 2027).
+# nodejs_24 bundles npm, so npm-9_x is removed. Pin nixpkgsArchive to a
+# verified nixpkgs commit (2026-12-24, nodejs_24 = 24.24.0 including Dec 2026
+# security fixes, openssl, postgresql_16) so Dokploy's Nixpacks builder resolves
+# nodejs_24 deterministically.
+nixpkgsArchive = "b7b8db55ba69cb53af9ae3a2941a0201251e723c"
 nixPkgs = [
-    "nodejs_20",
-    "npm-9_x",
+    "nodejs_24",
     "openssl",
     "postgresql_16"
 ]
