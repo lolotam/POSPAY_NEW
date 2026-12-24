@@ -261,6 +261,8 @@ export const STALE_RETURN_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'UOM_SUPPLIER_RETURN_OVER_QUANTITY',
   'UOM_CONFIG_STALE',
   'UOM_UNIT_INACTIVE',
+  'UOM_FACTOR_MISMATCH',
+  'UOM_BASE_QTY_MISMATCH',
   'UOM_TOTAL_MISMATCH',
   'REFUND_SPLIT_OVER_CAP',
   'SPLIT_SERIAL_UNAVAILABLE',
@@ -348,6 +350,7 @@ export function reconcileReturnSelections(
   const next: Record<string, ReturnLineSelection> = {}
   for (const line of lines) {
     const existing = current[line.originalLineId]
+    const exhausted = isZeroQuantityText(line.remainingBaseQuantity)
     const eligible = getEligibleReturnUnits(line)
     const matchedExisting = existing
       ? eligible.find(
@@ -359,7 +362,7 @@ export function reconcileReturnSelections(
         ...(existing ?? {}),
         itemUnitId: matchedExisting.itemUnitId,
         unitVersion: matchedExisting.unitVersion,
-        quantity: existing?.quantity ?? '',
+        quantity: exhausted ? '' : (existing?.quantity ?? ''),
       }
       continue
     }
@@ -378,7 +381,7 @@ export function reconcileReturnSelections(
       ...base,
       itemUnitId: fallback ? fallback.itemUnitId : line.originalItemUnitId,
       unitVersion: fallback ? fallback.unitVersion : line.originalUnitVersion,
-      quantity: existing?.quantity ?? '',
+      quantity: exhausted ? '' : (existing?.quantity ?? ''),
     }
   }
   return next
@@ -399,6 +402,7 @@ export function buildReturnPreviewPayload(options: {
   const { kind, lines, selections, refundPayments } = options
   const items: ReturnPreviewRequestLine[] = []
   for (const line of lines) {
+    if (isZeroQuantityText(line.remainingBaseQuantity)) continue
     const selection = selections[line.originalLineId]
     if (!selection || !isValidPositiveDecimalInput(selection.quantity)) continue
     const eligible = getEligibleReturnUnits(line)
@@ -504,6 +508,7 @@ export async function fetchReturnPreview<T extends ReturnPreviewData = ReturnPre
   try {
     body = await response.json()
   } catch {
+    if (signal?.aborted) return { ok: false, aborted: true }
     body = null
   }
   if (!response.ok) {
@@ -603,6 +608,7 @@ export function createReturnPreviewController(
     }
     if (!params.retryRequest) return null
     const next = await params.retryRequest()
+    if (seq !== startSeq) return { ok: false, aborted: true }
     if (!next) return null
     if (typeof next === 'object' && 'ok' in next) {
       return next as ReturnPreviewOutcome<T>

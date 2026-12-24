@@ -548,6 +548,48 @@ describe('US4 FR-050/FR-051/FR-052 return-cart preview helpers', () => {
         }),
       ).toBeNull()
     })
+
+    it('ignores exhausted lines even if selections still hold a positive quantity', () => {
+      const exhaustedLine = makeSaleSourceLine({
+        originalLineId: 'sale-line-1',
+        remainingBaseQuantity: '0.000',
+      })
+      const activeLine = makeSaleSourceLine({
+        originalLineId: 'sale-line-2',
+        remainingBaseQuantity: '5.000',
+      })
+
+      expect(
+        buildReturnPreviewPayload({
+          kind: 'sale',
+          lines: [exhaustedLine],
+          selections: {
+            'sale-line-1': { itemUnitId: 'unit-pcs', unitVersion: 3, quantity: '3' },
+          },
+        }),
+      ).toBeNull()
+
+      expect(
+        buildReturnPreviewPayload({
+          kind: 'sale',
+          lines: [exhaustedLine, activeLine],
+          selections: {
+            'sale-line-1': { itemUnitId: 'unit-pcs', unitVersion: 3, quantity: '3' },
+            'sale-line-2': { itemUnitId: 'unit-pcs', unitVersion: 3, quantity: '2' },
+          },
+        }),
+      ).toEqual({
+        uomContractVersion: 1,
+        items: [
+          {
+            originalSaleItemId: 'sale-line-2',
+            itemUnitId: 'unit-pcs',
+            unitVersion: 3,
+            quantity: '2',
+          },
+        ],
+      })
+    })
   })
 
   describe('parseReturnRefusalResponse & staleness classification', () => {
@@ -555,6 +597,8 @@ describe('US4 FR-050/FR-051/FR-052 return-cart preview helpers', () => {
       for (const code of [
         'RETURN_ITEM_OVER_QUANTITY',
         'UOM_CONFIG_STALE',
+        'UOM_FACTOR_MISMATCH',
+        'UOM_BASE_QTY_MISMATCH',
         'UOM_TOTAL_MISMATCH',
         'REFUND_SPLIT_OVER_CAP',
       ]) {
@@ -691,6 +735,38 @@ describe('US4 FR-050/FR-051/FR-052 return-cart preview helpers', () => {
         aborted: false,
         refusal: { status: 500, code: 'UNKNOWN', stale: false },
       })
+    })
+
+    it('returns aborted when response.json() rejects while signal.aborted is true', async () => {
+      const abortController = new AbortController()
+      const fetchImpl = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          abortController.abort()
+          throw new Error('Body stream aborted')
+        },
+      }) as unknown as Response)
+
+      const outcome = await fetchReturnPreview<SaleReturnPreviewData>({
+        kind: 'sale',
+        documentId: 'sale-1',
+        payload: {
+          uomContractVersion: 1,
+          items: [
+            {
+              originalSaleItemId: 'sale-line-1',
+              itemUnitId: 'unit-pcs',
+              unitVersion: 3,
+              quantity: '3',
+            },
+          ],
+        },
+        signal: abortController.signal,
+        fetchImpl,
+      })
+
+      expect(outcome).toEqual({ ok: false, aborted: true })
     })
   })
 
@@ -849,6 +925,63 @@ describe('US4 FR-050/FR-051/FR-052 return-cart preview helpers', () => {
       expect(await cancelledOutcomePromise).toEqual({ ok: false, aborted: true })
       expect(cancelledRetry).not.toHaveBeenCalled()
     })
+
+    it('refreshAfterRefusal returns aborted when cancel() runs during await retryRequest()', async () => {
+      const fetchImpl = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        mockJsonResponse(makeSalePreview('0.975')),
+      )
+      const controller = createReturnPreviewController({ fetchImpl })
+      const staleRefusal: ReturnPreviewRefusal = {
+        status: 400,
+        code: 'RETURN_ITEM_OVER_QUANTITY',
+        stale: true,
+      }
+      const retryStarted = createDeferred<void>()
+      const pendingRetry = createDeferred<{
+        kind: 'sale'
+        documentId: string
+        payload: {
+          uomContractVersion: 1
+          items: Array<{
+            originalSaleItemId: string
+            itemUnitId: string
+            unitVersion: number
+            quantity: string
+          }>
+        }
+      }>()
+
+      const outcomePromise: Promise<ReturnPreviewOutcome<SaleReturnPreviewData>> =
+        controller.refreshAfterRefusal({
+          refusal: staleRefusal,
+          onRefreshEntitlement: async () => undefined,
+          retryRequest: () => {
+            retryStarted.resolve()
+            return pendingRetry.promise
+          },
+        })
+
+      await retryStarted.promise
+      controller.cancel()
+      pendingRetry.resolve({
+        kind: 'sale',
+        documentId: 'sale-1',
+        payload: {
+          uomContractVersion: 1,
+          items: [
+            {
+              originalSaleItemId: 'sale-line-1',
+              itemUnitId: 'unit-pcs',
+              unitVersion: 3,
+              quantity: '3',
+            },
+          ],
+        },
+      })
+
+      expect(await outcomePromise).toEqual({ ok: false, aborted: true })
+      expect(fetchImpl).not.toHaveBeenCalled()
+    })
   })
 
   describe('selection initialization, reconciliation & preview helpers', () => {
@@ -930,6 +1063,100 @@ describe('US4 FR-050/FR-051/FR-052 return-cart preview helpers', () => {
       expect(reconciled['sale-line-3']).toMatchObject({
         itemUnitId: 'unit-ctn',
         unitVersion: 2,
+        quantity: '',
+      })
+    })
+
+    it('zeroes quantity when a line transitions to remainingBaseQuantity 0.000 (positive/invalid, kept/fallback unit)', () => {
+      const current: Record<string, ReturnLineSelection> = {
+        'sale-line-kept-pos': { itemUnitId: 'unit-pcs', unitVersion: 3, quantity: '3' },
+        'sale-line-kept-invalid': { itemUnitId: 'unit-pcs', unitVersion: 3, quantity: 'abc' },
+        'sale-line-fallback-pos': { itemUnitId: 'unit-box', unitVersion: 1, quantity: '3' },
+        'sale-line-fallback-invalid': { itemUnitId: 'unit-box', unitVersion: 1, quantity: 'abc' },
+      }
+
+      const keptUnits = [
+        makeUnitOption({
+          itemUnitId: 'unit-ctn',
+          unitCode: 'CTN',
+          unitVersion: 2,
+          conversionFactor: '24',
+          isActive: true,
+          isOriginalUnit: true,
+        }),
+        makeUnitOption({
+          itemUnitId: 'unit-pcs',
+          unitCode: 'PCS',
+          unitVersion: 7,
+          conversionFactor: '1',
+          isActive: true,
+        }),
+      ]
+      const fallbackUnits = [
+        makeUnitOption({
+          itemUnitId: 'unit-ctn',
+          unitCode: 'CTN',
+          unitVersion: 4,
+          conversionFactor: '24',
+          isActive: false,
+          isOriginalUnit: true,
+        }),
+        makeUnitOption({
+          itemUnitId: 'unit-box',
+          unitCode: 'BOX',
+          unitVersion: 1,
+          conversionFactor: '6',
+          isActive: false,
+          isOriginalUnit: false,
+        }),
+      ]
+
+      const reconciled = reconcileReturnSelections(
+        [
+          makeSaleSourceLine({
+            originalLineId: 'sale-line-kept-pos',
+            remainingBaseQuantity: '0.000',
+            compatibleUnits: keptUnits,
+          }),
+          makeSaleSourceLine({
+            originalLineId: 'sale-line-kept-invalid',
+            remainingBaseQuantity: '0.000',
+            compatibleUnits: keptUnits,
+          }),
+          makeSaleSourceLine({
+            originalLineId: 'sale-line-fallback-pos',
+            remainingBaseQuantity: '0.000',
+            originalUnitVersion: 4,
+            compatibleUnits: fallbackUnits,
+          }),
+          makeSaleSourceLine({
+            originalLineId: 'sale-line-fallback-invalid',
+            remainingBaseQuantity: '0.000',
+            originalUnitVersion: 4,
+            compatibleUnits: fallbackUnits,
+          }),
+        ],
+        current,
+      )
+
+      expect(reconciled['sale-line-kept-pos']).toEqual({
+        itemUnitId: 'unit-pcs',
+        unitVersion: 7,
+        quantity: '',
+      })
+      expect(reconciled['sale-line-kept-invalid']).toEqual({
+        itemUnitId: 'unit-pcs',
+        unitVersion: 7,
+        quantity: '',
+      })
+      expect(reconciled['sale-line-fallback-pos']).toEqual({
+        itemUnitId: 'unit-ctn',
+        unitVersion: 4,
+        quantity: '',
+      })
+      expect(reconciled['sale-line-fallback-invalid']).toEqual({
+        itemUnitId: 'unit-ctn',
+        unitVersion: 4,
         quantity: '',
       })
     })

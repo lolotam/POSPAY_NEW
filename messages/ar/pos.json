@@ -688,6 +688,7 @@
     "emptyLines": "لم يتم العثور على أصناف قابلة للإرجاع.",
     "loadingPreview": "جارٍ احتساب معاينة المرتجع…",
     "originalSummary": "{qty} {unit} بسعر {price}",
+    "originalUnitPriceSummary": "{unit} بسعر {price}",
     "originalTotal": "الإجمالي الأصلي: {amount}",
     "conversionFactor": "1 {unit} = {factor} {baseUnit}",
     "remainingAllowance": "المتبقي: {qty} {unit}",
@@ -727,6 +728,8 @@
     "refreshingEntitlement": "جارٍ التحديث…",
     "confirmSaleReturn": "تأكيد مرتجع العميل",
     "confirmPurchaseReturn": "تأكيد مرتجع المورد",
+    "confirmSaleReturnAgentPrompt": "اعتماد مرتجع العميل واحتساب المبلغ المسترد",
+    "confirmPurchaseReturnAgentPrompt": "اعتماد مرتجع المورد واحتساب إشعار الدائن",
     "methods": {
       "cash": "نقداً",
       "card": "بطاقة",

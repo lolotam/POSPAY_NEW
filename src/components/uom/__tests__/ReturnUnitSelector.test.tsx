@@ -45,7 +45,10 @@ function mockJsonResponse(body: unknown, status = 200): Response {
 }
 
 // One bridge for the entire file: createAgent has no destroy and retains unmounted nodes as offPage.
-const agent = createAgent()
+let approveAgentConfirm = false
+const agent = createAgent({
+  allow: (step) => !step.confirm || approveAgentConfirm,
+})
 
 beforeAll(() => {
   globalThis.__UI_SDK_STRICT__ = true
@@ -67,6 +70,10 @@ beforeAll(() => {
   const style = document.createElement('style')
   style.textContent = '[popover] { display: block !important }'
   document.head.append(style)
+})
+
+beforeEach(() => {
+  approveAgentConfirm = false
 })
 
 afterEach(() => {
@@ -392,7 +399,9 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
         documentId="sale-100"
         currency="KWD"
         lines={[waterLineCtn, waterLinePcs, waterLineExhausted]}
-        fetchImpl={jest.fn()}
+        fetchImpl={jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          mockJsonResponse(makeSalePreviewResponse('0.975', '21.000')),
+        )}
       />,
     )
 
@@ -676,12 +685,16 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
       mockJsonResponse(makeSalePreviewResponse('0.975', '21.000')),
     )
     const onRefreshEntitlement = jest.fn(async () => undefined)
+    const onPreviewChange = jest.fn((_preview: ReturnPreviewData | null) => undefined)
     const staleRefusal: ReturnPreviewRefusal = {
       status: 400,
       code: 'RETURN_ITEM_OVER_QUANTITY',
       stale: true,
     }
-    const onConfirm = jest.fn(async () => staleRefusal)
+    const onConfirm = jest.fn(
+      async (_args: { request: ReturnPreviewRequestPayload; preview: ReturnPreviewData | null }) =>
+        staleRefusal,
+    )
 
     renderWithIntl(
       <ReturnUnitSelector
@@ -690,6 +703,7 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
         currency="KWD"
         lines={[waterLineCtn]}
         fetchImpl={fetchImpl}
+        onPreviewChange={onPreviewChange}
         onRefreshEntitlement={onRefreshEntitlement}
         onConfirm={onConfirm}
       />,
@@ -708,6 +722,9 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
     })
     const alert = await screen.findByTestId('return-refusal-alert')
     expect(alert).toHaveTextContent('The return quantity exceeds the remaining returnable quantity.')
+    expect(screen.queryByTestId('return-preview-total')).toBeNull()
+    expect(onPreviewChange).toHaveBeenLastCalledWith(null)
+    expect(screen.getByTestId('return-confirm-action')).toBeDisabled()
 
     await user.click(screen.getByTestId('return-refresh-entitlement'))
 
@@ -717,6 +734,271 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
       expect(fetchImpl.mock.calls.length).toBeGreaterThan(callsBeforeConfirm)
     })
     expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.975')
+    expect(screen.getByTestId('return-confirm-action')).toBeEnabled()
+  })
+
+  it('refreshes preview when remainingBaseQuantity changes and clears preview on stale externalRefusal', async () => {
+    const user = userEvent.setup()
+    const fetchImpl = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      mockJsonResponse(makeSalePreviewResponse('0.975', '21.000')),
+    )
+    const onPreviewChange = jest.fn((_preview: ReturnPreviewData | null) => undefined)
+    const onConfirm = jest.fn(
+      async (_args: { request: ReturnPreviewRequestPayload; preview: ReturnPreviewData | null }) =>
+        null,
+    )
+
+    const { rerender } = renderWithIntl(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[waterLineCtn]}
+        fetchImpl={fetchImpl}
+        onPreviewChange={onPreviewChange}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await user.type(screen.getByTestId('return-qty-input-sale-line-1'), '3')
+    await waitFor(() => {
+      expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.975')
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    const updatedLine: ReturnSourceLine = { ...waterLineCtn, remainingBaseQuantity: '4.000' }
+    rerender(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[updatedLine]}
+        fetchImpl={fetchImpl}
+        onPreviewChange={onPreviewChange}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+      expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.975')
+    })
+
+    rerender(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[updatedLine]}
+        externalRefusal={{ status: 409, code: 'CONFLICT', stale: true }}
+        fetchImpl={fetchImpl}
+        onPreviewChange={onPreviewChange}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('return-preview-total')).toBeNull()
+      expect(onPreviewChange).toHaveBeenLastCalledWith(null)
+      expect(screen.getByTestId('return-confirm-action')).toBeDisabled()
+      expect(screen.getByTestId('return-refusal-alert')).toHaveTextContent(
+        'This document changed. Refresh and review the remaining quantities.',
+      )
+    })
+
+    rerender(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[updatedLine]}
+        externalRefusal={null}
+        fetchImpl={fetchImpl}
+        onPreviewChange={onPreviewChange}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(3)
+      expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.975')
+      expect(screen.getByTestId('return-confirm-action')).toBeEnabled()
+    })
+  })
+
+  it('clears stuck invalid quantity when a line becomes exhausted so remaining valid lines preview and confirm', async () => {
+    const user = userEvent.setup()
+    const fetchImpl = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      mockJsonResponse(makeSalePreviewResponse('0.700', '3.000')),
+    )
+    const onConfirm = jest.fn(
+      async (_args: { request: ReturnPreviewRequestPayload; preview: ReturnPreviewData | null }) =>
+        null,
+    )
+    const invalidMessage = 'Enter a positive quantity with up to 6 decimal places.'
+
+    const { rerender } = renderWithIntl(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[waterLineCtn, waterLinePcs]}
+        fetchImpl={fetchImpl}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await user.type(screen.getByTestId('return-qty-input-sale-line-1'), 'abc')
+    await user.type(screen.getByTestId('return-qty-input-sale-line-2'), '2')
+    await waitFor(() => {
+      expect(screen.getByText(invalidMessage)).toBeVisible()
+      expect(screen.getByTestId('return-confirm-action')).toBeDisabled()
+    })
+
+    rerender(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[{ ...waterLineCtn, remainingBaseQuantity: '0.000' }, waterLinePcs]}
+        fetchImpl={fetchImpl}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await waitFor(() => {
+      const line1Input = screen.getByTestId<HTMLInputElement>('return-qty-input-sale-line-1')
+      expect(line1Input.value).toBe('')
+      expect(line1Input).toBeDisabled()
+      expect(line1Input).not.toHaveAttribute('aria-invalid', 'true')
+      expect(screen.queryByText(invalidMessage)).toBeNull()
+      expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.700')
+      expect(screen.getByTestId('return-confirm-action')).toBeEnabled()
+    })
+
+    const lastCall = fetchImpl.mock.calls.at(-1)
+    expect(lastCall).toBeDefined()
+    const body = JSON.parse(String((lastCall![1] as RequestInit).body)) as {
+      items: Array<{ originalSaleItemId: string; quantity: string }>
+    }
+    expect(body.items).toHaveLength(1)
+    expect(body.items[0]).toMatchObject({ originalSaleItemId: 'sale-line-2', quantity: '2' })
+  })
+
+  it('clears parent refusal via onRefusalChange(null) when a later request succeeds after a superseded intermediate request', async () => {
+    const user = userEvent.setup()
+    const secondDeferred = createDeferred<Response>()
+    let callCount = 0
+    const fetchImpl = jest.fn((_input: RequestInfo | URL, _init?: RequestInit) => {
+      callCount += 1
+      if (callCount === 1) {
+        return Promise.resolve(
+          mockJsonResponse({ code: 'RETURN_ITEM_OVER_QUANTITY', error: 'RAW' }, 400),
+        )
+      }
+      if (callCount === 2) {
+        return secondDeferred.promise
+      }
+      return Promise.resolve(mockJsonResponse(makeSalePreviewResponse('0.975', '21.000')))
+    })
+    const onRefusalChange = jest.fn((_refusal: ReturnPreviewRefusal | null) => undefined)
+
+    renderWithIntl(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[waterLineCtn]}
+        fetchImpl={fetchImpl}
+        onRefusalChange={onRefusalChange}
+      />,
+    )
+
+    const qtyInput = screen.getByTestId('return-qty-input-sale-line-1')
+    await user.type(qtyInput, '1')
+    await waitFor(() => {
+      expect(screen.getByTestId('return-refusal-alert')).toBeInTheDocument()
+      expect(onRefusalChange).toHaveBeenLastCalledWith({
+        status: 400,
+        code: 'RETURN_ITEM_OVER_QUANTITY',
+        stale: true,
+      })
+    })
+
+    await user.type(qtyInput, '2')
+    await waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    })
+
+    await user.type(qtyInput, '3')
+    await waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(3)
+      expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.975')
+    })
+
+    expect(screen.queryByTestId('return-refusal-alert')).toBeNull()
+    expect(onRefusalChange).toHaveBeenLastCalledWith(null)
+
+    await act(async () => {
+      secondDeferred.resolve(mockJsonResponse(makeSalePreviewResponse('0.325', '23.000')))
+    })
+  })
+
+  it('clears active postRefusal and notifies onRefusalChange(null) when documentId changes without remounting', async () => {
+    const user = userEvent.setup()
+    const fetchImpl = jest.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      mockJsonResponse(makeSalePreviewResponse('0.975', '21.000')),
+    )
+    const onRefusalChange = jest.fn((_refusal: ReturnPreviewRefusal | null) => undefined)
+    const refusal: ReturnPreviewRefusal = {
+      status: 400,
+      code: 'RETURN_ITEM_OVER_QUANTITY',
+      stale: true,
+    }
+    const onConfirm = jest.fn(
+      async (_args: { request: ReturnPreviewRequestPayload; preview: ReturnPreviewData | null }) =>
+        refusal,
+    )
+
+    const { rerender } = renderWithIntl(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-100"
+        currency="KWD"
+        lines={[waterLineCtn]}
+        fetchImpl={fetchImpl}
+        onRefusalChange={onRefusalChange}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await user.type(screen.getByTestId('return-qty-input-sale-line-1'), '3')
+    await waitFor(() => {
+      expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.975')
+    })
+
+    await user.click(screen.getByTestId('return-confirm-action'))
+    await waitFor(() => {
+      expect(screen.getByTestId('return-refusal-alert')).toBeInTheDocument()
+      expect(onRefusalChange).toHaveBeenLastCalledWith(refusal)
+    })
+
+    rerender(
+      <ReturnUnitSelector
+        kind="sale"
+        documentId="sale-200"
+        currency="KWD"
+        lines={[waterLineCtn]}
+        fetchImpl={fetchImpl}
+        onRefusalChange={onRefusalChange}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('return-refusal-alert')).toBeNull()
+      expect(onRefusalChange).toHaveBeenLastCalledWith(null)
+    })
   })
 
   it('marks invalid client quantities as aria-invalid with a translated error and skips preview fetch', async () => {
@@ -809,6 +1091,9 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
       expect(labels).toContain(expectedLabel)
     }
 
+    const confirmEntry = components.find((entry) => entry.label === confirmLabel)
+    expect(confirmEntry?.confirm).toBe('Submit this customer return and refund calculation')
+
     const unitEntry = components.find((entry) => entry.label === unitLabel)
     if (!unitEntry?.items?.length) {
       throw new Error(`Unit select "${unitLabel}" exposed no items in snapshot`)
@@ -846,6 +1131,13 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
     }
     expect(fetchBody.items[0]).toMatchObject({ itemUnitId: 'unit-pcs', quantity: '3' })
 
+    const deniedConfirm = await agent.act({
+      steps: [{ ref: confirmLabel, action: 'press' }],
+    })
+    expect(deniedConfirm.ok).toBe(false)
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    approveAgentConfirm = true
     const confirmResult = await agent.act({
       steps: [{ ref: confirmLabel, action: 'press' }],
     })

@@ -688,6 +688,7 @@
     "emptyLines": "No returnable lines found.",
     "loadingPreview": "Calculating return preview…",
     "originalSummary": "{qty} {unit} @ {price}",
+    "originalUnitPriceSummary": "{unit} @ {price}",
     "originalTotal": "Original total: {amount}",
     "conversionFactor": "1 {unit} = {factor} {baseUnit}",
     "remainingAllowance": "Remaining: {qty} {unit}",
@@ -727,6 +728,8 @@
     "refreshingEntitlement": "Refreshing…",
     "confirmSaleReturn": "Confirm customer return",
     "confirmPurchaseReturn": "Confirm supplier return",
+    "confirmSaleReturnAgentPrompt": "Submit this customer return and refund calculation",
+    "confirmPurchaseReturnAgentPrompt": "Submit this supplier return and credit calculation",
     "methods": {
       "cash": "Cash",
       "card": "Card",

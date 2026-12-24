@@ -202,12 +202,47 @@ export function ReturnUnitSelector({
   const postRefusalRef = useRef<ReturnPreviewRefusal | null>(postRefusal)
   const previewRefusalRef = useRef<ReturnPreviewRefusal | null>(previewRefusal)
   const externalRefusalRef = useRef<ReturnPreviewRefusal | null>(externalRefusal ?? null)
+  const lastEmittedRefusalRef = useRef<ReturnPreviewRefusal | null>(null)
+  const prevDocumentRef = useRef({ kind, documentId })
+
+  const emitRefusalChange = (next: ReturnPreviewRefusal | null) => {
+    if (next === null && lastEmittedRefusalRef.current === null) return
+    lastEmittedRefusalRef.current = next
+    onRefusalChangeRef.current?.(next)
+  }
 
   useEffect(() => {
     postRefusalRef.current = postRefusal
     previewRefusalRef.current = previewRefusal
     externalRefusalRef.current = externalRefusal ?? null
   }, [postRefusal, previewRefusal, externalRefusal])
+
+  useEffect(() => {
+    if (
+      prevDocumentRef.current.kind === kind &&
+      prevDocumentRef.current.documentId === documentId
+    ) {
+      return
+    }
+    prevDocumentRef.current = { kind, documentId }
+    controller.cancel()
+    postRefusalRef.current = null
+    setPostRefusal(null)
+    previewRefusalRef.current = null
+    setPreviewRefusal(null)
+    setPreview(null)
+    setPreviewKey(null)
+    onPreviewChangeRef.current?.(null)
+    if (
+      postRefusalRef.current === null &&
+      previewRefusalRef.current === null &&
+      externalRefusalRef.current === null
+    ) {
+      emitRefusalChange(null)
+    }
+    // controller is stable via state and emitRefusalChange is ref-backed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, documentId])
 
   useEffect(() => {
     selectionsRef.current = selections
@@ -254,31 +289,52 @@ export function ReturnUnitSelector({
       }),
     [kind, lines, selections, refundPayments],
   )
-  const payloadKey = JSON.stringify({ kind, documentId, refreshNonce, payload })
+  const entitlementKey = lines.map((line) => [
+    line.originalLineId,
+    line.remainingBaseQuantity,
+    line.originalUnitVersion,
+  ])
+  const hasExternalRefusal = externalRefusal != null
+  const payloadKey = JSON.stringify({
+    kind,
+    documentId,
+    refreshNonce,
+    entitlementKey,
+    hasExternalRefusal,
+    payload,
+  })
   const hasFreshPreview = preview !== null && previewKey === payloadKey
 
   useEffect(() => {
+    if (externalRefusal != null) {
+      controller.cancel()
+      setPreview(null)
+      setPreviewKey(null)
+      setPreviewPending(false)
+      previewRefusalRef.current = null
+      setPreviewRefusal(null)
+      onPreviewChangeRef.current?.(null)
+      return
+    }
     if (!payload) {
       controller.cancel()
       setPreview(null)
       setPreviewKey(null)
-      const hadPreviewRefusal = previewRefusalRef.current !== null
       previewRefusalRef.current = null
       setPreviewRefusal(null)
       setPreviewPending(false)
       onPreviewChangeRef.current?.(null)
       if (
-        hadPreviewRefusal &&
         postRefusalRef.current === null &&
+        previewRefusalRef.current === null &&
         externalRefusalRef.current === null
       ) {
-        onRefusalChangeRef.current?.(null)
+        emitRefusalChange(null)
       }
       return
     }
     const requestPayload = payload
     let active = true
-    const hadPreviewRefusal = previewRefusalRef.current !== null
     setPreviewPending(true)
     previewRefusalRef.current = null
     setPreviewRefusal(null)
@@ -294,11 +350,11 @@ export function ReturnUnitSelector({
         setPreviewRefusal(null)
         onPreviewChangeRef.current?.(outcome.data)
         if (
-          hadPreviewRefusal &&
           postRefusalRef.current === null &&
+          previewRefusalRef.current === null &&
           externalRefusalRef.current === null
         ) {
-          onRefusalChangeRef.current?.(null)
+          emitRefusalChange(null)
         }
       } else {
         setPreview(null)
@@ -306,13 +362,13 @@ export function ReturnUnitSelector({
         previewRefusalRef.current = outcome.refusal
         setPreviewRefusal(outcome.refusal)
         onPreviewChangeRef.current?.(null)
-        onRefusalChangeRef.current?.(outcome.refusal)
+        emitRefusalChange(outcome.refusal)
       }
     })()
     return () => {
       active = false
     }
-    // payloadKey serializes kind, documentId, refreshNonce, and payload; controller is stable via ref.
+    // payloadKey serializes kind, documentId, refreshNonce, entitlementKey, hasExternalRefusal, and payload; controller is stable via ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payloadKey])
 
@@ -320,8 +376,10 @@ export function ReturnUnitSelector({
 
   const hasAnyInvalidQty = useMemo(
     () =>
-      lines.some((line) =>
-        isInvalidQuantityInput(selections[line.originalLineId]?.quantity ?? ''),
+      lines.some(
+        (line) =>
+          !isZeroQuantityText(line.remainingBaseQuantity) &&
+          isInvalidQuantityInput(selections[line.originalLineId]?.quantity ?? ''),
       ),
     [lines, selections],
   )
@@ -400,15 +458,14 @@ export function ReturnUnitSelector({
     const next = { ...latest, [line.originalLineId]: { ...current, ...patch } }
     selectionsRef.current = next
     setSelections(next)
-    const hadPostRefusal = postRefusalRef.current !== null
     postRefusalRef.current = null
     setPostRefusal(null)
     if (
-      hadPostRefusal &&
-      externalRefusalRef.current === null &&
-      previewRefusalRef.current === null
+      postRefusalRef.current === null &&
+      previewRefusalRef.current === null &&
+      externalRefusalRef.current === null
     ) {
-      onRefusalChangeRef.current?.(null)
+      emitRefusalChange(null)
     }
     onSelectionsChangeRef.current?.(next)
   }
@@ -438,7 +495,7 @@ export function ReturnUnitSelector({
       const refusal: ReturnPreviewRefusal = { status: 0, code: 'NETWORK_ERROR', stale: false }
       postRefusalRef.current = refusal
       setPostRefusal(refusal)
-      onRefusalChangeRef.current?.(refusal)
+      emitRefusalChange(refusal)
       return
     } finally {
       setRefreshing(false)
@@ -447,7 +504,7 @@ export function ReturnUnitSelector({
     previewRefusalRef.current = null
     setPostRefusal(null)
     setPreviewRefusal(null)
-    onRefusalChangeRef.current?.(null)
+    if (externalRefusalRef.current === null) emitRefusalChange(null)
     setRefreshNonce((value) => value + 1)
   }
 
@@ -459,19 +516,21 @@ export function ReturnUnitSelector({
       previewPending ||
       confirming ||
       hasAnyInvalidQty ||
-      !hasFreshPreview
+      !hasFreshPreview ||
+      activeRefusal !== null
     ) {
       return
     }
     const request = payload
-    setConfirming(true)
-    try {
-      const result = await onConfirm({ request, preview })
-      if (isReturnPreviewRefusal(result)) {
-        postRefusalRef.current = result
-        setPostRefusal(result)
-        onRefusalChangeRef.current?.(result)
-        if (result.stale && onRefreshEntitlementRef.current) {
+    const applyRefusal = async (refusal: ReturnPreviewRefusal) => {
+      postRefusalRef.current = refusal
+      setPostRefusal(refusal)
+      emitRefusalChange(refusal)
+      if (refusal.stale) {
+        setPreview(null)
+        setPreviewKey(null)
+        onPreviewChangeRef.current?.(null)
+        if (onRefreshEntitlementRef.current) {
           try {
             await onRefreshEntitlementRef.current()
           } catch {
@@ -479,18 +538,15 @@ export function ReturnUnitSelector({
           }
         }
       }
-    } catch (error) {
-      const refusal = toThrownRefusal(error)
-      postRefusalRef.current = refusal
-      setPostRefusal(refusal)
-      onRefusalChangeRef.current?.(refusal)
-      if (refusal.stale && onRefreshEntitlementRef.current) {
-        try {
-          await onRefreshEntitlementRef.current()
-        } catch {
-          /* refusal remains visible for manual retry */
-        }
+    }
+    setConfirming(true)
+    try {
+      const result = await onConfirm({ request, preview })
+      if (isReturnPreviewRefusal(result)) {
+        await applyRefusal(result)
       }
+    } catch (error) {
+      await applyRefusal(toThrownRefusal(error))
     } finally {
       setConfirming(false)
     }
@@ -535,8 +591,8 @@ export function ReturnUnitSelector({
               eligibleUnits.find(
                 (option) => option.itemUnitId.toLowerCase() === selection.itemUnitId.toLowerCase(),
               ) ?? eligibleUnits[0]
-            const hasInvalidQty = isInvalidQuantityInput(selection.quantity)
             const exhausted = isZeroQuantityText(line.remainingBaseQuantity)
+            const hasInvalidQty = !exhausted && isInvalidQuantityInput(selection.quantity)
             const previewLine = previewLineIndex.get(line.originalLineId.toLowerCase())
             const lineAmount = previewLine
               ? kind === 'sale'
@@ -564,11 +620,16 @@ export function ReturnUnitSelector({
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-medium text-pp-fg">{line.itemName}</p>
                     <p className="text-xs text-pp-fg-muted">
-                      {t('originalSummary', {
-                        qty: line.originalQuantity ?? '',
-                        unit: line.originalUnitCode,
-                        price: money(unitPrice),
-                      })}
+                      {line.originalQuantity != null && line.originalQuantity.trim() !== ''
+                        ? t('originalSummary', {
+                            qty: line.originalQuantity.trim(),
+                            unit: line.originalUnitCode,
+                            price: money(unitPrice),
+                          })
+                        : t('originalUnitPriceSummary', {
+                            unit: line.originalUnitCode,
+                            price: money(unitPrice),
+                          })}
                     </p>
                     {lineTotal !== null && lineTotal !== '' && (
                       <p className="text-xs text-pp-fg-muted">
@@ -634,7 +695,7 @@ export function ReturnUnitSelector({
                       <SelectTrigger
                         data-testid={`return-unit-trigger-${line.originalLineId}`}
                         aria-label={t('unitLabel', { line: lineLabel })}
-                        className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-3 py-2 text-start text-sm text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-primary disabled:opacity-50"
+                        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-pp-md border border-pp-border bg-pp-surface px-3 py-2 text-start text-sm text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-primary disabled:opacity-50"
                       >
                         <SelectValue />
                         <ChevronDown
@@ -894,13 +955,19 @@ export function ReturnUnitSelector({
             <Button
               type="button"
               data-testid="return-confirm-action"
+              data-agent-confirm={
+                kind === 'sale'
+                  ? t('confirmSaleReturnAgentPrompt')
+                  : t('confirmPurchaseReturnAgentPrompt')
+              }
               disabled={
                 disabled ||
                 previewPending ||
                 confirming ||
                 hasAnyInvalidQty ||
                 !payload ||
-                !hasFreshPreview
+                !hasFreshPreview ||
+                activeRefusal !== null
               }
               onClick={() => {
                 void handleConfirm()
