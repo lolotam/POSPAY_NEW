@@ -2379,7 +2379,8 @@ export async function POST(request: NextRequest) {
 
           // Calculate payment amounts using final totals
           const totalAmount = finalTotal
-          const creditUsed = moneyNumber(creditAmount || 0, currency)
+          const requestedCredit = moneyNumber(creditAmount || 0, currency)
+          let creditUsed = requestedCredit
           const appointment = parsed.data.appointment
           const appointmentSaleId = appointment ? randomUUID() : undefined
           const checkout = appointment && appointmentSaleId ? await prepareDepositCheckout(db, session, scopeOf(session), {
@@ -2451,6 +2452,28 @@ export async function POST(request: NextRequest) {
           const cashCardAmount = tenderPlan
             ? moneyNumber(tenderPlan.moneyTotal, currency)
             : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
+          // 033 FR-012: on eligible legacy single-tender sales only, cap applied
+          // store credit at the unpaid balance after deposit and eligible tender so
+          // excess credit is never consumed or posted into negative receivables.
+          // Excludes returns, tenderPlan, paymentAttempt, new gift-card sales,
+          // gift_card tender, and non-cash booking settlements.
+          const hasGiftCardItem = tenantItems.some((item) => item.isGiftCard)
+          const isLegacySingleTenderSale =
+            !isReturn &&
+            !tenderPlan &&
+            !paymentAttempt &&
+            (!checkout || effectivePaymentMethod === 'cash') &&
+            effectivePaymentMethod !== 'gift_card' &&
+            !hasGiftCardItem &&
+            requestedCredit > 0
+          if (isLegacySingleTenderSale) {
+            const remainingBill = subMoney(tenderTotal, cashCardAmount, currency)
+            if (compareMoney(remainingBill, '0', currency) <= 0) {
+              creditUsed = 0
+            } else if (compareMoney(requestedCredit, remainingBill, currency) > 0) {
+              creditUsed = moneyNumber(remainingBill, currency)
+            }
+          }
           // The deposit of the appointment is money of the customer that was
           // collected before the sale: it is part of what was paid.
           const totalPaid = moneyNumber(addMoney(addMoney(cashCardAmount, creditUsed, currency), appliedDeposit, currency), currency)
@@ -2509,7 +2532,7 @@ export async function POST(request: NextRequest) {
 
           // Store credit can only be used or added against a customer account; without one the
           // payment would be recorded but never debited (or the overpayment would vanish)
-          if (!customerId && (creditUsed > 0 || (addOverpaymentToCredit && overpayment > 0))) {
+          if (!customerId && (requestedCredit > 0 || (addOverpaymentToCredit && overpayment > 0))) {
             return NextResponse.json({ error: 'A customer is required to use or add store credit' }, { status: 400 })
           }
 
@@ -6169,11 +6192,11 @@ export async function POST(request: NextRequest) {
     // Station 4.5: a refusal of the commission posting. The transaction was
     // rolled back with everything it wrote.
     if (error instanceof SalonPostingError) {
-      if (error.code === 'NO_PLAN') {
+      if (error.code === 'NO_PLAN' || error.code === 'NO_SALARY') {
         return NextResponse.json({
           error: error.message,
-          code: 'NO_PLAN',
-          reason: 'NO_PLAN',
+          code: error.code,
+          reason: error.code,
           lineId: error.details.lineId ?? null,
           userId: error.details.userId ?? null,
         }, { status: 409 })

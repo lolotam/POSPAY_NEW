@@ -11,7 +11,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
@@ -102,6 +102,7 @@ const USER_OWNER = 'dddd1111-1111-4111-8111-111111114701'
 const USER_STYLIST_A = 'dddd2222-2222-4222-8222-111111114702'
 const USER_STYLIST_B = 'dddd3333-3333-4333-8333-111111114703'
 const USER_NO_PLAN = 'dddd4444-4444-4444-8444-111111114704'
+const USER_NO_SALARY = 'dddd5555-5555-4555-8555-111111114705'
 
 const CUSTOMER_ID = 'eeee1111-1111-4111-8111-111111114701'
 const SERVICE_ITEM_ID = 'ffff1111-1111-4111-8111-111111114701'
@@ -109,6 +110,8 @@ const SERVICE_ITEM_ID = 'ffff1111-1111-4111-8111-111111114701'
 const PLAN_ID = '9999aaaa-1111-4111-8111-111111114701'
 const VERSION_A = '9999bbbb-1111-4111-8111-111111114702'
 const VERSION_B = '9999cccc-1111-4111-8111-111111114703'
+const PLAN_SALARY_MULTIPLE_ID = '9999aaaa-1111-4111-8111-111111114705'
+const VERSION_SALARY_MULTIPLE = '9999bbbb-1111-4111-8111-111111114705'
 
 // Owner decision A of 2026-12-11: a sale that takes cash needs the open shift
 // of the cashier, so the fixture opens one register and one shift per branch
@@ -122,6 +125,20 @@ function planBody(bps: number): CommissionPlanWire {
   return {
     base: { enabled: true, calc: { kind: 'PCT', bps } },
     tiers: { enabled: false },
+    package_sale: { enabled: false },
+    commissionableLines: 'services',
+  }
+}
+
+function salaryMultiplePlanBody(): CommissionPlanWire {
+  return {
+    base: { enabled: false },
+    tiers: {
+      enabled: true,
+      mode: 'MARGINAL',
+      accumulator: 'AMOUNT',
+      steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '1.00' }, calc: { kind: 'PCT', bps: 1000 } }],
+    },
     package_sale: { enabled: false },
     commissionableLines: 'services',
   }
@@ -690,6 +707,187 @@ describe('station 4.5 step 5: POST /api/sales posts the salon commission (PGlite
     expect(state.entries).toEqual([])
     expect(state.keys).toEqual([])
     expect(state.periods).toEqual([])
+  })
+
+  it('refuses a salary-multiple tier with 409 NO_SALARY and writes nothing, then posts after an explicit zero monthly salary', async () => {
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.users).values({
+        id: USER_NO_SALARY,
+        tenantId: TENANT_ID,
+        email: 'nosalary@s45.test',
+        passwordHash: 'h',
+        fullName: 'Stylist No Salary',
+        role: 'cashier',
+        accessMode: 'company',
+        isActive: true,
+      })
+      await tx.insert(schema.commissionPlans).values({
+        id: PLAN_SALARY_MULTIPLE_ID,
+        tenantId: TENANT_ID,
+        name: 'Salary multiple plan',
+        plan: salaryMultiplePlanBody(),
+      })
+      await tx.insert(schema.commissionPlanVersions).values({
+        id: VERSION_SALARY_MULTIPLE,
+        tenantId: TENANT_ID,
+        planId: PLAN_SALARY_MULTIPLE_ID,
+        userId: USER_NO_SALARY,
+        version: 1,
+        effectiveFrom: '2020-01-01',
+        plan: salaryMultiplePlanBody(),
+      })
+    })
+
+    let acceptedSaleId: string | null = null
+    const refusalKey = '11111111-1111-4111-8111-111111114820'
+    try {
+      const payload = () => salePayload({
+        cartItems: [
+          {
+            itemId: SERVICE_ITEM_ID,
+            name: 'Blowout',
+            quantity: 1,
+            unitPrice: 10,
+            discount: 0,
+            performers: [{ userId: USER_NO_SALARY, shareBps: 10000 }],
+          },
+        ],
+      })
+      const readCounts = () => withoutTenant(async (tx) => ({
+        sales: (await tx.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))).length,
+        saleItems: (await tx.select().from(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))).length,
+        payments: (await tx.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))).length,
+        entries: (await tx
+          .select()
+          .from(schema.salonCommissionEntries)
+          .where(eq(schema.salonCommissionEntries.tenantId, TENANT_ID))).length,
+        periods: (await tx
+          .select()
+          .from(schema.salonCommissionPeriods)
+          .where(eq(schema.salonCommissionPeriods.tenantId, TENANT_ID))).length,
+        idempotencyKeys: await tx
+          .select({
+            scope: schema.idempotencyKeys.scope,
+            key: schema.idempotencyKeys.key,
+          })
+          .from(schema.idempotencyKeys)
+          .where(eq(schema.idempotencyKeys.tenantId, TENANT_ID)),
+        documentCounters: await tx
+          .select({
+            series: schema.documentCounters.series,
+            lastValue: schema.documentCounters.lastValue,
+          })
+          .from(schema.documentCounters)
+          .where(eq(schema.documentCounters.tenantId, TENANT_ID)),
+      }))
+
+      const before = await readCounts()
+      const refused = await createSale(
+        makeRequest('http://localhost/api/sales', payload(), {
+          'Idempotency-Key': refusalKey,
+        }),
+      )
+
+      expect(refused.status).toBe(409)
+      const body = (await refused.json()) as {
+        error: string
+        code: string
+        reason: string
+        lineId: string
+        userId: string
+      }
+      expect(body).toMatchObject({
+        code: 'NO_SALARY',
+        reason: 'NO_SALARY',
+        lineId: expect.any(String),
+        userId: USER_NO_SALARY,
+      })
+      expect(Object.keys(body).sort()).toEqual(['code', 'error', 'lineId', 'reason', 'userId'])
+      expect(body.error).not.toMatch(/\d/)
+
+      const afterRefusal = await readCounts()
+      expect(afterRefusal).toEqual(before)
+      expect(afterRefusal.idempotencyKeys).toEqual([])
+      expect(afterRefusal.idempotencyKeys.filter((row) => row.key === refusalKey)).toEqual([])
+      expect(afterRefusal.documentCounters).toEqual(before.documentCounters)
+      expect(afterRefusal).toEqual({
+        sales: 0,
+        saleItems: 0,
+        payments: 0,
+        entries: 0,
+        periods: 0,
+        idempotencyKeys: [],
+        documentCounters: [],
+      })
+
+      await withoutTenant(async (tx) => {
+        await tx.insert(schema.employeeProfiles).values({
+          tenantId: TENANT_ID,
+          userId: USER_NO_SALARY,
+          employmentStatus: 'active',
+          baseSalary: '0.000',
+          salaryFrequency: 'monthly',
+        })
+      })
+
+      const accepted = await createSale(
+        makeRequest('http://localhost/api/sales', payload(), {
+          'Idempotency-Key': refusalKey,
+        }),
+      )
+      expect(accepted.status).toBe(200)
+      acceptedSaleId = ((await accepted.json()) as { id: string }).id
+
+      const posted = await withoutTenant(async (tx) => ({
+        periods: await tx
+          .select()
+          .from(schema.salonCommissionPeriods)
+          .where(and(
+            eq(schema.salonCommissionPeriods.tenantId, TENANT_ID),
+            eq(schema.salonCommissionPeriods.userId, USER_NO_SALARY),
+          )),
+        entries: await tx
+          .select()
+          .from(schema.salonCommissionEntries)
+          .where(and(
+            eq(schema.salonCommissionEntries.tenantId, TENANT_ID),
+            eq(schema.salonCommissionEntries.userId, USER_NO_SALARY),
+          )),
+      }))
+      expect(posted.periods).toHaveLength(1)
+      expect(posted.periods[0].salaryBasis).toBe('0.000')
+      expect(posted.entries).toHaveLength(1)
+      expect(posted.entries[0].kind).toBe('earn')
+      expect(posted.entries[0].userId).toBe(USER_NO_SALARY)
+      expect(posted.entries[0].commissionAmount).toBe('1.000')
+    } finally {
+      await withoutTenant(async (tx) => {
+        if (acceptedSaleId) {
+          await tx.delete(schema.salonCommissionEntries)
+            .where(eq(schema.salonCommissionEntries.sourceSaleId, acceptedSaleId))
+          await tx.delete(schema.saleItemPerformers)
+            .where(eq(schema.saleItemPerformers.userId, USER_NO_SALARY))
+          await tx.delete(schema.saleItems).where(eq(schema.saleItems.saleId, acceptedSaleId))
+          await tx.delete(schema.payments).where(eq(schema.payments.saleId, acceptedSaleId))
+          await tx.delete(schema.sales).where(eq(schema.sales.id, acceptedSaleId))
+        }
+        await tx.delete(schema.idempotencyKeys).where(and(
+          eq(schema.idempotencyKeys.tenantId, TENANT_ID),
+          eq(schema.idempotencyKeys.key, refusalKey),
+        ))
+        await tx.delete(schema.salonCommissionEntries)
+          .where(eq(schema.salonCommissionEntries.userId, USER_NO_SALARY))
+        await tx.delete(schema.salonCommissionPeriods)
+          .where(eq(schema.salonCommissionPeriods.userId, USER_NO_SALARY))
+        await tx.delete(schema.employeeProfiles)
+          .where(eq(schema.employeeProfiles.userId, USER_NO_SALARY))
+        await tx.delete(schema.commissionPlanVersions)
+          .where(eq(schema.commissionPlanVersions.id, VERSION_SALARY_MULTIPLE))
+        await tx.delete(schema.commissionPlans)
+          .where(eq(schema.commissionPlans.id, PLAN_SALARY_MULTIPLE_ID))
+        await tx.delete(schema.users).where(eq(schema.users.id, USER_NO_SALARY))
+      })
+    }
   })
 
   it('fails the checkout atomically when the company has no activation record', async () => {
