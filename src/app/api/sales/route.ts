@@ -5760,7 +5760,10 @@ export async function POST(request: NextRequest) {
                   amountPaid: glAmountPaid,
                   creditAmount: saleCreditAmount,
                   creditAllocations,
-                  overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
+                  // 033 FR-013: forward retained overpayment credited to Customer Advances on
+                  // mixed gift-card sales as well, so net AR stays 0.000 and the advance
+                  // liability is booked once without changing gift-card value.
+                  overpaymentCredit: !isReturn && overpaymentCredited > 0
                     ? overpaymentCredited
                     : undefined,
                   costOfGoodsSold: totalCOGS,
