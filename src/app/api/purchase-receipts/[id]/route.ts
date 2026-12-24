@@ -406,8 +406,9 @@ export async function DELETE(
       )
 
       for (const item of receiptItems) {
-        if (!item.purchaseOrderItemId) continue
-        const poLine = structuredPoState?.lines.find(line => line.id.toLowerCase() === item.purchaseOrderItemId.toLowerCase())
+        const purchaseOrderItemId = item.purchaseOrderItemId
+        if (!purchaseOrderItemId) continue
+        const poLine = structuredPoState?.lines.find(line => line.id.toLowerCase() === purchaseOrderItemId.toLowerCase())
         if (!poLine) continue
         const prevBase = mills(poLine.receivedBaseQuantity ?? '0')
         const subtractBase = mills(item.baseQuantityReceived ?? item.quantityReceived)
@@ -416,7 +417,7 @@ export async function DELETE(
         poLine.receivedBaseQuantity = formatBaseQuantity(newBase)
         poLine.receivedQuantity = projection(newBase, poLine.conversionFactor ?? '1')
         await applyPoItemMutation({
-          id: item.purchaseOrderItemId,
+          id: purchaseOrderItemId,
           kind: 'structured',
           receivedBaseQuantity: poLine.receivedBaseQuantity,
           receivedQuantity: poLine.receivedQuantity,
