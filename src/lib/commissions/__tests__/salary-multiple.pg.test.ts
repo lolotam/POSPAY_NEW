@@ -757,6 +757,10 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
       [fix.tenantId, fix.userId],
     )
 
+    // Temporarily disable only unrelated tenant_usage counter triggers on the sale tables
+    // so sale 2 reaches salon_commission_periods FOR NO KEY UPDATE instead of serializing
+    // on tenant_usage during INSERT INTO public.sales. All 0158 commission constraint triggers
+    // remain enabled.
     const FREEZE_INSTANT = '2026-10-15T10:00:05.000Z'
     const sale1AtGate = deferred()
     const releaseSale1 = deferred()
@@ -773,13 +777,38 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
       return FREEZE_INSTANT
     })
 
-    // Sale 1 holds salon_commission_periods FOR NO KEY UPDATE and employee_profiles FOR SHARE
-    // when paused at sampleOperationClock.
-    const sale1PidPromise = nextConnectedPid()
-    const sale1Promise = track(postSalonSale(fix, '590.000', FIXED_INSTANT))
-
+    const disabledUsageTriggers: Array<{ tbl: string; trg: string; mode: string }> = []
+    let sale1Promise: Promise<Settled<SalonPostingResult>> | undefined
     let sale2Promise: Promise<Settled<SalonPostingResult>> | undefined
+    let testPassed = false
     try {
+      const usageTriggers = await r.admin.query<{ tbl: string; trg: string; mode: string }>(
+        `SELECT c.relname AS tbl, t.tgname AS trg, t.tgenabled AS mode
+           FROM pg_trigger t
+           JOIN pg_class c ON c.oid = t.tgrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_proc p ON p.oid = t.tgfoid
+          WHERE n.nspname = 'public'
+            AND c.relname IN ('sales', 'sale_items', 'sale_item_performers')
+            AND NOT t.tgisinternal
+            AND p.proname IN ('update_tenant_usage_count', 'track_storage_bytes')
+            AND t.tgenabled <> 'D'
+          ORDER BY c.relname, t.tgname`,
+      )
+      for (const row of usageTriggers.rows) {
+        if (!/^[a-z_][a-z0-9_]*$/.test(row.tbl) || !/^[a-z_][a-z0-9_]*$/.test(row.trg)) {
+          throw new Error(`Unexpected trigger identifier: ${row.tbl}.${row.trg}`)
+        }
+        await r.admin.query(`ALTER TABLE public."${row.tbl}" DISABLE TRIGGER "${row.trg}"`)
+        disabledUsageTriggers.push(row)
+      }
+      expect(disabledUsageTriggers.length).toBeGreaterThan(0)
+
+      // Sale 1 holds salon_commission_periods FOR NO KEY UPDATE and employee_profiles FOR SHARE
+      // when paused at sampleOperationClock.
+      const sale1PidPromise = nextConnectedPid()
+      sale1Promise = track(postSalonSale(fix, '590.000', FIXED_INSTANT))
+
       await awaitLockOrHolderExit(sale1AtGate.promise, sale1Promise, 'sale 1 holding period and profile locks')
       const sale1Pid = await awaitWaiterPid(sale1PidPromise, sale1Promise, 'sale 1 pid')
 
@@ -805,31 +834,48 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
       expect(sale1Result.value.entries[0]?.commissionMinor).toBe(BigInt(0))
       if (!sale2Result.ok) throw sale2Result.error
       expect(sale2Result.value.entries[0]?.commissionMinor).toBe(BigInt(2000))
+
+      expect(clockSampleCalls).toBe(1)
+      const period = await r.admin.query<{
+        salary_basis: string | null
+        salary_profile_id: string | null
+        salary_sampled_at: string | null
+        qualifying_amount: string
+        last_seq: string
+      }>(
+        `SELECT salary_basis::text, salary_profile_id, salary_sampled_at::text, qualifying_amount::text, last_seq::text
+           FROM public.salon_commission_periods
+          WHERE tenant_id = $1 AND user_id = $2 AND tier_month = '2026-10-01'::date`,
+        [fix.tenantId, fix.userId],
+      )
+      expect(period.rows[0]?.salary_basis).toBe('300.000')
+      expect(period.rows[0]?.salary_profile_id).toBe(fix.profileId)
+      const sampledAt = period.rows[0]?.salary_sampled_at
+      expect(sampledAt).not.toBeNull()
+      expect(new Date(sampledAt ?? '').toISOString()).toBe(FREEZE_INSTANT)
+      expect(period.rows[0]?.qualifying_amount).toBe('620.000')
+      expect(period.rows[0]?.last_seq).toBe('2')
+      testPassed = true
     } finally {
       releaseSale1.resolve()
-      await sale1Promise
+      if (sale1Promise) await sale1Promise
       if (sale2Promise) await sale2Promise
+      const cleanupErrors: unknown[] = []
+      for (const row of [...disabledUsageTriggers].reverse()) {
+        const enableClause =
+          row.mode === 'A'
+            ? 'ENABLE ALWAYS TRIGGER'
+            : row.mode === 'R'
+              ? 'ENABLE REPLICA TRIGGER'
+              : 'ENABLE TRIGGER'
+        const enableRes = await track(
+          r.admin.query(`ALTER TABLE public."${row.tbl}" ${enableClause} "${row.trg}"`),
+        )
+        if (!enableRes.ok) cleanupErrors.push(enableRes.error)
+      }
+      if (testPassed && cleanupErrors.length > 0) {
+        throw cleanupErrors[0]
+      }
     }
-
-    expect(clockSampleCalls).toBe(1)
-    const period = await r.admin.query<{
-      salary_basis: string | null
-      salary_profile_id: string | null
-      salary_sampled_at: string | null
-      qualifying_amount: string
-      last_seq: string
-    }>(
-      `SELECT salary_basis::text, salary_profile_id, salary_sampled_at::text, qualifying_amount::text, last_seq::text
-         FROM public.salon_commission_periods
-        WHERE tenant_id = $1 AND user_id = $2 AND tier_month = '2026-10-01'::date`,
-      [fix.tenantId, fix.userId],
-    )
-    expect(period.rows[0]?.salary_basis).toBe('300.000')
-    expect(period.rows[0]?.salary_profile_id).toBe(fix.profileId)
-    const sampledAt = period.rows[0]?.salary_sampled_at
-    expect(sampledAt).not.toBeNull()
-    expect(new Date(sampledAt ?? '').toISOString()).toBe(FREEZE_INSTANT)
-    expect(period.rows[0]?.qualifying_amount).toBe('620.000')
-    expect(period.rows[0]?.last_seq).toBe('2')
   }, TIMEOUT_MS)
 })
