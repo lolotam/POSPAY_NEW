@@ -57,6 +57,8 @@ export const FORBIDDEN_LIVE_CREDENTIAL_ENV_VARS = [
   'PAYMENT_SECRETS_KEY',
   'PAYMENT_SECRETS_KEY_VERSION',
   'PAYMENT_SECRETS_KEY_PREVIOUS',
+  // Cron / internal
+  'CRON_SECRET',
   // R2 / S3 (public + private)
   'R2_ENDPOINT',
   'R2_ACCESS_KEY_ID',
@@ -124,6 +126,133 @@ export function getClosurePaymentSecretsKey(
     )
   }
   return trimmed
+}
+
+const EPHEMERAL_CRON_SECRET_ENV = 'SALON_CLOSURE_EPHEMERAL_CRON_SECRET'
+export const CLOSURE_CRON_SECRET_HEX_RE = /^[a-f0-9]{64}$/
+
+/**
+ * Reads and validates the ephemeral cron secret used by the isolated closure
+ * server. The secret must be exactly 64 hexadecimal characters. Never includes
+ * the value in a thrown error.
+ */
+export function getClosureCronSecret(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const trimmed = (env[EPHEMERAL_CRON_SECRET_ENV] ?? '').trim()
+  if (trimmed === '') {
+    throw new Error(
+      `${EPHEMERAL_CRON_SECRET_ENV} is required and must be 64 hexadecimal characters.`,
+    )
+  }
+  if (!CLOSURE_CRON_SECRET_HEX_RE.test(trimmed)) {
+    throw new Error(`${EPHEMERAL_CRON_SECRET_ENV} must be exactly 64 hexadecimal characters.`)
+  }
+  return trimmed
+}
+
+export function ensureClosureCronSecret(): string {
+  if ((process.env[EPHEMERAL_CRON_SECRET_ENV] ?? '').trim() === '') {
+    process.env[EPHEMERAL_CRON_SECRET_ENV] = randomBytes(32).toString('hex')
+  }
+  return getClosureCronSecret(process.env)
+}
+
+const UNPRIVILEGED_PORT_MIN = 1024
+const UNPRIVILEGED_PORT_SPAN = 65535 - UNPRIVILEGED_PORT_MIN + 1
+const DEFAULT_R2_MOCK_PORT_OFFSET = 18104 - SALON_CLOSURE_DEFAULT_PORT
+const R2_MOCK_LITERAL_RE = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/i
+const R2_MOCK_OS_ENV_KEYS = [
+  'PATH',
+  'Path',
+  'PATHEXT',
+  'SystemRoot',
+  'COMSPEC',
+  'WINDIR',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'NODE_ENV',
+] as const
+
+/**
+ * Starts the loopback R2 mock endpoint automatically only when neither an
+ * explicit mock endpoint nor any ambient `R2_*` configuration is present.
+ * Ambient `R2_*` variables are left untouched so `resolveSalonClosureBoundary`
+ * still fails closed on live storage configuration.
+ */
+export function ensureClosureR2MockEndpoint(): void {
+  if (
+    (process.env.SALON_CLOSURE_R2_MOCK_ENDPOINT ?? '').trim() === '' &&
+    R2_ENV_VARS.every((key) => (process.env[key] ?? '').trim() === '')
+  ) {
+    const rawAppPort = (process.env.SALON_CLOSURE_PORT ?? '').trim()
+    const parsedAppPort = /^\d+$/.test(rawAppPort) ? Number(rawAppPort) : SALON_CLOSURE_DEFAULT_PORT
+    const appPort =
+      Number.isInteger(parsedAppPort) && parsedAppPort >= UNPRIVILEGED_PORT_MIN && parsedAppPort <= 65535
+        ? parsedAppPort
+        : SALON_CLOSURE_DEFAULT_PORT
+    const mockPort =
+      UNPRIVILEGED_PORT_MIN +
+      ((((appPort - UNPRIVILEGED_PORT_MIN + DEFAULT_R2_MOCK_PORT_OFFSET) % UNPRIVILEGED_PORT_SPAN) +
+        UNPRIVILEGED_PORT_SPAN) %
+        UNPRIVILEGED_PORT_SPAN)
+    process.env.SALON_CLOSURE_R2_MOCK_ENDPOINT = `http://127.0.0.1:${mockPort}`
+  }
+}
+
+/**
+ * Minimal environment for the standalone R2 mock process: OS runtime keys only,
+ * plus the loopback endpoint. Never forwards ambient secrets, PG, or R2 values.
+ */
+export function buildR2MockWebServerEnv(
+  endpoint: string,
+  sourceEnv: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const key of R2_MOCK_OS_ENV_KEYS) {
+    const value = sourceEnv[key]
+    if (typeof value === 'string') env[key] = value
+  }
+  env.SALON_CLOSURE_R2_MOCK_ENDPOINT = endpoint
+  return env
+}
+
+function toSingleQuotedShellJsLiteral(value: string): string {
+  if (/[\r\n"`$%]/.test(value)) {
+    throw new Error('R2 mock command arguments must not contain quotes, shell metacharacters, or line breaks.')
+  }
+  const normalized = value.replace(/\\/g, '/').replace(/'/g, "\\'")
+  return `'${normalized}'`
+}
+
+/**
+ * Builds a `node -e` launcher that spawns `salon-r2-mock.mjs` with a clean
+ * environment composed only of basic OS runtime variables plus the loopback
+ * mock endpoint. Needed because Playwright merges `webServer.env` on top of
+ * ambient `process.env`, so the child would otherwise inherit PG/secrets.
+ */
+export function buildR2MockCommand(r2MockScriptPath: string, r2MockEndpoint: string): string {
+  const scriptLiteral = toSingleQuotedShellJsLiteral(r2MockScriptPath)
+  const endpointLiteral = toSingleQuotedShellJsLiteral(r2MockEndpoint)
+  const statements = [
+    "const cp=require('node:child_process'),os=require('node:os');",
+    `const keys=${toSingleQuotedJsList(R2_MOCK_OS_ENV_KEYS)};`,
+    'const cleanEnv={};',
+    "for(const k of keys){if(typeof process.env[k]==='string')cleanEnv[k]=process.env[k];}",
+    `cleanEnv.SALON_CLOSURE_R2_MOCK_ENDPOINT=${endpointLiteral};`,
+    `const child=cp.spawn(process.execPath,[${scriptLiteral}],{stdio:'inherit',env:cleanEnv});`,
+    "const stop=(s)=>{if(child.killed===false)child.kill(s);};",
+    "process.on('SIGINT',()=>stop('SIGINT'));",
+    "process.on('SIGTERM',()=>stop('SIGTERM'));",
+    "child.on('error',(e)=>{console.error(e);process.exit(1);});",
+    "child.on('exit',(code,signal)=>{if(signal){const n=128+((os.constants.signals[signal])||15);try{process.kill(process.pid,signal);}catch{}process.exit(n);}process.exit(code===null?1:code);});",
+  ]
+  return `node -e "${statements.join(' ')}"`
 }
 
 const R2_MOCK_CONFIG = {
@@ -1407,10 +1536,25 @@ export function resolveSalonClosureBoundary(
   const appMode = parseClosureAppMode(env)
 
   const rawR2Mock = (env.SALON_CLOSURE_R2_MOCK_ENDPOINT ?? '').trim()
-  const r2MockEndpoint =
-    rawR2Mock !== ''
-      ? assertLoopbackHttpOrigin(rawR2Mock, 'SALON_CLOSURE_R2_MOCK_ENDPOINT').origin
-      : null
+  let r2MockEndpoint: string | null = null
+  if (rawR2Mock !== '') {
+    const r2Match = R2_MOCK_LITERAL_RE.exec(rawR2Mock)
+    const r2Port = r2Match !== null ? Number(r2Match[1]) : NaN
+    if (r2Match === null || !Number.isInteger(r2Port) || r2Port < 1 || r2Port > 65535) {
+      throw new Error(
+        'SALON_CLOSURE_R2_MOCK_ENDPOINT must be a literal http://127.0.0.1:<port> origin.',
+      )
+    }
+    const parsedR2Mock = assertLoopbackHttpOrigin(rawR2Mock, 'SALON_CLOSURE_R2_MOCK_ENDPOINT', {
+      ipv4LoopbackOnly: true,
+    })
+    if (parsedR2Mock.hostname !== '127.0.0.1') {
+      throw new Error(
+        'SALON_CLOSURE_R2_MOCK_ENDPOINT must be a literal http://127.0.0.1:<port> origin.',
+      )
+    }
+    r2MockEndpoint = `http://127.0.0.1:${r2Port}`
+  }
 
   const rawDbUrl = (env.SALON_CLOSURE_DATABASE_URL ?? '').trim()
   const rawPrivilegedDbUrl = (env.SALON_CLOSURE_PRIVILEGED_DATABASE_URL ?? '').trim()
@@ -1438,7 +1582,11 @@ export function resolveSalonClosureBoundary(
     }
   }
   if (r2MockEndpoint !== null) {
-    originSet.add(r2MockEndpoint)
+    const r2MockOrigin = new URL(r2MockEndpoint).origin
+    originSet.add(r2MockOrigin)
+    if (r2MockEndpoint !== r2MockOrigin) {
+      originSet.add(r2MockEndpoint)
+    }
   }
 
   const rawSubdomainUrl = (getEnvCaseInsensitive(env, 'E2E_SALON_SUBDOMAIN_URL') ?? '').trim()
@@ -1567,6 +1715,7 @@ export function assertClosureRuntimeReady(
 export function buildTransportGuardSource(
   mocks: SalonClosureMockBindings,
   allowedOrigins: readonly string[],
+  r2MockOrigin: string | null = null,
 ): string {
   const gatewaysJson = JSON.stringify(
     REAL_GATEWAY_BASES.map(({ provider, base }) => {
@@ -1592,9 +1741,12 @@ export function buildTransportGuardSource(
     `const MOCK_ENDPOINTS = ${endpointsJson};`,
     `const ALLOWED_ORIGINS = new Set(${allowedOriginsJson});`,
     `const GATEWAYS = ${gatewaysJson};`,
+    `const R2_MOCK_ORIGIN = ${JSON.stringify(r2MockOrigin)};`,
     'const MAX_REDIRECTS = 10;',
     'const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);',
     "const SAFE_REWRITE_KEYS = ['method', 'headers', 'auth', 'timeout', 'signal', 'maxHeaderSize', 'joinDuplicateHeaders'];",
+    'const OrigHttpAgent = http.Agent;',
+    'const trustedR2Agent = R2_MOCK_ORIGIN ? new OrigHttpAgent({ keepAlive: false }) : null;',
     'const origFetch = globalThis.fetch;',
     'const origHttpRequest = http.request;',
     'const origHttpGet = http.get;',
@@ -1732,12 +1884,12 @@ export function buildTransportGuardSource(
     '    })();',
     '  };',
     '}',
-    'function assertNoConnectionOverrides(opts) {',
+    'function assertNoConnectionOverrides(opts, allowAgentOverride) {',
     "  if (!opts || typeof opts !== 'object') return;",
     "  if (opts.socketPath) throw new Error('CLOSURE_EGRESS_BLOCKED: socketPath');",
     "  if (opts.lookup) throw new Error('CLOSURE_EGRESS_BLOCKED: lookup');",
     "  if (opts.createConnection) throw new Error('CLOSURE_EGRESS_BLOCKED: createConnection');",
-    "  if (opts.agent !== undefined && opts.agent !== false) throw new Error('CLOSURE_EGRESS_BLOCKED: agent');",
+    "  if (!allowAgentOverride && opts.agent !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: agent');",
     "  if (opts.localAddress !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: localAddress');",
     "  if (opts.localPort !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: localPort');",
     "  if (opts.hints !== undefined) throw new Error('CLOSURE_EGRESS_BLOCKED: hints');",
@@ -1800,7 +1952,7 @@ export function buildTransportGuardSource(
     '  } else {',
     "    throw new Error('CLOSURE_EGRESS_BLOCKED: invalid request target');",
     '  }',
-    '  assertNoConnectionOverrides(merged);',
+    '  assertNoConnectionOverrides(merged, true);',
     '  const proto = merged.protocol ? String(merged.protocol) : defaultProtocol;',
     "  const fallbackPort = (merged.defaultPort !== undefined && merged.defaultPort !== null && String(merged.defaultPort) !== '') ? String(merged.defaultPort) : '';",
     "  const hp = parseHostAndPort(merged, 'localhost', fallbackPort);",
@@ -1824,6 +1976,9 @@ export function buildTransportGuardSource(
     '    const args = Array.prototype.slice.call(arguments);',
     '    const target = parseNodeTarget(args, defaultProtocol);',
     '    const decision = classifyUrl(target.parsed);',
+    '    const hasAgentOption = target.merged.agent !== undefined;',
+    "    const isTrustedR2 = decision.action === 'allow' && R2_MOCK_ORIGIN !== null && defaultProtocol === 'http:' && decision.url.protocol === 'http:' && decision.url.origin === R2_MOCK_ORIGIN;",
+    "    if (hasAgentOption && !isTrustedR2) throw new Error('CLOSURE_EGRESS_BLOCKED: agent');",
     "    if (decision.action === 'allow') {",
     '      const normalized = Object.assign({}, target.merged);',
     '      delete normalized.host;',
@@ -1833,6 +1988,7 @@ export function buildTransportGuardSource(
     '      normalized.hostname = dest.hostname;',
     '      normalized.port = decision.url.port;',
     '      normalized.path = dest.path;',
+    '      if (hasAgentOption && isTrustedR2) normalized.agent = trustedR2Agent;',
     '      if (target.cb) {',
     '        return origSelfMethod.call(this, normalized, target.cb);',
     '      }',
@@ -1908,6 +2064,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'TAP_MODE',
     'UPAYMENTS_MODE',
     'SALON_CLOSURE_R2_MOCK_ENDPOINT',
+    'SALON_CLOSURE_EPHEMERAL_CRON_SECRET',
     'NEXT_FONT_GOOGLE_MOCKED_RESPONSES',
   ]
   const bootStatements = [
@@ -1927,7 +2084,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "okOr((env.SALON_CLOSURE_PROVIDER_MOCK_MODE||'').trim()==='loopback','SALON_CLOSURE_PROVIDER_MOCK_MODE=loopback required');",
     "['SALON_CLOSURE_MYFATOORAH_MOCK_URL','SALON_CLOSURE_TAP_MOCK_URL','SALON_CLOSURE_UPAYMENTS_MOCK_URL'].forEach((k)=>{okOr(ne(k)&&isLb(env[k].trim())!==null,'Invalid mock URL: '+k);});",
     `const r2v=${toSingleQuotedJsList(R2_ENV_VARS)},amb=${toSingleQuotedJsList(FORBIDDEN_AMBIENT_PG_ENV_VARS)};`,
-    'const lr=/^PAYMENT_SECRETS_KEY(_VERSION|_PREVIOUS)?$|(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
+    'const lr=/^CRON_SECRET$|^PAYMENT_SECRETS_KEY(_VERSION|_PREVIOUS)?$|(MYFATOORAH|TAP|UPAYMENTS)_(SANDBOX_|LIVE_)?(API_KEY|API_TOKEN|SECRET_KEY|WEBHOOK_SECRET|PUBLIC_KEY)|PAYMENT_WEBHOOK_SECRET|RESEND_API_KEY|SMTP_(HOST|USER|PASS|PASSWORD|URL)|TWILIO_(ACCOUNT_SID|AUTH_TOKEN|API_KEY|API_SECRET|FROM_NUMBER)|(NEXT_PUBLIC_)?SENTRY_(DSN|AUTH_TOKEN)|(MYFATOORAH|TAP|UPAYMENTS).*_LIVE_/i;',
     'const live=Object.keys(env).filter((k)=>lr.test(k)&&ne(k));',
     "okOr(live.length===0,'Live creds: '+live.join(','));",
     "const ms=['MYFATOORAH_MODE','TAP_MODE','UPAYMENTS_MODE'].filter((k)=>ne(k)&&env[k].trim().toLowerCase()==='live');",
@@ -1935,12 +2092,17 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "const ek=(env.SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY||'').trim(),eb=Buffer.from(ek,'base64');",
     "okOr(ek.length>0&&/^[A-Za-z0-9+/]+={0,2}$/.test(ek),'Bad ephemeral payment key');",
     "okOr(eb.length===32,'Ephemeral key not 32 bytes');",
+    "const ec=(env.SALON_CLOSURE_EPHEMERAL_CRON_SECRET||'').trim();",
+    "okOr(/^[a-f0-9]{64}$/.test(ec),'Bad ephemeral cron secret');",
     "const r2Mock=(env.SALON_CLOSURE_R2_MOCK_ENDPOINT||'').trim(),r2Set=r2v.filter(ne);",
     "okOr(r2Mock.length>0||r2Set.length===0,'R2 vars without mock: '+r2Set.join(','));",
     'if(r2Mock.length>0){',
+    'const r2m=/^http:\\/\\/127\\.0\\.0\\.1:(\\d{1,5})\\/?$/i.exec(r2Mock),r2p=r2m?Number(r2m[1]):0;',
+    "okOr(r2m!==null&&Number.isInteger(r2p)&&r2p>=1&&r2p<=65535,'Invalid R2 mock URL');",
     'const p=isLb(r2Mock);',
-    "okOr(p!==null,'Invalid R2 mock URL');",
-    `okOr(env.R2_ENDPOINT===p.origin&&env.R2_PUBLIC_URL===p.origin&&env.R2_BUCKET_NAME==='${R2_MOCK_CONFIG.publicBucket}'&&env.R2_PRIVATE_BUCKET_NAME==='${R2_MOCK_CONFIG.privateBucket}'&&env.R2_ACCESS_KEY_ID==='${R2_MOCK_CONFIG.accessKeyId}'&&env.R2_SECRET_ACCESS_KEY==='${R2_MOCK_CONFIG.secretAccessKey}'&&env.R2_PRIVATE_ACCESS_KEY_ID==='${R2_MOCK_CONFIG.privateAccessKeyId}'&&env.R2_PRIVATE_SECRET_ACCESS_KEY==='${R2_MOCK_CONFIG.privateSecretAccessKey}','R2 env mismatch');`,
+    "okOr(p!==null&&p.hostname==='127.0.0.1','Invalid R2 mock URL');",
+    "const r2Exp='http://127.0.0.1:'+r2p;",
+    `okOr(env.R2_ENDPOINT===r2Exp&&env.R2_PUBLIC_URL===r2Exp&&env.R2_BUCKET_NAME==='${R2_MOCK_CONFIG.publicBucket}'&&env.R2_PRIVATE_BUCKET_NAME==='${R2_MOCK_CONFIG.privateBucket}'&&env.R2_ACCESS_KEY_ID==='${R2_MOCK_CONFIG.accessKeyId}'&&env.R2_SECRET_ACCESS_KEY==='${R2_MOCK_CONFIG.secretAccessKey}'&&env.R2_PRIVATE_ACCESS_KEY_ID==='${R2_MOCK_CONFIG.privateAccessKeyId}'&&env.R2_PRIVATE_SECRET_ACCESS_KEY==='${R2_MOCK_CONFIG.privateSecretAccessKey}','R2 env mismatch');`,
     '}',
     'const ambSet=amb.filter(ne);',
     "okOr(ambSet.length===0,'Ambient PG: '+ambSet.join(','));",
@@ -1967,7 +2129,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'for(const k of allow){if(isS(k))cleanEnv[k]=env[k];}',
     'if(r2Mock.length>0){for(const k of r2v){if(isS(k))cleanEnv[k]=env[k];}}',
     "cleanEnv.E2E_SALON_SUBDOMAIN_URL='';",
-    "cleanEnv.PAYMENT_SECRETS_KEY=ek;cleanEnv.PAYMENT_SECRETS_KEY_VERSION='1';",
+    "cleanEnv.PAYMENT_SECRETS_KEY=ek;cleanEnv.PAYMENT_SECRETS_KEY_VERSION='1';cleanEnv.CRON_SECRET=ec;",
     "cleanEnv.NODE_OPTIONS='--require '+dq+absPosix+dq;",
     'cleanEnv.NEXT_FONT_GOOGLE_MOCKED_RESPONSES=fontMock;',
     `const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next'),child=spawn(process.execPath,[nextBin,'${appMode}',${appMode === 'dev' ? "'--webpack'," : ''}'-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
@@ -2030,7 +2192,11 @@ function buildWebServerEnv(
     TEST_BASE_URL: boundary.baseURL,
     SALON_CLOSURE_ISOLATED: '1',
     SALON_CLOSURE_EGRESS_DENY_PROOF: (sourceEnv.SALON_CLOSURE_EGRESS_DENY_PROOF ?? '').trim(),
-    SALON_CLOSURE_GUARD_CODE: buildTransportGuardSource(boundary.mocks, boundary.allowedOrigins),
+    SALON_CLOSURE_GUARD_CODE: buildTransportGuardSource(
+      boundary.mocks,
+      boundary.allowedOrigins,
+      boundary.r2MockEndpoint !== null ? new URL(boundary.r2MockEndpoint).origin : null,
+    ),
     SALON_CLOSURE_PREFLIGHT_CODE: buildClosureDatabasePreflightSource(),
     SALON_CLOSURE_STORAGE_DIR: boundary.storageDir,
     SALON_CLOSURE_PROVIDER_MOCK_MODE: boundary.mocks.mode,
@@ -2042,6 +2208,7 @@ function buildWebServerEnv(
     UPAYMENTS_MODE: 'sandbox',
     SALON_CLOSURE_R2_MOCK_ENDPOINT: boundary.r2MockEndpoint ?? '',
     SALON_CLOSURE_EPHEMERAL_PAYMENT_SECRETS_KEY: getClosurePaymentSecretsKey(sourceEnv),
+    SALON_CLOSURE_EPHEMERAL_CRON_SECRET: getClosureCronSecret(sourceEnv),
     NEXT_FONT_GOOGLE_MOCKED_RESPONSES: googleFontsMockFile,
   })
 
@@ -2067,8 +2234,20 @@ function ensureClosurePaymentSecretsKey(): string {
 }
 
 ensureClosurePaymentSecretsKey()
+ensureClosureCronSecret()
+ensureClosureR2MockEndpoint()
 const boundary = resolveSalonClosureBoundary(process.env)
 process.env.TEST_BASE_URL = boundary.baseURL
+
+const r2MockEndpoint = boundary.r2MockEndpoint
+const nextWebServer = {
+  cwd: REPO_ROOT,
+  command: buildWebServerCommand(boundary.port, boundary.appMode),
+  url: `${boundary.baseURL}/api/health`,
+  reuseExistingServer: false,
+  timeout: 120_000,
+  env: buildWebServerEnv(boundary, process.env),
+}
 
 export default defineConfig({
   testDir: './tests',
@@ -2109,6 +2288,8 @@ export default defineConfig({
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase4-closure\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]deposits\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]stations-48-410-t089\.spec\.ts$/,
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]staff-file-t096\.spec\.ts$/,
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]leave-overtime-t097\.spec\.ts$/,
       ],
       use: { ...devices['Desktop Chrome'] },
       timeout: 300_000,
@@ -2128,12 +2309,21 @@ export default defineConfig({
       timeout: 180_000,
     },
   ],
-  webServer: {
-    cwd: REPO_ROOT,
-    command: buildWebServerCommand(boundary.port, boundary.appMode),
-    url: `${boundary.baseURL}/api/health`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-    env: buildWebServerEnv(boundary, process.env),
-  },
+  webServer:
+    r2MockEndpoint !== null
+      ? [
+          {
+            cwd: REPO_ROOT,
+            command: buildR2MockCommand(
+              path.resolve(REPO_ROOT, 'e2e/scripts/salon-r2-mock.mjs'),
+              r2MockEndpoint,
+            ),
+            url: `${r2MockEndpoint}/__mock/health`,
+            reuseExistingServer: false,
+            timeout: 30_000,
+            env: buildR2MockWebServerEnv(r2MockEndpoint, process.env),
+          },
+          nextWebServer,
+        ]
+      : nextWebServer,
 })

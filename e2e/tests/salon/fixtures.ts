@@ -160,6 +160,11 @@ export const CONTROL_SNAPSHOT_TABLES = [
   'leave_types',
   'leave_allowances',
   'leave_dates',
+  'leave_decision_notices',
+  'leave_movements',
+  'leave_events',
+  'leave_approval_grants',
+  'overtime_decisions',
   'attendance_records',
   'attendance_policies',
   'attendance_shift_definitions',
@@ -168,6 +173,7 @@ export const CONTROL_SNAPSHOT_TABLES = [
   'service_booking_buffers',
   'service_appointment_lines',
   'service_appointment_events',
+  'account_notifications',
   'activity_logs',
 ] as const
 
@@ -1629,14 +1635,30 @@ export async function captureControlCompanySnapshot(
         )
       }
 
-      const whereColumn = table === 'tenants' ? 'id' : 'tenant_id'
-      const result = await client.query<{ row_json: string }>(
-        `SELECT row_to_json(t)::text AS row_json
-         FROM public."${table}" AS t
-         WHERE t."${whereColumn}" = $1
-         ORDER BY row_to_json(t)::text ASC`,
-        [tenantId],
-      )
+      const result =
+        table === 'account_notifications'
+          ? await client.query<{ row_json: string }>(
+              `SELECT row_to_json(t)::text AS row_json
+               FROM public."account_notifications" AS t
+               WHERE (t.metadata->>'tenantId') = $1::uuid::text
+                  OR t.id IN (
+                    SELECT sdr.notification_id FROM public.staff_document_reminders AS sdr
+                    WHERE sdr.tenant_id = $1::uuid AND sdr.notification_id IS NOT NULL
+                  )
+                  OR t.id IN (
+                    SELECT ldn.notification_id FROM public.leave_decision_notices AS ldn
+                    WHERE ldn.tenant_id = $1::uuid AND ldn.notification_id IS NOT NULL
+                  )
+               ORDER BY row_to_json(t)::text ASC`,
+              [tenantId],
+            )
+          : await client.query<{ row_json: string }>(
+              `SELECT row_to_json(t)::text AS row_json
+               FROM public."${table}" AS t
+               WHERE t."${table === 'tenants' ? 'id' : 'tenant_id'}" = $1
+               ORDER BY row_to_json(t)::text ASC`,
+              [tenantId],
+            )
 
       const tableHash = createHash('sha256')
       for (const row of result.rows) {
