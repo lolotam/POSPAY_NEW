@@ -238,7 +238,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
                     <tr>
                       <td className="px-4 py-2">{t('mySalarySlipDetail.commission')}</td>
                       <td className="px-4 py-2 font-mono text-pp-fg-muted">
-                        <bdi dir="ltr">COMM</bdi>
+                        <bdi dir="ltr">{'COMM'}</bdi>
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
                         <bdi dir="ltr">{fmt(slip.commissionAmount, currency)}</bdi>
@@ -292,7 +292,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
                     <tr>
                       <td className="px-4 py-2">{t('mySalarySlipDetail.advanceRecovery')}</td>
                       <td className="px-4 py-2 font-mono text-pp-fg-muted">
-                        <bdi dir="ltr">ADV</bdi>
+                        <bdi dir="ltr">{'ADV'}</bdi>
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
                         <bdi dir="ltr">{fmt(slip.advanceDeduction, currency)}</bdi>
@@ -303,7 +303,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
                     <tr>
                       <td className="px-4 py-2">{t('mySalarySlipDetail.advanceRemaining')}</td>
                       <td className="px-4 py-2 font-mono text-pp-fg-muted">
-                        <bdi dir="ltr">ADV</bdi>
+                        <bdi dir="ltr">{'ADV'}</bdi>
                       </td>
                       <td className="px-4 py-2 text-end font-medium">
                         <bdi dir="ltr">{fmt(slip.advanceRemainingBalance, currency)}</bdi>

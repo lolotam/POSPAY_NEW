@@ -191,8 +191,8 @@ const LABELS: Record<PayslipLocale, Labels> = {
   },
 }
 
-function resolveFontPaths(fontsDir: string): Record<FontKey, string> {
-  const paths = {} as Record<FontKey, string>
+function loadFontBuffers(fontsDir: string): Record<FontKey, Buffer> {
+  const buffers = {} as Record<FontKey, Buffer>
   for (const key of FONT_KEYS) {
     const [folder, file] = FONT_FILES[key]
     const fullPath = path.join(fontsDir, folder, file)
@@ -205,9 +205,13 @@ function resolveFontPaths(fontsDir: string): Record<FontKey, string> {
     if (!isFile) {
       throw new PayslipPdfError(`Missing payslip font: ${folder}/${file}`)
     }
-    paths[key] = fullPath
+    try {
+      buffers[key] = fs.readFileSync(fullPath)
+    } catch (error) {
+      throw new PayslipPdfError(`Failed to read payslip font: ${folder}/${file}`, error)
+    }
   }
-  return paths
+  return buffers
 }
 
 function isArabicCodePoint(codePoint: number): boolean {
@@ -258,7 +262,7 @@ class PayslipRenderer {
     doc: PDFKit.PDFDocument,
     projection: PayslipProjection,
     locale: PayslipLocale,
-    fontPaths: Record<FontKey, string>,
+    fontBuffers: Record<FontKey, Buffer>,
   ) {
     this.doc = doc
     this.projection = projection
@@ -271,10 +275,10 @@ class PayslipRenderer {
     this.bottomLimit = doc.page.height - PAGE_MARGIN - 26
     this.y = PAGE_MARGIN
 
-    doc.registerFont('arRegular', fontPaths.arRegular)
-    doc.registerFont('arBold', fontPaths.arBold)
-    doc.registerFont('enRegular', fontPaths.enRegular)
-    doc.registerFont('enBold', fontPaths.enBold)
+    doc.registerFont('arRegular', fontBuffers.arRegular)
+    doc.registerFont('arBold', fontBuffers.arBold)
+    doc.registerFont('enRegular', fontBuffers.enRegular)
+    doc.registerFont('enBold', fontBuffers.enBold)
 
     const fontInfo = {} as Record<FontKey, FontMetrics>
     for (const key of FONT_KEYS) {
@@ -935,7 +939,7 @@ export async function renderPayslipPdf(
   opts: { fontsDir?: string } = {},
 ): Promise<Buffer> {
   const fontsDir = opts.fontsDir ?? path.join(process.cwd(), 'public', 'fonts')
-  const fontPaths = resolveFontPaths(fontsDir)
+  const fontBuffers = loadFontBuffers(fontsDir)
 
   return await new Promise<Buffer>((resolve, reject) => {
     let settled = false
@@ -954,7 +958,7 @@ export async function renderPayslipPdf(
         size: 'A4',
         margin: PAGE_MARGIN,
         bufferPages: true,
-        font: fontPaths.enRegular,
+        font: '',
         info: {
           Title: locale === 'ar'
             ? `قسيمة الراتب ${projection.slipNo}`
@@ -986,7 +990,7 @@ export async function renderPayslipPdf(
         }
       })
 
-      const renderer = new PayslipRenderer(doc, projection, locale, fontPaths)
+      const renderer = new PayslipRenderer(doc, projection, locale, fontBuffers)
       renderer.render()
       doc.end()
     } catch (error) {

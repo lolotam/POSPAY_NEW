@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { Suspense, useEffect, useRef } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Suspense } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 import { assertTouchTargets } from '@/components/attendance/test-support'
@@ -53,6 +53,7 @@ jest.mock('next/link', () => ({
 
 jest.mock('@/hooks', () => ({
   useRealtimeDocument: (_resourceType: string, resourceId: string | null, fetchFn: () => void) => {
+    const { useEffect, useRef } = jest.requireActual<typeof import('react')>('react')
     const fnRef = useRef(fetchFn)
     useEffect(() => {
       fnRef.current = fetchFn
@@ -111,38 +112,42 @@ function getExpectedPdfCopy(locale: Locale) {
   return getStaffMessages(locale).payslipPdf
 }
 
-function renderWithIntl(node: React.ReactNode, locale: Locale, role: SessionRole) {
+async function renderWithIntl(node: React.ReactNode, locale: Locale, role: SessionRole) {
   mockRole = role
-  return render(
-    <NextIntlClientProvider
-      locale={locale}
-      messages={{
-        staff: getStaffMessages(locale),
-        ui: locale === 'ar' ? arUi : enUi,
-      }}
-      timeZone="UTC"
-    >
-      <CompanyContextProvider
-        value={{
-          userId: 'user-1',
-          tenantId: 'tenant-1',
-          tenantSlug: 'salon-a',
-          tenantName: 'Al Noor Salon',
-          businessType: 'salon',
-          role,
-          isOwner: role === 'owner',
-          currency: 'KWD',
-          dateFormat: 'YYYY-MM-DD',
-          timeFormat: '24h',
-          locale,
+  let rendered!: ReturnType<typeof render>
+  await act(async () => {
+    rendered = render(
+      <NextIntlClientProvider
+        locale={locale}
+        messages={{
+          staff: getStaffMessages(locale),
+          ui: locale === 'ar' ? arUi : enUi,
         }}
+        timeZone="UTC"
       >
-        <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
-          <Suspense fallback={null}>{node}</Suspense>
-        </div>
-      </CompanyContextProvider>
-    </NextIntlClientProvider>,
-  )
+        <CompanyContextProvider
+          value={{
+            userId: 'user-1',
+            tenantId: 'tenant-1',
+            tenantSlug: 'salon-a',
+            tenantName: 'Al Noor Salon',
+            businessType: 'salon',
+            role,
+            isOwner: role === 'owner',
+            currency: 'KWD',
+            dateFormat: 'YYYY-MM-DD',
+            timeFormat: '24h',
+            locale,
+          }}
+        >
+          <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+            <Suspense fallback={null}>{node}</Suspense>
+          </div>
+        </CompanyContextProvider>
+      </NextIntlClientProvider>,
+    )
+  })
+  return rendered
 }
 
 function makeMyQuickstartSlip(locale: Locale): MySalarySlipDetail {
@@ -431,7 +436,7 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
       const slip = makeMyQuickstartSlip(locale)
       fetchMock.mockResolvedValueOnce(jsonResponse(slip))
 
-      renderWithIntl(
+      await renderWithIntl(
         <MySalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
         locale,
         'cashier',
@@ -481,7 +486,7 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
         .mockResolvedValueOnce(jsonResponse(slip))
         .mockResolvedValueOnce(pdfResponse(`payslip-${slip.slipNo}-${locale}.pdf`))
 
-      renderWithIntl(
+      await renderWithIntl(
         <MySalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
         locale,
         'cashier',
@@ -513,7 +518,7 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
         .mockRejectedValueOnce(new TypeError('Network failed'))
         .mockResolvedValueOnce(pdfResponse(`payslip-${slip.slipNo}-${locale}.pdf`))
 
-      renderWithIntl(
+      await renderWithIntl(
         <MySalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
         locale,
         'cashier',
@@ -560,7 +565,7 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
         )
         .mockResolvedValueOnce(pdfResponse(`payslip-${slip.slipNo}-${locale}.pdf`))
 
-      renderWithIntl(
+      await renderWithIntl(
         <SalarySlipDetailPage params={Promise.resolve({ slug: 'salon-a', id: SLIP_ID })} />,
         locale,
         'owner',
