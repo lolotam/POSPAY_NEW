@@ -578,8 +578,11 @@ const reconciliationAllocationSchema = z.object({
   referenceNumber: z.string().max(100).optional(),
   allocatedAmount: positiveCurrencySchema,
 }).refine(
-  data => !!(data.paymentEntryId || data.sourceJeItemId),
-  { message: 'Either paymentEntryId or sourceJeItemId is required' }
+  // Station layaway-cash (R10, source selection): a line carries exactly one
+  // source. Both or neither is refused for the whole batch, before any
+  // allocation: the server never prefers one source over the other.
+  data => !!data.paymentEntryId !== !!data.sourceJeItemId,
+  { message: 'Exactly one of paymentEntryId or sourceJeItemId is required' }
 )
 
 export const paymentReconciliationReconcileSchema = z.object({
