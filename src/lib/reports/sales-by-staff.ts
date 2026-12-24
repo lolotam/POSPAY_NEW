@@ -27,6 +27,7 @@
 // saleTaxIsInclusive below).
 
 import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm'
+import { salesPeriod, type SalesDates } from './sales-period'
 import { saleItemPerformers, saleItems, sales, users } from '@/lib/db/schema'
 import { fromMinor, toMinor } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
@@ -176,27 +177,20 @@ function saleTaxIsInclusive(row: Record<string, unknown>, currency: string): boo
 export async function getSalesByStaff(
   db: DbInstance,
   tenantId: string,
-  filters: {
-    fromDate: string
-    toDate: string
+  filters: SalesDates & {
     branchId?: string | null
     /** The branches the reader may see (station 1.9). */
     scopeFilter?: SQL
   },
   currency: string
 ): Promise<SalesByStaffResult> {
-  // The period of the report is half-open: it starts at the midnight of the
-  // first day and ends at the midnight of the day after the last one. A sale
-  // of the last second of the last day is inside the period (the old
-  // 23:59:59 left it out). The bound keeps the timezone handling of the old
-  // one: the midnight of the day is a local midnight.
-  const periodEnd = new Date(filters.toDate + 'T00:00:00')
-  periodEnd.setDate(periodEnd.getDate() + 1)
+  const { start, endExclusive } = salesPeriod(filters)
 
   const conditions = [
     eq(saleItems.tenantId, tenantId),
-    gte(sales.createdAt, new Date(filters.fromDate)),
-    lt(sales.createdAt, periodEnd),
+    eq(sales.tenantId, tenantId),
+    gte(sales.createdAt, start),
+    lt(sales.createdAt, endExclusive),
     // A voided sale is not a sale: the report leaves it out, like the other
     // reports of the company.
     sql`${sales.status} != 'void'`,
