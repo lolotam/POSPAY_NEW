@@ -3,6 +3,7 @@
 import { PrintSettings } from '@/lib/print/types'
 import { compareMoney } from '@/lib/money'
 import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
+import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
 import { serviceChargePresentation } from '@/lib/sales/presentation-total'
 
@@ -34,11 +35,13 @@ interface SaleData {
   taxAmount: string
   discountAmount: string
   total: string
+  isReturn?: boolean
+  deliveryFeeCharged?: string | null
+  restaurantDeliveryFee?: string
   paidAmount: string
   changeAmount: string
   serviceAmount?: string | null
   serviceRateBps?: number | null
-  isReturn?: boolean
   notes: string | null
   customer: {
     name: string
@@ -86,6 +89,7 @@ export function ReceiptTemplate({
   // document names one of its own.
   const currency = currencyCode || formatting.context.currency || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
+  const deliveryFee = receiptDeliveryFee(sale, currency)
   const discountSign = compareMoney(sale.discountAmount || '0', '0', currency)
   const hasChange = compareMoney(sale.changeAmount || '0', '0', currency) !== 0
   // Station 5.2: one financial service row from the saved evidence. Dedicated
@@ -228,6 +232,10 @@ export function ReceiptTemplate({
               {formatTotalAmount(servicePresentation.amount)}
             </div>
           )}
+          {deliveryFee != null && <div className="flex flex-wrap justify-between gap-x-2">
+            <span>{t('labels.deliveryFee')}</span>
+            {formatTotalAmount(deliveryFee)}
+          </div>}
           <div className="flex flex-wrap justify-between gap-x-2 font-bold text-sm mt-1 pt-1 border-t">
             <span>{t('labels.total')}:</span>
             {formatTotalAmount(sale.total)}
@@ -367,6 +375,10 @@ export function ReceiptTemplate({
               <span>{formatAmount(servicePresentation.amount)}</span>
             </div>
           )}
+          {deliveryFee != null && <div className="flex justify-between text-sm mb-1">
+            <span className="text-gray-600">{t('labels.deliveryFee')}</span>
+            <span>{formatAmount(deliveryFee)}</span>
+          </div>}
           <div className="flex justify-between font-bold text-lg border-t pt-2">
             <span>{t('labels.total')}:</span>
             <span>{formatAmount(sale.total)}</span>

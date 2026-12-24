@@ -39,7 +39,7 @@ it('serializes tabs, rejects rollback and preserves the prior snapshot on interr
   db.close()
   other.close()
   await new Promise<void>((resolve,reject)=>{
-    const req=indexedDB.open('pospay-offline',2)
+    const req=indexedDB.open('pospay-offline',3)
     req.onupgradeneeded=()=>{req.result.deleteObjectStore('snapshots');req.transaction!.abort()}
     req.onerror=()=>resolve()
     req.onsuccess=()=>reject(Error('unexpected upgrade'))

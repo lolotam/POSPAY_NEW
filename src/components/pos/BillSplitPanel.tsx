@@ -19,6 +19,7 @@ import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
 type Share={id?:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;serviceEligibleBase?:string|null;taxBreakdown?:{included:boolean;amount:string}[]}
 type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;serviceAmount?:string|null;total:string;
+  chargedFee?:string|null;
   lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;voided?:boolean;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
 type Pending={canResolve:boolean;canFinish:boolean;attemptKey:string;state:string;revision:number;intentDigest:string;results:Record<number,{reference:string;actualAmount:string;outcome:string}>;
@@ -49,7 +50,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
   const [count,setCount]=useState('2')
   const [equal,setEqual]=useState(true)
   const [moves,assign]=useState<Record<string,number[]>>({})
-  const [preview,setPreview]=useState<{parts:Part[];previewDigest:string}>()
+  const [preview,setPreview]=useState<{parts:Part[];previewDigest:string;deliveryFee?:string|null}>()
   const [edit,setEdit]=useState<'replace'|'merge_unpaid'|'resplit_unpaid'>()
   const [selected,select]=useState<string>()
   const [busy,setBusy]=useState(false)
@@ -195,6 +196,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
       hasFractionalResidual||(draft.parts?.reduce((sum,p)=>sum+p.lines.length,0)??0)>2000||!draft.parts?.every(p=>p.lines.length>0)||
       sources.some(line=>(moves[line.id]??[]).reduce((total,q)=>total+(q??0),0)!==line.quantity)))
   const parts=invoiceId?bill?.split?.parts.filter(p=>p.saleId===invoiceId)??[]:preview?.parts??bill?.split?.parts??[]
+  const fee = preview ? preview.deliveryFee : bill?.deliveryFee
   const unpaidOrdinals=new Map(unpaid.map((part,index)=>[part.id,index+1]))
   const operation=unpaid.length===parts.length?'replace':unpaid.length>1?'merge_unpaid':'resplit_unpaid'
   const proposal=edit==='merge_unpaid'?{}:draft
@@ -217,8 +219,9 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
           onResend={()=>void write(retry.endpoint,{},false,retry.key)}/>} 
         {bill?.id===orderId&&<fieldset disabled={busy||!!retry||(failed&&error==='offline')} className="min-w-0 space-y-3">
           <h3><bdi>{bill.orderNo}{bill.table?.name ? ` · ${bill.table.name}` : ''}</bdi></h3>
-          <p>{t('total')} <bdi>{bill.orderType === 'delivery'
-            ? addMoney(bill.total, bill.deliveryFee ?? '0', currency) : bill.total} {currency}</bdi></p>
+          {bill.orderType === 'delivery' && fee == null ? <p>{t('review')}</p> :
+            <p>{t('total')} <bdi>{bill.orderType === 'delivery'
+              ? addMoney(bill.total, fee!, currency) : bill.total} {currency}</bdi></p>}
           {bill.discountReason&&<p>{t('discount')} · {bill.discountReason}</p>}
           {bill.split&&<p>{t('issued')} <bdi>{sumMoney(bill.split.parts.filter(p=>p.saleId && !p.voided).map(p=>p.invoiceTotal??'0'),currency)}</bdi>
             {' · '}{t('unissued')} <bdi>{sumMoney(unpaid.map(p=>p.total),currency)}</bdi></p>}
@@ -254,6 +257,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
           </>}
           {invoiceId&&!parts.length&&<p role="alert">{t('stale')}</p>}
           {parts.map(p=>{
+            const share = p.saleId ? p.chargedFee : p.deliveryFee
             const ordinal=preview?undefined:unpaidOrdinals.get(p.id)
             const includedAmounts=preview
               ? p.lines.flatMap(line=>(line.taxBreakdown??[]).filter(tax=>tax.included).map(tax=>tax.amount))
@@ -262,8 +266,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
             const exclusiveTax=subMoney(p.taxAmount,includedTax,currency)
             return <section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
-              {p.deliveryFee && compareMoney(p.deliveryFee, '0', currency) > 0 &&
-                <p>{deliveryFeeLabel} <bdi>{p.deliveryFee} {currency}</bdi></p>}
+              {bill.orderType === 'delivery' && share != null &&
+                <p>{deliveryFeeLabel} <bdi>{share} {currency}</bdi></p>}
               {p.lines.map((l)=>{
                 const source=billSources.find(s=>s.id===l.restaurantOrderItemId)
                 // Station QA: a part of a split bill may carry two shares of the
@@ -291,7 +295,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
                 <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
             </section>
           })}
-          {preview&&<Button className={primary} data-testid="confirm"
+          {preview&&preview.deliveryFee!==null&&<Button className={primary} data-testid="confirm"
             onClick={()=>write(url+'/split',{...version,...proposal,action:edit??'confirm',previewDigest:preview.previewDigest})}>{t('confirm')}</Button>}
           {!invoiceId&&bill.split&&!bill.split.protected&&parts.every(p=>!p.saleId)&&<Button className={control}
             onClick={()=>write(url+'/split',{...version,action:'undo'})}>{t('undo')}</Button>}

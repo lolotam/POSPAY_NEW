@@ -18,13 +18,14 @@ import { useEffectivePermissions } from './useEffectivePermissions'
  */
 export function usePermissionsPending(): boolean {
   const { status, data: session } = useSession()
-  const { permissions, loading, stale } = useEffectivePermissions()
+  const { permissions, loading, stale, failed } = useEffectivePermissions()
   // The session is not read yet: the person of the screen is unknown.
   if (status === 'loading') return true
   if (!session?.user?.tenantId) return false
-  // A read in flight, a failed read with no map, or a stale map may not open
-  // a gate on the defaults of the role: the server answer is not known.
-  return loading || stale || permissions === null
+  // A read in flight, a failed read with no map, a failed refresh or a stale
+  // map may not open a gate on the defaults of the role: the server answer is
+  // not known.
+  return loading || stale || failed || permissions === null
 }
 
 /**
@@ -34,9 +35,9 @@ export function usePermissionsPending(): boolean {
  */
 export function useResolvedPermission(permission: Permission): boolean {
   const { data: session } = useSession()
-  const { permissions, loading, stale } = useEffectivePermissions()
+  const { permissions, loading, stale, failed } = useEffectivePermissions()
   if (!session?.user?.role) return false
-  if (loading || stale || permissions === null) return false
+  if (loading || stale || failed || permissions === null) return false
   return permissions[permission] === true
 }
 
@@ -79,12 +80,45 @@ export function useAllowedOrderTypes(): readonly RestaurantOrderType[] {
 
 /**
  * Whether the server allows the role of the person to handle a delivery
- * (dispatch a driver). It fails closed while the answer is missing, loading
- * or stale, and does not require takeRestaurantOrders.
+ * (dispatch a driver). It fails closed while the session identity or the
+ * answer is missing, loading or stale, and does not require
+ * takeRestaurantOrders.
  */
 export function useCanDispatchDelivery(): boolean {
-  const { canDispatchDelivery, loading, stale } = useEffectivePermissions()
-  return !loading && !stale && canDispatchDelivery === true
+  const { data: session } = useSession()
+  const { canDispatchDelivery, loading, stale, failed } = useEffectivePermissions()
+  if (!session?.user?.role || !session?.user?.id || !session?.user?.tenantId) return false
+  return !loading && !stale && !failed && canDispatchDelivery === true
+}
+
+/**
+ * May the person configure branch delivery settings? Uses the resolved map and
+ * the server capability; fails closed on loading, failed refreshes, stale maps,
+ * missing identity, unavailable overrides or an omitted server capability.
+ */
+export function useCanConfigureDelivery(): boolean {
+  const { data: session } = useSession()
+  const { permissions, canConfigureDelivery, loading, stale, failed } = useEffectivePermissions()
+  if (!session?.user?.role || !session?.user?.tenantId) return false
+  if (loading || stale || failed || permissions === null) return false
+  if (permissions.manageRestaurantOrders !== true) return false
+  return canConfigureDelivery === true
+}
+
+/**
+ * May the person grant a single-order delivery exception? Requires the resolved
+ * overrideDeliveryRules and takeRestaurantOrders grants, delivery order-type
+ * eligibility and the server capability; fails closed in every pending state.
+ */
+export function useCanOverrideDelivery(): boolean {
+  const { data: session } = useSession()
+  const { permissions, allowedOrderTypes, canOverrideDelivery, loading, stale, failed } = useEffectivePermissions()
+  if (!session?.user?.role || !session?.user?.tenantId) return false
+  if (loading || stale || failed || permissions === null) return false
+  if (permissions.overrideDeliveryRules !== true) return false
+  if (permissions.takeRestaurantOrders !== true) return false
+  if (!(allowedOrderTypes ?? []).includes('delivery')) return false
+  return canOverrideDelivery === true
 }
 
 /**

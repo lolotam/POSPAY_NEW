@@ -155,6 +155,10 @@ async function tenderAmountsByMethodForScope(
   return [...byDayAndMethod.values()]
 }
 
+// Aggregate once per invoice, before tender or item joins. Return fees store magnitudes.
+const netDeliveryFees = () => sql<string>`coalesce(sum(case when ${sales.isReturn}
+  then -${sales.deliveryFeeCharged} else ${sales.deliveryFeeCharged} end), 0)`
+
 export async function getSalesSummary(
   db: DbInstance,
   tenantId: string,
@@ -188,6 +192,7 @@ export async function getSalesSummary(
 
   // Totals
   const [totals] = await db.select({
+    deliveryFees: netDeliveryFees(),
     splitIssued:sql<string>`coalesce(sum(${sales.total}) filter(where not ${sales.isReturn} and ${sales.restaurantBillPartId} is not null),0)`,
     splitReturned:sql<string>`coalesce(sum(${sales.total}) filter(where ${sales.isReturn} and ${sales.restaurantBillPartId} is not null),0)`,
     splitAllocated:sql<string>`coalesce(sum(${sales.restaurantAllocatedTotal}) filter(where not ${sales.isReturn}),0)`,
@@ -228,6 +233,7 @@ export async function getSalesSummary(
     .where(and(eq(refunds.tenantId,tenantId),branchFilter(scope,refunds.branchId),
       gte(refunds.createdAt,rangeStart),lte(refunds.createdAt,rangeEnd)))
   const splitBalances={splitReceivable,splitUnissued:open.amount,splitUnissuedCount:open.count,
+    deliveryFees: moneyText(totals.deliveryFees, currency),
     splitRefunded:refunded.amount,splitRefundCount:refunded.count}
 
   // Money: the net sales and the average order value are rounded at the tenant's
@@ -621,11 +627,14 @@ export async function getDailySales(
   const localCreatedAt = sql`((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${zoneLiteral})`
   const localDate = sql`TO_CHAR(${localCreatedAt}, 'YYYY-MM-DD')`
 
+  const issuedTotal = sql`sum(${sales.total}) filter (where not ${sales.isReturn})`
+  const issuedCount = sql`count(*) filter (where not ${sales.isReturn})`
   const data = await db.select({
     date: localDate,
-    totalSales: sql<string>`COALESCE(SUM(CAST(${sales.total} AS numeric)), 0)`,
-    orderCount: sql<number>`COUNT(*)::int`,
-    avgOrder: sql<string>`CASE WHEN COUNT(*) > 0 THEN SUM(CAST(${sales.total} AS numeric)) / COUNT(*) ELSE 0 END`,
+    deliveryFees: netDeliveryFees(),
+    totalSales: sql<string>`coalesce(${issuedTotal}, 0)`,
+    orderCount: sql<number>`(${issuedCount})::int`,
+    avgOrder: sql<string>`coalesce(${issuedTotal} / nullif(${issuedCount}, 0), 0)`,
   })
     .from(sales)
     .where(and(
@@ -633,7 +642,7 @@ export async function getDailySales(
       gte(sales.createdAt, rangeStart),
       lte(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
-      eq(sales.isReturn, false),
+      sql`(not ${sales.isReturn} or ${sales.deliveryFeeCharged} > 0)`,
       branchFilter(scope, sales.branchId),
     ))
     .groupBy(localDate)
@@ -652,6 +661,10 @@ export async function getDailySales(
       gte(sales.createdAt, rangeStart),
       lte(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
+      // A day whose only invoices carry no service (ordinary zero-service
+      // sales and zero-fee delivery returns) emits no empty zero row; a day
+      // with positive service gross or reversal keeps its row.
+      sql`CAST(${sales.serviceAmount} AS numeric) > 0`,
       branchFilter(scope, sales.branchId),
     ))
     .groupBy(localDate)
@@ -715,7 +728,7 @@ export async function getDailySales(
 
   // Station 3.4: the cash of a day is counted without the change the sales of
   // that day gave back, with the rule of the shift engine.
-  const changeByDay = await getChangeByDay(db, tenantId, { fromDate: filters.fromDate, toDate: filters.toDate, timeZone }, currency)
+  const changeByDay = await getChangeByDay(db, tenantId, { fromDate: filters.fromDate, toDate: filters.toDate, timeZone }, currency, scope)
   for (const [date, change] of changeByDay) {
     const map = paymentMap.get(date)
     if (!map) continue
@@ -733,10 +746,10 @@ export async function getDailySales(
       reversed: moneyText(row.reversed, currency),
     })
   }
-  const saleRows = new Map<string, { totalSales: string; orderCount: number; avgOrder: string }>()
+  const saleRows = new Map<string, { totalSales: string; orderCount: number; avgOrder: string; deliveryFees: string }>()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const row of data as any[]) {
-    saleRows.set(row.date, { totalSales: row.totalSales, orderCount: row.orderCount, avgOrder: row.avgOrder })
+    saleRows.set(row.date, { totalSales: row.totalSales, orderCount: row.orderCount, avgOrder: row.avgOrder, deliveryFees: row.deliveryFees })
   }
   const dates = [...new Set([...saleRows.keys(), ...serviceMap.keys()])].sort()
 
@@ -748,6 +761,7 @@ export async function getDailySales(
       totalSales: moneyNumber(row?.totalSales ?? '0', currency),
       orderCount: row?.orderCount ?? 0,
       avgOrder: moneyNumber(row?.avgOrder ?? '0', currency),
+      deliveryFees: moneyText(row?.deliveryFees ?? '0', currency),
       serviceGross: moneyNumber(service.gross, currency),
       serviceReversed: moneyNumber(service.reversed, currency),
       serviceNet: moneyNumber(subMoney(service.gross, service.reversed, currency), currency),

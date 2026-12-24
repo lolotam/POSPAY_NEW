@@ -74,6 +74,7 @@
     "taxId": "Tax ID",
     "discount": "Discount",
     "subtotal": "Subtotal",
+    "deliveryFee": "Delivery fee",
     "tax": "Tax",
     "serviceCharge": "Service charge ({rate})",
     "serviceChargeGeneric": "Service charge",

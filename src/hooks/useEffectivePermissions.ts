@@ -105,13 +105,32 @@ export function useEffectivePermissions() {
      * (the dispatch of a driver), independent of takeRestaurantOrders.
      */
     canDispatchDelivery: boolean | null
+    /** Server-computed branch delivery configuration capability. */
+    canConfigureDelivery: boolean | null
+    /** Server-computed single-order delivery exception capability. */
+    canOverrideDelivery: boolean | null
     loading: boolean
     /**
      * True when the map on the screen may not be the one of the server: the
      * refresh that follows a change of the settings failed.
      */
     stale: boolean
-  }>({ identity, permissions: null, allowedOrderTypes: null, canDispatchDelivery: null, loading: true, stale: false })
+    /**
+     * True when the newest read failed, even while the last known good map is
+     * retained on the screen. Sensitive delivery controls fail closed on it.
+     */
+    failed: boolean
+  }>({
+    identity,
+    permissions: null,
+    allowedOrderTypes: null,
+    canDispatchDelivery: null,
+    canConfigureDelivery: null,
+    canOverrideDelivery: null,
+    loading: true,
+    stale: false,
+    failed: false,
+  })
 
   /** The identity of the newest render: a late answer of another one is dropped. */
   const identityRef = useRef(identity)
@@ -122,12 +141,25 @@ export function useEffectivePermissions() {
   const permissions = isCurrent ? read.permissions : null
   const allowedOrderTypes = isCurrent ? read.allowedOrderTypes : null
   const canDispatchDelivery = isCurrent ? read.canDispatchDelivery : null
+  const canConfigureDelivery = isCurrent ? read.canConfigureDelivery : null
+  const canOverrideDelivery = isCurrent ? read.canOverrideDelivery : null
   const loading = isCurrent ? read.loading : true
   const stale = isCurrent ? read.stale : false
+  const failed = isCurrent ? read.failed : false
 
   const fetchPermissions = useCallback(async (context?: RealtimeRefreshContext) => {
     if (!tenantId) {
-      setRead({ identity, permissions: null, allowedOrderTypes: null, canDispatchDelivery: null, loading: false, stale: false })
+      setRead({
+        identity,
+        permissions: null,
+        allowedOrderTypes: null,
+        canDispatchDelivery: null,
+        canConfigureDelivery: null,
+        canOverrideDelivery: null,
+        loading: false,
+        stale: false,
+        failed: false,
+      })
       return
     }
     // A read that carries a change knows about it: no answer of a read that
@@ -140,6 +172,8 @@ export function useEffectivePermissions() {
       permissions?: Record<string, boolean>
       allowedOrderTypes?: readonly RestaurantOrderType[]
       canDispatchDelivery?: boolean
+      canConfigureDelivery?: boolean
+      canOverrideDelivery?: boolean
     }>(
       { userId, tenantId },
       '/api/role-permissions/effective',
@@ -171,8 +205,11 @@ export function useEffectivePermissions() {
         permissions: result.data.permissions,
         allowedOrderTypes: result.data.allowedOrderTypes ?? null,
         canDispatchDelivery: result.data.canDispatchDelivery ?? null,
+        canConfigureDelivery: result.data.canConfigureDelivery ?? null,
+        canOverrideDelivery: result.data.canOverrideDelivery ?? null,
         loading: false,
         stale: false,
+        failed: false,
       })
       return
     }
@@ -186,8 +223,18 @@ export function useEffectivePermissions() {
     const unavailable = result.status === 503
     setRead((previous) =>
       previous.identity === identity
-        ? { ...previous, loading: false, stale: previous.stale || failedOnChange }
-        : { identity, permissions: null, allowedOrderTypes: null, canDispatchDelivery: null, loading: false, stale: failedOnChange },
+        ? { ...previous, loading: false, stale: previous.stale || failedOnChange, failed: true }
+        : {
+            identity,
+            permissions: null,
+            allowedOrderTypes: null,
+            canDispatchDelivery: null,
+            canConfigureDelivery: null,
+            canOverrideDelivery: null,
+            loading: false,
+            stale: failedOnChange,
+            failed: true,
+          },
     )
     if (!failedOnChange && !unavailable) return
     // The retry of the failed read: one only, and not the retry itself. A 503
@@ -245,5 +292,16 @@ export function useEffectivePermissions() {
     return permissions[permission] ?? false
   }, [permissions])
 
-  return { permissions, allowedOrderTypes, canDispatchDelivery, loading, hasPermission, refresh: fetchPermissions, stale }
+  return {
+    permissions,
+    allowedOrderTypes,
+    canDispatchDelivery,
+    canConfigureDelivery,
+    canOverrideDelivery,
+    loading,
+    hasPermission,
+    refresh: fetchPermissions,
+    stale,
+    failed,
+  }
 }

@@ -125,7 +125,7 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
     Reports: ['/dealership/reports'],
   },
   restaurant: {
-    Operations: ['/restaurant/orders', '/restaurant/kitchen', '/restaurant/deliveries', '/restaurant/reservations', '/restaurant/waitstaff'],
+    Operations: ['/restaurant/orders', '/restaurant/kitchen', '/restaurant/deliveries', '/restaurant/delivery-settings', '/restaurant/reservations', '/restaurant/waitstaff'],
     'Menu Management': ['/restaurant/recipes', '/restaurant/modifiers', '/restaurant/waste-log'],
     Masters: ['/restaurant/tables', '/restaurant/floor-plan'],
   },

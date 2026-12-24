@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
+import { addMoney, subMoney } from '@/lib/money'
 import { bill, drawer, f, pay, pg, PUT as updateOrder, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
 import { authWithCompany } from '@/lib/auth'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
@@ -85,6 +86,45 @@ async function returnDeliveryUnit(body: Awaited<ReturnType<typeof deliveryBill>>
   const { id: returnId } = await returned.json() as { id: string }
   return returnId
 }
+
+describe.each(['0.000', '0.001', '0.500', '0.750', '1.001'])('delivery KWD %s', fee => {
+  it.each(['cash', 'mixed', 'change', 'refund'])('reconciles %s once', async kind => {
+    const body = await deliveryBill()
+    await pg.query(`update restaurant_orders set delivery_policy_state='manual',delivery_accepted_at=now(),
+      delivery_decision_revision=1,delivery_fee=$2 where id=$1`, [body.restaurantOrderId, fee])
+    const total = addMoney(body.subtotal, fee, 'KWD')
+    const payments = kind === 'mixed'
+      ? [{ method: 'cash', amount: subMoney(total, '1', 'KWD') },
+        { method: 'card', amount: '1.000', reference: 'CARD-1' }]
+      : [{ method: 'cash', amount: kind === 'change' ? addMoney(total, '1', 'KWD') : total }]
+    const key = crypto.randomUUID()
+    const issue = () => postSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify({ ...body, total, payments }),
+    }))
+    const first = await issue()
+    expect(first.status).toBe(200)
+    const { id } = await first.json()
+    expect(await (await issue()).json()).toMatchObject({ id })
+    expect((await pg.query(`select total,delivery_fee_charged,coalesce(change_amount,0.000) change
+      from sales where restaurant_order_id=$1`, [body.restaurantOrderId])).rows)
+      .toEqual([{ total, delivery_fee_charged: fee, change: kind === 'change' ? '1.000' : '0.000' }])
+    expect((await pg.query('select sum(coalesce(applied_amount,amount)) paid from payments where sale_id=$1', [id])).rows)
+      .toEqual([{ paid: total }])
+    expect((await pg.query("select credit from gl_entries where voucher_id=$1 and remarks='Delivery fee revenue'",
+      [id])).rows).toEqual(fee === '0.000' ? [] : [{ credit: fee }])
+    const detail = await getSale(new NextRequest('http://localhost/api/sales/' + id), { params: Promise.resolve({ id }) })
+    expect(await detail.json()).toMatchObject({ restaurantDeliveryFee: fee })
+    if (kind === 'refund') {
+      const firstReturn = await returnDeliveryUnit({ ...body, total }, id)
+      const lastReturn = await returnDeliveryUnit({ ...body, total }, id)
+      expect((await pg.query('select delivery_fee_charged from sales where id=$1', [firstReturn])).rows)
+        .toEqual([{ delivery_fee_charged: null }])
+      expect((await pg.query('select amount from refunds where sale_id=$1', [lastReturn])).rows)
+        .toEqual([{ amount: addMoney('1.250', fee, 'KWD') }])
+    }
+  })
+})
 
 it.each(['pos', 'drawer'] as const)('balances the %s delivery voucher and keeps the fee in shift cash', async (writer) => {
   const body = await deliveryBill()

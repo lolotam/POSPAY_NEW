@@ -22,6 +22,64 @@ async function read(response: Response) {
   return response.json()
 }
 
+it.each(['equal', 'item'])('allocates the KWD 9.000 example by %s', async mode => {
+  const { rows, t7, split } = await freshSplitScenario(false, mode === 'equal' ? '0.751' : '0.750')
+  const id = t7.order.id
+  const restaurantOrderItemId = t7.sources[0].id
+  await rows('update restaurant_order_items set quantity=case when id=$1 then 3 else 0 end where order_id=$2',
+    [restaurantOrderItemId, id])
+  await rows('update restaurant_orders set subtotal=9,total=9 where id=$1', [id])
+  const proposal = { mode, expectedUpdatedAt: t7.order.updatedAt.toISOString(),
+    ...(mode === 'equal' ? { partCount: 3 } : {
+      parts: ['1', '2'].map((quantity, i) => ({ partNo: i + 1, lines: [{ restaurantOrderItemId, quantity }] })),
+    }) }
+  const preview = await read(await split({ ...proposal, action: 'preview' }))
+  await read(await split({ ...proposal, action: 'confirm', previewDigest: preview.previewDigest }))
+  expect(await rows('select total,delivery_fee from restaurant_bill_parts where order_id=$1 order by part_no', [id]))
+    .toEqual(mode === 'equal' ? [
+      { total: '3.251', delivery_fee: '0.251' }, { total: '3.250', delivery_fee: '0.250' },
+      { total: '3.250', delivery_fee: '0.250' },
+    ] : [{ total: '3.250', delivery_fee: '0.250' }, { total: '6.500', delivery_fee: '0.500' }])
+}, 120000)
+
+describe.each(['0.000', '0.001', '0.750', '0.751'])('accepted split fee %s', fee => {
+  it.each(['edit', 'resplit', 'void'])('preserves issued evidence on %s', async action => {
+    const { t7, rows, confirm, sale, split, order } = await freshSplitScenario(false, fee)
+    const id = t7.order.id
+    await rows(`update restaurant_orders set delivery_policy_state='accepted',delivery_area_name='Salmiya',
+      delivery_address='Block 2',delivery_phone='00123456',delivery_accepted_at=now(),
+      delivery_decision_revision=1,delivery_policy_revision=3,delivery_eligible_amount=5.250,
+      delivery_decision=$2 where id=$1`, [id, JSON.stringify({ deliveryFee: fee, currency: 'KWD', exceptions: [] })])
+    const { saved, body } = await confirm(undefined, 3)
+    const invoice = await read(await sale(body))
+    const first = saved.split.parts[0]
+    if (action === 'edit') {
+      for (const change of [{ deliveryFee: '2.000' }, { deliveryFee: fee, deliveryAddress: 'Block 9' }]) {
+        expect((await order({ expectedUpdatedAt: invoice.updatedAt, ...change })).status).toBe(409)
+      }
+      expect(await rows('select split_allocation_digest from restaurant_orders where id=$1', [id]))
+        .toEqual([{ split_allocation_digest: saved.split.allocationDigest }])
+    } else if (action === 'void') {
+      await read(await voidSale(request('sales/' + invoice.id, 'PUT', { voidReason: 'Replace invoice' }),
+        { params: Promise.resolve({ id: invoice.id }) }))
+      expect(await rows('select delivery_fee from restaurant_bill_parts where order_id=$1 order by part_no desc limit 1', [id]))
+        .toEqual([{ delivery_fee: first.deliveryFee }])
+    } else {
+      const expectedUpdatedAt = invoice.updatedAt
+      const merge = await read(await split({ action: 'preview', operation: 'merge_unpaid', expectedUpdatedAt }))
+      const merged = await read(await split({ action: 'merge_unpaid', expectedUpdatedAt, previewDigest: merge.previewDigest }))
+      const proposal = { expectedUpdatedAt: merged.updatedAt, mode: 'equal', partCount: 3 }
+      const preview = await read(await split({ ...proposal, action: 'preview', operation: 'resplit_unpaid' }))
+      await read(await split({ ...proposal, action: 'resplit_unpaid', previewDigest: preview.previewDigest }))
+    }
+    expect(await rows('select delivery_fee_charged from sales where id=$1', [invoice.id]))
+      .toEqual([{ delivery_fee_charged: first.deliveryFee }])
+    expect(await rows(`select sum(p.delivery_fee) fee from restaurant_bill_parts p where p.order_id=$1
+      and not exists(select 1 from sales s where s.restaurant_bill_part_id=p.id and s.status='void')`, [id]))
+      .toEqual([{ fee }])
+  }, 120000)
+})
+
 it('settles both shares of a resumed delivery order', async () => {
   const { f, t7, confirm, partBody, sale } = await freshSplitScenario(false, '0.751')
   const { saved } = await confirm(undefined, 2)

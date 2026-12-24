@@ -10,6 +10,7 @@ import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState }
 import { addMoney, compareMoney, fromMinor, moneyInputStep, normalizeMoneyDigits, roundMoney, subMoney, sumMoney, toMinor } from '@/lib/money'
 import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { ERROR_MESSAGE_KEYS } from '@/lib/errors/message-keys'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { cn } from '@/lib/utils'
@@ -141,6 +142,8 @@ interface POSPaymentModalProps {
   confirmedDeliveryFee?: string
   /** The confirmed restaurant bill whose accepted service is shown in the summary. */
   restaurantBill?: ConfirmedBill | null
+  restaurantOrderType?: string | null
+  deliveryPolicyState?: string | null
   tipAmount?: number
   currency?: string
 
@@ -234,6 +237,8 @@ export function POSPaymentModal({
   confirmedRestaurantTotal,
   confirmedDeliveryFee,
   restaurantBill,
+  restaurantOrderType = null,
+  deliveryPolicyState = null,
   tipAmount,
   currency,
   giftCardNumber,
@@ -245,7 +250,10 @@ export function POSPaymentModal({
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
+  const tErrors = useTranslations('errors')
   const registerLocale = useLocale()
+  const deliveryNotConfirmed = !isReturnMode && restaurantOrderType === 'delivery' &&
+    deliveryPolicyState === 'draft'
   const zeroText = roundMoney('0', currencyCode)
   const restaurantServiceCharge = serviceChargeView(restaurantBill, currencyCode)
 
@@ -664,6 +672,15 @@ export function POSPaymentModal({
 
   const footer = (
     <div className="flex flex-wrap gap-3">
+      {deliveryNotConfirmed && (
+        <p
+          role="alert"
+          data-testid="delivery-not-confirmed"
+          className="w-full rounded border border-pp-danger/40 bg-pp-danger-soft p-2 text-sm text-pp-danger"
+        >
+          {tErrors(ERROR_MESSAGE_KEYS.DELIVERY_NOT_CONFIRMED)}
+        </p>
+      )}
       {splitOrderId&&!isReturnMode&&!processing&&<BillSplitPanel orderId={splitOrderId} currency={currencyCode}
         minRedemptionPoints={loyaltyProgram?.minRedemptionPoints}/>}
       <Button
@@ -679,6 +696,7 @@ export function POSPaymentModal({
         data-testid="pos-submit" onClick={onCompleteSale}
         disabled={
           processing ||
+          deliveryNotConfirmed ||
           // A redemption the server would refuse never leaves the screen.
           (!isReturnMode && !!redemptionIssue) ||
           // The excess of a deposit that covers the whole bill is chosen

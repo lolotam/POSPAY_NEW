@@ -25,7 +25,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantBillPartLines, restaurantBillParts, restaurantOrders, sales } from '@/lib/db/schema'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import type { Bill } from './restaurant-bill'
-import { allocateDeliveryFee, SplitError } from './restaurant-bill-split'
+import { allocateDeliveryFee, splitDeliveryFee, SplitError } from './restaurant-bill-split'
 import { hasServiceSnapshot } from './restaurant-service-charge'
 import {
   insertSplitParts, replacementPartId, splitAllocationDigest, type SplitPartPayload,
@@ -106,7 +106,7 @@ export async function replaceVoidedSplitPart(
   // The fee of the delivery is counted once: every part that is not voided
   // keeps its own fee, and the fee of the voided part moves to the part that
   // replaces it.
-  const fee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
+  const fee = splitDeliveryFee(order)
   const issued = parts
     .filter(part => part.id !== partId && !voidedParts.has(part.id))
     .map(part => ({ deliveryFee: part.deliveryFee }))
@@ -116,6 +116,7 @@ export async function replaceVoidedSplitPart(
     total: voided.total, tipAmount: voided.tipAmount, deliveryFee: voided.deliveryFee,
   }], order.splitMode === 'equal')
 
+  if (allocation.deliveryFee !== voided.deliveryFee) throw new SplitError('SPLIT_DELIVERY_FEE')
   const replacement: SplitPartPayload = {
     id, partNo: 0, mode: 'remaining',
     subtotal: voided.subtotal, discountAmount: voided.discountAmount, taxAmount: voided.taxAmount,

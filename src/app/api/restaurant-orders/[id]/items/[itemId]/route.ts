@@ -18,6 +18,9 @@ import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
+import { compareMoney } from '@/lib/money'
+import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
+import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
 
 type Context = { params: Promise<{ id: string; itemId: string }> }
 type Change = z.infer<typeof updateRestaurantOrderItemSchema>
@@ -52,12 +55,17 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
     const userId = await resolveUserIdRequired(session)
     return await billCommand(request, session, userId, 'restaurant.correct', {id,itemId}, data, async (db,scope) => {
       const where = and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id))
-      const [preview] = await db.select({branchId:restaurantOrders.branchId}).from(restaurantOrders).where(where)
+      const [preview] = await db.select({branchId:restaurantOrders.branchId,orderType:restaurantOrders.orderType}).from(restaurantOrders).where(where)
       assertRowFoundInScope(scope,preview)
       requireBranchAccess(scope,preview.branchId)
       const opening = await findOpenShiftOfCashier(db, tenantId, userId, preview.branchId, 'share')
       const shift = await lockTableBillWrites(db,tenantId,preview.branchId)
       if (!canChangeTableBillAmount(shift)) refuse('Shift closed',409)
+      // Station 5.10 (slot 2b): the branch delivery policy lock precedes the order row.
+      const policyLock = preview.orderType === 'delivery'
+        ? await lockDeliveryPolicy(db, tenantId, preview.branchId, 'share')
+        : null
+      if (policyLock && !policyLock.branchFound) refuse('Restaurant order not found', 404)
       const order = await lockBill(db,tenantId,scope,id,data.expectedUpdatedAt)
       // The order type of the order the person touches: the waiter never
       // touches a takeaway or a delivery, not even one that is already there.
@@ -72,6 +80,13 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
       if (!line) refuse('Line not found',404)
       const at = new Date()
       const profile = await resolveSalePosProfileRules(db,{tenantId,userId,branchId:order.branchId,scope})
+      // An increase of an accepted delivery is a fresh obligation; the
+      // previous eligible merchandise is captured before any mutation.
+      let oldEligible: string | null = null
+      if (order.orderType === 'delivery' &&
+        order.deliveryPolicyState !== 'draft' && order.deliveryPolicyState !== 'unclassified') {
+        oldEligible = (await priceBill(db, order, profile)).eligibleAmount
+      }
       const replace = data.affectedQuantity !== undefined
       const quantity = replace ? line.quantity - data.affectedQuantity! : data.quantity ?? line.quantity
       const withdrawn = replace ? data.affectedSentQuantity! : Math.max(0,line.sentQuantity - quantity)
@@ -116,7 +131,22 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
       await db.update(restaurantOrderItems).set(patch).where(target)
       const empty = !replacementId && !quantity && current.items.length === 1
       const adjusted = empty ? {...order,tipAmount:'0',discountType:null,discountValue:null,discountReason:null} : order
-      const {header} = await priceBill(db,adjusted,profile)
+      const pricedNow = await priceBill(db,adjusted,profile)
+      const {header} = pricedNow
+      if (!empty && oldEligible !== null &&
+        (quantity > line.quantity || compareMoney(pricedNow.eligibleAmount, oldEligible, pricedNow.currency) > 0)) {
+        // The increased obligation needs a fresh eligible decision; a refusal
+        // rolls back the line change, the withdrawal and every side effect.
+        await commitDeliveryGuard(db, {
+          tenantId,
+          actorUserId: userId,
+          order,
+          policy: deliveryDecisionPolicyFromLock(policyLock),
+          mode: 'mutation',
+          fresh: true,
+          now: new Date(),
+        })
+      }
       if (empty) await releaseTable(db,order)
       const [saved] = await db.update(restaurantOrders).set({
         ...header, updatedAt: nextBillVersion,

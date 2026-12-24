@@ -14,7 +14,7 @@ import { priceRedemption } from '@/lib/sales/loyalty-redemption'
 import { planTenders } from '@/lib/sales/tenders'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateSearchParams } from '@/lib/validation'
-import { attemptWhere, OPEN_PAYMENT_ATTEMPT_STATES, openPaymentAttempt, posSaleProtection, paymentAttemptView, refuseAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
+import { assertProtectedDeliveryPaymentAllowed, attemptWhere, OPEN_PAYMENT_ATTEMPT_STATES, openPaymentAttempt, posSaleProtection, paymentAttemptView, refuseAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
 import { applyTerminalCommand, physical, recordEvidence, resolvePayment } from '@/lib/pos/terminal-attempt-core'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { acceptedSettlement, assertUnpaid } from '@/lib/pos/restaurant-bill'
@@ -232,6 +232,8 @@ export async function POST(request: Request) {
         } else {
           await pricePoints()
         }
+        // An unconfirmed delivery order never starts a terminal charge.
+        await assertProtectedDeliveryPaymentAllowed(db, tenantId, input, shift.branchId)
         const [row] = await db.insert(posPaymentAttempts).values({
           tenantId, branchId: shift.branchId, actor, attemptKey: input.attemptKey,
           terms: input, amount: input.total, currency, state: 'pending',

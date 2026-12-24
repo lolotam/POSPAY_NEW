@@ -1,6 +1,9 @@
 'use client'
 import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
+import {DeliveryDraftStatus,DraftEditor,type DraftAction} from './DeliveryDraftStatus'
+import {changeDraft,discardDraft,type Draft} from '@/lib/pos/offline/delivery-drafts'
+import type {DeliveryExceptionRequest} from '@/lib/pos/delivery/types'
 import {RegisterChoice} from './RegisterChoice'
 import {Input} from '@ui-sdk/react/input'
 import {addMoney,compareMoney,mulMoney,subMoney,sumMoney} from '@/lib/money'
@@ -18,6 +21,9 @@ import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
+ slug?:string
+ delivery?:{mode:'manual'|'governed',revision:number|null,areas:{id:string,nameAr:string,nameEn:string,
+   fee:string,minimumOrder:string|null,freeDeliveryFrom:string|null}[]}
  timeZone?:string
  customers?:{id:string,name:string,taxExempt?:boolean|null}[]
  allowDiscountChange?:boolean,maxDiscountPercent?:string
@@ -42,9 +48,11 @@ function displayTicket(batch:LocalBatch,bill:LocalBill,data:RegisterMenu,locale:
    })}
 }
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2'
-export function OfflineBills({data,locale,save,states,register,liveBills}:{liveBills?:LocalBill[],register?:import('@/lib/pos/offline/local').Unlocked,states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
+export function OfflineBills({drafts=[],data,locale,save,states,register,liveBills}:{drafts?:Draft[],liveBills?:LocalBill[],register?:import('@/lib/pos/offline/local').Unlocked,states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
  const t=(locale==='ar'?ar:en).offlineBills
  const [bills,setBills]=useState(data.bills)
+ const [editing,edit]=useState<Draft>()
+ const [draftFailure,report]=useState<string>()
  const [current,select]=useState<string>()
  const [type,setType]=useState<LocalBill['orderType']>('dine_in')
  const [customerId,setCustomerId]=useState<string>()
@@ -160,6 +168,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    const item={id:crypto.randomUUID(),itemId:product.id,quantity:1,notes:note||null,unitPrice,modifiers:choices.map(m=>({id:m.id}))}
    const local={...item,itemName:product.name,modifiers:choices.map(({id,name})=>({id,name}))}
    if(bill)return commit({...bill,items:[...lines,local]},'line.add',item)
+   if(type==='delivery')return fail(true)
    const header={customerId,orderType:type,tableId:type==='dine_in'?table:undefined,items:[item]}
    return commit({...header,items:[local],deliveryFee:'0',tableName:type==='dine_in'?data.tables.find(r=>r.id===table)?.name:undefined,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
  }
@@ -168,7 +177,37 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    const items=lines.map(i=>i.id===id?{...i,quantity}:i).filter(i=>i.quantity>0)
    return commit({...bill,items},quantity?'line.update':'line.remove',quantity?{id,quantity}:{id})
  }
+ const permitted=register?.q.deliveryAllowed&&allowed?.includes('delivery')
+ async function act(row:Draft,action:DraftAction,exception?:DeliveryExceptionRequest){
+   if(!register||busy)return
+   const {db,q}=register
+   report(undefined)
+   work(true)
+   try{
+     if(action==='open'){
+       const slug=data.slug??location.hostname.split('.')[0]
+       location.assign('/c/'+encodeURIComponent(slug)+'/restaurant/orders?orderId='+encodeURIComponent(row.sent!.orderId))
+     }else if(action==='discard'){
+       if(window.confirm(offlineLabels(locale).draft.sure))await discardDraft(db,q,row)
+     }else if(action==='sync')window.dispatchEvent(new Event('offline-draft-retry'))
+     else{
+       const changed=await changeDraft(db,q,row,action,exception)
+       if(changed&&action==='edit'){edit(changed);setType('delivery');select(undefined)}
+       if(action==='takeaway'){
+         const {restore}=await import('@/lib/pos/offline/queue')
+         const local=await restore(db,q)
+         setBills(rows=>[...rows,...local.bills.filter(b=>!rows.some(r=>r.clientOrderId===b.clientOrderId))])
+       }
+     }
+     window.dispatchEvent(new Event('offline-saved'))
+   }catch{report(row.id)}finally{work(false)}
+ }
+ if(register&&permitted&&!bill&&type==='delivery')return <DraftEditor register={register} locale={locale}
+   prior={editing} customerId={customerId} close={()=>{edit(undefined);setType('dine_in');setCustomerId(undefined)}}/>
  return <section data-testid="offline-bills" className="space-y-2 text-start">
+   {permitted&&drafts.map(row=><DeliveryDraftStatus key={row.id+':'+row.revision} row={row} locale={locale}
+     action={(op,exception)=>void act(row,op,exception)} busy={busy} failed={draftFailure===row.id}
+     takeaway={allowed?.includes('takeaway')}/>)}
    <p>{t.stale}</p>
    {!register?.q.credit&&!register?.q.terminalMethods?.some(m=>m==='card'||m==='knet')&&
      <p>{register?.q.cashEnabled?(locale==='ar'?ar:en).offlineLimits.cash:t.unavailable}</p>}
@@ -177,10 +216,10 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
      {customer.name}</RegisterChoice>)}
    {bill?.customerId&&<p>{data.customers?.find(row=>row.id===bill.customerId)?.name??
      <span>{offlineLabels(locale).t('customer')} <bdi title={bill.customerId}>{shortRef(bill.customerId)}</bdi></span>}</p>}
-   <fieldset className="min-w-0 space-y-2" disabled={!!bill?.protectedAttempt||bill?.serviceState==='removal_conflict'}>
+   <fieldset className="min-w-0 space-y-2" disabled={!!bill?.protectedAttempt||bill?.serviceState==='removal_conflict'||bill?.orderType==='delivery'}>
    <div className="flex flex-wrap gap-2">{RESTAURANT_ORDER_TYPES.map(v=>
      <RegisterChoice pending={busy} className={control} key={v} aria-pressed={(bill?.orderType??type)===v}
-       disabled={!!data.allowedOrderTypes&&!data.allowedOrderTypes.includes(v)}
+       disabled={!!data.allowedOrderTypes&&!data.allowedOrderTypes.includes(v)||v==='delivery'&&!!register&&(!!bill||!permitted)}
        onClick={()=>bill?void commit({...bill,orderType:v,tableId:undefined},'order.update',{orderType:v,tableId:null}):setType(v)}>{t[v]}</RegisterChoice>)}</div>
    {!bill && type==='dine_in' && data.tables.map(row=><RegisterChoice pending={busy} key={row.id} className={control} disabled={row.status!=='available'}
      aria-pressed={table===row.id} onClick={()=>setTable(row.id)}>{row.name}</RegisterChoice>)}
@@ -202,7 +241,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    })}
    </fieldset>
    {bill&&data.kitchen&&<>
-     <RegisterChoice className={control} disabled={!!bill.protectedAttempt||busy||!lines.some(i=>i.quantity>(i.sentQuantity??0))||bill.orderType==='dine_in'&&!bill.tableId}
+     <RegisterChoice className={control} disabled={bill.orderType==='delivery'||!!bill.protectedAttempt||busy||!lines.some(i=>i.quantity>(i.sentQuantity??0))||bill.orderType==='dine_in'&&!bill.tableId}
        onClick={()=>{
          const next=submitPortions(bill)
          void commit(next.bill,'kitchen.send',next.batch)

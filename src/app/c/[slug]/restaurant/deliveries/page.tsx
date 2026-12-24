@@ -6,16 +6,16 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { useResolvedPermission, useCanDispatchDelivery } from '@/hooks/usePermission'
-import { compareMoneyExact } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
-import { Truck, MapPin, Phone, X } from 'lucide-react'
+import { Truck, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { Pagination } from '@/components/ui/pagination'
 import { DeliveryStatusTracker } from '@/components/restaurant/DeliveryStatusTracker'
+import type { DeliveryTermsProjection } from '@/lib/pos/delivery/acceptance'
 import { Modal, ModalFooter } from '@/components/ui/modal'
 import { Button } from '@ui-sdk/react/button'
 import { useErrorDisplay } from '@/lib/errors/adapter'
@@ -38,6 +38,7 @@ interface DeliveryOrder {
   updatedAt: string
   deliveryStatus: string
   deliveryFee: string | null
+  deliveryTerms?: DeliveryTermsProjection | null
   total: string
   status: string
   customer: { name: string; phone: string | null } | null
@@ -54,6 +55,10 @@ const deliveryStatusColors: Record<string, string> = {
 
 const deliveryStatuses = ['pending', 'dispatched', 'in_transit', 'delivered', 'failed'] as const
 type DeliveryStatus = (typeof deliveryStatuses)[number]
+
+function hasValidUpdatedAt(order: DeliveryOrder | null | undefined): boolean {
+  return typeof order?.updatedAt === 'string' && order.updatedAt.trim().length > 0
+}
 
 export default function DeliveriesPage() {
   const formatting = useFormatting()
@@ -103,25 +108,40 @@ export default function DeliveriesPage() {
     entityType: ['restaurant-order'],
     storageKey: 'deliveries-page-size',
     additionalParams: {
-      orderType: 'delivery',
+      dispatch: 'true',
       ...(statusFilter && { deliveryStatus: statusFilter }),
     },
   })
 
-  const dispatchable = canDispatch && orders.some(order =>
-    order.id === selectedOrder?.id && order.status !== 'cancelled' &&
-    (!order.deliveryStatus || order.deliveryStatus === 'pending'))
-  if (showDispatchModal && !dispatchable) {
+  const liveSelectedOrder = selectedOrder
+    ? orders.find(order => order.id === selectedOrder.id)
+    : undefined
+  const selectedVersionMatches = Boolean(
+    selectedOrder &&
+    liveSelectedOrder &&
+    hasValidUpdatedAt(selectedOrder) &&
+    hasValidUpdatedAt(liveSelectedOrder) &&
+    liveSelectedOrder.updatedAt === selectedOrder.updatedAt
+  )
+  const dispatchable = Boolean(
+    canDispatch &&
+    liveSelectedOrder &&
+    liveSelectedOrder.status !== 'cancelled' &&
+    (!liveSelectedOrder.deliveryStatus || liveSelectedOrder.deliveryStatus === 'pending') &&
+    selectedVersionMatches
+  )
+  if (selectedOrder && !dispatchable) {
     setShowDispatchModal(false)
     setSelectedOrder(null)
   }
 
   async function updateDeliveryStatus(orderId: string, newStatus: DeliveryStatus, extraData?: Record<string, string>) {
-    if (!canDispatch || !orders.some(order => order.id === orderId && order.status !== 'cancelled')) return
+    const liveOrder = orders.find(order => order.id === orderId)
+    if (!canDispatch || !liveOrder || liveOrder.status === 'cancelled') return
+    if (!hasValidUpdatedAt(liveOrder)) { refresh(); return }
+    const expectedUpdatedAt = liveOrder.updatedAt
     setUpdating(true)
     try {
-      const expectedUpdatedAt = (selectedOrder?.id === orderId ? selectedOrder : orders.find(o => o.id === orderId))?.updatedAt
-      if (!expectedUpdatedAt) { refresh(); return }
       const body: Record<string, string> = { expectedUpdatedAt, deliveryStatus: newStatus, ...extraData }
       const res = await fetch(`/api/restaurant-orders/${orderId}`, {
         method: 'PUT',
@@ -220,35 +240,20 @@ export default function DeliveriesPage() {
                   </div>
                 </div>
 
-                {order.deliveryFee != null && compareMoneyExact(order.deliveryFee, '0') > 0 && (
-                  <div className="mb-2 text-sm text-pp-fg-soft">
-                    {tOrders('create.deliveryFee')}{' '}
-                    <bdi>{displayMoney(order.deliveryFee, currency, { symbol: true, locale: moneyLocale })}</bdi>
-                  </div>
-                )}
-                {order.deliveryAddress && (
-                  <div className="flex items-start gap-2 text-sm text-pp-fg-soft mb-2">
-                    <MapPin aria-hidden="true" size={14} className="mt-0.5 shrink-0" />
-                    <bdi className="min-w-0 break-words">{order.deliveryAddress}</bdi>
-                  </div>
-                )}
-                {order.deliveryPhone && (
-                  <div className="flex items-center gap-2 text-sm text-pp-fg-soft mb-2">
-                    <Phone aria-hidden="true" size={14} className="shrink-0" />
-                    <bdi dir="ltr">{order.deliveryPhone}</bdi>
-                  </div>
-                )}
-                {order.driverName && (
-                  <div className="flex items-center gap-2 text-sm text-pp-fg-soft mb-2">
-                    <Truck aria-hidden="true" size={14} className="shrink-0" />
-                    <span>{order.driverName} {order.driverPhone && (<>(<bdi dir="ltr">{order.driverPhone}</bdi>)</>)}</span>
-                  </div>
-                )}
-
                 <DeliveryStatusTracker
                   status={order.deliveryStatus || 'pending'}
                   estimatedTime={order.estimatedDeliveryTime}
                   actualTime={order.actualDeliveryTime}
+                  delivery={{
+                    deliveryTerms: order.deliveryTerms ?? null,
+                    deliveryAddress: order.deliveryAddress,
+                    deliveryPhone: order.deliveryPhone,
+                    deliveryNotes: order.deliveryNotes,
+                    deliveryFee: order.deliveryFee,
+                    driverName: order.driverName,
+                    driverPhone: order.driverPhone,
+                  }}
+                  currency={currency}
                 />
 
                 {canDispatch && order.status !== 'cancelled' && (
@@ -312,14 +317,20 @@ export default function DeliveriesPage() {
       {/* Dispatch Modal */}
       <Modal
         isOpen={showDispatchModal && dispatchable}
-        onClose={() => setShowDispatchModal(false)}
+        onClose={() => {
+          setShowDispatchModal(false)
+          setSelectedOrder(null)
+        }}
         title={t('dispatchTitle')}
         size="sm"
         footer={
           <ModalFooter>
             <Button
               type="button"
-              onClick={() => setShowDispatchModal(false)}
+              onClick={() => {
+                setShowDispatchModal(false)
+                setSelectedOrder(null)
+              }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               {tCommon('cancel')}
@@ -327,13 +338,12 @@ export default function DeliveriesPage() {
             <Button
               type="button"
               onClick={() => {
-                if (selectedOrder) {
-                  updateDeliveryStatus(selectedOrder.id, 'dispatched', {
-                    driverName: dispatchForm.driverName,
-                    driverPhone: dispatchForm.driverPhone,
-                    ...(dispatchForm.estimatedDeliveryTime && { estimatedDeliveryTime: new Date(dispatchForm.estimatedDeliveryTime).toISOString() }),
-                  })
-                }
+                if (!dispatchable || !selectedOrder) return
+                updateDeliveryStatus(selectedOrder.id, 'dispatched', {
+                  driverName: dispatchForm.driverName,
+                  driverPhone: dispatchForm.driverPhone,
+                  ...(dispatchForm.estimatedDeliveryTime && { estimatedDeliveryTime: new Date(dispatchForm.estimatedDeliveryTime).toISOString() }),
+                })
               }}
               disabled={!dispatchForm.driverName || updating}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"

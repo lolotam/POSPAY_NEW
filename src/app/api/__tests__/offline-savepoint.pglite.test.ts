@@ -7,7 +7,7 @@ import {direct} from '@/lib/pos/offline/replay'
 it('rolls back a partial create and station reservation while preserving a single scoped review',async()=>{
  const f=await commands()
  try{
-   const cmd=f.make(1,{body:{orderType:'delivery',items:[f.line,{...f.line,id:crypto.randomUUID(),itemId:f.b1.line.itemId}]}})
+   const cmd=f.make(1,{body:{orderType:'takeaway',items:[f.line,{...f.line,id:crypto.randomUUID(),itemId:f.b1.line.itemId}]}})
    const send=()=>call(req=>direct(req,'order.create'),{prepared:cmd},{},cmd.idempotencyKey as ReturnType<typeof crypto.randomUUID>)
    for(let n=0;n<2;n++)expect((await send()).status).toBe(409)
    const args=[f.scope.tenantId,cmd.clientOrderId]

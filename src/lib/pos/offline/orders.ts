@@ -6,7 +6,7 @@ import {scopeOf,requireCompanyScreen,requireBranchAccess} from '@/lib/branches/s
 import {BranchAccessError,HierarchyConflictError} from '@/lib/branches/errors'
 import {resolveBranch} from '@/lib/branches/operations'
 import {nextCounterNumber} from '@/lib/db/document-number'
-import {preparedBody} from '@/lib/validation/schemas/offline-pos'
+import {preparedBody,writableOrder} from '@/lib/validation/schemas/offline-pos'
 import {lockBranchTableBills} from '../open-table-bills'
 import {acceptedLine,assertUnpaid,lockBill,lockDiningTables,releaseTable,nextBillVersion,priceBill,refuse,type Bill} from '../restaurant-bill'
 import {kitchenProjection} from '../restaurant-kitchen'
@@ -55,6 +55,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
  const rules=await resolveSalePosProfileRules(db,{tenantId,userId,branchId,scope,posOpeningEntryId:openingId})
  const parsed=preparedBody.safeParse({operation:input.operation,body:input.body})
  if(!parsed.success)refuse('Invalid order')
+ if(!writableOrder.safeParse(parsed.data).success)refuse('DELIVERY_REQUIRES_ONLINE',409)
  const cmd=parsed.data
  // The order type the role of the person may not take, offline as online.
  if((cmd.operation==='order.create'||cmd.operation==='order.update')&&cmd.body.orderType!==undefined&&
@@ -85,6 +86,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    // acts on an order of a type his role does not take, whatever the request
    // carries.
    if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
+   if(order.orderType==='delivery')refuse('DELIVERY_REQUIRES_ONLINE',409)
    await assertUnpaid(db,order)
    if(cmd.operation==='order.update'){
      const prior=order

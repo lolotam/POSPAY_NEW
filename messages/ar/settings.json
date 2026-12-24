@@ -850,6 +850,7 @@
       "takeRestaurantOrders": "أخذ طلبات المطعم",
       "manageTables": "إدارة الطاولات",
       "removeServiceCharge": "إلغاء رسوم الخدمة",
+      "overrideDeliveryRules": "تجاوز قواعد التوصيل",
       "manageInsuranceEstimates": "إدارة تقديرات التأمين",
       "manageInsuranceCompanies": "إدارة شركات التأمين",
       "manageFiles": "إدارة الملفات",

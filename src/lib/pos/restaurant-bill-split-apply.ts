@@ -95,6 +95,7 @@ export interface SplitDigestInput {
   discountType: string | null
   discountValue: string | null
   discountReason: string | null
+  deliveryQuote?: string
 }
 
 /**
@@ -109,6 +110,7 @@ export function splitAllocationDigest(input: SplitDigestInput): string {
     previousDigest: input.previousDigest, tableId: input.tableId, customerId: input.customerId,
     expectedUpdatedAt: input.version, currency: input.currency, sources: input.sources, header: input.header,
     tip: input.tip, parts: input.parts,
+    ...(input.deliveryQuote && { deliveryQuote: input.deliveryQuote }),
     discountType: input.discountType, discountValue: input.discountValue, discountReason: input.discountReason,
   }
   // Legacy bills keep the exact digest shape they were saved with.

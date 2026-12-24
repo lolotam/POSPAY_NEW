@@ -24,6 +24,7 @@ import {
   loyaltyTransactions, loyaltyTiers, giftCardTransactions, giftCards,
   layawayPayments, layawayItems, layaways,
   reservations, kitchenOrderItems, kitchenOrders, restaurantOrderItems, restaurantOrders,
+  restaurantDeliveryPolicies, restaurantDeliveryAreas, restaurantDeliveryCalendarExceptions,
   modifiers, modifierGroups, restaurantTables,
   dayEndSessions,
   purchaseItems, purchases, suppliers,
@@ -369,6 +370,11 @@ export async function cascadeDeleteTenant(
     await tx.delete(kitchenOrders).where(eq(kitchenOrders.tenantId, tenantId))
     await tx.delete(restaurantOrderItems).where(eq(restaurantOrderItems.tenantId, tenantId))
     await tx.delete(restaurantOrders).where(eq(restaurantOrders.tenantId, tenantId))
+    // Delivery configuration rows go after the orders that name an area and
+    // before the branches and users their foreign keys reference.
+    await tx.delete(restaurantDeliveryCalendarExceptions).where(eq(restaurantDeliveryCalendarExceptions.tenantId, tenantId))
+    await tx.delete(restaurantDeliveryAreas).where(eq(restaurantDeliveryAreas.tenantId, tenantId))
+    await tx.delete(restaurantDeliveryPolicies).where(eq(restaurantDeliveryPolicies.tenantId, tenantId))
     await tx.delete(modifiers).where(eq(modifiers.tenantId, tenantId))
     await tx.delete(modifierGroups).where(eq(modifierGroups.tenantId, tenantId))
     await tx.delete(restaurantTables).where(eq(restaurantTables.tenantId, tenantId))

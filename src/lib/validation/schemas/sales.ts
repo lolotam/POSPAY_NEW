@@ -7,6 +7,11 @@ import {
   currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
   saleQuantitySchema, orderTypeValues,
 } from './common'
+import {
+  DELIVERY_SCHEDULING_MESSAGE,
+  DELIVERY_SCHEDULING_REFUSAL_CODE,
+  findScheduledServiceInput,
+} from '@/lib/pos/delivery/scheduling'
 
 // ==================== SALES ====================
 
@@ -237,6 +242,12 @@ const restaurantEvidence = z.object({
   })),
 })
 export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
+  const scheduled=findScheduledServiceInput(raw)
+  if(scheduled){
+    ctx.issues.push({code:'custom',path:scheduled.path,message:DELIVERY_SCHEDULING_MESSAGE,
+      params:{code:DELIVERY_SCHEDULING_REFUSAL_CODE},input:undefined})
+    return z.NEVER
+  }
   if(raw && typeof raw==='object' && ('restaurantBillPartId' in raw || 'allocationDigest' in raw ||
     ('cartItems' in raw && Array.isArray(raw.cartItems) && raw.cartItems.some(line=>line && typeof line==='object' && 'restaurantBillPartLineId' in line)))){
     const part=restaurantEvidence.required({restaurantBillPartId:true,allocationDigest:true}).safeParse(raw)

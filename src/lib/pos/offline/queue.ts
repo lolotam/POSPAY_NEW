@@ -8,6 +8,7 @@ import {creditScope,openingMarker,checkBudget,requestValue,completed} from './st
 import {billEvidenceDigest,billEvidenceFromBill,type OfflineServicePolicy,type OfflineRemovalEvidence} from './service-evidence'
 import {parseOfflineServiceRemoveBody} from '@/lib/validation/schemas/service-charge'
 
+import {guardCollection} from './cash'
 export type LocalLine={itemName?:string,id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string,name?:string}[],sentQuantity?:number}
 export type LocalServiceRemoval={
  actionId?:string,reason?:string,removedAmount?:string,currency?:string,beforeTotal?:string,afterTotal?:string,capturedAt?:string,
@@ -17,7 +18,7 @@ export type LocalServiceRemoval={
    capturedAmount?:string,reviewRequired?:boolean,restricted?:boolean}
 }
 export type LocalBill={
- splitMode?:string|null,
+ deliveryEvidence?:{fee:string|null,version:string},splitMode?:string|null,
  discountType?:'fixed'|'percentage'|null,discountValue?:string|null,discountReason?:string|null,
  discountAmount?:string,tipAmount?:string,deliveryFee?:string|null,batches?:LocalBatch[],tableName?:string,serverName?:string,
  clientOrderId:string,restaurantOrderId?:string,confirmedVersion?:string,localRevision:number,
@@ -28,6 +29,7 @@ export type LocalBill={
  serviceRemovalId?:string|null,serviceRemoval?:LocalServiceRemoval
 }
 export interface QueueContext {
+ deliveryAllowed?:boolean,takeawayAllowed?:boolean,
  customerIds?:string[],credit?:CreditSnapshot,receiptPrefix?:string,cashEnabled?:boolean,terminalMethods?:string[],
  scope:Partition,installationId:string,grantId:string,snapshotId:string,openingId:string,warehouseId:string,
  membershipId:string|null,grant:string,key:CryptoKey,signingKey:CryptoKey,recovery:JsonWebKey,recoveryId:string,
@@ -110,6 +112,7 @@ export async function availableCredit(db:IDBDatabase,q:QueueContext){
  return (await allowance(db,q)).balance
 }
 export async function chargeAccount(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:ReturnType<typeof import('./cash').quoteBill>){
+ guardCollection(input)
  const assignment=q.credit?.assignments.find(a=>a.customerId===input.customerId)
  if(!q.credit||!assignment||!input.customerId||quote.currency!==q.credit.currency||!q.receiptPrefix||
     !q.allowedActions.includes('order.complete')||!input.items.length||input.protectedAttempt)throw Error('Unavailable')
@@ -257,12 +260,20 @@ async function acceptServiceRemoval(db:IDBDatabase,q:QueueContext,input:LocalBil
  return next
 }
 
-export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,operation:string,body:object,confirmation?:string,token?:typeof reservation){
+export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,operation:string,body:object,
+ confirmation?:string,token?:typeof reservation,convert?:{id:string,revision:number}){
  if(input.splitMode||q.snapshotBills?.get(input.clientOrderId)?.splitMode){
    if(operation==='service.remove')throw Error('SERVICE_CHARGE_SPLIT_ACTIVE')
    if(operation==='sale.create'||operation==='payment.verify')throw Error('SPLIT_ALLOCATION_ACTIVE')
  }
  if(operation==='service.remove')return acceptServiceRemoval(db,q,input,body)
+ if(input.orderType==='delivery'&&!input.restaurantOrderId&&
+   !(operation==='kitchen.handoff'&&input.tail&&input.batches?.some(b=>b.batchId===Reflect.get(body,'batchId'))))
+   throw Error('DELIVERY_REQUIRES_ONLINE')
+ if(operation!=='kitchen.handoff'&&operation!=='order.complete'){
+   if(operation==='sale.create'||operation==='payment.verify')guardCollection(input)
+   else if(input.orderType==='delivery'||Reflect.get(body,'orderType')==='delivery')throw Error('DELIVERY_REQUIRES_ONLINE')
+ }
  if(operation==='order.create'&&q.service===null)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
  const cash=operation==='sale.create'
  const protectedPayment=cash||operation==='payment.verify'
@@ -285,6 +296,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  // The persisted projection owns the payment lock, including across tabs.
  if(bill&&bill.tail===input.tail){
    const stored:LocalBill=JSON.parse(await read(q.scope,'bill:'+input.clientOrderId,q.key,bill.record))
+   if(stored.orderType==='delivery'&&input.orderType!=='delivery')throw Error('DELIVERY_REQUIRES_ONLINE')
    if(stored.protectedAttempt&&(!input.protectedAttempt||stored.paymentId!==input.paymentId||
       (linked?stored.paymentId!==confirmation:operation!=='kitchen.handoff')))throw Error('Unavailable')
  }
@@ -301,7 +313,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  const command={...draft,...(batch?{frozen:await freezeBatch(batch,q.signingKey)}:{}),commandDigest,deviceProof:await signRecord(q.signingKey,commandDigest)}
  const credit=cash&&'allocationId' in body?await allowance(db,q):undefined
  const ref=credit?(body as CashPreparation).offlineReceiptNo:undefined
- const updated=credit?spendAllowance(credit.balance,input.customerId!,(body as CashPreparation).amount,q.credit!.currency):undefined
+ const updated=credit?spendAllowance(credit.balance,input.customerId!,(body as CashPreparation).amount,q.credit!.currency,input):undefined
  const balance=credit?await seal(credit.scope,'allowance',credit.key,JSON.stringify({...updated,confirmedActions:[...credit.confirmedActions,actionId]})):undefined
  const document=credit?await seal(q.scope,'receipt:'+ref,q.key,JSON.stringify({...body,actionId,receiptReference:ref,
    capturedAt:draft.capturedAt,clientOrderId:input.clientOrderId})):undefined
@@ -328,16 +340,26 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  checkBudget(0,(prior.bytes??0)+size,record.bytes.byteLength,free,(prior.count??0)+1)
  if(!await q.check())throw Error('Expired')
  const moneyOpening=protectedPayment?await openingMarker(q.openingId):undefined
- const stores=['installation','actions','bills','authority']
+ const stores=['installation','actions','bills','authority','deliveryDrafts']
  if(credit)stores.push('allowances','receipts')
  const write=db.transaction(stores,'readwrite',{durability:'strict'})
  const done=completed(write)
  const current=write.objectStore('installation').get(installation)
+ const drafts=write.objectStore('deliveryDrafts')
+ const draftRecord=drafts.get([...partition,convert?.id??input.clientOrderId])
  const authority=write.objectStore('authority').get(partition)
  authority.onsuccess=()=>{
    const row=current.result
    if(row?.revision!==prior.revision || row.writerLease?.until>Date.now() || authority.result?.snapshotId!==q.snapshotId || authority.result.suspended)return write.abort()
    try{
+     const saved=draftRecord.result
+     if(convert){
+       if(operation!=='order.create'||input.orderType!=='takeaway'||saved?.revision!==convert.revision||
+          !saved.editable)return write.abort()
+       row.bytes-=saved.record.bytes.byteLength+saved.record.iv.byteLength
+       row.count--
+       drafts.delete([...partition,convert.id])
+     }else if(saved&&(!saved.sent||input.orderType!=='delivery'||!input.restaurantOrderId))return write.abort()
      if(credit&&balance&&document&&ref){
        write.objectStore('allowances').put({key:credit.key,record:balance},credit.id)
        write.objectStore('receipts').add({id:ref,record:document,state:'original'},[...partition,ref])
@@ -385,6 +407,7 @@ export interface LocalBatch {
  items:{restaurantOrderItemId:string,itemName:string,quantity:number,notes?:string|null,modifiers:{id:string,name?:string}[]}[]
 }
 export function submitPortions(bill:LocalBill){
+ guardCollection(bill)
  const items=bill.items.filter(i=>i.quantity>(i.sentQuantity??0)).map(i=>({
    restaurantOrderItemId:i.id,itemName:i.itemName??i.itemId,quantity:i.quantity-(i.sentQuantity??0),
    notes:i.notes??null,modifiers:(i.modifiers??[]).map(({id,name})=>({id,name}))
@@ -447,6 +470,7 @@ export function automaticBatch(bill:LocalBill){
 }
 export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalBill,facts:TerminalPreparation,
  checkout?:ReturnType<typeof import('./cash').quoteBill>['request']){
+ guardCollection(input)
  if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
  const prepared=terminalPreparation.parse(facts)
  if(!input.items.length||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
@@ -480,6 +504,7 @@ export async function confirmTerminal(db:IDBDatabase,q:QueueContext,id:string,in
 }
 
 export async function prepareCash(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:CashQuote){
+ guardCollection(input)
  if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
  if(!q.allowedActions.includes('order.complete')||!cashOnly(quote.request)||!q.receiptPrefix||!q.cashEnabled||!input.items.length||input.protectedAttempt||!await q.check())throw Error('Unavailable')
  const request={...quote.request,customerId:input.customerId??undefined,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}

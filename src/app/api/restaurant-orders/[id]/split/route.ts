@@ -14,7 +14,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, resolveMembership } from '@/lib/idempotency'
 import { compareMoneyExact, MoneyRangeError, MoneyScaleError, sumDecimals, sumMoney, toDbAmount } from '@/lib/money'
 import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
-import { residualSources, allocateBill, allocateDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
+import { residualSources, allocateBill, allocateDeliveryFee, splitDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
 import { canActOnStoredOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { insertSplitParts, splitAllocationDigest, splitBillSources } from '@/lib/pos/restaurant-bill-split-apply'
@@ -24,6 +24,8 @@ import { lockBranchTableBills, lockTableBillWrites, canChangeTableBillAmount } f
 import { appliedSettlementResult,managerResolutions,reviewOrigins,type Attempt,type ClosedAttempt,terminalCommand,updateAttempt } from '@/lib/pos/split-terminal'
 import { splitOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { splitPartServiceTerms } from '@/lib/pos/split-service'
+import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
+import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await authWithCompany()
@@ -107,11 +109,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     return billCommand(request,session,actor,'restaurant.split.'+input.action,{id},input,async(db,scope)=>{
       const {tenantId}=session.user
-      const [target]=await db.select({branchId:restaurantOrders.branchId}).from(restaurantOrders)
+      const [target]=await db.select({branchId:restaurantOrders.branchId,orderType:restaurantOrders.orderType}).from(restaurantOrders)
         .where(and(eq(restaurantOrders.id,id),eq(restaurantOrders.tenantId,tenantId)))
       if(!target)refuse('Order not found',404)
       requireBranchAccess(scope,target.branchId)
       const shifts=await lockTableBillWrites(db,tenantId,target.branchId)
+      // Station 5.10 (slot 2b): the branch delivery policy lock precedes the order row.
+      const policyLock=target.orderType==='delivery'
+        ? await lockDeliveryPolicy(db,tenantId,target.branchId,'share')
+        : null
+      if(policyLock&&!policyLock.branchFound)refuse('Order not found',404)
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       // The type of the STORED order is the one that counts: the waiter never
@@ -133,11 +140,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const input = body.data
     const execute = async (db: TenantDb, scope: BranchScope, userId?: string) => {
-      const [target]=await db.select({branchId:restaurantOrders.branchId}).from(restaurantOrders).where(and(
+      const [target]=await db.select({branchId:restaurantOrders.branchId,orderType:restaurantOrders.orderType}).from(restaurantOrders).where(and(
         eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id),branchFilter(scope,restaurantOrders.branchId)))
       if(!target)refuse('Order not found',404)
       if(userId)await lockBranchTableBills(db,tenantId,target.branchId)
-      const order = await readBill(db, tenantId, scope, id, input.expectedUpdatedAt, input.action !== 'preview')
+      // Station 5.10 (slot 2b): preview reads no lock; a confirmed split takes
+      // the branch delivery policy lock after the branch-bills lock and before
+      // the order row (slot 4).
+      const policyLock=userId&&target.orderType==='delivery'
+        ? await lockDeliveryPolicy(db,tenantId,target.branchId,'share')
+        : null
+      if(policyLock&&!policyLock.branchFound)refuse('Order not found',404)
+      let order = await readBill(db, tenantId, scope, id, input.expectedUpdatedAt, input.action !== 'preview')
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       // The type of the STORED order is the one that counts: the waiter never
       // splits a bill of a type his role does not take.
@@ -187,6 +201,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const residual=merge||operation==='resplit_unpaid'
       if(residual && requirePermission(session,'manageSales'))refuse('SPLIT_MANAGER_REQUIRED',403)
       if(operation==='confirm')await assertUnpaid(db,order)
+      const previewVersion = order.updatedAt.toISOString()
+      const draft = order.orderType === 'delivery' &&
+        (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified')
+      const guarded = await commitDeliveryGuard(db, {
+        tenantId, actorUserId: userId ?? session.user.id, order,
+        policy: deliveryDecisionPolicyFromLock(policyLock),
+        mode: userId ? 'commit' : 'preview',
+      })
+      order = guarded.order
       const previous=await readSplit(db,order)
       const issued=previous?.parts.filter(p=>p.saleId)??[]
       // A part whose invoice was voided stays in the history of the bill, but
@@ -219,7 +242,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           while(reserved.has(number))number++
           return {...p,mode,partNo:number++}
         })
-      const fee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
+      const provisional = draft && !userId
+      const quotedFee = guarded.quotation?.deliveryFee
+      const fee = provisional ? quotedFee ?? '0' : splitDeliveryFee(order)
       const fees = allocateDeliveryFee(currency, fee, live, allocated, mode === 'equal')
       const parts = allocated.map((part, i) => ({ ...part, ...fees[i], allocatedTotal: fees[i].total }))
       if(parts.length+issued.length>50 || [...parts,...issued].reduce((n,p)=>n+p.lines.length,0)>2000)refuse('SPLIT_LINE_LIMIT')
@@ -241,6 +266,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
       const expectedUpdatedAt = order.updatedAt.toISOString()
       const digest = (operation: string, version: string) => splitAllocationDigest({
+        deliveryQuote: guarded.quotation?.quoteFingerprint,
         tenantId, branchId, orderId: id, operation, version,
         edit: merge ? 'merge' : residual ? 'resplit' : previous ? 'replace' : 'confirm',
         previousDigest: order.splitAllocationDigest, tableId: order.tableId, customerId: order.customerId,
@@ -252,9 +278,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         } } : {}),
         discountType: order.discountType, discountValue: order.discountValue, discountReason: order.discountReason,
       })
-      const previewDigest = digest('preview', expectedUpdatedAt)
+      const previewDigest = digest('preview', previewVersion)
       if (input.action === 'preview') {
-        return { branchId, result: { preview: true, mode, expectedUpdatedAt,
+        if (provisional && quotedFee == null) {
+          return { branchId, result: { preview: true, mode, expectedUpdatedAt, currency, previewDigest,
+            parts: [], deliveryFee: null, code: guarded.quotation?.code ?? 'DELIVERY_NOT_CONFIRMED' } }
+        }
+        return { branchId, result: { preview: true, mode, expectedUpdatedAt, deliveryFee: fee,
           currency, originalTotal: toDbAmount(withFee(order.total), currency, 11), combinedTotal, parts:parts.map(p=>({...p,
             lines:p.lines.map(l=>({...l,allocatedCost:undefined}))})), previewDigest } }
       }

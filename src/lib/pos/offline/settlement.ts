@@ -1,3 +1,5 @@
+import {lockDeliveryPolicy} from '../delivery/locks'
+import {assertTerminalDelivery} from './terminal'
 import {lockBranchTableBills} from '../open-table-bills'
 import {getTenantCurrency} from '@/lib/utils/tenant-currency'
 import {signedPayload} from './credential'
@@ -34,6 +36,9 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
    eq(openings.userId,userId),eq(openings.branchId,branchId),eq(openings.posProfileId,posProfileId),eq(openings.warehouseId,warehouseId))).for('no key update')
  if(!opening)refuse('INVALID_OPENING',409)
  await lockBranchTableBills(db,tenantId,branchId)
+ const [before]=await db.select({type:orders.orderType}).from(orders).where(and(
+   eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id)))
+ if(before?.type==='delivery')await lockDeliveryPolicy(db,tenantId,branchId,'share')
  const [order]=await db.select().from(orders).where(and(eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id))).for('update')
  if(!order||(order.clientOrderId??order.id)!==cmd.clientOrderId)refuse('ORDER_CONFLICT',409)
  // The type of the STORED order is the one that counts: the waiter never
@@ -42,6 +47,15 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  const terminal=cmd.operation==='payment.verify'?terminalBody.parse(cmd.body):null
  const pay=cmd.operation==='sale.create'||!!terminal
  const payment=cmd.operation==='sale.create'?cashBody.parse(cmd.body):null
+ const checkout=terminal?.request??payment?.request
+ if(pay&&(order.orderType==='delivery'||checkout?.orderType==='delivery')){
+   if(terminal)assertTerminalDelivery(terminal.request,id,version)
+   if(before?.type!=='delivery'||order.orderType!=='delivery'||order.splitMode||
+     !['accepted','manual'].includes(order.deliveryPolicyState??'')||!order.deliveryAcceptedAt||
+     order.deliveryDecisionRevision<1||!order.deliveryFee||compareMoneyExact(order.deliveryFee,'0')!==0||
+     order.updatedAt.toISOString()!==version||checkout?.orderType!=='delivery'||checkout.restaurantOrderId!==id||
+     checkout.expectedUpdatedAt!==version)refuse('DELIVERY_SETTLEMENT_REQUIRES_ONLINE',409)
+ }
  let credit:ReservedCredit|undefined
  let automatic:Automatic
  let body:object

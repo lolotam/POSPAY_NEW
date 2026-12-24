@@ -3,6 +3,7 @@ import {useOfflineDateTime} from './useOfflineDateTime'
 import {useEffect,useRef,useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {restore} from '@/lib/pos/offline/queue'
+import {listDrafts,type Draft} from '@/lib/pos/offline/delivery-drafts'
 import type {Unlocked} from '@/lib/pos/offline/local'
 import {uploader,presentationState,type Presentations} from '@/lib/pos/offline/sync'
 import {OfflineStatus,waiting} from './OfflineStatus'
@@ -65,7 +66,7 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  </section>
 }
 
-export function RegisterQueue({register,locale,onBatches,onBills}:{onBills?:(b:import('@/lib/pos/offline/queue').LocalBill[])=>void,register:Unlocked,locale:string,onBatches?:(b:Presentations)=>void}){
+export function RegisterQueue({register,locale,onDrafts,onBatches,onBills}:{onDrafts?:(rows:Draft[])=>void,onBills?:(b:import('@/lib/pos/offline/queue').LocalBill[])=>void,register:Unlocked,locale:string,onBatches?:(b:Presentations)=>void}){
  const [rows,setRows]=useState<Item[]>([])
  const [failed,fail]=useState(false)
  const controller=useRef<ReturnType<typeof uploader>|null>(null)
@@ -76,8 +77,12 @@ export function RegisterQueue({register,locale,onBatches,onBills}:{onBills?:(b:i
      const now=++revision
      try{
        const local=await restore(db,q)
+       if(q.deliveryAllowed){
+         const drafts=await listDrafts(db,q)
+         if(alive&&revision===now)onDrafts?.(drafts)
+       }
        if(alive&&revision===now){setRows(local.actions);onBills?.(local.bills);onBatches?.(presentationState(local.actions));fail(false)}
-     }catch{if(alive)fail(true)}
+     }catch{if(alive&&revision===now){onDrafts?.([]);fail(true)}}
    }
    const active=uploader(db,q,async failed=>{
      await refresh()
@@ -87,6 +92,6 @@ export function RegisterQueue({register,locale,onBatches,onBills}:{onBills?:(b:i
    void refresh()
    window.addEventListener('offline-saved',refresh)
    return ()=>{alive=false;controller.current=null;active.stop();window.removeEventListener('offline-saved',refresh)}
- },[register,onBatches,onBills])
+ },[register,onBatches,onBills,onDrafts])
  return <OfflineQueue locale={locale} actions={rows} refreshFailed={failed} retry={async()=>{await controller.current?.run()}}/>
 }

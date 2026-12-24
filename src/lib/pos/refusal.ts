@@ -83,3 +83,65 @@ export function readRefusalCode(payload: unknown): string | null {
 export function isShiftRefusalCode(code: string | null): code is ShiftRefusalCode {
   return code !== null && (SHIFT_REFUSAL_CODES as readonly string[]).includes(code)
 }
+
+/** The delivery refusals a register or screen knows how to answer. */
+export const DELIVERY_REFUSAL_CODES = [
+  'DELIVERY_SETTINGS_FORBIDDEN',
+  'DELIVERY_CONFIG_INCOMPLETE',
+  'DELIVERY_ZONE_INVALID',
+  'DELIVERY_ZONE_OVERLAP',
+  'DELIVERY_HOURS_INVALID',
+  'DELIVERY_AREA_REQUIRED',
+  'DELIVERY_ADDRESS_REQUIRED',
+  'DELIVERY_PHONE_REQUIRED',
+  'DELIVERY_OUT_OF_ZONE',
+  'DELIVERY_ZONE_AMBIGUOUS',
+  'DELIVERY_PREP_CUTOFF',
+  'DELIVERY_BRANCH_CLOSED',
+  'DELIVERY_MINIMUM_NOT_MET',
+  'DELIVERY_FEE_MISMATCH',
+  'DELIVERY_QUOTE_CHANGED',
+  'DELIVERY_OVERRIDE_FORBIDDEN',
+  'DELIVERY_OVERRIDE_REASON_REQUIRED',
+  'DELIVERY_OVERRIDE_INVALID',
+  'DELIVERY_SCHEDULING_UNSUPPORTED',
+  'DELIVERY_REQUIRES_ONLINE',
+  'DELIVERY_NOT_CONFIRMED',
+  'DELIVERY_AVAILABILITY_UNAVAILABLE',
+  // Retained existing refusal codes the delivery workflows reuse.
+  'ORDER_TYPE_NOT_ALLOWED',
+  'DELIVERY_SETTLEMENT_REQUIRES_ONLINE',
+  'CONFLICT',
+  'SPLIT_DELIVERY_FEE',
+  'SPLIT_ONLINE_ONLY',
+  'PAYMENT_VERIFICATION_PENDING',
+  'SHIFT_NOT_OPEN',
+] as const
+
+export type DeliveryRefusalCode = (typeof DELIVERY_REFUSAL_CODES)[number]
+
+/** The decision refusal codes a delivery commitment path answers with. */
+export const DELIVERY_DECISION_REFUSAL_CODES = [
+  'DELIVERY_AREA_REQUIRED',
+  'DELIVERY_ADDRESS_REQUIRED',
+  'DELIVERY_PHONE_REQUIRED',
+  'DELIVERY_OUT_OF_ZONE',
+  'DELIVERY_ZONE_AMBIGUOUS',
+  'DELIVERY_PREP_CUTOFF',
+  'DELIVERY_BRANCH_CLOSED',
+  'DELIVERY_MINIMUM_NOT_MET',
+  'DELIVERY_FEE_MISMATCH',
+  'DELIVERY_QUOTE_CHANGED',
+  'DELIVERY_NOT_CONFIRMED',
+  'DELIVERY_AVAILABILITY_UNAVAILABLE',
+] as const
+
+/** Whether a refusal code is a delivery decision refusal. */
+export function isDeliveryDecisionRefusalCode(code: string | null): boolean {
+  return code !== null && (DELIVERY_DECISION_REFUSAL_CODES as readonly string[]).includes(code)
+}
+
+/** Whether a refusal code belongs to the delivery workflows. */
+export function isDeliveryRefusalCode(code: string | null): code is DeliveryRefusalCode {
+  return code !== null && (DELIVERY_REFUSAL_CODES as readonly string[]).includes(code)
+}

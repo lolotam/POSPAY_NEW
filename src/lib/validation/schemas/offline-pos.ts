@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { discountTypeSchema } from './common'
 import { validCap } from '@/lib/pos/offline/credit'
 import { orderTypeValues } from './common'
+import { withScheduledServiceGuard } from '@/lib/pos/delivery/scheduling'
 
 export const idleSettings = z.object({
   expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
@@ -53,7 +54,7 @@ const submission=z.object({batchId:uuid,clientOrderId:uuid,submittedAt:z.string(
  tableName:z.string().nullish(),serverName:z.string().nullish(),history:handoffHistory,
  items:z.array(z.object({restaurantOrderItemId:uuid,itemName:z.string(),notes:z.string().nullish(),quantity:z.number().int().positive(),
  modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()).min(1).max(500)}).strict()
-export const preparedBody=z.discriminatedUnion('operation',[
+const preparedBodyBase=z.discriminatedUnion('operation',[
  z.object({operation:z.literal('kitchen.send'),body:submission}),
  z.object({operation:z.literal('kitchen.handoff'),body:handoffEntry.extend({batchId:uuid})}),
  z.object({operation:z.literal('order.create'),body:header.extend({items:z.array(preparedLine).min(1).max(500)})}),
@@ -64,11 +65,20 @@ export const preparedBody=z.discriminatedUnion('operation',[
  // Preserve the signed reason until replay can record its specific domain refusal.
  z.object({operation:z.literal('service.remove'),body:offlineServiceRemoveBody.extend({reason:z.unknown().optional()})}),
 ])
+export const preparedBody=withScheduledServiceGuard(preparedBodyBase)
+
+// Validate the original envelope before reserving its sequence. Apply this
+// narrower contract only inside the replay savepoint so later uploads proceed.
+export const writableOrder=preparedBody.refine(cmd=>
+ (cmd.operation!=='order.create'&&cmd.operation!=='order.update')||cmd.body.orderType!=='delivery',
+ 'DELIVERY_REQUIRES_ONLINE')
+export const draftEnvelope=proof.extend({grantId:uuid,grant:z.string().min(1).max(8192),
+ currency:z.enum(['KWD','BHD','OMR','SAR','AED','QAR']),draft:z.record(z.string(),z.unknown())})
 
 const sequence=z.string().regex(/^[1-9]\d{0,15}$/).refine(s=>Number.isSafeInteger(Number(s)))
 const digest=z.string().regex(/^[a-f0-9]{64}$/)
 const cashAmount=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
-export const cashBody=z.object({
+const cashBodyBase=z.object({
  allocationId:uuid.optional(),generationId:uuid.optional(),
  automatic:submission.optional(),
  request:z.record(z.string(),z.unknown()),currency:z.enum(['KWD','AED','BHD','OMR','QAR','SAR']),
@@ -76,6 +86,7 @@ export const cashBody=z.object({
  status:z.enum(['received','prepared_uncertain']),offlineReceiptNo:z.string().max(64).regex(/^OFF-[A-F0-9]{8}-[0-9]{8,}$/),
  checkoutId:uuid,startedAt:z.number().int().nonnegative(),method:z.literal('POST'),endpoint:z.literal('/api/sales')
 }).strict()
+export const cashBody=withScheduledServiceGuard(cashBodyBase)
 export const completionBody=z.object({saleId:uuid,status:z.literal('completed'),skipSaleCreation:z.literal(true),expectedUpdatedAt:z.string().datetime()}).strict()
 const terminalFields = z.object({
   method: z.enum(['card','knet']),

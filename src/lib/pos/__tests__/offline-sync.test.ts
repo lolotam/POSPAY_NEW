@@ -1,5 +1,66 @@
 /** @jest-environment node */
 import {sendBatch,retryDelay} from '../offline/sync'
+import 'fake-indexeddb/auto'
+import {localRegister} from '@/lib/db/test-support/offline-local'
+import {accept,restore,prepareCash} from '../offline/queue'
+import {quoteCash} from '../offline/cash'
+import {partitionKey} from '../offline/crypto'
+import {listDrafts,saveDraft,discardDraft} from '../offline/delivery-drafts'
+import {openStore} from '../offline/store'
+import {syncOnce} from '../offline/sync'
+
+it.each(['lost','no proof','wrong key','wrong quantity'])('reconciles %s without blocking uploads',async fault=>{
+ const {db,q:base,id,bill}=await localRegister()
+ const q={...base,deliveryAllowed:true}
+ const first=await saveDraft(db,q,'KWD',{destination:{},items:[{itemId:bill.items[0].itemId,unitPrice:'4.750',quantity:1}],
+   policyMode:'manual',policyRevision:null,manualFee:'0.000',feeProvenance:'manual',provisionalFee:'0.000',provisionalTotal:'4.750'})
+ await accept(db,q,bill,'order.create',{orderType:'takeaway',items:bill.items})
+ const saved=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),original=global.fetch
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify(partitionKey(q.scope))}})
+ const requests:unknown[]=[]
+ const now=new Date().toISOString()
+ const sent={outcome:'CONFIRMED',orderId:id(),orderNo:'RO-1',currency:'KWD',deliveryFee:'0.000',amountDue:'4.750',
+   clientOrderId:first.id,acceptedAt:now,updatedAt:now,kitchen:{state:'sent',batchId:id(),sentQuantity:1}}
+ global.fetch=async(path,init)=>{
+   if(path==='/api/auth/session')return Response.json({user:{id:q.scope.userId,tenantId:q.scope.tenantId}})
+   if(String(path).includes('/actions?'))return Response.json({results:[]})
+   const body=JSON.parse(String(init?.body))
+   if(String(path).endsWith('/challenges'))return Response.json({challenge:'nonce',challengeId:id()})
+   if(body.actions)return Response.json({results:[{actionId:body.actions[0].actionId,outcome:'confirmed'}]})
+   requests.push(body.draft)
+   if(requests.length===1&&fault==='lost')throw Error('offline')
+   const patch=requests.length>1?{}:fault==='no proof'?{kitchen:null}:fault==='wrong key'?{clientOrderId:id()}:
+     {kitchen:{...sent.kitchen,sentQuantity:2}}
+   return Response.json({...sent,...patch},{headers:{'X-Draft-Revision':'1','X-Draft-Key':first.id}})
+ }
+ try{
+   await syncOnce(db,q,new AbortController().signal)
+   expect((await restore(db,q)).actions).toMatchObject([{deviceSequence:'1',state:'confirmed'}])
+   const [pending]=await listDrafts(db,q)
+   expect(pending.state).toBe('RETRY_PENDING')
+   await expect(discardDraft(db,q,pending)).rejects.toThrow()
+   await syncOnce(db,q,new AbortController().signal)
+   db.close()
+   const restart=await openStore()
+   expect(await listDrafts(restart,q)).toMatchObject([{state:'CONFIRMED_SENT',sent}])
+   await syncOnce(restart,q,new AbortController().signal)
+   expect(requests).toEqual([first.request,first.request])
+   const order={...bill,clientOrderId:first.id,orderType:'delivery' as const,deliveryFee:'0.000',
+     restaurantOrderId:sent.orderId,confirmedVersion:now,deliveryEvidence:{version:now,fee:'0.000'},
+     items:bill.items.map(item=>({...item,sentQuantity:item.quantity}))}
+   const quote=quoteCash(order,{currency:'KWD',menu:[{id:order.items[0].itemId,price:'4.750'}],cashTendered:'5.000',links:[],taxes:[]})
+   await prepareCash(restart,{...q,cashEnabled:true,receiptPrefix:'ABCDE123'},order,quote)
+   expect((await restore(restart,q)).actions.map(a=>a.operation).sort()).toEqual(['order.create','sale.create'])
+   expect(await listDrafts(restart,q)).toMatchObject([{state:'CONFIRMED_SENT',sent}])
+   restart.close()
+ }finally{
+   global.fetch=original
+   if(saved)Object.defineProperty(globalThis,'localStorage',saved)
+   else Reflect.deleteProperty(globalThis,'localStorage')
+   db.close()
+ }
+})
+
 it('retains unknown results through 20 interruptions and backs off without duplicating actions',async()=>{
  const ids=['one','two']
  const transport=jest.fn().mockRejectedValue(Error('connection'))

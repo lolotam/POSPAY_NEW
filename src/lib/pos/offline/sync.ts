@@ -1,3 +1,4 @@
+import {syncDrafts} from './delivery-drafts'
 // Connectivity is independent of identity, grant validity and snapshot age.
 export function monitorService(report: (reachable: boolean) => void, request = fetch) {
   let active: AbortController | undefined
@@ -271,6 +272,10 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
  await completed(tx)
 }
 export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,changed?:()=>void|Promise<void>){
+ try{return await syncCommands(db,q,signal,changed)}
+ finally{if(!signal.aborted)await syncDrafts(db,q,signal,changed)}
+}
+async function syncCommands(db:IDBDatabase,q:QueueContext,signal:AbortSignal,changed?:()=>void|Promise<void>){
  const interrupted=(await restore(db,q)).actions.filter(a=>a.state==='uploading')
  if(interrupted.length){
    await record(db,q,interrupted.map(a=>({actionId:a.actionId,outcome:'unknown'})))
@@ -391,9 +396,16 @@ export function uploader(db:IDBDatabase,q:QueueContext,notify:(failed?:boolean)=
    }
  }
  window.addEventListener('online',run)
+ window.addEventListener('offline-draft-retry',run)
  window.addEventListener('focus',run)
  void run()
- return {run,stop(){controller.abort();clearTimeout(timer);window.removeEventListener('online',run);window.removeEventListener('focus',run)}}
+ return {run,stop(){
+   controller.abort()
+   clearTimeout(timer)
+   window.removeEventListener('online',run)
+   window.removeEventListener('focus',run)
+   window.removeEventListener('offline-draft-retry',run)
+ }}
 }
 
 // Only persisted kitchen projections establish delivery. Event copies may

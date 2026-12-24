@@ -10,13 +10,13 @@ import {
 } from '@/lib/db/schema'
 import { errorResponse } from '@/lib/errors/response'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { branchFilter, requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import {
-  addMoney, allocateDiscount, compareMoney, compareMoneyExact, mulMoney, parseMoneyInput,
+  addMoney, allocateDiscount, compareMoney, compareMoneyExact, parseMoneyInput,
   percentOf, subMoney, sumMoney, toDbAmount, MoneyRangeError, MoneyScaleError,
 } from '@/lib/money'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -26,6 +26,10 @@ import { normalizePerformers, validatePerformerShares, type PerformerShare } fro
 import { resolveCartLinePrices, type PosProfileRules } from './profile-rules'
 import { buildServiceSummary, calculateServiceCharge, hasServiceSnapshot } from './restaurant-service-charge'
 import { splitPartServiceEvidence, verifySplitPartService } from './split-service'
+import { addDeliveryChargeToTotal, calculateEligibleMerchandise, calculateLineTotal } from './delivery/calc'
+import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from './delivery/commitment'
+import { assertNoDeliveryAttempt } from './payment-attempts'
+import { lockDeliveryPolicy } from './delivery/locks'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
@@ -96,6 +100,10 @@ export async function acceptedLine(db: TenantDb, order: Bill, line: LineInput, p
     !(await checkStaffAllowedInBranch(db, tenantId, branchId, performers.map(person => person.userId))).ok)) {
     refuse('Invalid performer')
   }
+  // The accepted line total comes from the exact unit price (modifier-inclusive
+  // once) and the accepted quantity; it is validated before any persistence.
+  const lineTotal = calculateLineTotal(unitPrice, line.quantity, currency)
+  toDbAmount(lineTotal, currency, { integerDigits: 11 })
   return {
     tenantId, orderId: order.id, itemId: item.id, itemName: item.name, quantity: line.quantity,
     unitPrice,
@@ -150,7 +158,7 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
     if (!customer) refuse('Customer not found', 404)
     taxExempt = !!customer.exempt
   }
-  const totals = lines.map(line => mulMoney(line.unitPrice, String(line.quantity), currency))
+  const totals = lines.map(line => calculateLineTotal(line.unitPrice, line.quantity, currency))
   const subtotal = sumMoney(totals, currency)
   const value = order.discountValue ?? '0'
   if (compareMoneyExact(value, '0') < 0 || (order.discountType === 'percentage' && compareMoneyExact(value, '100') > 0)) {
@@ -192,9 +200,10 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
     serviceRemovedAmount: order.serviceRemovedAmount,
     serviceRemovalId: order.serviceRemovalId,
   }, calculation, currency)
+  const eligibleAmount = calculateEligibleMerchandise({ currency, subtotal, discount })
   const total = addMoney(addMoney(tax.total, service.amount, currency), order.tipAmount, currency)
   return {
-    lines, totals, shares, tax, currency, service,
+    lines, totals, shares, tax, currency, service, eligibleAmount,
     header: {
       subtotal: stored(subtotal), discountAmount: stored(discount), taxAmount: stored(tax.totalTax),
       taxBreakdown: tax.taxBreakdown, total: stored(total),
@@ -224,6 +233,7 @@ export async function readBill(db: TenantDb, tenantId: string, scope: BranchScop
   if (!order) refuse('Restaurant order not found', 404)
   requireBranchAccess(scope, order.branchId)
   if(order.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
+  if (lock && !checkout) await assertNoDeliveryAttempt(db, order)
   if(checkout && order.saleId)refuse('Restaurant order already invoiced',409)
   if(checkout && !['open','closed'].includes(order.status))refuse('Restaurant order cannot be invoiced',409)
   if (version!==undefined && order.updatedAt.getTime() !== Date.parse(version)) refuse('Order has changed', 409, 'CONFLICT')
@@ -324,6 +334,10 @@ type SaleInput = import('zod').infer<typeof import('@/lib/validation/schemas/sal
 
 export async function acceptedSettlement(db:TenantDb, order:Bill) {
   if (order.orderType==='dine_in' && !order.tableId) refuse('Table required')
+  if (order.orderType === 'delivery' &&
+      (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified')) {
+    refuse('Delivery not confirmed', 409, 'DELIVERY_NOT_CONFIRMED')
+  }
   const priced = await priceBill(db,order)
   if (!priced.lines.length) refuse('Empty bill')
   const { tenantId } = order
@@ -343,17 +357,40 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
       ...(priced.service.available ? { lineKind: 'goods' as const, serviceEligibleBase: priced.service.lineBases[index] } : {}) }
   })
   const deliveryFee = order.orderType === 'delivery' ? amount(order.deliveryFee ?? '0', priced.currency) : '0'
-  const settlementTotal = addMoney(priced.header.total, deliveryFee, priced.currency)
+  const settlementTotal = addDeliveryChargeToTotal(priced.header.total, deliveryFee, priced.currency)
   return { ...priced, order, snapshot, accepted, deliveryFee, settlementTotal }
 }
 
 export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
   const evidence=sale.restaurant
   if(!evidence) refuse('Confirmed bill required')
-  const order=await lockBill(db,tenantId,scope,evidence.restaurantOrderId,evidence.expectedUpdatedAt,true)
+  // Station 5.10 (slot 2b): the delivery policy lock is taken after the shift
+  // and branch-bills locks and before the order row (slot 4). A delivery
+  // draft is then evaluated and accepted in this same transaction.
+  const [preview] = await db.select({ branchId: restaurantOrders.branchId, orderType: restaurantOrders.orderType })
+    .from(restaurantOrders)
+    .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, evidence.restaurantOrderId)))
+    .limit(1)
+  let deliveryPolicyLock: Awaited<ReturnType<typeof lockDeliveryPolicy>> | null = null
+  if (preview && preview.orderType === 'delivery' && visibleRow(scope, preview)) {
+    deliveryPolicyLock = await lockDeliveryPolicy(db, tenantId, preview.branchId, 'share')
+    if (!deliveryPolicyLock.branchFound) refuse('Restaurant order not found', 404)
+  }
+  let order=await lockBill(db,tenantId,scope,evidence.restaurantOrderId,evidence.expectedUpdatedAt,true)
+  await assertNoDeliveryAttempt(db, order, sale.attemptKey)
   if (!evidence.restaurantBillPartId) await assertUnpaid(db,order)
   if (!['open','closed'].includes(order.status) || order.orderType!==evidence.orderType ||
       (sale.customerId ?? null)!==order.customerId) refuse('Order changed',409)
+  if (evidence.restaurantBillPartId && order.orderType === 'delivery' &&
+      (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified')) {
+    refuse('Delivery not confirmed', 409, 'DELIVERY_NOT_CONFIRMED')
+  }
+  const guarded = await commitDeliveryGuard(db, {
+    tenantId, actorUserId: actor, order,
+    policy: deliveryDecisionPolicyFromLock(deliveryPolicyLock),
+    mode: 'commit', now: new Date(),
+  })
+  if (guarded.committed) order = guarded.order
   const bill=await acceptedSettlement(db,order)
   const split=evidence.restaurantBillPartId ? await readSplit(db,order) : null
   const selected=split?.parts.find(p=>p.id===evidence.restaurantBillPartId)
@@ -484,6 +521,7 @@ export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId
   const lines=await db.select().from(restaurantBillPartLines).where(and(eq(restaurantBillPartLines.tenantId,tenantId),
     eq(restaurantBillPartLines.branchId,branchId),eq(restaurantBillPartLines.orderId,id))).orderBy(restaurantBillPartLines.id)
   const issued=await db.select({id:sales.id,part:sales.restaurantBillPartId,invoiceNo:sales.invoiceNo,total:sales.total,
+    chargedFee:sales.deliveryFeeCharged,
     addedTip:sales.restaurantAddedTip,loyaltyReduction:sales.restaurantLoyaltyReduction,status:sales.status})
     .from(sales).where(and(eq(sales.tenantId,tenantId),eq(sales.branchId,branchId),
       eq(sales.restaurantOrderId,id),eq(sales.isReturn,false)))
@@ -492,6 +530,7 @@ export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId
       const invoice=issued.find(i=>i.part===p.id)
       return {id:p.id,partNo:p.partNo,mode:p.mode,subtotal:p.subtotal,taxAmount:p.taxAmount,taxBreakdown:p.taxBreakdown,
         discountAmount:p.discountAmount,tipAmount:p.tipAmount,deliveryFee:p.deliveryFee,serviceAmount:p.serviceAmount,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
+        chargedFee:invoice?.chargedFee,
         loyaltyReduction:invoice?.loyaltyReduction,
         // A part whose invoice was voided is settled and void: it is history,
         // it is not unsettled and its money is not live any more.

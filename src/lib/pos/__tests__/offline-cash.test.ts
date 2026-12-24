@@ -10,6 +10,16 @@ export async function registerCash(){
  const context={...q,receiptPrefix:'ABCDE123',cashEnabled:true}
  return {db,q:context,bill,quote,start:()=>prepareCash(db,context,bill,quote)}
 }
+it('protects provisional zero and stale accepted cash',async()=>{
+ const {db,q,bill,quote}=await registerCash()
+ const draft={...bill,orderType:'delivery' as const,deliveryFee:'0.000'}
+ await expect(prepareCash(db,q,draft,quote)).rejects.toThrow('DELIVERY_REQUIRES_ONLINE')
+ await expect(prepareCash(db,q,{...draft,restaurantOrderId:'o',confirmedVersion:'2',
+   deliveryEvidence:{version:'1',fee:'0.000'}},quote)).rejects.toThrow('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
+ expect(await receipts(db,q)).toEqual([])
+ db.close()
+})
+
 it('allows one prompt after commit, one original receipt, and no duplicate collection across tabs',async()=>{
  const {db,q,start}=await registerCash()
  const starts=await Promise.allSettled([start(),start()])

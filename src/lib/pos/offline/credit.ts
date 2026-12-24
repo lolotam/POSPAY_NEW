@@ -1,4 +1,5 @@
 import { fromMinor, compareMoney, subMoney } from '@/lib/money'
+import {guardCollection} from './cash'
 
 export const capKeys = {
   customerCap: 'pos_offline_customer_cap',
@@ -24,7 +25,8 @@ export type CreditSnapshot = {
   assignments:{allocationId:string,customerId:string,amount:string}[]
 }
 
-export function spendAllowance(balance:Allowance,customerId:string,amount:string,currency:string):Allowance {
+export function spendAllowance(balance:Allowance,customerId:string,amount:string,currency:string,bill?:import('./queue').LocalBill):Allowance {
+  if(bill)guardCollection(bill)
   const personal=balance.customers[customerId]
   if(!personal||!validCap(currency,amount)||compareMoney(amount,'0',currency)<=0||
     compareMoney(personal,amount,currency)<0||compareMoney(balance.remaining,amount,currency)<0)

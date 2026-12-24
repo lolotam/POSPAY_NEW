@@ -157,7 +157,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    </section>
  }
  if(bill.splitMode)return <p role="alert">{labels.reason('SERVICE_CHARGE_SPLIT_ACTIVE')}</p>
- if(requiresOnline&&!bill.protectedAttempt)return <p role="alert">{t.deliveryRequiresOnline}</p>
+ if(requiresOnline&&(!bill.protectedAttempt||!bill.tail))return <p role="alert">{t.deliveryRequiresOnline}</p>
  return <section aria-label={title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
    <h3 className="font-medium">{title}</h3>
    {bill.serviceState==='pending_removal'&&<p role="status">{t.servicePending}</p>}

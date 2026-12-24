@@ -11,6 +11,10 @@ import { lockCashIdentities } from './cash-guard'
 import { validCap } from './credit'
 import { canonical } from './queue'
 
+export function assertTerminalDelivery(request:{restaurantOrderId?:string,expectedUpdatedAt?:string}|undefined,id:string,version:string){
+  if(request?.restaurantOrderId!==id||request.expectedUpdatedAt!==version)fail(409,'DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
+}
+
 const actions = posOfflineActions
 const reviews = posOfflineReviews
 const events = posOfflineActionEvents

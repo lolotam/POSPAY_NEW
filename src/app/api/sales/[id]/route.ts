@@ -19,7 +19,7 @@ import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { compareMoney, DEFAULT_CURRENCY_CODE, fromMinor, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
-import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
+import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { reverseSaleLoyalty } from '@/lib/accounting/void-sale-loyalty'
@@ -210,13 +210,19 @@ export async function GET(
       })
       // Same rule as getTenantCurrency: the stored currency decides the decimals (QA-049).
       const currency = business?.currency || DEFAULT_CURRENCY_CODE
-      const deliveryFee = includedDeliveryFee(sale)
-      const restaurantDeliveryFee = deliveryFee === '0'
-        ? undefined
-        : sale.isReturn ? subMoney('0', deliveryFee, currency) : deliveryFee
+      const [destination] = sale.restaurantOrderType === 'delivery' && sale.restaurantOrderId && sale.branchId
+        ? await db.select({
+            area: restaurantOrders.deliveryAreaName, address: restaurantOrders.deliveryAddress,
+            acceptedAt: restaurantOrders.deliveryAcceptedAt,
+          }).from(restaurantOrders).where(and(
+            eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.branchId, sale.branchId),
+            eq(restaurantOrders.id, sale.restaurantOrderId), eq(restaurantOrders.orderType, 'delivery'),
+          )).limit(1)
+        : []
       const receiptDeliveryFees = {
         deliveryFeeCharged: sale.isReturn ? undefined : sale.deliveryFeeCharged,
-        restaurantDeliveryFee,
+        restaurantDeliveryFee: receiptDeliveryFee(sale, currency),
+        restaurantDelivery: destination,
       }
       const [profile] = sale.posOpeningEntryId && sale.branchId ? await db.select({
         receiptPrintFormat:posProfiles.receiptPrintFormat,receiptHeader:posProfiles.receiptHeader,receiptFooter:posProfiles.receiptFooter,

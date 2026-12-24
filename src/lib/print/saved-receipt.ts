@@ -5,6 +5,7 @@ import type { PaperSize } from '@/lib/print/types'
 import { labelWithValue } from '@/lib/utils/label'
 import { quickPrint } from '@/hooks/usePrint'
 import { returnReceiptSummary, salePresentationTotal, serviceChargePresentation } from '@/lib/sales/presentation-total'
+import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { compareMoney, getCurrencySymbol } from '@/lib/money'
 import { sortPerformersForDisplay } from '@/lib/sales/performers'
 import { toast } from '@/components/ui/toast'
@@ -47,6 +48,8 @@ interface ReceiptSale {
   serviceRateBps?:number|null
   restaurantPartNo?:number
   restaurantPartCount?:number
+  deliveryFeeCharged?:string|null
+  restaurantDelivery?:{area:string|null;address:string|null;acceptedAt:string|null}
   restaurantDeliveryFee?:string
   restaurantReceiptEvidence?:{loyaltyReduction?:string;lines?:{id:string;numerator:string;denominator:string}[]}
   restaurantOrderNo?:string
@@ -90,6 +93,10 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
   const taxInclusive = saleData.receipt || saleData.taxBreakdown !== undefined
     ? inclusiveTax(saleData.taxBreakdown) : legacyInclusive
   const tenders = saleData.receipt?.payments ?? saleData.payments ?? []
+  const delivery = saleData.restaurantDelivery
+  const fee = saleData.deliveryFeeCharged === undefined ? saleData.restaurantDeliveryFee : saleData.deliveryFeeCharged
+  if (fee != null) exactAmount(fee, currencyCode)
+  const deliveryFee = receiptDeliveryFee(saleData, currencyCode)
   for (const value of [saleData.subtotal,saleData.total,saleData.discountAmount,saleData.taxAmount]) exactAmount(value,currencyCode)
   if (saleData.serviceAmount != null) exactAmount(saleData.serviceAmount,currencyCode)
   if (saleData.changeAmount != null) exactAmount(saleData.changeAmount,currencyCode)
@@ -129,6 +136,9 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     ...(saleData.restaurantPartNo && !saleData.isReturn && compareMoney(saleData.total,'0',currencyCode)===0
       ? [[t('service.zeroInvoice'), receiptFormatting.formatMoney(saleData.total, { symbol: false })]] : []),
     [t('service.type'),serviceLabels[saleData.restaurantOrderType ?? '']],
+    [t('service.area'), delivery?.area],
+    [t('service.address'), delivery?.address],
+    [t('service.acceptedAt'), delivery?.acceptedAt ? receiptFormatting.formatDateTime(delivery.acceptedAt) : undefined],
     [t('service.table'),saleData.restaurantTableName],
     [t('service.server'),saleData.restaurantServerName],
   ].filter(([,value])=>typeof value==='string' && value).map(([label,value])=>
@@ -254,7 +264,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
       ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
       ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
       ${serviceRow}
-      ${saleData.restaurantDeliveryFee ? `<div style="display:flex;justify-content:space-between"><span>${t('service.deliveryFee')}</span><span>${receiptFormatting.formatMoney(saleData.restaurantDeliveryFee, { symbol: false })}</span></div>` : ''}
+      ${deliveryFee ? `<div style="display:flex;justify-content:space-between"><span>${t('service.deliveryFee')}</span><span>${receiptFormatting.formatMoney(deliveryFee, { symbol: false })}</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${receiptTotal}</span></div>
     </div>
     <div style="border-top:1px dashed #999;margin:8px 0"></div>
