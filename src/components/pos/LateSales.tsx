@@ -5,7 +5,7 @@ import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useOfflineDateTime} from './useOfflineDateTime'
 import {useCompanyOptional} from '@/components/providers/CompanyContextProvider'
 import {resolveTimeZone} from '@/i18n/formatting'
-import {sumMoney} from '@/lib/money'
+import {compareMoney,sumMoney} from '@/lib/money'
 
 export interface LateSale {
   branchId:string
@@ -14,6 +14,7 @@ export interface LateSale {
   saleId:string
   currency:string
   amount:string
+  serviceAmount?:string|null
   offlineReceiptNo:string|null
   tender?:string
   terminalReference?:string|null
@@ -51,6 +52,17 @@ function OpeningLateSales({rows}:{rows:LateSale[]}){
   const dateTime=useOfflineDateTime(company?resolveTimeZone({tenantTimeZone:company.timezone}):undefined)
   const {slug}=useParams<{slug:string}>()
   const {openingEntryId,currency}=rows[0]
+  const seenServiceSales=new Set<string>()
+  const positiveServices:string[]=[]
+  const showServiceRows=new Set<number>()
+  rows.forEach((row,index)=>{
+    if(row.paymentId||seenServiceSales.has(row.saleId))return
+    if(typeof row.serviceAmount==='string'&&compareMoney(row.serviceAmount,'0',currency)>0){
+      seenServiceSales.add(row.saleId)
+      positiveServices.push(row.serviceAmount)
+      showServiceRows.add(index)
+    }
+  })
   const voucher=(id:string,allowed?:boolean)=>allowed
     ? <a className="inline-flex min-h-[44px] items-center underline" href={'/c/'+slug+'/accounting/general-ledger?voucherId='+encodeURIComponent(id)}>{reference(id)}</a>
     : reference(id)
@@ -59,10 +71,12 @@ function OpeningLateSales({rows}:{rows:LateSale[]}){
       <span>{t('title')}</span>
       <bdi>{sumMoney(rows.map(row=>row.amount),currency)} {currency}</bdi>
     </div>
+    {positiveServices.length>0&&<p className="text-xs">{t('serviceCharge')}: <bdi>{sumMoney(positiveServices,currency)} {currency}</bdi></p>}
     <p>{t('opening')} {reference(openingEntryId)}</p>
-    {rows.map(row=><div key={row.paymentId??row.saleId} className="border-t py-1">
+    {rows.map((row,index)=><div key={row.paymentId??row.saleId} className="border-t py-1">
       <a className="inline-flex min-h-[44px] min-w-[44px] items-center underline" href={'/c/'+slug+'/sales/'+row.saleId}><bdi>{row.invoiceNo}</bdi></a>
       {' '}<bdi>{row.offlineReceiptNo}</bdi> · {(row.tender||'cash').split(' + ').map(method=>labels.tender(method)).join(' + ')} <bdi>{row.amount} {currency}</bdi>
+      {showServiceRows.has(index)&&<p>{t('serviceCharge')} <bdi>{row.serviceAmount} {currency}</bdi></p>}
       <p>{t('counted')} <bdi>{row.cashAlreadyCounted}</bdi> · {t('separate')} <bdi>{row.cashReceivedSeparately}</bdi></p>
       {row.terminalReference&&<p>{t('terminal')} <bdi>{row.terminalReference}</bdi></p>}
       {row.capturedAt&&<p>{t('captured')} <bdi>{dateTime(row.capturedAt)}</bdi></p>}

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, eq, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { CompanySession } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
-import { customers, posOpeningEntries, posPaymentAttempts, users } from '@/lib/db/schema'
+import { customers, posOpeningEntries, posPaymentAttempts, restaurantOrders, users } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { withAuthTenantTransaction } from '@/lib/db/with-auth-tenant'
 import { AbortWrite, hashRequest } from '@/lib/idempotency'
@@ -14,8 +14,11 @@ import { priceRedemption } from '@/lib/sales/loyalty-redemption'
 import { planTenders } from '@/lib/sales/tenders'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateSearchParams } from '@/lib/validation'
-import { attemptWhere, openPaymentAttempt, posSaleProtection, paymentAttemptView, refuseAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
+import { assertProtectedDeliveryPaymentAllowed, attemptWhere, OPEN_PAYMENT_ATTEMPT_STATES, openPaymentAttempt, posSaleProtection, paymentAttemptView, refuseAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
 import { applyTerminalCommand, physical, recordEvidence, resolvePayment } from '@/lib/pos/terminal-attempt-core'
+import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+import { acceptedSettlement, assertUnpaid } from '@/lib/pos/restaurant-bill'
+import { hasServiceSnapshot } from '@/lib/pos/restaurant-service-charge'
 
 const command = z.discriminatedUnion('action', [posSaleProtection, recordEvidence, resolvePayment])
 const query = z.object({ attemptKey: z.string().uuid() })
@@ -101,35 +104,140 @@ export async function POST(request: Request) {
         // customer are unknown), and the sale route refuses a redemption
         // without a customer too: the attempt is refused here, before the
         // terminal is charged for a sale the server would refuse later.
-        if (input.loyaltyPointsRedeemed > 0) {
+        const pricePoints = async (billTotal?: string) => {
+          if (!input.loyaltyPointsRedeemed) return '0'
           const customerId = input.customerId
           if (!customerId) refuseAttempt('LOYALTY_CUSTOMER_REQUIRED', 400, 'A customer is required to redeem loyalty points')
           const member = await db.query.customers.findFirst({ where: and(
             eq(customers.tenantId, tenantId), eq(customers.id, customerId)) })
           if (!member) refuseAttempt('LOYALTY_CUSTOMER_INVALID', 400, 'Invalid customer')
-          // The cart of the sale is not known yet, so the pre-tip payable of
-          // the cart is not known either: the terms carry what the sale
-          // collects after the deposit, and the deposit applied to the sale
-          // is the rest of the invoice. The points are priced against the
-          // invoice before the tip, the way POST /api/sales prices them
-          // against the pre-tip payable of the cart.
-          const preTipPayable = subMoney(addMoney(input.total, input.depositApplied, currency), input.tipAmount, currency)
+          // Restaurant checkout knows the full bill before redemption. Other
+          // carts only supply the net due and the appointment deposit here.
+          const preTipPayable = subMoney(billTotal ?? addMoney(input.total, input.depositApplied, currency),
+            input.tipAmount, currency)
           const redemption = await priceRedemption(db, tenantId, member, input.loyaltyPointsRedeemed, currency, preTipPayable)
-          if (redemption && 'error' in redemption) {
-            // The cap of the sale: the points may never be worth more than
-            // the pre-tip payable of the cart. The cart is worth what the
-            // sale collects plus the value of the points, so the cap holds
-            // while the sale collects at least the tip, and the sale route
-            // refuses exactly the case the terms refuse here.
+          if ('error' in redemption) {
+            // Only a cart with no known gross total can exceed this provisional cap.
             const overCap = redemption.code === 'LOYALTY_OVER_PRE_TIP_CAP'
-            if (!overCap || compareMoney(input.total, input.tipAmount, currency) < 0) {
+            if (billTotal !== undefined || !overCap || compareMoney(input.total, input.tipAmount, currency) < 0) {
               refuseAttempt(redemption.code ?? 'LOYALTY_REFUSED', 400, redemption.error)
             }
+            return '0'
           }
+          return redemption.value
         }
+        // Station 5.2: the accepted restaurant bill association. The order is
+        // resolved by the server from the persisted terms and locked before the
+        // attempt row is written, so removal, offline replay and settlement
+        // serialize against the same bill identity. The terms are not rewritten:
+        // the digest of a retry stays the digest of what the cashier sent.
+        const snapshotSale = input.sale && typeof input.sale === 'object' && !Array.isArray(input.sale)
+          ? input.sale as Record<string, unknown> : null
+        if (snapshotSale && snapshotSale.restaurantOrderId !== undefined &&
+            (typeof snapshotSale.restaurantOrderId !== 'string' ||
+              !z.string().uuid().safeParse(snapshotSale.restaurantOrderId).success)) {
+          refuseAttempt('POS_ATTEMPT_TERMS', 400)
+        }
+        const snapshotOrderId = snapshotSale && typeof snapshotSale.restaurantOrderId === 'string'
+          ? snapshotSale.restaurantOrderId : undefined
+        if (input.restaurantOrderId !== undefined && snapshotOrderId !== undefined &&
+            input.restaurantOrderId !== snapshotOrderId) {
+          refuseAttempt('POS_ATTEMPT_TERMS', 400)
+        }
+        const associatedOrderId = input.restaurantOrderId ?? snapshotOrderId
+        if (associatedOrderId) {
+          // The same lock order as the sale writer: shift, branch table bills, order.
+          await lockBranchTableBills(db, tenantId, shift.branchId)
+          const [order] = await db.select().from(restaurantOrders).where(and(
+            eq(restaurantOrders.tenantId, tenantId),
+            eq(restaurantOrders.branchId, shift.branchId),
+            eq(restaurantOrders.id, associatedOrderId),
+          )).for('update')
+          if (!order) refuseAttempt('POS_ATTEMPT_TERMS', 400)
+          if (order.saleId || order.pendingOfflineActionId || order.splitMode ||
+              !['open', 'closed'].includes(order.status)) {
+            refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
+          // The order lock serializes new keys across shifts. A sale may already
+          // hold the attempt row while waiting for this order, so only read it.
+          const [active] = await db.select().from(posPaymentAttempts).where(and(
+            eq(posPaymentAttempts.tenantId, tenantId),
+            eq(posPaymentAttempts.branchId, shift.branchId),
+            eq(posPaymentAttempts.restaurantOrderId, order.id),
+            inArray(posPaymentAttempts.state, OPEN_PAYMENT_ATTEMPT_STATES),
+          )).limit(1)
+          if (active) {
+            if (active.attemptKey === input.attemptKey) return replay(active)
+            refuseAttempt('PAYMENT_VERIFICATION_PENDING', 409)
+          }
+          const orderVersion = input.restaurantOrderVersion ??
+            (snapshotSale && typeof snapshotSale.expectedUpdatedAt === 'string'
+              ? snapshotSale.expectedUpdatedAt : undefined)
+          if (orderVersion !== undefined && Date.parse(orderVersion) !== order.updatedAt.getTime()) {
+            refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
+          const tracked = hasServiceSnapshot(order)
+          const orderServiceAmount = tracked ? order.serviceAmount ?? undefined : undefined
+          const termServiceAmount = input.serviceAmount ??
+            (snapshotSale && typeof snapshotSale.serviceAmount === 'string'
+              ? snapshotSale.serviceAmount : undefined)
+          if (termServiceAmount !== undefined && compareMoneyExact(termServiceAmount, '0') > 0 &&
+              (!tracked || order.orderType !== 'dine_in')) {
+            refuseAttempt('SERVICE_CHARGE_INELIGIBLE', 400)
+          }
+          if (tracked) {
+            if (orderServiceAmount !== undefined && termServiceAmount !== undefined &&
+                compareMoneyExact(orderServiceAmount, termServiceAmount) !== 0) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            }
+            if (orderServiceAmount !== undefined && compareMoneyExact(orderServiceAmount, '0') > 0 &&
+                termServiceAmount === undefined) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 400)
+            }
+            if (input.serviceBase !== undefined && order.serviceBase !== null &&
+                compareMoneyExact(input.serviceBase, order.serviceBase) !== 0) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            }
+            if (input.serviceRateBps !== undefined && input.serviceRateBps !== order.serviceRateBps) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            }
+            if (input.servicePolicyRevision !== undefined && order.servicePolicyRevision !== null &&
+                input.servicePolicyRevision !== String(order.servicePolicyRevision)) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            }
+            if (input.serviceRemovalId !== undefined &&
+                input.serviceRemovalId !== (order.serviceRemovalId ?? undefined)) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            }
+          }
+          await assertUnpaid(db, order)
+          const bill = await acceptedSettlement(db, order)
+          // Appointments and restaurant orders cannot share a checkout.
+          if (compareMoneyExact(input.depositApplied, '0') !== 0 ||
+              compareMoneyExact(input.tipAmount, order.tipAmount) !== 0 ||
+              (input.loyaltyPointsRedeemed > 0 && input.customerId !== order.customerId) ||
+              (tracked && compareMoneyExact(bill.service.amount, order.serviceAmount ?? '0') !== 0)) {
+            refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
+          if (snapshotSale?.total !== undefined) {
+            const total = posSaleProtection.shape.total.safeParse(snapshotSale.total)
+            if (!total.success || compareMoneyExact(total.data, input.total) !== 0) {
+              refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            }
+          }
+          const loyaltyValue = await pricePoints(bill.settlementTotal)
+          if (compareMoneyExact(input.total, subMoney(bill.settlementTotal, loyaltyValue, currency)) !== 0) {
+            refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
+        } else {
+          await pricePoints()
+        }
+        // An unconfirmed delivery order never starts a terminal charge.
+        await assertProtectedDeliveryPaymentAllowed(db, tenantId, input, shift.branchId)
         const [row] = await db.insert(posPaymentAttempts).values({
           tenantId, branchId: shift.branchId, actor, attemptKey: input.attemptKey,
           terms: input, amount: input.total, currency, state: 'pending',
+          restaurantOrderId: associatedOrderId ?? null,
         }).onConflictDoNothing({ target: [posPaymentAttempts.tenantId, posPaymentAttempts.attemptKey] }).returning()
         if (row) return NextResponse.json({ ...paymentAttemptView(row, manager), created: true })
         const concurrent = await read()

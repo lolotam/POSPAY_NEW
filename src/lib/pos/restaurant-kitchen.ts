@@ -13,6 +13,7 @@ import {
   restaurantTables, users, sales, restaurantOrders, restaurantOrderItemVoids,
 } from '@/lib/db/schema'
 import { type Bill, nextBillVersion, refuse } from './restaurant-bill'
+import { omitInternalDeliveryEvidence } from './delivery/acceptance'
 
 function byKey<T>(rows:T[], key:(row:T)=>string) {
   const index = new Map<string,T[]>()
@@ -28,6 +29,20 @@ function byKey<T>(rows:T[], key:(row:T)=>string) {
 // Use a single array parameter for an entire board, even on a large tenant.
 function matchesIds(column: import('drizzle-orm').Column, ids:string[]) {
   return sql`${column} = ANY(${sql.param(ids)}::uuid[])`
+}
+
+export type KitchenModifier = { id?: string; name: string }
+
+export function sanitizeKitchenModifiers(modifiers: unknown): KitchenModifier[] {
+  if (!Array.isArray(modifiers)) return []
+  const result: KitchenModifier[] = []
+  for (const entry of modifiers) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as { id?: unknown; name?: unknown }
+    if (typeof record.name !== 'string') continue
+    result.push(typeof record.id === 'string' ? { id: record.id, name: record.name } : { name: record.name })
+  }
+  return result
 }
 
 function visibleTicket(tenantId:string) {
@@ -105,7 +120,7 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
       invalid('Invalid withdrawal quantity',orderId)
       return []
     }
-    return { ...line, itemName: source.itemName, notes: source.notes, modifiers: source.modifiers,
+    return { ...line, itemName: source.itemName, notes: source.notes, modifiers: sanitizeKitchenModifiers(source.modifiers),
       remainingQuantity, voidedQuantity }
   })
   const oversent=new Set<string>()
@@ -130,7 +145,7 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
       const voidedQuantity = group.reduce((sum,d) => sum + d.voidedQuantity, 0)
       return { ...row, sentQuantity, voidedQuantity, unsentQuantity: row.quantity - sentQuantity }
     })
-    return { ...order, items, kitchenOrders, hasSent: kitchenOrders.some(h => h.items.length > 0),
+    return { ...omitInternalDeliveryEvidence(order), items, kitchenOrders, hasSent: kitchenOrders.some(h => h.items.length > 0),
       unsentQuantity: items.reduce((n,item) => n + item.unsentQuantity, 0) }
   })
 }
@@ -155,6 +170,12 @@ export async function recordedWithdrawals(db: TenantDb, tenantId: string, orderI
 
 export async function submitHeld(db: TenantDb, order: Bill, offline?:Pick<typeof kitchenOrders.$inferInsert,
   'id'|'offlineSubmittedAt'|'offlineHandoff'|'offlineHandoffRevision'|'offlineHandoffBy'|'offlineHandoffAt'|'offlineHandoffDigest'|'offlineDeliveryRequired'>) {
+  // A draft delivery has no accepted terms yet: kitchen submission is a
+  // commitment and can never bypass the delivery decision (spec AC-022, AC-064).
+  if (order.orderType === 'delivery' &&
+      (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified')) {
+    refuse('Delivery not confirmed', 409, 'DELIVERY_NOT_CONFIRMED')
+  }
   const current = await kitchenProjection(db, order, true)
   const sentQuantity = current.unsentQuantity
   if (!sentQuantity) return { order: current, batch: null, sentQuantity }

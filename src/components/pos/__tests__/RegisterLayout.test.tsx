@@ -6,6 +6,12 @@ import { CartPanel } from '@/components/pos/CartPanel'
 import type { CartItem, POSBusinessConfig } from '@/components/pos/types'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 
+// DeliveryQuote imports usePermission, whose role helpers import next/server,
+// which the jsdom runtime has no Request for.
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
+
 jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: jest.fn() }))
 
 function createMatchMediaController(initialMatches: boolean) {

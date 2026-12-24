@@ -263,6 +263,15 @@ export default function StaffPage() {
     [t]
   )
 
+  const handleScopeSaved = useCallback((savedUserId: string, updatedAt: string) => {
+    setEditingUser((current) =>
+      current && current.id === savedUserId ? { ...current, updatedAt } : current
+    )
+    setUsers((current) =>
+      current.map((u) => (u.id === savedUserId ? { ...u, updatedAt } : u))
+    )
+  }, [])
+
   // Check permission
   if (session && !hasPermission(session.user.role, 'manageUsers')) {
     return (
@@ -995,7 +1004,12 @@ export default function StaffPage() {
             {/* Station 1.9: the branches this person may work in. The owner is
                 always company scope, and nobody changes their own scope. */}
             {editingUser && editingUser.role !== 'owner' && editingUser.id !== session?.user?.id && (
-              <UserScopeSection key={editingUser.id} userId={editingUser.id} />
+              <UserScopeSection
+                key={editingUser.id}
+                userId={editingUser.id}
+                expectedUpdatedAt={editingUser.updatedAt}
+                onScopeSaved={handleScopeSaved}
+              />
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">

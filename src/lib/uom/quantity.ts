@@ -166,6 +166,39 @@ export function parseBaseQuantityText(value: unknown, options: { allowNegative?:
   }
 }
 
+/**
+ * Parses a stored aggregate base quantity — a SUM over many rows of the same
+ * tenant — into exact base mills. Unlike the single-row snapshot parser, the
+ * accepted integer range is wide (the aggregate spans rows, not one column)
+ * and the numeric(12,3) storage cap is not applied: an aggregate is a reading,
+ * not a storable balance. Corruption still refuses through UOM_SNAPSHOT_INVALID.
+ */
+export function parseAggregateBaseQuantityMills(value: unknown, options: { allowNegative?: boolean } = {}): bigint {
+  let parsed: ExactDecimal
+  try {
+    parsed = parseExactDecimal(value, {
+      allowNegative: options.allowNegative ?? true,
+      allowZero: true,
+      maxIntegerDigits: 30,
+      maxScale: 6,
+      maxLength: 45,
+    })
+  } catch {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'The stored aggregate base quantity is not a valid decimal')
+  }
+  const exact = exactRatioOfDecimal(parsed)
+  const numerator = exact.denominator < ZERO ? -exact.numerator : exact.numerator
+  const denominator = exact.denominator < ZERO ? -exact.denominator : exact.denominator
+  if (numerator < ZERO && !(options.allowNegative ?? true)) {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'The stored aggregate base quantity must not be negative')
+  }
+  const scaled = numerator * THOUSAND
+  if (scaled % denominator !== ZERO) {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'The stored aggregate base quantity is not representable')
+  }
+  return scaled / denominator
+}
+
 /** Checks that the entered quantity is an exact multiple of the selected increment. */
 export function assertQuantityIncrement(quantity: ExactDecimal, increment: QuantityIncrement): void {
   const numerator = quantity.coefficient * TEN_THOUSAND

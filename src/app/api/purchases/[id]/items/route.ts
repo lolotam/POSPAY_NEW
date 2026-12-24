@@ -1,18 +1,22 @@
+import { editClaim } from '@/lib/uom/purchase-invoice'
+import { selections, draftTax, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { minorFromAmount } from '@/lib/uom/money'
+import { mills } from '@/lib/uom/cost'
+import { formatBaseQuantity } from '@/lib/uom/quantity'
+import { buildStructuredSnapshot, validateAcceptedSnapshot } from '@/lib/uom/snapshot'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, TenantDb } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchases, purchaseItems, items as itemsTable } from '@/lib/db/schema'
-import { eq, and, isNull } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { eq, and, getTableColumns, isNull } from 'drizzle-orm'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { addMoney, sumMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
@@ -30,14 +34,14 @@ async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: str
       tax: purchaseItems.tax,
     })
     .from(purchaseItems)
-    .where(eq(purchaseItems.purchaseId, purchaseId))
+    .where(and(eq(purchaseItems.tenantId, tenantId), eq(purchaseItems.purchaseId, purchaseId)))
 
   // Try template-based tax calculation
   const lineItems = items.map(item => ({
     itemId: item.itemId,
-    lineTotal: moneyText(parseFloat(item.quantity) * parseFloat(item.unitPrice), currency),
+    lineTotal: mulMoney(item.quantity, item.unitPrice, currency),
   }))
-  const taxResult = await recalculateDocumentTax(db, tenantId, lineItems, { type: 'purchase' })
+  const taxResult = await draftTax(db, tenantId, lineItems, items)
 
   if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
     // Template configured Ã¢â‚¬â€ use computed values
@@ -45,19 +49,19 @@ async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: str
       .set({
         subtotal: toDbAmount(moneyText(taxResult.subtotal, currency), currency, { integerDigits: 11 }),
         taxAmount: toDbAmount(moneyText(taxResult.totalTax, currency), currency, { integerDigits: 11 }),
-        taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+        taxBreakdown: taxResult.taxBreakdown,
         total: toDbAmount(moneyText(taxResult.total, currency), currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
-      .where(eq(purchases.id, purchaseId))
+      .where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, purchaseId)))
   } else {
     // No template Ã¢â‚¬â€ use manual flat tax from items
     const subtotal = sumMoney(
-      items.map((item) => moneyText(parseFloat(item.quantity) * parseFloat(item.unitPrice), currency)),
+      items.map((item) => mulMoney(item.quantity, item.unitPrice, currency)),
       currency,
     )
     const taxAmount = sumMoney(
-      items.map((item) => moneyText(parseFloat(item.tax), currency)),
+      items.map((item) => moneyText(item.tax, currency)),
       currency,
     )
 
@@ -69,7 +73,7 @@ async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: str
         total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
-      .where(eq(purchases.id, purchaseId))
+      .where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, purchaseId)))
   }
 }
 
@@ -93,7 +97,7 @@ export async function GET(
     const [purchase] = await db
       .select({ id: purchases.id, branchId: purchases.branchId })
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id)))
 
     // Station 1.9b, disposition P: the items are the children of the invoice,
     // so the parent is checked first and a hidden parent answers like a
@@ -105,7 +109,7 @@ export async function GET(
     // Get items
     const items = await db
       .select({
-        id: purchaseItems.id,
+        ...getTableColumns(purchaseItems),
         itemId: purchaseItems.itemId,
         itemName: purchaseItems.itemName,
         itemSku: itemsTable.sku,
@@ -118,8 +122,8 @@ export async function GET(
         total: purchaseItems.total,
       })
       .from(purchaseItems)
-      .leftJoin(itemsTable, eq(purchaseItems.itemId, itemsTable.id))
-      .where(eq(purchaseItems.purchaseId, id))
+      .leftJoin(itemsTable, and(eq(itemsTable.tenantId, session.user.tenantId), eq(purchaseItems.itemId, itemsTable.id)))
+      .where(and(eq(purchaseItems.tenantId, session.user.tenantId), eq(purchaseItems.purchaseId, id)))
 
     return { data: items }
   })
@@ -148,15 +152,15 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, addPurchaseItemSchema)
+  const parsed = await validateBody(request, addPurchaseItemSchema, purchaseBody)
   if (!parsed.success) return parsed.response
-  const { itemId, quantity, unitPrice, tax } = parsed.data
-  // The refine of the schema guarantees a name for a free-text line.
-  let itemName = parsed.data.itemName ?? ''
-
   let result
   try {
-  result = await withAuthTenant(async (session, db) => {
+  if ('purchaseReceiptItemId' in parsed.data) return await editClaim(id, parsed.data)
+  const input = parsed.data
+  const { itemId, quantity, unitPrice, tax } = input
+  let itemName = input.itemName ?? ''
+  result = await purchaseTransaction(async (session, db, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -170,7 +174,7 @@ export async function POST(
     const [purchase] = await db
       .select()
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id))).for('update')
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
@@ -180,7 +184,7 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
     }
 
-    if (purchase.status !== 'draft') {
+    if (purchase.purchaseOrderId || purchase.status !== 'draft') {
       return { error: NextResponse.json({ error: 'Items can only be added to draft purchases' }, { status: 400 }) }
     }
 
@@ -201,51 +205,35 @@ export async function POST(
       itemName = catalogueName
     }
 
-    const itemTax = Math.max(0, tax || 0)
-    const itemTotal = moneyNumber((quantity * unitPrice + itemTax), currency)
-
-    // Check for existing item with same itemId/name and price
-    let existingItem: (typeof purchaseItems.$inferSelect)[] = []
-    if (itemId) {
-      existingItem = await db
-        .select()
-        .from(purchaseItems)
-        .where(and(
-          eq(purchaseItems.purchaseId, id),
-          eq(purchaseItems.itemId, itemId),
-          eq(purchaseItems.unitPrice, unitPrice.toString())
-        ))
-        .limit(1)
-    } else {
-      existingItem = await db
-        .select()
-        .from(purchaseItems)
-        .where(and(
-          eq(purchaseItems.purchaseId, id),
-          isNull(purchaseItems.itemId),
-          eq(purchaseItems.itemName, itemName),
-          eq(purchaseItems.unitPrice, unitPrice.toString())
-        ))
-        .limit(1)
-    }
-
-    if (existingItem.length > 0) {
-      // Fix #19: Quantity uses 3 decimals (for fractional units like kg/litre), currency uses 2 decimals
-      const newQuantity = Math.round((parseFloat(existingItem[0].quantity) + quantity) * 1000) / 1000
-      const newTax = moneyNumber((parseFloat(existingItem[0].tax) + itemTax), currency)
-      const newTotal = moneyNumber((newQuantity * unitPrice + newTax), currency)
-
-      await db.update(purchaseItems)
-        .set({
-          // R33: a merged linked line also gets the catalogue name back.
-          itemName,
-          quantity: newQuantity.toString(),
-          tax: toDbAmount(newTax, currency, { integerDigits: 11 }),
-          total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
-        })
-        .where(eq(purchaseItems.id, existingItem[0].id))
+    // Validate before binding the price to the numeric predicate at slot 6.
+    minorFromAmount(unitPrice, currency)
+    // R33: merge only legacy base-unit entries into draft lines without a unit snapshot.
+    const [legacy] = itemId && !('uomContractVersion' in parsed.data)
+      ? await db.select({ id: purchaseItems.id, quantity: purchaseItems.quantity, tax: purchaseItems.tax })
+        .from(purchaseItems).where(and(
+          eq(purchaseItems.tenantId, session.user.tenantId), eq(purchaseItems.purchaseId, id),
+          eq(purchaseItems.itemId, itemId), eq(purchaseItems.unitPrice, unitPrice), isNull(purchaseItems.itemUnitId),
+        )).orderBy(purchaseItems.id).limit(1).for('update')
+      : []
+    const [snapshot] = await selections(db, client, session.user.tenantId, input, [input])
+    const itemTax = tax ?? '0'
+    const itemTotal = addMoney(mulMoney(unitPrice, quantity, currency), itemTax, currency)
+    if (legacy) {
+      const [item] = await db.select().from(itemsTable).where(and(
+        eq(itemsTable.tenantId, session.user.tenantId), eq(itemsTable.id, itemId!)))
+      const { snapshot: unit, baseMills } = validateAcceptedSnapshot(snapshot)
+      const merged = formatBaseQuantity(mills(legacy.quantity) + baseMills)
+      const mergedTax = addMoney(legacy.tax, itemTax, currency)
+      const mergedTotal = addMoney(mulMoney(merged, unitPrice, currency), mergedTax, currency)
+      await db.update(purchaseItems).set({
+        ...buildStructuredSnapshot({ ...unit, quantity: merged, whole: item.requiresWholeQuantity || item.trackSerialNumbers }),
+        itemName, quantity: merged,
+        tax: toDbAmount(mergedTax, currency, { integerDigits: 11 }),
+        total: toDbAmount(mergedTotal, currency, { integerDigits: 11 }),
+      }).where(and(eq(purchaseItems.tenantId, session.user.tenantId), eq(purchaseItems.id, legacy.id)))
     } else {
       await db.insert(purchaseItems).values({
+        ...snapshot,
         tenantId: session.user.tenantId,
         purchaseId: id,
         itemId: itemId || null,
@@ -262,13 +250,16 @@ export async function POST(
     const [updatedPurchase] = await db
       .select({ updatedAt: purchases.updatedAt })
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.tenantId, session.user.tenantId), eq(purchases.id, id)))
 
-    logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] })
+
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase', 'updated', id, { userId: session.user.id, branchIds: [purchase.branchId] }))
 
     return { data: { success: true, purchaseUpdatedAt: updatedPurchase?.updatedAt } }
   })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)

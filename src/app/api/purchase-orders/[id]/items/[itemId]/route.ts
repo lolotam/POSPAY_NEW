@@ -1,11 +1,11 @@
+import { draftOrderLineSelection, purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenant, TenantDb } from '@/lib/db'
+import { TenantDb } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
@@ -14,14 +14,14 @@ import { assertRowFoundInScope, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // Recalculate and update purchase order totals
-async function recalculateTotals(db: TenantDb, purchaseOrderId: string, currency: string) {
+async function recalculateTotals(db: TenantDb, tenantId: string, purchaseOrderId: string, currency: string) {
   const items = await db
     .select({
       total: purchaseOrderItems.total,
       tax: purchaseOrderItems.tax,
     })
     .from(purchaseOrderItems)
-    .where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId))
+    .where(and(eq(purchaseOrderItems.tenantId, tenantId), eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId)))
 
   // The totals are exact: the line total is the stored total without its flat tax.
   const subtotal = sumMoney(
@@ -37,7 +37,7 @@ async function recalculateTotals(db: TenantDb, purchaseOrderId: string, currency
       total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
       updatedAt: new Date(),
     })
-    .where(eq(purchaseOrders.id, purchaseOrderId))
+    .where(and(eq(purchaseOrders.tenantId, tenantId), eq(purchaseOrders.id, purchaseOrderId)))
 }
 
 // PUT update item in purchase order
@@ -49,13 +49,13 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id, itemId } = paramsParsed.data
 
-  const parsed = await validateBody(request, updatePurchaseOrderItemSchema)
+  const parsed = await validateBody(request, updatePurchaseOrderItemSchema, purchaseBody)
   if (!parsed.success) return parsed.response
   const { quantity, unitPrice, tax } = parsed.data
 
   let result
   try {
-  result = await withAuthTenant(async (session, db) => {
+  result = await purchaseTransaction(async (session, db, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -66,7 +66,7 @@ export async function PUT(
     const [order] = await db
       .select()
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id))).for('update')
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
@@ -84,61 +84,40 @@ export async function PUT(
     const [existingItem] = await db
       .select()
       .from(purchaseOrderItems)
-      .where(eq(purchaseOrderItems.id, itemId))
+      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, itemId),
+        eq(purchaseOrderItems.purchaseOrderId, id))).for('update')
 
     if (!existingItem || existingItem.purchaseOrderId !== id) {
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    // Build update data
-    const updateData: Record<string, string> = {}
-
-    if (quantity !== undefined) {
-      if (quantity <= 0) {
-        return { error: NextResponse.json({ error: 'Quantity must be greater than 0' }, { status: 400 }) }
-      }
-      updateData.quantity = quantity.toString() // A quantity is not money
+    const next = {
+      ...parsed.data, itemId: existingItem.itemId, quantity: quantity ?? existingItem.quantity,
+      unitPrice: unitPrice ?? existingItem.unitPrice, tax: tax ?? existingItem.tax,
     }
-
-    if (unitPrice !== undefined) {
-      if (unitPrice < 0) {
-        return { error: NextResponse.json({ error: 'Unit price cannot be negative' }, { status: 400 }) }
-      }
-      updateData.unitPrice = toDbAmount(unitPrice, currency, { integerDigits: 11 })
-    }
-
-    if (tax !== undefined) {
-      updateData.tax = toDbAmount(tax, currency, { integerDigits: 11 })
-    }
-
-    // Calculate new total
-    // A quantity is not money.
-    const newQuantity = quantity !== undefined ? quantity : parseFloat(existingItem.quantity)
-    const newUnitPrice = unitPrice !== undefined ? unitPrice : moneyNumber(existingItem.unitPrice, currency)
-    const newTax = tax !== undefined ? moneyText(tax, currency) : moneyText(existingItem.tax, currency)
-    updateData.total = toDbAmount(
-      addMoney(mulMoney(newUnitPrice, newQuantity, currency), newTax, currency),
-      currency,
-      { integerDigits: 11 },
-    )
-
-    const [updated] = await db.update(purchaseOrderItems)
-      .set(updateData)
-      .where(eq(purchaseOrderItems.id, itemId))
+    const snapshot = await draftOrderLineSelection(db, client, session.user.tenantId, id, next, next, existingItem.itemUnitId)
+    const updateData = { ...snapshot, quantity: next.quantity, unitPrice: next.unitPrice, tax: next.tax,
+      total: toDbAmount(addMoney(mulMoney(next.unitPrice, next.quantity, currency), next.tax, currency),
+        currency, { integerDigits: 11 }) }
+    const [updated] = await db.update(purchaseOrderItems).set(updateData)
+      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, itemId)))
       .returning()
 
-    await recalculateTotals(db, id, currency)
+    await recalculateTotals(db, session.user.tenantId, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
+
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] }))
 
     return { data: { ...updated, orderUpdatedAt: updatedOrder?.updatedAt } }
   })
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -166,7 +145,7 @@ export async function DELETE(
 
   let result
   try {
-  result = await withAuthTenant(async (session, db) => {
+  result = await purchaseTransaction(async (session, db, _client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -177,7 +156,7 @@ export async function DELETE(
     const [order] = await db
       .select()
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id))).for('update')
 
     // Station 1.9, K6: the order is a row of a branch, so the branch it
     // carries has to be inside the scope of the person before it is written.
@@ -194,7 +173,7 @@ export async function DELETE(
     // Delete item
     const [deleted] = await db.delete(purchaseOrderItems)
       .where(and(
-        eq(purchaseOrderItems.id, itemId),
+        eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, itemId),
         eq(purchaseOrderItems.purchaseOrderId, id)
       ))
       .returning()
@@ -203,14 +182,14 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    await recalculateTotals(db, id, currency)
+    await recalculateTotals(db, session.user.tenantId, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })
       .from(purchaseOrders)
-      .where(eq(purchaseOrders.id, id))
+      .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
 
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] })
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { userId: session.user.id, branchIds: [order.branchId] }))
 
     return { data: { success: true, orderUpdatedAt: updatedOrder?.updatedAt } }
   })

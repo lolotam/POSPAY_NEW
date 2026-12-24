@@ -46,7 +46,7 @@ jest.mock('@/lib/db/pool', () => {
 })
 
 it('upgrades without a backfill, rolls back and protects tenant evidence under app_user', async () => {
-  const pg = await createMigratedPglite({ until: '0184_uom_legacy_lines_unguarded' })
+  const pg = await createMigratedPglite({ until: '0187_restaurant_delivery_zones_hours' })
   try {
     const { a, b, a1, a2, cashier, foreign } = await seedRestaurantFixture(pg)
     const id = crypto.randomUUID()
@@ -55,7 +55,7 @@ it('upgrades without a backfill, rolls back and protects tenant evidence under a
       values($1,$2,'A',null),($3,gen_random_uuid(),'B',0)`, [a.tenantId,id,b.tenantId])
     await pg.query(`insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status)
       values($1,$2,'old',$3,$4,'confirmed')`, [a.tenantId,order,a2.warehouseId,id])
-    const tag = '0185_customer_credit_tags_block'
+    const tag = '0188_customer_credit_tags_block'
     await expect(pg.transaction(async tx => {
       await applyJournaledMigration(tx, tag)
       throw Error('rollback')
@@ -565,7 +565,7 @@ it('enforces NFC/casefold tags, credit_held/block/limit CHECKs, receipt branch R
     }
 
     // DT-OFFLINE-CREDIT: permanent pos_offline_credit_allocations fails closed (RESTRICT + full rollback),
-    // while all 6 new 0185 tables are still scheduled for deletion in FK-safe order before customers.
+    // while all 6 new 0188 tables are still scheduled for deletion in FK-safe order before customers.
     recordedStatements.length = 0
     await expect(cascadeDeleteTenant(a.tenantId)).rejects.toMatchObject({
       cause: expect.objectContaining({ constraint: 'offline_credit_customer_fk' }),
@@ -595,10 +595,10 @@ it('enforces NFC/casefold tags, credit_held/block/limit CHECKs, receipt branch R
   }
 }, 90000)
 
-it('matches 0184 -> 0185 Drizzle snapshot metadata and exact deltas', () => {
+it('matches 0187 -> 0188 Drizzle snapshot metadata and exact deltas', () => {
   const metaDir = path.join(process.cwd(), 'drizzle', 'meta')
-  const s84 = JSON.parse(fs.readFileSync(path.join(metaDir, '0184_snapshot.json'), 'utf8'))
-  const s85 = JSON.parse(fs.readFileSync(path.join(metaDir, '0185_snapshot.json'), 'utf8'))
+  const s87 = JSON.parse(fs.readFileSync(path.join(metaDir, '0187_snapshot.json'), 'utf8'))
+  const s88 = JSON.parse(fs.readFileSync(path.join(metaDir, '0188_snapshot.json'), 'utf8'))
   const counts = (snapshot: {
     id: string
     prevId: string
@@ -627,20 +627,21 @@ it('matches 0184 -> 0185 Drizzle snapshot metadata and exact deltas', () => {
       compositePrimaryKeys: sum('compositePrimaryKeys'),
     }
   }
-  expect(s84.id).toBe('5b0c1f90-0190-4c3e-9a1e-a1b2c3d4e5f6')
-  expect(s85.prevId).toBe(s84.id)
-  const before = counts(s84)
-  const after = counts(s85)
+  expect(s87.id).toBe('07011323-396b-4b45-9548-180f5daf1638')
+  expect(s88.prevId).toBe(s87.id)
+  expect(s88.id).toBe('023834c1-9139-4140-b718-2c1267b063cc')
+  const before = counts(s87)
+  const after = counts(s88)
   expect(after).toEqual({
-    tables: 277,
-    columns: 4125,
+    tables: 281,
+    columns: 4213,
     generated: 15,
-    defaults: 1248,
-    checkConstraints: 371,
-    foreignKeys: 983,
-    indexes: 633,
-    uniqueConstraints: 146,
-    compositePrimaryKeys: 13,
+    defaults: 1261,
+    checkConstraints: 401,
+    foreignKeys: 1001,
+    indexes: 646,
+    uniqueConstraints: 151,
+    compositePrimaryKeys: 14,
   })
   expect({
     tables: after.tables - before.tables,

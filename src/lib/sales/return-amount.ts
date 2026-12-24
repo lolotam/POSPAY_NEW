@@ -84,6 +84,14 @@ export interface ReturnSourceLine {
    * before the column existed.
    */
   originalSaleItemId?: string | null
+  /**
+   * Station 5.2: the classification of the line. The dedicated
+   * `service_charge` line is a financial classification and never
+   * merchandise: it is excluded from return quantity and eligible base.
+   */
+  lineKind?: string | null
+  /** Station 5.2: the accepted eligible merchandise base of the line, when stored. */
+  serviceEligibleBase?: string | number | null
 }
 
 /** One line of the cart of the return: what the cashier picked. */
@@ -171,7 +179,7 @@ function buildLineStates(
   currency: string,
   zero: string,
 ): SaleLineRefundState[] {
-  return originalLines.map((line) => ({
+  return originalLines.filter((line) => line.lineKind !== 'service_charge').map((line) => ({
     item: line,
     origQty: Math.abs(parseQuantityMills(line.quantity)),
     storedLineTotal: absMoney(moneyText(line.total, currency), currency),
@@ -246,6 +254,7 @@ function attributeExistingReturns(
   }
 
   for (const existingLine of existingReturnLines) {
+    if (existingLine.lineKind === 'service_charge') continue
     const matchesItem = (state: SaleLineRefundState) =>
       exactSourceLinks
         ? (state.item.itemId || null) === (existingLine.itemId || null)

@@ -474,6 +474,8 @@ const CHARTS: Record<string, ChartFn> = {
       .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
       .where(and(
         eq(saleItems.tenantId, tenantId),
+        // Station 5.2: a dedicated service_charge line is not merchandise.
+        sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
         sql`DATE(${sales.createdAt}) >= ${startOfMonth}`,
         eq(sales.status, 'completed'),
         branchFilter(scope, sales.branchId),

@@ -2,6 +2,7 @@
 
 export type EntityType =
   | 'item'
+  | 'unit-of-measure'
   | 'service'
   | 'service-type'
   | 'service-type-group'
@@ -281,6 +282,7 @@ export type ServerMessage =
 // Map database table names to entity types
 export const tableToEntityMap: Record<string, EntityType> = {
   items: 'item',
+  units_of_measure: 'unit-of-measure',
   service_types: 'service',
   service_type_groups: 'service-type-group',
   categories: 'category',

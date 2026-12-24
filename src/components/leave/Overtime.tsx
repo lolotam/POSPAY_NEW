@@ -12,7 +12,7 @@ import { card, errorKey, field, group, read, selected, useLeaveWrite } from './s
 
 const states = ['pending', 'approved', 'partial', 'rejected', 'review', 'blocked', 'covered', 'without_shift', 'superseded'] as const
 type Row = {
-  id: string; occurrenceId: string | null; sourceRevision: string; employeeName?: string; workingDate: string
+  id: string; occurrenceId: string | null; sourceRevision: string; userId?: string; employeeName?: string; workingDate: string
   state: typeof states[number]; branchId: string; corrected: boolean; protected: boolean; canDecide: boolean
   decisionId: string | null; scheduledUs: string | null; workedUs: string | null; gapsUs: string | null
   proposedMinutes: number | null; approvedMinutes: number | null
@@ -67,10 +67,16 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
   const load = useCallback(async (cursor = '', mode: 'auto' | 'manual' | 'afterWrite' = 'auto') => {
     active.current?.abort()
     const range = mode === 'afterWrite' ? appliedRange.current : filters
-    if (!range?.from || !range.to || range.from > range.to) {
+    if (!range?.from || !range.to) {
       setBusy(false)
       if (mode === 'afterWrite') setQueue(undefined)
       if (mode === 'manual') setError('invalid')
+      return
+    }
+    if (range.from > range.to) {
+      setBusy(false)
+      if (mode === 'afterWrite') setQueue(undefined)
+      if (mode === 'manual') setError('dateOrder')
       return
     }
     const controller = new AbortController()
@@ -104,6 +110,18 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
   const duration = (n: number | null) => n == null ? '—' : t('duration', {
     hours: String(Math.floor(n / 60)), minutes: String(n % 60),
   })
+  const rows = queue?.rows ?? []
+  const firstProtectedRowIds = new Set<string>()
+  if (!personal) {
+    const seen = new Set<string>()
+    for (const row of rows) {
+      if (!row.protected) continue
+      const employeeKey = row.userId ?? row.employeeName ?? row.id
+      if (seen.has(employeeKey)) continue
+      seen.add(employeeKey)
+      firstProtectedRowIds.add(row.id)
+    }
+  }
   return <section className="mx-auto grid w-full max-w-4xl gap-4 p-3">
     <div className={group}><h2 className="text-xl font-semibold">{t('overtime')}</h2>
       <Button className={button} disabled={busy || action.disabled} onClick={() => load('', 'manual')}>{t('refresh')}</Button></div>
@@ -124,19 +142,20 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
     {busy && <p>{t('loading')}</p>}
     {error && <p role="alert">{t(error)}</p>}
     {queue?.rows.length === 0 && <p>{t('noOvertime')}</p>}
-    {queue?.rows.map(row => {
-      const branch = queue.branches?.find(b => b.id === row.branchId)
+    {personal && rows.some(row => row.protected) && <p>{t('periodProtected')}</p>}
+    {rows.map(row => {
+      const branch = queue?.branches?.find(b => b.id === row.branchId)
       const values = { scheduled: minutesOf(row.scheduledUs), worked: minutesOf(row.workedUs), gaps: minutesOf(row.gapsUs),
         proposed: row.proposedMinutes, accepted: row.approvedMinutes }
       return <article key={row.id} className={card}>
         <strong>{row.employeeName} {branch && branchLabel(branch, locale)} · {format.formatCivilDate(row.workingDate)}</strong>
         <p>{t(row.state)} {row.corrected && t('corrected')}</p>
+        {!personal && firstProtectedRowIds.has(row.id) && <p>{t('periodProtected')}</p>}
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {(Object.keys(values) as (keyof typeof values)[]).map(k => <div key={k}>
             <dt>{t(k)}</dt><dd className="font-semibold tabular-nums">{duration(values[k])}</dd>
           </div>)}
         </dl>
-        {row.protected && <p>{t('periodProtected')}</p>}
         {!personal && row.canDecide && <Decision row={row} action={action} />}
       </article>
     })}

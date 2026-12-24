@@ -233,11 +233,16 @@
     "columns": {
       "date": "Date",
       "voucherType": "Voucher Type",
+      "classification": "Classification",
       "voucherNumber": "Voucher #",
       "debit": "Debit",
       "credit": "Credit",
       "balance": "Balance",
       "remarks": "Remarks"
+    },
+    "lineKinds": {
+      "goods": "Goods",
+      "serviceCharge": "Service income"
     },
     "summary": {
       "openingBalance": "Opening Balance",
@@ -264,6 +269,50 @@
     },
     "messages": {
       "emptyHint": "Select a date range and account, then click Generate to view the general ledger."
+    }
+  },
+  "serviceChargeExceptions": {
+    "title": "Service Charge Exceptions",
+    "explanation": "Returns whose original service posting is missing or unusable. An exception is shown whether or not a refund voucher exists.",
+    "columns": {
+      "originalInvoice": "Original Invoice",
+      "returnInvoice": "Return Invoice",
+      "returnDate": "Return Date",
+      "branch": "Branch",
+      "currency": "Currency",
+      "originalService": "Original Service",
+      "refundedService": "Refunded Service",
+      "evidenceStatus": "Evidence Status",
+      "postingBasis": "Posting Basis",
+      "exceptionMarker": "Exception",
+      "returnVoucher": "Refund Voucher"
+    },
+    "summary": {
+      "count": "Effective Exceptions",
+      "voidedCount": "Voided Returns",
+      "originalServiceTotal": "Original Service Total",
+      "reversedServiceTotal": "Refunded Service Total"
+    },
+    "sections": {
+      "effective": "Effective exceptions",
+      "voided": "Voided return history"
+    },
+    "evidenceStatuses": {
+      "missing": "Original posting missing",
+      "unusable": "Original posting unusable"
+    },
+    "postingBases": {
+      "originalPosting": "Original posting",
+      "currentIncomeMapping": "Current income account",
+      "postingDisabled": "Automatic posting disabled"
+    },
+    "markers": {
+      "SERVICE_CHARGE_ORIGINAL_POSTING_MISSING": "Original service posting missing or unusable"
+    },
+    "messages": {
+      "empty": "Select a date range and click Generate to view service charge exceptions.",
+      "accessDenied": "You do not have permission to view this report.",
+      "noVoucher": "None"
     }
   },
   "dayBook": {
@@ -607,6 +656,9 @@
       "totalSales": "Total Sales",
       "returns": "Returns",
       "netSales": "Net Sales",
+      "serviceGross": "Service gross",
+      "serviceReversed": "Service reversed",
+      "serviceNet": "Service income",
       "orders": "Orders",
       "period": "Period"
     },
@@ -614,6 +666,7 @@
       "totalSales": "Total Sales",
       "returns": "Returns",
       "netSales": "Net Sales",
+      "serviceNet": "Service income",
       "avgOrderValue": "Avg Order Value"
     },
     "filters": {
@@ -640,11 +693,15 @@
     "title": "Daily Sales",
     "columns": {
       "totalSales": "Total Sales",
+      "serviceGross": "Service gross",
+      "serviceReversed": "Service reversed",
+      "serviceNet": "Service income",
       "orders": "Orders",
       "avgOrder": "Avg Order"
     },
     "summary": {
       "totalSales": "Total Sales",
+      "serviceNet": "Service income",
       "totalOrders": "Total Orders",
       "avgDailySales": "Avg Daily Sales",
       "days": "Days"

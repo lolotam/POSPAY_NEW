@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, TenantDb } from '@/lib/db'
-import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderParts, items, heldSales, warehouseStock, stockTransfers, stockTransferItems, warehouses } from '@/lib/db/schema'
-import { eq, and, inArray, sql } from 'drizzle-orm'
+import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderParts, items, heldSales, warehouseStock, warehouses } from '@/lib/db/schema'
+import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
@@ -17,170 +17,166 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, scopeOf, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 import { lockEstimateForUpdate, readEstimateLines } from '@/lib/insurance/estimate-writes'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { uomError } from '@/lib/uom/errors'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { exactRatioOfDecimal, parseAggregateBaseQuantityMills, parseBaseQuantityText, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
 
-// Helper function to get available stock for a specific warehouse
-async function getAvailableStock(db: TenantDb, itemId: string, tenantId: string, warehouseId: string | null, excludeEstimateId: string | undefined, scope: BranchScope): Promise<number> {
-  const item = await db.query.items.findFirst({
-    where: and(eq(items.id, itemId), eq(items.tenantId, tenantId)),
-  })
+/** The available count of a refusal or warning message: the clamped available base units, rounded to whole units. */
+function availableText(availableMills: bigint): string {
+  const clamped = availableMills > BigInt(0) ? availableMills : BigInt(0)
+  return (Number(clamped) / 1000).toFixed(0)
+}
 
-  if (!item) return 0
+/**
+ * The exact base mills of a user-entered quantity: valid, non-negative and
+ * exactly representable at three decimals. Unlike the stored-snapshot parser,
+ * its refusals are user errors (UOM_QTY_*), which uomErrorResponse maps to
+ * HTTP 400 instead of a snapshot integrity failure.
+ */
+function parseUserQuantityMills(quantity: string): bigint {
+  return requireInventoryQuantity(exactRatioOfDecimal(parseQuantity(quantity))).mills
+}
 
-  let totalReserved = 0
-
-  // 1. Reserved from draft work orders in the SAME warehouse
-  const workOrderReservedWhere = warehouseId
-    ? and(
-        eq(workOrderParts.itemId, itemId),
-        eq(workOrders.status, 'draft'),
-        eq(workOrders.warehouseId, warehouseId)
+/**
+ * T071 §5.4: the available base mills of one tracked item at one stock
+ * location, keyed by the canonical item identifier of the database. The
+ * stock row is locked first; the active commitments are read after the lock
+ * through the shared T068 reader, inside the same transaction, so the
+ * decision pairs the locked row with a fresh reading of the reservations.
+ * The persistent `reserved_stock` column (the approved outbound transfers
+ * among others) is subtracted once, and the shared reader answers work
+ * orders, holds and holding estimates only, so no commitment is deducted
+ * twice.
+ */
+async function lockStockAndLoadAvailableMills(db: TenantDb, tenantId: string, warehouseId: string, itemId: string): Promise<bigint> {
+  const [stockRow] = await db
+    .select({
+      currentStock: warehouseStock.currentStock,
+      reservedStock: warehouseStock.reservedStock,
+    })
+    .from(warehouseStock)
+    .where(
+      and(
+        eq(warehouseStock.warehouseId, warehouseId),
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.itemId, itemId)
       )
-    : and(
-        eq(workOrderParts.itemId, itemId),
-        eq(workOrders.status, 'draft'),
-        // Station 1.9b, B5: without a stock location the reservation is read
-        // across the company, so a scoped person reads only the work orders
-        // of their own branches.
-        branchFilter(scope, workOrders.branchId)
-      )
+    )
+    .for('update')
 
+  const { snapshotMills } = await loadSaleStockReservations(db, { tenantId, warehouseId })
+  const currentMills = parseBaseQuantityText(stockRow?.currentStock ?? '0').mills
+  const reservedMills = parseBaseQuantityText(stockRow?.reservedStock ?? '0', { allowNegative: false }).mills
+  const committedMills = snapshotMills.get(itemId) ?? BigInt(0)
+  return currentMills - reservedMills - committedMills
+}
+
+/**
+ * T071 §5.4: the available base mills of one tracked item when the estimate
+ * carries no stock location, aggregated across the stock locations the
+ * person may see, in the same shape as the scoped aggregate of the estimate
+ * detail read. The stock and its persistent reservation are summed once over
+ * the warehouses of the branches of the person, and the commitments are the
+ * active work orders, the alive holds and the holding estimates of the
+ * branches of the person, including the lines of this estimate: the demand
+ * is judged on top of them. A scoped person never reaches this aggregate —
+ * an estimate without a stock location is refused to them before it — so a
+ * company person reads the company, exactly like the detail read.
+ */
+async function loadScopedAvailableMills(db: TenantDb, tenantId: string, itemId: string, scope: BranchScope): Promise<bigint> {
+  let committedMills = BigInt(0)
+  const addCommittedMills = (mills: bigint): void => {
+    committedMills += mills
+  }
+
+  // 1. The stock and its persistent reservation, over the warehouses of the
+  // branches of the person, counted once. Every row is validated by itself
+  // (the single-row storage bound) and the sums accumulate as unbounded
+  // bigints, so a sum of many rows never fails the bound of one row.
+  const stockRows = await db
+    .select({
+      currentStock: warehouseStock.currentStock,
+      reservedStock: warehouseStock.reservedStock,
+    })
+    .from(warehouseStock)
+    .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+    .where(
+      and(
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.itemId, itemId),
+        warehouseBranchFilter(scope, warehouses.branchId)
+      )
+    )
+  let currentMills = BigInt(0)
+  let reservedMills = BigInt(0)
+  for (const row of stockRows) {
+    currentMills += parseBaseQuantityText(row.currentStock).mills
+    reservedMills += parseBaseQuantityText(row.reservedStock, { allowNegative: false }).mills
+  }
+
+  // 2. The parts of the active work orders of the branches of the person.
   const reservedFromWorkOrders = await db
     .select({
       reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
     })
     .from(workOrderParts)
-    .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-    .where(and(eq(workOrderParts.tenantId, tenantId), eq(workOrders.tenantId, tenantId), workOrderReservedWhere))
-  totalReserved += parseFloat(reservedFromWorkOrders[0]?.reservedQty || '0')
-
-  // 2. Reserved from non-expired held sales in the SAME warehouse
-  // Station 1.9b, B5: the warehouses of the branches of the person, read as a
-  // subquery. A correlated reference to the outer table cannot be used here:
-  // the relational API of drizzle aliases that table, and PostgreSQL refuses a
-  // reference to the name it was given (42P01). A company-wide person gets no
-  // predicate at all, so the query keeps its shape and a row without a stock
-  // location stays visible.
-  const scopedWarehouseIds = warehouseBranchFilter(scope, warehouses.branchId)
-  const heldSalesBranch = scopedWarehouseIds
-    ? inArray(heldSales.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.tenantId, tenantId), scopedWarehouseIds)))
-    : undefined
-  const estimatesBranch = scopedWarehouseIds
-    ? inArray(insuranceEstimates.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(and(eq(warehouses.tenantId, tenantId), scopedWarehouseIds)))
-    : undefined
-
-  const heldSalesWhere = warehouseId
-    ? and(
-        eq(heldSales.warehouseId, warehouseId),
-        sql`${heldSales.expiresAt} > NOW()`
+    .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
+    .where(
+      and(
+        eq(workOrderParts.tenantId, tenantId),
+        eq(workOrderParts.itemId, itemId),
+        sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
+        branchFilter(scope, workOrders.branchId)
       )
-    : and(
-        sql`${heldSales.expiresAt} > NOW()`,
-        // A hold of a stock location of another branch, and a hold without a
-        // stock location, are not part of the available stock of a scoped person.
-        heldSalesBranch
-      )
+    )
+  addCommittedMills(parseAggregateBaseQuantityMills(reservedFromWorkOrders[0]?.reservedQty ?? '0', { allowNegative: false }))
 
+  // 3. The holds that are still alive on the branches of the person.
   const heldSalesData = await db.query.heldSales.findMany({
-    where: and(eq(heldSales.tenantId, tenantId), heldSalesWhere),
+    where: and(
+      eq(heldSales.tenantId, tenantId),
+      branchFilter(scope, heldSales.branchId),
+      sql`${heldSales.expiresAt} > NOW()`
+    ),
   })
   for (const held of heldSalesData) {
-    const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-    if (Array.isArray(cartItems)) {
-      for (const cartItem of cartItems) {
-        if (cartItem.itemId === itemId) {
-          totalReserved += cartItem.quantity || 0
-        }
+    const cartItems = held.cartItems as Array<Record<string, unknown>>
+    if (!Array.isArray(cartItems)) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+    }
+    for (const cartItem of cartItems) {
+      if (typeof cartItem !== 'object' || cartItem === null || Array.isArray(cartItem)) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
       }
+      const heldItemId = cartItem.itemId
+      if (typeof heldItemId !== 'string' || heldItemId.length === 0 ||
+        heldItemId.toLowerCase() !== itemId.toLowerCase()) continue
+      addCommittedMills(readHeldLineBaseMills(cartItem))
     }
   }
 
-  // 3. Reserved from estimates with holdStock enabled
-  const estimatesReservedWhere = warehouseId
-    ? and(
-        eq(insuranceEstimateItems.itemId, itemId),
-        eq(insuranceEstimates.holdStock, true),
-        eq(insuranceEstimates.warehouseId, warehouseId),
-        sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-        sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
-        excludeEstimateId ? sql`${insuranceEstimates.id} != ${excludeEstimateId}` : sql`1=1`
-      )
-    : and(
-        eq(insuranceEstimateItems.itemId, itemId),
-        eq(insuranceEstimates.holdStock, true),
-        sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-        sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
-        excludeEstimateId ? sql`${insuranceEstimates.id} != ${excludeEstimateId}` : sql`1=1`,
-        // An estimate of a stock location of another branch, and an estimate
-        // without a stock location, are not part of the available stock of a
-        // scoped person.
-        estimatesBranch
-      )
-
+  // 4. The estimates that hold their stock, of this company and including
+  // the lines of this estimate: only the caller credits the one line it
+  // replaces, once.
   const reservedFromEstimates = await db
     .select({
       reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
     })
     .from(insuranceEstimateItems)
-    .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-    .where(and(eq(insuranceEstimateItems.tenantId, tenantId), eq(insuranceEstimates.tenantId, tenantId), estimatesReservedWhere))
-  totalReserved += parseFloat(reservedFromEstimates[0]?.reservedQty || '0')
-
-  // 4. Reserved from outbound stock transfers
-  if (warehouseId) {
-    const reservedFromTransfers = await db
-      .select({
-        reservedQty: sql<string>`COALESCE(SUM(CAST(${stockTransferItems.quantity} AS DECIMAL)), 0)`,
-      })
-      .from(stockTransferItems)
-      .innerJoin(stockTransfers, eq(stockTransferItems.transferId, stockTransfers.id))
-      .where(
-        and(
-          eq(stockTransfers.tenantId, tenantId),
-          eq(stockTransferItems.itemId, itemId),
-          eq(stockTransfers.fromWarehouseId, warehouseId),
-          sql`${stockTransfers.status} IN ('approved', 'in_transit')`
-        )
+    .innerJoin(insuranceEstimates, and(eq(insuranceEstimateItems.estimateId, insuranceEstimates.id), eq(insuranceEstimates.tenantId, tenantId)))
+    .where(
+      and(
+        eq(insuranceEstimateItems.tenantId, tenantId),
+        eq(insuranceEstimateItems.itemId, itemId),
+        eq(insuranceEstimates.holdStock, true),
+        sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`
       )
-    totalReserved += parseFloat(reservedFromTransfers[0]?.reservedQty || '0')
-  }
+    )
+  addCommittedMills(parseAggregateBaseQuantityMills(reservedFromEstimates[0]?.reservedQty ?? '0', { allowNegative: false }))
 
-  // Get stock from specific warehouse
-  let current = 0
-  if (warehouseId) {
-    const [stockData] = await db
-      .select({
-        totalStock: sql<string>`COALESCE(${warehouseStock.currentStock}, '0')`,
-      })
-      .from(warehouseStock)
-      .where(
-        and(
-          eq(warehouseStock.warehouseId, warehouseId),
-          eq(warehouseStock.tenantId, tenantId),
-          eq(warehouseStock.itemId, itemId)
-        )
-      )
-    current = parseFloat(stockData?.totalStock || '0')
-  } else {
-    // Station 1.9b, B5: without a stock location the stock is read across the
-    // company, so a scoped person reads only the warehouses of their own
-    // branches.
-    const [stockData] = await db
-      .select({
-        totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-      })
-      .from(warehouseStock)
-      .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
-      .where(
-        and(
-          eq(warehouseStock.tenantId, tenantId),
-          eq(warehouseStock.itemId, itemId),
-          warehouseBranchFilter(scope, warehouses.branchId)
-        )
-      )
-    current = parseFloat(stockData?.totalStock || '0')
-  }
-
-  return Math.max(0, current - totalReserved)
+  return currentMills - reservedMills - committedMills
 }
 
 // Helper function to recalculate estimate totals using tax template system
@@ -384,17 +380,23 @@ export async function POST(
         where: and(eq(items.id, itemId), eq(items.tenantId, session.user.tenantId)),
       })
       if (item && item.trackStock) {
-        const parsedQty = parseFloat(quantity!)
-        // Issue #53: Always exclude current estimate's reservations to avoid double-counting
-        const availableStock = await getAvailableStock(db, itemId, session.user.tenantId, estimate.warehouseId, estimateId, scopeOf(session))
-        if (parsedQty > availableStock) {
+        // T071 §5.4: the whole addition is compared in exact base mills
+        // against the canonical item identifier of the database. The active
+        // work orders, the alive holds and the holding estimates include
+        // every existing line of this estimate, so the addition is judged
+        // with no credit: it replaces no commitment.
+        const demandMills = parseUserQuantityMills(quantity!)
+        const availableMills = estimate.warehouseId
+          ? await lockStockAndLoadAvailableMills(db, session.user.tenantId, estimate.warehouseId, item.id)
+          : await loadScopedAvailableMills(db, session.user.tenantId, item.id, scopeOf(session))
+        if (demandMills > availableMills) {
           if (estimate.holdStock) {
             return { error: NextResponse.json({
-              error: `Insufficient stock for ${item.name}. Available: ${availableStock.toFixed(0)}`,
+              error: `Insufficient stock for ${item.name}. Available: ${availableText(availableMills)}`,
               code: 'INSUFFICIENT_STOCK'
             }, { status: 400 }) }
           }
-          stockWarning = `${item.name}: need ${parsedQty}, available ${availableStock}`
+          stockWarning = `${item.name}: need ${Number(demandMills) / 1000}, available ${availableText(availableMills)}`
         }
       }
     }
@@ -449,6 +451,8 @@ export async function POST(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     throw error
   }
 }
@@ -641,20 +645,33 @@ export async function PUT(
       if (rate !== undefined) updateData.rate = rateStored
       if (partName !== undefined) updateData.partName = partName || null
 
+      // T071: the quantity of a part edit is validated for the exact-base
+      // contract before any write or total, holding or not: a quantity that
+      // cannot be stored at three decimals is refused, never rounded. The
+      // validated mills are reused by the holding availability check below.
+      const quantityEditMills = currentItem.itemType === 'part' && quantity
+        ? parseUserQuantityMills(quantity)
+        : null
+
       // Stock validation for quantity changes
-      if (quantity !== undefined && currentItem.itemType === 'part' && currentItem.itemId && estimate.holdStock) {
+      if (quantityEditMills !== null && currentItem.itemId && estimate.holdStock) {
         const partItem = await db.query.items.findFirst({
           where: and(eq(items.id, currentItem.itemId), eq(items.tenantId, session.user.tenantId)),
         })
         if (partItem && partItem.trackStock) {
-          const newQty = parseFloat(quantity)
-          const currentQty = parseFloat(currentItem.quantity || '0')
-          // Issue #53: Exclude current estimate's reservations to avoid double-counting
-        const availableStock = await getAvailableStock(db, currentItem.itemId, session.user.tenantId, estimate.warehouseId, estimateId, scopeOf(session))
-          const adjustedAvailable = availableStock + currentQty
-          if (newQty > adjustedAvailable) {
+          // T071 §5.4: the commitments include every line of this estimate,
+          // the edited line among them. The credit returns the stored
+          // quantity of the edited line exactly once — never the quantity of
+          // a sibling line and never the new quantity — so a reduction frees
+          // stock and a current deficit of the other lines still binds.
+          const availableMills = estimate.warehouseId
+            ? await lockStockAndLoadAvailableMills(db, session.user.tenantId, estimate.warehouseId, partItem.id)
+            : await loadScopedAvailableMills(db, session.user.tenantId, partItem.id, scopeOf(session))
+          const storedLineMills = parseBaseQuantityText(currentItem.quantity ?? '0', { allowNegative: false }).mills
+          const adjustedMills = availableMills + storedLineMills
+          if (quantityEditMills > adjustedMills) {
             return { error: NextResponse.json({
-              error: `Insufficient stock. Available: ${adjustedAvailable.toFixed(0)}`,
+              error: `Insufficient stock. Available: ${availableText(adjustedMills)}`,
               code: 'INSUFFICIENT_STOCK'
             }, { status: 400 }) }
           }
@@ -737,6 +754,8 @@ export async function PUT(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     throw error
   }
 }

@@ -40,7 +40,7 @@ it.each([false,true])('void reclaims only a free table (reused=%s)', async reuse
   if (reused) {
     const free=crypto.randomUUID()
     await pg.query('insert into restaurant_tables(id,tenant_id,name) values ($1,$2,$3)',[free,f.a.tenantId,free])
-    const [row]=(await pg.query<{updated_at:Date}>('select updated_at from restaurant_orders where id=$1',[id])).rows
+    const [row]=(await pg.query<{updated_at:Date}>("select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",[id])).rows
     const assigned=await PUT(request('restaurant-orders/'+id,'PUT',{tableId:free,expectedUpdatedAt:row.updated_at.toISOString()}),{params:Promise.resolve({id})})
     expect(assigned.status).toBe(200)
     expect(await assigned.json()).toMatchObject({tableId:free,status:'closed'})
@@ -131,13 +131,13 @@ it('updates the stored preparation aggregate when settlement cancels pending ite
 it.each(['void','recover'])('advances future bill versions on %s',async action=>{
   const body=await bill(),id=body.restaurantOrderId
   expect((await drawer(body)).status).toBe(200)
-  const {rows}=await pg.query<{sale_id:string,updated_at:Date}>("update restaurant_orders set updated_at=timestamp '2099-01-02',tip_amount=0.125 where id=$1 returning sale_id,updated_at",[id])
+  const {rows}=await pg.query<{sale_id:string,updated_at:Date}>("update restaurant_orders set updated_at=timestamp '2099-01-02',tip_amount=0.125 where id=$1 returning sale_id, updated_at AT TIME ZONE 'UTC' AS updated_at",[id])
   const saleId=rows[0].sale_id
   const response=action==='void'
     ? await voidSale(request('sales/'+saleId,'PUT',{voidReason:'Wrong payment'}),{params:Promise.resolve({id:saleId})})
     : await PUT(request('restaurant-orders/'+id,'PUT',{status:'completed',expectedUpdatedAt:rows[0].updated_at.toISOString(),skipSaleCreation:true,saleId}),{params:Promise.resolve({id})})
   expect(response.status).toBe(200)
-  const saved=await pg.query<{updated_at:Date}>('select updated_at from restaurant_orders where id=$1',[id])
+  const saved=await pg.query<{updated_at:Date}>("select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",[id])
   expect(saved.rows[0].updated_at.getTime()).toBeGreaterThan(rows[0].updated_at.getTime())
 })
 

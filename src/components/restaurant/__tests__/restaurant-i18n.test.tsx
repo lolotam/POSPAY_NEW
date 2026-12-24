@@ -45,6 +45,8 @@ jest.mock('next-auth/react', () => ({
 // The drawer reads the permissions and the order types of the person; this suite is about the texts, so the person may do everything.
 jest.mock('@/hooks/usePermission', () => ({
   usePermission: () => true,
+  useResolvedPermission: () => true,
+  usePermissionsPending: () => false,
   useAllowedOrderTypes: () => ['dine_in', 'takeaway', 'delivery', 'drive_through'],
 }))
 

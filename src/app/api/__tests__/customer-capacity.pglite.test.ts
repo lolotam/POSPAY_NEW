@@ -13,6 +13,7 @@ import { uomError } from '@/lib/uom/errors'
 import { GLFiscalYearNotFoundError } from '@/lib/accounting/gl'
 import * as autoPost from '@/lib/accounting/auto-post'
 import * as outstanding from '@/lib/sales/outstanding'
+import * as realtimeHooks from '@/lib/audit/realtime-hooks'
 import { POST as vehicle } from '../vehicle-sales/route'
 import { POST as createSalesOrderInvoice } from '../sales-orders/[id]/create-invoice/route'
 import { POST as createWorkOrderInvoice } from '../work-orders/[id]/invoice/route'
@@ -862,4 +863,288 @@ it('Neon 7: validates customerPolicySchema reasons, versions, lengths, and combi
     expect(codes(invalid)).toContain('INVALID_CUSTOMER_POLICY')
     expectCustomCode(invalid, 'INVALID_CUSTOMER_POLICY')
   }
+})
+
+it('replaces held credit on full work-order invoicing at exact limit and enforces limit cuts', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, a1, effects } = f
+  const auditSpy = jest.spyOn(realtimeHooks, 'auditWorkOrderInvoiceIntegrity').mockImplementation(() => {})
+  try {
+    await ledger(f, true)
+    const wipId = crypto.randomUUID()
+    await pg.query(
+      `insert into chart_of_accounts(id, tenant_id, name, account_number, root_type, account_type, currency)
+       values($1, $2, 'Work In Progress', '1170', 'asset', 'current_asset', 'KWD')`,
+      [wipId, tenantId],
+    )
+    await pg.query(
+      `update accounting_settings set default_wip_account_id = $1 where tenant_id = $2`,
+      [wipId, tenantId],
+    )
+
+    const exactCustomerId = crypto.randomUUID()
+    const cutCustomerId = crypto.randomUUID()
+    const exactWoId = crypto.randomUUID()
+    const cutWoId = crypto.randomUUID()
+    await pg.query(
+      `insert into customers(tenant_id, id, name, credit_limit, block_status)
+       values
+         ($1, $2, 'WO Exact', '30.000', 'active'),
+         ($1, $3, 'WO Cut', '29.999', 'active')`,
+      [tenantId, exactCustomerId, cutCustomerId],
+    )
+    await pg.query(
+      `insert into work_orders(tenant_id, id, order_no, branch_id, warehouse_id, customer_id, status, subtotal, total, credit_held, credit_currency)
+       values
+         ($1, $2, 'WO-HELD-1', $4, $5, $6, 'confirmed', 30, 30, 30, 'KWD'),
+         ($1, $3, 'WO-HELD-2', $4, $5, $7, 'confirmed', 30, 30, 30, 'KWD')`,
+      [tenantId, exactWoId, cutWoId, a1.branchId, a1.warehouseId, exactCustomerId, cutCustomerId],
+    )
+    await pg.query(
+      `insert into work_order_services(tenant_id, work_order_id, description, hours, rate, amount)
+       values
+         ($1, $2, 'Service', 1, 30, 30),
+         ($1, $3, 'Service', 1, 30, 30)`,
+      [tenantId, exactWoId, cutWoId],
+    )
+
+    const callWo = (workOrderId: string, paidAmount: number) => createWorkOrderInvoice(
+      new NextRequest(`https://kitchen-a.test/api/work-orders/${workOrderId}/invoice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify({ paidAmount, paymentMethod: 'cash' }),
+      }),
+      { params: Promise.resolve({ id: workOrderId }) },
+    )
+
+    await asActor(async db => {
+      expect(await creditCapacity(db, {
+        tenantId, customerId: exactCustomerId, currency: 'KWD', limit: '30', increase: '30',
+        mode: 'reserved', release: '30.000', nextHold: '0', sourceCurrency: 'KWD',
+      })).toMatchObject({ posted: '0.000', held: '30.000', remaining: '0.000' })
+      expect(await creditCapacity(db, {
+        tenantId, customerId: exactCustomerId, currency: 'KWD', limit: '30', increase: '30',
+        mode: 'reserved', release: '30.000', nextHold: '0', sourceCurrency: null,
+      })).toBeNull()
+      await expect(guardReservedInvoice(db, {
+        tenantId, customerId: exactCustomerId, currency: 'KWD', total: '30', paid: '30',
+        release: '30.000', nextHold: '0', sourceCurrency: null,
+      })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
+      await expect(guardReservedInvoice(db, {
+        tenantId, customerId: exactCustomerId, currency: 'SAR', total: '30', paid: '30',
+        release: '0.001', nextHold: '0', sourceCurrency: 'KWD',
+      })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
+      await expect(guardReservedInvoice(db, {
+        tenantId, customerId: exactCustomerId, currency: 'SAR', total: '30', paid: '30',
+        release: '-0.001', nextHold: '0', sourceCurrency: 'SAR',
+      })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
+      await expect(guardReservedInvoice(db, {
+        tenantId, customerId: exactCustomerId, currency: 'SAR', total: '30', paid: '30',
+        release: '0.001', nextHold: '0', sourceCurrency: null,
+      })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
+      expect(await creditCapacity(db, {
+        tenantId, customerId: exactCustomerId, currency: 'SAR', limit: '30', increase: '0',
+        mode: 'reserved', release: '0.001', nextHold: '0', sourceCurrency: 'KWD',
+      })).toBeNull()
+    })
+
+    const exactRes = await callWo(exactWoId, 0)
+    expect(exactRes.status).toBe(200)
+    expect(exactRes.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from work_orders where tenant_id = $1 and id = $2`,
+      [tenantId, exactWoId],
+    )).rows).toEqual([{ status: 'invoiced', credit_held: '0.000', credit_currency: null }])
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId: exactCustomerId, currency: 'KWD', mode: 'sale', limit: '30', increase: '0',
+    }))).toMatchObject({ posted: '30.000', held: '0.000', remaining: '0.000' })
+
+    const beforeRefusal = await effects()
+    const refused = await callWo(cutWoId, 0)
+    expect(refused.status).toBe(409)
+    expect(refused.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await refused.json()).toMatchObject({
+      code: 'CREDIT_LIMIT_EXCEEDED',
+      issue: { code: 'CREDIT_LIMIT_EXCEEDED' },
+    })
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from work_orders where tenant_id = $1 and id = $2`,
+      [tenantId, cutWoId],
+    )).rows).toEqual([{ status: 'confirmed', credit_held: '30.000', credit_currency: 'KWD' }])
+    expect((await pg.query(
+      `select id from sales where tenant_id = $1 and customer_id = $2`,
+      [tenantId, cutCustomerId],
+    )).rows).toEqual([])
+    expect(await effects()).toEqual(beforeRefusal)
+
+    await pg.query(
+      `update customers set credit_limit = '25.000' where tenant_id = $1 and id = $2`,
+      [tenantId, cutCustomerId],
+    )
+    const partialCashRes = await callWo(cutWoId, 5)
+    expect(partialCashRes.status).toBe(200)
+    expect(partialCashRes.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from work_orders where tenant_id = $1 and id = $2`,
+      [tenantId, cutWoId],
+    )).rows).toEqual([{ status: 'invoiced', credit_held: '0.000', credit_currency: null }])
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId: cutCustomerId, currency: 'KWD', mode: 'sale', limit: '25', increase: '0',
+    }))).toMatchObject({ posted: '25.000', held: '0.000', remaining: '0.000' })
+
+    const mismatchCustomerId = crypto.randomUUID()
+    const mismatchWoId = crypto.randomUUID()
+    await pg.query(
+      `insert into customers(tenant_id, id, name, credit_limit, block_status)
+       values($1, $2, 'WO Currency Mismatch', '30.000', 'active')`,
+      [tenantId, mismatchCustomerId],
+    )
+    await pg.query(
+      `insert into work_orders(tenant_id, id, order_no, branch_id, warehouse_id, customer_id, status, subtotal, total, credit_held, credit_currency)
+       values($1, $2, 'WO-HELD-SAR', $3, $4, $5, 'confirmed', 30, 30, 30, 'SAR')`,
+      [tenantId, mismatchWoId, a1.branchId, a1.warehouseId, mismatchCustomerId],
+    )
+    await pg.query(
+      `insert into work_order_services(tenant_id, work_order_id, description, hours, rate, amount)
+       values($1, $2, 'Service', 1, 30, 30)`,
+      [tenantId, mismatchWoId],
+    )
+
+    const beforeMismatch = await effects()
+    const mismatchRefused = await callWo(mismatchWoId, 30)
+    expect(mismatchRefused.status).toBe(409)
+    expect(mismatchRefused.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await mismatchRefused.json()).toMatchObject({
+      code: 'CREDIT_LIMIT_EXCEEDED',
+      issue: { code: 'CREDIT_LIMIT_EXCEEDED' },
+    })
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from work_orders where tenant_id = $1 and id = $2`,
+      [tenantId, mismatchWoId],
+    )).rows).toEqual([{ status: 'confirmed', credit_held: '30.000', credit_currency: 'SAR' }])
+    expect((await pg.query(
+      `select id from sales where tenant_id = $1 and customer_id = $2`,
+      [tenantId, mismatchCustomerId],
+    )).rows).toEqual([])
+    expect(await effects()).toEqual(beforeMismatch)
+
+    await asActor(async db => {
+      await expect(guardReservedInvoice(db, {
+        tenantId, customerId: mismatchCustomerId, currency: 'KWD', total: '30', paid: '30',
+        release: '30.000', nextHold: '0', sourceCurrency: null,
+      })).rejects.toThrow('CREDIT_LIMIT_EXCEEDED')
+    })
+  } finally {
+    auditSpy.mockRestore()
+    await pg.close()
+  }
+})
+
+it('replaces held credit on partial and full sales-order invoicing at exact limit and enforces limit cuts', async () => {
+  const f = await customerFixture()
+  const { pg, tenantId, a1, line, effects } = f
+  try {
+    await pg.query(
+      `insert into warehouse_stock(tenant_id, warehouse_id, item_id, current_stock, reserved_stock)
+       values($1, $2, $3, 20, 0)
+       on conflict(warehouse_id, item_id, tenant_id) do update set current_stock = 20, reserved_stock = 0`,
+      [tenantId, a1.warehouseId, line.itemId],
+    )
+
+    const customerA = crypto.randomUUID()
+    const customerB = crypto.randomUUID()
+    const soA = crypto.randomUUID()
+    const soB = crypto.randomUUID()
+    const soItemA = crypto.randomUUID()
+    const soItemB = crypto.randomUUID()
+    await pg.query(
+      `insert into customers(tenant_id, id, name, credit_limit, block_status)
+       values
+         ($1, $2, 'SO Partial', '30.000', 'active'),
+         ($1, $3, 'SO Full', '30.000', 'active')`,
+      [tenantId, customerA, customerB],
+    )
+    await pg.query(
+      `insert into sales_orders(tenant_id, id, order_no, warehouse_id, customer_id, status, subtotal, total, credit_held, credit_currency)
+       values
+         ($1, $2, 'SO-HELD-A', $4, $5, 'confirmed', 30, 30, 30, 'KWD'),
+         ($1, $3, 'SO-HELD-B', $4, $6, 'confirmed', 30, 30, 30, 'KWD')`,
+      [tenantId, soA, soB, a1.warehouseId, customerA, customerB],
+    )
+    await pg.query(
+      `insert into sales_order_items(id, tenant_id, sales_order_id, item_id, item_name, quantity, unit_price, total)
+       values
+         ($1, $3, $4, $6, 'Hummus', 3, 10, 30),
+         ($2, $3, $5, $6, 'Hummus', 1, 30, 30)`,
+      [soItemA, soItemB, tenantId, soA, soB, line.itemId],
+    )
+
+    const callSo = (orderId: string, body: Record<string, unknown>) => createSalesOrderInvoice(
+      new NextRequest(`https://kitchen-a.test/api/sales-orders/${orderId}/create-invoice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    )
+
+    const partial1 = await callSo(soA, { fulfilledQuantities: { [soItemA]: 1 } })
+    expect(partial1.status).toBe(200)
+    expect(partial1.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from sales_orders where tenant_id = $1 and id = $2`,
+      [tenantId, soA],
+    )).rows).toEqual([{ status: 'partially_fulfilled', credit_held: '20.000', credit_currency: 'KWD' }])
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId: customerA, currency: 'KWD', mode: 'sale', limit: '30', increase: '0',
+    }))).toMatchObject({ posted: '10.000', held: '20.000', remaining: '0.000' })
+
+    const partial2 = await callSo(soA, { fulfilledQuantities: { [soItemA]: 2 } })
+    expect(partial2.status).toBe(200)
+    expect(partial2.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from sales_orders where tenant_id = $1 and id = $2`,
+      [tenantId, soA],
+    )).rows).toEqual([{ status: 'fulfilled', credit_held: '0.000', credit_currency: null }])
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId: customerA, currency: 'KWD', mode: 'sale', limit: '30', increase: '0',
+    }))).toMatchObject({ posted: '30.000', held: '0.000', remaining: '0.000' })
+
+    await pg.query(
+      `update customers set credit_limit = '29.999' where tenant_id = $1 and id = $2`,
+      [tenantId, customerB],
+    )
+    const beforeRefusal = await effects()
+    const refused = await callSo(soB, {})
+    expect(refused.status).toBe(409)
+    expect(refused.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await refused.json()).toMatchObject({
+      code: 'CREDIT_LIMIT_EXCEEDED',
+      issue: { code: 'CREDIT_LIMIT_EXCEEDED' },
+    })
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from sales_orders where tenant_id = $1 and id = $2`,
+      [tenantId, soB],
+    )).rows).toEqual([{ status: 'confirmed', credit_held: '30.000', credit_currency: 'KWD' }])
+    expect((await pg.query(
+      `select id from sales where tenant_id = $1 and customer_id = $2`,
+      [tenantId, customerB],
+    )).rows).toEqual([])
+    expect(await effects()).toEqual(beforeRefusal)
+
+    await pg.query(
+      `update customers set credit_limit = '30.000' where tenant_id = $1 and id = $2`,
+      [tenantId, customerB],
+    )
+    const full = await callSo(soB, {})
+    expect(full.status).toBe(200)
+    expect(full.headers.get('Cache-Control')).toBe('private, no-store')
+    expect((await pg.query(
+      `select status, credit_held, credit_currency from sales_orders where tenant_id = $1 and id = $2`,
+      [tenantId, soB],
+    )).rows).toEqual([{ status: 'fulfilled', credit_held: '0.000', credit_currency: null }])
+    expect(await asActor(db => creditCapacity(db, {
+      tenantId, customerId: customerB, currency: 'KWD', mode: 'sale', limit: '30', increase: '0',
+    }))).toMatchObject({ posted: '30.000', held: '0.000', remaining: '0.000' })
+  } finally { await pg.close() }
 })

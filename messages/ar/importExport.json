@@ -75,6 +75,8 @@
       "costPrice": "سعر التكلفة",
       "sellingPrice": "سعر البيع",
       "unit": "الوحدة",
+      "trackSerialNumbers": "تتبع الأرقام التسلسلية",
+      "requiresWholeQuantity": "كمية صحيحة فقط",
       "trackStock": "تتبع المخزون",
       "kind": "النوع",
       "durationMinutes": "المدة (دقيقة)",

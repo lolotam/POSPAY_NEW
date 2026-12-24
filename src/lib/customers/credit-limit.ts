@@ -28,7 +28,7 @@ import { minorFromAmount } from '@/lib/uom/money'
 import { uomError } from '@/lib/uom/errors'
 import { checkBuyer, CustomerError } from './policy'
 import { customers, sales, paymentEntryReferences, journalEntryItems, journalEntries, posOfflineCreditAllocations as assignments } from '@/lib/db/schema'
-import { addMoney, subMoney, compareMoney, roundMoney, sumMoney } from '@/lib/money'
+import { addMoney, subMoney, compareMoney, compareMoneyExact, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
@@ -121,14 +121,39 @@ export function breaksCreditLimit(
   return compareMoney(projected, creditLimit, currency) > 0
 }
 
+function parseHoldTransition(
+  currency: string,
+  release?: string,
+  nextHold?: string,
+  sourceCurrency?: string | null,
+): { releaseAmount: string; nextHoldAmount: string } | null {
+  const rawRelease = release ?? '0'
+  const rawNextHold = nextHold ?? '0'
+  if (compareMoneyExact(rawRelease, '0') < 0 || compareMoneyExact(rawNextHold, '0') < 0) {
+    return null
+  }
+  const hasHoldTransition =
+    compareMoneyExact(rawRelease, '0') > 0 || compareMoneyExact(rawNextHold, '0') > 0
+  if (hasHoldTransition && sourceCurrency !== currency) return null
+  const releaseAmount = roundMoney(rawRelease, currency)
+  const nextHoldAmount = roundMoney(rawNextHold, currency)
+  if (compareMoneyExact(rawRelease, releaseAmount) !== 0 || compareMoneyExact(rawNextHold, nextHoldAmount) !== 0) {
+    return null
+  }
+  return { releaseAmount, nextHoldAmount }
+}
+
 type Buyer = { tenantId: string; customerId: string; currency: string }
 
 /** R3-OFFLINE-RESERVATIONS. Writers hold the customer FOR UPDATE or FOR NO KEY UPDATE
  * through commit. Read-only snapshots hold FOR SHARE while checking eligibility.
  */
 export async function creditCapacity(db: TenantDb, {
-  tenantId, customerId, currency, limit, increase, mode,
-}: Buyer & { limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved' }) {
+  tenantId, customerId, currency, limit, increase, mode, release, nextHold, sourceCurrency,
+}: Buyer & {
+  limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved';
+  release?: string; nextHold?: string; sourceCurrency?: string | null;
+}) {
   const { reserved, held, posted } = await withScopeElevated(db as unknown as ScopeElevationClient, async () => {
     const [row] = await db.select({
       amount: sql<string>`coalesce(sum(${assignments.assignedAmount} - ${assignments.consumedAmount}
@@ -154,6 +179,10 @@ export async function creditCapacity(db: TenantDb, {
     }
   })
   const zero = roundMoney('0', currency)
+  const hold = parseHoldTransition(currency, release, nextHold, sourceCurrency)
+  if (!hold) return null
+  const { releaseAmount, nextHoldAmount } = hold
+  if (compareMoney(releaseAmount, held, currency) > 0) return null
   // Debt already transferred to O cannot fund a fresh assignment before reconciliation.
   if (mode === 'allocation' && reserved.consumed) return null
   if (reserved.incompatible) return null
@@ -161,18 +190,24 @@ export async function creditCapacity(db: TenantDb, {
   const totals = { posted, held, reserved: roundMoney(reserved.amount, currency) }
   if (limit === null) return mode === 'allocation' ? null : { ...totals, remaining: null }
   if (mode === 'allocation' && compareMoney(limit, zero, currency) <= 0) return null
-  // A zero-increase sale probe renews an offline snapshot. Never renew above the limit.
-  if ((mode !== 'reserved' || compareMoney(increase, zero, currency) > 0) &&
-      breaksCreditLimit(exposure, increase, limit, currency)) return null
+  // Exact replacement check: E - R + H' + I <= L. A zero-increase sale probe
+  // renews an offline snapshot; never renew above the limit.
+  const baseExposure = subMoney(exposure, releaseAmount, currency)
+  const projectedIncrease = addMoney(nextHoldAmount, increase, currency)
+  const createsDebt = compareMoney(increase, zero, currency) > 0
+  const increasesHold = compareMoney(nextHoldAmount, releaseAmount, currency) > 0
+  if ((mode !== 'reserved' || createsDebt || increasesHold) &&
+      breaksCreditLimit(baseExposure, projectedIncrease, limit, currency)) return null
   const remaining = compareMoney(limit, exposure, currency) > 0 ? subMoney(limit, exposure, currency) : zero
   return { ...totals, remaining }
 }
 
 /** Caller holds UPDATE or NO KEY UPDATE on the customer before the invoice counter. */
 export async function guardReservedInvoice(db: TenantDb, {
-  tenantId, customerId, total, paid, currency, supplied, clientTotal,
+  tenantId, customerId, total, paid, currency, supplied, clientTotal, release, nextHold, sourceCurrency,
 }: Omit<Buyer,'customerId'> & {
-  customerId?:string|null; total:string; paid:string; supplied?:string|null; clientTotal?:string|number
+  customerId?:string|null; total:string; paid:string; supplied?:string|null; clientTotal?:string|number;
+  release?: string; nextHold?: string; sourceCurrency?: string | null;
 }) {
   const gross = minorFromAmount(total, currency)
   const deferred = gross > minorFromAmount(paid, currency)
@@ -183,10 +218,18 @@ export async function guardReservedInvoice(db: TenantDb, {
     .where(and(eq(customers.tenantId, tenantId), eq(customers.id, customerId), isNull(customers.archivedAt)))
   if (!buyer) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
   if (buyer.status === 'full') throw new CustomerError('CUSTOMER_FULLY_BLOCKED')
-  if (!deferred) return
+  const zero = roundMoney('0', currency)
+  const hold = parseHoldTransition(currency, release, nextHold, sourceCurrency)
+  if (!hold) throw new CustomerError('CREDIT_LIMIT_EXCEEDED')
+  const { releaseAmount, nextHoldAmount } = hold
+  const increasesHold = compareMoney(nextHoldAmount, releaseAmount, currency) > 0
+  if (!deferred && !increasesHold) return
   if (buyer.status === 'credit_only') throw new CustomerError('CUSTOMER_CREDIT_BLOCKED')
-  const increase = subMoney(total, paid, currency)
-  if (!await creditCapacity(db, { tenantId, customerId, currency, limit: buyer.limit, increase, mode: 'reserved' })) {
+  const increase = deferred ? subMoney(total, paid, currency) : zero
+  if (!await creditCapacity(db, {
+    tenantId, customerId, currency, limit: buyer.limit, increase, mode: 'reserved',
+    release, nextHold, sourceCurrency,
+  })) {
     throw new CustomerError('CREDIT_LIMIT_EXCEEDED')
   }
 }

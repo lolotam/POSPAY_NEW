@@ -74,6 +74,8 @@ export async function freshSplitScenario(closed=false, deliveryFee?:string){
   if (tableId) await pg.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)",[tableId,a.tenantId,id])
   await pg.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,order_no,status,order_type,subtotal,total,updated_at,delivery_fee)
     values($1,$2,$3,$4,$5,$6,$7,5.250,5.250,now(),$8)`,[id,a.tenantId,a1.branchId,tableId,id,closed?'closed':'open',orderType,deliveryFee??'0'])
+  if (deliveryFee !== undefined) await pg.query(`update restaurant_orders set delivery_policy_state='manual',
+    delivery_decision_revision=1,delivery_accepted_at=now() where id=$1`, [id])
   const updatedAt=await storedOrderVersion(pg,id)
   if (tableId) await pg.query("update restaurant_tables set status='occupied',current_order_id=$1 where id=$2",[id,tableId])
   const sources=t7.sources.map(source=>({...source,id:crypto.randomUUID(),orderId:id}))

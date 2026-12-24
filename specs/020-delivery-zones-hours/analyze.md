@@ -19,7 +19,7 @@ The branch's current authoritative activation state determines whether confirmat
 
 Successful reconnect confirmation automatically submits kitchen quantities. Acceptance, required audits, submission and durable successful identity share one transaction. The cashier receives a confirmed-sent state.
 
-The migration is assigned `0185`. The approved policy lock occupies global slot 2b, including the parent-branch fallback for missing policies.
+This branch uses provisional migration `0185`. The approved policy lock occupies global slot 2b, including the parent-branch fallback for missing policies.
 
 The revised inventory contains:
 
@@ -119,7 +119,7 @@ The remaining high-risk findings concern implementation correctness and integrat
 
 | Decision | Applied location | Verification | Assessment |
 |---|---|---|---|
-| Migration `0185` | Plan §§3, 5.1 and 5.7 | T004–T006, T011, T092 | Assigned |
+| Migration `0185` | Plan §§3, 5.1 and 5.7 | T004–T006, T011, T092 | Provisional |
 | Draft-created idempotency key | FR-036, FR-038, plan §§5.4, 8.6 and 10.1 | T068–T069, T086, T098 | Resolved design |
 | Lost-response replay returns original result | AC-071, AC-104, plan §§8.6 and 10.5 | T079, T086, T098 | Resolved design |
 | Policy `FOR SHARE` on acceptance | FR-023, plan §6.5 | T039, T097 | Resolved design |
@@ -280,7 +280,7 @@ The data model is embedded in `plan.md`.
 | Kitchen sent proof | FR-031, plan §§5.4, 8.6 | T075, T098 | Original batch and submitted quantity evidence |
 | Local success state | Plan §10.2 | T068, T071, T076, T078 | `CONFIRMED_SENT` |
 | Lock slot | Plan §6.5 | T096, T097 | Approved slot 2b |
-| Migration | Plan §5.1 | T004–T006, T011 | PM-assigned `0185` |
+| Migration | Plan §5.1 | T004–T006, T011 | Provisional `0185` |
 
 ## 6. Constitution alignment
 
@@ -362,7 +362,7 @@ No passing test result is claimed.
 
 **Assessment** Number assigned. Validation outstanding.
 
-Migration `0185` was assigned by the PM on 2026-12-19.
+The PM assigned `0185` on 2026-12-19. This branch number is provisional, not a reservation; confirm the final number in merge order.
 
 Implementation must verify:
 
@@ -710,3 +710,9 @@ The four feature documents, project pipeline, constitution, existing global lock
 No files were edited. No Jest, TypeScript compiler, build, database command, migration, external CLI or sub-agent was run.
 
 The revised documents are text-only proposed artifacts. Implementation, migration validation, runtime concurrency behaviour, measured performance and quality-gate results remain unverified.
+
+## 13. T093 implementation evidence, 22 December 2026
+
+Sections 1–12 describe the design review on 19 December. The [verification record](verification.md#t093-acceptance-evidence) tracks subsequent runs against their individual revisions.
+
+The AC-049 route matrix covers every combination of the three named roles, two service windows and two exception choices. The controlled quotation run meets AC-098. C01 remains open for the participant exercise in AC-099. The simulated widths leave AC-097 pending in real browsers. Independent PostgreSQL transactions and register hardware also remain unverified. T093 stays open until the remaining criteria have traceable evidence.

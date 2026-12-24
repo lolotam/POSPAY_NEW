@@ -13,7 +13,7 @@ import {exactCash} from './cash'
 import {canonical} from './queue'
 import {type Context,profile,digest,fail,audit} from './device'
 import {AbortWrite} from '@/lib/idempotency'
-import {archivedCommand,actionWhere,kitchenWrite,event} from './replay'
+import {archivedCommand,actionWhere,kitchenWrite,event,offlineRemoval} from './replay'
 import {historical} from './pricing'
 import {applyOrder} from './orders'
 import {settlement} from './settlement'
@@ -111,12 +111,22 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
      version=(item.result as {updatedAt:string}).updatedAt
      continue
    }
-   if(item.state==='resolved'||item.operation==='payment.verify'||item.operation==='sale.create'||item.operation==='order.complete')return fail(409)
+   if(item.state==='resolved'||item.state==='rejected'||item.operation==='payment.verify'||item.operation==='sale.create'||item.operation==='order.complete')return fail(409)
    const proof=await historical(c,cmd)
-   const result=cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff'?
-     await kitchenWrite(c,cmd,item,id,version,{historicalCashier:row.userId}):
-     await applyOrder(c,{...cmd.scope,operation:cmd.operation,clientOrderId:cmd.clientOrderId,body:cmd.body,
-       restaurantOrderId:id,baseVersion:version},row.userId,proof.links)
+   let result:{id:string;updatedAt:string|Date;batchId?:string;serviceCharge?:unknown;total?:unknown;removal?:unknown}
+   if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff'){
+     result=await kitchenWrite(c,cmd,item,id,version,{historicalCashier:row.userId})
+   }else if(cmd.operation==='service.remove'){
+     if(!id)return fail(409)
+     const removed=await offlineRemoval(c,cmd,item.id,item.deviceId,id,version,{
+       lateLocks:{db,tenantId,branchId,orderId:id},
+     })
+     result={...removed.result,removal:{removedAmount:removed.removedAmount,beforeTotal:removed.beforeTotal,
+       afterTotal:removed.afterTotal,policyRevision:removed.policyRevision,currency:removed.currency}}
+   }else{
+     result=await applyOrder(c,{...cmd.scope,operation:cmd.operation,clientOrderId:cmd.clientOrderId,body:cmd.body,
+       restaurantOrderId:id,baseVersion:version},row.userId,proof.links,proof.service)
+   }
    id=result.id
    version=new Date(result.updatedAt).toISOString()
    await db.update(posOfflineActions).set({state:'confirmed',confirmedAt:now,reasonCode:null,updatedAt:now,

@@ -114,6 +114,10 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
  * Forwards the product scope and reset-page analytics decision for the path
  * the browser asked for to the root layout as request headers.
  *
+ * The resolved pathname travels as the `x-pathname` request header; the
+ * carrier copies it to `x-middleware-request-x-pathname`, and it overwrites
+ * any incoming client header of that name.
+ *
  * The override headers are built with the public `NextResponse.next({ request })`
  * API and copied onto the real response, so every branch of the router gets
  * the headers without being touched. Redirects only need the referrer policy.
@@ -125,6 +129,17 @@ function forwardPathname(request: NextRequest, response: NextResponse): NextResp
   if (response.headers.has('location')) return response
 
   const forwarded = new Headers(request.headers)
+  const rewriteTarget = response.headers.get('x-middleware-rewrite')
+  let rewritePathname: string | null = null
+  if (rewriteTarget) {
+    try {
+      rewritePathname = new URL(rewriteTarget, request.url).pathname
+    } catch {
+      rewritePathname = null
+    }
+  }
+  const resolvedPathname = response.headers.get('x-pathname') || rewritePathname || path
+  forwarded.set('x-pathname', resolvedPathname)
   forwarded.delete(NO_ANALYTICS_REQUEST_HEADER)
   if (isReset) forwarded.set(NO_ANALYTICS_REQUEST_HEADER, '1')
   // A tenant rewrite can share a public URL with a landing page.

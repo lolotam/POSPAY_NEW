@@ -7,6 +7,11 @@ import {
   currencyAmountSchema, performersSchema, dateStringSchema, branchIdParamSchema,
   saleQuantitySchema, orderTypeValues,
 } from './common'
+import {
+  DELIVERY_SCHEDULING_MESSAGE,
+  DELIVERY_SCHEDULING_REFUSAL_CODE,
+  findScheduledServiceInput,
+} from '@/lib/pos/delivery/scheduling'
 
 // ==================== SALES ====================
 
@@ -159,6 +164,8 @@ const genericSaleSchema = z.object({
   workOrderId: optionalUuid,
   restaurantOrderId: optionalUuid,
   tipAmount: z.coerce.number().min(0).optional(),
+  // A generic sale may never establish a service charge; it is parsed only so the route can refuse a forged positive value.
+  serviceAmount: z.string().regex(/^\d{1,11}(?:\.\d{1,3})?$/).optional(),
   giftCardId: optionalUuid,
   // K4: the POS sends the id of the hold it recalls. The hold is consumed by this
   // sale, inside the same transaction, so the field is part of the request hash.
@@ -224,6 +231,9 @@ const restaurantEvidence = z.object({
   restaurantOrderId: z.string().uuid(),
   subtotal:exactAmount,discount:exactAmount.optional(),tax:exactAmount.optional(),total:exactAmount,
   tipAmount:exactAmount.optional(),amountPaid:exactAmount.optional(),creditAmount:exactAmount.optional(),
+  serviceAmount:exactAmount.optional(),serviceBase:exactAmount.optional(),serviceRateBps:z.number().int().min(0).max(10000).optional(),
+  servicePolicyRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),serviceRemovalId:z.string().uuid().optional(),
+  serviceRemovalActionId:z.string().uuid().optional(),
   cartItems:z.array(z.object({
     restaurantOrderItemId:z.string().uuid(),unitPrice:exactAmount,total:exactAmount,
     restaurantBillPartLineId:z.string().uuid().optional(),
@@ -232,6 +242,12 @@ const restaurantEvidence = z.object({
   })),
 })
 export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
+  const scheduled=findScheduledServiceInput(raw)
+  if(scheduled){
+    ctx.issues.push({code:'custom',path:scheduled.path,message:DELIVERY_SCHEDULING_MESSAGE,
+      params:{code:DELIVERY_SCHEDULING_REFUSAL_CODE},input:undefined})
+    return z.NEVER
+  }
   if(raw && typeof raw==='object' && ('restaurantBillPartId' in raw || 'allocationDigest' in raw ||
     ('cartItems' in raw && Array.isArray(raw.cartItems) && raw.cartItems.some(line=>line && typeof line==='object' && 'restaurantBillPartLineId' in line)))){
     const part=restaurantEvidence.required({restaurantBillPartId:true,allocationDigest:true}).safeParse(raw)
@@ -294,7 +310,25 @@ export const salesOrdersListSchema = paginatedSearchSchema.extend({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 })
 
+// Station 6.1: the UOM request fields of a sales order. They are carried
+// through untouched, so the route can read the raw keys (an absent marker
+// versus null, blank or malformed values) before any numeric coercion; the
+// route owns the refusal contract for them.
+const salesOrderUomSelection = {
+  itemUnitId: z.unknown().optional(),
+  unitCode: z.unknown().optional(),
+  baseUnitCode: z.unknown().optional(),
+  unitVersion: z.unknown().optional(),
+  conversionFactor: z.unknown().optional(),
+  quantityIncrement: z.unknown().optional(),
+  baseQuantity: z.unknown().optional(),
+  pricingBaseAmount: z.unknown().optional(),
+  measuredQuantity: z.unknown().optional(),
+  measurementUnitCode: z.unknown().optional(),
+}
+
 const salesOrderItemSchema = z.object({
+  ...salesOrderUomSelection,
   itemId: optionalUuid,
   itemName: z.string().max(255),
   quantity: z.coerce.number().positive('Quantity must be greater than zero'),
@@ -308,6 +342,7 @@ const salesOrderItemSchema = z.object({
 
 // POST /api/sales-orders
 export const createSalesOrderSchema = z.object({
+  uomContractVersion: z.unknown().optional(),
   customerId: optionalUuid,
   customerName: z.string().max(255).optional(),
   vehicleId: optionalUuid,
@@ -340,6 +375,7 @@ export const addSalePaymentSchema = z.object({
 
 // PUT /api/sales-orders/[id]
 export const updateSalesOrderSchema = z.object({
+  uomContractVersion: z.unknown().optional(),
   customerId: optionalUuid,
   customerName: z.string().max(255).nullish(),
   vehicleId: optionalUuid,

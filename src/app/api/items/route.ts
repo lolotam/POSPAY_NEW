@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { withTenant } from '@/lib/db'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { items, workOrderParts, workOrders, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, stockMovements, suppliers } from '@/lib/db/schema'
 import { eq, and, sql, or, ilike, inArray, lte, isNotNull } from 'drizzle-orm'
@@ -19,6 +19,19 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
+import { normalizeIdentifier } from '@/lib/uom/barcode'
+import {
+  assertItemIdentifierClaims,
+  ensureItemBaseForEffectiveWhole,
+  prelockItemNamespaces,
+  writeItemIdentifierAudit,
+} from '@/lib/uom/catalogue'
+import type { UomQueryable } from '@/lib/uom/resolve'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { WORK_ORDER_RESERVING_STATUSES } from '@/lib/sales/stock-reservations'
+import { uomError } from '@/lib/uom/errors'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -146,12 +159,12 @@ export async function GET(request: NextRequest) {
         offset,
       })
 
-      // Get reserved quantities from draft work orders (warehouse-aware if warehouseId provided)
+      // Get reserved quantities from active work orders (warehouse-aware if warehouseId provided)
       // Station 1.9b: a scoped person sees the reservations of their own
       // branches only.
       const workOrderScope = branchFilter(scopeOf(session), workOrders.branchId)
       const workOrderReservedWhere = and(
-        eq(workOrders.status, 'draft'),
+        inArray(workOrders.status, [...WORK_ORDER_RESERVING_STATUSES]),
         warehouseId ? eq(workOrders.warehouseId, warehouseId) : undefined,
         workOrderScope
       )
@@ -208,35 +221,46 @@ export async function GET(request: NextRequest) {
         .where(estimatesReservedWhere)
         .groupBy(insuranceEstimateItems.itemId)
 
-      // Create a map of itemId -> reservedQty combining all sources
-      const reservedMap = new Map<string, number>()
+      // Create a map of itemId -> reserved base mills combining all sources
+      const reservedMap = new Map<string, bigint>()
+      const addReservedMills = (itemId: string, mills: bigint): void => {
+        const current = reservedMap.get(itemId) ?? BigInt(0)
+        reservedMap.set(itemId, current + mills)
+      }
 
       // Add work order reservations
       for (const r of reservedFromWorkOrders) {
-        reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+        addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
       }
 
       // Add held sales reservations (parse JSONB cart items)
       for (const held of heldSalesData) {
-        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-        if (Array.isArray(cartItems)) {
-          for (const item of cartItems) {
-            if (item.itemId) {
-              reservedMap.set(item.itemId, (reservedMap.get(item.itemId) || 0) + (item.quantity || 0))
-            }
+        const cartItems = held.cartItems as Array<Record<string, unknown>>
+        if (!Array.isArray(cartItems)) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+        }
+        for (const item of cartItems) {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
           }
+          const itemId = item.itemId
+          if (typeof itemId !== 'string' || itemId.length === 0) continue
+          // The keys of the reservation map are the identifiers of the
+          // database (lower case), so a held line that spells its item in
+          // another letter case joins the same reservation.
+          addReservedMills(itemId.toLowerCase(), readHeldLineBaseMills(item))
         }
       }
 
       // Add estimate reservations (with holdStock enabled)
       for (const r of reservedFromEstimates) {
         if (r.itemId) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
+          addReservedMills(r.itemId, parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
         }
       }
 
       // Get stock data from warehouseStock table
-      const warehouseStockMap = new Map<string, { currentStock: number; transferReserved: number; minStock: number; binLocation: string | null }>()
+      const warehouseStockMap = new Map<string, { currentMills: bigint; reservedMills: bigint; minStock: number; binLocation: string | null }>()
       const itemIds = result.map(item => item.id)
 
       if (itemIds.length > 0) {
@@ -251,9 +275,10 @@ export async function GET(request: NextRequest) {
               binLocation: warehouseStock.binLocation,
             })
             .from(warehouseStock)
-            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+            .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
             .where(
               and(
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 eq(warehouseStock.warehouseId, warehouseId),
                 inArray(warehouseStock.itemId, itemIds),
                 warehouseBranchFilter(scopeOf(session), warehouses.branchId)
@@ -261,36 +286,45 @@ export async function GET(request: NextRequest) {
             )
 
           for (const ws of warehouseStockData) {
+            const currentMills = parseBaseQuantityText(ws.currentStock).mills
+            const reservedMills = parseBaseQuantityText(ws.reservedStock || '0', { allowNegative: false }).mills
             warehouseStockMap.set(ws.itemId, {
-              currentStock: parseFloat(ws.currentStock),
-              transferReserved: parseFloat(ws.reservedStock || '0'),
               minStock: parseFloat(ws.minStock || '0'),
               binLocation: ws.binLocation,
+              currentMills,
+              reservedMills,
             })
           }
         } else {
-          // Aggregate stock across ALL warehouses
+          // Aggregate stock across ALL warehouses. Every row is validated by
+          // itself (the single-row storage bound) and the sums accumulate as
+          // unbounded bigints, so a sum of many rows never fails the bound of
+          // one row.
           const aggregatedStockData = await db
             .select({
               itemId: warehouseStock.itemId,
-              totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-              totalReserved: sql<string>`COALESCE(SUM(CAST(${warehouseStock.reservedStock} AS DECIMAL)), 0)`,
-              maxMinStock: sql<string>`COALESCE(MAX(CAST(${warehouseStock.minStock} AS DECIMAL)), 0)`,
+              currentStock: warehouseStock.currentStock,
+              reservedStock: warehouseStock.reservedStock,
+              minStock: warehouseStock.minStock,
             })
             .from(warehouseStock)
-            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+            .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
             .where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId),
               inArray(warehouseStock.itemId, itemIds),
               warehouseBranchFilter(scopeOf(session), warehouses.branchId)
             ))
-            .groupBy(warehouseStock.itemId)
 
           for (const ws of aggregatedStockData) {
+            const existing = warehouseStockMap.get(ws.itemId)
+            const currentMills = (existing?.currentMills ?? BigInt(0)) + parseBaseQuantityText(ws.currentStock).mills
+            const reservedMills = (existing?.reservedMills ?? BigInt(0)) +
+              parseBaseQuantityText(ws.reservedStock || '0', { allowNegative: false }).mills
             warehouseStockMap.set(ws.itemId, {
-              currentStock: parseFloat(ws.totalStock),
-              transferReserved: parseFloat(ws.totalReserved || '0'),
-              minStock: parseFloat(ws.maxMinStock || '0'),
+              minStock: Math.max(existing?.minStock ?? 0, parseFloat(ws.minStock || '0')),
               binLocation: null, // No single bin location when aggregating
+              currentMills,
+              reservedMills,
             })
           }
         }
@@ -315,19 +349,21 @@ export async function GET(request: NextRequest) {
       // Add reserved and available stock to each item
       const itemsWithReserved = result.map(item => {
         // Combine work order / held sale / estimate reservations with transfer reservations (8G)
-        const otherReserved = reservedMap.get(item.id) || 0
-        const transferReserved = warehouseStockMap.get(item.id)?.transferReserved || 0
-        const reserved = otherReserved + transferReserved
-
-        // Get stock from warehouseStock (aggregated or warehouse-specific)
+        const otherReservedMills = reservedMap.get(item.id) ?? BigInt(0)
         const warehouseStockInfo = warehouseStockMap.get(item.id)
-        const current = warehouseStockInfo ? warehouseStockInfo.currentStock : 0
+        const transferReservedMills = warehouseStockInfo?.reservedMills ?? BigInt(0)
+        const reservedMills = otherReservedMills + transferReservedMills
+        const currentMills = warehouseStockInfo?.currentMills ?? BigInt(0)
+        const current = Number(currentMills) / 1000
+        const otherReserved = Number(otherReservedMills) / 1000
+        const transferReserved = Number(transferReservedMills) / 1000
+        const reserved = Number(reservedMills) / 1000
 
         // Items that don't track stock should always appear available
         const available = item.trackStock
           ? Math.max(0, item.trackSerialNumbers
             ? availableSerialStock(current, transferReserved, otherReserved)
-            : current - reserved)
+            : Number(currentMills > reservedMills ? currentMills - reservedMills : BigInt(0)) / 1000)
           : 999999
 
         return {
@@ -365,6 +401,8 @@ export async function GET(request: NextRequest) {
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/items', error)
     return NextResponse.json({ error: 'Failed to fetch items' }, { status: 500 })
   }
@@ -379,7 +417,7 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     let serviceCreated = false
-    const response = await withTenant(session!, async (db) => {
+    const response = await withTenantTransaction(session!, async (db, client) => {
       // Station 1.9b (review round 3, finding 1): the item catalog is shared
       // master data of the company, so the screen is company-only. A scoped
       // person is refused before the quota, before the body is read and
@@ -392,7 +430,7 @@ export async function POST(request: NextRequest) {
       const parsed = await validateBody(request, createItemSchema)
       if (!parsed.success) return parsed.response
       const {
-        name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers,
+        name, sku, barcode, categoryId, costPrice, sellingPrice, currentStock, minStock, unit, trackStock, trackBatches, trackSerialNumbers, requiresWholeQuantity,
         // Salon station 4.2
         kind, durationMinutes,
         // Auto parts fields
@@ -425,6 +463,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: kindResult.error }, { status: 400 })
       }
       const isService = kindResult.kind === 'service'
+      // Station 6.1: serial tracking always requires whole physical quantities.
+      const effectiveWhole = isService ? false : Boolean(trackSerialNumbers || requiresWholeQuantity)
+      const normalizedBarcode = normalizeIdentifier(barcode)
+      const normalizedPlu = normalizeIdentifier(pluCode)
 
       // The currency of the tenant decides the number of decimals of every price below.
       const currency = await getTenantCurrency(db, session!.user.tenantId)
@@ -459,15 +501,6 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Pre-check barcode uniqueness for fast UX feedback (RLS scopes the query)
-      if (barcode) {
-        const existingBarcode = await db.query.items.findFirst({
-          where: eq(items.barcode, barcode),
-        })
-        if (existingBarcode) {
-          return NextResponse.json({ error: 'An item with this barcode already exists' }, { status: 400 })
-        }
-      }
 
       // Create item in transaction with re-verification to prevent race conditions
       const newItem = await db.transaction(async (tx) => {
@@ -481,15 +514,22 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // Re-verify barcode uniqueness inside transaction
-        if (barcode) {
-          const existingBarcodeInTx = await tx.query.items.findFirst({
-            where: eq(items.barcode, barcode),
-          })
-          if (existingBarcodeInTx) {
-            throw new Error('DUPLICATE_BARCODE')
-          }
-        }
+        // Station 6.1 (FR-073..FR-076): the tenant identifier namespace is
+        // locked in sorted order before the item is inserted, and all three
+        // identifier sources are rechecked under the lock.
+        await prelockItemNamespaces(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          [normalizedBarcode, normalizedPlu],
+          [unit || 'pcs'],
+        )
+        await assertItemIdentifierClaims(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          null,
+          normalizedBarcode,
+          normalizedPlu,
+        )
 
         // QA-021 (fix round 3): the supplier of an item has to be a supplier of
         // this company. A picker that showed another kind of record (a customer,
@@ -555,7 +595,7 @@ export async function POST(request: NextRequest) {
           tenantId: session!.user.tenantId,
           name,
           sku: sku || null,
-          barcode: barcode || null,
+          barcode: normalizedBarcode,
           categoryId: finalCategoryId,
           costPrice: costPriceAmount ? toDbAmount(costPriceAmount.value, currency, { integerDigits: 11 }) : '0',
           sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
@@ -564,6 +604,7 @@ export async function POST(request: NextRequest) {
           trackStock: isService ? false : (trackStock !== undefined ? trackStock : true),
           trackBatches: isService ? false : (trackBatches || false),
           trackSerialNumbers: isService ? false : (trackSerialNumbers || false),
+          requiresWholeQuantity: effectiveWhole,
           // Salon station 4.2
           kind: kindResult.kind,
           durationMinutes: kindResult.durationMinutes,
@@ -592,7 +633,7 @@ export async function POST(request: NextRequest) {
           availableFrom: availableFrom || null,
           availableTo: availableTo || null,
           // Supermarket fields
-          pluCode: pluCode || null,
+          pluCode: normalizedPlu,
           shelfLifeDays: shelfLifeDays || null,
           storageTemp: storageTemp || null,
           expiryDate: expiryDate || null,
@@ -601,6 +642,15 @@ export async function POST(request: NextRequest) {
           // Tax template
           taxTemplateId: taxTemplateId || null,
         }).returning()
+
+        // Station 6.1: an item that requires whole quantities starts with a
+        // whole base increment, whichever trigger created its base mapping.
+        await ensureItemBaseForEffectiveWhole(
+          client as unknown as UomQueryable,
+          session!.user.tenantId,
+          item.id,
+          effectiveWhole,
+        )
 
         if (defaultWarehouse) {
           await tx.insert(warehouseStock).values({
@@ -611,6 +661,20 @@ export async function POST(request: NextRequest) {
             minStock: String(initialMinStock),
             reorderQty: initialReorderQty ? String(initialReorderQty) : null,
             binLocation: initialBinLocation,
+          })
+        }
+
+        // Station 6.1 (FR-012/FR-076): identifier assignments are audited
+        // with actor, time and previous/new values.
+        if (normalizedBarcode || normalizedPlu) {
+          await writeItemIdentifierAudit(client as unknown as UomQueryable, {
+            tenantId: session!.user.tenantId,
+            userId: session!.user.id ?? null,
+            action: 'create',
+            itemId: item.id,
+            itemName: item.name,
+            previous: { barcode: null, pluCode: null },
+            next: { barcode: normalizedBarcode, pluCode: normalizedPlu },
           })
         }
 
@@ -630,6 +694,8 @@ export async function POST(request: NextRequest) {
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/items', error)
     const message = error instanceof Error ? error.message : ''
 
@@ -649,9 +715,6 @@ export async function POST(request: NextRequest) {
     // Handle specific race condition errors
     if (message === 'DUPLICATE_SKU') {
       return NextResponse.json({ error: 'An item with this SKU already exists' }, { status: 400 })
-    }
-    if (message === 'DUPLICATE_BARCODE') {
-      return NextResponse.json({ error: 'An item with this barcode already exists' }, { status: 400 })
     }
     if (message === 'INVALID_SUPPLIER') {
       return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })

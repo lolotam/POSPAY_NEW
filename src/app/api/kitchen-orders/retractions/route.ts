@@ -4,6 +4,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { sanitizeKitchenModifiers } from '@/lib/pos/restaurant-kitchen'
 import { restaurantOrderItemVoids as v, restaurantOrders as o, kitchenOrders as b,
   kitchenOrderItems as k, restaurantOrderItems as line, users, restaurantTables } from '@/lib/db/schema'
 
@@ -29,6 +30,6 @@ export async function GET(request: NextRequest) {
       .leftJoin(users,and(eq(users.tenantId,tenantId),eq(users.id,o.serverId)))
       .where(and(eq(v.tenantId,tenantId),isNull(v.acknowledgedAt),branchFilter(scopeOf(session),o.branchId)))
       .orderBy(asc(v.voidedAt),asc(v.id))
-    return NextResponse.json(notices)
+    return NextResponse.json(notices.map((row) => ({ ...row, modifiers: sanitizeKitchenModifiers(row.modifiers) })))
   })
 }

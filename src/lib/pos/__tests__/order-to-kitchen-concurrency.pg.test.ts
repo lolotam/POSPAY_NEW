@@ -6,6 +6,12 @@ import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { NextRequest } from 'next/server'
 import { Pool, type QueryConfig } from 'pg'
 import { authWithCompany } from '@/lib/auth'
+import {
+  createSupervisedPgPool,
+  hasSupervisedEnvMarkers,
+  runSuiteLocalAdminHook,
+  type SupervisedPgPoolHandle,
+} from '@/lib/db/test-support/restaurant-pg18-supervised-runtime'
 import {seedRestaurantFixture} from '@/lib/db/test-support/restaurant-fixture'
 import { POST } from '@/app/api/sales/route'
 import { POST as create } from '@/app/api/restaurant-orders/route'
@@ -75,8 +81,10 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
-const testPgUrl = process.env.DATABASE_URL_TEST
-const describeIf = testPgUrl ? describe : describe.skip
+const SUITE_PATH = 'src/lib/pos/__tests__/order-to-kitchen-concurrency.pg.test.ts'
+const supervisedMode = hasSupervisedEnvMarkers(process.env)
+const testPgUrl = supervisedMode ? undefined : process.env.DATABASE_URL_TEST
+const describeIf = supervisedMode || testPgUrl ? describe : describe.skip
 
 async function applyMigrations(pool: Pool) {
   const migrations = readMigrationFiles({ migrationsFolder: path.join(process.cwd(), 'drizzle') })
@@ -97,19 +105,48 @@ async function applyMigrations(pool: Pool) {
 }
 
 describeIf('Restaurant operations serialize (PostgreSQL)', () => {
-  let adminPool: Pool
+  let adminPool: Pool | undefined
+  let observerPool: Pool | undefined
+  let supervisedPoolHandle: SupervisedPgPoolHandle | undefined
+  let supervisedObserverHandle: SupervisedPgPoolHandle | undefined
   let databaseName: string | undefined
 
   beforeAll(async () => {
-    const url = new URL(testPgUrl!)
-    if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname) || url.search) throw new Error('Local disposable PostgreSQL required')
-    adminPool = new Pool({ connectionString: url.toString() })
-    const name = 'qa_kitchen_' + randomUUID().replaceAll('-', '')
-    await adminPool.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
-    databaseName = name
+    if (supervisedMode) {
+      const createHook = await runSuiteLocalAdminHook(process.env, 'create_database', async () => {
+        throw new Error('Suite-local CREATE DATABASE must be skipped in supervised mode')
+      })
+      expect(createHook.skipped).toBe(true)
+      supervisedPoolHandle = createSupervisedPgPool({
+        env: process.env,
+        expectedSuite: SUITE_PATH,
+        max: 2,
+        statementTimeoutMs: 20_000,
+      })
+      supervisedObserverHandle = createSupervisedPgPool({
+        env: process.env,
+        expectedSuite: SUITE_PATH,
+        max: 1,
+        statementTimeoutMs: 20_000,
+      })
+      databaseName = supervisedPoolHandle.databaseName
+      mockPool = supervisedPoolHandle.pool as unknown as Pool
+      observerPool = supervisedObserverHandle.pool as unknown as Pool
+    } else {
+      const url = new URL(testPgUrl!)
+      if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname) || url.search) throw new Error('Local disposable PostgreSQL required')
+      adminPool = new Pool({ connectionString: url.toString() })
+      const name = 'qa_kitchen_' + randomUUID().replaceAll('-', '')
+      const createHook = await runSuiteLocalAdminHook(process.env, 'create_database', async () => {
+        await adminPool!.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
+      })
+      expect(createHook.skipped).toBe(false)
+      databaseName = name
+      observerPool = adminPool
 
-    url.pathname = '/' + name
-    mockPool = new Pool({ connectionString: url.toString(), max: 2, statement_timeout: 20_000 })
+      url.pathname = '/' + name
+      mockPool = new Pool({ connectionString: url.toString(), max: 2, statement_timeout: 20_000 })
+    }
     await applyMigrations(mockPool)
     f = await seedRestaurantFixture(mockPool)
     ;(authWithCompany as jest.Mock).mockResolvedValue({user:{id:f.cashier,tenantId:f.a.tenantId,tenantSlug:'kitchen-a',role:'owner',isOwner:true,mode:'company',businessType:'restaurant'}})
@@ -117,8 +154,21 @@ describeIf('Restaurant operations serialize (PostgreSQL)', () => {
 
   afterAll(async () => {
     try {
-      await mockPool?.end()
-      if (databaseName) await adminPool.query('DROP DATABASE "' + databaseName + '"')
+      if (supervisedPoolHandle || supervisedObserverHandle) {
+        const endResults = await Promise.allSettled([
+          supervisedPoolHandle?.end(),
+          supervisedObserverHandle?.end(),
+        ])
+        const firstRejection = endResults.find(
+          (result): result is PromiseRejectedResult => result.status === 'rejected',
+        )
+        if (firstRejection) throw firstRejection.reason
+      } else {
+        await mockPool?.end()
+      }
+      await runSuiteLocalAdminHook(process.env, 'drop_database', async () => {
+        if (databaseName && adminPool) await adminPool.query('DROP DATABASE "' + databaseName + '"')
+      })
     } finally {
       await adminPool?.end()
     }
@@ -127,7 +177,7 @@ describeIf('Restaurant operations serialize (PostgreSQL)', () => {
   async function waitForBlockedBackend(blocker: number) {
     const deadline = Date.now() + 5_000
     while (Date.now() < deadline) {
-      const { rows } = await adminPool.query<{ waiting: boolean }>(
+      const { rows } = await observerPool!.query<{ waiting: boolean }>(
         'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND $2 = ANY(pg_blocking_pids(pid))) AS waiting',
         [databaseName, blocker],
       )

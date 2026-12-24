@@ -7,6 +7,7 @@ import {
   reservationStatusSchema, tableStatusSchema,
   dateStringSchema, timeStringSchema,
 } from './common'
+import { withScheduledServiceGuard } from '@/lib/pos/delivery/scheduling'
 
 // ==================== KITCHEN ORDERS ====================
 
@@ -46,6 +47,7 @@ export const restaurantOrdersListSchema = paginatedSearchSchema.extend({
   running:z.enum(['true','false']).optional().transform(v=>v==='true'),
   openRegisterBranchId: uuidSchema.optional(),
   staleOnly: z.literal('true').optional(),
+  dispatch: z.literal('true').optional(),
   status: z.string().max(50).optional(),
   tableId: z.string().uuid().optional(),
   orderType: orderTypeSchema.optional(),
@@ -96,7 +98,7 @@ export const sendRestaurantOrderSchema = z.object({ expectedUpdatedAt: z.string(
 export const resumeRestaurantOrderSchema = sendRestaurantOrderSchema.extend({ branchId: uuidSchema })
 
 // POST /api/restaurant-orders
-export const createRestaurantOrderSchema = z.object({
+const createRestaurantOrderBaseSchema = z.object({
   tableId: optionalUuid,
   customerId: optionalUuid,
   serverId: optionalUuid,
@@ -113,8 +115,10 @@ export const createRestaurantOrderSchema = z.object({
   discountReason: z.string().trim().max(500).optional(),
   total: restaurantMoney.optional(),
   items: z.array(restaurantLine).min(1).max(500),
-}).refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
+}).strict().refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
   .refine(data => !!data.discountType === (data.discountValue !== undefined), { message: 'Invalid discount' })
+
+export const createRestaurantOrderSchema = withScheduledServiceGuard(createRestaurantOrderBaseSchema)
 
 export const issuePartSchema=z.object({
   confirmZero:z.boolean().optional(),
@@ -128,7 +132,7 @@ export const issuePartSchema=z.object({
 }).strict()
 
 // PUT /api/restaurant-orders/[id]
-export const updateRestaurantOrderSchema = z.object({
+const updateRestaurantOrderBaseSchema = z.object({
   status: z.enum(['open', 'closed', 'completed', 'cancelled']).optional(),
   orderType: orderTypeSchema.optional(),
   tableId: optionalUuid,
@@ -163,6 +167,8 @@ export const updateRestaurantOrderSchema = z.object({
   })).optional(),
 }).strict().refine(data => !data.tableId || !data.orderType || data.orderType === 'dine_in',
   { message: 'Only dine-in orders can have a table' })
+
+export const updateRestaurantOrderSchema = withScheduledServiceGuard(updateRestaurantOrderBaseSchema)
 
 // POST /api/restaurant-orders/[id]/items
 export const addRestaurantOrderItemSchema = restaurantLine.extend({ expectedUpdatedAt: z.string().datetime() })
@@ -347,23 +353,50 @@ export const updateRecipeSchema = z.object({
 })
 
 // POST /api/recipes/[id]/ingredients
+// Station 6.1: the UOM selection fields are validated lightly and resolved by
+// resolveConsumptionLineSnapshot, which owns the stable refusal contract for
+// them (UOM_REFERENCE_INVALID, UOM_FACTOR_MISMATCH, UOM_QTY_INVALID, ...).
+// The quantity stays a raw string or number, so an exact decimal is never
+// narrowed to a float before the base conversion (FR-080), and `unit` carries
+// no forced default: a structured line is written with the resolved unit code
+// and a plain label line with the label the screen sent.
 export const addRecipeIngredientSchema = z.object({
   ingredientItemId: uuidSchema,
-  quantity: z.coerce.number().positive('Quantity must be a positive number'),
-  unit: z.string().max(50).optional(),
+  quantity: z.union([z.string().trim().min(1), z.number()]),
+  unit: z.string().max(50).nullish(),
   wastePercentage: z.coerce.number().min(0).max(100).optional(),
   notes: z.string().max(500).optional(),
   sortOrder: z.coerce.number().int().min(0).optional(),
+  // Lightly validated on purpose: "" and a malformed uuid must reach
+  // resolveConsumptionLineSnapshot so it refuses with UOM_REFERENCE_INVALID,
+  // and 0 / negative / fractional unitVersion must reach it so it refuses
+  // with UOM_SNAPSHOT_INVALID (review round 1, M7) — not a silent strip or a
+  // generic 400.
+  itemUnitId: z.string().max(100).nullish(),
+  conversionFactor: z.union([z.string().trim().min(1).max(40), z.number()]).nullish(),
+  unitVersion: z.number().nullish(),
+  baseQuantity: z.union([z.string().trim().min(1).max(40), z.number()]).nullish(),
+  uomContractVersion: z
+    .union([z.string().trim().min(1).max(10), z.number().int().transform(String)])
+    .nullish(),
 })
 
 // PUT /api/recipes/[id]/ingredients/[ingredientId]
 export const updateRecipeIngredientSchema = z.object({
   ingredientItemId: uuidSchema.optional(),
-  quantity: z.coerce.number().positive('Quantity must be a positive number').optional(),
-  unit: z.string().max(50).optional(),
+  quantity: z.union([z.string().trim().min(1), z.number()]).optional(),
+  unit: z.string().max(50).nullish(),
   wastePercentage: z.coerce.number().min(0).max(100).optional(),
   notes: z.string().max(500).optional().nullable(),
   sortOrder: z.coerce.number().int().min(0).optional(),
+  // Same light validation as addRecipeIngredientSchema (review round 1, M7).
+  itemUnitId: z.string().max(100).nullish(),
+  conversionFactor: z.union([z.string().trim().min(1).max(40), z.number()]).nullish(),
+  unitVersion: z.number().nullish(),
+  baseQuantity: z.union([z.string().trim().min(1).max(40), z.number()]).nullish(),
+  uomContractVersion: z
+    .union([z.string().trim().min(1).max(10), z.number().int().transform(String)])
+    .nullish(),
 })
 
 // ==================== MODIFIER GROUPS ====================

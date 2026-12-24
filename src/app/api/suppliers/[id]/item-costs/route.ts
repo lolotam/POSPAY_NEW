@@ -1,3 +1,4 @@
+import { lastPurchaseLines } from '@/lib/uom/purchase'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -48,7 +49,7 @@ export async function GET(
       // (B7).
       requireCompanyScreen(scopeOf(session))
 
-      const conditions = [eq(itemSupplierCosts.supplierId, supplierId)]
+      const conditions = [eq(itemSupplierCosts.tenantId, session.user.tenantId), eq(itemSupplierCosts.supplierId, supplierId)]
       if (search) {
         conditions.push(or(ilike(items.name, `%${search}%`), ilike(items.sku, `%${search}%`))!)
       }
@@ -58,7 +59,7 @@ export async function GET(
       const [countResult] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(itemSupplierCosts)
-        .innerJoin(items, eq(itemSupplierCosts.itemId, items.id))
+        .innerJoin(items, and(eq(items.tenantId, session.user.tenantId), eq(itemSupplierCosts.itemId, items.id)))
         .where(whereClause)
 
       const total = countResult?.count ?? 0
@@ -79,15 +80,15 @@ export async function GET(
           updatedAt: itemSupplierCosts.updatedAt,
         })
         .from(itemSupplierCosts)
-        .innerJoin(items, eq(itemSupplierCosts.itemId, items.id))
-        .leftJoin(purchases, eq(itemSupplierCosts.lastPurchaseId, purchases.id))
+        .innerJoin(items, and(eq(items.tenantId, session.user.tenantId), eq(itemSupplierCosts.itemId, items.id)))
+        .leftJoin(purchases, and(eq(purchases.tenantId, session.user.tenantId), eq(itemSupplierCosts.lastPurchaseId, purchases.id)))
         .where(whereClause)
         .orderBy(desc(itemSupplierCosts.updatedAt))
         .limit(pageSize)
         .offset((page - 1) * pageSize)
 
       return NextResponse.json({
-        data,
+        data: await lastPurchaseLines(db, session.user.tenantId, data.map(row => ({ ...row, supplierId }))),
         pagination: { page, pageSize, total, totalPages },
       })
     })

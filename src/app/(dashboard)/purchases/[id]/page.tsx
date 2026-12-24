@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -13,7 +13,10 @@ import {
 } from 'lucide-react'
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
-import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, sumMoney } from '@/lib/money'
+import { purchasePaymentState } from '@/lib/purchases/balance'
+import { parseConversionFactor } from '@/lib/uom/decimal'
+import { convertToBaseExact, formatBaseQuantity, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { CancellationReasonModal, ItemModal, SupplierModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -42,6 +45,11 @@ interface PurchaseItem {
   unitPrice: string
   tax: string
   total: string
+  purchaseReceiptItemId?: string | null
+  purchaseOrderItemId?: string | null
+  baseQuantity?: string | null
+  conversionFactor?: string | null
+  unitCode?: string | null
 }
 
 interface Payment {
@@ -130,6 +138,11 @@ interface EditableItem {
   quantity: number
   unitPrice: number
   total: number
+  purchaseReceiptItemId?: string | null
+  purchaseOrderItemId?: string | null
+  baseQuantity?: string | null
+  conversionFactor?: string | null
+  unitCode?: string | null
   isNew?: boolean
 }
 
@@ -297,6 +310,11 @@ export default function PurchaseDetailPage() {
           quantity: parseFloat(item.quantity) || 0,
           unitPrice: parseFloat(item.unitPrice) || 0,
           total: parseFloat(item.total) || 0,
+          purchaseReceiptItemId: item.purchaseReceiptItemId ?? null,
+          purchaseOrderItemId: item.purchaseOrderItemId ?? null,
+          baseQuantity: item.baseQuantity ?? null,
+          conversionFactor: item.conversionFactor ?? null,
+          unitCode: item.unitCode ?? null,
         })))
         setHasUnsavedChanges(false)
         try { setTags(data.tags ? JSON.parse(data.tags) : []) } catch { setTags([]) }
@@ -497,6 +515,7 @@ export default function PurchaseDetailPage() {
       }
 
       let itemError = false
+      const isPoLinked = Boolean(purchase.purchaseOrderId)
       for (const item of editingItems) {
         if (item.isNew) {
           if (!item.itemId) continue
@@ -518,20 +537,74 @@ export default function PurchaseDetailPage() {
             break
           }
         } else {
-          const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-              tax: 0,
-            }),
-          })
-          if (!res.ok) {
-            const data = await res.json().catch(() => ({}))
-            toast.error(data.error || t('purchases.detail.updateItemFailed'))
-            itemError = true
-            break
+          const orig = originalItems.find((o: PurchaseItem) => o.id === item.id)
+          const qtyChanged = !orig || item.quantity !== (parseFloat(orig.quantity) || 0)
+          const priceChanged = !orig || item.unitPrice !== (parseFloat(orig.unitPrice) || 0)
+          if (isPoLinked) {
+            // A PO-linked line carries a receipt allocation, so it is updated
+            // through the base-quantity claim of its saved receipt share;
+            // unchanged lines stay untouched so a header-only save works
+            // without redundant item writes.
+            if (!qtyChanged && !priceChanged) continue
+            if (item.purchaseReceiptItemId) {
+              let baseQuantity: string
+              try {
+                baseQuantity = formatBaseQuantity(requireInventoryQuantity(convertToBaseExact(
+                  parseQuantity(item.quantity),
+                  parseConversionFactor(item.conversionFactor ?? '1'))).mills)
+              } catch {
+                toast.error(t('purchases.detail.updateItemFailed'))
+                itemError = true
+                break
+              }
+              const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  uomContractVersion: 1,
+                  purchaseReceiptItemId: item.purchaseReceiptItemId,
+                  baseQuantity,
+                  ...(priceChanged ? { unitPrice: String(item.unitPrice) } : {}),
+                }),
+              })
+              if (!res.ok) {
+                const data = await res.json().catch(() => ({}))
+                toast.error(data.error || t('purchases.detail.updateItemFailed'))
+                itemError = true
+                break
+              }
+            } else {
+              const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  quantity: item.quantity,
+                  unitPrice: item.unitPrice,
+                }),
+              })
+              if (!res.ok) {
+                const data = await res.json().catch(() => ({}))
+                toast.error(data.error || t('purchases.detail.updateItemFailed'))
+                itemError = true
+                break
+              }
+            }
+          } else {
+            const res = await fetch(`/api/purchases/${id}/items/${item.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                tax: 0,
+              }),
+            })
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}))
+              toast.error(data.error || t('purchases.detail.updateItemFailed'))
+              itemError = true
+              break
+            }
           }
         }
       }
@@ -730,7 +803,6 @@ export default function PurchaseDetailPage() {
   // Build payment entry URL for navigation
   function getPaymentEntryUrl() {
     if (!purchase) return ''
-    const remaining = subMoney(purchase.total, computedTotalPaid, currency)
     const params = new URLSearchParams({
       paymentType: 'pay',
       partyType: 'supplier',
@@ -738,7 +810,7 @@ export default function PurchaseDetailPage() {
       partyName: purchase.supplierName || '',
       referenceType: 'purchase',
       referenceId: purchase.id,
-      amount: String(Math.max(0, moneyNumber(remaining, currency))),
+      amount: balance,
       returnUrl: `/c/${tenantSlug}/purchases/${purchase.id}`,
     })
     return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
@@ -1044,40 +1116,34 @@ export default function PurchaseDetailPage() {
     return <div className="text-center py-8 text-pp-fg-muted">{t('purchases.detail.notFound')}</div>
   }
 
+  // Read both amounts from the invoice even while its payment history is loading.
+  const { outstanding: balance, status: paymentStatus } = purchasePaymentState(purchase, currency)
+  // When the person sees only some branches (scopePartial), the paid total
+  // shown under "Total Paid in your branches" is the sum of the payments
+  // visible to those branches: direct payments, payment entry allocations and
+  // journal entry allocations — not the invoice-wide paidAmount.
+  const scopedTotalPaid = addMoney(
+    addMoney(
+      sumMoney((purchase.payments || []).map((payment) => payment.amount), currency),
+      sumMoney(paymentEntriesData.map((entry) => entry.allocatedAmount), currency),
+      currency,
+    ),
+    sumMoney(jeAllocationsData.map((allocation) => allocation.allocatedAmount), currency),
+    currency,
+  )
   const isDraft = purchase.status === 'draft'
   const isPending = purchase.status === 'pending'
-  const isPartial = purchase.status === 'partial'
-  const isPaid = purchase.status === 'paid'
+  const isPartial = paymentStatus === 'partial'
+  const isPaid = paymentStatus === 'paid'
   const isCancelled = purchase.status === 'cancelled'
   const canEdit = isDraft
+  // A PO-linked draft edits its lines only through receipt claims: no add
+  // row, no row delete, and no repricing of a receipt-backed line.
+  const isPoLinkedDraft = Boolean(purchase.purchaseOrderId)
   const canSubmit = isDraft && !hasUnsavedChanges && editingItems.length > 0
-  const canCancel = (isDraft || isPending || isPartial) && !isCancelled
+  const canCancel = (isDraft || isPending || purchase.status === 'partial') && !isCancelled
 
-  // Compute totalPaid from actual payment records (source of truth) instead of
-  // trusting denormalized paidAmount, which can drift from double-submits or
-  // cancelled payment entries that don't reverse properly.
-  // The amount that was paid is the sum of the payments and of the
-  // allocations, at the decimals of the currency: the same sum the server
-  // keeps in the column of the paid amount of the invoice.
-  const directPaymentsTotal = sumMoney(
-    (purchase.payments || []).map((payment) => payment.amount),
-    currency,
-  )
-  const peAllocatedTotal = sumMoney(
-    paymentEntriesData.map((entry) => entry.allocatedAmount),
-    currency,
-  )
-  const jeAllocatedTotal = sumMoney(
-    jeAllocationsData.map((allocation) => allocation.allocatedAmount),
-    currency,
-  )
-  const computedTotalPaid = addMoney(
-    addMoney(directPaymentsTotal, peAllocatedTotal, currency),
-    jeAllocatedTotal,
-    currency,
-  )
-  const balance = subMoney(purchase.total, computedTotalPaid, currency)
-  const status = statusConfig[purchase.status] || statusConfig.draft
+  const status = statusConfig[paymentStatus] || statusConfig.draft
 
   return (
     <div className="min-h-dvh bg-pp-surface-2 -m-5">
@@ -1261,7 +1327,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || compareMoney(balance, '0', currency) <= 0}
+                disabled={saving || purchase.isReturn || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1288,7 +1354,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || compareMoney(balance, '0', currency) <= 0}
+                disabled={saving || purchase.isReturn || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1647,13 +1713,13 @@ export default function PurchaseDetailPage() {
                         <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-20 text-[11px] md:text-xs whitespace-nowrap">{t('common.qty')}</th>
                         <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-28 text-[11px] md:text-xs whitespace-nowrap">{t('common.rate')}</th>
                         <th className="px-3 py-2 text-end font-medium text-pp-fg-muted uppercase w-28 text-[11px] md:text-xs whitespace-nowrap">{t('common.amount')}</th>
-                        {canEdit && <th className="px-3 py-2 w-10 text-[11px] md:text-xs whitespace-nowrap"></th>}
+                        {canEdit && !isPoLinkedDraft && <th className="px-3 py-2 w-10 text-[11px] md:text-xs whitespace-nowrap"></th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pp-border">
                       {editingItems.length === 0 ? (
                         <tr>
-                          <td colSpan={canEdit ? 6 : 5} className="px-3 py-8 text-center text-pp-fg-muted">
+                          <td colSpan={canEdit && !isPoLinkedDraft ? 6 : 5} className="px-3 py-8 text-center text-pp-fg-muted">
                             <Package size={24} className="mx-auto mb-2 text-pp-fg-muted" />
                             <p className="text-xs md:text-sm">{t('purchases.detail.noItems')}</p>
                           </td>
@@ -1663,7 +1729,7 @@ export default function PurchaseDetailPage() {
                           <tr key={item.id} className="hover:bg-pp-surface-2">
                             <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{formatting.formatCount(index + 1)}</td>
                             <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
-                              {canEdit ? (
+                              {canEdit && !(isPoLinkedDraft && item.purchaseReceiptItemId) ? (
                                 <LinkField
                                   fetchOptions={searchItems}
                                   value={item.itemId}
@@ -1677,6 +1743,9 @@ export default function PurchaseDetailPage() {
                                 <div>
                                   <div className="text-xs md:text-sm font-medium text-pp-fg">
                                     {purchaseItemLabel(item, businessType) || '-'}
+                                    {isPoLinkedDraft && item.purchaseReceiptItemId && item.unitCode && (
+                                      <span className="text-xs text-pp-fg-muted ms-1"><bdi>{item.unitCode}</bdi></span>
+                                    )}
                                   </div>
                                 </div>
                               )}
@@ -1694,7 +1763,7 @@ export default function PurchaseDetailPage() {
                               )}
                             </td>
                             <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
-                              {canEdit ? (
+                              {canEdit && !(isPoLinkedDraft && item.purchaseReceiptItemId) ? (
                                 <Input
                                   type="number"
                                   value={item.unitPrice}
@@ -1708,7 +1777,7 @@ export default function PurchaseDetailPage() {
                             <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                               <span className="text-xs md:text-sm font-medium"><bdi>{formatting.formatMoney(lineTotalOf(item), { symbol: false })}</bdi></span>
                             </td>
-                            {canEdit && (
+                            {canEdit && !isPoLinkedDraft && (
                               <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                                 <Button
                                   type="button"
@@ -1728,7 +1797,7 @@ export default function PurchaseDetailPage() {
                     </tbody>
                   </table>
                 </div>
-                {canEdit && (
+                {canEdit && !isPoLinkedDraft && (
                   <div className="px-3 py-2 border-t border-pp-border">
                     <Button
                       type="button"
@@ -1773,7 +1842,7 @@ export default function PurchaseDetailPage() {
                   <hr className="border-pp-border" />
                   <div className="flex justify-between text-sm">
                     <span className="text-pp-fg-muted">{scopePartial ? t('common.totalPaidInYourBranches') : t('common.totalPaid')}</span>
-                    <span className="font-medium text-pp-success"><bdi>{formatting.formatMoney(computedTotalPaid, { symbol: false })}</bdi></span>
+                    <span className="font-medium text-pp-success"><bdi>{formatting.formatMoney(scopePartial ? scopedTotalPaid : purchase.paidAmount, { symbol: false })}</bdi></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="font-semibold">{t('common.outstanding')}</span>
@@ -1967,7 +2036,7 @@ export default function PurchaseDetailPage() {
           purchase={{
             purchaseNo: purchase.purchaseNo,
             purchaseOrderNo: purchase.purchaseOrderNo,
-            status: purchase.status,
+            status: paymentStatus,
             supplierName: purchase.supplierName,
             warehouseName: purchase.warehouseName,
             supplierInvoiceNo: purchase.supplierInvoiceNo,
@@ -1976,7 +2045,7 @@ export default function PurchaseDetailPage() {
             subtotal: purchase.subtotal,
             taxAmount: purchase.taxAmount,
             total: purchase.total,
-            paidAmount: String(computedTotalPaid),
+            paidAmount: purchase.paidAmount,
             notes: purchase.notes,
             isReturn: purchase.isReturn,
             createdByName: purchase.createdByName,

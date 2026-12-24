@@ -60,6 +60,7 @@ export async function splitBillSources(
       trackStock: product?.trackStock ?? false, trackSerialNumbers: product?.trackSerialNumbers ?? false,
       ...(product?.isGiftCard && { isGiftCard: true }),
       discount: shares[i],
+      ...(priced.service.available ? { serviceEligibleBase: priced.service.lineBases[i] } : {}),
       cost: product?.trackStock ? mulMoney(product.costPrice ?? '0', String(line.quantity), currency) : null,
       taxes: (tax.perItemTax[i].taxBreakdown ?? []).map((t, k) => ({
         ...t, id: [tax.perItemTax[i].taxTemplateId, k].join('/'),
@@ -87,11 +88,14 @@ export interface SplitDigestInput {
   currency: string
   sources: unknown
   header: unknown
+  /** The accepted service evidence of a tracked bill; absent for legacy splits. */
+  service?: unknown
   tip: string
   parts: unknown[]
   discountType: string | null
   discountValue: string | null
   discountReason: string | null
+  deliveryQuote?: string
 }
 
 /**
@@ -101,13 +105,17 @@ export interface SplitDigestInput {
  * changes the digest.
  */
 export function splitAllocationDigest(input: SplitDigestInput): string {
-  return hashRequest(input.operation, { tenantId: input.tenantId, branchId: input.branchId, id: input.orderId }, {
+  const body: Record<string, unknown> = {
     format: 'restaurant-split-v1', edit: input.edit,
     previousDigest: input.previousDigest, tableId: input.tableId, customerId: input.customerId,
     expectedUpdatedAt: input.version, currency: input.currency, sources: input.sources, header: input.header,
     tip: input.tip, parts: input.parts,
+    ...(input.deliveryQuote && { deliveryQuote: input.deliveryQuote }),
     discountType: input.discountType, discountValue: input.discountValue, discountReason: input.discountReason,
-  })
+  }
+  // Legacy bills keep the exact digest shape they were saved with.
+  if (input.service !== undefined) body.service = input.service
+  return hashRequest(input.operation, { tenantId: input.tenantId, branchId: input.branchId, id: input.orderId }, body)
 }
 
 /** A part of a bill, with the lines that belong to it. */
@@ -120,6 +128,8 @@ export interface SplitPartPayload {
   taxAmount: string
   tipAmount: string
   deliveryFee: string
+  /** The service share of the part; null only for legacy allocations. */
+  serviceAmount?: string | null
   total: string
   /** The total the part carries, the fee of the delivery included. */
   allocatedTotal: string
@@ -134,6 +144,7 @@ export interface SplitPartPayload {
     taxBreakdown: unknown
     total: string
     allocatedCost: string | null
+    serviceEligibleBase?: string | null
   }>
 }
 
@@ -160,7 +171,7 @@ export async function insertSplitParts(db: TenantDb, input: {
     subtotal: p.subtotal, discountAmount: p.discountAmount, taxAmount: p.taxAmount,
     taxBreakdown: aggregateTaxBreakdownForCurrency(
       p.lines.map(line => line.taxBreakdown as unknown as TaxBreakdownJson[]), currency, 'exact'),
-    tipAmount: p.tipAmount, deliveryFee: p.deliveryFee, total: p.total,
+    tipAmount: p.tipAmount, deliveryFee: p.deliveryFee, serviceAmount: p.serviceAmount ?? null, total: p.total,
   })))
   const storedLines = await db.insert(restaurantBillPartLines).values(parts.flatMap(p => p.lines.map(line =>
     restaurantBillPartLineInsert({
@@ -168,6 +179,7 @@ export async function insertSplitParts(db: TenantDb, input: {
       quantityNumerator: line.quantityNumerator, quantityDenominator: line.quantityDenominator,
       allocatedCost: line.allocatedCost, postingQuantity: line.postingQuantity, grossAmount: line.grossAmount,
       discountAmount: line.discountAmount, taxAmount: line.taxAmount, taxBreakdown: line.taxBreakdown,
+      serviceEligibleBase: line.serviceEligibleBase ?? null,
       total: line.total,
     })))).returning()
   return new Map(storedLines.map(row => [row.partId + ':' + row.restaurantOrderItemId, row.id]))

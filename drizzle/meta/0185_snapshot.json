@@ -1,1218 +1,9 @@
 {
-  "id": "023834c1-9139-4140-b718-2c1267b063cc",
+  "id": "21f0db62-fc5f-4587-abe7-ffc68b874947",
   "prevId": "5b0c1f90-0190-4c3e-9a1e-a1b2c3d4e5f6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.customer_policy_events": {
-      "name": "customer_policy_events",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "request_key": {
-          "name": "request_key",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "response": {
-          "name": "response",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "before": {
-          "name": "before",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "after": {
-          "name": "after",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "customer_policy_events_tenant_id_tenants_id_fk": {
-          "name": "customer_policy_events_tenant_id_tenants_id_fk",
-          "tableFrom": "customer_policy_events",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_policy_events_customer_fk": {
-          "name": "customer_policy_events_customer_fk",
-          "tableFrom": "customer_policy_events",
-          "tableTo": "customers",
-          "columnsFrom": [
-            "tenant_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_policy_events_actor_fk": {
-          "name": "customer_policy_events_actor_fk",
-          "tableFrom": "customer_policy_events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "actor_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "customer_policy_events_tenant_id_customer_id_version_pk": {
-          "name": "customer_policy_events_tenant_id_customer_id_version_pk",
-          "columns": [
-            "tenant_id",
-            "customer_id",
-            "version"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "customer_policy_events_actor_request_key": {
-          "name": "customer_policy_events_actor_request_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "actor_id",
-            "request_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "customer_policy_events_version_positive": {
-          "name": "customer_policy_events_version_positive",
-          "value": "version > 0"
-        },
-        "customer_policy_events_reason_length": {
-          "name": "customer_policy_events_reason_length",
-          "value": "length(reason) BETWEEN 1 AND 500 AND reason !~ '^[[:space:]]|[[:space:]]$'"
-        },
-        "customer_policy_events_valid_transition": {
-          "name": "customer_policy_events_valid_transition",
-          "value": "customer_policy_valid(\"before\", version - 1) AND customer_policy_valid(\"after\", version) AND \"before\" - 'policyVersion' <> \"after\" - 'policyVersion'"
-        },
-        "customer_policy_events_response_matches": {
-          "name": "customer_policy_events_response_matches",
-          "value": "response = \"after\" OR response = (\"after\" || '{\"warning\":\"CREDIT_EXPOSURE_ABOVE_LIMIT\"}'::jsonb)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.customer_tags": {
-      "name": "customer_tags",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name_key": {
-          "name": "name_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "customer_tags_tenant_id_tenants_id_fk": {
-          "name": "customer_tags_tenant_id_tenants_id_fk",
-          "tableFrom": "customer_tags",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "customer_tags_tenant_id_id_pk": {
-          "name": "customer_tags_tenant_id_id_pk",
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "customer_tags_tenant_id_name_key_key": {
-          "name": "customer_tags_tenant_id_name_key_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "name_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "customer_tags_name_valid": {
-          "name": "customer_tags_name_valid",
-          "value": "length(name) BETWEEN 1 AND 64 AND name IS NFC NORMALIZED AND name = btrim(name) AND name !~ '[[:cntrl:]]|^[[:space:]]|[[:space:]]$'"
-        },
-        "customer_tags_name_key_matches": {
-          "name": "customer_tags_name_key_matches",
-          "value": "name_key = normalize(casefold(name COLLATE \"pg_unicode_fast\"), NFC)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.customer_tag_links": {
-      "name": "customer_tag_links",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tag_id": {
-          "name": "tag_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "customer_tag_search": {
-          "name": "customer_tag_search",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tag_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "customer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "customer_tag_links_tenant_id_tenants_id_fk": {
-          "name": "customer_tag_links_tenant_id_tenants_id_fk",
-          "tableFrom": "customer_tag_links",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_tag_links_customer_fk": {
-          "name": "customer_tag_links_customer_fk",
-          "tableFrom": "customer_tag_links",
-          "tableTo": "customers",
-          "columnsFrom": [
-            "tenant_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_tag_links_tag_fk": {
-          "name": "customer_tag_links_tag_fk",
-          "tableFrom": "customer_tag_links",
-          "tableTo": "customer_tags",
-          "columnsFrom": [
-            "tenant_id",
-            "tag_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "customer_tag_links_tenant_id_customer_id_tag_id_pk": {
-          "name": "customer_tag_links_tenant_id_customer_id_tag_id_pk",
-          "columns": [
-            "tenant_id",
-            "customer_id",
-            "tag_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.customer_order_operations": {
-      "name": "customer_order_operations",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "request_key": {
-          "name": "request_key",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "binding": {
-          "name": "binding",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "inverse_of": {
-          "name": "inverse_of",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sales_orders_id": {
-          "name": "sales_orders_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'sales-orders' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "work_orders_id": {
-          "name": "work_orders_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'work-orders' THEN source_id END",
-            "type": "stored"
-          }
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "customer_order_operations_sales_orders_fk": {
-          "name": "customer_order_operations_sales_orders_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "sales_orders",
-          "columnsFrom": [
-            "tenant_id",
-            "sales_orders_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_work_orders_fk": {
-          "name": "customer_order_operations_work_orders_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "work_orders",
-          "columnsFrom": [
-            "tenant_id",
-            "work_orders_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_tenant_id_tenants_id_fk": {
-          "name": "customer_order_operations_tenant_id_tenants_id_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_inverse_fk": {
-          "name": "customer_order_operations_inverse_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "customer_order_operations",
-          "columnsFrom": [
-            "tenant_id",
-            "kind",
-            "source_id",
-            "inverse_of"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "kind",
-            "source_id",
-            "invoice_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_invoice_fk": {
-          "name": "customer_order_operations_invoice_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "sales",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id",
-            "invoice_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "branch_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_customer_fk": {
-          "name": "customer_order_operations_customer_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "customers",
-          "columnsFrom": [
-            "tenant_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_actor_fk": {
-          "name": "customer_order_operations_actor_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "actor_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_order_operations_branch_fk": {
-          "name": "customer_order_operations_branch_fk",
-          "tableFrom": "customer_order_operations",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "customer_order_operations_tenant_id_actor_id_request_key_pk": {
-          "name": "customer_order_operations_tenant_id_actor_id_request_key_pk",
-          "columns": [
-            "tenant_id",
-            "actor_id",
-            "request_key"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "customer_order_operations_source_revision_key": {
-          "name": "customer_order_operations_source_revision_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "kind",
-            "source_id",
-            "revision"
-          ]
-        },
-        "customer_order_operations_invoice_key": {
-          "name": "customer_order_operations_invoice_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "invoice_id"
-          ]
-        },
-        "customer_order_operations_inverse_key": {
-          "name": "customer_order_operations_inverse_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "inverse_of"
-          ]
-        },
-        "customer_order_operations_source_invoice_key": {
-          "name": "customer_order_operations_source_invoice_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "kind",
-            "source_id",
-            "invoice_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "customer_order_operations_kind_valid": {
-          "name": "customer_order_operations_kind_valid",
-          "value": "kind IN ('sales-orders', 'work-orders')"
-        },
-        "customer_order_operations_revision_positive": {
-          "name": "customer_order_operations_revision_positive",
-          "value": "revision > 0"
-        },
-        "customer_order_operations_link_exclusive": {
-          "name": "customer_order_operations_link_exclusive",
-          "value": "num_nonnulls(invoice_id, inverse_of) <= 1"
-        },
-        "customer_order_operations_binding_shape": {
-          "name": "customer_order_operations_binding_shape",
-          "value": "jsonb_typeof(binding) = 'object' AND binding ?& ARRAY['operation', 'expectedRevision', 'fingerprint'] AND binding @> jsonb_build_object('expectedRevision', (revision - 1)::text)"
-        },
-        "customer_order_operations_result_shape": {
-          "name": "customer_order_operations_result_shape",
-          "value": "jsonb_typeof(result) = 'object' AND result ?& ARRAY['status', 'body', 'intervals', 'before', 'after', 'currency', 'deferred', 'stock'] AND result @> jsonb_build_object('revision', revision::text)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.customer_source_reviews": {
-      "name": "customer_source_reviews",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "request_key": {
-          "name": "request_key",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "response": {
-          "name": "response",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_version": {
-          "name": "event_version",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expected_revision": {
-          "name": "expected_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decision": {
-          "name": "decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sales_orders_id": {
-          "name": "sales_orders_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'sales-orders' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "work_orders_id": {
-          "name": "work_orders_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'work-orders' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "held_sales_id": {
-          "name": "held_sales_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'held-sales' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "restaurant_orders_id": {
-          "name": "restaurant_orders_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'restaurant-orders' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "appointments_id": {
-          "name": "appointments_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'appointments' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "service_appointments_id": {
-          "name": "service_appointments_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'service-appointments' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "service_waitlist_entries_id": {
-          "name": "service_waitlist_entries_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'waitlist' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "layaways_id": {
-          "name": "layaways_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'layaways' THEN source_id END",
-            "type": "stored"
-          }
-        },
-        "reservations_id": {
-          "name": "reservations_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "CASE WHEN kind = 'reservations' THEN source_id END",
-            "type": "stored"
-          }
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "customer_source_reviews_sales_orders_fk": {
-          "name": "customer_source_reviews_sales_orders_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "sales_orders",
-          "columnsFrom": [
-            "tenant_id",
-            "sales_orders_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_work_orders_fk": {
-          "name": "customer_source_reviews_work_orders_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "work_orders",
-          "columnsFrom": [
-            "tenant_id",
-            "work_orders_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_held_sales_fk": {
-          "name": "customer_source_reviews_held_sales_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "held_sales",
-          "columnsFrom": [
-            "tenant_id",
-            "held_sales_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_restaurant_orders_fk": {
-          "name": "customer_source_reviews_restaurant_orders_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "restaurant_orders",
-          "columnsFrom": [
-            "tenant_id",
-            "restaurant_orders_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_appointments_fk": {
-          "name": "customer_source_reviews_appointments_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "appointments",
-          "columnsFrom": [
-            "tenant_id",
-            "appointments_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_service_appointments_fk": {
-          "name": "customer_source_reviews_service_appointments_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "service_appointments",
-          "columnsFrom": [
-            "tenant_id",
-            "service_appointments_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_service_waitlist_entries_fk": {
-          "name": "customer_source_reviews_service_waitlist_entries_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "service_waitlist_entries",
-          "columnsFrom": [
-            "tenant_id",
-            "service_waitlist_entries_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_layaways_fk": {
-          "name": "customer_source_reviews_layaways_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "layaways",
-          "columnsFrom": [
-            "tenant_id",
-            "layaways_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_reservations_fk": {
-          "name": "customer_source_reviews_reservations_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "reservations",
-          "columnsFrom": [
-            "tenant_id",
-            "reservations_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_tenant_id_tenants_id_fk": {
-          "name": "customer_source_reviews_tenant_id_tenants_id_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_actor_fk": {
-          "name": "customer_source_reviews_actor_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "actor_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_branch_fk": {
-          "name": "customer_source_reviews_branch_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "customer_source_reviews_policy_event_fk": {
-          "name": "customer_source_reviews_policy_event_fk",
-          "tableFrom": "customer_source_reviews",
-          "tableTo": "customer_policy_events",
-          "columnsFrom": [
-            "tenant_id",
-            "customer_id",
-            "event_version"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "customer_id",
-            "version"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "customer_source_reviews_tenant_id_actor_id_request_key_pk": {
-          "name": "customer_source_reviews_tenant_id_actor_id_request_key_pk",
-          "columns": [
-            "tenant_id",
-            "actor_id",
-            "request_key"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "customer_source_reviews_source_event_key": {
-          "name": "customer_source_reviews_source_event_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "kind",
-            "source_id",
-            "customer_id",
-            "event_version"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "customer_source_reviews_kind_valid": {
-          "name": "customer_source_reviews_kind_valid",
-          "value": "kind IN ('sales-orders', 'work-orders', 'held-sales', 'restaurant-orders', 'appointments', 'service-appointments', 'waitlist', 'layaways', 'reservations')"
-        },
-        "customer_source_reviews_reason_length": {
-          "name": "customer_source_reviews_reason_length",
-          "value": "length(reason) BETWEEN 1 AND 500 AND reason !~ '^[[:space:]]|[[:space:]]$'"
-        },
-        "customer_source_reviews_decision_valid": {
-          "name": "customer_source_reviews_decision_valid",
-          "value": "decision IN ('resume', 'cancel')"
-        },
-        "customer_source_reviews_expected_revision_valid": {
-          "name": "customer_source_reviews_expected_revision_valid",
-          "value": "expected_revision >= 0"
-        },
-        "customer_source_reviews_revision_step": {
-          "name": "customer_source_reviews_revision_step",
-          "value": "revision = expected_revision + 1"
-        },
-        "customer_source_reviews_payload_object": {
-          "name": "customer_source_reviews_payload_object",
-          "value": "jsonb_typeof(payload) = 'object'"
-        },
-        "customer_source_reviews_response_object": {
-          "name": "customer_source_reviews_response_object",
-          "value": "jsonb_typeof(response) = 'object'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.pos_offline_policy_receipts": {
-      "name": "pos_offline_policy_receipts",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "generation_id": {
-          "name": "generation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grant_id": {
-          "name": "grant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "policy_version": {
-          "name": "policy_version",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "high_water": {
-          "name": "high_water",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "receipt": {
-          "name": "receipt",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "pos_offline_policy_receipts_tenant_id_tenants_id_fk": {
-          "name": "pos_offline_policy_receipts_tenant_id_tenants_id_fk",
-          "tableFrom": "pos_offline_policy_receipts",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "pos_offline_policy_receipts_allocation_fk": {
-          "name": "pos_offline_policy_receipts_allocation_fk",
-          "tableFrom": "pos_offline_policy_receipts",
-          "tableTo": "pos_offline_credit_allocations",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id",
-            "device_id",
-            "generation_id",
-            "customer_id",
-            "grant_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "branch_id",
-            "device_id",
-            "generation_id",
-            "customer_id",
-            "grant_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "pos_offline_policy_receipts_owner_pk": {
-          "name": "pos_offline_policy_receipts_owner_pk",
-          "columns": [
-            "tenant_id",
-            "device_id",
-            "generation_id",
-            "customer_id",
-            "policy_version"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "pos_offline_policy_receipts_policy_version_valid": {
-          "name": "pos_offline_policy_receipts_policy_version_valid",
-          "value": "policy_version >= 0"
-        },
-        "pos_offline_policy_receipts_high_water_valid": {
-          "name": "pos_offline_policy_receipts_high_water_valid",
-          "value": "high_water >= 0"
-        },
-        "pos_offline_policy_receipts_receipt_shape": {
-          "name": "pos_offline_policy_receipts_receipt_shape",
-          "value": "jsonb_typeof(receipt) = 'object' AND receipt ?& ARRAY['snapshot', 'prefixDigest', 'previous', 'acknowledgment']"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.account_notifications": {
       "name": "account_notifications",
       "schema": "",
@@ -3962,20 +2753,6 @@
       "name": "appointments",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -4195,27 +2972,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_appointments": {
-          "name": "policy_owner_appointments",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -4303,16 +3059,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "appointments_policy_cursor_valid": {
-          "name": "appointments_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "appointments_policy_revision_valid": {
-          "name": "appointments_policy_revision_valid",
-          "value": "policy_revision >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.attendance_areas": {
@@ -10363,26 +9110,6 @@
       "name": "customers",
       "schema": "",
       "columns": {
-        "block_status": {
-          "name": "block_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "display_reason": {
-          "name": "display_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "policy_version": {
-          "name": "policy_version",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -10802,18 +9529,6 @@
         "offline_customer_archive_pair": {
           "name": "offline_customer_archive_pair",
           "value": "(archived_at IS NULL) = (archived_by IS NULL)"
-        },
-        "customers_policy_version_nonnegative": {
-          "name": "customers_policy_version_nonnegative",
-          "value": "policy_version >= 0"
-        },
-        "customers_block_status_shape": {
-          "name": "customers_block_status_shape",
-          "value": "(block_status = 'active' AND display_reason IS NULL) OR (block_status IN ('full', 'credit_only') AND coalesce(display_reason, '') IN ('contact_management', 'payment_review'))"
-        },
-        "customer_limit_range": {
-          "name": "customer_limit_range",
-          "value": "credit_limit >= 0 AND credit_limit < 'NaN'::numeric"
         }
       },
       "isRLSEnabled": false
@@ -15589,6 +14304,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "line_kind": {
+          "name": "line_kind",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "against_voucher_type": {
           "name": "against_voucher_type",
           "type": "varchar(50)",
@@ -15819,27 +14540,22 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "gl_entries_line_kind_check": {
+          "name": "gl_entries_line_kind_check",
+          "value": "line_kind IS NULL OR line_kind IN ('goods','service_charge')"
+        },
+        "gl_entries_service_line_check": {
+          "name": "gl_entries_service_line_check",
+          "value": "line_kind IS DISTINCT FROM 'service_charge' OR (((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0)) AND voucher_type IN ('sale','refund','journal_entry'))"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.held_sales": {
       "name": "held_sales",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -16004,27 +14720,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_held_sales": {
-          "name": "policy_owner_held_sales",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -16129,16 +14824,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "held_sales_policy_cursor_valid": {
-          "name": "held_sales_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "held_sales_policy_revision_valid": {
-          "name": "held_sales_policy_revision_valid",
-          "value": "policy_revision >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.idempotency_keys": {
@@ -21487,20 +20173,6 @@
       "name": "layaways",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -21660,27 +20332,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_layaways": {
-          "name": "policy_owner_layaways",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -21740,16 +20391,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "layaways_policy_cursor_valid": {
-          "name": "layaways_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "layaways_policy_revision_valid": {
-          "name": "layaways_policy_revision_valid",
-          "value": "policy_revision >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.leave_allowances": {
@@ -29772,28 +28414,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "customer_alert_once": {
-          "name": "customer_alert_once",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "event_type = 'customer_block_sale_honored'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -30910,7 +29530,7 @@
         },
         "pos_offline_actions_rule_1": {
           "name": "pos_offline_actions_rule_1",
-          "value": "operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify')"
+          "value": "operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify','service.remove')"
         },
         "pos_offline_actions_rule_2": {
           "name": "pos_offline_actions_rule_2",
@@ -31644,51 +30264,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "policy_grant_key": {
-          "name": "policy_grant_key",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "generation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "customer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "grant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -33454,6 +32029,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "restaurant_order_id": {
+          "name": "restaurant_order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attempt_key": {
           "name": "attempt_key",
           "type": "uuid",
@@ -33538,6 +32119,34 @@
         }
       },
       "indexes": {
+        "pos_payment_attempts_order_idx": {
+          "name": "pos_payment_attempts_order_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"pos_payment_attempts\".\"restaurant_order_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "pos_payment_attempts_open_branch_idx": {
           "name": "pos_payment_attempts_open_branch_idx",
           "columns": [
@@ -33587,6 +32196,23 @@
           ],
           "columnsTo": [
             "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "pos_payment_attempts_order_fk": {
+          "name": "pos_payment_attempts_order_fk",
+          "tableFrom": "pos_payment_attempts",
+          "tableTo": "restaurant_orders",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "restaurant_order_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
             "id"
           ],
           "onDelete": "no action",
@@ -38045,20 +36671,6 @@
       "name": "reservations",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -38282,27 +36894,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_reservations": {
-          "name": "policy_owner_reservations",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -38375,16 +36966,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "reservations_policy_cursor_valid": {
-          "name": "reservations_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "reservations_policy_revision_valid": {
-          "name": "reservations_policy_revision_valid",
-          "value": "policy_revision >= 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.restaurant_bill_part_lines": {
@@ -38457,6 +37039,12 @@
           "type": "numeric(14, 3)",
           "primaryKey": false,
           "notNull": true
+        },
+        "service_eligible_base": {
+          "name": "service_eligible_base",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
         },
         "tax_amount": {
           "name": "tax_amount",
@@ -38618,6 +37206,10 @@
           "name": "restaurant_bill_part_lines_allocated_cost_check",
           "value": "allocated_cost >= 0 AND allocated_cost < 'Infinity'::numeric"
         },
+        "restaurant_bill_part_lines_service_eligible_base_check": {
+          "name": "restaurant_bill_part_lines_service_eligible_base_check",
+          "value": "service_eligible_base >= 0 AND service_eligible_base < 'Infinity'::numeric"
+        },
         "restaurant_bill_part_lines_check": {
           "name": "restaurant_bill_part_lines_check",
           "value": "split_fraction_valid(quantity_numerator,quantity_denominator) AND discount_amount<=gross_amount"
@@ -38702,6 +37294,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'0'"
+        },
+        "service_amount": {
+          "name": "service_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
         },
         "total": {
           "name": "total",
@@ -38887,6 +37485,10 @@
         "restaurant_bill_parts_tip_amount_check": {
           "name": "restaurant_bill_parts_tip_amount_check",
           "value": "tip_amount >= 0 AND tip_amount < 'Infinity'::numeric"
+        },
+        "restaurant_bill_parts_service_amount_check": {
+          "name": "restaurant_bill_parts_service_amount_check",
+          "value": "service_amount >= 0 AND service_amount < 'Infinity'::numeric"
         },
         "restaurant_bill_parts_delivery_fee_check": {
           "name": "restaurant_bill_parts_delivery_fee_check",
@@ -39529,20 +38131,6 @@
       "name": "restaurant_orders",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "split_mode": {
           "name": "split_mode",
           "type": "text",
@@ -39581,6 +38169,54 @@
         },
         "origin_device_id": {
           "name": "origin_device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_policy_revision": {
+          "name": "service_policy_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_rate_bps": {
+          "name": "service_rate_bps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_base": {
+          "name": "service_base",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_amount": {
+          "name": "service_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_currency": {
+          "name": "service_currency",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_removed_at": {
+          "name": "service_removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_removed_amount": {
+          "name": "service_removed_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_removal_id": {
+          "name": "service_removal_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -39829,6 +38465,28 @@
           "method": "btree",
           "with": {}
         },
+        "ro_service_removal_uidx": {
+          "name": "ro_service_removal_uidx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "service_removal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"restaurant_orders\".\"service_removal_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "offline_restaurant_orders_parent": {
           "name": "offline_restaurant_orders_parent",
           "columns": [
@@ -39937,27 +38595,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "policy_owner_restaurant_orders": {
-          "name": "policy_owner_restaurant_orders",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -40156,13 +38793,13 @@
           "name": "ro_discount_valid",
           "value": "\"restaurant_orders\".\"discount_amount\" >= 0 AND \"restaurant_orders\".\"discount_value\" >= 0"
         },
-        "restaurant_orders_policy_cursor_valid": {
-          "name": "restaurant_orders_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
+        "restaurant_orders_service_snapshot_check": {
+          "name": "restaurant_orders_service_snapshot_check",
+          "value": "num_nonnulls(service_policy_revision, service_rate_bps, service_base, service_amount, service_currency) = 0 OR (num_nonnulls(service_policy_revision, service_rate_bps, service_base, service_amount, service_currency) = 5 AND service_policy_revision >= 0 AND service_rate_bps BETWEEN 0 AND 10000 AND service_base >= 0 AND service_base < 'Infinity'::numeric AND service_amount >= 0 AND service_amount < 'Infinity'::numeric AND service_currency IN ('KWD','BHD','OMR','AED','SAR','QAR'))"
         },
-        "restaurant_orders_policy_revision_valid": {
-          "name": "restaurant_orders_policy_revision_valid",
-          "value": "policy_revision >= 0"
+        "restaurant_orders_service_removal_check": {
+          "name": "restaurant_orders_service_removal_check",
+          "value": "(service_removed_at IS NULL AND service_removed_amount IS NULL AND service_removal_id IS NULL) OR (service_removed_at IS NOT NULL AND service_removed_amount IS NOT NULL AND service_removal_id IS NOT NULL AND service_removed_amount > 0 AND service_removed_amount < 'Infinity'::numeric AND service_amount IS NOT NULL AND service_amount = 0)"
         }
       },
       "isRLSEnabled": false
@@ -41877,6 +40514,18 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "line_kind": {
+          "name": "line_kind",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_eligible_base": {
+          "name": "service_eligible_base",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -42027,6 +40676,28 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sale_items_service_line_once": {
+          "name": "sale_items_service_line_once",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sale_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"sale_items\".\"line_kind\" = 'service_charge'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -42241,6 +40912,18 @@
         "sale_items_check": {
           "name": "sale_items_check",
           "value": "CASE WHEN restaurant_bill_part_id IS NULL THEN num_nonnulls(restaurant_branch_id,restaurant_order_id,restaurant_bill_part_line_id,restaurant_return_quantity_numerator, restaurant_return_quantity_denominator,restaurant_allocated_cost)=0 ELSE num_nonnulls(restaurant_branch_id,restaurant_order_id,restaurant_bill_part_line_id,restaurant_order_item_id)=4 AND abs(quantity)<'Infinity'::numeric AND CASE WHEN original_sale_item_id IS NULL THEN quantity>=0 AND num_nonnulls(restaurant_return_quantity_numerator,restaurant_return_quantity_denominator)=0 ELSE quantity<=0 AND split_fraction_valid(restaurant_return_quantity_numerator,restaurant_return_quantity_denominator) IS TRUE END END"
+        },
+        "sale_items_line_kind_check": {
+          "name": "sale_items_line_kind_check",
+          "value": "line_kind IS NULL OR line_kind IN ('goods','service_charge')"
+        },
+        "sale_items_service_eligible_base_check": {
+          "name": "sale_items_service_eligible_base_check",
+          "value": "service_eligible_base >= 0 AND service_eligible_base < 'Infinity'::numeric"
+        },
+        "sale_items_service_line_check": {
+          "name": "sale_items_service_line_check",
+          "value": "line_kind IS DISTINCT FROM 'service_charge' OR (item_id IS NULL AND discount = 0 AND tax = 0 AND tax_amount = 0 AND tax_rate = 0 AND tax_template_id IS NULL AND serial_number_ids IS NULL AND restaurant_modifiers IS NULL AND restaurant_bill_part_id IS NULL AND restaurant_order_item_id IS NULL AND restaurant_bill_part_line_id IS NULL)"
         },
         "sc_line_expectation_ck": {
           "name": "sc_line_expectation_ck",
@@ -42618,6 +41301,54 @@
         "salon_commission_owner": {
           "name": "salon_commission_owner",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_policy_revision": {
+          "name": "service_policy_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_rate_bps": {
+          "name": "service_rate_bps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_base": {
+          "name": "service_base",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_amount": {
+          "name": "service_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_removal_id": {
+          "name": "service_removal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_posting_exception": {
+          "name": "service_posting_exception",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_posting_evidence_status": {
+          "name": "service_posting_evidence_status",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_return_posting_basis": {
+          "name": "service_return_posting_basis",
+          "type": "varchar(32)",
           "primaryKey": false,
           "notNull": false
         }
@@ -43370,6 +42101,14 @@
         "sc_sale_epoch_ck": {
           "name": "sc_sale_epoch_ck",
           "value": "(\"sales\".\"salon_posting_epoch\" = 0 AND \"sales\".\"salon_posting_writer\" IS NULL\n         AND \"sales\".\"salon_commission_owner\" IS NULL)\n        OR\n        (\"sales\".\"salon_posting_epoch\" = 1\n         AND \"sales\".\"salon_posting_writer\" IS NOT NULL\n         AND \"sales\".\"salon_commission_owner\" IS NOT NULL\n         AND \"sales\".\"salon_commission_owner\" IN ('salon_v1', 'legacy', 'outside'))"
+        },
+        "sales_service_amounts_check": {
+          "name": "sales_service_amounts_check",
+          "value": "(service_rate_bps IS NULL OR service_rate_bps BETWEEN 0 AND 10000) AND (service_policy_revision IS NULL OR service_policy_revision >= 0) AND (service_base IS NULL OR (service_base >= 0 AND service_base < 'Infinity'::numeric)) AND (service_amount IS NULL OR (service_amount >= 0 AND service_amount < 'Infinity'::numeric))"
+        },
+        "sales_service_posting_exception_check": {
+          "name": "sales_service_posting_exception_check",
+          "value": "(service_return_posting_basis IS NULL OR service_return_posting_basis IN ('original_posting','current_income_mapping','posting_disabled')) AND ((service_posting_exception IS NULL AND service_posting_evidence_status IS NULL) OR (service_posting_exception IS NOT NULL AND service_posting_evidence_status IS NOT NULL AND service_return_posting_basis IS NOT NULL AND service_posting_exception = 'SERVICE_CHARGE_ORIGINAL_POSTING_MISSING' AND service_posting_evidence_status IN ('missing','unusable') AND service_return_posting_basis IN ('current_income_mapping','posting_disabled') AND is_return))"
         }
       },
       "isRLSEnabled": false
@@ -43687,33 +42426,6 @@
       "name": "sales_orders",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "credit_revision": {
-          "name": "credit_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "credit_held": {
-          "name": "credit_held",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "credit_currency": {
-          "name": "credit_currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -43996,49 +42708,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_sales_orders": {
-          "name": "policy_owner_sales_orders",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "held_sales_orders": {
-          "name": "held_sales_orders",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "customer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "credit_held > 0::numeric",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -44137,20 +42806,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "sales_orders_policy_cursor_valid": {
-          "name": "sales_orders_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "sales_orders_credit_revision_valid": {
-          "name": "sales_orders_credit_revision_valid",
-          "value": "credit_revision >= 0"
-        },
-        "sales_orders_credit_held_valid": {
-          "name": "sales_orders_credit_held_valid",
-          "value": "credit_held >= 0 AND credit_held < 'NaN'::numeric AND (credit_held = 0 OR (customer_id IS NOT NULL AND credit_currency IS NOT NULL)) AND (credit_currency IS NULL OR (credit_currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR') AND (credit_currency IN ('KWD', 'BHD', 'OMR') OR credit_held = round(credit_held, 2)) AND status IN ('confirmed', 'partially_fulfilled')))"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.salon_commission_activations": {
@@ -46104,20 +44760,6 @@
       "name": "service_appointments",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "tenant_id": {
           "name": "tenant_id",
           "type": "uuid",
@@ -46299,27 +44941,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_service_appointments": {
-          "name": "policy_owner_service_appointments",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -46437,14 +45058,6 @@
         "service_appointments_interval": {
           "name": "service_appointments_interval",
           "value": "CASE WHEN isfinite(starts_at) AND isfinite(blocked_until)\n    THEN blocked_until > starts_at\n      AND blocked_until - starts_at = (duration_minutes::bigint + buffer_minutes) * interval '1 minute'\n    ELSE false END"
-        },
-        "service_appointments_policy_cursor_valid": {
-          "name": "service_appointments_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "service_appointments_policy_revision_valid": {
-          "name": "service_appointments_policy_revision_valid",
-          "value": "policy_revision >= 0"
         }
       },
       "isRLSEnabled": false
@@ -49000,20 +47613,6 @@
       "name": "service_waitlist_entries",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "policy_revision": {
-          "name": "policy_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -49218,27 +47817,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_service_waitlist_entries": {
-          "name": "policy_owner_service_waitlist_entries",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -49359,14 +47937,6 @@
         "service_waitlist_schedule": {
           "name": "service_waitlist_schedule",
           "value": "isfinite(joined_at) AND isfinite(preferred_date)"
-        },
-        "service_waitlist_entries_policy_cursor_valid": {
-          "name": "service_waitlist_entries_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "service_waitlist_entries_policy_revision_valid": {
-          "name": "service_waitlist_entries_policy_revision_valid",
-          "value": "policy_revision >= 0"
         }
       },
       "isRLSEnabled": false
@@ -54245,6 +52815,32 @@
           "notNull": true,
           "default": 0
         },
+        "service_charge_enabled": {
+          "name": "service_charge_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "service_charge_rate_bps": {
+          "name": "service_charge_rate_bps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_charge_revision": {
+          "name": "service_charge_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "service_charge_updated_at": {
+          "name": "service_charge_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -54506,6 +53102,14 @@
         "tenants_offline_revision_check": {
           "name": "tenants_offline_revision_check",
           "value": "pos_offline_settings_revision>=0"
+        },
+        "tenants_service_charge_rate_check": {
+          "name": "tenants_service_charge_rate_check",
+          "value": "(NOT service_charge_enabled AND service_charge_rate_bps IS NULL) OR (service_charge_enabled AND service_charge_rate_bps IS NOT NULL AND service_charge_rate_bps BETWEEN 1 AND 10000)"
+        },
+        "tenants_service_charge_revision_check": {
+          "name": "tenants_service_charge_revision_check",
+          "value": "service_charge_revision >= 0"
         },
         "tenants_salon_wamd_mobile_check": {
           "name": "tenants_salon_wamd_mobile_check",
@@ -59288,33 +57892,6 @@
       "name": "work_orders",
       "schema": "",
       "columns": {
-        "policy_cursor": {
-          "name": "policy_cursor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "credit_revision": {
-          "name": "credit_revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "credit_held": {
-          "name": "credit_held",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "credit_currency": {
-          "name": "credit_currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -59601,49 +58178,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "policy_owner_work_orders": {
-          "name": "policy_owner_work_orders",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "held_work_orders": {
-          "name": "held_work_orders",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "customer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "credit_held > 0::numeric",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -59757,20 +58291,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "work_orders_policy_cursor_valid": {
-          "name": "work_orders_policy_cursor_valid",
-          "value": "policy_cursor >= 0"
-        },
-        "work_orders_credit_revision_valid": {
-          "name": "work_orders_credit_revision_valid",
-          "value": "credit_revision >= 0"
-        },
-        "work_orders_credit_held_valid": {
-          "name": "work_orders_credit_held_valid",
-          "value": "credit_held >= 0 AND credit_held < 'NaN'::numeric AND (credit_held = 0 OR (customer_id IS NOT NULL AND credit_currency IS NOT NULL)) AND (credit_currency IS NULL OR (credit_currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR') AND (credit_currency IN ('KWD', 'BHD', 'OMR') OR credit_held = round(credit_held, 2)) AND status IN ('confirmed', 'in_progress', 'completed') AND sale_id IS NULL))"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.workspace_configs": {

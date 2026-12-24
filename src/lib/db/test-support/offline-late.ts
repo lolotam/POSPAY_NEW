@@ -6,6 +6,28 @@ import {POST as close} from '@/app/api/pos-opening-entries/[id]/close/route'
 import {closeRequest} from './shift-checkout'
 import {POST} from '@/app/api/pos/offline/reviews/[reviewId]/reconcile-late-sale/route'
 import {addMoney,subMoney} from '@/lib/money'
+import {openBillsVersion,type OpenBillVersionEntry} from '@/lib/pos/open-bills-version'
+
+export async function closeOpenTableShift(f:Awaited<ReturnType<typeof commands>>,counted:string){
+ const id=f.scope.openingId
+ const cash=addMoney('100.000',counted,'KWD')
+ const refused=await close(closeRequest(id,cash),{params:Promise.resolve({id})})
+ const {code,openBills}:{code:string,openBills:OpenBillVersionEntry[]}=await refused.json()
+ expect([refused.status,code]).toEqual([409,'OPEN_TABLE_BILLS'])
+ const confirm=async(shiftId:string,amount:string)=>{
+   const response=await close(closeRequest(shiftId,amount,{
+     shiftId,billIds:openBills.map(b=>b.id),listVersion:openBillsVersion(openBills),
+   }),{params:Promise.resolve({id:shiftId})})
+   const data=await response.json()
+   expect([response.status,data.closingEntry?.id,data.error]).toEqual([200,expect.any(String),undefined])
+   return data.closingEntry.id
+ }
+ // Both registers share the branch. Each owner confirms the other cashier's shift.
+ await confirm(f.openings[1].id,'100.000')
+ login(f.colleague,f.a.tenantId)
+ try{return await confirm(id,cash)}
+ finally{login(f.cashier,f.a.tenantId)}
+}
 
 export async function lateCash(f:Awaited<ReturnType<typeof commands>>,counted='4.750'){
  const {scope,pg}=f

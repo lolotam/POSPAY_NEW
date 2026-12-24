@@ -2,7 +2,7 @@ import { assessAuthority, type Authority, type Clock } from './authority'
 import { partitionKey, read, seal, type Envelope, type Partition } from './crypto'
 
 const MiB = 1024 * 1024
-const stores = ['installation', 'authority', 'snapshots', 'bills', 'actions', 'receipts', 'allowances']
+const stores = ['installation', 'authority', 'snapshots', 'bills', 'actions', 'receipts', 'allowances', 'deliveryDrafts']
 
 export function checkBudget(snapshot: number, evidence: number, action: number, available: number, count = 0) {
   if (![snapshot, evidence, action, available, count].every(n => Number.isSafeInteger(n) && n >= 0)
@@ -12,7 +12,7 @@ export function checkBudget(snapshot: number, evidence: number, action: number, 
 
 export function openStore(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('pospay-offline', 1)
+    const request = indexedDB.open('pospay-offline', 2)
     request.onupgradeneeded = () => {
       for (const name of stores) {
         if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name)

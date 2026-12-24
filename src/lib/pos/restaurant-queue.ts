@@ -1,5 +1,6 @@
 import { beginIntent, clearIntent, getPendingAttempt, persistAttempt, restaurantCommandSucceeded } from './checkout-intent'
-import { canParkRegisterOrder } from './restaurant-open-orders'
+import { canParkRegisterOrder, isRegisterOrderCommandPath, requiresDeliveryConfirmation } from './restaurant-open-orders'
+import { isDeliveryDecisionRefusalCode, readRefusalCode } from './refusal'
 export interface ConfirmedLine {
   id: string
   quantity: number
@@ -29,7 +30,23 @@ export interface ConfirmedBill {
   deliveryAddress?: string | null
   deliveryPhone?: string | null
   deliveryNotes?: string | null
-  deliveryFee?: string
+  deliveryFee?: string | null
+  // Station 5.2: the accepted service snapshot and removal evidence.
+  servicePolicyRevision?: number | null
+  serviceRateBps?: number | null
+  serviceBase?: string | null
+  serviceAmount?: string | null
+  serviceCurrency?: string | null
+  serviceRemovedAt?: string | null
+  serviceRemovedAmount?: string | null
+  serviceRemovalId?: string | null
+  pendingOfflineActionId?: string | null
+  deliveryPolicyState?: 'draft' | 'accepted' | 'manual' | 'historical' | 'unclassified' | null
+  deliveryAcceptedAt?: string | null
+  deliveryAreaId?: string | null
+  deliveryAreaName?: string | null
+  deliveryDecisionRevision?: number
+  deliveryTerms?: Record<string, unknown> | null
 }
 
 export type SplitVersionChange = {
@@ -89,7 +106,13 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
     if(conflict||reviewDraft())throw new Error('Review changes before retry')
     const body = JSON.stringify(data)
     const user=actor?.()
-    if(user){
+    const exception = path.endsWith('/confirm-delivery') && 'exception' in data
+    if (exception) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('DELIVERY_REQUIRES_ONLINE')
+      if (user && getPendingAttempt({ ...user, kind: 'sale', billId: 'command-' + bill?.id })) {
+        throw new Error('Resolve the previous attempt')
+      }
+    } else if(user){
       stored={...user,kind:'sale',billId:savedId??'command-'+(bill?.id??'new')}
       const previous=getPendingAttempt(stored)
       const endpoint='/api/restaurant-orders'+path
@@ -104,18 +127,28 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
       }
     }
     if (attempt && (attempt.method!==method || attempt.path !== path || attempt.body !== body)) throw new Error('Resolve the previous attempt')
-    attempt ??= { path, method, body, key: crypto.randomUUID() }
+    // Exception reasons stay in this online request, never in a recoverable register command.
+    const key = exception ? crypto.randomUUID() : (attempt ??= { path, method, body, key: crypto.randomUUID() }).key
     const response = await fetcher('/api/restaurant-orders' + path, {
-      method, body, headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.key },
+      method, body, headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
     })
     if (!response.ok) {
-      if(response.status===409){
+      let refusal: unknown = null
+      try { refusal = await response.json() } catch { refusal = null }
+      const decisionRefusal = path.endsWith('/confirm-delivery') &&
+        isDeliveryDecisionRefusalCode(readRefusalCode(refusal))
+      if(response.status===409 && !decisionRefusal && !exception){
         const rejected={path,data,method}
         if(path)conflict=rejected
         else drafts.set('new',rejected)
       }
       if(response.status>=400 && response.status<500 && response.status!==401)finish()
-      throw new Error('Order refused')
+      const error = new Error('Order refused') as Error & { refusal?: unknown; status?: number }
+      if (refusal && typeof refusal === 'object') {
+        error.refusal = refusal
+        error.status = response.status
+      }
+      throw error
     }
     return response.json()
   }
@@ -130,14 +163,16 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
       const prefix='/api/restaurant-orders'
       if(!saved.endpoint.startsWith(prefix) || !saved.body || typeof saved.body!=='object')throw new Error('Invalid command')
       const path=saved.endpoint.slice(prefix.length)
-      if(!/^([/][a-zA-Z0-9-]+([/](send|items([/][a-zA-Z0-9-]+)?))?)?$/.test(path) ||
+      if(!isRegisterOrderCommandPath(path) ||
         (id && path.split('/')[1]!==id))throw new Error('Invalid command path')
       const data=JSON.stringify(saved.body)
       stored=scope
       attempt={body:data,key:saved.key,path,method:saved.method??'POST'}
       const result=await post(path,saved.body,attempt.method,scope.billId)
       const sending=path.endsWith('/send')
+      const confirmingDelivery=path.endsWith('/confirm-delivery')
       if(sending && !restaurantCommandSucceeded('send',result))throw new Error('Invalid submission')
+      if(confirmingDelivery && !restaurantCommandSucceeded('confirm-delivery',result))throw new Error('Invalid delivery confirmation')
       const confirmed=confirm(sending?result.order:result,null)
       if(id && confirmed.id!==id)throw new Error('Unexpected order')
       bill=confirmed
@@ -156,7 +191,9 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
         const data=bill?{...rejected.data,expectedUpdatedAt:bill.updatedAt}:rejected.data
         const result=await post(rejected.path,data,rejected.method)
         const sending=rejected.path.endsWith('/send')
+        const confirmingDelivery=rejected.path.endsWith('/confirm-delivery')
         if(sending && !restaurantCommandSucceeded('send',result))throw new Error('Invalid submission')
+        if(confirmingDelivery && !restaurantCommandSucceeded('confirm-delivery',result))throw new Error('Invalid delivery confirmation')
         bill=confirm(sending?result.order:result,bill)
         finish()
         return bill
@@ -226,13 +263,27 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
       finish()
       return { order: bill, batch: result.batch, sentQuantity: result.sentQuantity as number }
     }),
+    confirmDelivery: (body: object) => serialize(async () => {
+      if (!bill) throw new Error('Order required')
+      if (!requiresDeliveryConfirmation(bill)) throw new Error('Delivery confirmation required')
+      if ('exception' in body && (!('expectedUpdatedAt' in body) || body.expectedUpdatedAt !== bill.updatedAt)) {
+        throw new Error('Delivery quote changed')
+      }
+      const result = await post('/' + bill.id + '/confirm-delivery',
+        { ...body, expectedUpdatedAt: bill.updatedAt })
+      if (!restaurantCommandSucceeded('confirm-delivery', result)) throw new Error('Invalid delivery confirmation')
+      bill = confirm(result, bill)
+      finish()
+      return bill
+    }),
   }
 }
 
 export function canPayRestaurant(order:{id:string;items:{id:string}[];orderType?:string;tableId?:string|null;
-  status?:string;paid?:boolean;saleId?:string|null}|null,pending:boolean) {
+  status?:string;paid?:boolean;saleId?:string|null;deliveryPolicyState?:string|null}|null,pending:boolean) {
   return !!order?.id && !!order.items.length && !pending && !order.paid && !order.saleId &&
     (!order.status || ['open','closed'].includes(order.status)) &&
+    !requiresDeliveryConfirmation(order) &&
     (order.orderType==='dine_in' ? !!order.tableId : order.orderType==='delivery'||order.orderType==='takeaway'||order.orderType==='drive_through')
 }
 export function completionBody(saleId:string,expectedUpdatedAt:string) {

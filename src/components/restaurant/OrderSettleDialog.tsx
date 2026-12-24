@@ -13,9 +13,11 @@ import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
 import { Button } from '@/components/ui/button'
+import { DeliveryRefusal, type DeliveryRefusalPayload } from '@/components/pos/DeliveryRefusal'
 import { compareMoney, parseMoneyInput, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Plus, Trash2 } from 'lucide-react'
+import { ServiceChargeRow, type ServiceChargeView } from '@/components/restaurant/ServiceChargeRow'
 
 /** The money tenders a bill can be settled with in the Orders drawer (B9). */
 export const DRAWER_TENDER_METHODS = ['cash', 'card', 'knet', 'bank_transfer'] as const
@@ -35,8 +37,14 @@ interface OrderSettleDialogProps {
   /** The total of the bill, in exact decimal text. */
   total: string
   currency: string
+  /** Station 5.2: the accepted service evidence shown with the total. */
+  serviceCharge?: ServiceChargeView | null
   processing: boolean
   onConfirm: (tenders: { method: string; amount: string }[]) => void
+  /** The delivery refusal of the last settlement attempt (FR-020–FR-022). */
+  refusal?: DeliveryRefusalPayload | null
+  onRetry?: () => void
+  onEdit?: () => void
 }
 
 export function OrderSettleDialog({
@@ -44,8 +52,12 @@ export function OrderSettleDialog({
   onOpenChange,
   total,
   currency,
+  serviceCharge,
   processing,
   onConfirm,
+  refusal = null,
+  onRetry,
+  onEdit,
 }: OrderSettleDialogProps) {
   const t = useTranslations('restaurant')
   const totalText = moneyText(total, currency)
@@ -88,8 +100,8 @@ export function OrderSettleDialog({
   // The rule of the POS: only the cash may be handed over too much.
   const overTendered = compareMoney(nonCashText, totalText, currency) > 0
   const canConfirm = isZeroBill
-    ? !processing
-    : everyAmountValid && everyTenderPositive && covers && !overTendered && !processing
+    ? !processing && !refusal
+    : everyAmountValid && everyTenderPositive && covers && !overTendered && !processing && !refusal
 
   const updateTender = (index: number, patch: Partial<DrawerTender>) => {
     setTenders((current) => current.map((tender, i) => (i === index ? { ...tender, ...patch } : tender)))
@@ -133,6 +145,17 @@ export function OrderSettleDialog({
             <span className="text-pp-fg-muted">{t('drawer.settle.total')}</span>
             <span className="font-semibold tabular-nums"><bdi>{displayMoney(totalText, currency)}</bdi></span>
           </div>
+          <ServiceChargeRow view={serviceCharge} className="rounded bg-pp-surface-2 px-3 py-2 text-sm" />
+
+          {refusal && (
+            <DeliveryRefusal
+              refusal={refusal}
+              currency={currency}
+              onRetry={onRetry}
+              onEdit={onEdit}
+              retrying={processing}
+            />
+          )}
 
           {isZeroBill ? (
             <p className="rounded bg-pp-surface-2 px-3 py-2 text-sm text-pp-fg-muted">

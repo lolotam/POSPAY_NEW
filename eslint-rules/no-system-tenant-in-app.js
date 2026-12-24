@@ -44,6 +44,9 @@ const ALLOWED_FILES = {
   // The test builds its fixture with the system tenant: it seeds rows of the
   // company without a person, so the scope of a person does not apply.
   'src/app/api/__tests__/payment-connectors.pglite.test.ts': 'the test fixture seeds the company without a person',
+  // The delivery-hours test builds its fixture and decision transactions with the
+  // system tenant: it seeds rows of the company without a person.
+  'src/app/api/__tests__/restaurant-delivery-hours.pglite.test.ts': 'the test fixture seeds the company without a person',
 }
 
 module.exports = {

@@ -8,7 +8,7 @@ Owner (card) granted `Approve` on `specs/033-salon-phase4-e2e-closure/` and sele
 
 | Release Bucket | Cards | Effective State on 2026-12-23 |
 | --- | --- | --- |
-| Owner-cleared & ready | `OQ-11`, `OQ-12`, `OQ-07` (policy), `OQ-08` (default) | `OQ-11`: existing `016`/`010` contracts confirmed (`016 T051`/`T065` reopened). `OQ-12`: local loopback/in-process simulation approved under isolation proof (`MyFatoorah`/`Tap`/`UPayments`). `OQ-07`: OFL font policy approved; `pdfkit` stays conditional on offline `033 T065` proof, `Inter` excluded. `OQ-08`: `15000ms` local default approved; Ops read-only prod check pending. |
+| Owner-cleared & ready | `OQ-11`, `OQ-12`, `OQ-07` (policy), `OQ-08` (default) | `OQ-11`: existing `016`/`010` contracts confirmed (`016 T051`/`T065` reopened). `OQ-12`: **RELEASED** — local loopback HTTP only simulation approved under isolation proof (`MyFatoorah`/`Tap`/`UPayments`); Owner interactive card `2026-12-23T17:37:04Z` + PM `PosPay-New-Manager` co-sign `2026-12-23` at baseline `4da6e1b416450ca02ca4b4203be451a70997d35c`. `OQ-07`: OFL font policy approved; `pdfkit` stays conditional on offline `033 T065` proof, `Inter` excluded. `OQ-08`: **CLOSED** — `2026-12-23` read-only Ops prod check confirmed `statement_timeout = 0`; `15000ms` local default required and shipped in PR #412 (`c94a918c`). |
 | Owner-approved, awaiting PM operational coordination | `OQ-01`, `OQ-02`, `OQ-03`, `OQ-04`, `OQ-05`, `OQ-06`, `OQ-09`, `OQ-10` | `OQ-01`: PG 18 supervisor slot. `OQ-02`/`OQ-03`: `biom5z5ca` terminal status & sole `032` writer lock for 17 files. `OQ-04`/`OQ-06`: `credit-lines`/`credit-gift` (`43/44`) terminal status, Gift Card predicate release & `sales/route.ts`/`r36` writer order. `OQ-05`: final PM migration slot after `019-service-charge` conditional `0185`. `OQ-09`: `boundaryCheck03`/`waitlistSequence03` receipts beyond `case04Browser03`. `OQ-10`: physical iPhone Safari + Android test window. |
 
 ## Pre-Approval Confirmations (OQ-07, OQ-08, OQ-11, OQ-12)
@@ -22,12 +22,40 @@ Obtain these confirmations and owner approval at this HARD STOP. The conditional
 - **A — Recommended.** Confirm a licensed Arabic TTF/OTF and Latin face, provenance and licence evidence. Inherit 032 T038. Adopt `pdfkit` only after offline proof of Arabic TTF/OTF shaping, font embedding, bundled OFL licence text, mixed-direction text, page breaks and deployed packaging. Exclude Inter from PDFs unless the owner expressly permits it and its licence covers embedding and redistribution. Only failed 032 T038 proof may trigger a separate owner/PM decision to switch renderers.
 - **B.** Withhold sign-off pending asset or licence evidence. Keep PDF adoption on hold. Web use grants no PDF rights.
 
+#### Recorded Offline PDF Proof Evidence (2026-12-24 — 033 T065 / 032 T038)
+
+- **Bundled static OFL fonts & licences (6 files under `public/fonts/`, `Inter` explicitly excluded):**
+  - `public/fonts/noto-sans-arabic/NotoSansArabic-Regular.ttf` (`234892` bytes, `sha256=bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48`)
+  - `public/fonts/noto-sans-arabic/NotoSansArabic-Bold.ttf` (`261460` bytes, `sha256=4e5462d2e8be880317b9f49b5b2da109ddb6a3563d91cc604b67f3535832a555`)
+  - `public/fonts/noto-sans-arabic/OFL.txt` (`4382` bytes, `sha256=a7a5a25eb188bf1cd96982030d53e23c33485c69b1044a562254226857ee13af`, SIL Open Font License 1.1)
+  - `public/fonts/noto-sans/NotoSans-Regular.ttf` (`621572` bytes, `sha256=478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823`)
+  - `public/fonts/noto-sans/NotoSans-Bold.ttf` (`631484` bytes, `sha256=1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913`)
+  - `public/fonts/noto-sans/OFL.txt` (`4396` bytes, `sha256=cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a`, SIL Open Font License 1.1)
+- **Upstream provenance:** `notofonts/notofonts.github.io` hinted static TrueType fonts (`00 01 00 00` magic verified) + `notofonts/{arabic,latin-greek-cyrillic}/OFL.txt`.
+- **Offline proof result (`pdfkit@0.21.0` + `bidi-js@1.1.0`):** `proof-ar.pdf` (`52817` bytes, `2` pages) and `proof-en.pdf` (`37869` bytes, `2` pages); `%PDF-1.` header and `%%EOF` trailer present; `/Type0`, `/CIDFontType2`, and `/FontFile2` subset embedding verified for all 4 TTFs (`NotoSans-Regular`, `NotoSans-Bold`, `NotoSansArabic-Regular`, `NotoSansArabic-Bold`); `totalNotdefGlyphs=0`, `overflowCount=0`, `mentionsHelvetica=false`, `mentionsInter=false`. Visually inspected rendered high-res page images for Arabic OpenType contextual shaping (`meemFormsDistinct=true`), lam-alef ligature, UBA mirrored brackets (`levelsResult.levels`), isolated LTR dates/codes/amounts (`LRI...PDI`), baseline alignment (`pdfkit` `ascender`), wrapping, and repeated page-2 headers.
+- **Deployed packaging:** `nixpacks.toml` (`npm ci`, `npm run build`, `npm start`) + `server.ts` run from repo root with `public/fonts/` on disk, `src/middleware.ts` excludes `fonts`, and `next.config.ts` sets `serverExternalPackages: ['pdfkit']`.
+
 ### OQ-08 — PM and Ops · Booking deadline confirmation
 
 **Will PM and Ops confirm the bounded default and document any qualifying override?**
 
 - **A — Recommended.** For create/change in `src/lib/appointments/booking/http.ts`, keep `SET LOCAL lock_timeout = '5000ms'` and exclude `buffer` from both settings. Ops must check the effective production role/session `statement_timeout` and its source read-only. Add `SET LOCAL statement_timeout = '15000ms'` unless PM/Ops formally certify and record an override covering all eligible writers with an equal or tighter positive production deadline (1–15000 ms). Attach values, scope, source, date and signatories. No production change.
 - **B.** Defer confirmation. Missing or unbounded production evidence never waives the local deadline. Keep release on hold.
+
+#### Recorded Ops Read-Only Evidence (2026-12-23)
+
+- **Transaction mode:** `BEGIN TRANSACTION READ ONLY ... ROLLBACK` (ZERO production changes).
+- **Host / Project:** `Abdelaziz` (`pospay-production`, app container `pospay-prod-app-wrmu5p.1.yqwuwerz7n5z7kex90w0uc9dg`).
+- **Active DB Target (non-secret):** `host=pospayproduction-pospaydb18-2v7plk`, `port=5432`, `db=pospay`, `DATABASE_URL` user=`pospay_tenant`, `DATABASE_PRIVILEGED_URL` user=`pospay_owner`, `DATABASE_APP_ROLE=app_user`.
+- **Active DB Container** (`pospayproduction-pospaydb18-2v7plk.1.9jvwkjeq2goylfk6fs8skcl4d`):
+  - `version()`: `PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit`
+  - `pg_settings`: `statement_timeout = 0 ms (source=default)`, `lock_timeout = 0 ms (source=default)`, `idle_in_transaction_session_timeout = 0 ms (source=default)`
+  - `pg_db_role_setting`: `0 rows` (all roles, all DBs)
+  - `pg_roles`: `app_user` (`rolsuper=f, rolbypassrls=f, rolconfig=NULL`), `pospay_tenant` (`rolsuper=f, rolbypassrls=f, rolconfig=NULL`), `0` roles with non-null `rolconfig`
+  - Effective session check: `SET LOCAL ROLE pospay_tenant` -> `statement_timeout = 0`, `lock_timeout = 0`; `SET LOCAL ROLE app_user` -> `statement_timeout = 0`, `lock_timeout = 0`
+- **Legacy idle DB Container** (`pospayproduction-pospaydb-tl5hjb.1.y96jopqt0gxz4lz86f8yphh9i`, `PostgreSQL 16.16`): identical (`statement_timeout = 0`, `lock_timeout = 0`, `idle_in_transaction_session_timeout = 0`, `source=default`, `0` `pg_db_role_setting` rows).
+- **Disposition:** effective production `statement_timeout` is `0` (unbounded) -> no override applies; `SET LOCAL lock_timeout = '5000ms'` + `SET LOCAL statement_timeout = '15000ms'` (excluding `buffer`, leaving `agreeDeposit` / `underGatewayDepositLock` untouched per `C4`) is required and already implemented and tested in merged **PR #412** (`c94a918c`, `src/lib/appointments/booking/http.ts`, `src/lib/appointments/booking/__tests__/timeout.test.ts`).
+- **Signatories:** Ops/PM `PosPay-New-Manager` (`2026-12-23`), Owner (`2026-12-23` Option A card).
 
 ### OQ-11 — Owner and PM · confirmation before reopening
 
@@ -42,6 +70,12 @@ Obtain these confirmations and owner approval at this HARD STOP. The conditional
 
 - **A — Recommended.** [GATED: OQ-12] PM & QA / Owner must release local provider simulation before the 4.11 matrix (033 T032) and final integrated walkthrough (033 T110). Use only in-process or loopback mocks for MyFatoorah, Tap and UPayments, zero live credentials and zero outbound network. Record mock bindings, credential absence, blocked egress probe and sanitised traffic logs proving isolation. Check app, worker and browser before each run. Use synthetic keys only. Verify denials without contacting a remote host. Bind the release to scope, revision and named approvers.
 - **B.** Defer simulation and integrated acceptance. Stop on missing proof, unexpected destinations or real credentials. No live fallback.
+
+#### Formal Co-Sign Release (2026-12-23)
+
+- **Scope:** Local loopback HTTP provider simulation ONLY for `MyFatoorah`, `Tap`, and `UPayments` across `033 T032` and `033 T110` on `pospay/main` `4da6e1b416450ca02ca4b4203be451a70997d35c`.
+- **Mandatory limits:** Zero live credentials, zero outbound network, synthetic keys only, preload transport guard (`e2e/salon-closure.config.ts`) + Chromium `--host-resolver-rules`, blocked egress probe and sanitized traffic proof recorded per run.
+- **Signatories:** Owner (`2026-12-23T17:37:04Z` interactive card) + PM `PosPay-New-Manager` (`2026-12-23`).
 
 ## Operational, Recovery & Release Holds (OQ-01–OQ-06, OQ-09, OQ-10)
 

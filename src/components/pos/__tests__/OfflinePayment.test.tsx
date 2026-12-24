@@ -19,7 +19,8 @@ it.each([
 })
 
 it('collects and confirms offline cash for a delivery with an explicit zero fee',async()=>{
- const delivery={...bill,orderType:'delivery' as const,deliveryFee:'0.000'}
+ const delivery={...bill,orderType:'delivery' as const,deliveryFee:'0.000',restaurantOrderId:'order',
+   confirmedVersion:'v1',deliveryEvidence:{version:'v1',fee:'0.000'}}
  const prepared={...delivery,tail:'zero-fee-payment',protectedAttempt:true,localRevision:1}
  const confirmed={...prepared,localRevision:2}
  const onSaved=jest.fn()
@@ -38,7 +39,8 @@ it('collects and confirms offline cash for a delivery with an explicit zero fee'
 })
 
 it('shows the localized delivery settlement error when confirming a protected cash payment with a delivery fee',async()=>{
- const delivery={...bill,orderType:'delivery' as const,deliveryFee:'0.000'}
+ const delivery={...bill,orderType:'delivery' as const,deliveryFee:'0.000',restaurantOrderId:'order',
+   confirmedVersion:'v1',deliveryEvidence:{version:'v1',fee:'0.000'}}
  const prepared={...delivery,tail:'delivery-payment',protectedAttempt:true,localRevision:1}
  const onSaved=jest.fn()
  jest.mocked(prepareCash).mockResolvedValueOnce(prepared)

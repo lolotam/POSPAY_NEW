@@ -23,7 +23,14 @@
     "create": "Create payment link",
     "gross": "Gross online deposits {amount}",
     "payouts": "Manual deposit payouts {amount}",
-    "reviewCount": "{count, plural, one {# deposit under review} other {# deposits under review}}"
+    "reviewCount": "{count, plural, one {# deposit under review} other {# deposits under review}}",
+    "receipts": "Deposit receipts {amount}",
+    "netByMethod": "Net deposit activity by method {amount}",
+    "netTotal": "Net deposit activity {amount}",
+    "pendingCount": "Open deposit attempts ({count})",
+    "pendingItems": "Open attempts",
+    "reviewItems": "Under review",
+    "limited": "Latest 100 items"
   },
   "authority": {
     "unavailable": "Outside your branch scope",

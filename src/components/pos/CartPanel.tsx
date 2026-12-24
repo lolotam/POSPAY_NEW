@@ -20,8 +20,10 @@ import { Input } from '@/components/ui/input'
 import { OrderTypeSelector, type OrderType } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
-import { DeliveryOrderFields, parseDeliveryFee, type DeliveryOrderDraft } from './DeliveryOrderFields'
+import { DeliveryOrderFields, parseDeliveryFee } from './DeliveryOrderFields'
+import { DeliveryQuote, type DeliveryConfirmBody, type DeliveryQuoteValue } from './DeliveryQuote'
 import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 import { BUILTIN_REASONS, BUILTIN_REASON_SETS, RESTAURANT_REASONS, restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { Button as KitchenButton } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
@@ -112,8 +114,10 @@ interface CartPanelProps {
   restaurantOrderId?: string | null
   deliveryBill?: ConfirmedBill | null
   onDeliveryChange?: (fields:object)=>Promise<boolean>
+  onConfirmDelivery?: (body: DeliveryConfirmBody) => Promise<ConfirmedBill | null>
   serviceLocked?: boolean
   allowTableReassignment?: boolean
+  serviceChargeAction?: React.ReactNode
   restaurantPending?: boolean
   restaurantError?: string
   restaurantReview?: {label:string;onReview:()=>void}
@@ -206,7 +210,7 @@ export function CartPanel({
   kitchenDocuments,
   onSendToKitchen,
   restaurantOrderId,
-  deliveryBill, onDeliveryChange,
+  deliveryBill, onDeliveryChange, onConfirmDelivery,
   serviceLocked = false,
   allowTableReassignment = false,
   restaurantPending = false,
@@ -217,6 +221,7 @@ export function CartPanel({
   onCancelOrder,
   pendingCancelReason,
   cancelOutcomeUnknown = pendingCancelReason !== undefined,
+  serviceChargeAction,
   staff = [],
   onEditInstructions,
   onUpdatePerformers,
@@ -227,7 +232,7 @@ export function CartPanel({
   const ui = useTranslations('ui')
   const locale = useLocale()
   const { currency: currencyCode } = useCurrency()
-  const [deliveryDraft, setDeliveryDraft] = useState<{ version: string; value: DeliveryOrderDraft }>()
+  const [deliveryDraft, setDeliveryDraft] = useState<{version:string; value:DeliveryQuoteValue}>()
   const [clearOrderDialog, setClearOrderDialog] = useState(false)
   const [clearOrderBusy, setClearOrderBusy] = useState(false)
   const [clearOrderError, setClearOrderError] = useState('')
@@ -244,30 +249,38 @@ export function CartPanel({
   // A synchronous lock for the cancel action: two taps in the same frame must
   // not start two PUT commands with two different idempotency keys.
   const clearOrderCancelRef = useRef(false)
-
-  // Header saves also bump updatedAt. Only the bill identity and server delivery fields matter here.
+  // Header saves also bump updatedAt. Only the bill identity, policy, area and
+  // other server delivery fields matter here; the quote and the confirmation
+  // keep reading the current server version from the bill.
   const deliveryVersion = deliveryBill ? JSON.stringify([
     deliveryBill.id,
-    deliveryBill.deliveryAddress,
-    deliveryBill.deliveryPhone,
-    deliveryBill.deliveryNotes,
-    deliveryBill.deliveryFee,
+    deliveryBill.deliveryPolicyState ?? null,
+    deliveryBill.deliveryAcceptedAt ?? null,
+    deliveryBill.deliveryDecisionRevision ?? null,
+    deliveryBill.deliveryAreaId ?? null,
+    deliveryBill.deliveryAreaName ?? null,
+    deliveryBill.deliveryAddress ?? null,
+    deliveryBill.deliveryPhone ?? null,
+    deliveryBill.deliveryNotes ?? null,
+    deliveryBill.deliveryFee ?? null,
+    deliveryBill.deliveryTerms ?? null,
   ]) : ''
+  // A cart that loses its server order, changes its order type or receives new
+  // delivery terms discards the draft, so it is never revived when the old
+  // values return. An accepted delivery moves to the confirmed terms of the bill.
   useEffect(() => {
     setDeliveryDraft(undefined)
-  }, [restaurantOrderId, orderType, deliveryVersion])
-
-  // A cart that loses its server order closes the dialog that belonged to it.
-  useEffect(() => {
     if (!restaurantOrderId) {
       setClearOrderDialog(false)
       setClearOrderError('')
     }
-  }, [restaurantOrderId])
-  const activeDeliveryDraft = orderType === 'delivery' && deliveryBill && deliveryDraft?.version === deliveryVersion
-    ? deliveryDraft.value : undefined
+  }, [restaurantOrderId, orderType, deliveryVersion])
+  const activeDeliveryDraft = orderType === 'delivery' && deliveryBill &&
+    deliveryDraft?.version === deliveryVersion
+      ? deliveryDraft.value : undefined
   const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
   const moneyLocale = useMoneyLocale()
+  const restaurantServiceCharge = serviceChargeView(deliveryBill, currencyCode)
   // Station 2.7d: the weights and the money of the cart are written through
   // the shared formatting layer, so the grouping and the digits of the text
   // are the ones of the language of the screen.
@@ -616,7 +629,31 @@ export function CartPanel({
             />
           </div>
         )}
-        {!isReturnMode && orderType === 'delivery' && deliveryBill && onDeliveryChange && (
+        {!isReturnMode && orderType === 'delivery' && deliveryBill &&
+          deliveryBill.deliveryPolicyState === 'draft' && (
+          <div className="space-y-2">
+            <DeliveryQuote
+              orderId={deliveryBill.id}
+              order={deliveryBill}
+              currency={currencyCode}
+              value={activeDeliveryDraft ?? {
+                deliveryAddress: deliveryBill.deliveryAddress ?? '',
+                deliveryPhone: deliveryBill.deliveryPhone ?? '',
+                deliveryNotes: deliveryBill.deliveryNotes ?? '',
+                deliveryFee: deliveryBill.deliveryFee ? roundMoney(deliveryBill.deliveryFee, currencyCode) : '',
+                deliveryAreaId: deliveryBill.deliveryAreaId ?? null,
+                deliveryAreaName: deliveryBill.deliveryAreaName ?? '',
+              }}
+              onChange={value => setDeliveryDraft({ version: deliveryVersion, value })}
+              onConfirmDelivery={onConfirmDelivery}
+              customer={selectedCustomer}
+              disabled={restaurantPending}
+              restaurantPending={restaurantPending}
+            />
+          </div>
+        )}
+        {!isReturnMode && orderType === 'delivery' && deliveryBill && onDeliveryChange &&
+          deliveryBill.deliveryPolicyState !== 'draft' && (
           <div className="space-y-2">
             <DeliveryOrderFields value={activeDeliveryDraft ?? {
               deliveryAddress: deliveryBill.deliveryAddress ?? '',
@@ -897,6 +934,9 @@ export function CartPanel({
               <span>{displayMoney(tax, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
           )}
+          {/* Station 5.2: the accepted service charge of the bill. */}
+          <ServiceChargeRow view={restaurantServiceCharge} className="text-pp-fg-soft" />
+          {serviceChargeAction}
           {/* Tip Row (Restaurant) */}
           {config.enableTips && !isReturnMode && onTipChange && (
             <div className="flex justify-between items-center text-pp-fg-soft">
@@ -926,7 +966,8 @@ export function CartPanel({
               />
             </div>
           )}
-          {!isReturnMode && orderType === 'delivery' && deliveryBill?.deliveryFee &&
+          {!isReturnMode && orderType === 'delivery' && deliveryBill &&
+            typeof deliveryBill.deliveryFee === 'string' && deliveryBill.deliveryPolicyState !== 'draft' &&
             compareMoney(deliveryBill.deliveryFee, '0', currencyCode) > 0 && (
               <div className="flex justify-between">
                 <span>{t('cart.deliveryFee')}</span>
@@ -1037,7 +1078,7 @@ export function CartPanel({
               // the tip and opens the payment after the save resolves.
               if (hasUncommittedTip()) e.preventDefault()
             }}
-            disabled={cancelOutcomeUnknown || restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
+            disabled={cancelOutcomeUnknown || restaurantPending || !!activeDeliveryDraft || (!isReturnMode && orderType === 'delivery' && deliveryBill?.deliveryPolicyState === 'draft') || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-gradient-to-r from-pp-danger to-pp-danger'

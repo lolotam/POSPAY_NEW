@@ -1300,8 +1300,29 @@
     {
       "idx": 185,
       "version": "7",
-      "when": 1797671666395,
-      "tag": "0185_customer_credit_tags_block",
+      "when": 1797700963176,
+      "tag": "0185_restaurant_service_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1797700964176,
+      "tag": "0186_salon_payroll",
+      "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797700965176,
+      "tag": "0187_restaurant_delivery_zones_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797700966176,
+      "tag": "0188_customer_credit_tags_block",
       "breakpoints": true
     }
   ]

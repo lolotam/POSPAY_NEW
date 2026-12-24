@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { posPaymentAttempts } from '@/lib/db/schema'
+import { posPaymentAttempts, restaurantOrders, sales } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { AbortWrite } from '@/lib/idempotency'
 import { compareMoneyExact, subMoney } from '@/lib/money'
 import { physical, protectionFields, terminalState, type Evidence, type Resolution } from './terminal-attempt-core'
@@ -31,12 +32,90 @@ const ON_ACCOUNT_LEG = 'credit'
 export const OPEN_PAYMENT_ATTEMPT_STATES = ['pending', 'review', 'approved']
 export const openPaymentAttempt = (state: string) => OPEN_PAYMENT_ATTEMPT_STATES.includes(state)
 
+export async function assertNoDeliveryAttempt(
+  db: TenantDb,
+  order: Pick<typeof restaurantOrders.$inferSelect, 'tenantId' | 'branchId' | 'id' | 'orderType'>,
+  settling?: string,
+) {
+  if (order.orderType !== 'delivery') return
+  const a = posPaymentAttempts
+  // The order lock serializes initiation and edits. Checkout locks its
+  // attempt before the order, so this read must never lock the attempt.
+  const [pending] = await db.select({ id: a.id }).from(a).where(and(
+    eq(a.tenantId, order.tenantId), eq(a.branchId, order.branchId),
+    inArray(a.state, OPEN_PAYMENT_ATTEMPT_STATES),
+    or(
+      eq(a.restaurantOrderId, order.id),
+      and(isNull(a.restaurantOrderId), sql`lower(${a.terms} #>> '{sale,restaurantOrderId}') = lower(${order.id})`),
+    ),
+    settling ? sql`${a.attemptKey} <> ${settling}` : undefined,
+  )).limit(1)
+  if (pending) refuseAttempt('PAYMENT_VERIFICATION_PENDING', 409)
+}
+
 export function attemptWhere(tenantId: string, attemptKey: string) {
   return and(eq(posPaymentAttempts.tenantId, tenantId), eq(posPaymentAttempts.attemptKey, attemptKey))
 }
 
 export function refuseAttempt(code: string, status = 400, message?: string): never {
   throw new AbortWrite(NextResponse.json({ error: message ?? code, code }, { status }))
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Refuse terminal initiation for an unconfirmed delivery (spec FR-023,
+ * FR-025; plan §9.2; T049). The attempt names the restaurant order in its
+ * `restaurantOrderId` column and, for legacy attempts that carried no column
+ * value, in the `sale` snapshot of its terms; both are honored here. A
+ * delivery draft has no accepted charge, so no provider charge may start
+ * against it. The sale route rechecks the same rule inside its own
+ * transaction before any invoice is written.
+ */
+export async function assertProtectedDeliveryPaymentAllowed(
+  db: TenantDb,
+  tenantId: string,
+  terms: {
+    restaurantOrderId?: string | undefined
+    restaurantOrderVersion?: string | undefined
+    sale?: Record<string, unknown> | undefined
+  },
+  branchId: string,
+): Promise<void> {
+  const sale = terms.sale && typeof terms.sale === 'object' && !Array.isArray(terms.sale)
+    ? terms.sale
+    : undefined
+  const orderId = terms.restaurantOrderId ?? sale?.restaurantOrderId
+  if (orderId == null && sale?.orderType !== 'delivery') return
+  if (typeof orderId !== 'string' || !UUID_PATTERN.test(orderId)) refuseAttempt('POS_ATTEMPT_TERMS')
+  const [order] = await db.select().from(restaurantOrders).where(and(
+    eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.branchId, branchId),
+    eq(restaurantOrders.id, orderId),
+  )).for('update')
+  if (!order) refuseAttempt('POS_ATTEMPT_TERMS', 404)
+  if (order.orderType !== 'delivery') {
+    if (sale?.orderType === 'delivery') refuseAttempt('POS_ATTEMPT_TERMS', 409)
+    return
+  }
+  if (order.pendingOfflineActionId) refuseAttempt('PAYMENT_VERIFICATION_PENDING', 409)
+  if (sale?.expectedUpdatedAt != null && typeof sale.expectedUpdatedAt !== 'string') {
+    refuseAttempt('POS_ATTEMPT_TERMS', 409)
+  }
+  const expectedVersion = terms.restaurantOrderVersion ??
+    (typeof sale?.expectedUpdatedAt === 'string' ? sale.expectedUpdatedAt : undefined)
+  if (order.splitMode || order.saleId || !['open', 'closed'].includes(order.status) ||
+      (expectedVersion != null && Date.parse(expectedVersion) !== order.updatedAt.getTime())) {
+    refuseAttempt('POS_ATTEMPT_TERMS', 409)
+  }
+  const [invoice] = await db.select({ id: sales.id }).from(sales).where(and(
+    eq(sales.tenantId, tenantId), eq(sales.branchId, branchId),
+    eq(sales.restaurantOrderId, orderId), sql`${sales.status} <> 'void'`,
+  )).limit(1)
+  if (invoice) refuseAttempt('POS_ATTEMPT_TERMS', 409)
+  await assertNoDeliveryAttempt(db, order)
+  if (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified') {
+    refuseAttempt('DELIVERY_NOT_CONFIRMED', 409, 'Delivery not confirmed')
+  }
 }
 
 export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
@@ -47,6 +126,7 @@ export function paymentAttemptView(row: AttemptRow, canResolve: boolean) {
     terms: row.terms as z.infer<typeof posSaleProtection>,
     results: (row.results as AttemptResults).evidence ?? {},
     saleId: row.saleId,
+    ...(row.restaurantOrderId ? { restaurantOrderId: row.restaurantOrderId } : {}),
     canResolve,
   }
 }
@@ -72,9 +152,17 @@ export function verifyPaymentAttempt(row: AttemptRow, sale: {
   credit: string
   currency: string
   points: number
+  /** Station 5.2: the accepted restaurant bill the sale settles. */
+  orderId?: string
+  serviceAmount?: string
+  serviceBase?: string
+  serviceRateBps?: number
+  servicePolicyRevision?: string
+  serviceRemovalId?: string
   legs: readonly { method: string; amount: string | number; giftCardId?: string | null; reference?: string | null }[]
 }) {
   const { terms, results } = paymentAttemptView(row, false)
+  const expectedOrderId = (row.restaurantOrderId ?? terms.restaurantOrderId)?.toLowerCase()
   // The attempt protects the money that is due after the deposit, and the
   // deposit of the sale is part of its terms: the invoice total of the sale
   // (validated apart by the route) is not the amount the terminal charged.
@@ -83,6 +171,14 @@ export function verifyPaymentAttempt(row: AttemptRow, sale: {
   if (sale.currency !== row.currency || compareMoneyExact(sale.depositApplied, termsDeposit) !== 0 ||
     compareMoneyExact(due, row.amount) !== 0 ||
     compareMoneyExact(sale.credit, terms.creditAmount) !== 0 || sale.points !== terms.loyaltyPointsRedeemed ||
+    (expectedOrderId !== undefined && sale.orderId?.toLowerCase() !== expectedOrderId) ||
+    (terms.serviceAmount !== undefined && (sale.serviceAmount === undefined ||
+      compareMoneyExact(sale.serviceAmount, terms.serviceAmount) !== 0)) ||
+    (terms.serviceBase !== undefined && (sale.serviceBase === undefined ||
+      compareMoneyExact(sale.serviceBase, terms.serviceBase) !== 0)) ||
+    (terms.serviceRateBps !== undefined && sale.serviceRateBps !== terms.serviceRateBps) ||
+    (terms.servicePolicyRevision !== undefined && sale.servicePolicyRevision !== terms.servicePolicyRevision) ||
+    (terms.serviceRemovalId !== undefined && sale.serviceRemovalId !== terms.serviceRemovalId) ||
     sale.legs.length !== terms.payments.length || terminalState(terms.payments, results, row.currency) !== 'approved' ||
     sale.legs.some((leg, index) => {
       const expected = terms.payments[index]

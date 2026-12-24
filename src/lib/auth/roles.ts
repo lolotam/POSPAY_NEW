@@ -103,6 +103,12 @@ export const ROLE_PERMISSIONS = {
   // this but must not drive the kitchen station.
   takeRestaurantOrders: ['owner', 'manager', 'chef', 'waiter', 'cashier'],
   manageTables: ['owner', 'manager', 'chef', 'waiter'],
+  // Full removal of the automatic service charge of one bill (station 5.2).
+  removeServiceCharge: ['owner', 'manager', 'cashier'],
+  // Single-order delivery exceptions (out of zone, cutoff, closing, fee change,
+  // minimum waiver). Owner and manager hold it by default; the permission stays
+  // grantable to eligible roles and is never owner-only.
+  overrideDeliveryRules: ['owner', 'manager'],
 
   // Insurance (auto_service)
   manageInsuranceEstimates: ['owner', 'manager'],
@@ -175,7 +181,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
     'manageWorkOrders', 'deleteWorkOrders', 'invoiceWorkOrders',
     'manageInspectionTemplates', 'manageInsuranceEstimates', 'manageInsuranceCompanies',
   ],
-  'Restaurant': ['manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments'],
+  'Restaurant': ['manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments', 'removeServiceCharge', 'overrideDeliveryRules'],
   'Accounting': ['viewAccounting', 'manageAccounting'],
   'HR & Payroll': [
     'manageEmployees', 'displayAttendanceQr', 'correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
@@ -221,6 +227,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manageRestaurantOrders: 'Manage Restaurant Orders',
   takeRestaurantOrders: 'Take Restaurant Orders',
   manageTables: 'Manage Tables',
+  removeServiceCharge: 'Remove Service Charge',
+  overrideDeliveryRules: 'Override Delivery Rules',
   manageInsuranceEstimates: 'Manage Insurance Estimates',
   manageInsuranceCompanies: 'Manage Insurance Companies',
   manageFiles: 'Manage Files',
@@ -638,7 +646,9 @@ export function requirePermission(session: Session | CompanySession | null, perm
   }
 
   if (!hasPermission(session.user.role, permission, tenantId, customRoleId)) {
-    return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    return NextResponse.json({ error: 'Insufficient permissions',
+      ...(permission === 'managePurchases' && { code: 'UOM_PERMISSION_DENIED' }),
+    }, { status: 403 })
   }
 
   return null // User has permission

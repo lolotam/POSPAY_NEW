@@ -1,4 +1,5 @@
-import { requireInventoryQuantity, sumExactQuantities } from './quantity'
+import { parseBaseQuantityText, requireInventoryQuantity, sumExactQuantities } from './quantity'
+import { parseHeldSaleLine } from './snapshot'
 import { uomError } from './errors'
 import type { BaseQuantity, ConversionDirection, ExactRatio } from './types'
 
@@ -69,4 +70,24 @@ export function checkAvailability(availableMills: bigint, demandMills: bigint): 
     throw uomError('INSUFFICIENT_STOCK')
   }
   if (demandMills > MAX_BASE_MILLS) throw uomError('UOM_QTY_OVERFLOW')
+}
+
+/** Reads one held cart line as exact non-negative base mills; JSON numbers become decimal text before the snapshot parser. */
+export function readHeldLineBaseMills(raw: unknown): bigint {
+  const quantity = (raw as { quantity?: unknown } | null | undefined)?.quantity
+  const normalized = typeof quantity === 'number'
+    ? { ...(raw as Record<string, unknown>), quantity: String(quantity) }
+    : raw
+  const parsed = parseHeldSaleLine(normalized)
+  if (parsed.mode === 'structured') {
+    if (parsed.baseMills < BigInt(0)) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'A held reservation cannot be negative')
+    }
+    return parsed.baseMills
+  }
+  const legacyQuantity = (normalized as { quantity?: unknown }).quantity
+  if (typeof legacyQuantity !== 'string') {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'A held quantity must be a decimal')
+  }
+  return parseBaseQuantityText(legacyQuantity, { allowNegative: false }).mills
 }

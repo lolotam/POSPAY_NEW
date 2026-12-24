@@ -39,7 +39,7 @@ Owner decisions recorded through the PM on 2026-12-19.
 
 | Decision | Disposition |
 |---|---|
-| Database migration | `0185` |
+| Database migration | `0185` was assigned on 2026-12-19 and is provisional on this branch. The PM confirms the final number in merge order. |
 | Offline confirmation identity | Generate the idempotency key when the draft is created. Reuse it on every confirmation attempt. A successful replay returns the same order. |
 | Policy synchronization | Acceptance takes `FOR SHARE` on the branch delivery policy. Configuration takes `FOR UPDATE`. If the policy is absent, use the parent branch row with the corresponding lock mode. |
 | Global lock order | Add slot **2b** to `docs/pospay/LOCK_ORDER.md`, after branch-bills advisory lock 2 and before salon deposit lock 3 and order lock 4. Include the rationale and a deadlock regression test. |

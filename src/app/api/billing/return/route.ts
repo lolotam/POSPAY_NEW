@@ -31,7 +31,7 @@ import { logError } from '@/lib/ai/error-logger'
  * The window is short because the owner is waiting for confirmation, while an
  * atomic reservation prevents concurrent visits from spending provider quota.
  */
-export const OWNER_RECHECK_SECONDS = 5
+const OWNER_RECHECK_SECONDS = 5
 
 /**
  * The statuses a provider check is not needed for.
@@ -44,7 +44,7 @@ export const OWNER_RECHECK_SECONDS = 5
  * the page of the provider) and a payment that failed (the customer may pay
  * the same invoice again).
  */
-export const NO_RECHECK_GATEWAY_STATUSES = [
+const NO_RECHECK_GATEWAY_STATUSES = [
   'success',
   'duplicate',
   'refunded',

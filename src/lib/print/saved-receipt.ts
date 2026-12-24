@@ -4,7 +4,8 @@ import { toAppLocale } from '@/i18n/config'
 import type { PaperSize } from '@/lib/print/types'
 import { labelWithValue } from '@/lib/utils/label'
 import { quickPrint } from '@/hooks/usePrint'
-import { returnReceiptSummary, salePresentationTotal } from '@/lib/sales/presentation-total'
+import { returnReceiptSummary, salePresentationTotal, serviceChargePresentation } from '@/lib/sales/presentation-total'
+import { receiptDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { compareMoney, getCurrencySymbol } from '@/lib/money'
 import { sortPerformersForDisplay } from '@/lib/sales/performers'
 import { toast } from '@/components/ui/toast'
@@ -43,8 +44,12 @@ interface ReceiptSale {
   createdAt:string
   restaurantAllocatedTip?:string
   restaurantAddedTip?:string
+  serviceAmount?:string|null
+  serviceRateBps?:number|null
   restaurantPartNo?:number
   restaurantPartCount?:number
+  deliveryFeeCharged?:string|null
+  restaurantDelivery?:{area:string|null;address:string|null;acceptedAt:string|null}
   restaurantDeliveryFee?:string
   restaurantReceiptEvidence?:{loyaltyReduction?:string;lines?:{id:string;numerator:string;denominator:string}[]}
   restaurantOrderNo?:string
@@ -64,7 +69,7 @@ interface ReceiptSale {
   appointmentAdvance?: string
   /** The money the salon still owes on the deposit of the sale. */
   depositRefundAmount?: string
-  items:({ restaurantBillPartLineId?:string; restaurantModifiers?:{name:string}[]|null;restaurantNotes?:string|null;id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> })[]
+  items:({ lineKind?:string|null; restaurantBillPartLineId?:string; restaurantModifiers?:{name:string}[]|null;restaurantNotes?:string|null;id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> })[]
   payments?:{id:string,method:string,amount:string}[]
   receipt?:{currency:string,profile?:ReceiptOptions['profile'],business?:ReceiptOptions['business'],payments:ReceiptSale['payments']}
 }
@@ -88,7 +93,12 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
   const taxInclusive = saleData.receipt || saleData.taxBreakdown !== undefined
     ? inclusiveTax(saleData.taxBreakdown) : legacyInclusive
   const tenders = saleData.receipt?.payments ?? saleData.payments ?? []
+  const delivery = saleData.restaurantDelivery
+  const fee = saleData.deliveryFeeCharged === undefined ? saleData.restaurantDeliveryFee : saleData.deliveryFeeCharged
+  if (fee != null) exactAmount(fee, currencyCode)
+  const deliveryFee = receiptDeliveryFee(saleData, currencyCode)
   for (const value of [saleData.subtotal,saleData.total,saleData.discountAmount,saleData.taxAmount]) exactAmount(value,currencyCode)
+  if (saleData.serviceAmount != null) exactAmount(saleData.serviceAmount,currencyCode)
   if (saleData.changeAmount != null) exactAmount(saleData.changeAmount,currencyCode)
   for(const line of saleData.items) {
     exactAmount(line.unitPrice,currencyCode)
@@ -126,11 +136,16 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     ...(saleData.restaurantPartNo && !saleData.isReturn && compareMoney(saleData.total,'0',currencyCode)===0
       ? [[t('service.zeroInvoice'), receiptFormatting.formatMoney(saleData.total, { symbol: false })]] : []),
     [t('service.type'),serviceLabels[saleData.restaurantOrderType ?? '']],
+    [t('service.area'), delivery?.area],
+    [t('service.address'), delivery?.address],
+    [t('service.acceptedAt'), delivery?.acceptedAt ? receiptFormatting.formatDateTime(delivery.acceptedAt) : undefined],
     [t('service.table'),saleData.restaurantTableName],
     [t('service.server'),saleData.restaurantServerName],
   ].filter(([,value])=>typeof value==='string' && value).map(([label,value])=>
     '<div>'+escapeHtml(label!)+' <bdi>'+escapeHtml(value!)+'</bdi></div>').join('')
-  const receiptItems = saleData.items.map(item => {
+  // Station 5.2: a dedicated service sale line is a financial classification,
+  // never a product row: it renders once as the service row of the totals.
+  const receiptItems = saleData.items.filter(item => item.lineKind !== 'service_charge').map(item => {
     const share=saleData.restaurantReceiptEvidence?.lines?.find(l=>l.id===item.restaurantBillPartLineId)
     const serialNumbers = (item.serialNumberIds || []).map(id => serialMap.get(id)).filter(Boolean)
     const serialLine = serialNumbers.length > 0
@@ -210,6 +225,23 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
 
   const discountSign = compareMoney(summary.discountAmount || '0', '0', currencyCode)
   const taxSign = compareMoney(summary.taxAmount || '0', '0', currencyCode)
+  // Station 5.2: one financial service row from the saved evidence of the
+  // invoice or the return. Internal reasons and accounting markers never reach
+  // the guest receipt.
+  const servicePresentation = serviceChargePresentation(
+    saleData.serviceAmount,
+    saleData.serviceRateBps,
+    Boolean(saleData.isReturn),
+    currencyCode,
+  )
+  const serviceLabel = servicePresentation
+    ? servicePresentation.ratePercent
+      ? t('service.serviceCharge', { rate: servicePresentation.ratePercent })
+      : t('service.serviceChargeGeneric')
+    : ''
+  const serviceRow = servicePresentation
+    ? `<div style="display:flex;justify-content:space-between"><span>${escapeHtml(serviceLabel)}</span><span>${receiptFormatting.formatMoney(servicePresentation.amount, { symbol: false })}</span></div>`
+    : ''
 
   // The wrapper carries the language and the direction, so the print
   // document and the fallback window both read in the right direction.
@@ -231,7 +263,8 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
       <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(summary.subtotal, { symbol: false })}</span></div>
       ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
       ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
-      ${saleData.restaurantDeliveryFee ? `<div style="display:flex;justify-content:space-between"><span>${t('service.deliveryFee')}</span><span>${receiptFormatting.formatMoney(saleData.restaurantDeliveryFee, { symbol: false })}</span></div>` : ''}
+      ${serviceRow}
+      ${deliveryFee ? `<div style="display:flex;justify-content:space-between"><span>${t('service.deliveryFee')}</span><span>${receiptFormatting.formatMoney(deliveryFee, { symbol: false })}</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${receiptTotal}</span></div>
     </div>
     <div style="border-top:1px dashed #999;margin:8px 0"></div>

@@ -10,11 +10,14 @@ import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {saleFingerprint} from '@/lib/pos/offline/sale-fingerprint'
 import {deferIfCollecting} from '@/lib/effects/scope'
-import {computeSplitReturn,splitReturnGoods,type Restored} from '@/lib/sales/split-return'
+import {computeSplitReturn,splitReturnGoods,splitReturnService,type Restored} from '@/lib/sales/split-return'
 import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
-import {priceRedemption} from '@/lib/sales/loyalty-redemption'
+import {priceRedemption, redemptionPreTipBasis} from '@/lib/sales/loyalty-redemption'
 import { lineTotalOf, loyaltyReturnBasis, loyaltyReturnMoney, returnedLineTotalOf } from '@/lib/sales/loyalty-return'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
+import { hasPositiveServiceCharge, serviceChargeReturnSaleItemValues, serviceChargeSaleHeader, serviceChargeSaleItemValues } from '@/lib/sales/service-charge-line'
+import { originalServiceChargeEvidence, ServiceChargeMismatch, serviceChargeEntitlementForReturn, sumPriorServiceReversals } from '@/lib/sales/service-charge-return'
+import { splitPartServiceEvidence, splitPartServiceSaleHeader } from '@/lib/pos/split-service'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
@@ -28,7 +31,7 @@ import { sales, saleItems, saleItemPerformers, items, payments, customers, custo
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
-import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity-log'
+import { generateActivityDescription, logActivityTx, logServiceChargePostingExceptionTx } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -42,7 +45,7 @@ import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
-import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
+import { postSaleToGL, postGiftCardSaleToGL, resolveServiceChargeReturnPosting } from '@/lib/accounting/auto-post'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
@@ -942,6 +945,20 @@ export async function POST(request: NextRequest) {
       if (permError) return permError
     }
     // Note: gift_card is NOT in refundMethod enum (Zod blocks it at validation)
+
+    // Station 5.2: a generic sale can never establish a service charge; a
+    // positive value is refused before any financial effect. A linked return
+    // may carry the expected service reversal, which is validated against the
+    // invoice's stored service entitlement later; a manual return has no
+    // invoice and can never carry a service charge.
+    const earlyPositiveService = parsed.data.serviceAmount !== undefined &&
+      /[1-9]/.test(parsed.data.serviceAmount)
+    if (earlyPositiveService && (isReturn ? !returnAgainst : !parsed.data.restaurant)) {
+      return NextResponse.json(
+        { error: 'Service charge not allowed', code: 'SERVICE_CHARGE_INELIGIBLE' },
+        { status: 400 },
+      )
+    }
 
     // Early client-side discount sanity check (skip for returns)
     // Server-side validation with calculated subtotal happens after cart expansion (line ~492)
@@ -1888,7 +1905,22 @@ export async function POST(request: NextRequest) {
           const restaurant = restaurantOrderId && !isReturn
             ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
           const part=restaurant?.part
-          const saleDeliveryFee = part?.deliveryFee ?? restaurant?.deliveryFee
+          if (paymentAttempt) {
+            const rawProtectedOrder = paymentAttempt.restaurantOrderId ?? paymentAttemptView(paymentAttempt, false).terms.sale?.restaurantOrderId
+            if (rawProtectedOrder != null && typeof rawProtectedOrder !== 'string') refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            const protectedOrder = typeof rawProtectedOrder === 'string' ? rawProtectedOrder.toLowerCase() : undefined
+            const targetOrder = (restaurant?.order.id ?? restaurantOrderId)?.toLowerCase()
+            if ((protectedOrder != null || restaurant?.order.orderType === 'delivery') &&
+                protectedOrder !== targetOrder) refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
+          const saleDeliveryFee = restaurant?.order.orderType === 'delivery'
+            ? (part ? part.deliveryFee : restaurant.deliveryFee)
+            : undefined
+          // Station 5.2: the accepted service of a non-split restaurant bill enters
+          // the payable exactly once, before the voluntary tip.
+          const serviceForTotal = restaurant
+            ? (part ? part.serviceAmount ?? '0' : restaurant.service.available ? restaurant.service.amount : '0')
+            : '0'
           if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
           if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
           if (part && restaurant) {
@@ -2129,8 +2161,10 @@ export async function POST(request: NextRequest) {
           const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
           const preTipPayable = part
             ? subMoney(part.total, part.tipAmount, currency)
-            : invoiceAfterRedemption(payableSubtotal, moneyText(finalDiscount, currency),
-                moneyText(exclusiveTax, currency), '0', '0', currency)
+            : redemptionPreTipBasis({
+                subtotal: payableSubtotal, discount: moneyText(finalDiscount, currency),
+                exclusiveTax: moneyText(exclusiveTax, currency), service: serviceForTotal, currency,
+              })
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
             const quote = await priceRedemption(db, session.user.tenantId, customer, loyaltyPointsRedeemed, currency, preTipPayable)
@@ -2147,7 +2181,7 @@ export async function POST(request: NextRequest) {
           const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
           const serverTotal = invoiceAfterRedemption(payableSubtotal,moneyText(finalDiscount,currency),
-            moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
+            moneyText(exclusiveTax,currency),loyaltyValue,tip,currency,serviceForTotal)
           // The part reconciles including its allocated tip and any added tip.
           if(part){
             const payable=addMoney(part.total,part.addedTip,currency)
@@ -2345,7 +2379,8 @@ export async function POST(request: NextRequest) {
 
           // Calculate payment amounts using final totals
           const totalAmount = finalTotal
-          const creditUsed = moneyNumber(creditAmount || 0, currency)
+          const requestedCredit = moneyNumber(creditAmount || 0, currency)
+          let creditUsed = requestedCredit
           const appointment = parsed.data.appointment
           const appointmentSaleId = appointment ? randomUUID() : undefined
           const checkout = appointment && appointmentSaleId ? await prepareDepositCheckout(db, session, scopeOf(session), {
@@ -2417,6 +2452,28 @@ export async function POST(request: NextRequest) {
           const cashCardAmount = tenderPlan
             ? moneyNumber(tenderPlan.moneyTotal, currency)
             : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
+          // 033 FR-012: on eligible legacy single-tender sales only, cap applied
+          // store credit at the unpaid balance after deposit and eligible tender so
+          // excess credit is never consumed or posted into negative receivables.
+          // Excludes returns, tenderPlan, paymentAttempt, new gift-card sales,
+          // gift_card tender, and non-cash booking settlements.
+          const hasGiftCardItem = tenantItems.some((item) => item.isGiftCard)
+          const isLegacySingleTenderSale =
+            !isReturn &&
+            !tenderPlan &&
+            !paymentAttempt &&
+            (!checkout || effectivePaymentMethod === 'cash') &&
+            effectivePaymentMethod !== 'gift_card' &&
+            !hasGiftCardItem &&
+            requestedCredit > 0
+          if (isLegacySingleTenderSale) {
+            const remainingBill = subMoney(tenderTotal, cashCardAmount, currency)
+            if (compareMoney(remainingBill, '0', currency) <= 0) {
+              creditUsed = 0
+            } else if (compareMoney(requestedCredit, remainingBill, currency) > 0) {
+              creditUsed = moneyNumber(remainingBill, currency)
+            }
+          }
           // The deposit of the appointment is money of the customer that was
           // collected before the sale: it is part of what was paid.
           const totalPaid = moneyNumber(addMoney(addMoney(cashCardAmount, creditUsed, currency), appliedDeposit, currency), currency)
@@ -2424,6 +2481,14 @@ export async function POST(request: NextRequest) {
             total: moneyText(totalAmount, currency), depositApplied: moneyText(appliedDeposit, currency),
             credit: moneyText(creditUsed, currency), currency,
             points: loyaltyPointsRedeemed ?? 0,
+            orderId: restaurant?.order.id ?? restaurantOrderId ?? undefined,
+            ...(restaurant && !part && restaurant.service.available ? {
+              serviceAmount: restaurant.service.amount,
+              serviceBase: restaurant.service.base,
+              serviceRateBps: restaurant.service.rateBps ?? undefined,
+              servicePolicyRevision: restaurant.service.policyRevision !== null ? String(restaurant.service.policyRevision) : undefined,
+              serviceRemovalId: restaurant.service.removalId ?? undefined,
+            } : {}),
             legs: tenderPlan?.tenders ?? [{
               method: effectivePaymentMethod, amount: moneyText(cashCardAmount, currency), giftCardId,
             }],
@@ -2467,7 +2532,7 @@ export async function POST(request: NextRequest) {
 
           // Store credit can only be used or added against a customer account; without one the
           // payment would be recorded but never debited (or the overpayment would vanish)
-          if (!customerId && (creditUsed > 0 || (addOverpaymentToCredit && overpayment > 0))) {
+          if (!customerId && (requestedCredit > 0 || (addOverpaymentToCredit && overpayment > 0))) {
             return NextResponse.json({ error: 'A customer is required to use or add store credit' }, { status: 400 })
           }
 
@@ -2845,7 +2910,16 @@ export async function POST(request: NextRequest) {
             let originalLoyaltySaleTotal = '0'
             let allOriginalLinesReturned = false
             let priorLoyaltyReturns: { id: string; total: string; subtotal?: string | null; discountAmount?: string | null;
-              deliveryFeeCharged?: string | null }[] = []
+              deliveryFeeCharged?: string | null; taxBreakdown?: unknown; serviceAmount?: string | null }[] = []
+            // Station 5.2: the stored service evidence of the original invoice
+            // and the service reversal of this return. The commercial
+            // entitlement is settled before any historical GL lookup.
+            let returnServiceEvidence: ReturnType<typeof originalServiceChargeEvidence> | null = null
+            let returnServiceReversal = roundMoney('0', currency)
+            let returnServiceEligibleReturned = roundMoney('0', currency)
+            let returnServicePosting: Awaited<ReturnType<typeof resolveServiceChargeReturnPosting>> | null = null
+            let originalInvoiceNo: string | null = null
+            let returnHadServiceSnapshot = false
             // Station 4.11 (Carbon round 4, finding 1): the total of the returns
             // that were already posted against the sale. The share of a return
             // that goes back to the deposit is a share of the goods that came
@@ -3183,7 +3257,8 @@ export async function POST(request: NextRequest) {
 
               const existingReturns = await withScopeElevated(tx, () => tx
                 .select({ id: sales.id, total: sales.total, subtotal: sales.subtotal, discountAmount: sales.discountAmount,
-                  taxBreakdown: sales.taxBreakdown, deliveryFeeCharged: sales.deliveryFeeCharged })
+                  taxBreakdown: sales.taxBreakdown, deliveryFeeCharged: sales.deliveryFeeCharged,
+                  serviceAmount: sales.serviceAmount })
                 .from(sales)
                 .where(and(
                   eq(sales.tenantId, session.user.tenantId),
@@ -3287,6 +3362,55 @@ export async function POST(request: NextRequest) {
                   eq(saleItems.saleId, returnAgainst),
                   eq(saleItems.tenantId, session.user.tenantId),
                 ))
+
+              // Station 5.2: the stored service evidence of the original
+              // invoice is read from its single service_charge line. The
+              // commercial entitlement of a return depends on it and never on
+              // the current policy, the current rate or a historical GL posting.
+              originalInvoiceNo = originalSale.invoiceNo
+              returnHadServiceSnapshot = originalSale.serviceAmount !== null ||
+                originalSale.serviceRateBps !== null || originalSale.servicePolicyRevision !== null ||
+                originalSale.serviceBase !== null
+              const serviceEvidence = originalServiceChargeEvidence({
+                originalSale: {
+                  servicePolicyRevision: originalSale.servicePolicyRevision,
+                  serviceRateBps: originalSale.serviceRateBps,
+                  serviceBase: originalSale.serviceBase,
+                  serviceAmount: originalSale.serviceAmount,
+                  serviceRemovalId: originalSale.serviceRemovalId,
+                },
+                originalLines: originalSaleItems,
+                currency,
+              })
+              returnServiceEvidence = serviceEvidence
+              const submittedService = parsed.data.serviceAmount !== undefined
+                ? absMoney(parsed.data.serviceAmount, currency)
+                : null
+              if (submittedService !== null && compareMoney(submittedService, '0', currency) > 0 &&
+                  !serviceEvidence.hasPositiveService) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'Service charge not allowed', code: 'SERVICE_CHARGE_INELIGIBLE' },
+                    { status: 400 },
+                  ),
+                }
+              }
+              const priorServiceReversalsText = sumPriorServiceReversals(existingReturns, currency)
+              const remainingServiceRaw = subMoney(serviceEvidence.originalService, priorServiceReversalsText, currency)
+              const remainingServiceText = compareMoney(remainingServiceRaw, '0', currency) > 0
+                ? remainingServiceRaw
+                : roundMoney('0', currency)
+              // AC-031/AC-085: an excess service refund is refused with its
+              // own code before the fully-returned refusal of the amount.
+              if (submittedService !== null && compareMoney(submittedService, '0', currency) > 0 &&
+                  compareMoney(submittedService, remainingServiceText, currency) > 0) {
+                return {
+                  errorResponse: NextResponse.json(
+                    { error: 'Requested service reversal exceeds remaining entitlement', code: 'SERVICE_CHARGE_REFUND_EXCEEDED' },
+                    { status: 409 },
+                  ),
+                }
+              }
 
               // Station 4.3: the gift cards of the original sale. The block on
               // a gift card applies to the line the return comes from, not only
@@ -3698,6 +3822,9 @@ export async function POST(request: NextRequest) {
                 // the return that takes the last line, the way the ordinary
                 // return gives it back.
                 originalDeliveryFee: includedDeliveryFee(originalSale),
+                // Station 5.2: the stored service of the original invoice is
+                // read on both sides of the proportion of the points.
+                originalService: serviceEvidence.hasPositiveService ? serviceEvidence.originalService : null,
                 currency,
               })
               // The points of the sale are restored (and the points it earned
@@ -3751,6 +3878,56 @@ export async function POST(request: NextRequest) {
                 }
               }
 
+              // Station 5.2 (D4): the commercial service entitlement of the
+              // return comes from the stored service line of the original
+              // invoice. It is settled before any historical GL lookup: a
+              // missing original posting never refuses the return.
+              let serviceReversalText = roundMoney('0', currency)
+              let serviceEligibleReturnedText = roundMoney('0', currency)
+              const splitService = splitReturnService(computedReturn)
+              if (returnPart && splitService) {
+                serviceReversalText = splitService.serviceReversal
+                serviceEligibleReturnedText = splitService.serviceEligibleReturned
+              } else if (serviceEvidence.hasPositiveService) {
+                const entitlement = serviceChargeEntitlementForReturn({
+                  evidence: serviceEvidence,
+                  originalLines: originalSaleItems,
+                  priorReturnLines: existingReturnItems,
+                  currentReturnLines: computedReturn.amount.lines.map((line) => line.expanded),
+                  priorReversals: priorServiceReversalsText,
+                  currency,
+                })
+                serviceReversalText = entitlement.currentReversal
+                serviceEligibleReturnedText = entitlement.eligibleReturnedAfter
+              }
+              returnServiceReversal = serviceReversalText
+              returnServiceEligibleReturned = serviceEligibleReturnedText
+              if (submittedService !== null) {
+                if (compareMoney(submittedService, serviceReversalText, currency) > 0) {
+                  return {
+                    errorResponse: NextResponse.json(
+                      { error: 'Requested service reversal exceeds remaining entitlement', code: 'SERVICE_CHARGE_REFUND_EXCEEDED' },
+                      { status: 409 },
+                    ),
+                  }
+                }
+                if (compareMoney(submittedService, serviceReversalText, currency) < 0) {
+                  return {
+                    errorResponse: NextResponse.json(
+                      { error: 'Service charge mismatch', code: 'SERVICE_CHARGE_MISMATCH' },
+                      { status: 409 },
+                    ),
+                  }
+                }
+              }
+              if (serviceEvidence.hasPositiveService) {
+                returnServicePosting = await resolveServiceChargeReturnPosting(tx, session.user.tenantId, {
+                  originalSaleId: originalSale.id,
+                  originalServiceLineId: serviceEvidence.serviceLineId,
+                  originalServiceAmount: serviceEvidence.originalService,
+                })
+              }
+
               allOriginalLinesReturned = computedReturn.allOriginalLinesReturned
               // The delivery fee of the original sale comes back only with the
               // return that takes the last line, the way the ordinary return
@@ -3783,11 +3960,23 @@ export async function POST(request: NextRequest) {
               // goods of the sale and the delivery fee it charged, against the
               // goods that came back and the fee that came back with them. The
               // fee is refunded only by the return that takes the last line.
-              loyaltyLineBaseText = splitGoods?.goodsBase ?? addMoney(originalLineTotalText, originalDeliveryFee, currency)
+              // Station 5.2: the points proportion stays on goods and delivery
+              // fee only; the service charge is a financial classification and
+              // is not part of the points basis.
+              const goodsOriginalLineTotal = lineTotalOf({
+                subtotal: originalSale.subtotal,
+                discountAmount: originalSale.discountAmount,
+                taxBreakdown: originalSale.taxBreakdown,
+              }, currency)
+              loyaltyLineBaseText = splitGoods?.goodsBase ?? addMoney(goodsOriginalLineTotal, originalDeliveryFee, currency)
               loyaltyLineReturnedText = splitGoods?.goodsReturned ?? sumMoney(
                 [
                   ...priorLoyaltyReturns.map((row) => addMoney(
-                    lineTotalOf(row, currency),
+                    lineTotalOf({
+                      subtotal: row.subtotal,
+                      discountAmount: row.discountAmount,
+                      taxBreakdown: row.taxBreakdown,
+                    }, currency),
                     includedDeliveryFee({ deliveryFeeCharged: row.deliveryFeeCharged ?? null }),
                     currency,
                   )),
@@ -3795,6 +3984,28 @@ export async function POST(request: NextRequest) {
                 ],
                 currency,
               )
+              // Station 5.2: a partial ordinary return of an invoice with a
+              // stored service line adds the service reversal of this return
+              // to its commercial amount, capped at what is left of the
+              // original invoice. A full return already settles the remaining
+              // balance that includes the residual service, and a loyalty
+              // return lets loyaltyReturnMoney read the service on both sides.
+              if (!returnPart && !loyaltyProportionApplies && serviceEvidence.hasPositiveService &&
+                  !allOriginalLinesReturned && compareMoney(serviceReversalText, '0', currency) > 0) {
+                const priorReturnedTotals = sumMoney(
+                  existingReturns.map((row) => absMoney(row.total, currency)),
+                  currency,
+                )
+                const remainingOriginalTotal = subMoney(
+                  moneyText(originalSale.total, currency),
+                  priorReturnedTotals,
+                  currency,
+                )
+                const withService = addMoney(returnTotalText, serviceReversalText, currency)
+                returnTotalText = compareMoney(withService, remainingOriginalTotal, currency) > 0
+                  ? remainingOriginalTotal
+                  : withService
+              }
               if (loyaltyProportionApplies) {
                 // Station 3.4 (loyalty returns): the money the customer gets
                 // back is what he really paid for the goods that come back:
@@ -3806,7 +4017,7 @@ export async function POST(request: NextRequest) {
                   basis: loyaltyBasis,
                   priorReturnedLineTotals: priorLoyaltyReturns.map((row) => lineTotalOf(row, currency)),
                   priorReturnedMoney: priorLoyaltyReturns.map((row) => moneyText(row.total, currency)),
-                  returnedLineTotal: returnedLineTotalText,
+                  returnedLineTotal: addMoney(returnedLineTotalText, serviceReversalText, currency),
                   allOriginalLinesReturned,
                   currency,
                 }).money
@@ -4113,9 +4324,7 @@ export async function POST(request: NextRequest) {
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
-              deliveryFeeCharged: isReturn
-                ? refundedDeliveryFee
-                : restaurant?.order.orderType === 'delivery' ? saleDeliveryFee : null,
+              deliveryFeeCharged: isReturn ? refundedDeliveryFee : saleDeliveryFee ?? null,
               // The tip this invoice charged, recorded on the invoice itself. A
               // return settles an earlier invoice and has no tip of its own.
               tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),
@@ -4146,16 +4355,38 @@ export async function POST(request: NextRequest) {
               workOrderId: workOrderId || null,
               restaurantOrderId: returnPart?.restaurantOrderId ?? restaurantOrderId ?? null,
               restaurantBillPartId:part?.id??returnPart?.restaurantBillPartId??null,
-              ...(part && {
+              ...(restaurant && part && {
                 restaurantPartNo:part.partNo,restaurantPartCount:part.count,restaurantPartMode:part.mode,
                 restaurantAllocatedTotal:part.total,restaurantAllocatedTip:part.tipAmount,restaurantAddedTip:part.addedTip,
                 restaurantLoyaltyReduction:salonLoyaltyRedeemed,
                 restaurantReceiptEvidence:{loyaltyReduction:salonLoyaltyRedeemed,lines:part.lines.map(l=>({
                   id:l.id,source:l.restaurantOrderItemId,numerator:l.quantityNumerator,denominator:l.quantityDenominator,
-                  gross:l.grossAmount,discount:l.discountAmount,tax:l.taxAmount,total:l.total
-                }))}
+                  gross:l.grossAmount,discount:l.discountAmount,tax:l.taxAmount,total:l.total,
+                  ...(restaurant.service.available ? {serviceEligibleBase:l.serviceEligibleBase??'0.000'} : {})
+                })),
+                ...(restaurant.service.available ? (splitPartServiceEvidence(restaurant.order,part,part.lines,currency)??{}) : {})}
               }),
               ...restaurant?.snapshot,
+              ...(restaurant ? (part
+                ? splitPartServiceSaleHeader(restaurant.order, part, part.lines, currency)
+                : serviceChargeSaleHeader(restaurant.service, restaurant.order)) : {}),
+              // Station 5.2: the linked return mirrors the stored service
+              // evidence of the original invoice: the reversal is a positive
+              // magnitude on the header, the eligible returned value is stored
+              // as the base, and the posting basis and exception marker record
+              // the historical posting disposition of this return.
+              ...(isReturn && returnAgainst && returnServiceEvidence?.hasPositiveService ? {
+                servicePolicyRevision: returnServiceEvidence.originalPolicyRevision,
+                serviceRateBps: returnServiceEvidence.originalRateBps,
+                serviceBase: returnServiceEligibleReturned,
+                serviceAmount: returnServiceReversal,
+                serviceRemovalId: returnServiceEvidence.originalRemovalId,
+                serviceReturnPostingBasis: returnServicePosting?.postingBasis ?? null,
+                ...(returnServicePosting?.exception && returnServicePosting.marker ? {
+                  servicePostingException: returnServicePosting.marker,
+                  servicePostingEvidenceStatus: returnServicePosting.evidenceStatus,
+                } : {}),
+              } : {}),
               // Station 4.5: the marks of the invoice (section 2.2).
               salonPostingEpoch: salonActivation === null ? 0 : 1,
               salonPostingWriter: salonActivation === null ? null : 'pos',
@@ -4227,6 +4458,35 @@ export async function POST(request: NextRequest) {
                 ? `Processed return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`
                 : generateActivityDescription('create', 'sale', newSale.invoiceNo),
             })
+
+            // Station 5.2 (T078, plan §1.8): the durable accounting exception
+            // of a linked return whose original service posting is missing or
+            // unusable is written once in the same transaction as the return.
+            if (isReturn && returnAgainst && returnServiceEvidence?.hasPositiveService &&
+                returnServicePosting?.exception && returnServicePosting.marker) {
+              const evidenceStatus: 'missing' | 'unusable' =
+                returnServicePosting.evidenceStatus === 'unusable' ? 'unusable' : 'missing'
+              const postingBasis: 'current_income_mapping' | 'posting_disabled' =
+                returnServicePosting.postingBasis === 'current_income_mapping'
+                  ? 'current_income_mapping'
+                  : 'posting_disabled'
+              await logServiceChargePostingExceptionTx(tx, {
+                tenantId: session.user.tenantId,
+                userId,
+                returnId: newSale.id,
+                returnInvoiceNo: newSale.invoiceNo,
+                branchId: newSale.branchId ?? operationBranchId ?? null,
+                currency,
+                originalSaleId: returnAgainst,
+                originalInvoiceNumber: originalInvoiceNo ?? '',
+                originalServiceLineId: returnServiceEvidence.serviceLineId,
+                originalServiceAmount: returnServiceEvidence.originalService,
+                refundedServiceAmount: returnServiceReversal,
+                evidenceStatus,
+                postingBasis,
+                autoPostSales: returnServicePosting.autoPostSales,
+              })
+            }
 
             // The work order is invoiced in the same transaction as the sale: a work order
             // that is not invoiced with its sale must not be invoiced at all.
@@ -4367,6 +4627,9 @@ export async function POST(request: NextRequest) {
               taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
               total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
               ...restaurant?.ordered[cartItem.cartIndex]?.fields,
+              // Station 5.2: a return of an invoice with a stored service
+              // line classifies its merchandise lines as goods.
+              ...(isReturn && returnServiceEvidence?.hasPositiveService ? { lineKind: 'goods' as const } : {}),
               ...(returnPart && splitReturnFields(partSources,cartItem.originalSaleItemId,restored)),
               serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
               // Station 4.3: a return line keeps the line of the original sale
@@ -4442,6 +4705,32 @@ export async function POST(request: NextRequest) {
                 freshHolds,
               })
             }
+
+          // Station 5.2: the single positive service_charge line of a restaurant
+          // invoice. It is not merchandise: no stock, serial, product quantity or
+          // commission reads it.
+          if (restaurant && (part
+            ? compareMoney(part.serviceAmount ?? '0', '0', currency) > 0
+            : hasPositiveServiceCharge(restaurant.service))) {
+            await tx.insert(saleItems).values(serviceChargeSaleItemValues({
+              tenantId: session.user.tenantId, saleId: newSale.id,
+              amount: part ? part.serviceAmount ?? '0' : restaurant.service.amount,
+            }))
+          }
+
+          // Station 5.2: the single service_charge line of a linked return.
+          // It points at the original invoice's service line and carries the
+          // positive reversal magnitude as its negative return-line amount.
+          const returnServiceLineId = returnServiceEvidence?.serviceLineId ?? null
+          if (isReturn && returnAgainst && returnServiceEvidence?.hasPositiveService &&
+              returnServiceLineId && compareMoney(returnServiceReversal, '0', currency) > 0) {
+            await tx.insert(saleItems).values(serviceChargeReturnSaleItemValues({
+              tenantId: session.user.tenantId,
+              saleId: newSale.id,
+              amount: returnServiceReversal,
+              originalSaleItemId: returnServiceLineId,
+            }))
+          }
 
           // Station 3.4, fix round 7: the part of every receipt that
           // settled the invoice. The gross amount of the row stays what the
@@ -5399,6 +5688,22 @@ export async function POST(request: NextRequest) {
                   actorId: userId, now: new Date(), currency,
                 })
               }
+              // Station 5.2: the accepted service of the invoice or the actual
+              // service reversal of the return is passed to the voucher. A
+              // legacy invoice without any service snapshot passes nothing and
+              // keeps its legacy voucher shape.
+              const saleServicePosting: string | undefined = isReturn
+                ? (returnServiceEvidence?.hasPositiveService
+                    ? returnServiceReversal
+                    : (returnHadServiceSnapshot ? roundMoney('0', currency) : undefined))
+                : (restaurant
+                    ? (part
+                        ? (part.serviceAmount ?? undefined)
+                        : (restaurant.service.available ? restaurant.service.amount : undefined))
+                    : undefined)
+              const originalServicePosting = isReturn
+                ? (returnServicePosting?.originalPosting ?? null)
+                : null
               if (tenderPlan) {
                 await postSaleVoucherToGL({
                   splitInvoice:Boolean(part||returnPart),
@@ -5424,8 +5729,11 @@ export async function POST(request: NextRequest) {
                   costCenterId: costCenterId || null,
                   taxBreakdown: txTaxBreakdown ?? null,
                   isReturn,
+                  serviceAmount: saleServicePosting,
+                  originalServicePosting,
                 })
-              } else if (regularTotal > 0 || hasDeliveryFee || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0)) {
+              } else if (regularTotal > 0 || hasDeliveryFee || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0) ||
+                compareMoney(saleServicePosting ?? '0', '0', currency) > 0) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the
                 // tenders settle. It never goes below zero.
@@ -5490,6 +5798,8 @@ export async function POST(request: NextRequest) {
                   isReturn,
                   costCenterId: costCenterId || null,
                   taxBreakdown: txTaxBreakdown ?? undefined,
+                  serviceAmount: saleServicePosting,
+                  originalServicePosting,
                 })
               }
 
@@ -5774,6 +6084,9 @@ export async function POST(request: NextRequest) {
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
     if (error instanceof AbortWrite) return error.response
+    if (error instanceof ServiceChargeMismatch) {
+      return NextResponse.json({ error: 'Service charge mismatch', code: error.message }, { status: 409 })
+    }
 
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.
@@ -5879,11 +6192,11 @@ export async function POST(request: NextRequest) {
     // Station 4.5: a refusal of the commission posting. The transaction was
     // rolled back with everything it wrote.
     if (error instanceof SalonPostingError) {
-      if (error.code === 'NO_PLAN') {
+      if (error.code === 'NO_PLAN' || error.code === 'NO_SALARY') {
         return NextResponse.json({
           error: error.message,
-          code: 'NO_PLAN',
-          reason: 'NO_PLAN',
+          code: error.code,
+          reason: error.code,
           lineId: error.details.lineId ?? null,
           userId: error.details.userId ?? null,
         }, { status: 409 })

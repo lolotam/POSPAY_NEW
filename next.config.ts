@@ -33,6 +33,7 @@ const nextConfig: NextConfig = {
   env: {
     APP_VERSION: packageJson.version,
   },
+  serverExternalPackages: ['pdfkit'],
   // Restrict image optimization to known domains
   images: {
     remotePatterns: [

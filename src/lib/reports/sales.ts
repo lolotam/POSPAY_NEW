@@ -155,6 +155,10 @@ async function tenderAmountsByMethodForScope(
   return [...byDayAndMethod.values()]
 }
 
+// Aggregate once per invoice, before tender or item joins. Return fees store magnitudes.
+const netDeliveryFees = () => sql<string>`coalesce(sum(case when ${sales.isReturn}
+  then -${sales.deliveryFeeCharged} else ${sales.deliveryFeeCharged} end), 0)`
+
 export async function getSalesSummary(
   db: DbInstance,
   tenantId: string,
@@ -188,6 +192,7 @@ export async function getSalesSummary(
 
   // Totals
   const [totals] = await db.select({
+    deliveryFees: netDeliveryFees(),
     splitIssued:sql<string>`coalesce(sum(${sales.total}) filter(where not ${sales.isReturn} and ${sales.restaurantBillPartId} is not null),0)`,
     splitReturned:sql<string>`coalesce(sum(${sales.total}) filter(where ${sales.isReturn} and ${sales.restaurantBillPartId} is not null),0)`,
     splitAllocated:sql<string>`coalesce(sum(${sales.restaurantAllocatedTotal}) filter(where not ${sales.isReturn}),0)`,
@@ -197,6 +202,8 @@ export async function getSalesSummary(
     totalReturns: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.total} AS numeric) ELSE 0 END), 0)`,
     orderCount: sql<number>`COUNT(CASE WHEN ${sales.isReturn} = false THEN 1 END)::int`,
     returnCount: sql<number>`COUNT(CASE WHEN ${sales.isReturn} = true THEN 1 END)::int`,
+    serviceGross: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+    serviceReversed: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
   })
     .from(sales)
     .where(and(
@@ -226,6 +233,7 @@ export async function getSalesSummary(
     .where(and(eq(refunds.tenantId,tenantId),branchFilter(scope,refunds.branchId),
       gte(refunds.createdAt,rangeStart),lte(refunds.createdAt,rangeEnd)))
   const splitBalances={splitReceivable,splitUnissued:open.amount,splitUnissuedCount:open.count,
+    deliveryFees: moneyText(totals.deliveryFees, currency),
     splitRefunded:refunded.amount,splitRefundCount:refunded.count}
 
   // Money: the net sales and the average order value are rounded at the tenant's
@@ -233,6 +241,11 @@ export async function getSalesSummary(
   const totalSales = moneyNumber(totals.totalSales, currency)
   const totalReturns = moneyNumber(totals.totalReturns, currency)
   const netSales = moneyNumber(subMoney(totals.totalSales, totals.totalReturns, currency), currency)
+  // Station 5.2: service is read once per invoice from its stored header, never
+  // joined to tenders or items. A linked return reverses service on its own date.
+  const serviceGross = moneyNumber(totals.serviceGross, currency)
+  const serviceReversed = moneyNumber(totals.serviceReversed, currency)
+  const serviceNet = moneyNumber(subMoney(totals.serviceGross, totals.serviceReversed, currency), currency)
   const avgOrderValue = totals.orderCount > 0
     ? moneyNumber(mulDivMoney(netSales, 1, totals.orderCount, currency), currency)
     : 0
@@ -306,14 +319,45 @@ export async function getSalesSummary(
       scope,
     )
 
-    const rows = [...new Set([...byMethod.keys(), ...returnsByMethod.keys()])].map((method) => {
+    // Station 5.2: service is attributed once per invoice through the method
+    // stored on its header, so the rows add up to the summary figure.
+    const serviceRows = await db
+      .select({
+        method: sales.paymentMethod,
+        gross: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+        reversed: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+      })
+      .from(sales)
+      .where(and(
+        eq(sales.tenantId, tenantId),
+        gte(sales.createdAt, rangeStart),
+        lte(sales.createdAt, rangeEnd),
+        sql`${sales.status} != 'void'`,
+        branchCondition,
+      ))
+      .groupBy(sales.paymentMethod)
+
+    const serviceByMethod = new Map<string, { gross: string; reversed: string }>()
+    for (const row of serviceRows) {
+      const method = row.method ?? ''
+      serviceByMethod.set(method, {
+        gross: moneyText(row.gross, currency),
+        reversed: moneyText(row.reversed, currency),
+      })
+    }
+
+    const rows = [...new Set([...byMethod.keys(), ...returnsByMethod.keys(), ...serviceByMethod.keys()])].map((method) => {
       const value = byMethod.get(method) ?? { amount: roundMoney('0', currency), orderCount: 0 }
       const returnsAmount = returnsByMethod.get(method) ?? roundMoney('0', currency)
+      const service = serviceByMethod.get(method) ?? { gross: '0', reversed: '0' }
       return {
         group: method,
         totalSales: moneyNumber(value.amount, currency),
         totalReturns: moneyNumber(returnsAmount, currency),
         netSales: moneyNumber(subMoney(value.amount, returnsAmount, currency), currency),
+        serviceGross: moneyNumber(service.gross, currency),
+        serviceReversed: moneyNumber(service.reversed, currency),
+        serviceNet: moneyNumber(subMoney(service.gross, service.reversed, currency), currency),
         orderCount: value.orderCount,
       }
     })
@@ -330,6 +374,9 @@ export async function getSalesSummary(
           subMoney(uncollected.salesAmount, uncollected.returnsAmount, currency),
           currency,
         ),
+        serviceGross: 0,
+        serviceReversed: 0,
+        serviceNet: 0,
         orderCount: uncollected.orderCount,
       })
     }
@@ -341,6 +388,9 @@ export async function getSalesSummary(
         netSales,
         avgOrderValue,
         ...splitBalances,splitIssued:totals.splitIssued,splitReturned:totals.splitReturned,splitAllocated:totals.splitAllocated,splitAddedTips:totals.splitAddedTips,splitLoyalty:totals.splitLoyalty,
+        serviceGross,
+        serviceReversed,
+        serviceNet,
         orderCount: totals.orderCount,
         returnCount: totals.returnCount,
       },
@@ -383,6 +433,8 @@ export async function getSalesSummary(
     group: groupExpr.as('group_key'),
     totalSales: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.total} AS numeric) ELSE 0 END), 0)`,
     totalReturns: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.total} AS numeric) ELSE 0 END), 0)`,
+    serviceGross: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+    serviceReversed: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
     orderCount: sql<number>`COUNT(CASE WHEN ${sales.isReturn} = false THEN 1 END)::int`,
   })
     .from(sales)
@@ -403,6 +455,9 @@ export async function getSalesSummary(
       netSales,
       avgOrderValue,
       ...splitBalances,splitIssued:totals.splitIssued,splitReturned:totals.splitReturned,splitAllocated:totals.splitAllocated,splitAddedTips:totals.splitAddedTips,splitLoyalty:totals.splitLoyalty,
+        serviceGross,
+        serviceReversed,
+        serviceNet,
         orderCount: totals.orderCount,
       returnCount: totals.returnCount,
     },
@@ -413,6 +468,9 @@ export async function getSalesSummary(
       totalSales: moneyNumber(row.totalSales, currency),
       totalReturns: moneyNumber(row.totalReturns, currency),
       netSales: moneyNumber(subMoney(row.totalSales, row.totalReturns, currency), currency),
+      serviceGross: moneyNumber(row.serviceGross, currency),
+      serviceReversed: moneyNumber(row.serviceReversed, currency),
+      serviceNet: moneyNumber(subMoney(row.serviceGross, row.serviceReversed, currency), currency),
       orderCount: row.orderCount,
     })),
   }
@@ -443,18 +501,32 @@ function financialQuantity(mills:string,shares:[string,string][]|null,exact=fals
   return sign*Number((absolute*BigInt(2000)+d)/(BigInt(2)*d))/1000
 }
 
+export interface SalesByItemRow {
+  itemId: string | null
+  itemName: string | null
+  sku: string
+  qtySoldExact: string
+  qtyReturnedExact: string
+  qtySold: number
+  qtyReturned: number
+  revenue: number
+  avgPrice: number
+}
+
 export async function getSalesByItem(
   db: DbInstance,
   tenantId: string,
   filters: { fromDate: string; toDate: string; categoryId?: string },
   currency: string,
   scope: BranchScope
-) {
+): Promise<SalesByItemRow[]> {
   const conditions = [
     eq(saleItems.tenantId, tenantId),
     gte(sales.createdAt, new Date(filters.fromDate)),
     lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
     sql`${sales.status} != 'void'`,
+    // Station 5.2: a dedicated service line is not merchandise.
+    sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
   ]
   // The sale carries the branch it was made at, so the scope of the person
   // is the filter of the rows (station 1.9b, B2).
@@ -543,31 +615,63 @@ export async function getSalesByCustomer(
 export async function getDailySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; timeZone?: string },
   currency: string,
   scope: BranchScope
 ) {
+  // The days of the report are the days of the tenant, not of the server.
+  const requestedZone = filters.timeZone ?? FALLBACK_TIME_ZONE
+  const timeZone = isValidTimeZone(requestedZone) ? requestedZone : FALLBACK_TIME_ZONE
+  const { start: rangeStart, end: rangeEnd } = zonedDayBounds(filters.fromDate, filters.toDate, timeZone)
+  const zoneLiteral = sql.raw(`'${timeZone.replace(/'/g, "''")}'`)
+  const localCreatedAt = sql`((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${zoneLiteral})`
+  const localDate = sql`TO_CHAR(${localCreatedAt}, 'YYYY-MM-DD')`
+
+  const issuedTotal = sql`sum(${sales.total}) filter (where not ${sales.isReturn})`
+  const issuedCount = sql`count(*) filter (where not ${sales.isReturn})`
   const data = await db.select({
-    date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
-    totalSales: sql<string>`COALESCE(SUM(CAST(${sales.total} AS numeric)), 0)`,
-    orderCount: sql<number>`COUNT(*)::int`,
-    avgOrder: sql<string>`CASE WHEN COUNT(*) > 0 THEN SUM(CAST(${sales.total} AS numeric)) / COUNT(*) ELSE 0 END`,
+    date: localDate,
+    deliveryFees: netDeliveryFees(),
+    totalSales: sql<string>`coalesce(${issuedTotal}, 0)`,
+    orderCount: sql<number>`(${issuedCount})::int`,
+    avgOrder: sql<string>`coalesce(${issuedTotal} / nullif(${issuedCount}, 0), 0)`,
   })
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, rangeStart),
+      lte(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
-      eq(sales.isReturn, false),
+      sql`(not ${sales.isReturn} or ${sales.deliveryFeeCharged} > 0)`,
       branchFilter(scope, sales.branchId),
     ))
-    .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`)
-    .orderBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`)
+    .groupBy(localDate)
+    .orderBy(localDate)
+
+  // Station 5.2: gross service of the sales and the service reversed by the
+  // linked returns of the same day, each read once from its invoice header.
+  const serviceData = await db.select({
+    date: localDate,
+    gross: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+    reversed: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.serviceAmount} AS numeric) ELSE 0 END), 0)`,
+  })
+    .from(sales)
+    .where(and(
+      eq(sales.tenantId, tenantId),
+      gte(sales.createdAt, rangeStart),
+      lte(sales.createdAt, rangeEnd),
+      sql`${sales.status} != 'void'`,
+      // A day whose only invoices carry no service (ordinary zero-service
+      // sales and zero-fee delivery returns) emits no empty zero row; a day
+      // with positive service gross or reversal keeps its row.
+      sql`CAST(${sales.serviceAmount} AS numeric) > 0`,
+      branchFilter(scope, sales.branchId),
+    ))
+    .groupBy(localDate)
 
   // Get payment breakdown per day
   const paymentData = await db.select({
-    date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
+    date: localDate,
     method: payments.method,
     amount: sql<string>`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0)`,
   })
@@ -575,8 +679,8 @@ export async function getDailySales(
     .innerJoin(sales, eq(payments.saleId, sales.id))
     .where(and(
       eq(payments.tenantId, tenantId),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, rangeStart),
+      lte(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
@@ -588,7 +692,7 @@ export async function getDailySales(
       // (station 1.9b, B2).
       branchFilter(scope, payments.branchId),
     ))
-    .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, payments.method)
+    .groupBy(localDate, payments.method)
 
   // Build payment map
   const paymentMap = new Map<string, Record<string, number>>()
@@ -624,7 +728,7 @@ export async function getDailySales(
 
   // Station 3.4: the cash of a day is counted without the change the sales of
   // that day gave back, with the rule of the shift engine.
-  const changeByDay = await getChangeByDay(db, tenantId, filters, currency)
+  const changeByDay = await getChangeByDay(db, tenantId, { fromDate: filters.fromDate, toDate: filters.toDate, timeZone }, currency, scope)
   for (const [date, change] of changeByDay) {
     const map = paymentMap.get(date)
     if (!map) continue
@@ -632,14 +736,38 @@ export async function getDailySales(
     map.cash = moneyNumber(compareMoney(net, '0', currency) < 0 ? 0 : net, currency)
   }
 
+  // Station 5.2: a day that only carries service reversal still appears so the
+  // signed return is shown on its own date.
+  const serviceMap = new Map<string, { gross: string; reversed: string }>()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return data.map((row: any) => ({
-    date: row.date,
-    totalSales: moneyNumber(row.totalSales, currency),
-    orderCount: row.orderCount,
-    avgOrder: moneyNumber(row.avgOrder, currency),
-    payments: paymentMap.get(row.date) || {},
-  }))
+  for (const row of serviceData as any[]) {
+    serviceMap.set(row.date, {
+      gross: moneyText(row.gross, currency),
+      reversed: moneyText(row.reversed, currency),
+    })
+  }
+  const saleRows = new Map<string, { totalSales: string; orderCount: number; avgOrder: string; deliveryFees: string }>()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const row of data as any[]) {
+    saleRows.set(row.date, { totalSales: row.totalSales, orderCount: row.orderCount, avgOrder: row.avgOrder, deliveryFees: row.deliveryFees })
+  }
+  const dates = [...new Set([...saleRows.keys(), ...serviceMap.keys()])].sort()
+
+  return dates.map((date) => {
+    const row = saleRows.get(date)
+    const service = serviceMap.get(date) ?? { gross: '0', reversed: '0' }
+    return {
+      date,
+      totalSales: moneyNumber(row?.totalSales ?? '0', currency),
+      orderCount: row?.orderCount ?? 0,
+      avgOrder: moneyNumber(row?.avgOrder ?? '0', currency),
+      deliveryFees: moneyText(row?.deliveryFees ?? '0', currency),
+      serviceGross: moneyNumber(service.gross, currency),
+      serviceReversed: moneyNumber(service.reversed, currency),
+      serviceNet: moneyNumber(subMoney(service.gross, service.reversed, currency), currency),
+      payments: paymentMap.get(date) || {},
+    }
+  })
 }
 
 export async function getPaymentCollection(

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { discountTypeSchema } from './common'
 import { validCap } from '@/lib/pos/offline/credit'
 import { orderTypeValues } from './common'
+import { withScheduledServiceGuard } from '@/lib/pos/delivery/scheduling'
 
 export const idleSettings = z.object({
   expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
@@ -40,6 +41,7 @@ export const readyRequest=downloadRequest.extend({manifest:z.string().min(1).max
 export const gapRequest=z.object({gapId:uuid,decisionId:uuid,decision:z.enum(['retire','restore']),reason:z.string().trim().min(1).max(500),
   evidence:z.string().trim().min(1).max(2000),proof:proof.optional(),counters:counters.optional()}).strict()
 import {preparedLine} from './restaurant'
+import {offlineServiceRemoveBody} from './service-charge'
 const header=z.object({orderType:z.enum(orderTypeValues),customerId:uuid.nullish(),tableId:uuid.nullish(),
   deliveryAddress:z.string().max(500).nullish(),deliveryPhone:z.string().max(20).nullish(),deliveryNotes:z.string().max(1000).nullish()}).strict()
 const handoffState=z.enum(['unspecified','handed','not_handed','uncertain'])
@@ -52,7 +54,7 @@ const submission=z.object({batchId:uuid,clientOrderId:uuid,submittedAt:z.string(
  tableName:z.string().nullish(),serverName:z.string().nullish(),history:handoffHistory,
  items:z.array(z.object({restaurantOrderItemId:uuid,itemName:z.string(),notes:z.string().nullish(),quantity:z.number().int().positive(),
  modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()).min(1).max(500)}).strict()
-export const preparedBody=z.discriminatedUnion('operation',[
+const preparedBodyBase=z.discriminatedUnion('operation',[
  z.object({operation:z.literal('kitchen.send'),body:submission}),
  z.object({operation:z.literal('kitchen.handoff'),body:handoffEntry.extend({batchId:uuid})}),
  z.object({operation:z.literal('order.create'),body:header.extend({items:z.array(preparedLine).min(1).max(500)})}),
@@ -60,12 +62,23 @@ export const preparedBody=z.discriminatedUnion('operation',[
  z.object({operation:z.literal('line.add'),body:preparedLine}),
  z.object({operation:z.literal('line.update'),body:z.object({id:uuid,quantity:z.number().int().positive().max(2147483647)}).strict()}),
  z.object({operation:z.literal('line.remove'),body:z.object({id:uuid}).strict()}),
+ // Preserve the signed reason until replay can record its specific domain refusal.
+ z.object({operation:z.literal('service.remove'),body:offlineServiceRemoveBody.extend({reason:z.unknown().optional()})}),
 ])
+export const preparedBody=withScheduledServiceGuard(preparedBodyBase)
+
+// Validate the original envelope before reserving its sequence. Apply this
+// narrower contract only inside the replay savepoint so later uploads proceed.
+export const writableOrder=preparedBody.refine(cmd=>
+ (cmd.operation!=='order.create'&&cmd.operation!=='order.update')||cmd.body.orderType!=='delivery',
+ 'DELIVERY_REQUIRES_ONLINE')
+export const draftEnvelope=proof.extend({grantId:uuid,grant:z.string().min(1).max(8192),
+ currency:z.enum(['KWD','BHD','OMR','SAR','AED','QAR']),draft:z.record(z.string(),z.unknown())})
 
 const sequence=z.string().regex(/^[1-9]\d{0,15}$/).refine(s=>Number.isSafeInteger(Number(s)))
 const digest=z.string().regex(/^[a-f0-9]{64}$/)
 const cashAmount=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
-export const cashBody=z.object({
+const cashBodyBase=z.object({
  allocationId:uuid.optional(),generationId:uuid.optional(),
  automatic:submission.optional(),
  request:z.record(z.string(),z.unknown()),currency:z.enum(['KWD','AED','BHD','OMR','QAR','SAR']),
@@ -73,6 +86,7 @@ export const cashBody=z.object({
  status:z.enum(['received','prepared_uncertain']),offlineReceiptNo:z.string().max(64).regex(/^OFF-[A-F0-9]{8}-[0-9]{8,}$/),
  checkoutId:uuid,startedAt:z.number().int().nonnegative(),method:z.literal('POST'),endpoint:z.literal('/api/sales')
 }).strict()
+export const cashBody=withScheduledServiceGuard(cashBodyBase)
 export const completionBody=z.object({saleId:uuid,status:z.literal('completed'),skipSaleCreation:z.literal(true),expectedUpdatedAt:z.string().datetime()}).strict()
 const terminalFields = z.object({
   method: z.enum(['card','knet']),
@@ -90,6 +104,8 @@ const terminalCheckout = z.object({
   orderType:header.shape.orderType,warehouseId:uuid,posOpeningEntryId:uuid,
   total:cashAmount,subtotal:cashAmount,discount:cashAmount,tax:cashAmount,tipAmount:cashAmount,
   discountType:discountTypeSchema.optional(),discountReason:z.string().max(500).optional(),
+  serviceAmount:cashAmount.optional(),serviceBase:cashAmount.optional(),serviceRateBps:z.number().int().min(0).max(10000).optional(),
+  servicePolicyRevision:z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),serviceRemovalId:uuid.optional(),serviceRemovalActionId:uuid.optional(),
   payments:z.array(z.never()).max(0),
   cartItems:z.array(z.object({
     restaurantOrderItemId:uuid,itemId:uuid,name:z.string().max(500),quantity:z.number().int().positive(),
@@ -114,7 +130,7 @@ export const commandSchema=z.object({
  scope:z.object({tenantId:uuid,branchId:uuid,deviceId:uuid,activityId:uuid,posProfileId:uuid,openingId:uuid,
    userId:uuid,membershipId:uuid.nullable(),warehouseId:uuid}).strict(),
  grantId:uuid,snapshotId:uuid,clientOrderId:uuid,restaurantOrderId:uuid.optional(),
- operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','payment.verify','order.complete']),origin:z.enum(['online','offline']),
+ operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','payment.verify','order.complete','service.remove']),origin:z.enum(['online','offline']),
  dependsOn:z.array(uuid).max(50),baseVersion:z.string().datetime().optional(),capturedAt:z.string().datetime(),
  capture:captureProof.optional(),
  collection:z.object({receivedAt:z.string().datetime(),signature:encoded.length(86)}).strict().optional(),frozen:frozenBatch.optional(),body:z.record(z.string(),z.unknown()),evidence:z.object({manifest:z.string(),prices:z.string()}).strict(),

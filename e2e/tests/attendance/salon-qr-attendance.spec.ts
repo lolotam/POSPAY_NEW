@@ -203,6 +203,9 @@ for (const mode of ['native', 'fallback'] as const) {
     test.setTimeout(90000)
     const hits = await loginAndTrackDecoder(page)
     await page.context().addCookies([{ name: 'pp_locale', value: 'en', url: origin }])
+    const pageOrigin = new URL(page.url()).origin
+    await page.context().grantPermissions(['geolocation'], { origin: pageOrigin })
+    await page.context().setGeolocation({ latitude: 25.2048, longitude: 55.2708, accuracy: 10 })
     await camera(page, mode)
     const action = mode === 'fallback' ? 'clock_out' : 'clock_in'
     if (action === 'clock_out') {
@@ -229,6 +232,7 @@ for (const mode of ['native', 'fallback'] as const) {
     const { reading, ...intent } = JSON.parse(writes[0].body!)
     const replay = JSON.parse(writes[1].body!)
     expect(reading).toEqual(expect.any(Object))
+    expect(reading).toMatchObject({ latitude: 25.2048, longitude: 55.2708, accuracyM: 10, observedAt: expect.any(String) })
     expect(intent).toEqual({
       token, branchId: branch.id, action, ...(action === 'clock_out' && { expectedAttendanceId: 'open' }),
     })

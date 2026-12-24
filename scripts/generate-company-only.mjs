@@ -85,6 +85,7 @@ const PICKER_READ_ROUTES = new Map([
   ['src/app/api/items/route.ts', ['/items', '/stock', '/dashboard']],
   ['src/app/api/vehicle-makes/route.ts', []],
   ['src/app/api/vehicle-models/route.ts', []],
+  ['src/app/api/branches/options/route.ts', []],
   ['src/app/api/notification-templates/route.ts', ['/settings/notifications/templates']],
 ])
 

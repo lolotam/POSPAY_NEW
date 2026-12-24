@@ -37,6 +37,27 @@ import {
   ReferenceUnavailableError,
   type TenantReference,
 } from '@/lib/validation/tenant-references'
+import { parseConversionFactor } from '@/lib/uom/decimal'
+import { uomError } from '@/lib/uom/errors'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { lockItems } from '@/lib/uom/purchase'
+import { resolveItemUnits, type ResolvedItemUnit, type UomQueryable } from '@/lib/uom/resolve'
+import { buildStructuredSnapshot } from '@/lib/uom/snapshot'
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { parseAggregateBaseQuantityMills, parseBaseQuantityText } from '@/lib/uom/quantity'
+
+/**
+ * The exact base-mill balances the parts availability of an invoice is judged
+ * on (audit HIGH #5): the stock of the parts, the persistent reserved_stock
+ * column of the stock rows, the parts of the other active work orders with the
+ * stock-holding estimates, and the alive holds.
+ */
+interface AvailabilityMills {
+  stockMills: Map<string, bigint>
+  reservedColumnMills: Map<string, bigint>
+  persistentMills: Map<string, bigint>
+  heldMills: Map<string, bigint>
+}
 
 // POST convert work order to invoice
 export async function POST(
@@ -67,9 +88,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
     // Execute with RLS tenant context
-    const outcome = await withTenantTransaction(session, async (db) => {
-      const denied = requirePermission(session,'manageWorkOrders')
-      if (denied) return denied
+    const outcome = await withTenantTransaction(session, async (db, client) => {
       // Get work order with services and parts (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: and(
@@ -130,7 +149,12 @@ export async function POST(
       // met on the two locks in the opposite order, and PostgreSQL answered
       // one of them with 40P01.
       const [lockedWorkOrderRow] = await db
-        .select({ id: workOrders.id, customerId: workOrders.customerId })
+        .select({
+          id: workOrders.id,
+          customerId: workOrders.customerId,
+          creditHeld: workOrders.creditHeld,
+          creditCurrency: workOrders.creditCurrency,
+        })
         .from(workOrders)
         .where(and(
           eq(workOrders.id, workOrderId),
@@ -240,10 +264,15 @@ export async function POST(
       // The item of every part is NOT locked with the other references: the
       // lock of an item row comes AFTER the INV counter, the order the sale
       // route follows (the counter, then the items). The item rows are read
-      // without a lock below and locked after the counter.
+      // without a lock below and locked after the counter. The lock that
+      // follows the counter is FOR UPDATE — the mode the inventory prelock of
+      // the same rows takes right after it — so the two locks of one request
+      // never meet as FOR SHARE and then FOR UPDATE, which deadlocked two
+      // invoices that share an item (PostgreSQL answered one of them with
+      // 40P01).
       const itemReferences: TenantReference[] = []
       for (const part of workOrder.parts) {
-        if (part.itemId) itemReferences.push({ kind: 'item', id: part.itemId })
+        if (part.itemId) itemReferences.push({ kind: 'item', id: part.itemId, lock: 'update' })
       }
       const linkedAppointmentRows = await db
         .select({ id: appointments.id })
@@ -283,185 +312,237 @@ export async function POST(
 
       // Issue 8: Verify stock using available stock (currentStock - reservations from OTHER sources)
       // Calculate reserved stock from other work orders, held sales, and estimates (RLS scopes)
-      // Check reservations from other non-invoiced/non-cancelled work orders
-      const workOrderReservedWhere = workOrder.warehouseId
-        ? and(
-            sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
-            eq(workOrders.warehouseId, workOrder.warehouseId),
-            eq(workOrders.tenantId, session.user.tenantId),
-            eq(workOrderParts.tenantId, session.user.tenantId),
-            sql`${workOrders.id} != ${workOrderId}`
-          )
-        : and(
-            sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
-            eq(workOrders.tenantId, session.user.tenantId),
-            eq(workOrderParts.tenantId, session.user.tenantId),
-            sql`${workOrders.id} != ${workOrderId}`
-          )
-
-      const reservedFromOtherWorkOrders = await db
-        .select({
-          itemId: workOrderParts.itemId,
-          reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
-        })
-        .from(workOrderParts)
-        .innerJoin(workOrders, eq(workOrderParts.workOrderId, workOrders.id))
-        .where(workOrderReservedWhere)
-        .groupBy(workOrderParts.itemId)
-
-      // Only count non-expired held sales for stock reservation
-      const heldSalesWhere = workOrder.warehouseId
-        ? and(
-            eq(heldSales.warehouseId, workOrder.warehouseId),
-            eq(heldSales.tenantId, session.user.tenantId),
-            sql`${heldSales.expiresAt} > NOW()`
-          )
-        : and(
-            eq(heldSales.tenantId, session.user.tenantId),
-            sql`${heldSales.expiresAt} > NOW()`
-          )
-
-      const heldSalesData = await db.query.heldSales.findMany({
-        where: heldSalesWhere,
-      })
-
-      const estimatesReservedWhere = workOrder.warehouseId
-        ? and(
-            eq(insuranceEstimates.holdStock, true),
-            eq(insuranceEstimates.warehouseId, workOrder.warehouseId),
-            eq(insuranceEstimates.tenantId, session.user.tenantId),
-            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`
-          )
-        : and(
-            eq(insuranceEstimates.holdStock, true),
-            eq(insuranceEstimates.tenantId, session.user.tenantId),
-            eq(insuranceEstimateItems.tenantId, session.user.tenantId),
-            sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
-            sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
-            // Station 1.9b, review round 2 (finding 3): the reservations of the
-            // estimates of the stock locations of the other branches are not
-            // part of the available stock of a scoped person.
-            warehouseBranchFilter(scopeOf(session), warehouses.branchId)
-          )
-
-      const reservedFromEstimates = await db
-        .select({
-          itemId: insuranceEstimateItems.itemId,
-          reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
-        })
-        .from(insuranceEstimateItems)
-        .innerJoin(insuranceEstimates, eq(insuranceEstimateItems.estimateId, insuranceEstimates.id))
-        .leftJoin(warehouses, and(
-          eq(insuranceEstimates.warehouseId, warehouses.id),
-          eq(warehouses.tenantId, session.user.tenantId),
-        ))
-        .where(estimatesReservedWhere)
-        .groupBy(insuranceEstimateItems.itemId)
-
-      // Build reservation map
-      const reservedMap = new Map<string, number>()
-      for (const r of reservedFromOtherWorkOrders) {
-        reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
-      }
-      for (const held of heldSalesData) {
-        const cartItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-        if (Array.isArray(cartItems)) {
-          for (const item of cartItems) {
-            if (item.itemId) {
-              reservedMap.set(item.itemId, (reservedMap.get(item.itemId) || 0) + (item.quantity || 0))
-            }
-          }
-        }
-      }
-      for (const r of reservedFromEstimates) {
-        if (r.itemId) {
-          reservedMap.set(r.itemId, (reservedMap.get(r.itemId) || 0) + parseFloat(r.reservedQty))
-        }
-      }
-
-      // C2: Verify stock for all parts before invoicing using available stock (RLS scopes)
-      // The stock of EVERY part is read, tracked or not: the check is made
-      // again on the locked rows after the counter, and an item that turned
-      // to a tracked item after the first read needs its stock then.
+      // Audit HIGH #5: every balance below is exact at base mills — the stored
+      // quantities, the persistent reserved_stock column and the held lines are
+      // parsed with the shared parsers, and the repeated demand of one item is
+      // aggregated, so two part lines of the same item never pass on a float
+      // rounding of their sum. The reader is a closure of the handle it reads
+      // on: the check before the counter reads the unlocked connection, and the
+      // recheck under the inventory locks reads the transaction.
       const partItemIds = workOrder.parts
         .filter((part) => part.itemId)
         .map((part) => part.itemId as string)
-      const stockMap = new Map<string, number>()
-      if (partItemIds.length > 0) {
-        if (workOrder.warehouseId) {
-          // Get stock from specific warehouse
-          const stockData = await db
-            .select({
-              itemId: warehouseStock.itemId,
-              totalStock: sql<string>`COALESCE(${warehouseStock.currentStock}, '0')`,
-            })
-            .from(warehouseStock)
-            .where(
-              and(
-                eq(warehouseStock.warehouseId, workOrder.warehouseId),
-                eq(warehouseStock.tenantId, session.user.tenantId),
-                sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`
+
+      const readAvailabilityMills = async (handle: TenantDb): Promise<AvailabilityMills> => {
+        const stockMills = new Map<string, bigint>()
+        const reservedColumnMills = new Map<string, bigint>()
+        const persistentMills = new Map<string, bigint>()
+        const heldMills = new Map<string, bigint>()
+        const tenantId = session.user.tenantId
+
+        // The stock of EVERY part is read, tracked or not: the check is made
+        // again on the locked rows after the counter, and an item that turned
+        // to a tracked item after the first read needs its stock then.
+        if (partItemIds.length > 0) {
+          if (workOrder.warehouseId) {
+            // Get stock from specific warehouse
+            const stockData = await handle
+              .select({
+                itemId: warehouseStock.itemId,
+                currentStock: sql<string>`COALESCE(${warehouseStock.currentStock}, '0')`,
+                reservedStock: sql<string>`COALESCE(${warehouseStock.reservedStock}, '0')`,
+              })
+              .from(warehouseStock)
+              .where(
+                and(
+                  eq(warehouseStock.warehouseId, workOrder.warehouseId),
+                  eq(warehouseStock.tenantId, tenantId),
+                  sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`
+                )
               )
-            )
 
-          for (const s of stockData) {
-            stockMap.set(s.itemId, parseFloat(s.totalStock))
-          }
-        } else {
-          // No warehouse assigned - aggregate stock across all warehouses (fallback).
-          //
-          // Station 1.9b, review round 2 (finding 3): a scoped person reads the
-          // warehouses of their own branches only, so the stock of the other
-          // branches neither allows the invoice nor reaches the answer.
-          const stockData = await db
-            .select({
-              itemId: warehouseStock.itemId,
-              totalStock: sql<string>`COALESCE(SUM(CAST(${warehouseStock.currentStock} AS DECIMAL)), 0)`,
-            })
-            .from(warehouseStock)
-            .leftJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
-            .where(and(
-              eq(warehouseStock.tenantId, session.user.tenantId),
-              sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`,
-              warehouseBranchFilter(scopeOf(session), warehouses.branchId)
-            ))
-            .groupBy(warehouseStock.itemId)
+            for (const s of stockData) {
+              stockMills.set(s.itemId.toLowerCase(), parseBaseQuantityText(s.currentStock).mills)
+              reservedColumnMills.set(s.itemId.toLowerCase(), parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
+            }
+          } else {
+            // No warehouse assigned - aggregate stock across all warehouses (fallback).
+            //
+            // Station 1.9b, review round 2 (finding 3): a scoped person reads the
+            // warehouses of their own branches only, so the stock of the other
+            // branches neither allows the invoice nor reaches the answer.
+            // Every row is validated by itself (the single-row storage bound) and
+            // the sums accumulate as unbounded bigints, so a sum of many rows
+            // never fails the bound of one row.
+            const stockData = await handle
+              .select({
+                itemId: warehouseStock.itemId,
+                currentStock: warehouseStock.currentStock,
+                reservedStock: warehouseStock.reservedStock,
+              })
+              .from(warehouseStock)
+              .leftJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, tenantId)))
+              .where(and(
+                eq(warehouseStock.tenantId, tenantId),
+                sql`${warehouseStock.itemId} IN (${sql.join(partItemIds.map(id => sql`${id}`), sql`, `)})`,
+                warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+              ))
 
-          for (const s of stockData) {
-            stockMap.set(s.itemId, parseFloat(s.totalStock))
+            for (const s of stockData) {
+              const key = s.itemId.toLowerCase()
+              stockMills.set(key, (stockMills.get(key) ?? BigInt(0)) + parseBaseQuantityText(s.currentStock).mills)
+              reservedColumnMills.set(key, (reservedColumnMills.get(key) ?? BigInt(0)) +
+                parseBaseQuantityText(s.reservedStock, { allowNegative: false }).mills)
+            }
           }
         }
+
+        // The reservations of the OTHER active work orders, this order
+        // excluded: its own parts are the demand being checked.
+        const workOrderReservedWhere = workOrder.warehouseId
+          ? and(
+              sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
+              eq(workOrders.warehouseId, workOrder.warehouseId),
+              eq(workOrders.tenantId, tenantId),
+              eq(workOrderParts.tenantId, tenantId),
+              sql`${workOrders.id} != ${workOrderId}`
+            )
+          : and(
+              sql`${workOrders.status} IN ('draft', 'confirmed', 'in_progress', 'completed')`,
+              eq(workOrders.tenantId, tenantId),
+              eq(workOrderParts.tenantId, tenantId),
+              sql`${workOrders.id} != ${workOrderId}`
+            )
+
+        const reservedFromOtherWorkOrders = await handle
+          .select({
+            itemId: workOrderParts.itemId,
+            reservedQty: sql<string>`COALESCE(SUM(CAST(${workOrderParts.quantity} AS DECIMAL)), 0)`,
+          })
+          .from(workOrderParts)
+          .innerJoin(workOrders, and(eq(workOrderParts.workOrderId, workOrders.id), eq(workOrders.tenantId, tenantId)))
+          .where(workOrderReservedWhere)
+          .groupBy(workOrderParts.itemId)
+        for (const r of reservedFromOtherWorkOrders) {
+          if (!r.itemId) continue
+          const key = r.itemId.toLowerCase()
+          persistentMills.set(key, (persistentMills.get(key) ?? BigInt(0)) + parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
+        }
+
+        // Only count non-expired held sales for stock reservation. A corrupt
+        // hold refuses the invoice: it is never counted as zero.
+        const heldSalesWhere = workOrder.warehouseId
+          ? and(
+              eq(heldSales.warehouseId, workOrder.warehouseId),
+              eq(heldSales.tenantId, tenantId),
+              sql`${heldSales.expiresAt} > NOW()`
+            )
+          : and(
+              eq(heldSales.tenantId, tenantId),
+              sql`${heldSales.expiresAt} > NOW()`
+            )
+
+        const heldSalesData = await handle.query.heldSales.findMany({
+          where: heldSalesWhere,
+        })
+        for (const held of heldSalesData) {
+          const cartItems = held.cartItems as unknown
+          if (!Array.isArray(cartItems)) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+          }
+          for (const item of cartItems) {
+            if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+              throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
+            }
+            const itemId = item.itemId
+            if (typeof itemId !== 'string' || itemId.length === 0) continue
+            const key = itemId.toLowerCase()
+            heldMills.set(key, (heldMills.get(key) ?? BigInt(0)) + readHeldLineBaseMills(item))
+          }
+        }
+
+        // The estimates that hold their stock on the location.
+        const estimatesReservedWhere = workOrder.warehouseId
+          ? and(
+              eq(insuranceEstimates.holdStock, true),
+              eq(insuranceEstimates.warehouseId, workOrder.warehouseId),
+              eq(insuranceEstimates.tenantId, tenantId),
+              eq(insuranceEstimateItems.tenantId, tenantId),
+              sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
+              sql`${insuranceEstimateItems.itemId} IS NOT NULL`
+            )
+          : and(
+              eq(insuranceEstimates.holdStock, true),
+              eq(insuranceEstimates.tenantId, tenantId),
+              eq(insuranceEstimateItems.tenantId, tenantId),
+              sql`${insuranceEstimates.status} NOT IN ('cancelled', 'work_order_created')`,
+              sql`${insuranceEstimateItems.itemId} IS NOT NULL`,
+              // Station 1.9b, review round 2 (finding 3): the reservations of the
+              // estimates of the stock locations of the other branches are not
+              // part of the available stock of a scoped person.
+              warehouseBranchFilter(scopeOf(session), warehouses.branchId)
+            )
+
+        const reservedFromEstimates = await handle
+          .select({
+            itemId: insuranceEstimateItems.itemId,
+            reservedQty: sql<string>`COALESCE(SUM(CAST(${insuranceEstimateItems.quantity} AS DECIMAL)), 0)`,
+          })
+          .from(insuranceEstimateItems)
+          .innerJoin(insuranceEstimates, and(eq(insuranceEstimateItems.estimateId, insuranceEstimates.id), eq(insuranceEstimates.tenantId, tenantId)))
+          .leftJoin(warehouses, and(
+            eq(insuranceEstimates.warehouseId, warehouses.id),
+            eq(warehouses.tenantId, tenantId),
+          ))
+          .where(estimatesReservedWhere)
+          .groupBy(insuranceEstimateItems.itemId)
+        for (const r of reservedFromEstimates) {
+          if (!r.itemId) continue
+          const key = r.itemId.toLowerCase()
+          persistentMills.set(key, (persistentMills.get(key) ?? BigInt(0)) + parseAggregateBaseQuantityMills(r.reservedQty, { allowNegative: false }))
+        }
+
+        return { stockMills, reservedColumnMills, persistentMills, heldMills }
       }
 
+      // The repeated demand of the parts of this work order, aggregated per
+      // item in exact base mills: two lines of the same item are one demand.
+      const requiredMillsByItem = new Map<string, bigint>()
+      for (const part of workOrder.parts) {
+        if (!part.itemId) continue
+        const key = part.itemId.toLowerCase()
+        requiredMillsByItem.set(
+          key,
+          (requiredMillsByItem.get(key) ?? BigInt(0)) + parseBaseQuantityText(part.quantity, { allowNegative: false }).mills,
+        )
+      }
+
+      // C2: Verify stock for all parts before invoicing using available stock (RLS scopes)
       /**
        * The parts whose stock is not enough, as the rows of the items say it.
        *
        * The rows are the ones the check is made on: the rows that were read
-       * before the counter, and the rows that were locked after it.
+       * before the counter, and the rows that were locked after it. The
+       * comparison is exact at base mills: the available stock is the current
+       * stock minus the persistent reserved_stock column, minus the
+       * reservations of the other work orders and of the holding estimates,
+       * minus the alive holds.
        */
       const partsWithoutStock = (
         rows: ReadonlyMap<string, Pick<typeof items.$inferSelect, 'id' | 'name' | 'trackStock'>>,
+        availability: AvailabilityMills,
       ): string[] => {
         const insufficient: string[] = []
         for (const part of workOrder.parts) {
           if (!part.itemId) continue
           const item = rows.get(part.itemId)
           if (!item || !item.trackStock) continue
-          const requiredQty = parseFloat(part.quantity)
-          const reserved = reservedMap.get(item.id) || 0
-          const currentStock = stockMap.get(item.id) || 0
-          const availableStock = currentStock - reserved
-          if (availableStock < requiredQty) {
+          const key = part.itemId.toLowerCase()
+          const requiredMills = requiredMillsByItem.get(key) ?? BigInt(0)
+          const availableMills =
+            (availability.stockMills.get(key) ?? BigInt(0)) -
+            (availability.reservedColumnMills.get(key) ?? BigInt(0)) -
+            (availability.persistentMills.get(key) ?? BigInt(0)) -
+            (availability.heldMills.get(key) ?? BigInt(0))
+          if (availableMills < requiredMills) {
             // The available stock is a quantity, not money: it keeps two decimals.
-            insufficient.push(`${item.name} (need: ${requiredQty}, available: ${availableStock.toFixed(2)})`)
+            insufficient.push(`${item.name} (need: ${Number(requiredMills) / 1000}, available: ${(Number(availableMills) / 1000).toFixed(2)})`)
           }
         }
         return insufficient
       }
 
-      const insufficientStockParts = partsWithoutStock(itemRowsById)
+      const insufficientStockParts = partsWithoutStock(itemRowsById, await readAvailabilityMills(db))
 
       if (insufficientStockParts.length > 0) {
         return NextResponse.json({
@@ -621,6 +702,9 @@ export async function POST(
         await guardReservedInvoice(tx as unknown as TenantDb, {
           tenantId: session.user.tenantId, customerId, total: totalAmount, paid: totalPaid, currency,
           supplied: parsed.data.customerId, clientTotal: parsed.data.total,
+          release: lockedWorkOrderRow.creditHeld,
+          nextHold: '0',
+          sourceCurrency: lockedWorkOrderRow.creditCurrency,
         })
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
@@ -651,15 +735,80 @@ export async function POST(
           lockedItemRows.set(reference.id, row)
         }
 
+        // Station 6.1 (T071): a work-order part is entered in the base unit.
+        // Its invoice line freezes the accepted factor-one snapshot and the
+        // historical cost at issue. Lock the referenced mappings after the
+        // items (lock order 11a -> 11b) and before the first tracked write,
+        // then resolve the active base mapping with the shared resolver.
+        // Legacy work-order lines carry no unit metadata; they resolve to the
+        // active base mapping of the item and never receive a synthetic one.
+        const trackedPartItemIds = Array.from(new Set(
+          workOrder.parts
+            .filter((part) => part.itemId && lockedItemRows.get(part.itemId)?.trackStock)
+            .map((part) => part.itemId as string),
+        ))
+        const resolvedBaseByItem = new Map<string, ResolvedItemUnit>()
+        if (trackedPartItemIds.length > 0) {
+          await lockItems(tx as unknown as TenantDb, client as unknown as UomQueryable, session.user.tenantId, trackedPartItemIds, workOrder.warehouseId ?? undefined)
+          const resolvedUnits = await resolveItemUnits(client as unknown as UomQueryable, trackedPartItemIds.map((itemId) => ({
+            tenantId: session.user.tenantId,
+            itemId,
+            context: 'sale' as const,
+            allowLegacyOmission: true,
+          })))
+          const oneFactor = parseConversionFactor('1')
+          resolvedUnits.forEach((unit, index) => {
+            if (!unit.isBase || parseConversionFactor(unit.conversionFactor).scaled9 !== oneFactor.scaled9) {
+              throw uomError('UOM_BASE_FACTOR_INVALID')
+            }
+            resolvedBaseByItem.set(trackedPartItemIds[index], unit)
+          })
+        }
+
+        // Build every tracked part's immutable snapshot and exact issue cost
+        // from the locked item and mapping before the first header or line is
+        // written. Zero is an explicit cost, never null; a non-stock part
+        // keeps its existing unsnapshotted treatment.
+        const partEvidenceById = new Map<string, {
+          snapshot: ReturnType<typeof buildStructuredSnapshot>
+          lineCogs: string
+        }>()
+        for (const part of workOrder.parts) {
+          if (!part.itemId) continue
+          const item = lockedItemRows.get(part.itemId)
+          if (!item?.trackStock) continue
+          const unit = resolvedBaseByItem.get(part.itemId)
+          if (!unit) throw uomError('UOM_UNIT_REQUIRED')
+          const snapshot = buildStructuredSnapshot({
+            itemUnitId: unit.itemUnitId,
+            unitCode: unit.unitCode,
+            baseUnitCode: unit.baseUnitCode,
+            conversionFactor: unit.conversionFactor,
+            quantityIncrement: unit.quantityIncrement,
+            unitVersion: unit.unitVersion,
+            quantity: part.quantity,
+            whole: item.requiresWholeQuantity || item.trackSerialNumbers,
+          })
+          const lineCogs = mulMoney(snapshot.baseQuantity, moneyText(item.costPrice, currency), currency)
+          partEvidenceById.set(part.id, { snapshot, lineCogs })
+        }
+
         // The stock check above was made on the rows that were read before
-        // the move. It is made again on the locked rows: an item that turned
-        // to a tracked item after that read was never checked, and the
-        // invoice refuses it instead of writing a movement it never
+        // the move. It is made again under the inventory locks: the stock
+        // rows of the tracked parts were locked FOR UPDATE by the prelock
+        // (11c), and the reservations are read again inside the transaction,
+        // so a concurrent sale or hold that passed the first check is caught
+        // here before the sale is written. An item that turned to a tracked
+        // item after the first read is checked for the first time here, so
+        // the invoice refuses it instead of writing a movement it never
         // verified. The refusal rolls the transaction back, so the number of
         // the counter is not burned.
-        const insufficientAfterLock = partsWithoutStock(lockedItemRows)
-        if (insufficientAfterLock.length > 0) {
-          throw new Error(`INSUFFICIENT_STOCK:${insufficientAfterLock.join(', ')}`)
+        if (trackedPartItemIds.length > 0) {
+          const lockedAvailability = await readAvailabilityMills(tx as unknown as TenantDb)
+          const insufficientAfterLock = partsWithoutStock(lockedItemRows, lockedAvailability)
+          if (insufficientAfterLock.length > 0) {
+            throw new Error(`INSUFFICIENT_STOCK:${insufficientAfterLock.join(', ')}`)
+          }
         }
 
         // Station 1.9, K6: the invoice lands in the branch of the work order,
@@ -717,11 +866,15 @@ export async function POST(
         for (const part of workOrder.parts) {
           const item = part.itemId ? lockedItemRows.get(part.itemId) : undefined
           if (!item) continue
+          const evidence = partEvidenceById.get(part.id)
+          const snapshot = evidence?.snapshot ?? null
+          const lineCogs = evidence?.lineCogs ?? null
+          const physicalQuantity = snapshot?.baseQuantity ?? part.quantity
 
           // Auto-pick serial numbers for serial-tracked items
           let pickedSerialIds: string[] | null = null
           if (item.trackSerialNumbers && workOrder.warehouseId) {
-            const requiredQty = Math.ceil(parseFloat(part.quantity))
+            const requiredQty = Math.ceil(parseFloat(physicalQuantity))
             const availableSerials = await tx.select()
               .from(itemSerialNumbers)
               .where(and(
@@ -752,16 +905,26 @@ export async function POST(
             itemId: part.itemId,
             itemName: item.name,
             quantity: part.quantity,
+            ...(snapshot ? {
+              itemUnitId: snapshot.itemUnitId,
+              unitCode: snapshot.unitCode,
+              baseUnitCode: snapshot.baseUnitCode,
+              conversionFactor: snapshot.conversionFactor,
+              quantityIncrement: snapshot.quantityIncrement,
+              unitVersion: snapshot.unitVersion,
+              baseQuantity: snapshot.baseQuantity,
+            } : {}),
             unitPrice: toDbAmount(part.unitPrice, currency, { integerDigits: 11 }),
             discount: toDbAmount('0', currency, { integerDigits: 11 }),
             tax: toDbAmount('0', currency, { integerDigits: 11 }),
             total: toDbAmount(part.total, currency, { integerDigits: 11 }),
+            lineCogs: lineCogs === null ? null : toDbAmount(lineCogs, currency, { integerDigits: 13 }),
             serialNumberIds: pickedSerialIds,
           })
 
           // Update warehouse stock (safe now because row is locked)
           if (item.trackStock && workOrder.warehouseId) {
-            const requiredQty = parseFloat(part.quantity)
+            const requiredQty = parseFloat(physicalQuantity)
 
             // Lock and verify stock inside transaction to prevent race conditions
             const [lockedStock] = await tx
@@ -784,7 +947,7 @@ export async function POST(
             if (lockedStock) {
               await tx.update(warehouseStock)
                 .set({
-                  currentStock: sql`${warehouseStock.currentStock} - ${part.quantity}`,
+                  currentStock: sql`${warehouseStock.currentStock} - ${physicalQuantity}`,
                   updatedAt: new Date(),
                 })
                 .where(and(
@@ -807,7 +970,7 @@ export async function POST(
               branchId: movementBranchId,
               itemId: part.itemId,
               type: 'out',
-              quantity: part.quantity,
+              quantity: physicalQuantity,
               referenceType: 'work_order',
               referenceId: workOrderId,
               notes: `Work Order ${workOrder.orderNo}`,
@@ -922,6 +1085,13 @@ export async function POST(
           // part, summed exactly at the currency's decimals.
           const cogsLines: string[] = []
           for (const part of workOrder.parts) {
+            const evidence = partEvidenceById.get(part.id)
+            if (evidence) {
+              // Structured tracked lines post the frozen historical issue cost.
+              cogsLines.push(evidence.lineCogs)
+              continue
+            }
+            // Non-stock parts keep their existing treatment.
             const item = part.itemId ? lockedItemRows.get(part.itemId) : undefined
             if (item?.costPrice) {
               cogsLines.push(mulMoney(part.quantity, moneyText(item.costPrice, currency), currency))
@@ -1003,6 +1173,11 @@ export async function POST(
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
+
+    // Station 6.1 (T071): a unit, snapshot or whole-quantity refusal of the
+    // shared resolver is the stable 400 of the UOM contract, not a 500.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     logError('api/work-orders/[id]/invoice', error)
 

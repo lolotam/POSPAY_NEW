@@ -31,6 +31,7 @@ export function OfflineLock(props:Props) {
 
 function LockedPartition({locale,idleMinutes,unlock}:Props){
   const t=(locale==='ar'?ar:en).offlineRegister
+  const [drafts,setDrafts]=useState<import('@/lib/pos/offline/delivery-drafts').Draft[]>([])
   const [liveBills,publish]=useState<import('@/lib/pos/offline/queue').LocalBill[]>([])
   const [states,update]=useState<import('@/lib/pos/offline/sync').Presentations>({})
   const [view,setView]=useState<View|null>(null)
@@ -44,6 +45,7 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     current.current?.release()
     current.current=null
     setView(null)
+    setDrafts([])
     publish([])
     update({})
     setBusy(false)
@@ -65,11 +67,14 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
       }
     },1000)
     const hide=()=>{if(document.hidden)lock()}
+    const switched=(event:StorageEvent)=>{if(!event.key||event.key==='pospay-register-partition')lock()}
+    window.addEventListener('storage',switched)
     const events=['pointerdown','keydown','touchstart']
     for(const event of events)window.addEventListener(event,activity)
     document.addEventListener('visibilitychange',hide)
     window.addEventListener('pagehide',lock)
     return ()=>{
+      window.removeEventListener('storage',switched)
       clearInterval(timer)
       for(const event of events)window.removeEventListener(event,activity)
       window.removeEventListener('pagehide',lock)
@@ -97,8 +102,8 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     {view && remaining!==undefined && <p>{remaining<=60 && t.warning} {t.remaining} {remaining}</p>}
     <Button className="min-h-[44px] min-w-[44px] rounded px-4" disabled={busy} onClick={view?lock:resume}>{view?t.lock:t.unlock}</Button>
     {view?.register && <NextIntlClientProvider locale={locale} timeZone={resolveTimeZone({tenantTimeZone:view.register.data.timeZone})}>
-      <RegisterQueue onBills={publish} onBatches={update} register={view.register} locale={locale}/>
-      <OfflineBills liveBills={liveBills} register={view.register} states={states} data={view.register.data} save={view.register.save} locale={locale}/>
+      <RegisterQueue onDrafts={setDrafts} onBills={publish} onBatches={update} register={view.register} locale={locale}/>
+      <OfflineBills drafts={drafts} liveBills={liveBills} register={view.register} states={states} data={view.register.data} save={view.register.save} locale={locale}/>
     </NextIntlClientProvider>}
     {error && <p role="alert">{t.failed}</p>}
     {!view && <a className="block min-h-[44px]" href="/login">{t.recover}</a>}

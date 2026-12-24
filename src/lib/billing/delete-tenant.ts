@@ -88,7 +88,7 @@ export const EARLY_TENANT_TABLES = [
   'dunnings',
   'employee_advances',
   'salary_slips',
-  'employee_profiles',
+  'payroll_runs',
   'file_audit_logs',
   'file_versions',
   'files',
@@ -287,6 +287,7 @@ export async function cascadeDeleteTenant(
     await deleteServiceAppointments(tx, tenantId)
     for (const table of await prepareLeaveDeletion(tx, tenantId)) missing.add(table)
     await tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId))
+    await deleteTenantTableIfExists(tx, 'salon_payroll_allocations', tenantId)
     await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data
@@ -342,6 +343,7 @@ export async function cascadeDeleteTenant(
     // database that has the schema of the product has them too.
     await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
     await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
+    await deleteTenantRows(tx, ['employee_profiles'], tenantId)
     await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
 
     // The commission rules of the salon (station 4.4): the overrides name
@@ -373,6 +375,15 @@ export async function cascadeDeleteTenant(
     await tx.delete(kitchenOrders).where(eq(kitchenOrders.tenantId, tenantId))
     await tx.delete(restaurantOrderItems).where(eq(restaurantOrderItems.tenantId, tenantId))
     await tx.delete(restaurantOrders).where(eq(restaurantOrders.tenantId, tenantId))
+    // Delivery configuration rows go after the orders that name an area and
+    // before the branches and users their foreign keys reference.
+    for (const table of [
+      'restaurant_delivery_calendar_exceptions',
+      'restaurant_delivery_areas',
+      'restaurant_delivery_policies',
+    ]) {
+      await deleteTenantTableIfExists(tx, table, tenantId)
+    }
     await tx.delete(modifiers).where(eq(modifiers.tenantId, tenantId))
     await tx.delete(modifierGroups).where(eq(modifierGroups.tenantId, tenantId))
     await tx.delete(restaurantTables).where(eq(restaurantTables.tenantId, tenantId))

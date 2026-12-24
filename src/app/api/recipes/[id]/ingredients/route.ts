@@ -13,6 +13,9 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { readRecipeIngredients } from '@/lib/recipes/ingredients'
+import { parseConsumptionQuantity, resolveConsumptionLineSnapshot, type ConsumptionUnitSnapshot } from '@/lib/uom/consumption'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { isUomError } from '@/lib/uom/errors'
 
 // GET ingredients for a recipe
 export async function GET(
@@ -78,9 +81,12 @@ export async function POST(
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response
       const { id: recipeId } = paramsParsed.data
-      const parsed = await validateBody(request, addRecipeIngredientSchema)
+      const parsed = await validateBody(request, addRecipeIngredientSchema, { preserveIdentifierFields: ['itemUnitId'] })
       if (!parsed.success) return parsed.response
-      const { ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder } = parsed.data
+      const {
+        ingredientItemId, quantity, unit, wastePercentage, notes, sortOrder,
+        itemUnitId, conversionFactor, unitVersion, baseQuantity, uomContractVersion,
+      } = parsed.data
 
       // Verify recipe exists (RLS scopes the query). The tenant is named in the
       // query itself: the isolation of a recipe of another company never
@@ -110,16 +116,57 @@ export async function POST(
         return NextResponse.json({ error: 'Ingredient item not found' }, { status: 404 })
       }
 
-      const [newIngredient] = await db.insert(recipeIngredients).values({
+      // Station 6.1: a structured UOM selection (a mapping id or any contract
+      // field) resolves into the full line snapshot before the write, and its
+      // refusals are the stable UOM contract, translated in the catch below.
+      // A plain label line stays legacy: the line keeps the entered quantity
+      // and label, and the recipe sync trigger of migration 0183 resolves the
+      // label when the quantity sits on the increment of the mapping and
+      // leaves the line unresolved otherwise (FR-080 four-decimal precision).
+      const structuredSelection = itemUnitId != null || conversionFactor != null
+        || unitVersion != null || baseQuantity != null || uomContractVersion != null
+
+      let uomSnapshot: ConsumptionUnitSnapshot | null = null
+      try {
+        uomSnapshot = await resolveConsumptionLineSnapshot(db, session!.user.tenantId, {
+          itemId: ingredientItemId,
+          quantity,
+          itemUnitId,
+          unit,
+          conversionFactor,
+          unitVersion,
+          baseQuantity,
+          uomContractVersion,
+        })
+      } catch (error) {
+        if (!structuredSelection && isUomError(error) && error.code === 'UOM_QTY_INCREMENT') {
+          // Legacy screen four-decimal base-unit entry (e.g. 0.0025 kg on a 0.0010
+          // increment, FR-080 / recipes-ingredients-screen.pglite.test.ts): keep
+          // entered quantity/label unresolved until an on-increment edit resolves it.
+          parseConsumptionQuantity(quantity)
+        } else {
+          throw error
+        }
+      }
+
+      const ingredientValues: typeof recipeIngredients.$inferInsert = {
         tenantId: session!.user.tenantId,
         recipeId,
         ingredientItemId,
-        quantity: String(quantity),
-        unit: unit || 'pcs',
+        quantity: uomSnapshot ? uomSnapshot.quantity : String(quantity),
+        unit: uomSnapshot ? uomSnapshot.unitCode : (unit || 'pcs'),
         wastePercentage: wastePercentage !== undefined ? String(wastePercentage) : '0',
         notes: notes || null,
         sortOrder: sortOrder ?? 0,
-      }).returning()
+        itemUnitId: uomSnapshot?.itemUnitId ?? null,
+        conversionFactor: uomSnapshot?.conversionFactor ?? null,
+        baseQuantity: uomSnapshot?.baseQuantity ?? null,
+        baseUnitCode: uomSnapshot?.baseUnitCode ?? null,
+        unitVersion: uomSnapshot?.unitVersion ?? null,
+        quantityIncrement: uomSnapshot?.quantityIncrement ?? null,
+      }
+
+      const [newIngredient] = await db.insert(recipeIngredients).values(ingredientValues).returning()
 
       // Update recipe's updatedAt. The tenant is named in the query itself,
       // so the touch of a recipe never reaches the recipe of another company
@@ -140,6 +187,11 @@ export async function POST(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    // Station 6.1: a refusal of the UOM contract (UOM_QTY_INVALID,
+    // UOM_INCOMPATIBLE_UNIT, UOM_FACTOR_MISMATCH, ...) is a stable 4xx,
+    // never a server fault.
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
     logError('api/recipes/[id]/ingredients', error)
     return NextResponse.json({ error: 'Failed to add recipe ingredient' }, { status: 500 })
   }

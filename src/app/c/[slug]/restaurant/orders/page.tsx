@@ -1,6 +1,7 @@
 'use client'
 import { Button as StationButton } from '@ui-sdk/react/button'
-import { DeliveryOrderFields, parseDeliveryFee } from '@/components/pos/DeliveryOrderFields'
+import { parseDeliveryFee } from '@/components/pos/DeliveryOrderFields'
+import { DeliveryQuote, type DeliveryQuoteData, type DeliveryQuoteValue } from '@/components/pos/DeliveryQuote'
 import { RestaurantSelect } from '@/components/restaurant/RestaurantSelect'
 
 import { FirstOrderItem, type InitialLine } from '@/components/restaurant/FirstOrderItem'
@@ -23,9 +24,12 @@ import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
+import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { usePermission, useAllowedOrderTypes } from '@/hooks/usePermission'
+import { ERROR_MESSAGE_KEYS } from '@/lib/errors/message-keys'
+import type { ErrorCode } from '@/lib/errors/catalogue'
 
 interface Table {
   id: string
@@ -61,6 +65,14 @@ interface RestaurantOrder {
   taxAmount: string
   tipAmount: string
   total: string
+  servicePolicyRevision?: number | null
+  serviceRateBps?: number | null
+  serviceBase?: string | null
+  serviceAmount?: string | null
+  serviceCurrency?: string | null
+  serviceRemovedAt?: string | null
+  serviceRemovedAmount?: string | null
+  serviceRemovalId?: string | null
   cancellationReason: string | null
   cancelledAt: string | null
   createdAt: string
@@ -98,6 +110,7 @@ function OrdersScreen() {
   const tNav = useTranslations('nav')
   const tPos = useTranslations('pos')
   const tSales = useTranslations('sales')
+  const tErrors = useTranslations('errors')
   const { currency } = useCurrency()
   const params = useParams()
   const { data: session } = useSession()
@@ -137,10 +150,19 @@ function OrdersScreen() {
   const [firstItem, setFirstItem] = useState<InitialLine | null>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('orderId')
+    if (id && /^[a-f0-9-]{36}$/i.test(id)) setSelectedOrderId(id)
+  }, [])
   const [tables, setTables] = useState<Table[]>([])
 
-  const [delivery, setDelivery] = useState({ deliveryAddress: '', deliveryPhone: '', deliveryFee: '' })
+  const [delivery, setDelivery] = useState<DeliveryQuoteValue>({
+    deliveryAddress: '', deliveryPhone: '', deliveryFee: '', deliveryAreaId: null, deliveryAreaName: '',
+  })
   const deliveryFee = parseDeliveryFee(delivery.deliveryFee, currency)
+  const [deliveryPolicyMode, setDeliveryPolicyMode] = useState<'governed' | 'manual' | null>(null)
+  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuoteData | null>(null)
+  const [review, setReview] = useState<{ id: string; value: DeliveryQuoteValue } | null>(null)
   // Create order form
   const [createForm, setCreateForm] = useState({
     orderType: 'dine_in',
@@ -198,17 +220,35 @@ function OrdersScreen() {
     setSelectedOrderId(orderId)
   }
 
+  function localizedFailure(body: { code?: unknown } | null): string {
+    const code = body?.code
+    if (typeof code === 'string' && code in ERROR_MESSAGE_KEYS) {
+      return tErrors(ERROR_MESSAGE_KEYS[code as ErrorCode])
+    }
+    return t('orders.create.createFailed')
+  }
+
   // Handle create order
-  async function handleCreateOrder() {
+  async function handleCreateOrder(prepareException = false) {
     if (!firstItem) return
 
+    const governedDelivery = createForm.orderType === 'delivery' && deliveryPolicyMode === 'governed'
+    if (prepareException && (!governedDelivery || !deliveryQuote?.exceptionReview || !navigator.onLine)) return
     let deliveryFields
     if (createForm.orderType === 'delivery') {
-      if (deliveryFee === null) return
-      deliveryFields = {
-        deliveryAddress: delivery.deliveryAddress.trim() || null,
-        deliveryPhone: delivery.deliveryPhone.trim() || null,
-        deliveryFee,
+      if (governedDelivery) {
+        if (!prepareException && (deliveryQuote?.outcome !== 'ELIGIBLE' || !deliveryQuote.deliveryFee)) return
+        deliveryFields = {
+          deliveryAddress: delivery.deliveryAddress.trim() || null,
+          deliveryPhone: delivery.deliveryPhone.trim() || null,
+        }
+      } else {
+        if (deliveryFee === null) return
+        deliveryFields = {
+          deliveryAddress: delivery.deliveryAddress.trim() || null,
+          deliveryPhone: delivery.deliveryPhone.trim() || null,
+          deliveryFee,
+        }
       }
     }
 
@@ -228,12 +268,60 @@ function OrdersScreen() {
       })
 
       if (!res.ok) {
-        const error = await res.json()
-        toast.error(error?.code === 'TABLE_UNAVAILABLE' ? tPos('cart.tableUnavailable') : t('orders.create.createFailed'))
+        const error = await res.json().catch(() => null)
+        toast.error(error?.code === 'TABLE_UNAVAILABLE' ? tPos('cart.tableUnavailable') : localizedFailure(error))
         return
       }
 
       const newOrder = await res.json()
+      if (prepareException) {
+        setReview({ id: newOrder.id, value: delivery })
+        setFirstItem(null)
+        setShowCreateModal(false)
+        setSelectedOrderId(newOrder.id)
+        refresh()
+        return
+      }
+      if (governedDelivery) {
+        const destination = {
+          areaId: delivery.deliveryAreaId ?? null,
+          areaName: delivery.deliveryAreaName?.trim() || null,
+          address: delivery.deliveryAddress.trim() || null,
+          phone: delivery.deliveryPhone.trim() || null,
+          notes: delivery.deliveryNotes?.trim() || null,
+        }
+        const quoteRes = await fetch('/api/restaurant-orders/delivery-quote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: newOrder.id, destination }),
+        })
+        const quote = await quoteRes.json().catch(() => null) as DeliveryQuoteData | null
+        if (!quoteRes.ok || !quote || quote.outcome !== 'ELIGIBLE' || !quote.deliveryFee) {
+          toast.error(localizedFailure(quote))
+          setFirstItem(null)
+          setShowCreateModal(false)
+          setSelectedOrderId(newOrder.id)
+          return
+        }
+        const confirmRes = await fetch('/api/restaurant-orders/' + newOrder.id + '/confirm-delivery', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            expectedUpdatedAt: newOrder.updatedAt,
+            destination,
+            quotationFingerprint: quote.quoteFingerprint,
+            reviewedDeliveryFee: quote.deliveryFee,
+          }),
+        })
+        if (!confirmRes.ok) {
+          const error = await confirmRes.json().catch(() => null)
+          toast.error(localizedFailure(error))
+          setFirstItem(null)
+          setShowCreateModal(false)
+          setSelectedOrderId(newOrder.id)
+          return
+        }
+      }
       toast.success(t('orders.create.created'))
       setFirstItem(null)
       setShowCreateModal(false)
@@ -255,7 +343,11 @@ function OrdersScreen() {
   // Reset form when modal opens
   useEffect(() => {
     if (showCreateModal) {
-      setDelivery({ deliveryAddress: '', deliveryPhone: '', deliveryFee: '' })
+      setDelivery({
+        deliveryAddress: '', deliveryPhone: '', deliveryFee: '', deliveryAreaId: null, deliveryAreaName: '',
+      })
+      setDeliveryPolicyMode(null)
+      setDeliveryQuote(null)
       setCreateForm({
         orderType: 'dine_in',
         tableId: '',
@@ -412,6 +504,7 @@ function OrdersScreen() {
                     </td>
                     <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
                       <bdi dir="ltr">{displayMoney(order.total, currency)}</bdi>
+                      <ServiceChargeRow view={serviceChargeView(order, currency)} className="text-xs font-normal text-pp-fg-muted" />
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
@@ -473,8 +566,9 @@ function OrdersScreen() {
             <Button
               type="button"
               variant="default"
-              onClick={handleCreateOrder}
-              disabled={creating || !firstItem}
+              onClick={() => { void handleCreateOrder() }}
+              disabled={creating || !firstItem || (createForm.orderType === 'delivery' &&
+                deliveryPolicyMode === 'governed' && deliveryQuote?.outcome !== 'ELIGIBLE')}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {creating ? t('orders.create.creating') : t('orders.create.create')}
@@ -499,7 +593,17 @@ function OrdersScreen() {
           </div>
 
           {createForm.orderType === 'delivery' && (
-            <DeliveryOrderFields value={delivery} invalidFee={deliveryFee === null} onChange={setDelivery} />
+            <DeliveryQuote
+              currency={currency}
+              value={delivery}
+              onChange={setDelivery}
+              quoteItems={firstItem ? [firstItem] : []}
+              policyMode={deliveryPolicyMode}
+              onPolicyModeChange={setDeliveryPolicyMode}
+              onQuoteChange={setDeliveryQuote}
+              onPrepareException={() => { void handleCreateOrder(true) }}
+              disabled={creating}
+            />
           )}
 
           {/* Table (required for dine_in) */}
@@ -543,7 +647,8 @@ function OrdersScreen() {
         posPath={"/c/"+slug+"/pos"}
         orderId={selectedOrderId}
         isOpen={!!selectedOrderId}
-        onClose={() => setSelectedOrderId(null)}
+        initialDelivery={review?.id === selectedOrderId ? review?.value : undefined}
+        onClose={() => { setSelectedOrderId(null); setReview(null) }}
         onOrderUpdated={refresh}
       />
 

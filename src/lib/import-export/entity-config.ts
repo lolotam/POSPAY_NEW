@@ -56,6 +56,8 @@ const itemFields: EntityFieldConfig[] = [
   { key: 'costPrice', label: 'Cost Price', type: 'decimal', defaultValue: '0' },
   { key: 'sellingPrice', label: 'Selling Price', type: 'decimal', required: true },
   { key: 'unit', label: 'Unit', type: 'string', defaultValue: 'pcs' },
+  { key: 'trackSerialNumbers', label: 'Track Serial Numbers', type: 'boolean', defaultValue: 'false' },
+  { key: 'requiresWholeQuantity', label: 'Whole Quantity Only', type: 'boolean', defaultValue: 'false' },
   { key: 'trackStock', label: 'Track Stock', type: 'boolean', defaultValue: 'true' },
   // Salon station 4.2: the catalog holds products and services. The kind is
   // written in English or in Arabic, and a service carries its duration.

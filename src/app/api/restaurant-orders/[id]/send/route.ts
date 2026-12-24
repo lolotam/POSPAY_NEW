@@ -1,5 +1,5 @@
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
-import {requireBranchAccess} from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deferIfCollecting } from '@/lib/effects/scope'
 ﻿import { type NextRequest, NextResponse } from 'next/server'
@@ -13,6 +13,10 @@ import { sendRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { assertUnpaid, billCommand, lockBill, refuse } from '@/lib/pos/restaurant-bill'
 import { submitHeld } from '@/lib/pos/restaurant-kitchen'
 import { logError } from '@/lib/ai/error-logger'
+import { and, eq } from 'drizzle-orm'
+import { restaurantOrders } from '@/lib/db/schema'
+import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
+import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -28,6 +32,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { id } = resource.data
     const userId = await resolveUserIdRequired(session)
     return await billCommand(request, session, userId, 'restaurant.send', { id }, body.data, async (db, scope) => {
+      // Station 5.10 (slot 2b): the branch delivery policy lock is acquired
+      // before the order row. The stored branch/type are revalidated after it.
+      const [preview] = await db.select({ branchId: restaurantOrders.branchId, orderType: restaurantOrders.orderType })
+        .from(restaurantOrders)
+        .where(and(
+          eq(restaurantOrders.tenantId, session.user.tenantId),
+          eq(restaurantOrders.id, id),
+          branchFilter(scope, restaurantOrders.branchId),
+        ))
+        .limit(1)
+      if (!preview) refuse('Restaurant order not found', 404)
+      const policyLock = preview.orderType === 'delivery'
+        ? await lockDeliveryPolicy(db, session.user.tenantId, preview.branchId, 'share')
+        : null
+      if (policyLock && !policyLock.branchFound) refuse('Restaurant order not found', 404)
       const order = await lockBill(db, session.user.tenantId, scope, id, body.data.expectedUpdatedAt)
       // The order type of the order the person sends: the waiter sends the
       // orders of the tables and of the cars, and never a takeaway or a
@@ -37,7 +56,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await assertUnpaid(db, order)
       if (order.status !== 'open' || order.saleId) refuse('Order cannot be sent', 409)
       if (order.orderType === 'dine_in' && !order.tableId) refuse('Table required')
-      const result = await submitHeld(db, order)
+      // First kitchen submission of a delivery is a first commitment: the
+      // current policy decides it and an eligible draft becomes accepted in
+      // this same transaction before any batch is created.
+      const guarded = await commitDeliveryGuard(db, {
+        tenantId: session.user.tenantId,
+        actorUserId: userId,
+        order,
+        policy: deliveryDecisionPolicyFromLock(policyLock),
+        mode: 'commit',
+        now: new Date(),
+      })
+      const result = await submitHeld(db, guarded.order)
       const batch = result.batch
       if (batch) deferIfCollecting(() => logAndBroadcast(order.tenantId, 'kitchen-order', 'created',
         batch.id, { branchIds: [order.branchId] }, { restaurantOrderId: id }))

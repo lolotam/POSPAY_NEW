@@ -17,8 +17,12 @@ const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py
 export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,register:Unlocked,locale:string,onSaved:(next:LocalBill)=>void}){
  const {data,q,db}=register
  const t=(locale==='ar'?ar:en).offlineCash
+ const labels=offlineLabels(locale)
  function paymentError(err:unknown,fallback=t.failed){
-   return err instanceof Error&&err.message==='DELIVERY_SETTLEMENT_REQUIRES_ONLINE'?t.deliveryRequiresOnline:fallback
+   if(err instanceof Error&&err.message==='DELIVERY_SETTLEMENT_REQUIRES_ONLINE')return t.deliveryRequiresOnline
+   if(err instanceof Error&&(err.message.startsWith('SERVICE_CHARGE_')||err.message==='PAYMENT_VERIFICATION_PENDING'))
+     return err.message==='SERVICE_CHARGE_OFFLINE_UNAVAILABLE'?t.serviceEvidence:labels.reason(err.message)
+   return fallback
  }
  const requiresOnline=requiresOnlineDeliverySettlement(bill)
  const methods=(['card','knet'] as const).filter(method=>q.allowedActions.includes('payment.verify')&&
@@ -28,7 +32,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
  const [actual,setActual]=useState('')
  const [approval,setApproval]=useState('')
  const [reference,setReference]=useState('')
- const [attempt,setAttempt]=useState<{id:string,facts:TerminalPreparation}>()
+ const [attempt,setAttempt]=useState<{id:string,facts:TerminalPreparation,service?:ReturnType<typeof quoteBill>['service']}>()
  const [ack,setAck]=useState<{text:string,id:string}>()
  const [cash,setCash]=useState('')
  const [prompt,setPrompt]=useState<{id:string,quote:ReturnType<typeof quoteCash>}>()
@@ -47,11 +51,13 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    return ()=>{alive=false}
  },[db,q,bill,creditError,requiresOnline,t.failed])
  const personal=bill.customerId&&balance?.customers[bill.customerId]
+ const rules={...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,
+   discount:bill.discountAmount,tipAmount:bill.tipAmount}
  let eligible=false
  if(personal&&balance&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')&&
     q.credit?.assignments.some(a=>a.customerId===bill.customerId)){
    try{
-     const {amount}=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
+     const {amount}=quoteBill(bill,rules)
      eligible=compareMoney(amount,personal,data.currency)<=0&&compareMoney(amount,balance.remaining,data.currency)<=0
    }catch{eligible=false}
  }
@@ -61,7 +67,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    active.current=true
    setBusy(true)
    try{
-     const quote=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
+     const quote=quoteBill(bill,rules)
      onSaved(await chargeAccount(db,q,bill,quote))
      window.dispatchEvent(new Event('offline-saved'))
    }catch(err){setError(paymentError(err,creditError(err)))}finally{active.current=false;setBusy(false)}
@@ -82,11 +88,11 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    setError('')
    try{
      if(!attempt){
-       const quote=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
+       const quote=quoteBill(bill,rules)
        const facts=terminalPreparation.parse({method,terminalId:terminalId.trim().toUpperCase(),businessDate,
          currency:quote.currency,amount:quote.amount})
        const next=await prepareTerminal(db,q,bill,facts,quote.request)
-       setAttempt({id:next.tail!,facts})
+       setAttempt({id:next.tail!,facts,service:quote.service})
        onSaved(next)
      }else{
        const confirmed=await confirmTerminal(db,q,attempt.id,{...attempt.facts,reference:reference.trim(),amount:actual.trim(),
@@ -99,11 +105,15 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
  }
  const enabled=q.cashEnabled&&(!bill.customerId||q.customerIds?.includes(bill.customerId))&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')
  let quote
+ let quoteFailure=''
  try{
-   if(enabled&&!bill.protectedAttempt&&cash)quote=quoteCash(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,cashTendered:cash,
-     discount:bill.discountAmount,tipAmount:bill.tipAmount,allowTip:data.allowTip})
- }catch{quote=undefined}
+   if(enabled&&!bill.protectedAttempt&&cash)quote=quoteCash(bill,{...rules,cashTendered:cash})
+ }catch(err){quote=undefined;quoteFailure=paymentError(err,'')}
  const offer=quote
+ let service=prompt?.quote.service??attempt?.service??offer?.service
+ if(!service&&!bill.protectedAttempt&&bill.serviceState==='applied'){
+   try{service=quoteBill(bill,rules).service}catch{service=undefined}
+ }
  async function save(){
    if(active.current||(!prompt&&!offer))return
    active.current=true
@@ -130,9 +140,39 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    }catch{target.close();setError(t.failed)}
  }
  const title=methods.length?t.methods:t.title
- if(requiresOnline&&!bill.protectedAttempt)return <p role="alert">{t.deliveryRequiresOnline}</p>
+ const rejection=bill.serviceRemoval?.rejection
+ if(bill.serviceState==='removal_conflict'){
+   const currency=rejection?.currentCurrency??bill.serviceRemoval?.currency??data.currency
+   return <section aria-label={title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
+     <h3 className="font-medium">{t.service}</h3>
+     <p role="alert">{rejection?.restricted?labels.t('review'):labels.reason(rejection?.reasonCode??'SERVICE_CHARGE_BILL_CHANGED')}</p>
+     {!rejection?.restricted&&<>
+       {rejection?.reasonCode==='PAYMENT_VERIFICATION_PENDING'&&<p>{labels.t('removeServicePaymentGuidance')}</p>}
+       {rejection?.attemptedAmount&&<p>{labels.t('amount')} <bdi>{rejection.attemptedAmount} {currency}</bdi></p>}
+       {rejection?.capturedAmount&&<p>{t.serviceCaptured} <bdi>{rejection.capturedAmount} {currency}</bdi></p>}
+       {rejection?.currentService!==undefined&&<p>{t.service} <bdi>{rejection.currentService} {currency}</bdi></p>}
+       {rejection?.currentTotal!==undefined&&<p>{t.total} <bdi>{rejection.currentTotal} {currency}</bdi></p>}
+       {rejection?.reviewRequired&&<p>{labels.t('review')}{rejection.reasonCode==='SERVICE_CHARGE_MISMATCH'?`: ${labels.reason('SERVICE_CHARGE_MISMATCH')}`:''}</p>}
+     </>}
+   </section>
+ }
+ if(bill.splitMode)return <p role="alert">{labels.reason('SERVICE_CHARGE_SPLIT_ACTIVE')}</p>
+ if(requiresOnline&&(!bill.protectedAttempt||!bill.tail))return <p role="alert">{t.deliveryRequiresOnline}</p>
  return <section aria-label={title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
    <h3 className="font-medium">{title}</h3>
+   {bill.serviceState==='pending_removal'&&<p role="status">{t.servicePending}</p>}
+   {bill.serviceState==='removed'&&!rejection&&<p role="status">{t.serviceRemoved}</p>}
+   {bill.serviceState==='removed'&&rejection&&<section role="status" className="space-y-1 rounded border border-pp-border p-2 text-start">
+     <p className="font-medium">{t.serviceRemoved}</p>
+     <p role="alert">{rejection.restricted?labels.t('review'):labels.reason(rejection.reasonCode??'SERVICE_CHARGE_BILL_CHANGED')}</p>
+     {!rejection.restricted&&<>
+       {rejection.reasonCode==='PAYMENT_VERIFICATION_PENDING'&&<p>{labels.t('removeServicePaymentGuidance')}</p>}
+       {rejection.capturedAmount&&<p>{t.serviceCaptured} <bdi>{rejection.capturedAmount} {rejection.currentCurrency??bill.serviceRemoval?.currency??data.currency}</bdi></p>}
+       {rejection.currentService!==undefined&&<p>{t.service} <bdi>{rejection.currentService} {rejection.currentCurrency??bill.serviceRemoval?.currency??data.currency}</bdi></p>}
+       {rejection.currentTotal!==undefined&&<p>{t.total} <bdi>{rejection.currentTotal} {rejection.currentCurrency??bill.serviceRemoval?.currency??data.currency}</bdi></p>}
+     </>}
+   </section>}
+   {service&&compareMoney(service.amount,'0',service.currency)>0&&<p>{t.service} <bdi>{service.amount} {service.currency}</bdi></p>}
    {bill.customerId&&!bill.protectedAttempt&&<>
      {personal&&balance&&<p>{t.personal} <bdi>{personal} {data.currency}</bdi> · {t.device} <bdi>{balance.remaining} {data.currency}</bdi></p>}
      {eligible?<Button type="button" className={control} disabled={busy} onClick={account}>{t.charge}</Button>:<p>{t.unavailableCredit}</p>}
@@ -165,7 +205,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      }}>{t.uncertain}</Button>
    </div>:bill.protectedAttempt?<p role="status">{t.protected}</p>:!enabled?(methods.length?null:<p>{t.disabled}</p>):<>
      <label>{t.tender}<Input className={control+' block w-full'} inputMode="decimal" value={cash} onValueChange={setCash} disabled={busy}/></label>
-     {offer?<p aria-live="polite">{t.total} <bdi>{offer.amount} {offer.currency}</bdi> · {t.change} <bdi>{offer.change} {offer.currency}</bdi></p>:cash?<p>{t.invalid}</p>:null}
+     {offer?<p aria-live="polite">{t.total} <bdi>{offer.amount} {offer.currency}</bdi> · {t.change} <bdi>{offer.change} {offer.currency}</bdi></p>:cash?<p role={quoteFailure?'alert':undefined}>{quoteFailure||t.invalid}</p>:null}
      <Button type="button" className={control} disabled={busy||!offer} onClick={save}>{t.prepare}</Button>
    </>}
    {methods.length>0&&!bill.protectedAttempt&&!prompt&&!attempt&&!ack&&<div className="grid min-w-0 gap-2 border-t pt-2">

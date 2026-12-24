@@ -82,14 +82,14 @@ it.each([
    const discountReason=discountType?'Lunch offer':undefined
    const discountValue=discountType==='percentage'?'10':discountType?'0.250':'0'
    const amount=discountType?'2.250':'2.500'
-   const bill={...order,localRevision:0,restaurantOrderId:order.id,confirmedVersion:order.updatedAt,
+   const bill={...order,servicePolicyRevision:order.servicePolicyRevision==null?undefined:String(order.servicePolicyRevision),localRevision:0,restaurantOrderId:order.id,confirmedVersion:order.updatedAt,
      discountType,discountReason,discountValue,discountAmount:discountType?'0.250':'0.000'}
    if(discountType){
      await f.pg.query('update pos_profiles set allow_discount_change=true,max_discount_percent=15 where tenant_id=$1 and id=$2',[f.a.tenantId,f.scope.posProfileId])
      await f.pg.query('update restaurant_orders set discount_type=$3,discount_value=$4,discount_amount=$5,discount_reason=$6,total=$7 where tenant_id=$1 and id=$2',
        [f.a.tenantId,order.id,discountType,discountValue,bill.discountAmount,discountReason,amount])
    }
-   const quote=quoteBill(bill,{...f.content,currency:'KWD',...f.content.rules})
+   const quote=quoteBill(bill,{...f.content,currency:'KWD',...f.content.rules,service:f.content.servicePolicy})
    expect(quote.amount).toBe(amount)
    const request={...quote.request,warehouseId:f.scope.warehouseId,posOpeningEntryId:f.scope.openingId,payments:[]}
    const facts={terminalId:'TERM01',businessDate:'2026-12-15',method,currency:'KWD' as const,amount}

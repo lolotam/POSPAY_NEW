@@ -10,15 +10,15 @@ import {bindCashGuard,lockCashIdentity} from './cash-guard'
 import {createSaleSchema} from '@/lib/validation/schemas/sales'
 import {saleFingerprint} from './sale-fingerprint'
 import {kitchenOrders} from '@/lib/db/schema'
-import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
+import {assertUnpaid,lockBill,priceBill,refuse} from '../restaurant-bill'
 import {canActOnStoredOrderType} from '../restaurant-order-type-access'
-import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
+import {allowedOrderTypesFor,ORDER_TYPE_NOT_ALLOWED,type RestaurantOrderType} from '../restaurant-order-type-policy'
 import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
 import {z} from 'zod'
 import {createPublicKey,verify} from 'node:crypto'
 import {and,desc,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
-import {posOfflineActions,posOfflineActionEvents,posOfflineReviews,posOfflineGrants as grants,posOfflineDevices as devices} from '@/lib/db/schema'
+import {posOfflineActions,posOfflineActionEvents,posOfflineReviews,posOfflineGrants as grants,posOfflineDevices as devices,restaurantOrders as serviceOrders,users} from '@/lib/db/schema'
 import {AbortWrite,hashRequest,runIdempotentWrite} from '@/lib/idempotency'
 import {requireBranchAccess,scopeOf} from '@/lib/branches/scope'
 import {validateBody} from '@/lib/validation/helpers'
@@ -29,6 +29,10 @@ import {canonical} from './queue'
 import {authenticated,deviceWhere,fail,locked,digest,orderingAccess,profile,sellingAccess,type Context,type Device} from './device'
 import {historical} from './pricing'
 import {resolveOfflineShift,writeOrder} from './orders'
+import {requireFreshPermission} from '@/lib/auth/require-fresh-permission'
+import {removeServiceCharge,type LateRemovalLocks} from '../restaurant-service-removal'
+import {parseOfflineServiceRemoveBody} from '@/lib/validation/schemas/service-charge'
+import type {OfflineRemovalEvidence} from './service-evidence'
 
 /**
  * The operations of the register that take the money of a sale. They ask the
@@ -81,8 +85,20 @@ export function archivedCommand(row:Row){
 }
 
 export function outcome(row:Row,replayed=false){
+ const result=row.result as {serviceRemoval?:OfflineRemovalEvidence,restaurantOrderUpdatedAt?:string,updatedAt?:string,
+   serviceCharge?:{removalId?:string,percentage?:string,base?:string,amount?:string},total?:string,
+   removal?:{removedAmount?:string,beforeTotal?:string,afterTotal?:string,policyRevision?:string|null,currency?:string}}|null
+ const evidence:OfflineRemovalEvidence|null=row.operation==='service.remove'&&row.state==='confirmed'&&result?.serviceCharge?{
+   reasonCode:null,confirmed:true,removalId:result.serviceCharge.removalId,
+   removedAmount:result.removal?.removedAmount,currency:result.removal?.currency,
+   beforeTotal:result.removal?.beforeTotal,afterTotal:result.removal?.afterTotal,
+   policyRevision:result.removal?.policyRevision??null,updatedAt:result.updatedAt,total:result.total,
+ }:result?.serviceRemoval?structuredClone(result.serviceRemoval):null
+ // Older results may still contain the operator's private note.
+ if(evidence?.attempted)delete evidence.attempted.reason
  return {actionId:row.id,deviceSequence:String(row.deviceSequence),terminalMatchState:row.terminalMatchState??undefined,outcome:replayed&&row.state==='confirmed'?'replayed':row.state,
-   restaurantOrderId:row.restaurantOrderId,saleId:row.saleId??undefined,updatedAt:(row.result as {restaurantOrderUpdatedAt?:string}|null)?.restaurantOrderUpdatedAt??(row.result as {updatedAt?:string}|null)?.updatedAt,reason:row.reasonCode}
+   restaurantOrderId:row.restaurantOrderId,saleId:row.saleId??undefined,updatedAt:result?.restaurantOrderUpdatedAt??result?.updatedAt,reason:row.reasonCode,
+   ...(evidence?{serviceRemoval:evidence}:{})}
 }
 export const actionWhere=(c:EvidenceContext,id:string)=>and(eq(posOfflineActions.tenantId,c.tenantId),eq(posOfflineActions.id,id))
 
@@ -168,13 +184,137 @@ export async function resolveDependent(c:EvidenceContext,row:Row,parentId:string
  if(row.operation==="payment.verify")return row
  if(row.operation==="sale.create"||row.operation==="order.complete")return hold(c,row,"PARENT_REJECTED")
  const details={parentId,decisionId,reason:'PARENT_REJECTED'}
+ if(row.operation==='service.remove'){
+   const [saved]=await c.db.update(posOfflineActions).set({state:'rejected',reasonCode:details.reason,
+     result:{serviceRemoval:{reasonCode:details.reason,parentId}},updatedAt:new Date()}).where(actionWhere(c,row.id)).returning()
+   await event(c,row,'parent_rejected',details)
+   return saved
+ }
  const [saved]=await c.db.update(posOfflineActions).set({state:'resolved',reasonCode:details.reason,
    result:details,updatedAt:new Date()}).where(actionWhere(c,row.id)).returning()
  await event(c,row,'parent_rejected',details)
  return saved
 }
 
-export async function replay(c:Context,command:PreparedCommand,releaseExpired=false){
+const SERVICE_TERMINAL_REJECTIONS=new Set([
+ 'SERVICE_CHARGE_REASON_REQUIRED','SERVICE_CHARGE_REASON_INVALID','SERVICE_CHARGE_OFFLINE_UNAVAILABLE',
+ 'SERVICE_CHARGE_INELIGIBLE','SERVICE_CHARGE_NOT_APPLIED','SERVICE_CHARGE_PAYMENT_STARTED',
+ 'PAYMENT_VERIFICATION_PENDING','SERVICE_CHARGE_BILL_CLOSED','SERVICE_CHARGE_SPLIT_ACTIVE',
+ 'SERVICE_CHARGE_ALREADY_REMOVED','SERVICE_CHARGE_BILL_CHANGED',
+])
+const SERVICE_AUTHORIZATION_DENIALS=new Set(['SERVICE_CHARGE_REMOVAL_FORBIDDEN','ORDER_TYPE_NOT_ALLOWED'])
+
+type RemovalAuthority={role:string,types:readonly RestaurantOrderType[]}
+
+// Fresh role, overrides, membership and module of the original register
+// operator. Missing rows fail closed.
+async function freshRemovalAuthority(c:Context,userId:string):Promise<RemovalAuthority|null>{
+ const [actor]=await c.db.select({accountId:users.accountId}).from(users).where(and(
+   eq(users.tenantId,c.tenantId),eq(users.id,userId))).limit(1)
+ if(!actor)return null
+ const decision=await requireFreshPermission(c.db,{userId,accountId:actor.accountId,permission:'removeServiceCharge'})
+ if(decision.kind!=='granted')return null
+ const ordering=await requireFreshPermission(c.db,{userId,accountId:actor.accountId,permission:'takeRestaurantOrders'})
+ return {role:decision.role,types:allowedOrderTypesFor(decision.role,ordering.kind==='granted')}
+}
+
+function restrictedRemoval(reasonCode:string|null){
+ return {reasonCode,serviceRemoval:{reasonCode,restricted:true}}
+}
+
+async function rejectRemoval(c:Context,row:Row,reasonCode:string){
+ const result=restrictedRemoval(reasonCode)
+ const [saved]=await c.db.update(posOfflineActions).set({state:'rejected',reasonCode,result,updatedAt:new Date()})
+   .where(actionWhere(c,row.id)).returning()
+ await event(c,saved,'rejected',result)
+ return {row:saved,replayed:false}
+}
+
+// Recheck stored results against the current order, including conflicts and
+// rejections. A register refresh may span a whole page of unrelated orders.
+export async function scopedActions(c:Context,rows:Row[],authority?:RemovalAuthority|null):Promise<Row[]>{
+ const removals=rows.filter(r=>r.operation==='service.remove'&&r.result)
+ if(!removals.length)return rows
+ const access=authority===undefined?await freshRemovalAuthority(c,c.userId):authority
+ const ids=removals.flatMap(r=>r.restaurantOrderId?[r.restaurantOrderId]:[])
+ const orders=access?.types.length&&ids.length?await c.db.select({
+   id:serviceOrders.id,branchId:serviceOrders.branchId,clientOrderId:serviceOrders.clientOrderId,
+ }).from(serviceOrders).where(and(eq(serviceOrders.tenantId,c.tenantId),inArray(serviceOrders.id,ids),
+   inArray(serviceOrders.orderType,[...access.types]))):[]
+ return rows.map(row=>{
+   if(row.operation!=='service.remove'||!row.result)return row
+   if(row.userId===c.userId&&orders.some(o=>o.id===row.restaurantOrderId&&o.branchId===row.branchId&&
+      (o.clientOrderId??o.id)===row.clientOrderId))return row
+   return {...row,restaurantOrderId:null,result:restrictedRemoval(row.reasonCode)}
+ })
+}
+
+// Scoped outcome evidence for a refused offline removal. Restricted resources
+// never disclose financial state; accessible bills carry the authoritative
+// current service and payable for the cashier comparison.
+async function serviceConflictEvidence(c:Context,row:Row,command:PreparedCommand,reasonCode:string,
+  types:readonly RestaurantOrderType[],orderId:string|undefined){
+ const parsed=parseOfflineServiceRemoveBody(command.body)
+ const attempted=parsed.ok?{removedAmount:parsed.value.removedAmount,currency:parsed.value.currency,
+   serviceBase:parsed.value.serviceBase,serviceRateBps:parsed.value.serviceRateBps,policyRevision:parsed.value.policyRevision,
+   beforeTotal:parsed.value.beforeTotal,afterTotal:parsed.value.afterTotal}:undefined
+ if(!orderId)return restrictedRemoval(reasonCode)
+ const [order]=await c.db.select().from(serviceOrders).where(and(
+   eq(serviceOrders.tenantId,c.tenantId),eq(serviceOrders.id,orderId))).limit(1)
+ if(!order||order.branchId!==row.branchId||(order.clientOrderId??order.id)!==command.clientOrderId||
+    !types.some(type=>type===order.orderType))
+   return {reasonCode,serviceRemoval:{reasonCode,restricted:true}}
+ try{
+   const priced=await priceBill(c.db,order)
+   const policyRevision=priced.service.policyRevision
+   return {reasonCode,serviceRemoval:{reasonCode,...(attempted?{attempted}:{}),
+     current:{serviceAmount:priced.service.amount,serviceBase:priced.service.base,
+       serviceRateBps:priced.service.rateBps,percentage:priced.service.percentage,
+       policyRevision:policyRevision===null?null:String(policyRevision),
+       removed:priced.service.removed,removalId:priced.service.removalId,
+       total:priced.header.total,currency:priced.currency,updatedAt:order.updatedAt.toISOString(),
+       orderType:order.orderType,status:order.status,splitMode:order.splitMode,
+       protectedPayment:reasonCode==='PAYMENT_VERIFICATION_PENDING'||!!order.pendingOfflineActionId},
+     updatedAt:order.updatedAt.toISOString()}}
+ }catch{
+   return {reasonCode,serviceRemoval:{reasonCode,...(attempted?{attempted}:{})}}
+ }
+}
+
+// Shared locked removal transition of an offline command. Replay and late
+// reconciliation both call it with the original actor and register evidence.
+export async function offlineRemoval(c:Context,command:PreparedCommand,actionId:string,deviceId:string,
+  restaurantOrderId:string|undefined,version:string|undefined,
+  context:{authority:RemovalAuthority|null}|{lateLocks:LateRemovalLocks}){
+ const parsed=parseOfflineServiceRemoveBody(command.body)
+ if(!parsed.ok)throw new AbortWrite(NextResponse.json({error:parsed.error,...(parsed.code?{code:parsed.code}:{})},{status:parsed.status}))
+ const current='authority' in context?context.authority:await freshRemovalAuthority(c,command.scope.userId)
+ if(!current)return fail(403,'SERVICE_CHARGE_REMOVAL_FORBIDDEN')
+ if(!restaurantOrderId||!version)throw new AbortWrite(NextResponse.json({error:'Missing predecessor',code:'DEPENDENCY'},{status:409}))
+ const body=parsed.value
+ return removeServiceCharge(c.db,{tenantId:c.tenantId,actorId:command.scope.userId,orderId:restaurantOrderId,
+   scope:scopeOf(c.session),expectedUpdatedAt:version,reason:body.reason,mode:'offline',
+   origin:{actionId,deviceId,capturedAt:command.capturedAt},
+   expected:{removedAmount:body.removedAmount,currency:body.currency,serviceBase:body.serviceBase,
+     serviceRateBps:body.serviceRateBps,policyRevision:body.policyRevision,beforeTotal:body.beforeTotal,
+     afterTotal:body.afterTotal},
+   billEvidenceDigest:body.billEvidenceDigest,
+   expectedBranchId:command.scope.branchId,expectedClientOrderId:command.clientOrderId,
+   assertOrderAccess:(orderType)=>{
+     if(!current.types.some(type=>type===orderType))throw new AbortWrite(NextResponse.json(
+       {error:'Order type not allowed',code:ORDER_TYPE_NOT_ALLOWED},{status:403}))
+   }},'lateLocks' in context?context.lateLocks:undefined)
+}
+
+async function serviceRemovalWrite(c:Context,command:PreparedCommand,row:Row,d:Device,
+  restaurantOrderId:string|undefined,version:string|undefined,authority:RemovalAuthority|null){
+ const removed=await offlineRemoval(c,command,row.id,d.id,restaurantOrderId,version,{authority})
+ if(restaurantOrderId)deferIfCollecting(()=>logAndBroadcast(c.tenantId,'restaurant-order','updated',restaurantOrderId,{branchIds:[d.branchId]}))
+ return NextResponse.json({...removed.result,removal:{removedAmount:removed.removedAmount,beforeTotal:removed.beforeTotal,
+   afterTotal:removed.afterTotal,policyRevision:removed.policyRevision,currency:removed.currency}})
+}
+
+export async function replay(c:Context,command:PreparedCommand,releaseExpired=false,source:'direct'|'sync'='direct'){
  const {db,tenantId,userId}=c
  orderingAccess(c)
  await lockCashIdentity(db,tenantId,command.clientOrderId)
@@ -190,6 +330,13 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  // settlement of an order ask the permission to create a sale on top of the
  // permission to take the orders.
  if(MONEY_OPERATIONS.has(command.operation))sellingAccess(c)
+ // Removal authority is read fresh, before any outcome of an existing command
+ // is disclosed or a new removal is reserved.
+ let removalAuthority:RemovalAuthority|null=null
+ if(command.operation==='service.remove'){
+   removalAuthority=await freshRemovalAuthority(c,command.scope.userId)
+   if(!removalAuthority&&source!=='sync')return fail(403,'SERVICE_CHARGE_REMOVAL_FORBIDDEN')
+ }
  if(command.operation==='payment.verify')await lockTerminal(c,terminalBody.parse(command.body).terminalId)
  const reserved=await reserve(c,d,command)
  if(command.frozen&&reserved.replayed&&canonical((reserved.row.requestBody as PreparedCommand).frozen??null)!==canonical(command.frozen))return fail(409,'COMMAND_CHANGED')
@@ -197,9 +344,16 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  if(releaseExpired&&(!reserved.replayed||row.state!=='quarantined'||row.reasonCode!=='EXPIRED'))return fail(409)
  if(!releaseExpired&&reserved.replayed){
    await event(c,row,row.state==='confirmed'?'recovered':'retry',{state:row.state})
-   if(row.state!=='blocked')return reserved
+   if(row.state!=='blocked'){
+     if(row.operation!=='service.remove')return reserved
+     const [visible]=await scopedActions(c,[row],removalAuthority)
+     if(source!=='sync'&&row.result&&!visible.restaurantOrderId)return fail(403,'SERVICE_CHARGE_REMOVAL_FORBIDDEN')
+     return {row:visible,replayed:true}
+   }
  }
  if(!releaseExpired&&grant.expiresAt.getTime()<=Date.now())return {row:await hold(c,row,'EXPIRED','quarantined'),replayed:false}
+ if(row.operation==='service.remove'&&!removalAuthority)
+   return rejectRemoval(c,row,'SERVICE_CHARGE_REMOVAL_FORBIDDEN')
  if(command.operation==='payment.verify')return {row:await hold(c,row,'PAYMENT_VERIFICATION_PENDING',command.capture?'conflict':'prepared_uncertain'),replayed:false}
  if(command.operation==='sale.create'&&command.body.status==='prepared_uncertain'&&!command.collection)
    return {row:await hold(c,row,'PAYMENT_VERIFICATION_PENDING','prepared_uncertain'),replayed:false}
@@ -231,13 +385,15 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
      }
    }
  }
- const terminal=previous.find(p=>p.state==='resolved'&&p.deviceSequence<row.deviceSequence&&!(fallback&&p.id===tail?.id))
+ const terminal=previous.find(p=>(p.state==='resolved'||p.state==='rejected')&&p.deviceSequence<row.deviceSequence&&!(fallback&&p.id===tail?.id))
  if(terminal)return {row:await resolveDependent(c,row,terminal.id,(terminal.result as {decisionId?:string})?.decisionId),replayed:false}
  if(previous.length!==ids.length||previous.some(p=>(p.state!=='confirmed'&&!(fallback&&p.id===tail?.id))||p.deviceSequence>=row.deviceSequence))
    return {row:await hold(c,row,'DEPENDENCY','blocked'),replayed:false}
  const parent=fallback??tail
  const version=(parent?.result as {restaurantOrderUpdatedAt?:string})?.restaurantOrderUpdatedAt??(parent?.result as {updatedAt?:string})?.updatedAt??command.baseVersion
  const restaurantOrderId=parent?.restaurantOrderId??command.restaurantOrderId
+ if(command.operation==='service.remove'&&(!restaurantOrderId||!version))
+   return {row:await hold(c,row,'DEPENDENCY','blocked'),replayed:false}
  const scope=scopeOf(c.session)
  await db.execute(sql`SAVEPOINT offline_write`)
  try{
@@ -246,8 +402,11 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
        membershipId:c.membershipId,membershipActive:true,routeResources:{clientOrderId:row.clientOrderId},requestHash:row.requestHash!},
        async()=>{
          if(command.operation==='sale.create'||command.operation==='order.complete')return settlement(c,command,restaurantOrderId,version,parent)
+         if(command.body.orderType==='delivery'&&['order.create','order.update','kitchen.send'].includes(command.operation))
+           refuse('DELIVERY_REQUIRES_ONLINE',409)
          const proof=await historical(c,command)
          for(const change of proof.changes)await event(c,row,'price',change)
+         if(command.operation==='service.remove')return serviceRemovalWrite(c,command,row,d,restaurantOrderId,version,removalAuthority)
          if(command.operation==='kitchen.send'||command.operation==='kitchen.handoff'){
            const result=await kitchenWrite(c,command,row,restaurantOrderId,version)
            const action=command.operation==='kitchen.send'&&command.frozen?.disposition==='not_handed'?'created':'updated'
@@ -256,7 +415,7 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
            return NextResponse.json(result)
          }
          const result=await writeOrder(c,{...command.scope,clientOrderId:command.clientOrderId,operation:command.operation,
-           body:command.body,baseVersion:version,restaurantOrderId},proof.links)
+           body:command.body,baseVersion:version,restaurantOrderId},proof.links,proof.service)
          broadcastChange(tenantId,'restaurant-order',command.operation==='order.create'?'created':'updated',result.id,undefined,{branchIds:[d.branchId]})
          return NextResponse.json(result)
        },{scope,operationBranch:()=>d.branchId})
@@ -264,7 +423,7 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
      const result=await res.json()
      const [saved]=await db.update(posOfflineActions).set({state:'confirmed',confirmedAt:new Date(),updatedAt:new Date(),
        result,saleId:row.operation==='sale.create'?result.id:row.operation==='order.complete'?parent?.saleId:null,
-       restaurantOrderId:row.operation==='sale.create'?restaurantOrderId:result.id,kitchenOrderId:result.batchId??command.frozen?.batchId??null,reasonCode:null}).where(actionWhere(c,row.id)).returning()
+       restaurantOrderId:row.operation==='sale.create'||row.operation==='service.remove'?restaurantOrderId:result.id,kitchenOrderId:result.batchId??command.frozen?.batchId??null,reasonCode:null}).where(actionWhere(c,row.id)).returning()
      if(row.operation==='sale.create'&&command.frozen)for(const entry of command.frozen.history)
        await event(c,saved,'handoff',{batchId:command.frozen.batchId,...entry})
      await event(c,saved,'confirmed',{restaurantOrderId:saved.restaurantOrderId})
@@ -283,8 +442,46 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
    if(error instanceof AbortWrite && cause && code && /^[0-9A-Z]{5}$/.test(code))throw cause
    if(!(error instanceof AbortWrite)&&!['23505','23503','23514'].includes(code??''))throw error
    if(releaseExpired)return fail(409)
-   const reason=error instanceof AbortWrite?(await error.response.clone().json()).error:'ORDER_CONFLICT'
-   return {row:await hold(c,row,String(reason).slice(0,80)),replayed:false}
+   let stableCode:string|null=null
+   let reason='ORDER_CONFLICT'
+   if(error instanceof AbortWrite){
+     const payload: {error?:unknown,code?:unknown}=await error.response.clone().json().catch(()=>({}))
+     if(typeof payload.code==='string')stableCode=payload.code
+     if(typeof payload.error==='string')reason=payload.error
+     else if(stableCode)reason=stableCode
+   }
+   if(row.operation==='service.remove'){
+     // Direct denials abort without persisting a command. Sync must settle
+     // the dependency without disclosing the bill or posting a payment.
+     if(stableCode&&SERVICE_AUTHORIZATION_DENIALS.has(stableCode)){
+       if(source!=='sync')throw error
+       return rejectRemoval(c,row,stableCode)
+     }
+     if(stableCode==='DEPENDENCY')return {row:await hold(c,row,'DEPENDENCY','blocked'),replayed:false}
+     if(stableCode&&SERVICE_TERMINAL_REJECTIONS.has(stableCode)){
+       const evidence=await serviceConflictEvidence(c,row,command,stableCode,removalAuthority?.types??[],restaurantOrderId)
+       const [saved]=await db.update(posOfflineActions).set({state:'rejected',reasonCode:stableCode,result:evidence,
+         updatedAt:new Date(),restaurantOrderId:'restricted' in evidence.serviceRemoval?null:restaurantOrderId})
+         .where(actionWhere(c,row.id)).returning()
+       if(!saved)return {row:await hold(c,row,stableCode),replayed:false}
+       await event(c,saved,'rejected',{reasonCode:stableCode,serviceRemoval:evidence.serviceRemoval})
+       return {row:saved,replayed:false}
+     }
+     if(stableCode==='SERVICE_CHARGE_MISMATCH'){
+       const held=await hold(c,row,stableCode)
+       const evidence=await serviceConflictEvidence(c,row,command,stableCode,removalAuthority?.types??[],restaurantOrderId)
+       const [saved]=await db.update(posOfflineActions).set({result:evidence,updatedAt:new Date(),
+         restaurantOrderId:'restricted' in evidence.serviceRemoval?null:restaurantOrderId})
+         .where(actionWhere(c,row.id)).returning()
+       return {row:saved??held,replayed:false}
+     }
+   }
+   const keepLegacyReason=row.operation!=='service.remove'&&(
+     (stableCode==='SHIFT_NOT_OPEN'&&reason==='Shift closed')||
+     (stableCode==='INSUFFICIENT_STOCK'&&/^Insufficient stock/i.test(reason))
+   )
+   const heldReason=keepLegacyReason?reason:(stableCode??reason)
+   return {row:await hold(c,row,String(heldReason).slice(0,80)),replayed:false}
  }
 }
 
@@ -299,7 +496,7 @@ export async function direct(request:Request,operation:string,id?:string,lineId?
      requested=peeked?.prepared?.operation
    }catch{requested=undefined}
    if(typeof requested==='string'&&MONEY_OPERATIONS.has(requested))sellingAccess(c)
-   const parsed=await validateBody(request,directBody,{keepNulls:true})
+   const parsed=await validateBody(request,directBody,{keepNulls:true,preserveBlankFields:['reason']})
    if(!parsed.success)return parsed.response
    const action=parsed.data.prepared
    if((action.operation!==operation&&!(operation==='order.update'&&action.operation==='order.complete'))||request.headers.get('Idempotency-Key')!==action.idempotencyKey||
@@ -350,6 +547,7 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  // The type of the STORED order is the one that counts: the kitchen of the
  // waiter never carries an order of a type his role does not take.
  if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
+ if(parsed.operation==='kitchen.send'&&order.orderType==='delivery')refuse('DELIVERY_REQUIRES_ONLINE',409)
  if(parsed.operation==='kitchen.handoff'){
    const change=parsed.body
    const where=and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,id),eq(kitchenOrders.id,change.batchId))

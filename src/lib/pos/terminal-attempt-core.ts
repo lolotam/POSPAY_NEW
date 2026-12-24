@@ -23,6 +23,14 @@ export const protectionFields = {
   // manager verifies is created from this snapshot, so the sale that is
   // recorded is the sale the terminal was charged for.
   sale: z.record(z.string(), z.unknown()).optional(),
+  // Station 5.2: the accepted restaurant bill and its service evidence. The
+  // server associates the protected attempt with the order row and validates
+  // these terms against the locked bill before collection.
+  restaurantOrderId: key.optional(), restaurantOrderVersion: z.string().datetime().optional(),
+  serviceAmount: money.optional(), serviceBase: money.optional(),
+  serviceRateBps: z.number().int().min(0).max(10000).optional(),
+  servicePolicyRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/).optional(),
+  serviceRemovalId: key.optional(),
 }
 const revision={attemptKey:key,expectedAttemptRevision:z.number().int().positive()}
 const result={legIndex:z.number().int().min(0).max(19),...identity,currency:z.string().length(3),reference:z.string().trim().min(1).max(255)}

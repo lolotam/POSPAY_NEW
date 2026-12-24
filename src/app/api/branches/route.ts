@@ -70,6 +70,36 @@ export async function GET(request: NextRequest) {
         conditions.push(eq(branches.isActive, true))
       }
 
+      // The counts carry the same filter as the rows they belong to (B10):
+      // the counter of a stock location or of a register of another branch
+      // is never read by a scoped person.
+      const warehouseCounts = db
+        .select({
+          branchId: warehouses.branchId,
+          count: sql<number>`count(*)::int`.as('warehouse_count'),
+        })
+        .from(warehouses)
+        .where(and(
+          eq(warehouses.tenantId, tenantId),
+          isNotNull(warehouses.branchId),
+          branchFilter(scope, warehouses.branchId),
+        ))
+        .groupBy(warehouses.branchId)
+        .as('warehouse_counts')
+      const profileCounts = db
+        .select({
+          branchId: posProfiles.branchId,
+          count: sql<number>`count(*)::int`.as('pos_profile_count'),
+        })
+        .from(posProfiles)
+        .where(and(
+          eq(posProfiles.tenantId, tenantId),
+          isNotNull(posProfiles.branchId),
+          branchFilter(scope, posProfiles.branchId),
+        ))
+        .groupBy(posProfiles.branchId)
+        .as('profile_counts')
+
       const rows = await db
         .select({
           id: branches.id,
@@ -89,49 +119,24 @@ export async function GET(request: NextRequest) {
           activityName: activities.name,
           activityNameAr: activities.nameAr,
           activityIsActive: activities.isActive,
+          warehouseCount: warehouseCounts.count,
+          posProfileCount: profileCounts.count,
         })
         .from(branches)
         .innerJoin(
           activities,
           and(eq(branches.activityId, activities.id), eq(branches.tenantId, activities.tenantId))
         )
+        .leftJoin(warehouseCounts, eq(warehouseCounts.branchId, branches.id))
+        .leftJoin(profileCounts, eq(profileCounts.branchId, branches.id))
         .where(and(...conditions))
         .orderBy(desc(branches.isDefault), asc(branches.name), asc(branches.id))
-
-      // The counts carry the same filter as the rows they belong to (B10):
-      // the counter of a stock location or of a register of another branch
-      // is never read by a scoped person.
-      const warehouseCounts = await db
-        .select({ branchId: warehouses.branchId, count: sql<number>`count(*)::int` })
-        .from(warehouses)
-        .where(and(
-          eq(warehouses.tenantId, tenantId),
-          isNotNull(warehouses.branchId),
-          branchFilter(scope, warehouses.branchId),
-        ))
-        .groupBy(warehouses.branchId)
-      const profileCounts = await db
-        .select({ branchId: posProfiles.branchId, count: sql<number>`count(*)::int` })
-        .from(posProfiles)
-        .where(and(
-          eq(posProfiles.tenantId, tenantId),
-          isNotNull(posProfiles.branchId),
-          branchFilter(scope, posProfiles.branchId),
-        ))
-        .groupBy(posProfiles.branchId)
-
-      const warehouseCountByBranch = new Map(
-        warehouseCounts.map((row) => [row.branchId, Number(row.count)])
-      )
-      const profileCountByBranch = new Map(
-        profileCounts.map((row) => [row.branchId, Number(row.count)])
-      )
 
       return NextResponse.json(
         rows.map((row) => ({
           ...row,
-          warehouseCount: warehouseCountByBranch.get(row.id) ?? 0,
-          posProfileCount: profileCountByBranch.get(row.id) ?? 0,
+          warehouseCount: row.warehouseCount ?? 0,
+          posProfileCount: row.posProfileCount ?? 0,
         }))
       )
     })

@@ -1700,20 +1700,31 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
   })
 
   it.each([
-    { cash: 1, credit: 12, cashRow: ['cash 1.000/0.000'], advanceDebit: '12.000', balance: '6.000' },
-    { cash: 0, credit: 13, cashRow: [], advanceDebit: '13.000', balance: '5.000' },
-  ])('B posts a 3.000 KWD overpayment when store credit exceeds the total and cash is $cash', async ({ cash, credit, cashRow, advanceDebit, balance }) => {
+    {
+      cash: 1, credit: 12, balance: '6.000',
+      rows: [
+        'advance 9.000/0.000',
+        'cash 1.000/0.000',
+        'income 0.000/10.000',
+        'receivable 0.000/1.000',
+        'receivable 0.000/9.000',
+        'receivable 10.000/0.000',
+      ],
+    },
+    {
+      cash: 0, credit: 13, balance: '5.000',
+      rows: [
+        'advance 10.000/0.000',
+        'income 0.000/10.000',
+        'receivable 0.000/10.000',
+        'receivable 10.000/0.000',
+      ],
+    },
+  ])('B caps store credit at the bill less cash and posts no new advance (cash $cash, credit $credit)', async ({ cash, credit, balance, rows }) => {
     await testDb.update(schema.customers).set({ balance: '15.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
     const saleId = await createCustomerSale(10, { amountPaid: cash, creditAmount: credit, addOverpaymentToCredit: true })
 
-    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
-      'advance 0.000/3.000',
-      'advance ' + advanceDebit + '/0.000',
-      ...cashRow,
-      'income 0.000/10.000',
-      'receivable 0.000/10.000',
-      'receivable 10.000/0.000',
-    ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual(rows)
     expect(await customerBalance()).toBe(balance)
   })
 

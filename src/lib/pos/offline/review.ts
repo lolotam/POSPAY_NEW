@@ -60,7 +60,7 @@ async function reconcile(authenticatedReviewer:Context,row:Action,approvedDecisi
  }
  return applyOrder(c,{...cmd.scope,openingId:approvedDecision.targetOpeningId??opening.id,
    operation:cmd.operation,clientOrderId:cmd.clientOrderId,restaurantOrderId:parent.id,
-   baseVersion:version,body:{...cmd.body,...approvedDecision.association}},historicalCashier,proof.links)
+   baseVersion:version,body:{...cmd.body,...approvedDecision.association}},historicalCashier,proof.links,proof.service)
 }
 async function hasProtectedCash(c:Context,row:Action){
  const [pending]=await c.db.select({id:actions.id}).from(actions).where(and(
@@ -214,6 +214,7 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      if(action.terminalMatchState==='matched_declined'||(action.terminalMatchState==='matched_approved'&&
         (action.requestBody as PreparedCommand).body.request))decisions.push(closing&&action.terminalMatchState==='matched_approved'?'reconcile_late_sale':'verify_payment')
    }else if(action.operation==='order.complete')decisions.length=0
+   else if(action.operation==='service.remove')decisions.length=1
    else if(review?.category==='quarantine')decisions.push('approve')
    else if(review?.reasonCode==='Shift closed'){
      if(await hasProtectedCash(c,action))decisions.length=0
@@ -293,6 +294,7 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
     review.chainDigest!==input.chainDigest||!input.chainDigest))return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  if(row.operation==='sale.create'&&(money||choice==='reject'||choice==='approve'))return financial(c,review,row,input,choice as MoneyChoice,hash)
  if(money||row.operation==='payment.verify'||row.operation==='sale.create'||row.operation==='order.complete')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
+ if(row.operation==='service.remove'&&choice!=='reject')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  if(review.reasonCode==='Shift closed'){
    if(await hasProtectedCash(c,row))return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  }
@@ -349,7 +351,10 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
      terminal.add(child.id)
    }
  }
- await db.update(posOfflineActions).set({state:result?'confirmed':'resolved',updatedAt:now,result:result??output,
+ const rejectedRemoval=row.operation==='service.remove'&&!result
+ const priorResult=row.result&&typeof row.result==='object'&&!Array.isArray(row.result)?row.result as Record<string,unknown>:{}
+ await db.update(posOfflineActions).set({state:result?'confirmed':rejectedRemoval?'rejected':'resolved',updatedAt:now,
+   result:rejectedRemoval?{...priorResult,decision:output}:result??output,
    kitchenOrderId:(result as {batchId?:string})?.batchId??row.kitchenOrderId,
    restaurantOrderId:(result as {id?:string})?.id??row.restaurantOrderId,confirmedAt:result?now:null}).where(actionWhere(c,actionId))
  await db.update(posOfflineReviews).set({state:'resolved',revision,updatedAt:now,resolvedBy:userId,resolvedAt:now,resolution:choice,resolutionReason:input.reason}).where(clause)

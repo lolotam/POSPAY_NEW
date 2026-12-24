@@ -237,9 +237,15 @@ async function loadRouteWithPublicUrl(
   })
 
   const route = await import('@/app/api/sys-control/r2-cleanup/route')
-  // The module is returned whole: the test drives the real planning path, not
-  // only the answer of the route.
-  return { ...route, GET: route.GET, POST: route.POST }
+  const cleanup = await import('@/lib/files/r2-cleanup')
+  // Both modules are loaded after jest.resetModules() so they share the same
+  // freshly-initialized @/lib/files/r2 PUBLIC_URL binding.
+  return {
+    GET: route.GET,
+    POST: route.POST,
+    analyzeBucket: cleanup.analyzeBucket,
+    collectReferencedKeys: cleanup.collectReferencedKeys,
+  }
 }
 
 describe('sys-control R2 cleanup route (PGlite)', () => {

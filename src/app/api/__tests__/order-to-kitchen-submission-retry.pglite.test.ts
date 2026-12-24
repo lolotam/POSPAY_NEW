@@ -84,7 +84,7 @@ it('aborts the batch and key if a line cannot be inserted', async () => {
   const bill = f.a2.order
   const key = crypto.randomUUID()
   const before = await batches()
-  const stamp = (await pg.query<{ updated_at: Date }>('select updated_at from restaurant_orders where id=$1', [bill.id])).rows[0].updated_at
+  const stamp = (await pg.query<{ updated_at: Date }>("select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1", [bill.id])).rows[0].updated_at
   await pg.exec(`create function fail_alloc() returns trigger language plpgsql as $$
     begin raise exception 'injected'; end $$;
     create trigger reject_alloc after insert on kitchen_order_items for each row execute function fail_alloc()`)

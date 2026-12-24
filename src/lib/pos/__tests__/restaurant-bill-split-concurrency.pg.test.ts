@@ -11,6 +11,12 @@ import {POST as collect} from '@/app/api/sales/[id]/payments/route'
 import {applyTenantSalePayment} from '@/lib/payments/gateways/tenant-sale-payment'
 import { POST as createSale } from '@/app/api/sales/route'
 import {seedRestaurantFixture} from '@/lib/db/test-support/restaurant-fixture'
+import {
+  createSupervisedPgPool,
+  hasSupervisedEnvMarkers,
+  runSuiteLocalAdminHook,
+  type SupervisedPgPoolHandle,
+} from '@/lib/db/test-support/restaurant-pg18-supervised-runtime'
 import {localhostUrl} from '@/lib/db/test-support/offline-bootstrap'
 import {POST as allocate} from '@/app/api/restaurant-orders/[id]/split/route'
 let fixture:Awaited<ReturnType<typeof seedRestaurantFixture>>
@@ -70,8 +76,10 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
-const testPgUrl = process.env.TEST_PG_URL
-const describeIf = testPgUrl ? describe : describe.skip
+const SUITE_PATH = 'src/lib/pos/__tests__/restaurant-bill-split-concurrency.pg.test.ts'
+const supervisedMode = hasSupervisedEnvMarkers(process.env)
+const testPgUrl = supervisedMode ? undefined : process.env.TEST_PG_URL
+const describeIf = supervisedMode || testPgUrl ? describe : describe.skip
 
 async function orderVersion(id:string):Promise<string>{
   const response=await readOrder(new NextRequest('http://localhost/api/restaurant-orders/'+id),
@@ -101,18 +109,37 @@ async function applyMigrations(pool: Pool) {
 }
 
 describeIf('Selected part issuance serializes (PostgreSQL)', () => {
-  let adminPool: Pool
+  let adminPool: Pool | undefined
+  let supervisedPoolHandle: SupervisedPgPoolHandle | undefined
   let databaseName: string | undefined
 
   beforeAll(async () => {
-    const url = localhostUrl(testPgUrl!)
-    adminPool = new Pool({ connectionString: url.toString() })
-    const name = 'qa_split_' + randomUUID().replaceAll('-', '')
-    await adminPool.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
-    databaseName = name
+    if (supervisedMode) {
+      const createHook = await runSuiteLocalAdminHook(process.env, 'create_database', async () => {
+        throw new Error('Suite-local CREATE DATABASE must be skipped in supervised mode')
+      })
+      expect(createHook.skipped).toBe(true)
+      supervisedPoolHandle = createSupervisedPgPool({
+        env: process.env,
+        expectedSuite: SUITE_PATH,
+        max: 4,
+        statementTimeoutMs: 20_000,
+      })
+      databaseName = supervisedPoolHandle.databaseName
+      mockPool = supervisedPoolHandle.pool as unknown as Pool
+    } else {
+      const url = localhostUrl(testPgUrl!)
+      adminPool = new Pool({ connectionString: url.toString() })
+      const name = 'qa_split_' + randomUUID().replaceAll('-', '')
+      const createHook = await runSuiteLocalAdminHook(process.env, 'create_database', async () => {
+        await adminPool!.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
+      })
+      expect(createHook.skipped).toBe(false)
+      databaseName = name
 
-    url.pathname = '/' + name
-    mockPool = new Pool({ connectionString: url.toString(), max: 4, statement_timeout: 20_000 })
+      url.pathname = '/' + name
+      mockPool = new Pool({ connectionString: url.toString(), max: 4, statement_timeout: 20_000 })
+    }
     await applyMigrations(mockPool)
     fixture=await seedRestaurantFixture(mockPool)
     const {a,cashier,a1}=fixture
@@ -132,8 +159,14 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
 
   afterAll(async () => {
     try {
-      await mockPool?.end()
-      if (databaseName) await adminPool.query('DROP DATABASE "' + databaseName + '"')
+      if (supervisedPoolHandle) {
+        await supervisedPoolHandle.end()
+      } else {
+        await mockPool?.end()
+      }
+      await runSuiteLocalAdminHook(process.env, 'drop_database', async () => {
+        if (databaseName && adminPool) await adminPool.query('DROP DATABASE "' + databaseName + '"')
+      })
     } finally {
       await adminPool?.end()
     }

@@ -1,23 +1,40 @@
 import { terminalBody, terminalPreparation, terminalCapture, type TerminalPreparation, type TerminalCapture, type CaptureProof } from '@/lib/validation/schemas/offline-pos'
 import {spendAllowance,type Allowance,type CreditSnapshot} from './credit'
-import {sumMoney,roundMoney} from '@/lib/money'
+import {sumMoney,roundMoney,compareMoney,subMoney} from '@/lib/money'
 import {cashOnly} from './authority'
 import {partitionKey,read,seal,type Partition,type Envelope} from './crypto'
 import {encode} from './credential'
 import {creditScope,openingMarker,checkBudget,requestValue,completed} from './store'
+import {billEvidenceDigest,billEvidenceFromBill,type OfflineServicePolicy,type OfflineRemovalEvidence} from './service-evidence'
+import {parseOfflineServiceRemoveBody} from '@/lib/validation/schemas/service-charge'
 
+import {guardCollection} from './cash'
 export type LocalLine={itemName?:string,id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string,name?:string}[],sentQuantity?:number}
+export type LocalServiceRemoval={
+ actionId?:string,reason?:string,removedAmount?:string,currency?:string,beforeTotal?:string,afterTotal?:string,capturedAt?:string,
+ pending?:boolean,confirmed?:boolean,removalId?:string,
+ rejection?:{reasonCode?:string,attemptedAmount?:string,currentService?:string,currentTotal?:string,currentCurrency?:string,
+   currentRateBps?:number|null,currentServiceBase?:string,currentPolicyRevision?:string|null,updatedAt?:string,
+   capturedAmount?:string,reviewRequired?:boolean,restricted?:boolean}
+}
 export type LocalBill={
+ deliveryEvidence?:{fee:string|null,version:string},splitMode?:string|null,
  discountType?:'fixed'|'percentage'|null,discountValue?:string|null,discountReason?:string|null,
  discountAmount?:string,tipAmount?:string,deliveryFee?:string|null,batches?:LocalBatch[],tableName?:string,serverName?:string,
  clientOrderId:string,restaurantOrderId?:string,confirmedVersion?:string,localRevision:number,
- orderType:'dine_in'|'takeaway'|'delivery'|'drive_through',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string
+ orderType:'dine_in'|'takeaway'|'delivery'|'drive_through',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string,
+ subtotal?:string,total?:string,taxAmount?:string,
+ serviceState?:'applied'|'pending_removal'|'removed'|'removal_conflict',serviceRateBps?:number|null,
+ servicePolicyRevision?:string|null,serviceCurrency?:string|null,serviceBase?:string,serviceAmount?:string,
+ serviceRemovalId?:string|null,serviceRemoval?:LocalServiceRemoval
 }
 export interface QueueContext {
+ deliveryAllowed?:boolean,takeawayAllowed?:boolean,
  customerIds?:string[],credit?:CreditSnapshot,receiptPrefix?:string,cashEnabled?:boolean,terminalMethods?:string[],
  scope:Partition,installationId:string,grantId:string,snapshotId:string,openingId:string,warehouseId:string,
  membershipId:string|null,grant:string,key:CryptoKey,signingKey:CryptoKey,recovery:JsonWebKey,recoveryId:string,
- evidence:object,check:()=>Promise<number>,allowedActions:string[]
+ snapshotBills?:ReadonlyMap<string,LocalBill>
+ evidence:object,check:()=>Promise<number>,allowedActions:string[],service?:OfflineServicePolicy|null
 }
 export function canonical(input:unknown):string{
  if(Array.isArray(input))return '['+input.map(canonical).join(',')+']'
@@ -55,7 +72,7 @@ export type Command={
  clientOrderId:string,restaurantOrderId?:string,baseVersion?:string,origin:string,operation:string,dependsOn:string[],capturedAt:string,
  body:object,evidence:object,commandDigest:string,deviceProof:string
 }
-export type Stored={settledSnapshot?:string,manifest?:Envelope,id:string,record:Envelope,state:string,reason?:string,recoveryEnvelope:Awaited<ReturnType<typeof sealCommand>>}
+export type Stored={settledSnapshot?:string,manifest?:Envelope,id:string,record:Envelope,state:string,reason?:string,serviceRemoval?:OfflineRemovalEvidence,recoveryEnvelope:Awaited<ReturnType<typeof sealCommand>>}
 export const range=(scope:Partition)=>IDBKeyRange.bound(partitionKey(scope),[...partitionKey(scope),[]])
 export async function restore(db:IDBDatabase,q:QueueContext){
  const tx=db.transaction(['actions','bills'])
@@ -63,7 +80,8 @@ export async function restore(db:IDBDatabase,q:QueueContext){
  const actions=await Promise.all(a.map(async row=>{
    const command:Command=JSON.parse(await read(q.scope,'action:'+row.id,q.key,row.record))
    const manifest:string|undefined=row.manifest?await read(q.scope,'manifest:'+command.clientOrderId,q.key,row.manifest):undefined
-   return {...command,manifest,settledSnapshot:row.settledSnapshot,state:row.state,reason:row.reason}
+   return {...command,manifest,settledSnapshot:row.settledSnapshot,state:row.state,reason:row.reason,
+     ...(row.serviceRemoval?{serviceRemoval:row.serviceRemoval}:{})}
  }))
  const bills:LocalBill[]=await Promise.all(b.map(async row=>JSON.parse(await read(q.scope,'bill:'+row.id,q.key,row.record))))
  return {actions:actions.sort((x,y)=>Number(x.deviceSequence)-Number(y.deviceSequence)),bills}
@@ -94,17 +112,169 @@ export async function availableCredit(db:IDBDatabase,q:QueueContext){
  return (await allowance(db,q)).balance
 }
 export async function chargeAccount(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:ReturnType<typeof import('./cash').quoteBill>){
+ guardCollection(input)
  const assignment=q.credit?.assignments.find(a=>a.customerId===input.customerId)
  if(!q.credit||!assignment||!input.customerId||quote.currency!==q.credit.currency||!q.receiptPrefix||
     !q.allowedActions.includes('order.complete')||!input.items.length||input.protectedAttempt)throw Error('Unavailable')
  const zero=roundMoney('0',quote.currency)
  const request={...quote.request,customerId:input.customerId,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId,
     payments:[{method:'credit',amount:quote.amount}]}
- return accept(db,q,input,'sale.create',{...quote,request,allocationId:assignment.allocationId,generationId:q.credit.generationId,
+ return accept(db,q,input,'sale.create',{currency:quote.currency,amount:quote.amount,request,
+   allocationId:assignment.allocationId,generationId:q.credit.generationId,
    cashRetained:zero,cashTendered:zero,change:zero,automatic:automaticBatch(input),status:'received',method:'POST',
    endpoint:'/api/sales',startedAt:Date.now(),checkoutId:crypto.randomUUID()},undefined,reservation)
 }
-export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,operation:string,body:object,confirmation?:string,token?:typeof reservation){
+// The immutable offline removal command, its recovery envelope and the
+// zero-service projection commit together. No receipt number, tender
+// reservation or credit allowance is consumed by the removal itself.
+async function acceptServiceRemoval(db:IDBDatabase,q:QueueContext,input:LocalBill,rawBody:object){
+ if(!q.allowedActions.includes('service.remove'))throw Error('SERVICE_CHARGE_REMOVAL_FORBIDDEN')
+ const policy=q.service
+ if(!policy||policy.version!==1)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ const parsed=parseOfflineServiceRemoveBody(rawBody)
+ if(!parsed.ok)throw Error(parsed.code??'SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ const body=parsed.value
+ if(!policy.eligible)throw Error('SERVICE_CHARGE_INELIGIBLE')
+ if(input.orderType!=='dine_in')throw Error('SERVICE_CHARGE_INELIGIBLE')
+ if(input.protectedAttempt)throw Error('PAYMENT_VERIFICATION_PENDING')
+ if(input.serviceState==='removed'||input.serviceState==='pending_removal')throw Error('SERVICE_CHARGE_ALREADY_REMOVED')
+ if(input.serviceState==='removal_conflict')throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ if(input.serviceState!=='applied')throw Error('SERVICE_CHARGE_NOT_APPLIED')
+ if(!Number.isSafeInteger(body.localRevision)||body.localRevision!==input.localRevision)throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ const acceptedRate=input.serviceRateBps
+ const revision=input.servicePolicyRevision??String(policy.revision)
+ const currency=input.serviceCurrency??policy.currency
+ if(acceptedRate===null||acceptedRate===undefined||acceptedRate<=0)throw Error('SERVICE_CHARGE_NOT_APPLIED')
+ if(currency!==policy.currency)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ if(body.serviceRateBps!==acceptedRate||body.policyRevision!==revision||body.currency!==currency)
+   throw Error('SERVICE_CHARGE_MISMATCH')
+ if(compareMoney(body.removedAmount,'0',currency)<=0)throw Error('SERVICE_CHARGE_NOT_APPLIED')
+ if(compareMoney(subMoney(body.beforeTotal,body.removedAmount,currency),body.afterTotal,currency)!==0)
+   throw Error('SERVICE_CHARGE_MISMATCH')
+ if(compareMoney(body.afterTotal,'0',currency)<0)throw Error('SERVICE_CHARGE_MISMATCH')
+ if(input.serviceAmount!==undefined&&compareMoney(input.serviceAmount,body.removedAmount,currency)!==0)
+   throw Error('SERVICE_CHARGE_MISMATCH')
+ if(input.serviceBase!==undefined&&compareMoney(input.serviceBase,body.serviceBase,currency)!==0)
+   throw Error('SERVICE_CHARGE_MISMATCH')
+ if(input.serviceCurrency&&input.serviceCurrency!==currency)throw Error('SERVICE_CHARGE_MISMATCH')
+ if(input.servicePolicyRevision&&input.servicePolicyRevision!==revision)throw Error('SERVICE_CHARGE_MISMATCH')
+ const evidence=billEvidenceFromBill(input,{base:body.serviceBase,rateBps:body.serviceRateBps,
+   policyRevision:body.policyRevision,currency:body.currency})
+ if(await billEvidenceDigest(evidence)!==body.billEvidenceDigest)throw Error('SERVICE_CHARGE_MISMATCH')
+ if(!await q.check())throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ const partition=partitionKey(q.scope),installation=[q.scope.tenantId,q.installationId]
+ const billId=[...partition,input.clientOrderId]
+ const tx=db.transaction(['installation','bills','actions','authority'])
+ const [prior,bill,dependency,authority]=await Promise.all([
+   requestValue(tx.objectStore('installation').get(installation)),
+   requestValue(tx.objectStore('bills').get(billId)),
+   input.tail?requestValue<Stored|undefined>(tx.objectStore('actions').get([...partition,input.tail])):undefined,
+   requestValue(tx.objectStore('authority').get(partition)),
+ ])
+ if(prior?.deviceId!==q.scope.deviceId||!Number.isSafeInteger(prior?.counters?.device+1))
+   throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ if(!authority||authority.snapshotId!==q.snapshotId||authority.suspended)
+   throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ let storedBill:LocalBill|undefined
+ if(!bill){
+   storedBill=q.snapshotBills?.get(input.clientOrderId)
+   if(!storedBill||input.localRevision!==0||input.tail!==undefined||!input.restaurantOrderId||
+      !input.confirmedVersion||canonical(storedBill)!==canonical(input))throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ }else if(bill.tail!==input.tail){
+   const previous:Stored|undefined=bill.tail
+     ?await requestValue<Stored|undefined>(db.transaction('actions').objectStore('actions').get([...partition,bill.tail]))
+     :undefined
+   const snapshot=q.snapshotBills?.get(input.clientOrderId)
+   if(input.tail!==undefined||!input.restaurantOrderId||!input.confirmedVersion||
+      !previous?.settledSnapshot||previous.settledSnapshot===q.snapshotId||
+      !['confirmed','resolved','rejected'].includes(previous.state)||!snapshot||bill.revision!==input.localRevision)
+     throw Error('SERVICE_CHARGE_BILL_CHANGED')
+   const refreshed:LocalBill={...snapshot,localRevision:bill.revision}
+   if(canonical(refreshed)!==canonical(input))throw Error('SERVICE_CHARGE_BILL_CHANGED')
+   storedBill=refreshed
+ }else{
+   if(dependency?.settledSnapshot&&dependency.settledSnapshot!==q.snapshotId&&
+     ['confirmed','resolved','rejected'].includes(dependency.state))
+     throw Error('SERVICE_CHARGE_BILL_CHANGED')
+   storedBill=JSON.parse(await read(q.scope,'bill:'+input.clientOrderId,q.key,bill.record))
+ }
+ if(!storedBill||storedBill.clientOrderId!==input.clientOrderId||
+    (bill?.revision??0)!==input.localRevision||storedBill.localRevision!==input.localRevision||
+    storedBill.tail!==input.tail||(input.tail&&!dependency))
+   throw Error('SERVICE_CHARGE_BILL_CHANGED')
+ if(storedBill.protectedAttempt||storedBill.serviceState==='removed'||storedBill.serviceState==='pending_removal'||
+    storedBill.serviceState==='removal_conflict'||storedBill.serviceState!=='applied')
+   throw Error(storedBill.protectedAttempt?'PAYMENT_VERIFICATION_PENDING':
+     storedBill.serviceState==='removed'||storedBill.serviceState==='pending_removal'?'SERVICE_CHARGE_ALREADY_REMOVED':
+     storedBill.serviceState==='removal_conflict'?'SERVICE_CHARGE_BILL_CHANGED':'SERVICE_CHARGE_NOT_APPLIED')
+ const actionId=crypto.randomUUID(),sequence=prior.counters.device+1
+ const draft={formatVersion:1,actionId,idempotencyKey:crypto.randomUUID(),deviceSequence:String(sequence),
+   deviceId:q.scope.deviceId,installationId:q.installationId,scope:{...q.scope,openingId:q.openingId,warehouseId:q.warehouseId,membershipId:q.membershipId},
+   grantId:q.grantId,snapshotId:q.snapshotId,clientOrderId:input.clientOrderId,restaurantOrderId:input.restaurantOrderId,
+   baseVersion:input.confirmedVersion,origin:globalThis.navigator?.onLine?'online':'offline',operation:'service.remove',
+   dependsOn:input.tail?[input.tail]:[],capturedAt:new Date().toISOString(),body,evidence:q.evidence}
+ const commandDigest=await hashRecord(draft)
+ const command={...draft,commandDigest,deviceProof:await signRecord(q.signingKey,commandDigest)}
+ const removal={actionId,reason:body.reason,removedAmount:body.removedAmount,currency:body.currency,
+   beforeTotal:body.beforeTotal,afterTotal:body.afterTotal,capturedAt:draft.capturedAt,pending:true}
+ const next={...storedBill,serviceState:'pending_removal',serviceBase:body.serviceBase,
+   serviceRateBps:body.serviceRateBps,servicePolicyRevision:body.policyRevision,serviceCurrency:body.currency,
+   serviceAmount:roundMoney('0',body.currency),serviceRemoval:removal,localRevision:storedBill.localRevision+1,tail:actionId} satisfies LocalBill
+ const [record,projection,recoveryEnvelope]=await Promise.all([
+   seal(q.scope,'action:'+actionId,q.key,JSON.stringify(command)),
+   seal(q.scope,'bill:'+input.clientOrderId,q.key,JSON.stringify(next)),
+   sealCommand(q,command)])
+ const size=record.bytes.byteLength+projection.bytes.byteLength+bytes(JSON.stringify(recoveryEnvelope)).length
+ try{
+  const estimate=await globalThis.navigator?.storage?.estimate()
+  const free=estimate?Math.floor((estimate.quota??0)-(estimate.usage??0)):Number.MAX_SAFE_INTEGER
+  checkBudget(0,(prior.bytes??0)+size,record.bytes.byteLength,free,(prior.count??0)+1)
+ }catch{throw Error('SERVICE_CHARGE_REMOVAL_NOT_SAVED')}
+ if(!await q.check())throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
+ const write=db.transaction(['installation','actions','bills','authority'],'readwrite',{durability:'strict'})
+ const done=completed(write)
+ let abortReason=''
+ const current=write.objectStore('installation').get(installation)
+ const authorityRow=write.objectStore('authority').get(partition)
+ const guard=write.objectStore('bills').get(billId)
+ guard.onsuccess=()=>{
+   const row=current.result
+   if(!row||row.revision!==prior.revision||row.writerLease?.until>Date.now()||
+      authorityRow.result?.snapshotId!==q.snapshotId||authorityRow.result.suspended){
+     abortReason='SERVICE_CHARGE_BILL_CHANGED';return write.abort()
+   }
+   if(bill ? guard.result?.revision!==bill.revision||guard.result.tail!==bill.tail : guard.result!==undefined){
+     abortReason='SERVICE_CHARGE_BILL_CHANGED';return write.abort()
+   }
+   try{
+     write.objectStore('actions').add({record,recoveryEnvelope,id:actionId,state:'queued'},[...partition,actionId])
+     write.objectStore('bills').put({record:projection,id:input.clientOrderId,revision:next.localRevision,tail:actionId},billId)
+     write.objectStore('installation').put({...row,revision:row.revision+1,
+       counters:{...row.counters,device:sequence,receipt:row.counters.receipt},bytes:(row.bytes??0)+size,count:(row.count??0)+1},installation)
+   }catch{return write.abort()}
+ }
+ try{await done}catch{
+   if(abortReason)throw Error(abortReason)
+   throw Error('SERVICE_CHARGE_REMOVAL_NOT_SAVED')
+ }
+ return next
+}
+
+export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,operation:string,body:object,
+ confirmation?:string,token?:typeof reservation,convert?:{id:string,revision:number}){
+ if(input.splitMode||q.snapshotBills?.get(input.clientOrderId)?.splitMode){
+   if(operation==='service.remove')throw Error('SERVICE_CHARGE_SPLIT_ACTIVE')
+   if(operation==='sale.create'||operation==='payment.verify')throw Error('SPLIT_ALLOCATION_ACTIVE')
+ }
+ if(operation==='service.remove')return acceptServiceRemoval(db,q,input,body)
+ if(input.orderType==='delivery'&&!input.restaurantOrderId&&
+   !(operation==='kitchen.handoff'&&input.tail&&input.batches?.some(b=>b.batchId===Reflect.get(body,'batchId'))))
+   throw Error('DELIVERY_REQUIRES_ONLINE')
+ if(operation!=='kitchen.handoff'&&operation!=='order.complete'){
+   if(operation==='sale.create'||operation==='payment.verify')guardCollection(input)
+   else if(input.orderType==='delivery'||Reflect.get(body,'orderType')==='delivery')throw Error('DELIVERY_REQUIRES_ONLINE')
+ }
+ if(operation==='order.create'&&q.service===null)throw Error('SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
  const cash=operation==='sale.create'
  const protectedPayment=cash||operation==='payment.verify'
  if(protectedPayment&&token!==reservation)throw Error('Cash preparation required')
@@ -119,13 +289,14 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  if(bill?.tail!==input.tail){
    const previous:Stored|undefined=bill?.tail?await requestValue(db.transaction('actions').objectStore('actions').get([...partition,bill.tail])):undefined
    if(input.tail||!input.restaurantOrderId||!input.confirmedVersion||!previous?.settledSnapshot||
-     previous.settledSnapshot===q.snapshotId||!['confirmed','resolved'].includes(previous.state))throw Error('Stale bill')
+     previous.settledSnapshot===q.snapshotId||!['confirmed','resolved','rejected'].includes(previous.state))throw Error('Stale bill')
  }
  if(prior?.deviceId!==q.scope.deviceId || (bill?.revision??0)!==input.localRevision ||
    (input.tail&&!dependency) || !Number.isSafeInteger(prior.counters.device+1))throw Error('Stale bill')
  // The persisted projection owns the payment lock, including across tabs.
  if(bill&&bill.tail===input.tail){
    const stored:LocalBill=JSON.parse(await read(q.scope,'bill:'+input.clientOrderId,q.key,bill.record))
+   if(stored.orderType==='delivery'&&input.orderType!=='delivery')throw Error('DELIVERY_REQUIRES_ONLINE')
    if(stored.protectedAttempt&&(!input.protectedAttempt||stored.paymentId!==input.paymentId||
       (linked?stored.paymentId!==confirmation:operation!=='kitchen.handoff')))throw Error('Unavailable')
  }
@@ -142,11 +313,25 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  const command={...draft,...(batch?{frozen:await freezeBatch(batch,q.signingKey)}:{}),commandDigest,deviceProof:await signRecord(q.signingKey,commandDigest)}
  const credit=cash&&'allocationId' in body?await allowance(db,q):undefined
  const ref=credit?(body as CashPreparation).offlineReceiptNo:undefined
- const updated=credit?spendAllowance(credit.balance,input.customerId!,(body as CashPreparation).amount,q.credit!.currency):undefined
+ const updated=credit?spendAllowance(credit.balance,input.customerId!,(body as CashPreparation).amount,q.credit!.currency,input):undefined
  const balance=credit?await seal(credit.scope,'allowance',credit.key,JSON.stringify({...updated,confirmedActions:[...credit.confirmedActions,actionId]})):undefined
  const document=credit?await seal(q.scope,'receipt:'+ref,q.key,JSON.stringify({...body,actionId,receiptReference:ref,
    capturedAt:draft.capturedAt,clientOrderId:input.clientOrderId})):undefined
- const next={...(credit&&batch?withBatch(input,batch):input),...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ const serviceStamp=operation==='order.create'&&q.service?.eligible? {
+   ...(input.orderType==='dine_in'?{serviceState:'applied' as const}:{}),
+   serviceRateBps: q.service.rateBps,servicePolicyRevision:String(q.service.revision),serviceCurrency:q.service.currency,
+ }: {}
+ const next:LocalBill & {tail:string}={...(credit&&batch?withBatch(input,batch):input),...serviceStamp,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ if((operation==='line.add'||operation==='line.update'||operation==='line.remove'||operation==='order.update')&&
+   next.serviceState!=='pending_removal'&&next.serviceState!=='removed'){
+   delete next.serviceAmount
+   delete next.serviceBase
+ }
+ if(operation==='order.update'&&next.serviceState!=='pending_removal'&&next.serviceState!=='removed'&&
+   next.serviceState!=='removal_conflict'&&next.serviceRateBps!=null&&q.service?.eligible){
+   if(next.orderType==='dine_in')next.serviceState='applied'
+   else delete next.serviceState
+ }
  const [record,projection,recoveryEnvelope]=await Promise.all([seal(q.scope,'action:'+actionId,q.key,JSON.stringify(command)),
    seal(q.scope,'bill:'+input.clientOrderId,q.key,JSON.stringify(next)),sealCommand(q,command)])
  const size=record.bytes.byteLength+projection.bytes.byteLength+(balance?.bytes.byteLength??0)+(document?.bytes.byteLength??0)+bytes(JSON.stringify(recoveryEnvelope)).length
@@ -155,16 +340,26 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  checkBudget(0,(prior.bytes??0)+size,record.bytes.byteLength,free,(prior.count??0)+1)
  if(!await q.check())throw Error('Expired')
  const moneyOpening=protectedPayment?await openingMarker(q.openingId):undefined
- const stores=['installation','actions','bills','authority']
+ const stores=['installation','actions','bills','authority','deliveryDrafts']
  if(credit)stores.push('allowances','receipts')
  const write=db.transaction(stores,'readwrite',{durability:'strict'})
  const done=completed(write)
  const current=write.objectStore('installation').get(installation)
+ const drafts=write.objectStore('deliveryDrafts')
+ const draftRecord=drafts.get([...partition,convert?.id??input.clientOrderId])
  const authority=write.objectStore('authority').get(partition)
  authority.onsuccess=()=>{
    const row=current.result
    if(row?.revision!==prior.revision || row.writerLease?.until>Date.now() || authority.result?.snapshotId!==q.snapshotId || authority.result.suspended)return write.abort()
    try{
+     const saved=draftRecord.result
+     if(convert){
+       if(operation!=='order.create'||input.orderType!=='takeaway'||saved?.revision!==convert.revision||
+          !saved.editable)return write.abort()
+       row.bytes-=saved.record.bytes.byteLength+saved.record.iv.byteLength
+       row.count--
+       drafts.delete([...partition,convert.id])
+     }else if(saved&&(!saved.sent||input.orderType!=='delivery'||!input.restaurantOrderId))return write.abort()
      if(credit&&balance&&document&&ref){
        write.objectStore('allowances').put({key:credit.key,record:balance},credit.id)
        write.objectStore('receipts').add({id:ref,record:document,state:'original'},[...partition,ref])
@@ -182,16 +377,17 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
 type BillOutcome=Pick<Command,'actionId'|'clientOrderId'|'snapshotId'> & {state:string,settledSnapshot?:string}
 export function mergeBills(confirmed:LocalBill[],local:LocalBill[],actions:BillOutcome[],snapshotId:string){
  const merged=new Map(confirmed.map(b=>[b.clientOrderId,b]))
- const pending=new Set(actions.filter(a=>!['confirmed','resolved'].includes(a.state)).map(a=>a.clientOrderId))
+ const pending=new Set(actions.filter(a=>!['confirmed','resolved','rejected'].includes(a.state)).map(a=>a.clientOrderId))
  const tails=new Map(actions.map(a=>[a.actionId,a]))
  for(const bill of local){
+   if(bill.splitMode||merged.get(bill.clientOrderId)?.splitMode)continue
    const id=bill.clientOrderId
    const tail=bill.tail&&tails.get(bill.tail)
    const fresh=merged.get(id)
    if(!tail||pending.has(id)||(tail.settledSnapshot??tail.snapshotId)===snapshotId)merged.set(id,bill)
    else if(fresh)merged.set(id,{...fresh,localRevision:bill.localRevision})
  }
- return [...merged.values()]
+ return [...merged.values()].filter(bill=>!bill.splitMode)
 }
 
 export type Handoff='handed'|'not_handed'|'uncertain'
@@ -211,6 +407,7 @@ export interface LocalBatch {
  items:{restaurantOrderItemId:string,itemName:string,quantity:number,notes?:string|null,modifiers:{id:string,name?:string}[]}[]
 }
 export function submitPortions(bill:LocalBill){
+ guardCollection(bill)
  const items=bill.items.filter(i=>i.quantity>(i.sentQuantity??0)).map(i=>({
    restaurantOrderItemId:i.id,itemName:i.itemName??i.itemId,quantity:i.quantity-(i.sentQuantity??0),
    notes:i.notes??null,modifiers:(i.modifiers??[]).map(({id,name})=>({id,name}))
@@ -256,8 +453,10 @@ export function receiptReference(prefix:string,sequence:number){
  return 'OFF-'+prefix+'-'+String(sequence).padStart(8,'0')
 }
 export interface CashQuote{
- request:{cartItems:object[],payments:{method:string,amount:string}[],total:string},amount:string,currency:string,
- cashTendered:string,cashRetained:string,change:string
+ request:{cartItems:object[],payments:{method:string,amount:string}[],total:string,subtotal?:string,discount?:string,
+  tax?:string,tipAmount?:string,serviceAmount?:string,serviceBase?:string,serviceRateBps?:number,
+  servicePolicyRevision?:string,serviceRemovalId?:string,serviceRemovalActionId?:string},
+ amount:string,currency:string,cashTendered:string,cashRetained:string,change:string
 }
 type CashPreparation=CashQuote & {offlineReceiptNo:string,status:string,automatic?:LocalBatch}
 export interface Receipt extends CashQuote{
@@ -271,6 +470,7 @@ export function automaticBatch(bill:LocalBill){
 }
 export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalBill,facts:TerminalPreparation,
  checkout?:ReturnType<typeof import('./cash').quoteBill>['request']){
+ guardCollection(input)
  if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
  const prepared=terminalPreparation.parse(facts)
  if(!input.items.length||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
@@ -280,7 +480,7 @@ export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalB
  if(request&&request.total!==prepared.amount)throw Error('Invalid terminal total')
  const bill=await accept(db,q,input,'payment.verify',body,undefined,reservation)
  const active=collecting.get(q)??new Set<string>()
- active.add(bill.tail)
+ active.add(bill.tail!)
  collecting.set(q,active)
  return bill
 }
@@ -304,13 +504,16 @@ export async function confirmTerminal(db:IDBDatabase,q:QueueContext,id:string,in
 }
 
 export async function prepareCash(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:CashQuote){
+ guardCollection(input)
  if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
  if(!q.allowedActions.includes('order.complete')||!cashOnly(quote.request)||!q.receiptPrefix||!q.cashEnabled||!input.items.length||input.protectedAttempt||!await q.check())throw Error('Unavailable')
  const request={...quote.request,customerId:input.customerId??undefined,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}
- const body={...quote,request,automatic:automaticBatch(input),status:'prepared_uncertain',method:'POST',endpoint:'/api/sales',startedAt:Date.now(),checkoutId:crypto.randomUUID()}
+ const body={currency:quote.currency,amount:quote.amount,cashTendered:quote.cashTendered,cashRetained:quote.cashRetained,
+   change:quote.change,request,automatic:automaticBatch(input),status:'prepared_uncertain',method:'POST',endpoint:'/api/sales',
+   startedAt:Date.now(),checkoutId:crypto.randomUUID()}
  const bill=await accept(db,q,input,'sale.create',body,undefined,reservation)
  const active=collecting.get(q)??new Set<string>()
- active.add(bill.tail)
+ active.add(bill.tail!)
  collecting.set(q,active)
  return bill
 }

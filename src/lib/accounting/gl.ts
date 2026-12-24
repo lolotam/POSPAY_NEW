@@ -3,9 +3,9 @@
 
 import { eq, and, or, asc, sql, lte, inArray, type SQL } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
+import { glEntries, chartOfAccounts, fiscalYears, costCenters } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, isZeroMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount, type MoneyInput } from '@/lib/money'
+import { compareMoney, isZeroMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount, toMinor, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
 import { knetBankAccountRefusal } from '@/lib/accounting/knet-bank-account-setting'
@@ -30,6 +30,13 @@ export interface GLEntryInput {
   againstVoucherType?: string | null
   againstVoucherId?: string | null
   remarks?: string | null
+  /**
+   * Station 5.2: the generic classification of the line. Ordinary restaurant
+   * merchandise revenue is `goods`; service revenue and actual service
+   * refund debits are `service_charge`. Unrelated tender, tax, COGS and other
+   * lines stay unclassified. The classification is independent of paymentTag.
+   */
+  lineKind?: 'goods' | 'service_charge' | null
   /**
    * The tag of the money of the line (R36).
    *
@@ -463,6 +470,32 @@ export async function createGLEntries(
   // The currency of the tenant decides the number of decimals of every amount.
   const currency = input.currency || (await getTenantCurrency(tx, tenantId))
 
+  // Station 5.2: a service_charge line is a single positive side of an
+  // eligible voucher. Zero, negative or two-sided service lines are refused
+  // instead of being skipped or written without classification.
+  if (entries.some((entry) => entry.lineKind === 'service_charge')) {
+    if (!['sale', 'refund', 'journal_entry'].includes(voucherType)) {
+      throw new Error(`A service_charge GL entry is not allowed on voucher type "${voucherType}".`)
+    }
+    for (const entry of entries) {
+      if (entry.lineKind !== 'service_charge') continue
+      const debit = toDbAmount(entry.debit ?? '0', currency, { integerDigits: 13 })
+      const credit = toDbAmount(entry.credit ?? '0', currency, { integerDigits: 13 })
+      const debitMinor = toMinor(debit, currency)
+      const creditMinor = toMinor(credit, currency)
+      if (debitMinor < BigInt(0) || creditMinor < BigInt(0)) {
+        throw new Error(`GL entry for account ${entry.accountId} carries a negative service_charge amount.`)
+      }
+      const debitPositive = debitMinor > BigInt(0)
+      const creditPositive = creditMinor > BigInt(0)
+      if (debitPositive === creditPositive) {
+        throw new Error(
+          `GL entry for account ${entry.accountId} must carry a positive single-sided service_charge amount.`,
+        )
+      }
+    }
+  }
+
   // Validate double-entry
   const validation = validateDoubleEntry(entries, currency)
   if (!validation.valid) {
@@ -641,6 +674,7 @@ export async function createGLEntries(
       againstVoucherType: entry.againstVoucherType || null,
       againstVoucherId: entry.againstVoucherId || null,
       remarks: entry.remarks || null,
+      lineKind: entry.lineKind ?? null,
       isOpening: isOpening || false,
       fiscalYearId: fiscalYearId || null,
     }).returning({ id: glEntries.id })
@@ -733,6 +767,7 @@ export async function reverseGLEntries(
     partyType: entry.partyType,
     partyId: entry.partyId,
     costCenterId: entry.costCenterId,
+    lineKind: entry.lineKind ?? null,
     remarks: `Reversal: ${entry.remarks || ''}`.trim(),
   }))
 
@@ -745,6 +780,143 @@ export async function reverseGLEntries(
     fiscalYearId: existingEntries[0].fiscalYearId,
     entries: reversalEntries,
   })
+}
+
+
+/**
+ * Station 5.2 (plan §4.2): the historical service posting evidence of an
+ * original sale.
+ *
+ * Finds the original positive `service_charge` credit of the original sale
+ * voucher, excluding unrelated vouchers, reversal entries and other tenants.
+ * An absent voucher or absent typed service credit yields `missing`;
+ * conflicting, duplicated or unusable attribution yields `unusable` and does
+ * not silently trust foreign or contradictory account evidence. A database
+ * read failure propagates: it is never converted into missing evidence.
+ */
+export type ServicePostingEvidence =
+  | { status: 'available'; accountId: string; costCenterId: string | null }
+  | { status: 'missing' }
+  | { status: 'unusable'; reason: string }
+
+export async function resolveServiceChargePostingEvidence(
+  tx: DbOrTx,
+  input: {
+    tenantId: string
+    originalSaleId: string
+    originalServiceLineId?: string | null
+    originalServiceAmount: MoneyInput
+  },
+): Promise<ServicePostingEvidence> {
+  const { tenantId, originalSaleId } = input
+  const currency = await getTenantCurrency(tx, tenantId)
+  const expectedMinor = toMinor(input.originalServiceAmount, currency)
+  if (expectedMinor <= BigInt(0)) {
+    return { status: 'unusable', reason: 'The original invoice carries no positive service charge.' }
+  }
+
+  const rows: {
+    id: string
+    accountId: string
+    debit: string
+    credit: string
+    costCenterId: string | null
+    remarks: string | null
+    voucherNumber: string | null
+  }[] = await tx
+    .select({
+      id: glEntries.id,
+      accountId: glEntries.accountId,
+      debit: glEntries.debit,
+      credit: glEntries.credit,
+      costCenterId: glEntries.costCenterId,
+      remarks: glEntries.remarks,
+      voucherNumber: glEntries.voucherNumber,
+    })
+    .from(glEntries)
+    .where(and(
+      eq(glEntries.tenantId, tenantId),
+      eq(glEntries.voucherType, 'sale'),
+      eq(glEntries.voucherId, originalSaleId),
+      eq(glEntries.lineKind, 'service_charge'),
+    ))
+
+  const originalRows = rows.filter(
+    (row) =>
+      !(row.remarks ?? '').startsWith('Reversal:') &&
+      !(row.voucherNumber ?? '').startsWith('REV-'),
+  )
+  if (originalRows.length === 0) return { status: 'missing' }
+  if (originalRows.length > 1) {
+    return {
+      status: 'unusable',
+      reason: 'More than one original service charge posting was found for the invoice.',
+    }
+  }
+
+  const row = originalRows[0]
+  const debitMinor = toMinor(row.debit, currency)
+  const creditMinor = toMinor(row.credit, currency)
+  if (
+    debitMinor !== BigInt(0) ||
+    creditMinor <= BigInt(0) ||
+    creditMinor !== expectedMinor
+  ) {
+    return {
+      status: 'unusable',
+      reason: 'The original service charge posting does not carry the original single-sided credit amount.',
+    }
+  }
+
+  const [account] = await tx
+    .select({
+      id: chartOfAccounts.id,
+      tenantId: chartOfAccounts.tenantId,
+      rootType: chartOfAccounts.rootType,
+      isGroup: chartOfAccounts.isGroup,
+      isActive: chartOfAccounts.isActive,
+    })
+    .from(chartOfAccounts)
+    .where(and(
+      eq(chartOfAccounts.id, row.accountId),
+      eq(chartOfAccounts.tenantId, tenantId),
+    ))
+    .limit(1)
+  if (!account || account.tenantId !== tenantId) {
+    return {
+      status: 'unusable',
+      reason: 'The account of the original service charge posting does not belong to this company.',
+    }
+  }
+  if (!account.isActive || account.isGroup || account.rootType !== 'income') {
+    return {
+      status: 'unusable',
+      reason: 'The original service charge account is not an active posting income account.',
+    }
+  }
+
+  if (row.costCenterId) {
+    const [center] = await tx
+      .select({ id: costCenters.id, tenantId: costCenters.tenantId })
+      .from(costCenters)
+      .where(and(
+        eq(costCenters.id, row.costCenterId),
+        eq(costCenters.tenantId, tenantId),
+      ))
+      .limit(1)
+    if (!center || center.tenantId !== tenantId) {
+      return {
+        status: 'unusable',
+        reason: 'The cost center of the original service charge posting does not belong to this company.',
+      }
+    }
+  }
+
+  return {
+    status: 'available',
+    accountId: row.accountId,
+    costCenterId: row.costCenterId ?? null,
+  }
 }
 
 /**

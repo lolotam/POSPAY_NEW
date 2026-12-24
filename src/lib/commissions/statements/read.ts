@@ -248,6 +248,18 @@ export interface SalonStatementCarryDestination {
   edition: number
 }
 
+/** One live payroll allocation that owns an approved payable statement. */
+export interface SalonStatementPayrollAllocation {
+  slipId: string
+  slipNo: string
+  runId: string | null
+  runNo: string | null
+  currency: string
+  payable: string
+  difference: string
+  allocatedAt: string
+}
+
 export interface SalonStatementDetail {
   id: string
   number: string
@@ -288,6 +300,8 @@ export interface SalonStatementDetail {
     autoPosted: boolean | null
     postingNote: string | null
   } | null
+  /** The live payroll allocation that owns this statement, when present. */
+  payrollAllocation: SalonStatementPayrollAllocation | null
   createdBy: string
   createdAt: string
   reviewDigest: string
@@ -339,6 +353,17 @@ interface StatementSnapshot {
     parent_id: string | null
     original_earning_date: string | null
   }>
+  /** The live payroll allocation that owns the statement, when present. */
+  payrollAllocation: {
+    slip_id: string
+    slip_no: string
+    run_id: string | null
+    run_no: string | null
+    currency: string
+    payable: string
+    difference: string
+    allocated_at: string
+  } | null
 }
 
 /**
@@ -391,6 +416,23 @@ export async function readSalonStatement(
           JOIN commission_payouts p
             ON p.tenant_id = l.tenant_id AND p.id = l.payout_id
          WHERE l.tenant_id = ${tenantId} AND l.carry_from_id = ${id} AND l.claimed
+      ),
+      payroll_alloc AS (
+        SELECT spa.slip_id AS slip_id, s.slip_no AS slip_no,
+               s.payroll_run_id AS run_id, r.run_no AS run_no,
+               spa.currency AS currency,
+               spa.payable::text AS payable,
+               spa.difference::text AS difference,
+               to_char(spa.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS allocated_at
+          FROM salon_payroll_allocations spa
+          JOIN salary_slips s
+            ON s.tenant_id = spa.tenant_id AND s.id = spa.slip_id
+          LEFT JOIN payroll_runs r
+            ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+         WHERE spa.tenant_id = ${tenantId}
+           AND spa.payout_id = ${id}
+           AND spa.released_at IS NULL
+         LIMIT 1
       )
       SELECT json_build_object(
         'header', (SELECT to_jsonb(h) FROM (
@@ -408,7 +450,8 @@ export async function readSalonStatement(
         'page', (SELECT COALESCE(json_agg(to_jsonb(m) ORDER BY m.posted_at_sort, m.id), '[]'::json)
                    FROM (SELECT * FROM membership
                           ORDER BY posted_at_sort, id
-                          LIMIT ${pagination.pageSize} OFFSET ${(pagination.page - 1) * pagination.pageSize}) m)
+                          LIMIT ${pagination.pageSize} OFFSET ${(pagination.page - 1) * pagination.pageSize}) m),
+        'payrollAllocation', (SELECT to_jsonb(pa) FROM payroll_alloc pa)
       ) AS snapshot
     `,
   )
@@ -549,6 +592,18 @@ export async function readSalonStatement(
             postingNote: header.posting_note,
           }
         : null,
+    payrollAllocation: snapshot.payrollAllocation
+      ? {
+          slipId: snapshot.payrollAllocation.slip_id,
+          slipNo: snapshot.payrollAllocation.slip_no,
+          runId: snapshot.payrollAllocation.run_id,
+          runNo: snapshot.payrollAllocation.run_no,
+          currency: snapshot.payrollAllocation.currency,
+          payable: snapshot.payrollAllocation.payable,
+          difference: snapshot.payrollAllocation.difference,
+          allocatedAt: snapshot.payrollAllocation.allocated_at,
+        }
+      : null,
     createdBy: header.created_by,
     createdAt: header.created_at,
     reviewDigest,
@@ -681,6 +736,7 @@ export async function listPayableSalonStatements(
     sql`origin = 'salon'`,
     sql`status = 'approved'`,
     sql`disposition = 'payable'`,
+    sql`NOT EXISTS (SELECT 1 FROM salon_payroll_allocations spa WHERE spa.tenant_id = commission_payouts.tenant_id AND spa.payout_id = commission_payouts.id AND spa.released_at IS NULL)`,
   ]
   if (filters.month) conditions.push(sql`period_start = ${`${filters.month}-01`}::date`)
   if (filters.currency) conditions.push(sql`currency = ${filters.currency}`)

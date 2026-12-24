@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { login, pg, request } from '@/lib/appointments/booking/test-support/service-booking'
-import { reserveFixture, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
+import { bookingFixtureDay, login, pg, request } from '@/lib/appointments/booking/test-support/service-booking'
+import { reserveFixture, seedBookingEvidence, seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
 import { seedDepositCompany } from '@/lib/appointments/test-support/service-deposit'
 import { applyVerifiedDepositCapture } from '@/lib/payments/gateways/tenant-deposit-payment'
 import type { GatewayConnection, GatewayProvider, GatewayStatusResult, GatewayVerifiedEvent } from '@/lib/payments/gateways/types'
@@ -12,7 +12,11 @@ import { resetGatewayFetchImpl, setGatewayFetchImpl } from '@/lib/payments/gatew
 import { tapCanonicalString, tapSignature } from '@/lib/payments/gateways/tap'
 import { myfatoorahCanonicalString, myfatoorahSignature, MYFATOORAH_SIGNATURE_FIELDS } from '@/lib/payments/gateways/myfatoorah'
 import { upaymentsSignature } from '@/lib/payments/gateways/upayments'
-import { PUT as agree } from '@/app/api/service-appointments/[id]/deposit/route'
+import { GET as readDeposit, PUT as agree } from '@/app/api/service-appointments/[id]/deposit/route'
+import { GET as getPosDailySummary } from '@/app/api/pos-daily-summary/route'
+import { resolveTimeZone } from '@/i18n/formatting'
+import { POST as preview } from '@/app/api/service-appointments/preview/route'
+import { POST as move } from '@/app/api/service-appointments/[id]/move/route'
 import { POST as collectCounter } from '@/app/api/service-appointments/[id]/deposit/collect/route'
 import { POST as cancel } from '@/app/api/service-appointments/[id]/status/route'
 import { POST as select } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
@@ -150,6 +154,14 @@ it.each(['tap', 'myfatoorah', 'upayments'] as const)('verifies %s signatures at 
   expect((await notify('another-tenant')).status).toBe(401)
   expect(fetchProvider).toHaveBeenCalledTimes(2)
   expect((await f.receipt()).rows).toHaveLength(1)
+  expect((await pg.query(`SELECT count(*)::int AS count, sum(credit) AS credit FROM gl_entries
+    WHERE tenant_id=$1 AND account_id=$2`, [f.a.tenantId, f.a.advance])).rows)
+    .toEqual([{ count: 1, credit: '2.000' }])
+  await withTenant({ user: { tenantId: f.a.tenantId, id: f.a.actor } }, async tx => {
+    const entry = await loadShiftDrawerEntry(tx, f.a.tenantId, f.a.register.openingId)
+    const drawer = await computeShiftDrawerSummary({ db: tx, tenantId: f.a.tenantId, entry: entry!, currency: 'KWD' })
+    expect(drawer.expectedCash).toBe('20.000')
+  })
 })
 
 it('credits Customer Advances once across event IDs, then permits a full manual refund', async () => {
@@ -251,4 +263,99 @@ it('flags a signed dispute for review without adding or reversing any financial 
     .toEqual([{ status: 'success', review_required: true }])
   expect((await pg.query('SELECT count(*)::int AS count FROM service_deposit_refunds WHERE deposit_id=$1',
     [f.deposit.id])).rows).toEqual([{ count: 0 }])
+})
+
+it('keeps the seeded collecting branch in East when a pending link capture runs after moving to West (FR-024/J17)', async () => {
+  const f = await fixture()
+  const day = bookingFixtureDay(14)
+  await seedBookingShift(pg.query.bind(pg), f.a, { day, branchId: f.a.west, staffUserId: f.a.otherStaff })
+  const target = {
+    appointmentId: f.id, expectedVersion: 1, branchId: f.a.west, staffUserId: f.a.otherStaff,
+    scheduledDate: day, scheduledTime: '10:00',
+  }
+  const quoted = await preview(request('POST', target))
+  expect(quoted.status).toBe(200)
+  const { previewRevision } = await quoted.json()
+  expect((await move(request('POST', { ...target, previewRevision }, randomUUID()), { params: f.params })).status).toBe(200)
+
+  // Synthetic local capture using the pending attempt seeded in East by fixture() (no link-create route or external webhook).
+  expect(await f.collect({}, { eventId: 'capture' })).toMatchObject({ kind: 'applied' })
+  expect(await f.collect({}, { eventId: 'retry' })).toEqual({ kind: 'duplicate' })
+
+  expect((await pg.query('SELECT branch_id, version FROM service_appointments WHERE id=$1', [f.id])).rows)
+    .toEqual([{ branch_id: f.a.west, version: 2 }])
+  expect((await pg.query('SELECT state, collected, collecting_branch_id FROM service_deposits WHERE id=$1', [f.deposit.id])).rows)
+    .toEqual([{ state: 'held', collected: '2.000', collecting_branch_id: f.a.east }])
+  expect(await (await readDeposit(request('GET'), { params: f.params })).json()).toMatchObject({
+    branchId: f.a.west, deposit: { collectingBranchId: f.a.east, earnedBranchId: null, collected: '2.000' },
+  })
+  expect((await f.receipt()).rows).toEqual([{
+    method: 'online', branch_id: f.a.east, pos_opening_entry_id: null, posting_state: 'posted',
+  }])
+  expect((await pg.query(
+    `SELECT sequence, kind, method, amount, currency, branch_id, from_branch_id, to_branch_id,
+      pos_opening_entry_id, posting_state FROM service_deposit_events WHERE deposit_id=$1 ORDER BY sequence`,
+    [f.deposit.id],
+  )).rows).toEqual([
+    {
+      sequence: 1, kind: 'move', method: null, amount: '0.000', currency: 'KWD',
+      branch_id: f.a.west, from_branch_id: f.a.east, to_branch_id: f.a.west,
+      pos_opening_entry_id: null, posting_state: 'not_applicable',
+    },
+    {
+      sequence: 2, kind: 'collect', method: 'online', amount: '2.000', currency: 'KWD',
+      branch_id: f.a.east, from_branch_id: null, to_branch_id: null,
+      pos_opening_entry_id: null, posting_state: 'posted',
+    },
+  ])
+  expect((await pg.query(`SELECT count(*)::int AS count, sum(credit) AS credit FROM gl_entries
+    WHERE tenant_id=$1 AND account_id=$2`, [f.a.tenantId, f.a.advance])).rows)
+    .toEqual([{ count: 1, credit: '2.000' }])
+  await withTenant({ user: { tenantId: f.a.tenantId, id: f.a.actor } }, async tx => {
+    const entry = await loadShiftDrawerEntry(tx, f.a.tenantId, f.a.register.openingId)
+    const drawer = await computeShiftDrawerSummary({ db: tx, tenantId: f.a.tenantId, entry: entry!, currency: 'KWD' })
+    expect(drawer.expectedCash).toBe('20.000')
+  })
+
+  await pg.query("UPDATE branches SET timezone = 'Asia/Kuwait' WHERE tenant_id = $1 AND id = $2",
+    [f.a.tenantId, f.a.east])
+  await pg.query("UPDATE branches SET timezone = 'Asia/Dubai' WHERE tenant_id = $1 AND id = $2",
+    [f.a.tenantId, f.a.west])
+  const [tenant] = (await pg.query<{ timezone: string | null }>('SELECT timezone FROM tenants WHERE id=$1',
+    [f.a.tenantId])).rows
+  const [captureEvent] = (await pg.query<{ occurred_at: Date | string }>(
+    "SELECT occurred_at FROM service_deposit_events WHERE deposit_id=$1 AND kind='collect'",
+    [f.deposit.id],
+  )).rows
+  const captureAt = new Date(captureEvent.occurred_at)
+  expect(Number.isNaN(captureAt.getTime())).toBe(false)
+  const formatBranchDay = (branchTimeZone: string) => {
+    const zone = resolveTimeZone({ branchTimeZone, tenantTimeZone: tenant.timezone })
+    const dateParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, calendar: 'gregory', numberingSystem: 'latn',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(captureAt)
+    const part = (type: 'year' | 'month' | 'day') => dateParts.find(p => p.type === type)!.value
+    return `${part('year')}-${part('month')}-${part('day')}`
+  }
+  const eastCaptureDay = formatBranchDay('Asia/Kuwait')
+  const westCaptureDay = formatBranchDay('Asia/Dubai')
+
+  const readDailySummary = (branchId: string, captureDay: string) =>
+    getPosDailySummary(new NextRequest(`https://example.test/api/pos-daily-summary?date=${captureDay}&branchId=${branchId}`))
+  const eastSummaryRes = await readDailySummary(f.a.east, eastCaptureDay)
+  expect(eastSummaryRes.status).toBe(200)
+  const eastSummary = await eastSummaryRes.json()
+  expect(eastSummary.depositProviderReceipts).toEqual([{
+    branchId: f.a.east, branch: 'East', provider: 'tap', currency: 'KWD', amount: '2.000',
+  }])
+  expect(eastSummary.depositReceipts.filter((row: { method: string | null }) => row.method === 'online')).toEqual([{
+    method: 'online', currency: 'KWD', amount: '2.000',
+  }])
+
+  const westSummaryRes = await readDailySummary(f.a.west, westCaptureDay)
+  expect(westSummaryRes.status).toBe(200)
+  const westSummary = await westSummaryRes.json()
+  expect(westSummary.depositProviderReceipts).toEqual([])
+  expect(westSummary.depositReceipts).toEqual([])
 })

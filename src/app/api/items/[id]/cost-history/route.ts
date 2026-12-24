@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { hasPermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { itemCostHistory, suppliers, users } from '@/lib/db/schema'
-import { eq, desc, sql } from 'drizzle-orm'
+import { itemCostHistory, purchaseItems, purchaseOrderItems, purchaseReceiptItems, suppliers, users } from '@/lib/db/schema'
+import { and, eq, desc, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams, validateSearchParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -55,7 +55,7 @@ export async function GET(
       // refused before any read (B7).
       requireCompanyScreen(scopeOf(session))
 
-      const whereCondition = eq(itemCostHistory.itemId, id)
+      const whereCondition = and(eq(itemCostHistory.tenantId, session.user.tenantId), eq(itemCostHistory.itemId, id))
 
       const [countResult] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -74,6 +74,15 @@ export async function GET(
           source: itemCostHistory.source,
           previousCostPrice: itemCostHistory.previousCostPrice,
           newCostPrice: itemCostHistory.newCostPrice,
+          purchaseItemId: itemCostHistory.purchaseItemId,
+          purchaseReceiptItemId: itemCostHistory.purchaseReceiptItemId,
+          commercialQuantity: sql<string | null>`coalesce(${purchaseItems.quantity}, ${purchaseReceiptItems.quantityAccepted})`,
+          commercialUnitPrice: sql<string | null>`coalesce(${purchaseItems.unitPrice}, ${purchaseReceiptItems.unitPrice})`,
+          commercialUnit: sql<string | null>`coalesce(${purchaseItems.unitCode}, ${purchaseReceiptItems.unitCode})`,
+          conversionFactor: sql<string | null>`coalesce(${purchaseItems.conversionFactor}, ${purchaseReceiptItems.conversionFactor})`,
+          orderedUnitPrice: purchaseOrderItems.unitPrice,
+          orderedUnit: purchaseOrderItems.unitCode,
+          commercialValue: itemCostHistory.commercialValue,
           purchasePrice: itemCostHistory.purchasePrice,
           quantity: itemCostHistory.quantity,
           stockBefore: itemCostHistory.stockBefore,
@@ -86,8 +95,14 @@ export async function GET(
           createdAt: itemCostHistory.createdAt,
         })
         .from(itemCostHistory)
-        .leftJoin(suppliers, eq(itemCostHistory.supplierId, suppliers.id))
-        .leftJoin(users, eq(itemCostHistory.createdBy, users.id))
+        .leftJoin(purchaseItems, and(eq(purchaseItems.tenantId, session.user.tenantId),
+          eq(purchaseItems.id, itemCostHistory.purchaseItemId), eq(purchaseItems.itemId, itemCostHistory.itemId)))
+        .leftJoin(purchaseReceiptItems, and(eq(purchaseReceiptItems.tenantId, session.user.tenantId),
+          eq(purchaseReceiptItems.id, itemCostHistory.purchaseReceiptItemId), eq(purchaseReceiptItems.itemId, itemCostHistory.itemId)))
+        .leftJoin(purchaseOrderItems, and(eq(purchaseOrderItems.tenantId, session.user.tenantId),
+          eq(purchaseOrderItems.id, purchaseReceiptItems.purchaseOrderItemId)))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(itemCostHistory.supplierId, suppliers.id)))
+        .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(itemCostHistory.createdBy, users.id)))
         .where(whereCondition)
         .orderBy(desc(itemCostHistory.createdAt))
         .limit(pageSize)

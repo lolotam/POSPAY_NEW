@@ -6,7 +6,7 @@ it('saves delivery fees through the header and refuses changing the fee during c
   const id = body.restaurantOrderId
   const params = Promise.resolve({ id })
   const { rows: [order] } = await pg.query<{ updated_at: Date }>(
-    "update restaurant_orders set order_type='delivery', status='open' where id=$1 returning updated_at", [id],
+    "update restaurant_orders set order_type='delivery', status='open' where id=$1 returning updated_at AT TIME ZONE 'UTC' AS updated_at", [id],
   )
   const saved = await PUT(request('restaurant-orders/' + id, 'PUT', {
     expectedUpdatedAt: order.updated_at.toISOString(), deliveryFee: '0.750',

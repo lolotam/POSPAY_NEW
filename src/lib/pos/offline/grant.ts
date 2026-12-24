@@ -3,6 +3,9 @@ import { NextResponse } from 'next/server'
 import type { z } from 'zod'
 import { posProfilePaymentMethods as methods, posOfflineCredentials as credentials, posOfflineChallenges as challenges, posOfflineGrants as grants, settings } from '@/lib/db/schema'
 import { requirePermission } from '@/lib/auth/roles'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import { orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
+import { allowedOrderTypesFor } from '@/lib/pos/restaurant-order-type-policy'
 import type { grantRequest } from '@/lib/validation/schemas/offline-pos'
 import { type Context, consume,digest,fail,locked,orderingAccess,profile } from './device'
 import { fresh,personalWhere } from './webauthn'
@@ -44,8 +47,20 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   // money: the register of a waiter whose company took createSales from his
   // role never offers the sale, and the server refuses it as well.
   const maySell=!requirePermission(c.session,'createSales')
+  // Removal authority is read fresh from the company rows and is limited to
+  // restaurant registers whose operator may take dine-in orders. It never
+  // grants the sale operations on its own.
+  const wantsRemoval=!!input.orderEntry && orderTypeAccess(c.session).types.includes('dine_in')
+  const removal=wantsRemoval?await requireFreshPermission(c.db,{userId:c.userId,
+    accountId:c.session.user.accountId??null,permission:'removeServiceCharge'}):null
+  const ordering=removal?.kind==='granted'?await requireFreshPermission(c.db,{userId:c.userId,
+    accountId:c.session.user.accountId??null,permission:'takeRestaurantOrders'}):null
+  const mayRemoveService=removal?.kind==='granted' && ordering?.kind==='granted' &&
+    allowedOrderTypesFor(removal.role,
+      ordering.kind === 'granted' && ordering.role === removal.role &&
+      ordering.customRoleId === removal.customRoleId).includes('dine_in')
   const allowedActions=allowedOperations(!!input.orderEntry,enabled.some(p=>p.method==='cash'),
-    enabled.some(p=>p.method==='knet'||p.method==='card'),maySell)
+    enabled.some(p=>p.method==='knet'||p.method==='card'),maySell,mayRemoveService)
   const common={tenantId:c.tenantId,branchId:d.branchId,deviceId:d.id,userId:c.userId,membershipId:c.membershipId,
     grantVersion:d.grantVersion,credentialId:credential.id,credentialVersion:credential.version,idleMinutes}
   const material=signed(c.origin,'offline-pos',{...common,jti,iat,exp,installationId:d.installationId,activityId:d.activityId,
@@ -63,7 +78,8 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
  * person who may not take the money never offers the sale, the settlement
  * and the terminal, and the server refuses them as well.
  */
-export function allowedOperations(orderEntry:boolean,cash:boolean,terminal=false,maySell=true){
+export function allowedOperations(orderEntry:boolean,cash:boolean,terminal=false,maySell=true,mayRemoveService=false){
  return orderEntry?['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff',
+   ...(mayRemoveService?['service.remove']:[]),
    ...(maySell&&terminal?['payment.verify']:[]),...(maySell&&cash?['sale.create']:[]),...(maySell&&(cash||terminal)?['order.complete']:[])]:[]
 }

@@ -7,7 +7,7 @@ import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
 import { branches, gatewayTransactions, posClosingEntries, posClosingReconciliation, sales, serviceDepositEvents, serviceDeposits,
   serviceDepositRefunds } from '@/lib/db/schema'
-import { and, desc, eq, gt, gte, inArray, lt, lte, ne, sql, sum } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql, sum } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -80,71 +80,238 @@ export async function GET(request: NextRequest) {
       )
       // Include the whole final millisecond of this day at PostgreSQL precision.
       const nextDayStart = new Date(dayEnd.getTime() + 1)
-      const depositReceipts = await db.select({
-        method: serviceDepositEvents.method, currency: serviceDepositEvents.currency,
-        amount: sum(serviceDepositEvents.amount),
-      }).from(serviceDepositEvents).where(and(
-        eq(serviceDepositEvents.tenantId, session.user.tenantId),
-        inArray(serviceDepositEvents.kind, ['collect', 'adjust_in']),
-        gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
-        branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
-      )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
-      const depositRefunds = await db.select({
-        method: serviceDepositEvents.method, currency: serviceDepositEvents.currency,
-        amount: sum(serviceDepositEvents.amount),
-      }).from(serviceDepositEvents).where(and(
-        eq(serviceDepositEvents.tenantId, session.user.tenantId), eq(serviceDepositEvents.kind, 'refund'),
-        gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
-        branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
-      )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
       const tenantId = session.user.tenantId
-      const depositProviderReviews = await db.select({
-        branchId: gatewayTransactions.depositBranchId, provider: gatewayTransactions.provider,
-        count: sql<number>`count(*)::int`,
-      }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
-        sql`${gatewayTransactions.depositId} IS NOT NULL`, eq(gatewayTransactions.reviewRequired, true),
-        lt(gatewayTransactions.reviewFlaggedAt, nextDayStart),
-        branch.branchIds ? inArray(gatewayTransactions.depositBranchId, branch.branchIds) : undefined,
-      )).groupBy(gatewayTransactions.depositBranchId, gatewayTransactions.provider)
-      const branchNames = new Map((await db.select({ id: branches.id, name: branches.name }).from(branches)
-        .where(and(eq(branches.tenantId, tenantId), branchFilter(scopeOf(session), branches.id))))
-        .map(row => [row.id, row.name]))
-      const movementRows = await db.select({
-        id: serviceDepositEvents.id, kind: serviceDepositEvents.kind, method: serviceDepositEvents.method,
-        amount: serviceDepositEvents.amount, currency: serviceDepositEvents.currency, occurredAt: serviceDepositEvents.occurredAt,
-        collectingBranchId: serviceDeposits.collectingBranchId, earnedBranchId: serviceDeposits.earnedBranchId,
-        reference: sql<string | null>`CASE
-          WHEN length(coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference})) > 4
-            THEN '••••' || right(coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference}), 4)
-          WHEN coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference}) IS NOT NULL THEN '••••'
-        END`,
-      }).from(serviceDepositEvents).innerJoin(serviceDeposits, and(eq(serviceDeposits.tenantId, tenantId),
-        eq(serviceDeposits.id, serviceDepositEvents.depositId))).where(and(
-        eq(serviceDepositEvents.tenantId, tenantId), inArray(serviceDepositEvents.kind,
-          ['collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit']),
-        gte(serviceDepositEvents.occurredAt, dayStart), lt(serviceDepositEvents.occurredAt, nextDayStart),
-        branch.branchIds ? inArray(serviceDepositEvents.branchId, branch.branchIds) : undefined,
-      )).orderBy(desc(serviceDepositEvents.occurredAt), desc(serviceDepositEvents.id)).limit(100)
-      const depositMovements = movementRows.map(({ collectingBranchId, earnedBranchId, ...row }) => ({
-        ...row, collectedBy: branchNames.get(collectingBranchId ?? '') ?? null,
-        earnedBy: branchNames.get(earnedBranchId ?? '') ?? null,
-      }))
-      const depositRefundsDue = await db.select({
-        branchId: serviceDepositRefunds.branchId, currency: serviceDepositRefunds.currency, amount: sum(serviceDepositRefunds.amount),
-      }).from(serviceDepositRefunds).where(and(
-        eq(serviceDepositRefunds.tenantId, tenantId), eq(serviceDepositRefunds.state, 'due'),
-        lt(serviceDepositRefunds.createdAt, nextDayStart),
-        branch.branchIds ? inArray(serviceDepositRefunds.branchId, branch.branchIds) : undefined,
-        sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_events payout
-          WHERE payout.tenant_id = ${serviceDepositRefunds.tenantId} AND payout.refund_id = ${serviceDepositRefunds.id}
-          AND payout.kind = 'refund' AND payout.occurred_at < ${nextDayStart.toISOString()}::timestamptz)`,
-        // A request that was CONFIRMED as the store credit of the customer is
-        // settled: the money never left the drawer, and the request is not a
-        // payout that waits for the till any more.
-        sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_refund_instructions instruction
-          WHERE instruction.tenant_id = ${serviceDepositRefunds.tenantId} AND instruction.refund_id = ${serviceDepositRefunds.id}
-          AND instruction.state IN ('rejected', 'confirmed') AND instruction.updated_at < ${nextDayStart.toISOString()}::timestamptz)`,
-      )).groupBy(serviceDepositRefunds.branchId, serviceDepositRefunds.currency)
+      // A tenant with no deposit row has no deposit events, refunds or deposit
+      // gateway transactions (the schema foreign keys), so branch-name/window
+      // resolution and every deposit query are skipped.
+      const [hasDepositRow] = await db
+        .select({ id: serviceDeposits.id })
+        .from(serviceDeposits)
+        .where(eq(serviceDeposits.tenantId, tenantId))
+        .limit(1)
+      let branchNames = new Map<string, string>()
+      let depositReceipts: Array<{ method: string | null; currency: string; amount: string | null }> = []
+      let depositRefunds: Array<{ method: string | null; currency: string; amount: string | null }> = []
+      let depositProviderReceipts: Array<{ branchId: string; branch: string | null; provider: string; currency: string; amount: string }> = []
+      let depositNetByMethod: Array<{ method: string | null; currency: string; amount: string }> = []
+      let depositNetTotals: Array<{ currency: string; amount: string }> = []
+      let depositProviderReviews: Array<{ branchId: string | null; provider: string; count: number }> = []
+      let depositProviderPending: Array<{ branchId: string | null; provider: string; count: number }> = []
+      let depositProviderItems: Array<{ kind: 'pending' | 'review'; branchId: string | null; branch: string | null; provider: string; reference: string | null; occurredAt: string; amount: string; currency: string }> = []
+      let depositProviderItemMeta = {
+        pending: { count: 0, truncated: false },
+        review: { count: 0, truncated: false },
+      }
+      let depositMovements: Array<{ id: string; kind: string; method: string | null; amount: string; currency: string; occurredAt: Date; reference: string | null; collectedBy: string | null; earnedBy: string | null }> = []
+      let depositRefundsDue: Array<{ branchId: string; currency: string; amount: string | null }> = []
+      if (hasDepositRow) {
+        let windows: Array<{ branchId: string; start: Date; cutoff: Date }>
+        if (branch.branchId) {
+          branchNames = new Map(
+            (await db.select({ id: branches.id, name: branches.name }).from(branches)
+              .where(and(eq(branches.tenantId, tenantId), branchFilter(scopeOf(session), branches.id))))
+              .map((row): [string, string] => [row.id, row.name])
+          )
+          const zone = resolveTimeZone({ branchTimeZone, tenantTimeZone: settings.timezone })
+          const bounds = zonedDayBounds(dateStr, dateStr, zone)
+          windows = [{ branchId: branch.branchId, start: bounds.start, cutoff: new Date(bounds.end.getTime() + 1) }]
+        } else {
+          const scopedBranches = await db
+            .select({ id: branches.id, name: branches.name, timezone: branches.timezone })
+            .from(branches)
+            .where(and(eq(branches.tenantId, tenantId), branchFilter(scopeOf(session), branches.id)))
+          branchNames = new Map(scopedBranches.map((row): [string, string] => [row.id, row.name]))
+          const allowedBranchIds = branch.branchIds
+          const authorizedBranches = allowedBranchIds
+            ? scopedBranches.filter(row => allowedBranchIds.includes(row.id))
+            : scopedBranches
+          windows = authorizedBranches.map(b => {
+            const zone = resolveTimeZone({ branchTimeZone: b.timezone, tenantTimeZone: settings.timezone })
+            const bounds = zonedDayBounds(dateStr, dateStr, zone)
+            return { branchId: b.id, start: bounds.start, cutoff: new Date(bounds.end.getTime() + 1) }
+          })
+        }
+        const depositEventWindow = windows.length
+          ? (or(...windows.map(w => and(
+              eq(serviceDepositEvents.branchId, w.branchId),
+              gte(serviceDepositEvents.occurredAt, w.start),
+              lt(serviceDepositEvents.occurredAt, w.cutoff),
+            ))) ?? sql`false`)
+          : sql`false`
+        depositReceipts = await db.select({
+          method: serviceDepositEvents.method, currency: serviceDepositEvents.currency,
+          amount: sum(serviceDepositEvents.amount),
+        }).from(serviceDepositEvents).where(and(
+          eq(serviceDepositEvents.tenantId, tenantId),
+          inArray(serviceDepositEvents.kind, ['collect', 'adjust_in']),
+          depositEventWindow,
+        )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
+        depositRefunds = await db.select({
+          method: serviceDepositEvents.method, currency: serviceDepositEvents.currency,
+          amount: sum(serviceDepositEvents.amount),
+        }).from(serviceDepositEvents).where(and(
+          eq(serviceDepositEvents.tenantId, tenantId), eq(serviceDepositEvents.kind, 'refund'),
+          depositEventWindow,
+        )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
+        depositProviderReceipts = (await db.select({
+          branchId: serviceDepositEvents.branchId, provider: gatewayTransactions.provider,
+          currency: serviceDepositEvents.currency, amount: sum(serviceDepositEvents.amount),
+        }).from(serviceDepositEvents).innerJoin(gatewayTransactions, and(
+          eq(gatewayTransactions.tenantId, tenantId),
+          eq(gatewayTransactions.id, serviceDepositEvents.gatewayTransactionId),
+          sql`${gatewayTransactions.depositId} IS NOT NULL`,
+        )).where(and(
+          eq(serviceDepositEvents.tenantId, tenantId),
+          inArray(serviceDepositEvents.kind, ['collect', 'adjust_in']),
+          eq(serviceDepositEvents.method, 'online'),
+          depositEventWindow,
+        )).groupBy(serviceDepositEvents.branchId, gatewayTransactions.provider, serviceDepositEvents.currency))
+          .map(row => ({
+            branchId: row.branchId,
+            branch: branchNames.get(row.branchId) ?? null,
+            provider: row.provider,
+            currency: row.currency,
+            amount: row.amount ?? '0.000',
+          }))
+        const depositNetAmount = sql<string>`SUM(CASE WHEN ${serviceDepositEvents.kind} IN ('collect', 'adjust_in') THEN ${serviceDepositEvents.amount} WHEN ${serviceDepositEvents.kind} = 'refund' THEN -${serviceDepositEvents.amount} ELSE 0 END)::text`
+        depositNetByMethod = await db.select({
+          method: serviceDepositEvents.method, currency: serviceDepositEvents.currency, amount: depositNetAmount,
+        }).from(serviceDepositEvents).where(and(
+          eq(serviceDepositEvents.tenantId, tenantId),
+          inArray(serviceDepositEvents.kind, ['collect', 'adjust_in', 'refund']),
+          depositEventWindow,
+        )).groupBy(serviceDepositEvents.method, serviceDepositEvents.currency)
+        depositNetTotals = await db.select({
+          currency: serviceDepositEvents.currency, amount: depositNetAmount,
+        }).from(serviceDepositEvents).where(and(
+          eq(serviceDepositEvents.tenantId, tenantId),
+          inArray(serviceDepositEvents.kind, ['collect', 'adjust_in', 'refund']),
+          depositEventWindow,
+        )).groupBy(serviceDepositEvents.currency)
+        const depositReviewWindow = windows.length
+          ? (or(...windows.map(w => and(
+              eq(gatewayTransactions.depositBranchId, w.branchId),
+              eq(gatewayTransactions.reviewRequired, true),
+              lt(gatewayTransactions.reviewFlaggedAt, w.cutoff),
+            ))) ?? sql`false`)
+          : sql`false`
+        const depositPendingWindow = windows.length
+          ? (or(...windows.map(w => and(
+              eq(gatewayTransactions.depositBranchId, w.branchId),
+              lt(gatewayTransactions.createdAt, w.cutoff),
+              or(eq(gatewayTransactions.reviewRequired, false), isNull(gatewayTransactions.reviewFlaggedAt),
+                gte(gatewayTransactions.reviewFlaggedAt, w.cutoff)),
+              or(isNull(gatewayTransactions.succeededAt), gte(gatewayTransactions.succeededAt, w.cutoff)),
+              or(isNull(gatewayTransactions.depositClosedAt), gte(gatewayTransactions.depositClosedAt, w.cutoff)),
+              or(isNull(gatewayTransactions.depositExpiresAt), gt(gatewayTransactions.depositExpiresAt, w.cutoff)),
+            ))) ?? sql`false`)
+          : sql`false`
+        depositProviderReviews = await db.select({
+          branchId: gatewayTransactions.depositBranchId, provider: gatewayTransactions.provider,
+          count: sql<number>`count(*)::int`,
+        }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
+          sql`${gatewayTransactions.depositId} IS NOT NULL`, depositReviewWindow,
+        )).groupBy(gatewayTransactions.depositBranchId, gatewayTransactions.provider)
+        depositProviderPending = await db.select({
+          branchId: gatewayTransactions.depositBranchId, provider: gatewayTransactions.provider,
+          count: sql<number>`count(*)::int`,
+        }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
+          sql`${gatewayTransactions.depositId} IS NOT NULL`, depositPendingWindow,
+        )).groupBy(gatewayTransactions.depositBranchId, gatewayTransactions.provider)
+        const normalizedProviderRef = sql`coalesce(
+          nullif(btrim(${gatewayTransactions.providerTransactionId}), ''),
+          nullif(btrim(${gatewayTransactions.orderRef}), '')
+        )`
+        const maskedProviderReference = sql<string | null>`CASE
+          WHEN length(${normalizedProviderRef}) > 4
+            THEN '••••' || right(${normalizedProviderRef}, 4)
+          WHEN ${normalizedProviderRef} IS NOT NULL
+            THEN '••••'
+          ELSE NULL
+        END`
+        const pendingItemRows = await db.select({
+          branchId: gatewayTransactions.depositBranchId, provider: gatewayTransactions.provider,
+          reference: maskedProviderReference, occurredAt: gatewayTransactions.createdAt,
+          amount: gatewayTransactions.amount, currency: gatewayTransactions.currency,
+        }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
+          sql`${gatewayTransactions.depositId} IS NOT NULL`, depositPendingWindow,
+        )).orderBy(desc(gatewayTransactions.createdAt), desc(gatewayTransactions.id)).limit(100)
+        const reviewItemRows = await db.select({
+          branchId: gatewayTransactions.depositBranchId, provider: gatewayTransactions.provider,
+          reference: maskedProviderReference, occurredAt: gatewayTransactions.reviewFlaggedAt,
+          amount: gatewayTransactions.amount, currency: gatewayTransactions.currency,
+        }).from(gatewayTransactions).where(and(eq(gatewayTransactions.tenantId, tenantId),
+          sql`${gatewayTransactions.depositId} IS NOT NULL`, depositReviewWindow,
+        )).orderBy(desc(gatewayTransactions.reviewFlaggedAt), desc(gatewayTransactions.id)).limit(100)
+        depositProviderItems = [
+          ...pendingItemRows.map(row => ({
+            kind: 'pending' as const,
+            branchId: row.branchId,
+            branch: row.branchId ? branchNames.get(row.branchId) ?? null : null,
+            provider: row.provider,
+            reference: row.reference,
+            occurredAt: row.occurredAt.toISOString(),
+            amount: row.amount,
+            currency: row.currency,
+          })),
+          ...reviewItemRows.map(row => {
+            if (!row.occurredAt) throw new Error('INVARIANT_VIOLATION: review item missing reviewFlaggedAt')
+            return {
+              kind: 'review' as const,
+              branchId: row.branchId,
+              branch: row.branchId ? branchNames.get(row.branchId) ?? null : null,
+              provider: row.provider,
+              reference: row.reference,
+              occurredAt: row.occurredAt.toISOString(),
+              amount: row.amount,
+              currency: row.currency,
+            }
+          }),
+        ]
+        const pendingProviderCount = depositProviderPending.reduce((total, row) => total + row.count, 0)
+        const reviewProviderCount = depositProviderReviews.reduce((total, row) => total + row.count, 0)
+        depositProviderItemMeta = {
+          pending: { count: pendingProviderCount, truncated: pendingProviderCount > 100 },
+          review: { count: reviewProviderCount, truncated: reviewProviderCount > 100 },
+        }
+        const movementRows = await db.select({
+          id: serviceDepositEvents.id, kind: serviceDepositEvents.kind, method: serviceDepositEvents.method,
+          amount: serviceDepositEvents.amount, currency: serviceDepositEvents.currency, occurredAt: serviceDepositEvents.occurredAt,
+          collectingBranchId: serviceDeposits.collectingBranchId, earnedBranchId: serviceDeposits.earnedBranchId,
+          reference: sql<string | null>`CASE
+            WHEN length(coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference})) > 4
+              THEN '••••' || right(coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference}), 4)
+            WHEN coalesce(${serviceDepositEvents.transferReference}, ${serviceDepositEvents.reference}) IS NOT NULL THEN '••••'
+          END`,
+        }).from(serviceDepositEvents).innerJoin(serviceDeposits, and(eq(serviceDeposits.tenantId, tenantId),
+          eq(serviceDeposits.id, serviceDepositEvents.depositId))).where(and(
+          eq(serviceDepositEvents.tenantId, tenantId), inArray(serviceDepositEvents.kind,
+            ['collect', 'adjust_in', 'apply', 'unapply', 'refund', 'credit']),
+          depositEventWindow,
+        )).orderBy(desc(serviceDepositEvents.occurredAt), desc(serviceDepositEvents.id)).limit(100)
+        depositMovements = movementRows.map(({ collectingBranchId, earnedBranchId, ...row }) => ({
+          ...row, collectedBy: branchNames.get(collectingBranchId ?? '') ?? null,
+          earnedBy: branchNames.get(earnedBranchId ?? '') ?? null,
+        }))
+        const depositRefundsDueWindow = windows.length
+          ? (or(...windows.map(w => and(
+              eq(serviceDepositRefunds.branchId, w.branchId),
+              lt(serviceDepositRefunds.createdAt, w.cutoff),
+              sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_events payout
+                WHERE payout.tenant_id = ${serviceDepositRefunds.tenantId} AND payout.refund_id = ${serviceDepositRefunds.id}
+                AND payout.kind = 'refund' AND payout.occurred_at < ${w.cutoff.toISOString()}::timestamptz)`,
+              sql`NOT EXISTS (SELECT 1 FROM public.service_deposit_refund_instructions instruction
+                WHERE instruction.tenant_id = ${serviceDepositRefunds.tenantId} AND instruction.refund_id = ${serviceDepositRefunds.id}
+                AND instruction.state IN ('rejected', 'confirmed') AND instruction.updated_at < ${w.cutoff.toISOString()}::timestamptz)`,
+            ))) ?? sql`false`)
+          : sql`false`
+        depositRefundsDue = await db.select({
+          branchId: serviceDepositRefunds.branchId, currency: serviceDepositRefunds.currency, amount: sum(serviceDepositRefunds.amount),
+        }).from(serviceDepositRefunds).where(and(
+          eq(serviceDepositRefunds.tenantId, tenantId), eq(serviceDepositRefunds.state, 'due'),
+          depositRefundsDueWindow,
+        )).groupBy(serviceDepositRefunds.branchId, serviceDepositRefunds.currency)
+      }
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(
@@ -297,6 +464,39 @@ export async function GET(request: NextRequest) {
         currency,
       )
 
+      // Station 5.2: service gross and reversed in the shifts that are being
+      // summarised, read once per invoice from its stored header.
+      const serviceActivity = closingEntries.length ? await db.selectDistinct({
+        id: sales.id,
+        isReturn: sales.isReturn,
+        serviceAmount: sales.serviceAmount,
+      }).from(sales).innerJoin(posClosingEntries, and(
+        eq(sales.tenantId, posClosingEntries.tenantId),
+        eq(sales.branchId, posClosingEntries.branchId),
+        eq(sales.posOpeningEntryId, posClosingEntries.openingEntryId),
+        lte(sales.createdAt, posClosingEntries.closingTime),
+      )).where(and(
+        eq(sales.tenantId, session.user.tenantId),
+        inArray(posClosingEntries.id, closingEntries.map(entry => entry.id)),
+        ne(posClosingEntries.status, 'cancelled'),
+        ne(sales.status, 'void'),
+        gt(sales.serviceAmount, '0'),
+      )) : []
+      let serviceGross = '0'
+      let serviceReversed = '0'
+      for (const activity of serviceActivity) {
+        // The column is nullable on the sales that never carried a service
+        // charge: a null carries no money, and the filter above has already
+        // excluded it, so the money helpers only ever receive a number.
+        if (activity.serviceAmount === null) continue
+        if (activity.isReturn) {
+          serviceReversed = addMoney(serviceReversed, activity.serviceAmount, currency)
+        } else {
+          serviceGross = addMoney(serviceGross, activity.serviceAmount, currency)
+        }
+      }
+      const serviceNet = subMoney(serviceGross, serviceReversed, currency)
+
       const body = {
         lateSales: await lateSales(db,session,closingEntries.map(entry=>entry.id)),
         ...await restaurantVoidSummary(db,session.user.tenantId,currency,{from:dayStart,untilExclusive:nextDayStart,branchIds:branch.branchIds}),
@@ -308,13 +508,24 @@ export async function GET(request: NextRequest) {
           netSales,
           totalTransactions,
           totalVariance,
+          serviceGross,
+          serviceReversed,
+          serviceNet,
           ...(deliveryActivity.length > 0 && { deliveryFees }),
         },
         depositReceipts,
         depositRefunds,
+        depositProviderReceipts,
+        depositNetByMethod,
+        depositNetTotals,
         depositProviderReviews: depositProviderReviews.map(row => ({
           ...row, branch: row.branchId ? branchNames.get(row.branchId) ?? null : null,
         })),
+        depositProviderPending: depositProviderPending.map(row => ({
+          ...row, branch: row.branchId ? branchNames.get(row.branchId) ?? null : null,
+        })),
+        depositProviderItemMeta,
+        depositProviderItems,
         depositMovements,
         depositRefundsDue: depositRefundsDue.map(row => ({ ...row, branch: branchNames.get(row.branchId) ?? null })),
         paymentMethodBreakdown: Object.entries(paymentMethodTotals).map(([method, totals]) => ({

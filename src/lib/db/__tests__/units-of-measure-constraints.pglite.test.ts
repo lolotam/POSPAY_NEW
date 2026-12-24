@@ -671,13 +671,21 @@ describe('units of measure database constraints (T008)', () => {
       orderItemId?: string | null
       serialIds?: string | null
       name?: string
+      snapshot?: {
+        mappingId: string
+        unitCode: string
+        baseUnitCode: string
+        factor: string
+        increment: string
+        version: number
+      }
     }) => {
       const itemId = input.itemId ?? itemKgA
-      const snapshot = input.baseQuantity == null
+      const snapshot = input.snapshot ?? (input.baseQuantity == null
         ? { mappingId: null, unitCode: null, baseUnitCode: null, factor: null, increment: null, version: null }
         : itemId === itemPcsA
           ? { mappingId: basePcsMapping, unitCode: 'pcs', baseUnitCode: 'pcs', factor: '1', increment: '0.0010', version: 1 }
-          : { mappingId: baseKgMapping, unitCode: 'kg', baseUnitCode: 'kg', factor: '1', increment: '0.0010', version: 1 }
+          : { mappingId: baseKgMapping, unitCode: 'kg', baseUnitCode: 'kg', factor: '1', increment: '0.0010', version: 1 })
       return pg.query(
         `INSERT INTO sale_items (tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
             base_quantity, pricing_base_amount, restaurant_bill_part_id, serial_number_ids,
@@ -734,6 +742,48 @@ describe('units of measure database constraints (T008)', () => {
       saleId: splitSaleA, quantity: '2.000', baseQuantity: '2.000', partId: restaurantPartA,
       partLineId: splitPartLines[0].id, orderItemId: splitPartLines[0].restaurant_order_item_id,
       serialIds: '["s1","s2"]', name: 'Split Serial Line',
+    })
+
+    // Commercial qty 1 with conversion factor 2 (base_quantity 2) must carry 2 distinct serials.
+    const secondSplitLine = splitPartLines[1]
+    const secondSplitItemId = secondSplitLine.restaurant_order_item_id === restaurantOrderItemB ? itemPcsA : itemKgA
+    const secondSplitBaseUnitCode = secondSplitItemId === itemPcsA ? 'pcs' : 'kg'
+    const packUnitId = (await pg.query<{ id: string }>(
+      `INSERT INTO units_of_measure (tenant_id, code, name_en, name_ar)
+       VALUES ($1, 'pack2', 'Pack of 2', 'عبوة من 2') RETURNING id`,
+      [a.tenantId],
+    )).rows[0].id
+    const pack2Mapping = (await insertMapping({
+      itemId: secondSplitItemId,
+      unitId: packUnitId,
+      factor: '2',
+      increment: '1.0000',
+    })).rows[0].id
+    const pack2Snapshot = {
+      mappingId: pack2Mapping,
+      unitCode: 'pack2',
+      baseUnitCode: secondSplitBaseUnitCode,
+      factor: '2',
+      increment: '1.0000',
+      version: 1,
+    }
+    await expectFailure(() => insertSaleLine({
+      saleId: splitSaleA, itemId: secondSplitItemId, quantity: '1.000', baseQuantity: '2.000',
+      partId: restaurantPartA, partLineId: secondSplitLine.id,
+      orderItemId: secondSplitLine.restaurant_order_item_id,
+      serialIds: '["s1"]', snapshot: pack2Snapshot,
+    }), '23514', /SPLIT_SERIAL_MISMATCH/)
+    await expectFailure(() => insertSaleLine({
+      saleId: splitSaleA, itemId: secondSplitItemId, quantity: '1.000', baseQuantity: '2.000',
+      partId: restaurantPartA, partLineId: secondSplitLine.id,
+      orderItemId: secondSplitLine.restaurant_order_item_id,
+      serialIds: '["s1","s1"]', snapshot: pack2Snapshot,
+    }), '23514', /SPLIT_SERIAL_MISMATCH/)
+    await insertSaleLine({
+      saleId: splitSaleA, itemId: secondSplitItemId, quantity: '1.000', baseQuantity: '2.000',
+      partId: restaurantPartA, partLineId: secondSplitLine.id,
+      orderItemId: secondSplitLine.restaurant_order_item_id,
+      serialIds: '["s1","s2"]', snapshot: pack2Snapshot, name: 'Split Base Serial Line',
     })
   })
 

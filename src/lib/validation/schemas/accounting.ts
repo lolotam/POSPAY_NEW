@@ -700,6 +700,13 @@ export const glEntriesListSchema = z.object({
   costCenterId: z.string().uuid().optional(),
 })
 
+// GET /api/accounting/service-charge-exceptions
+export const serviceChargeExceptionsQuerySchema = z.object({
+  fromDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'fromDate must be YYYY-MM-DD')]).optional(),
+  toDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'toDate must be YYYY-MM-DD')]).optional(),
+  branchId: z.string().optional(),
+})
+
 // ==================== ACCOUNTING SETTINGS ====================
 
 // PUT /api/accounting/settings

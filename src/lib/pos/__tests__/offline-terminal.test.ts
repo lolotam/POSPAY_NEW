@@ -8,6 +8,14 @@ import { terminalBody } from '@/lib/validation/schemas/offline-pos'
 import { terminalAcknowledgement } from '../offline/documents'
 
 const facts = {method:'knet' as const, terminalId:'T01', businessDate:'2026-12-12', amount:'4.750',currency:'KWD' as const}
+it('blocks manual zero before terminal preparation',async()=>{
+ const {db,q,bill}=await localRegister()
+ await expect(prepareTerminal(db,q,{...bill,orderType:'delivery',deliveryFee:'0.000'},facts))
+   .rejects.toThrow('DELIVERY_REQUIRES_ONLINE')
+ expect((await restore(db,q)).actions).toEqual([])
+ db.close()
+})
+
 it.each([
   ['card','fixed','0.250','4.500'],
   ['knet','percentage','0.475','4.275'],

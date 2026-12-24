@@ -12,6 +12,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { resumeRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { deliveryTermsProjection } from '@/lib/pos/delivery/acceptance'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -45,7 +47,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         eq(restaurantOrders.id, id),
       )).returning({ updatedAt: restaurantOrders.updatedAt })
       deferIfCollecting(() => logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [branchId] }))
-      return { branchId, result: { id, updatedAt: version.updatedAt } }
+      const currency = await getTenantCurrency(db, tenantId)
+      return { branchId, result: { id, updatedAt: version.updatedAt, deliveryTerms: deliveryTermsProjection(order, currency) } }
     })
   } catch (error) {
     logError('api/restaurant-orders/[id]/resume', error)

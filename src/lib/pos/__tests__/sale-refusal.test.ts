@@ -1,3 +1,4 @@
+import { KNET_BANK_ACCOUNT_SETTING } from '@/lib/accounting/knet-bank-account-setting'
 import { classifyResponse, CONFLICT_422_CODES } from '@/lib/pos/checkout-intent'
 import {
   DEPOSIT_DRAFT_RELOAD_CODES,
@@ -237,5 +238,50 @@ describe('the refusal keys the resend path of the register shows', () => {
     'posPage.holdChangedBeforePaying',
   ] as const)('leaves %s to the catalogued or stock sentence', key => {
     expect(hasSaleRefusalMessage(key)).toBe(false)
+  })
+})
+
+describe('commission NO_PLAN refusal at the point of sale (station 4.5, T080)', () => {
+  it('maps 409 NO_PLAN (code or reason) to errors.commissionNoPlan before refusalGeneric', () => {
+    expect(saleRefusalAnswer(409, { code: 'NO_PLAN', error: 'No commission plan' })).toEqual({
+      kind: 'key',
+      key: 'errors.commissionNoPlan',
+    })
+    expect(saleRefusalAnswer(409, { reason: 'NO_PLAN', error: 'No commission plan' })).toEqual({
+      kind: 'key',
+      key: 'errors.commissionNoPlan',
+    })
+    expect(hasSaleRefusalMessage('errors.commissionNoPlan' as Parameters<typeof hasSaleRefusalMessage>[0])).toBe(true)
+
+    const enErrors = enPosCheckout.errors as Record<string, unknown>
+    const arErrors = arPosCheckout.errors as Record<string, unknown>
+    expect(typeof enErrors.commissionNoPlan).toBe('string')
+    expect(typeof arErrors.commissionNoPlan).toBe('string')
+    expect(String(enErrors.commissionNoPlan)).toMatch(/plan/i)
+    expect(String(arErrors.commissionNoPlan)).toMatch(/خطة/)
+  })
+
+  it('still falls back to errors.refusalGeneric for unknown refusal codes', () => {
+    expect(saleRefusalAnswer(409, { code: 'SOME_UNKNOWN_CODE', error: 'Raw server text' })).toEqual({
+      kind: 'key',
+      key: 'errors.refusalGeneric',
+    })
+  })
+
+  it('keeps KNET bank refusal and localized stock line intact', () => {
+    expect(
+      saleRefusalAnswer(400, { code: 'GL_ACCOUNTS_MISSING', setting: KNET_BANK_ACCOUNT_SETTING }),
+    ).toEqual({
+      kind: 'key',
+      key: 'errors.knetBankAccountMissing',
+    })
+    expect(
+      saleRefusalAnswer(409, { code: 'INSUFFICIENT_STOCK', error: 'Not enough stock' }, {
+        localizedCheckoutError: () => 'الرصيد غير كافٍ: شامبو',
+      }),
+    ).toEqual({
+      kind: 'text',
+      text: 'الرصيد غير كافٍ: شامبو',
+    })
   })
 })

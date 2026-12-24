@@ -156,6 +156,8 @@ const PERMISSION_LABEL_KEYS = {
   manageRestaurantOrders: 'rolePermissions.permissions.manageRestaurantOrders',
   takeRestaurantOrders: 'rolePermissions.permissions.takeRestaurantOrders',
   manageTables: 'rolePermissions.permissions.manageTables',
+  removeServiceCharge: 'rolePermissions.permissions.removeServiceCharge',
+  overrideDeliveryRules: 'rolePermissions.permissions.overrideDeliveryRules',
   manageInsuranceEstimates: 'rolePermissions.permissions.manageInsuranceEstimates',
   manageInsuranceCompanies: 'rolePermissions.permissions.manageInsuranceCompanies',
   manageFiles: 'rolePermissions.permissions.manageFiles',

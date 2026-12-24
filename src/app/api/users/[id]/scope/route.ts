@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { authWithCompany, type CompanySession } from '@/lib/auth'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { canModifyUser, arePermissionOverridesUnavailable, hasPermission, requirePermission } from '@/lib/auth/roles'
-import { withTenantTransaction, type TenantDb } from '@/lib/db'
+import { withTenant, withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
 import { hasBookingConstraint } from '@/lib/appointments/booking/http'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -12,7 +12,7 @@ import { logActivityTx } from '@/lib/utils/activity-log'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
-import { idParamSchema } from '@/lib/validation/schemas/common'
+import { idParamSchema, uuidSchema } from '@/lib/validation/schemas/common'
 import { updateUserScopeSchema } from '@/lib/validation/schemas/users'
 
 // The scope of a person (station 1.9, section 6 of the spec).
@@ -41,6 +41,7 @@ type ScopeGrant = { activityId: string } | { branchId: string }
 interface ScopePayload {
   accessMode: AccessMode
   grants: ScopeGrant[]
+  updatedAt?: string
 }
 
 /** The refusals of the route, with the reason the UI translates. */
@@ -82,46 +83,6 @@ function effectiveAccessMode(target: { role: string; accessMode: string }): Acce
   return target.accessMode === 'scoped' ? 'scoped' : 'company'
 }
 
-/**
- * The row of the person in the company, read with the tenant of the caller.
- *
- * The query filters on the tenant (WSR-012), so a person of another company
- * is never found.
- */
-async function readTarget(
-  db: TenantDb,
-  tenantId: string,
-  userId: string
-): Promise<{
-  id: string
-  role: string
-  accessMode: string
-  customRoleId: string | null
-} | null> {
-  const [target] = await db
-    .select({
-      id: users.id,
-      role: users.role,
-      accessMode: users.accessMode,
-      customRoleId: users.customRoleId,
-    })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
-    .limit(1)
-  return target ?? null
-}
-
-/** The grants of a person, read with the tenant of the caller. */
-async function readGrants(db: TenantDb, tenantId: string, userId: string): Promise<ScopeGrant[]> {
-  const rows = await db
-    .select({ activityId: userScopes.activityId, branchId: userScopes.branchId })
-    .from(userScopes)
-    .where(and(eq(userScopes.tenantId, tenantId), eq(userScopes.userId, userId)))
-
-  return rows.map((row) =>
-    row.activityId ? { activityId: row.activityId } : { branchId: row.branchId as string }
-  )
-}
 
 /**
  * The row of the caller in the company.
@@ -201,7 +162,7 @@ export async function GET(
     const permError = requirePermission(session, 'manageUsers')
     if (permError) return permError
 
-    const outcome = await withTenantTransaction(session, async (db): Promise<ScopeOutcome> => {
+    const outcome = await withTenant(session, async (db): Promise<ScopeOutcome> => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -215,7 +176,37 @@ export async function GET(
       // The caller must be a company-wide person, exactly like the write.
       // Its scope is read from the database, in this transaction, and never
       // from the session.
-      const actor = await resolveActorUserId(db, session)
+      const accountId = session.user.accountId ?? null
+      const sessionUserId = uuidSchema.safeParse(session.user.id).success
+        ? session.user.id
+        : null
+      const validAccountId = accountId && uuidSchema.safeParse(accountId).success ? accountId : null
+      if (!sessionUserId && !validAccountId) {
+        return failure(
+          403,
+          'Only a company-wide user can read the scope of another user.',
+          'SCOPE_EDIT_REQUIRES_COMPANY'
+        )
+      }
+      const actorWhere = sessionUserId
+        ? validAccountId
+          ? or(eq(users.id, sessionUserId), eq(users.accountId, validAccountId))
+          : eq(users.id, sessionUserId)
+        : eq(users.accountId, validAccountId ?? '')
+      const actorRows = await db
+        .select({ id: users.id, role: users.role, accountId: users.accountId })
+        .from(users)
+        .where(and(eq(users.tenantId, tenantId), actorWhere))
+      const normalizedUserId = sessionUserId?.toLowerCase() ?? null
+      const normalizedAccountId = validAccountId?.toLowerCase() ?? null
+      const actor =
+        (normalizedUserId
+          ? actorRows.find((row) => row.id.toLowerCase() === normalizedUserId)
+          : undefined) ??
+        (normalizedAccountId
+          ? actorRows.find((row) => row.accountId?.toLowerCase() === normalizedAccountId)
+          : undefined) ??
+        null
       if (!actor) {
         return failure(
           403,
@@ -232,12 +223,34 @@ export async function GET(
         )
       }
 
-      const target = await readTarget(db, tenantId, userId)
-      if (!target) {
+      const targetRows = await db
+        .select({
+          id: users.id,
+          role: users.role,
+          accessMode: users.accessMode,
+          activityId: userScopes.activityId,
+          branchId: userScopes.branchId,
+        })
+        .from(users)
+        .leftJoin(
+          userScopes,
+          and(
+            eq(userScopes.tenantId, tenantId),
+            eq(userScopes.userId, users.id)
+          )
+        )
+        .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
+
+      if (targetRows.length === 0) {
         return failure(404, 'User not found', 'USER_NOT_FOUND')
       }
 
-      const grants = await readGrants(db, tenantId, userId)
+      const target = targetRows[0]
+      const grants: ScopeGrant[] = []
+      for (const row of targetRows) {
+        if (row.activityId) grants.push({ activityId: row.activityId })
+        else if (row.branchId) grants.push({ branchId: row.branchId })
+      }
       return {
         kind: 'ok' as const,
         payload: { accessMode: effectiveAccessMode(target), grants },
@@ -279,6 +292,7 @@ async function lockScopeUsers(db: TenantDb, tenantId: string, actorId: string, t
       customRoleId: users.customRoleId,
       isActive: users.isActive,
       sessionVersion: users.sessionVersion,
+      updatedAt: users.updatedAt,
     })
     .from(users)
     .where(and(eq(users.tenantId, tenantId), inArray(users.id, ids)))
@@ -433,6 +447,18 @@ export async function PUT(
         )
       }
 
+      if (parsed.data.expectedUpdatedAt) {
+        const clientTime = new Date(parsed.data.expectedUpdatedAt).getTime()
+        const serverTime = target.updatedAt ? new Date(target.updatedAt).getTime() : 0
+        if (serverTime !== clientTime) {
+          return failure(
+            409,
+            'User was modified by another user. Refresh and try again.',
+            'USER_CONFLICT'
+          )
+        }
+      }
+
       // The grants are replaced and the mode is set, in this transaction.
       await db
         .delete(userScopes)
@@ -466,10 +492,11 @@ export async function PUT(
         await db.insert(userScopes).values(grantRows)
       }
 
-      await db
+      const [updatedUser] = await db
         .update(users)
         .set({ accessMode, updatedAt: new Date() })
         .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
+        .returning({ updatedAt: users.updatedAt })
 
       // The row of the activity log belongs to the write: it is awaited, so a
       // write without it is never committed.
@@ -494,6 +521,7 @@ export async function PUT(
             ...grantedActivityIds.map((activityId): ScopeGrant => ({ activityId })),
             ...grantedBranchIds.map((branchId): ScopeGrant => ({ branchId })),
           ],
+          updatedAt: updatedUser.updatedAt.toISOString(),
         },
         userId,
       }

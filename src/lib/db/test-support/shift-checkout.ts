@@ -119,11 +119,12 @@ export function salesRequest(body: Record<string, unknown>, idempotencyKey?: str
   })
 }
 
-export function closeRequest(shiftId: string, cash: string): NextRequest {
+export function closeRequest(shiftId: string, cash: string,
+  openBillsConfirmation?: { shiftId: string; billIds: string[]; listVersion: string }): NextRequest {
   return new NextRequest(`http://localhost/api/pos-opening-entries/${shiftId}/close`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ actualAmounts: [{ paymentMethod: 'cash', amount: cash }] }),
+    body: JSON.stringify({ actualAmounts: [{ paymentMethod: 'cash', amount: cash }], openBillsConfirmation }),
   })
 }
 

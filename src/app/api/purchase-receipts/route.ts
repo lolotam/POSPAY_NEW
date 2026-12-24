@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
       if (permError) return { error: permError }
 
       const conditions = []
+      conditions.push(eq(purchaseReceipts.tenantId, session.user.tenantId))
 
       // Station 1.9b, disposition W: a receipt carries a stock location and no
       // branch of its own, so it is filtered by the branch of that stock
@@ -48,8 +49,8 @@ export async function GET(request: NextRequest) {
       const [{ count: total }] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(purchaseReceipts)
-        .leftJoin(suppliers, eq(purchaseReceipts.supplierId, suppliers.id))
-        .leftJoin(warehouses, eq(purchaseReceipts.warehouseId, warehouses.id))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchaseReceipts.supplierId, suppliers.id)))
+        .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchaseReceipts.warehouseId, warehouses.id)))
         .where(whereClause)
 
       const data = await db
@@ -71,10 +72,10 @@ export async function GET(request: NextRequest) {
           updatedAt: purchaseReceipts.updatedAt,
         })
         .from(purchaseReceipts)
-        .leftJoin(purchaseOrders, eq(purchaseReceipts.purchaseOrderId, purchaseOrders.id))
-        .leftJoin(warehouses, eq(purchaseReceipts.warehouseId, warehouses.id))
-        .leftJoin(suppliers, eq(purchaseReceipts.supplierId, suppliers.id))
-        .leftJoin(users, eq(purchaseReceipts.receivedBy, users.id))
+        .leftJoin(purchaseOrders, and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseReceipts.purchaseOrderId, purchaseOrders.id)))
+        .leftJoin(warehouses, and(eq(warehouses.tenantId, session.user.tenantId), eq(purchaseReceipts.warehouseId, warehouses.id)))
+        .leftJoin(suppliers, and(eq(suppliers.tenantId, session.user.tenantId), eq(purchaseReceipts.supplierId, suppliers.id)))
+        .leftJoin(users, and(eq(users.tenantId, session.user.tenantId), eq(purchaseReceipts.receivedBy, users.id)))
         .where(whereClause)
         .orderBy(desc(purchaseReceipts.createdAt))
         .limit(pageSize)

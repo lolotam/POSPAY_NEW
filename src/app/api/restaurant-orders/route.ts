@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
+import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries, tenants } from '@/lib/db/schema'
 import { isNull, isNotNull, notExists, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -28,7 +28,10 @@ import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf } from
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { OPEN_ORDER_STALE_MS, OPEN_REGISTER_ORDER_TYPES } from '@/lib/pos/restaurant-open-orders'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
-import { canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { canRoleHandleOrderType, canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
+import { captureServicePolicy, operationalServicePolicy } from '@/lib/pos/restaurant-service-charge'
+import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { deliveryTermsProjection, omitInternalDeliveryEvidence } from '@/lib/pos/delivery/acceptance'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -40,7 +43,118 @@ export async function GET(request: NextRequest) {
 
     const parsed = validateSearchParams(request, restaurantOrdersListSchema)
     if (!parsed.success) return parsed.response
-    const { openRegisterBranchId, staleOnly, page, pageSize } = parsed.data
+    const { openRegisterBranchId, staleOnly, page, pageSize, dispatch } = parsed.data
+    if (dispatch) {
+      // Explicit dispatch board: only the station of the restaurant reads it,
+      // and only when the effective role may handle a delivery (independent of
+      // takeRestaurantOrders). Incompatible query modes are refused before the
+      // alternative branches of this GET can answer.
+      const denied = requirePermission(session, 'manageRestaurantOrders')
+      if (denied) return denied
+      if (!canRoleHandleOrderType(session, 'delivery')) {
+        return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
+      }
+      const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, all, running } = parsed.data
+      if (openRegisterBranchId || staleOnly || running || tableId || all ||
+          (orderType && orderType !== 'delivery')) {
+        return NextResponse.json({ error: 'Incompatible query parameters' }, { status: 400 })
+      }
+      return await withTenant(session, async (db) => {
+        const tenantId = session.user.tenantId
+        // The tenant and the branch scope of the actor are explicit filters on
+        // both the count and the rows (WSR-012, station 1.9b).
+        const conditions = []
+        conditions.push(eq(restaurantOrders.tenantId, tenantId))
+        conditions.push(eq(restaurantOrders.orderType, 'delivery'))
+        // Draft and unclassified deliveries are never dispatchable work. Manual,
+        // accepted and historical (including legacy NULL state) rows remain.
+        const eligibleState = or(
+          inArray(restaurantOrders.deliveryPolicyState, ['accepted', 'manual', 'historical']),
+          isNull(restaurantOrders.deliveryPolicyState),
+        )
+        if (eligibleState) conditions.push(eligibleState)
+        const scoped = branchFilter(scopeOf(session), restaurantOrders.branchId)
+        if (scoped) conditions.push(scoped)
+        if (status && status !== 'all') {
+          conditions.push(eq(restaurantOrders.status, status))
+        }
+        if (deliveryStatus) {
+          conditions.push(eq(restaurantOrders.deliveryStatus, deliveryStatus))
+        }
+        if (createdBy) {
+          conditions.push(eq(restaurantOrders.createdBy, createdBy))
+        }
+        if (startDate) {
+          conditions.push(gte(restaurantOrders.createdAt, new Date(startDate)))
+        }
+        if (endDate) {
+          const end = new Date(endDate)
+          end.setDate(end.getDate() + 1)
+          conditions.push(lte(restaurantOrders.createdAt, end))
+        }
+        if (search) {
+          const escaped = escapeLikePattern(search)
+          conditions.push(ilike(restaurantOrders.orderNo, `%${escaped}%`))
+        }
+        const whereClause = and(...conditions)
+
+        const [{ count: totalCount }] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(restaurantOrders)
+          .where(whereClause)
+
+        const rows = await db.query.restaurantOrders.findMany({
+          where: whereClause,
+          orderBy: [desc(restaurantOrders.createdAt), desc(restaurantOrders.id)],
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
+        })
+        const customerIds = [...new Set(rows.flatMap(order => order.customerId ? [order.customerId] : []))]
+        const customerRows = customerIds.length
+          ? await db.select({ id: customers.id, name: customers.name, phone: customers.phone })
+            .from(customers)
+            .where(and(eq(customers.tenantId, tenantId), inArray(customers.id, customerIds)))
+          : []
+        const customersById = new Map(customerRows.map(customer => [customer.id, customer]))
+        const currency = await getTenantCurrency(db, tenantId)
+        // Safe projection only: accepted terms come from deliveryTermsProjection;
+        // raw decision evidence, draft confirmation and private reasons never leave.
+        const data = rows.map(order => ({
+          id: order.id,
+          branchId: order.branchId,
+          orderNo: order.orderNo,
+          orderType: order.orderType,
+          status: order.status,
+          customer: order.customerId ? customersById.get(order.customerId) ?? null : null,
+          subtotal: order.subtotal,
+          discountAmount: order.discountAmount,
+          taxAmount: order.taxAmount,
+          tipAmount: order.tipAmount,
+          total: order.total,
+          deliveryAddress: order.deliveryAddress,
+          deliveryPhone: order.deliveryPhone,
+          deliveryNotes: order.deliveryNotes,
+          driverName: order.driverName,
+          driverPhone: order.driverPhone,
+          estimatedDeliveryTime: order.estimatedDeliveryTime,
+          actualDeliveryTime: order.actualDeliveryTime,
+          deliveryStatus: order.deliveryStatus,
+          deliveryFee: order.deliveryFee,
+          deliveryTerms: deliveryTermsProjection(order, currency),
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
+        }))
+        return NextResponse.json({
+          data,
+          pagination: {
+            page,
+            pageSize,
+            total: totalCount,
+            totalPages: Math.ceil(totalCount / pageSize),
+          },
+        })
+      })
+    }
     if (openRegisterBranchId) {
       const denied = requirePermission(session, 'createSales')
       if (denied) return denied
@@ -163,6 +277,11 @@ export async function GET(request: NextRequest) {
       })
 
       const tenantId=session.user.tenantId
+      const [servicePolicyRow] = await db.select({
+        enabled: tenants.serviceChargeEnabled,
+        rateBps: tenants.serviceChargeRateBps,
+        revision: tenants.serviceChargeRevision,
+      }).from(tenants).where(eq(tenants.id, tenantId))
       const projected=await projectOrders(db,tenantId,orders)
       const invoices=orders.length?await db.select({id:sales.id,orderId:sales.restaurantOrderId,branchId:sales.branchId})
         .from(sales).where(and(eq(sales.tenantId,tenantId),ne(sales.status,'void'),eq(sales.isReturn,false),
@@ -201,7 +320,13 @@ export async function GET(request: NextRequest) {
           pageSize,
           total: totalCount,
           totalPages: Math.ceil(totalCount / pageSize),
-        }
+        },
+        // Station 5.2: read-only operational policy for authorized order takers.
+        servicePolicy: operationalServicePolicy({
+          enabled: servicePolicyRow?.enabled ?? false,
+          rateBps: servicePolicyRow?.rateBps ?? null,
+          revision: servicePolicyRow?.revision ?? 0,
+        }),
       })
     })
   } catch (error) {
@@ -311,10 +436,39 @@ export async function POST(request: NextRequest) {
             : await resolveBranch(tenantDb, session.user.tenantId, { kind: 'default' })
         const orderBranchId = branchIdOf(orderBranch)
 
+        // Station 5.2: the accepted policy is frozen when the order is first saved.
+        const [policyRow] = await tx.select({
+          enabled: tenants.serviceChargeEnabled,
+          rateBps: tenants.serviceChargeRateBps,
+          revision: tenants.serviceChargeRevision,
+        }).from(tenants).where(eq(tenants.id, tenantId))
+        const serviceSnapshot = captureServicePolicy({
+          enabled: policyRow?.enabled ?? false,
+          rateBps: policyRow?.rateBps ?? null,
+          revision: policyRow?.revision ?? 0,
+          currency,
+        })
+
         // Station 1.9, K6: the order lands in this branch, so the branch has
         // to be inside the scope of the person. Station 1.9b, B15: the check
         // runs before the counter is written, so a refused request consumes no number.
         requireBranchAccess(scopeOf(session), orderBranchId)
+
+        // Station 5.10 (slot 2b): the classification of a new delivery order
+        // follows the locked policy of its branch. The policy row is acquired
+        // FOR SHARE (or the parent branch row while no policy row exists)
+        // before the order row is written. An active policy starts the order
+        // as a draft with no fee; an explicit client fee is refused. An
+        // inactive or absent policy records the explicit manual charge.
+        let governedDelivery = false
+        if (orderType === 'delivery') {
+          const policyLock = await lockDeliveryPolicy(tenantDb, tenantId, orderBranchId, 'share')
+          if (!policyLock.branchFound) refuse('Branch not found', 404)
+          governedDelivery = policyLock.policy?.isActive === true
+          if (governedDelivery && deliveryFee !== undefined) {
+            refuse('Delivery fee mismatch', 409, 'DELIVERY_FEE_MISMATCH')
+          }
+        }
 
         // B8: a new table bill enters the set of the open bills of the branch,
         // the set the close of a shift reads. The branch lock is taken here,
@@ -361,13 +515,22 @@ export async function POST(request: NextRequest) {
           discountReason: parsed.data.discountReason,
           serverId: assignedServer,
           total: toDbAmount('0', currency, { integerDigits: 11 }),
-          // Delivery fields
+          ...(serviceSnapshot ?? {}),
+          // Delivery fields (station 5.10): the explicit state classifies the
+          // row. A governed delivery is a draft waiting for confirmation and
+          // carries no fee yet; an inactive policy records the manual charge
+          // with no governed evidence.
           ...(orderType === 'delivery' && {
             deliveryAddress: deliveryAddress || null,
             deliveryPhone: deliveryPhone || null,
             deliveryNotes: deliveryNotes || null,
-            deliveryFee: toDbAmount(deliveryFeeText, currency, { integerDigits: 11 }),
             deliveryStatus: 'pending' as const,
+            deliveryPolicyState: governedDelivery ? ('draft' as const) : ('manual' as const),
+            deliveryAcceptedAt: governedDelivery ? null : new Date(),
+            deliveryDecisionRevision: governedDelivery ? 0 : 1,
+            deliveryFee: governedDelivery
+              ? null
+              : toDbAmount(deliveryFeeText, currency, { integerDigits: 11 }),
           }),
           createdBy: userId,
         })).returning()
@@ -389,7 +552,7 @@ export async function POST(request: NextRequest) {
             .where(and(eq(restaurantTables.tenantId, tenantId), eq(restaurantTables.id, tableId)))
           logAndBroadcast(tenantId, 'table', 'updated', tableId)
         }
-        return { ...saved, hasSent: false, kitchenOrders: [], unsentQuantity: lines.reduce((n,line) => n + line.quantity, 0), items: lines.map(line => ({ ...line, sentQuantity: 0, unsentQuantity: line.quantity, voidedQuantity: 0 })) }
+        return { ...omitInternalDeliveryEvidence(saved), hasSent: false, kitchenOrders: [], unsentQuantity: lines.reduce((n,line) => n + line.quantity, 0), items: lines.map(line => ({ ...line, sentQuantity: 0, unsentQuantity: line.quantity, voidedQuantity: 0 })), deliveryTerms: deliveryTermsProjection(saved, currency) }
       })
       logAndBroadcast(tenantId, 'restaurant-order', 'created', result.id, { branchIds: [result.branchId] })
       return { branchId: result.branchId, result }

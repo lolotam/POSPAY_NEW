@@ -14,6 +14,30 @@ export function hasPendingRegisterOrderAttempt(orderId: string, hasPending: (bil
   return [orderId, `command-${orderId}`, `split:${orderId}`].some(hasPending)
 }
 
+/**
+ * Whether a relative endpoint path names a command of the register order
+ * workflow the online queue may replay (create, header edit, send, split,
+ * item correction or delivery confirmation).
+ */
+export function isRegisterOrderCommandPath(path: string) {
+  return /^([/][a-zA-Z0-9-]+([/](send|confirm-delivery|split|items([/][a-zA-Z0-9-]+)?))?)?$/.test(path)
+}
+
+/** Whether a path names the delivery confirmation command of one order. */
+export function isDeliveryConfirmationEndpoint(path: string, orderId?: string) {
+  const match = /^(?:\/api\/restaurant-orders)?\/([a-zA-Z0-9-]+)\/confirm-delivery\/?$/.exec(path)
+  if (!match) return false
+  return !orderId || match[1] === orderId
+}
+
+/** Whether the order still awaits its delivery confirmation (T039/T041). */
+export function requiresDeliveryConfirmation(order: {
+  orderType?: string | null
+  deliveryPolicyState?: string | null
+} | null | undefined) {
+  return !!order && order.orderType === 'delivery' && order.deliveryPolicyState === 'draft'
+}
+
 export function canParkRegisterOrder(order: Parameters<typeof isOpenRegisterOrder>[0] & {
   splitMode?: string | null
   paid?: boolean

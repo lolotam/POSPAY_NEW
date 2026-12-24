@@ -10,12 +10,12 @@ export function OrderReceipt({saleId,fresh}:{saleId:string,fresh:boolean}){
   const formatting=useFormatting({channel:'receipt'})
   const locale=useLocale()
   const t=useTranslations('posCheckout')
-  const [printed,setPrinted]=useState(false)
+  const [printed,setPrinted]=useState<string>()
   const [pending,setPending]=useState(false)
   const [failed,setFailed]=useState(false)
   const epoch=useRef(0)
   useEffect(()=>()=>{epoch.current++},[saleId,company?.tenantId,company?.userId,company?.role])
-  const copy=!fresh || printed
+  const copy=!fresh || printed===saleId
   async function print(){
     if(pending || !company)return
     if(!navigator.onLine){setFailed(true);return}
@@ -25,9 +25,10 @@ export function OrderReceipt({saleId,fresh}:{saleId:string,fresh:boolean}){
     try {
       const ok=await printSavedReceipt({saleId,copy,formatting,t,locale,fallbackCurrency:company.currency,
         business:{name:company.tenantName},current:()=>navigator.onLine&&epoch.current===current})
-      if(ok)setPrinted(true)
+      if(epoch.current!==current)return
+      if(ok)setPrinted(saleId)
       else setFailed(true)
-    } catch {setFailed(true)}
+    } catch {if(epoch.current===current)setFailed(true)}
     finally {setPending(false)}
   }
   return <div><Button data-testid="saved-receipt" className="h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3" disabled={pending} onClick={()=>void print()}>

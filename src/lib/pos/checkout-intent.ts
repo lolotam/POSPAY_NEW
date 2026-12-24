@@ -768,7 +768,7 @@ function removeAttempt(storage: CheckoutStorage, key: string): void {
   }
 }
 
-export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'close'|'bump'|'acknowledge', data:unknown):boolean {
+export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'close'|'bump'|'acknowledge'|'confirm-delivery', data:unknown):boolean {
   if (!data || typeof data!=='object') return false
   const value=data as Record<string,unknown>
   if(command==='send'){
@@ -779,6 +779,16 @@ export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'c
       (sent===0 ? value.batch===null : !!(value.batch as {id?:string})?.id)
   }
   if(typeof value.id!=='string'||!value.id) return false
+  if(command==='confirm-delivery'){
+    const state=value.deliveryPolicyState
+    return typeof value.updatedAt==='string' && Number.isFinite(Date.parse(value.updatedAt))
+      && Array.isArray(value.items)
+      && (state==='accepted'||state==='manual')
+      && typeof value.deliveryAcceptedAt==='string' && Number.isFinite(Date.parse(value.deliveryAcceptedAt))
+      && typeof value.deliveryDecisionRevision==='number'
+      && Number.isSafeInteger(value.deliveryDecisionRevision) && value.deliveryDecisionRevision>0
+      && typeof value.deliveryFee==='string' && value.deliveryFee.length>0
+  }
   if(command==='complete') return value.status==='completed' && typeof value.saleId==='string' && !!value.saleId
   if(command==='acknowledge') return value.acknowledged===true && typeof value.acknowledgedAt==='string' && Number.isFinite(Date.parse(value.acknowledgedAt))
   if(command==='bump') return value.active===false && typeof value.leftScreenAt==='string' && Number.isFinite(Date.parse(value.leftScreenAt))
@@ -840,4 +850,54 @@ export function restaurantAttempts(scope: CheckoutScope,storage:CheckoutStorage,
 export function protectedTerminalCheckout(attempt: CheckoutAttempt) {
   return attempt.kind === 'sale' && attempt.endpoint === '/api/sales' &&
     (attempt.body as { terminalProtection?: boolean } | null)?.terminalProtection === true
+}
+
+/**
+ * The accepted order and service terms carried by a stored checkout attempt (spec 019, T027).
+ *
+ * A protected payment attempt is bound to the restaurant order it collects and to the accepted
+ * service terms (amount, base, rate, policy revision and removal identity). Recovery must resend
+ * the stored body (and therefore the same terms) or, when the terms changed, refuse to reuse the
+ * attempt without the cashier reviewing it. The binding is read from the persisted body only: the
+ * browser never re-derives it.
+ */
+export interface RestaurantServiceBinding {
+  restaurantOrderId: string
+  serviceAmount: string
+  serviceBase: string
+  serviceRateBps: number | null
+  servicePolicyRevision: string | null
+  serviceRemovalId: string | null
+}
+
+export function restaurantServiceBinding(attempt: CheckoutAttempt): RestaurantServiceBinding | null {
+  const body = (attempt.body ?? null) as Record<string, unknown> | null
+  if (!body || typeof body !== 'object') return null
+  const orderId = body.restaurantOrderId
+  if (typeof orderId !== 'string' || !orderId) return null
+  const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
+  const rate = typeof body.serviceRateBps === 'number' && Number.isInteger(body.serviceRateBps)
+    ? body.serviceRateBps
+    : null
+  return {
+    restaurantOrderId: orderId,
+    serviceAmount: text(body.serviceAmount) ?? '0',
+    serviceBase: text(body.serviceBase) ?? '0',
+    serviceRateBps: rate,
+    servicePolicyRevision: text(body.servicePolicyRevision),
+    serviceRemovalId: text(body.serviceRemovalId),
+  }
+}
+
+/** True when two attempts are bound to the same order and the same service terms. */
+export function sameRestaurantServiceBinding(left: CheckoutAttempt, right: CheckoutAttempt): boolean {
+  const a = restaurantServiceBinding(left)
+  const b = restaurantServiceBinding(right)
+  if (!a || !b) return a === b
+  return a.restaurantOrderId === b.restaurantOrderId &&
+    a.serviceAmount === b.serviceAmount &&
+    a.serviceBase === b.serviceBase &&
+    a.serviceRateBps === b.serviceRateBps &&
+    a.servicePolicyRevision === b.servicePolicyRevision &&
+    a.serviceRemovalId === b.serviceRemovalId
 }

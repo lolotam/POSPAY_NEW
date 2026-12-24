@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock('server-only', () => ({}), { virtual: true })
 
 /**
  * The ledger integrity of the cancellations (station 4.6, delta 2).

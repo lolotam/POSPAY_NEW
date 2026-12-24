@@ -167,7 +167,8 @@
     "src/lib/setup/transaction-safety.ts": "unreviewed",
     "src/lib/utils/activity-log.ts": "unreviewed",
     "src/lib/utils/file-cleanup.ts": "unreviewed",
-    "src/lib/appointments/test-support/service-deposit-postgres.ts": "the harness of the deposit interleaves builds throwaway databases on a local test_ target only (validateDepositPgTarget refuses every other target); it owns its own pool and never reads a row of a company"
+    "src/lib/appointments/test-support/service-deposit-postgres.ts": "the harness of the deposit interleaves builds throwaway databases on a local test_ target only (validateDepositPgTarget refuses every other target); it owns its own pool and never reads a row of a company",
+    "src/lib/files/r2-cleanup.ts": "sys-control platform-wide R2 orphan scan across information_schema and referenced URL/key columns for super-admin bucket cleanup (extracted from src/app/api/sys-control/r2-cleanup/route.ts)"
   },
   "withoutTenantCallers": {
     "src/app/api/users/invites/[id]/resend/route.ts": "one privileged transaction reads the ACTIVE row of the caller, checks the grant and extends staff_invites: app_user holds no UPDATE on that platform table (migration 0138), so the write cannot run inside withTenant; the actor row, the branch scope of that row and the tenant name are filtered on the tenant of the session",

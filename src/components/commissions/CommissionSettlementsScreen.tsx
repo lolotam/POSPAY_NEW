@@ -33,7 +33,7 @@ interface PayableItem {
   currency: string
   amountDue: string
   payableAmount: string | null
-  approval: { actorId: string; at: string } | null
+  approval: { actorId: string; actorName?: string | null; at: string } | null
   settlementEligible: boolean
   unavailableReason: string | null
   /** The code of the reason, beside the sentence of the server. */
@@ -68,6 +68,13 @@ export function CommissionSettlementsScreen() {
   const t = useTranslations('commissions')
   const [items, setItems] = useState<PayableItem[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  // The STATEMENT_IN_PAYROLL notice belongs to the statement that was refused:
+  // it survives the refresh that drops the statement from the queue and
+  // unmounts its settlement component.
+  const [inPayrollNotice, setInPayrollNotice] = useState<{
+    statementNumber: string
+    payrollReference: { slipNo: string; runNo: string | null } | null
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [denied, setDenied] = useState(false)
@@ -88,6 +95,13 @@ export function CommissionSettlementsScreen() {
   const pageSizeRef = useRef(pageSize)
   pageRef.current = page
   pageSizeRef.current = pageSize
+  // The statement the reader is looking at NOW. A late refusal of a statement
+  // the reader already left refreshes the queue but never raises its alert
+  // over the statement that is open now.
+  const selectedRef = useRef<string | null>(selected)
+  useEffect(() => {
+    selectedRef.current = selected
+  }, [selected])
 
   const loadPage = useCallback(async (targetPage: number, targetSize: number) => {
     const answer = request.current + 1
@@ -190,6 +204,44 @@ export function CommissionSettlementsScreen() {
         </p>
       )}
 
+      {!denied && inPayrollNotice !== null && (
+        <section role="alert" className="mt-4 text-sm">
+          <p className="text-destructive">
+            {t('salonStatements.settlement.error.inPayroll')}
+          </p>
+          <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">
+                {t('salonStatements.detail.number')}
+              </dt>
+              <dd>
+                <bdi dir="ltr">{inPayrollNotice.statementNumber}</bdi>
+              </dd>
+            </div>
+            {inPayrollNotice.payrollReference?.runNo && (
+              <div className="flex gap-2">
+                <dt className="text-muted-foreground">
+                  {t('salonStatements.payrollAllocation.runNumber')}
+                </dt>
+                <dd>
+                  <bdi dir="ltr">{inPayrollNotice.payrollReference.runNo}</bdi>
+                </dd>
+              </div>
+            )}
+            {inPayrollNotice.payrollReference?.slipNo && (
+              <div className="flex gap-2">
+                <dt className="text-muted-foreground">
+                  {t('salonStatements.payrollAllocation.slipNumber')}
+                </dt>
+                <dd>
+                  <bdi dir="ltr">{inPayrollNotice.payrollReference.slipNo}</bdi>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      )}
+
       {!loading && !failed && !denied && items.length === 0 && (
         <p className="mt-4 text-sm text-muted-foreground">
           {t('salonStatements.empty.title')}
@@ -220,7 +272,7 @@ export function CommissionSettlementsScreen() {
                   {t('salonStatements.columns.due')}
                 </th>
                 <th scope="col" className="px-3 py-2 text-start font-medium">
-                  {t('salonStatements.settlement.amount')}
+                  {t('salonStatements.settlement.payableAmount')}
                 </th>
                 <th scope="col" className="px-3 py-2 text-start font-medium">
                   {t('salonStatements.actions.open')}
@@ -237,7 +289,13 @@ export function CommissionSettlementsScreen() {
                   <td className="px-3 py-2">{item.amountDue}</td>
                   <td className="px-3 py-2">{item.payableAmount}</td>
                   <td className="px-3 py-2">
-                    <Button className={TOUCH_TARGET} onClick={() => setSelected(item.id)}>
+                    <Button
+                      className={TOUCH_TARGET}
+                      onClick={() => {
+                        setSelected(item.id)
+                        setInPayrollNotice(null)
+                      }}
+                    >
                       {t('salonStatements.actions.open')}
                     </Button>
                   </td>
@@ -259,6 +317,7 @@ export function CommissionSettlementsScreen() {
           onPageChange={(next) => {
             setPage(next)
             setSelected(null)
+            setInPayrollNotice(null)
           }}
         />
       )}
@@ -270,6 +329,14 @@ export function CommissionSettlementsScreen() {
           key={current.id}
           statement={statementOf(current)}
           onRefresh={refresh}
+          onInPayroll={(info) => {
+            if (selectedRef.current === info.statementId) {
+              setInPayrollNotice({
+                statementNumber: info.statementNumber,
+                payrollReference: info.payrollReference,
+              })
+            }
+          }}
         />
       )}
     </main>

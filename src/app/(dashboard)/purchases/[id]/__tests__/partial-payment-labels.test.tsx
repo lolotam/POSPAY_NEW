@@ -8,7 +8,7 @@
  * company, and must not show the total of a voucher.
  */
 
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import PurchaseDetailPage from '../page'
@@ -198,11 +198,11 @@ function answer(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as unknown as Response
 }
 
-function mockFetch(paymentsAnswer: unknown) {
+function mockFetch(paymentsAnswer: unknown, purchaseAnswer: unknown = PURCHASE) {
   fetchMock.mockImplementation(async (input: unknown) => {
     const url = typeof input === 'string' ? input : String(input)
     if (url.startsWith('/api/purchases/purchase-1/payments')) return answer(paymentsAnswer)
-    if (url.startsWith('/api/purchases/purchase-1')) return answer(PURCHASE)
+    if (url.startsWith('/api/purchases/purchase-1')) return answer(purchaseAnswer)
     // The lists of the screen (warehouses, categories, cost centers,
     // attachments, comments).
     return answer([])
@@ -224,12 +224,19 @@ beforeEach(() => {
 
 describe('Station 1.9c.ii: the money of a purchase on the screen of the purchase', () => {
   it('labels the figure of a scoped person and hides the total of the voucher', async () => {
-    mockFetch(SCOPED_PAYMENTS)
+    mockFetch(SCOPED_PAYMENTS, { ...PURCHASE, payments: [] })
     renderPage()
 
     // The figure of the branches of the person carries its own label.
-    expect(await screen.findByText('Total Paid in your branches')).toBeInTheDocument()
+    const totalPaidLabel = await screen.findByText('Total Paid in your branches')
+    expect(totalPaidLabel).toBeInTheDocument()
     expect(screen.queryByText('Total Paid')).toBeNull()
+
+    // The scoped figure (10.000) is shown next to the label, not the company paidAmount (40.000).
+    const totalPaidRow = totalPaidLabel.parentElement
+    expect(totalPaidRow).not.toBeNull()
+    expect(within(totalPaidRow as HTMLElement).getByText('10.000')).toBeInTheDocument()
+    expect(within(totalPaidRow as HTMLElement).queryByText('40.000')).toBeNull()
 
     // The total of the voucher is never shown to a scoped person.
     expect(screen.queryByText(/Voucher total/)).toBeNull()

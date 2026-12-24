@@ -13,9 +13,16 @@ import { bill, f, pg, request, PUT } from '@/lib/db/test-support/kitchen-settlem
 import { authWithCompany } from '@/lib/auth'
 import { invalidatePermissionCache, loadPermissionsForRequest } from '@/lib/auth/permission-cache'
 
+afterEach(async () => {
+  await pg.query("update users set role='owner' where tenant_id=$1 and id=$2", [f.a.tenantId, f.cashier])
+  await pg.query('delete from role_permission_overrides where tenant_id=$1', [f.a.tenantId])
+  invalidatePermissionCache(f.a.tenantId)
+})
+
 async function asRole(role: string) {
+  await pg.query('update users set role=$1 where tenant_id=$2 and id=$3', [role, f.a.tenantId, f.cashier])
   const session = await authWithCompany() as { user: Record<string, unknown> }
-  ;(authWithCompany as jest.Mock).mockResolvedValue({ user: { ...session.user, role, isOwner: false } })
+  ;(authWithCompany as jest.Mock).mockResolvedValue({ user: { ...session.user, role, isOwner: role === 'owner' } })
 }
 
 /** The grants of the company, as the company writes them. */
@@ -38,11 +45,12 @@ async function deliveryWaitingForItsDriver() {
   const body = await bill()
   const id = body.restaurantOrderId
   await pg.query(
-    "update restaurant_orders set order_type='delivery',delivery_status='pending' where id=$1",
+    `update restaurant_orders set order_type='delivery',delivery_status='pending',
+      delivery_policy_state='manual',delivery_decision_revision=1,delivery_accepted_at=now() where id=$1`,
     [id],
   )
   const { rows } = await pg.query<{ updated_at: Date }>(
-    'select updated_at from restaurant_orders where id=$1',
+    "select updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",
     [id],
   )
   return { id, expectedUpdatedAt: rows[0].updated_at.toISOString() }
@@ -95,7 +103,7 @@ it('refuses the dispatch of a delivery to the waiter and leaves the row unchange
     driver_phone: string | null
     updated_at: Date
   }>(
-    'select delivery_status,driver_name,driver_phone,updated_at from restaurant_orders where id=$1',
+    "select delivery_status,driver_name,driver_phone,updated_at AT TIME ZONE 'UTC' AS updated_at from restaurant_orders where id=$1",
     [order.id],
   )
   expect(rows[0].delivery_status).toBe('pending')

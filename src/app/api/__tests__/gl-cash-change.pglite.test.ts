@@ -211,6 +211,22 @@ async function saleVoucher(tenantId: string, saleId: string, cashAccountId: stri
   }
 }
 
+/** The distinct credit lines one sale posted to an account, sorted ascending. */
+async function accountCreditLines(tenantId: string, saleId: string, accountId: string): Promise<string[]> {
+  const rows = (await query(`SELECT credit::numeric(14,3)::text AS credit FROM gl_entries
+    WHERE tenant_id=$1 AND voucher_type='sale' AND voucher_id=$2 AND account_id=$3 AND credit::numeric > 0
+    ORDER BY credit::numeric ASC`, [tenantId, saleId, accountId])).rows as { credit: string }[]
+  return rows.map(row => row.credit)
+}
+
+/** The total credited to an account by one sale. */
+async function accountCreditTotal(tenantId: string, saleId: string, accountId: string): Promise<string> {
+  const row = (await query(`SELECT COALESCE(SUM(credit),0)::numeric(14,3)::text AS credit FROM gl_entries
+    WHERE tenant_id=$1 AND voucher_type='sale' AND voucher_id=$2 AND account_id=$3`,
+  [tenantId, saleId, accountId])).rows[0] as { credit: string }
+  return row.credit
+}
+
 describe('GL-CASH-CHANGE: single-tender cash sales', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -277,9 +293,9 @@ describe('GL-CASH-CHANGE: single-tender cash sales', () => {
   }, 180000)
 
   it.each([
-    { amountPaid: 0, receivableNet: -2 },
-    { amountPaid: 1, receivableNet: -3 },
-  ])('GL-CASH-CHANGE: 12.000 store credit on a 10.000 sale with $amountPaid cash', async ({ amountPaid, receivableNet }) => {
+    { amountPaid: 0, balance: '2.000', arCredits: ['10.000'] },
+    { amountPaid: 1, balance: '3.000', arCredits: ['1.000', '9.000'] },
+  ])('GL-CASH-CHANGE: 12.000 requested credit on a 10.000 sale with $amountPaid cash is capped to the unpaid balance', async ({ amountPaid, balance, arCredits }) => {
     const company = await seedCompany('retail')
     await query("UPDATE customers SET balance='12.000' WHERE id=$1", [company.customer])
     await query("UPDATE items SET selling_price='10.000', kind='product', duration_minutes=NULL WHERE id=$1", [company.item])
@@ -301,9 +317,74 @@ describe('GL-CASH-CHANGE: single-tender cash sales', () => {
       cashDebit: amountPaid,
       cashLines: amountPaid > 0 ? 1 : 0,
       changeLines: [],
-      receivableNet,
+      receivableNet: 0,
       balanced: true,
     })
+    expect(await accountCreditLines(company.tenantId, body.id, company.receivable)).toEqual(arCredits)
+    expect((await query('SELECT balance::numeric(14,3)::text AS balance FROM customers WHERE tenant_id=$1 AND id=$2',
+      [company.tenantId, company.customer])).rows).toEqual([{ balance }])
+  }, 180000)
+
+  it.each([
+    { addOverpaymentToCredit: false, keptCash: 10, change: '2.000', advanceCredit: '0.000', balance: '0.000' },
+    { addOverpaymentToCredit: true, keptCash: 12, change: null, advanceCredit: '2.000', balance: '2.000' },
+  ])('GL-CASH-CHANGE: 10.000 sale with 12.000 cash, addOverpaymentToCredit=$addOverpaymentToCredit', async ({ addOverpaymentToCredit, keptCash, change, advanceCredit, balance }) => {
+    const company = await seedCompany('retail')
+    await query("UPDATE items SET selling_price='10.000', kind='product', duration_minutes=NULL WHERE id=$1", [company.item])
+
+    const response = await createSale(saleRequest({
+      customerId: company.customer,
+      warehouseId: await warehouseOf(company),
+      posOpeningEntryId: company.register.openingId,
+      cartItems: [{ itemId: company.item, name: 'Service', quantity: 1, unitPrice: 10 }],
+      subtotal: 10, discount: 0, tax: 0, total: 10,
+      paymentMethod: 'cash', amountPaid: 12, creditAmount: 0, addOverpaymentToCredit,
+    }, randomUUID()))
+    const body = await response.json() as { id: string; error?: string; code?: string }
+    expect([response.status, body.error ?? body.code ?? '']).toEqual([200, ''])
+
+    const voucher = await saleVoucher(company.tenantId, body.id, company.cash, company.receivable)
+    expect(voucher).toMatchObject({
+      grossCash: 12,
+      cashDebit: keptCash,
+      cashLines: change ? 2 : 1,
+      changeLines: change ? [{ accountId: company.cash, amount: change }] : [],
+      receivableNet: 0,
+      balanced: true,
+    })
+    expect(await accountCreditTotal(company.tenantId, body.id, company.advance)).toBe(advanceCredit)
+    expect((await query('SELECT balance::numeric(14,3)::text AS balance FROM customers WHERE tenant_id=$1 AND id=$2',
+      [company.tenantId, company.customer])).rows).toEqual([{ balance }])
+  }, 180000)
+
+  it('GL-CASH-CHANGE: posting off keeps the capped 9.000 store credit payment and writes no GL', async () => {
+    const company = await seedCompany('retail')
+    await query('UPDATE accounting_settings SET auto_post_sales=false WHERE tenant_id=$1', [company.tenantId])
+    await query("UPDATE customers SET balance='12.000' WHERE id=$1", [company.customer])
+    await query("UPDATE items SET selling_price='10.000', kind='product', duration_minutes=NULL WHERE id=$1", [company.item])
+
+    const response = await createSale(saleRequest({
+      customerId: company.customer,
+      warehouseId: await warehouseOf(company),
+      posOpeningEntryId: company.register.openingId,
+      cartItems: [{ itemId: company.item, name: 'Service', quantity: 1, unitPrice: 10 }],
+      subtotal: 10, discount: 0, tax: 0, total: 10,
+      paymentMethod: 'cash', amountPaid: 1, creditAmount: 12,
+    }, randomUUID()))
+    const body = await response.json() as { id: string; error?: string; code?: string }
+    expect([response.status, body.error ?? body.code ?? '']).toEqual([200, ''])
+
+    expect((await query(`SELECT method, amount::numeric(14,3)::text AS amount,
+      applied_amount::numeric(14,3)::text AS applied_amount
+      FROM payments WHERE tenant_id=$1 AND sale_id=$2 ORDER BY method`,
+    [company.tenantId, body.id])).rows).toEqual([
+      { method: 'cash', amount: '1.000', applied_amount: '1.000' },
+      { method: 'credit', amount: '9.000', applied_amount: '9.000' },
+    ])
+    expect((await query('SELECT balance::numeric(14,3)::text AS balance FROM customers WHERE tenant_id=$1 AND id=$2',
+      [company.tenantId, company.customer])).rows).toEqual([{ balance: '3.000' }])
+    expect((await query('SELECT count(*)::int AS count FROM gl_entries WHERE tenant_id=$1',
+      [company.tenantId])).rows).toEqual([{ count: 0 }])
   }, 180000)
 
   it.each([

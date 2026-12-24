@@ -4,7 +4,7 @@
 import { eq, and, sql, gte, lte, desc, ne } from 'drizzle-orm'
 import { items, warehouseStock, warehouses, stockMovements, purchases, sales, saleItems, categories, suppliers, journalEntryItems, journalEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
-import { addMoney, compareMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, currencyDecimals, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
@@ -226,12 +226,16 @@ export async function getPurchaseBySupplier(
   currency: string,
   scope: BranchScope
 ) {
+  // Round each purchase to the tenant's currency scale before subtracting, so
+  // the report's outstanding matches purchaseBalanceDue (e.g. in SAR,
+  // 10.006 - 10.004 computes 10.01 - 10.00 = 0.01, not 0.002).
+  const scale = currencyDecimals(currency)
   const data = await db.select({
     supplierId: purchases.supplierId,
     supplierName: sql<string>`COALESCE(${suppliers.name}, 'Unknown')`,
     orderCount: sql<number>`COUNT(CASE WHEN ${purchases.isReturn} = false THEN 1 END)::int`,
     totalAmount: sql<string>`COALESCE(SUM(CASE WHEN ${purchases.isReturn} = false THEN CAST(${purchases.total} AS numeric) ELSE 0 END), 0)`,
-    outstanding: sql<string>`COALESCE(SUM(CASE WHEN ${purchases.isReturn} = false THEN CAST(${purchases.total} AS numeric) - CAST(${purchases.paidAmount} AS numeric) ELSE 0 END), 0)`,
+    outstanding: sql<string>`COALESCE(SUM(GREATEST(ROUND(CAST(${purchases.total} AS numeric), ${sql.raw(String(scale))}) - ROUND(CAST(${purchases.paidAmount} AS numeric), ${sql.raw(String(scale))}), 0)) FILTER (WHERE NOT ${purchases.isReturn}), 0)`,
     lastPurchaseDate: sql<string>`MAX(${purchases.createdAt})`,
   })
     .from(purchases)
@@ -292,7 +296,9 @@ export async function getItemProfitability(
     .from(saleItems)
     .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, tenantId)))
     .leftJoin(items, and(eq(saleItems.itemId, items.id), eq(items.tenantId, tenantId)))
-    .where(and(...conditions))
+    .where(and(...conditions,
+      // Station 5.2: a dedicated service_charge line is not merchandise.
+      sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`))
     .groupBy(saleItems.itemId, saleItems.itemName, items.sku, items.costPrice, items.sellingPrice)
     .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)
 

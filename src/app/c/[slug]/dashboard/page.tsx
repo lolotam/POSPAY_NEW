@@ -14,6 +14,7 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { useRealtimeData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useMyScope } from '@/hooks/useMyScope'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { AlertTriangle, Clock } from 'lucide-react'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
 
@@ -169,10 +170,20 @@ export default function DashboardPage() {
     tenantSlug: session?.user?.tenantSlug ?? slug,
   })
   const isCompany = scope?.mode === 'company'
+  const {
+    loading: permissionsLoading,
+    stale: permissionsStale,
+    hasPermission,
+  } = useEffectivePermissions()
+  const canViewNoShowAttention =
+    !!scope &&
+    !permissionsLoading &&
+    !permissionsStale &&
+    hasPermission('manageServiceAppointments')
   const nav = useTranslations('nav.labels')
   const [hrOpen, setHrOpen] = useState(false)
   const links = useAttendanceNavigation(company, !!scope && hrOpen)
-  const linkClass = 'inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-medium'
+  const linkClass = 'inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-lg border px-4 font-medium'
 
   useEffect(() => {
     // Chef in restaurant -> redirect to kitchen display
@@ -205,9 +216,13 @@ export default function DashboardPage() {
           </CollapsiblePanel>
         </Collapsible>
       )}
-      {isCompany && (
+      {canViewNoShowAttention && (
         <ErrorBoundary>
           <NoShowAttention />
+        </ErrorBoundary>
+      )}
+      {isCompany && (
+        <ErrorBoundary>
           <WorkspaceRenderer workspaceKey="dashboard" />
         </ErrorBoundary>
       )}

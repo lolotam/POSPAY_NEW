@@ -24,7 +24,9 @@ const REPO_ROOT = path.resolve(__dirname, '../..')
 const API_ROOT = path.join(REPO_ROOT, 'src/app/api')
 
 const PERMISSION_CALL = /\b(requirePermission|hasPermission|checkRoleGrant)\(/
-const LOADER_CALL = /\b(authWithCompany|withAuthTenant|withAuthTenantTransaction)\(/
+// purchaseTransaction in src/lib/uom/purchase.ts opens withAuthTenantTransaction,
+// which loads permission overrides through authWithCompany().
+const LOADER_CALL = /\b(authWithCompany|withAuthTenant|withAuthTenantTransaction|purchaseTransaction)\(/
 const HANDLER_START = /export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\b|export\s+const\s+(GET|POST|PUT|PATCH|DELETE)\s*=/g
 
 /**

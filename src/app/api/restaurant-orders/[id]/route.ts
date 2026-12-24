@@ -25,7 +25,7 @@ import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, compareMoneyExact, MoneyRangeError, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { compareMoney, compareMoneyExact, MoneyRangeError, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -51,6 +51,13 @@ import { readSalePaymentAllocations, readSalePaymentAllocationsBatch, saleOutsta
 import { resolveInvoiceTip } from '@/lib/sales/invoice-tip'
 import { deferIfCollecting } from '@/lib/effects/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
+import { hasPositiveServiceCharge, serviceChargeSaleHeader, serviceChargeSaleItemValues } from '@/lib/sales/service-charge-line'
+import { splitPartServiceTerms } from '@/lib/pos/split-service'
+import { deliveryFeesMatch } from '@/lib/pos/delivery/calc'
+import { assertNoDeliveryAttempt } from '@/lib/pos/payment-attempts'
+import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { deliveryTermsProjection, omitInternalDeliveryEvidence } from '@/lib/pos/delivery/acceptance'
+import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -64,7 +71,7 @@ type StoredSplit = NonNullable<Awaited<ReturnType<typeof readSplit>>>
 type StoredSplitPart = StoredSplit['parts'][number]
 type VisibleSplitLine = Pick<StoredSplitPart['lines'][number],
   'id' | 'restaurantOrderItemId' | 'quantityNumerator' | 'quantityDenominator' |
-  'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity'>
+  'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity' | 'serviceEligibleBase'>
 type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction' | 'voided'> &
   Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
     lines: VisibleSplitLine[]
@@ -214,8 +221,8 @@ export async function GET(
           attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
         const {lines,voided,...header}=part
         const visibleLines=lines.map(({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,grossAmount,
-          discountAmount,taxAmount,total,postingQuantity})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
-          grossAmount,discountAmount,taxAmount,total,postingQuantity}))
+          discountAmount,taxAmount,total,postingQuantity,serviceEligibleBase})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
+          grossAmount,discountAmount,taxAmount,total,postingQuantity,serviceEligibleBase}))
         const saleId=part.saleId
         if(!saleId)return {...header,lines:visibleLines}
         if (voided || invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
@@ -226,7 +233,10 @@ export async function GET(
         if(!allocations)refuse('SPLIT_INVOICE_CHANGED',409)
         return {...header,lines:visibleLines,outstanding:saleOutstanding(part.invoiceTotal!,allocations,currency).outstanding}
       })}
-      return NextResponse.json({ ...visibleOrder, ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
+      const termsCurrency = await getTenantCurrency(db, session.user.tenantId).catch(
+        () => DEFAULT_CURRENCY_CODE,
+      )
+      return NextResponse.json({ ...omitInternalDeliveryEvidence(visibleOrder), ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales"), deliveryTerms: deliveryTermsProjection(visibleOrder, termsCurrency) })
     })
   } catch (error) {
     if(error instanceof AbortWrite)return error.response
@@ -339,6 +349,7 @@ export async function PUT(
           attemptKey:input.attemptKey,intentDigest:input.intentDigest,allocationDigest:input.allocationDigest,customerId:order.customerId??undefined,posOpeningEntryId:input.posOpeningEntryId,
           confirmZero:input.confirmZero,total:input.total,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,tipAmount:part.tipAmount,
           additionalTipAmount:input.additionalTipAmount,creditAmount:input.creditAmount,loyaltyPointsRedeemed:input.loyaltyPointsRedeemed,
+          ...splitPartServiceTerms(order,part,part.lines,order.splitCurrency??order.serviceCurrency??'KWD'),
           payments:input.payments.length?input.payments:undefined,cartItems:part.lines.map(l=>{
             const source=order.items.find(i=>i.id===l.restaurantOrderItemId)!
             return {itemId:source.itemId,name:source.itemName,restaurantOrderItemId:source.id,restaurantBillPartLineId:l.id,
@@ -419,17 +430,39 @@ export async function PUT(
       if (!canRoleHandleOrderType(session, 'delivery')) {
         return NextResponse.json({ error: 'Order type not allowed', code: ORDER_TYPE_NOT_ALLOWED }, { status: 403 })
       }
-      if (!deliveryStatus || !expectedUpdatedAt || Object.keys(changes).some(field =>
+      const hasDriverDetails = driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined
+      if ((!deliveryStatus && !hasDriverDetails) || !expectedUpdatedAt || Object.keys(changes).some(field =>
         !['deliveryStatus','driverName','driverPhone','estimatedDeliveryTime','expectedUpdatedAt'].includes(field))
         || (estimatedDeliveryTime != null && !Number.isFinite(Date.parse(estimatedDeliveryTime)))) {
         return NextResponse.json({error:'Invalid dispatch command'},{status:400})
       }
       const tenantId=session.user.tenantId
-      return billCommand(request,session,userId,'restaurant.delivery',{id},changes,async (db,scope)=>{
+      return await billCommand(request,session,userId,'restaurant.delivery',{id},changes,async (db,scope)=>{
+        const [preview]=await db.select({branchId:restaurantOrders.branchId,orderType:restaurantOrders.orderType})
+          .from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id))).limit(1)
+        if(!preview)refuse('Restaurant order not found',404)
+        assertRowFoundInScope(scope,preview)
+        requireBranchAccess(scope,preview.branchId)
+        // Station 5.10 (slot 2b): the dispatch lock is taken before the order row.
+        const policyLock=preview.orderType==='delivery'?await lockDeliveryPolicy(db,tenantId,preview.branchId,'share'):null
+        if(policyLock&&!policyLock.branchFound)refuse('Restaurant order not found',404)
         const order=await lockBill(db,tenantId,scope,id,expectedUpdatedAt)
         const next: Record<string,string[]>={pending:['dispatched'],dispatched:['in_transit'],in_transit:['failed','delivered']}
-        if (order.orderType!=='delivery'||order.status==='cancelled'||!next[order.deliveryStatus??'pending']?.includes(deliveryStatus)) {
+        const currentDeliveryStatus=order.deliveryStatus??'pending'
+        if (order.orderType!=='delivery'||order.status==='cancelled') {
           refuse('Invalid delivery transition',409)
+        }
+        if (deliveryStatus !== undefined) {
+          if (!next[currentDeliveryStatus]?.includes(deliveryStatus)) {
+            refuse('Invalid delivery transition',409)
+          }
+        } else if (!['pending','dispatched','in_transit'].includes(currentDeliveryStatus)) {
+          refuse('Invalid delivery transition',409)
+        }
+        // Dispatch is not a first commitment: the delivery terms must already
+        // be accepted or established historically (spec AC-022, AC-058).
+        if (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified') {
+          refuse('Delivery not confirmed', 409, 'DELIVERY_NOT_CONFIRMED')
         }
         const [saved]=await db.update(restaurantOrders).set({
           deliveryStatus,driverName,driverPhone,updatedAt:nextBillVersion,
@@ -437,7 +470,16 @@ export async function PUT(
           actualDeliveryTime:deliveryStatus==='delivered'?new Date():undefined
         }).where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id))).returning()
         logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]})
-        return {branchId:order.branchId,result:saved}
+        if (deliveryStatus === 'dispatched' || deliveryStatus === 'delivered') {
+          deferIfCollecting(() => {
+            if (deliveryStatus === 'dispatched') {
+              void triggerNotification(tenantId, 'delivery_dispatched', {tenantId, customerId: saved.customerId})
+            } else if (deliveryStatus === 'delivered') {
+              void triggerNotification(tenantId, 'delivery_delivered', {tenantId, customerId: saved.customerId})
+            }
+          })
+        }
+        return {branchId:order.branchId,result:omitInternalDeliveryEvidence(saved)}
       })
     }
     if (!status && (changes.orderType !== undefined || changes.tableId !== undefined ||
@@ -453,6 +495,11 @@ export async function PUT(
         requireBranchAccess(scope, preview.branchId)
         const shift = await lockTableBillWrites(db, tenantId, preview.branchId)
         if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
+        // Station 5.10 (slot 2b): a header write that may classify a delivery
+        // takes the branch delivery policy lock FOR SHARE after the shift and
+        // the branch-bills lock and before the order row (slot 4).
+        const policyLock = await lockDeliveryPolicy(db, tenantId, preview.branchId, 'share')
+        if (!policyLock.branchFound) refuse('Restaurant order not found', 404)
         const order = await lockBill(db, tenantId, scope, id, expectedUpdatedAt)
         const orderType = changes.orderType ?? order.orderType
         // POS delivery details and fee changes share the header command.
@@ -463,9 +510,16 @@ export async function PUT(
             Object.keys(changes).some(field => ![
               'expectedUpdatedAt', 'deliveryFee', 'deliveryAddress', 'deliveryPhone', 'deliveryNotes',
             ].includes(field))) refuseSplitDeliveryFee(request)
+          if (order.deliveryPolicyState === 'accepted' || order.deliveryPolicyState === 'draft' ||
+              order.deliveryPolicyState === 'unclassified') refuseSplitDeliveryFee(request)
           const split = await readSplit(db, order, scope)
           if (!split?.currency || split.protected) refuseSplitDeliveryFee(request)
           const issued = split.parts.filter(part => part.saleId)
+          if ((issued.length || policyLock.policy?.isActive) && (
+            (deliveryAddress !== undefined && deliveryAddress !== order.deliveryAddress) ||
+            (deliveryPhone !== undefined && deliveryPhone !== order.deliveryPhone) ||
+            (deliveryNotes !== undefined && deliveryNotes !== order.deliveryNotes)
+          )) refuseSplitDeliveryFee(request)
           // A part whose invoice was voided is history: its money is not live
           // any more, because the part that replaced it carries it. The fee of
           // the delivery is counted once, so only the live parts keep their
@@ -513,7 +567,7 @@ export async function PUT(
             splitAllocationDigest: digest, updatedAt: nextBillVersion,
           }).where(and(where, eq(restaurantOrders.branchId, order.branchId))).returning()
           deferIfCollecting(() => logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] }))
-          return { branchId: saved.branchId, result: { ...current, ...saved } }
+          return { branchId: saved.branchId, result: { ...current, ...omitInternalDeliveryEvidence(saved), deliveryTerms: deliveryTermsProjection(saved, currency) } }
         }
         const reassign = order.status === 'closed' && order.orderType === 'dine_in' &&
           !order.tableId && !!changes.tableId && (changes.orderType ?? order.orderType) === 'dine_in' &&
@@ -545,8 +599,133 @@ export async function PUT(
           const [saved] = await db.update(restaurantOrders).set({tableId,serverId,updatedAt:nextBillVersion})
             .where(where).returning()
           logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, {branchIds:[saved.branchId]})
-          return {branchId:saved.branchId,result:{...current,...saved}}
+          return {branchId:saved.branchId,result:{...current,...omitInternalDeliveryEvidence(saved),deliveryTerms:deliveryTermsProjection(saved,currency)}}
         }
+        // Station 5.10: explicit classification and rollout protections of the
+        // delivery state. A governed delivery starts as a draft and takes its
+        // fee only from transactional acceptance; an accepted fee is immutable
+        // through the header; a manual order keeps its explicit manual charge.
+        const stayingDelivery = order.orderType === 'delivery' && orderType === 'delivery'
+        const becomingDelivery = order.orderType !== 'delivery' && orderType === 'delivery'
+        const leavingDelivery = order.orderType === 'delivery' && orderType !== 'delivery'
+        if ((becomingDelivery || leavingDelivery) &&
+            ((leavingDelivery && order.deliveryPolicyState === null) || order.deliveryPolicyState === 'historical' ||
+             order.deliveryDraftConfirmation != null)) refuse('Order changed', 409, 'CONFLICT')
+        if (stayingDelivery && deliveryFee !== undefined) {
+          if (order.deliveryPolicyState === 'accepted') {
+            const submittedFee = amount(deliveryFee, currency)
+            if (!deliveryFeesMatch(submittedFee, order.deliveryFee, currency)) {
+              throw new AbortWrite(NextResponse.json({
+                error: 'Delivery fee mismatch',
+                code: 'DELIVERY_FEE_MISMATCH',
+              }, { status: 409 }))
+            }
+          } else if (order.deliveryPolicyState === 'draft' ||
+            (order.deliveryPolicyState === 'unclassified' && policyLock.policy?.isActive)) {
+            throw new AbortWrite(NextResponse.json({
+              error: 'Delivery fee mismatch',
+              code: 'DELIVERY_FEE_MISMATCH',
+            }, { status: 409 }))
+          }
+        }
+        // Station 5.10: a new destination on an accepted delivery needs a fresh
+        // decision; the stored charge and decision revision stay untouched.
+        const trimField = (value: string | null | undefined): string | null => {
+          if (typeof value !== 'string') return null
+          const trimmed = value.trim()
+          return trimmed.length > 0 ? trimmed : null
+        }
+        const nextAddress = orderType === 'delivery'
+          ? (deliveryAddress === undefined ? order.deliveryAddress : deliveryAddress)
+          : null
+        const nextPhone = orderType === 'delivery'
+          ? (deliveryPhone === undefined ? order.deliveryPhone : deliveryPhone)
+          : null
+        const nextNotes = orderType === 'delivery'
+          ? (deliveryNotes === undefined ? order.deliveryNotes : deliveryNotes)
+          : null
+        const destinationChanged = stayingDelivery && (
+          trimField(nextAddress) !== trimField(order.deliveryAddress) ||
+          trimField(nextPhone) !== trimField(order.deliveryPhone) ||
+          trimField(nextNotes) !== trimField(order.deliveryNotes)
+        )
+        const established = stayingDelivery && order.deliveryPolicyState !== 'draft' &&
+          order.deliveryPolicyState !== 'unclassified'
+        if (established && destinationChanged) {
+          await commitDeliveryGuard(db, {
+            tenantId,
+            actorUserId: userId,
+            order,
+            policy: deliveryDecisionPolicyFromLock(policyLock),
+            mode: 'mutation',
+            fresh: true,
+            destination: {
+              areaId: order.deliveryAreaId,
+              areaName: order.deliveryAreaId ? null : order.deliveryAreaName,
+              address: nextAddress,
+              phone: nextPhone,
+              notes: nextNotes,
+            },
+            manualFee: order.deliveryFee ?? null,
+            now: new Date(),
+          })
+        }
+        let policyClassification: {
+          deliveryPolicyState: 'draft' | 'manual' | 'unclassified'
+          deliveryFee: string | null
+          deliveryAcceptedAt: Date | null
+          deliveryDecisionRevision?: number
+        } | null = null
+        if (becomingDelivery) {
+          const governed = policyLock.policy?.isActive === true
+          if (governed) {
+            if (deliveryFee !== undefined) {
+              throw new AbortWrite(NextResponse.json({
+                error: 'Delivery fee mismatch',
+                code: 'DELIVERY_FEE_MISMATCH',
+              }, { status: 409 }))
+            }
+            policyClassification = {
+              deliveryPolicyState: 'draft',
+              deliveryFee: null,
+              deliveryAcceptedAt: null,
+            }
+          } else {
+            policyClassification = {
+              deliveryPolicyState: 'manual',
+              deliveryFee: deliveryFee === undefined ? '0' : amount(deliveryFee, currency),
+              deliveryAcceptedAt: new Date(),
+              deliveryDecisionRevision: order.deliveryDecisionRevision + 1,
+            }
+          }
+        } else if (leavingDelivery) {
+          const keepsDecisionRevision = order.deliveryDecisionRevision > 0
+          policyClassification = {
+            deliveryPolicyState: keepsDecisionRevision ? 'draft' : 'unclassified',
+            deliveryFee: keepsDecisionRevision ? null : '0',
+            deliveryAcceptedAt: null,
+            deliveryDecisionRevision: order.deliveryDecisionRevision,
+          }
+        }
+        const deliveryStateFields = policyClassification
+          ? {
+              deliveryPolicyState: policyClassification.deliveryPolicyState,
+              deliveryAcceptedAt: policyClassification.deliveryAcceptedAt,
+              ...(policyClassification.deliveryDecisionRevision !== undefined
+                ? { deliveryDecisionRevision: policyClassification.deliveryDecisionRevision }
+                : {}),
+              deliveryAreaId: null,
+              deliveryAreaName: null,
+              deliveryPolicyRevision: null,
+              deliveryEligibleAmount: null,
+              deliveryBaseFee: null,
+              deliveryMinimumOrder: null,
+              deliveryFreeFrom: null,
+              deliveryOrdinaryFee: null,
+              deliveryDecision: null,
+              deliveryDraftConfirmation: null,
+            }
+          : {}
         const patch = {
           orderType, tableId, serverId,
           customerId: changes.customerId === undefined ? order.customerId : changes.customerId,
@@ -557,17 +736,31 @@ export async function PUT(
           deliveryAddress: orderType === 'delivery' ? (deliveryAddress === undefined ? order.deliveryAddress : deliveryAddress) : null,
           deliveryPhone: orderType === 'delivery' ? (deliveryPhone === undefined ? order.deliveryPhone : deliveryPhone) : null,
           deliveryNotes: orderType === 'delivery' ? (deliveryNotes === undefined ? order.deliveryNotes : deliveryNotes) : null,
-          deliveryFee: orderType !== 'delivery' ? '0' : deliveryFee === undefined ? order.deliveryFee : amount(deliveryFee,currency),
+          deliveryFee: policyClassification
+            ? policyClassification.deliveryFee
+            : orderType !== 'delivery'
+              ? (order.deliveryPolicyState === 'draft' ? null : '0')
+              : deliveryFee === undefined
+                ? order.deliveryFee
+                : amount(deliveryFee, currency),
         }
         if (patch.discountType && (!patch.discountValue || !patch.discountReason)) refuse('Discount reason required')
         const profile = await resolveSalePosProfileRules(db, { tenantId, userId, scope, branchId: order.branchId })
-        const { header } = await priceBill(db, { ...order, ...patch }, profile, {
+        const proposed = { ...order, ...patch }
+        const { header, eligibleAmount } = await priceBill(db, proposed, profile, {
           linkingCustomer: patch.customerId !== order.customerId,
         })
-        const [saved] = await db.update(restaurantOrders).set({ ...patch, ...header, updatedAt: nextBillVersion })
+        if (established && (changes.discountType !== undefined || changes.discountValue !== undefined) &&
+            compareMoneyExact(eligibleAmount, (await priceBill(db, order)).eligibleAmount) > 0) {
+          await commitDeliveryGuard(db, {
+            tenantId, actorUserId: userId, order: proposed, mode: 'mutation', fresh: true,
+            policy: deliveryDecisionPolicyFromLock(policyLock),
+          })
+        }
+        const [saved] = await db.update(restaurantOrders).set({ ...patch, ...deliveryStateFields, ...header, updatedAt: nextBillVersion })
           .where(where).returning()
         logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] })
-        return { branchId: saved.branchId, result: { ...current, ...saved } }
+        return { branchId: saved.branchId, result: { ...current, ...omitInternalDeliveryEvidence(saved), deliveryTerms: deliveryTermsProjection(saved, currency) } }
       })
     }
 
@@ -641,12 +834,13 @@ export async function PUT(
         let invoiceShiftCheck: OpenShiftCheck | null = null
         let actorOpeningId: string | null = null
         let previewBranchId: string | null = null
+        let deliveryPolicyLock: Awaited<ReturnType<typeof lockDeliveryPolicy>> | null = null
         // The shift a settle that takes no cash still belongs to. It is read
         // (and locked FOR SHARE) HERE, before the order is locked.
         let reservedShiftId: string | null = null
         {
           const [orderPreview] = await tx
-            .select({ branchId: restaurantOrders.branchId })
+            .select({ branchId: restaurantOrders.branchId, orderType: restaurantOrders.orderType })
             .from(restaurantOrders)
             .where(and(
               eq(restaurantOrders.id, id),
@@ -695,6 +889,18 @@ export async function PUT(
               session.user.tenantId,
               previewBranchId,
             )
+            // Station 5.10 (slot 2b): a delivery commitment takes the branch
+            // delivery policy lock after the shift and branch-bills locks and
+            // before the order row (slot 4).
+            if (orderPreview.orderType === 'delivery') {
+              deliveryPolicyLock = await lockDeliveryPolicy(
+                tx,
+                session.user.tenantId,
+                previewBranchId,
+                'share',
+              )
+              if (!deliveryPolicyLock.branchFound) refuse('Restaurant order not found', 404)
+            }
             // The money of a table belongs to the drawer of the shift that is
             // open: the amount of a bill that is still open may only change
             // while a shift of the branch is open. A completion or a
@@ -711,7 +917,7 @@ export async function PUT(
         }
 
         // Lock and get current order (WSR-012: the tenant is filtered explicitly)
-        const [currentOrder] = await tx
+        let [currentOrder] = await tx
           .select()
           .from(restaurantOrders)
           .where(and(
@@ -723,6 +929,7 @@ export async function PUT(
         // Station 1.9b, B27: fail when RLS hides the restaurant order.
         assertRowFoundInScope(scopeOf(session), currentOrder)
         if(currentOrder.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
+        await assertNoDeliveryAttempt(tx as unknown as TenantDb, currentOrder)
         if (currentOrder.splitMode && (status !== 'closed' || currentOrder.status!=='open' ||
           Object.keys(changes).some(k=>!['status','expectedUpdatedAt'].includes(k)) ||
           (await readSplit(tx as unknown as TenantDb,currentOrder))?.protected)) refuse('SPLIT_ALLOCATION_ACTIVE', 409)
@@ -754,6 +961,22 @@ export async function PUT(
         // the order every writer uses.
         if (previewBranchId && previewBranchId !== orderBranchId) {
           throw new Error('ORDER_BRANCH_CHANGED')
+        }
+
+        // Station 5.10: closing or completing a delivery draft is a first
+        // commitment. The current policy and server instant decide it; an
+        // accepted order keeps its stored terms without a new decision.
+        if ((status === 'closed' || status === 'completed') &&
+          currentOrder.orderType === 'delivery') {
+          const guarded = await commitDeliveryGuard(tx as unknown as TenantDb, {
+            tenantId: session.user.tenantId,
+            actorUserId: userId,
+            order: currentOrder,
+            policy: deliveryDecisionPolicyFromLock(deliveryPolicyLock),
+            mode: 'commit',
+            now: new Date(),
+          })
+          if (guarded.committed) currentOrder = guarded.order
         }
 
         // B9/R2 (HIGH-1): the invoice of the table, when it has one.
@@ -1029,23 +1252,6 @@ export async function PUT(
           // below, where the invoice that won is known, and it is written there
           // only when it is not the tip the order already carries.
           tipInvoice = totalsSource
-        } else if (tipAmountText !== undefined && !existingOrderSale) {
-          // The tip of the request belongs to an order that no invoice bills:
-          // the totals of that order are its own, and the tip is a part of them.
-          //
-          // An order that an invoice bills takes the tip of that invoice, and
-          // the tip of the request is never written on it: the order would
-          // carry a tip that is not the tip of the total it carries, and the tip
-          // of the invoice would be lost. The tip of the invoice is written
-          // below, where the invoice that won is known.
-          updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
-          // Recalculate total
-          const newTotal = addMoney(
-            addMoney(currentOrder.subtotal, currentOrder.taxAmount, currency),
-            tipAmountText,
-            currency,
-          )
-          updateData.total = toDbAmount(newTotal, currency, { integerDigits: 11 })
         }
 
         // Handle delivery fields
@@ -1334,6 +1540,7 @@ export async function PUT(
                 customerName: null,
                 subtotal: toDbAmount(subtotalStr, currency, { integerDigits: 11 }),
                 ...settlement!.snapshot,
+                ...(settlement ? serviceChargeSaleHeader(settlement.service, settlement.order) : {}),
                 discountAmount: settlement!.header.discountAmount,
                 discountType: currentOrder.discountType, discountReason: currentOrder.discountReason,
                 taxAmount: toDbAmount(taxAmountStr, currency, { integerDigits: 11 }),
@@ -1384,6 +1591,14 @@ export async function PUT(
                 await tx.insert(saleItems).values({
                   tenantId:session.user.tenantId, saleId:sale.id, itemId:orderItem.itemId, ...accepted,
                 })
+              }
+
+              // Station 5.2: the single positive service line of the invoice is
+              // not merchandise and carries no stock or product reference.
+              if (settlement && hasPositiveServiceCharge(settlement.service)) {
+                await tx.insert(saleItems).values(serviceChargeSaleItemValues({
+                  tenantId: session.user.tenantId, saleId: sale.id, amount: settlement.service.amount,
+                }))
               }
 
               // B9: the reservations against the stock of the location of the
@@ -1474,6 +1689,13 @@ export async function PUT(
                   costOfGoodsSold: cogsText,
                   giftCardItemAmount: giftCardItemTotal,
                   deliveryFee: settlement?.deliveryFee,
+                  // Station 5.2: the accepted service of the settled bill is
+                  // classified inside the existing sales revenue account.
+                  serviceAmount: settlement
+                    ? (hasPositiveServiceCharge(settlement.service)
+                        ? settlement.service.amount
+                        : (settlement.service.available ? '0.000' : undefined))
+                    : undefined,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
                   taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,
@@ -1614,7 +1836,7 @@ export async function PUT(
       // and the screen of the order both see that the case waits for a
       // reconciliation.
       return NextResponse.json({
-        ...result.order,
+        ...omitInternalDeliveryEvidence(result.order),
         ...(result.tipReconciliation ? { tipReconciliation: result.tipReconciliation } : {}),
       })
     }
@@ -1820,6 +2042,7 @@ export async function DELETE(
         // Station 1.9b, B27: fail when RLS hides the restaurant order before any read/write.
         assertRowFoundInScope(scopeOf(session), currentOrder)
         if(currentOrder.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
+        await assertNoDeliveryAttempt(tx as unknown as TenantDb, currentOrder)
         if (currentOrder.splitMode) refuse('SPLIT_ALLOCATION_ACTIVE', 409)
 
         // The branch the lock was taken for is the branch of the locked row.

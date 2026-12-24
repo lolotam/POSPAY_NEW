@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { compareMoney, subMoney, toDbAmount } from '@/lib/money'
+import { applyPurchasePayment, purchaseBalanceDue, purchaseOverpayment } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -61,6 +62,43 @@ export async function POST(request: NextRequest) {
       const journals = await lockReconciliationJournals(tx, tenantId, allocations)
       await lockInvoiceExposure(tx, tenantId, allocations.flatMap(row =>
         row.referenceType === 'sale' && row.referenceId ? [row.referenceId] : []))
+
+      // The purchases of the batch are locked in ONE reading, ordered
+      // parent-before-return (a purchase locks before its return against it),
+      // like the submit route locks them (sales -> purchases -> GL): two
+      // reconciliations that touch the same purchases take the locks in the
+      // same order and cannot deadlock, and the live balance of a purchase
+      // cannot change between the check and the update below. The map is
+      // keyed by the lower-cased id, so a reference that carries the id with
+      // a different case still finds its row.
+      const purchaseIds = [...new Set(allocations.flatMap(row =>
+        row.referenceType === 'purchase' && row.referenceId ? [row.referenceId] : []))]
+      const lockedPurchases = new Map<string, {
+        id: string
+        branchId: string | null
+        total: string
+        paidAmount: string
+        status: string
+        isReturn: boolean
+      }>()
+      if (purchaseIds.length) {
+        const lockedRows = await tx.select({
+          id: purchases.id,
+          branchId: purchases.branchId,
+          total: purchases.total,
+          paidAmount: purchases.paidAmount,
+          status: purchases.status,
+          isReturn: purchases.isReturn,
+        }).from(purchases).where(and(eq(purchases.tenantId, tenantId), inArray(purchases.id, purchaseIds)))
+          .orderBy(
+            sql`COALESCE(${purchases.returnAgainst}, ${purchases.id})`,
+            sql`(${purchases.returnAgainst} IS NOT NULL)`,
+            purchases.id,
+          )
+          .for('update')
+        for (const row of lockedRows) lockedPurchases.set(row.id.toLowerCase(), row)
+      }
+
       let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
@@ -76,7 +114,7 @@ export async function POST(request: NextRequest) {
         // answered like a sale that does not exist, and the batch never
         // commits a partial result.
         let targetSale: { id: string; branchId: string | null; total: string; paidAmount: string } | undefined
-        let targetPurchase: { id: string; branchId: string | null; total: string; paidAmount: string } | undefined
+        let targetPurchase: { id: string; branchId: string | null; total: string; paidAmount: string; status: string; isReturn: boolean } | undefined
         if (referenceType === 'sale') {
           const [row] = await tx
             .select({
@@ -93,20 +131,14 @@ export async function POST(request: NextRequest) {
             .limit(1)
           targetSale = row
         } else if (referenceType === 'purchase') {
-          const [row] = await tx
-            .select({
-              id: purchases.id,
-              branchId: purchases.branchId,
-              total: purchases.total,
-              paidAmount: purchases.paidAmount,
-            })
-            .from(purchases)
-            .where(and(
-              eq(purchases.id, referenceId),
-              eq(purchases.tenantId, tenantId),
-            ))
-            .limit(1)
-          targetPurchase = row
+          // The row was already locked with the batch above; a purchase of
+          // another branch is refused with a 403, and a draft or a cancelled
+          // purchase is never payable.
+          targetPurchase = lockedPurchases.get(referenceId.toLowerCase())
+          assertRowFoundInScope(branchScope, targetPurchase)
+          if (targetPurchase.isReturn || targetPurchase.status === 'draft' || targetPurchase.status === 'cancelled') {
+            throw NextResponse.json({ error: 'Purchase is not payable', code: 'PURCHASE_NOT_PAYABLE' }, { status: 400 })
+          }
         }
 
         // The amount arrives as decimal text; an amount with more decimals than the
@@ -114,6 +146,10 @@ export async function POST(request: NextRequest) {
         const allocatedText = readMoneyAmount(allocatedAmount, currency)
         if (allocatedText === null) {
           throw new Error('MONEY_INPUT: The allocated amount must have at most the decimals of the currency')
+        }
+        if (targetPurchase) {
+          const excess = purchaseOverpayment(targetPurchase, allocatedText, currency)
+          if (excess) throw NextResponse.json(excess, { status: 400 })
         }
         const allocated = toDbAmount(allocatedText, currency, { integerDigits: 13 })
 
@@ -157,7 +193,7 @@ export async function POST(request: NextRequest) {
           } else if (referenceType === 'purchase') {
             assertRowFoundInScope(branchScope, targetPurchase)
             totalAmount = targetPurchase.total
-            outstandingAmount = subMoney(targetPurchase.total, targetPurchase.paidAmount, currency)
+            outstandingAmount = purchaseBalanceDue(targetPurchase, currency)
           } else if (referenceType === 'journal_entry') {
             const [jeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
             if (!jeItem) continue
@@ -249,7 +285,7 @@ export async function POST(request: NextRequest) {
           } else if (referenceType === 'purchase') {
             assertRowFoundInScope(branchScope, targetPurchase)
             totalAmount = targetPurchase.total
-            outstandingAmount = subMoney(targetPurchase.total, targetPurchase.paidAmount, currency)
+            outstandingAmount = purchaseBalanceDue(targetPurchase, currency)
           } else if (referenceType === 'journal_entry') {
             const [invJeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
             if (!invJeItem) continue
@@ -314,17 +350,27 @@ export async function POST(request: NextRequest) {
             pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'sale', 'updated', referenceId, { branchIds: [saleBranchId] }))
           }
         } else if (referenceType === 'purchase') {
-          await tx.update(purchases).set({
-            paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
-            status: sql`CASE
-              WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) >= CAST(${purchases.total} AS numeric) THEN 'paid'
-              WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
-              ELSE ${purchases.status}
-            END`,
-          }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, referenceId)))
-          const purchaseBranchId = targetPurchase?.branchId ?? null
-          if (purchaseBranchId) {
-            pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, { branchIds: [purchaseBranchId] }))
+          // The paid amount and the status are computed with the money
+          // helpers, not with SQL CASE text: the comparison rounds every
+          // operand to the minor units of the currency, so a purchase whose
+          // historic row carries three decimals is marked paid exactly when
+          // its rounded balance reaches zero, and a cancelled or draft
+          // purchase never takes a paid status here.
+          if (targetPurchase) {
+            const { paidAmount: nextPaid, status: nextStatus } = applyPurchasePayment(targetPurchase, allocated, currency)
+            await tx.update(purchases).set({
+              paidAmount: nextPaid,
+              status: nextStatus,
+            }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, referenceId)))
+            // The balance is advanced in memory too: a second allocation of
+            // the same batch to this purchase is checked against the updated
+            // paidAmount, so one batch can never overpay the same purchase.
+            targetPurchase.paidAmount = nextPaid
+            targetPurchase.status = nextStatus
+            const purchaseBranchId = targetPurchase.branchId
+            if (purchaseBranchId) {
+              pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, { branchIds: [purchaseBranchId] }))
+            }
           }
         } else if (referenceType === 'journal_entry') {
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'journal-entry', 'updated', referenceId))
@@ -359,6 +405,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, reconciled })
     })
   } catch (error) {
+    if (error instanceof NextResponse) return error
     // Station 1.9: a branch outside the scope of the person is a 403.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal

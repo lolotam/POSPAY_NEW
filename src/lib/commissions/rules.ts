@@ -1,9 +1,10 @@
 // The rules of the API of the commission plans (station 4.4).
 //
 // The engine owns the money rules: the API never decides what a plan means,
-// it only asks the engine and reports the refusal with a stable code. The two
-// rules of the owner that the engine does not know (Q3 and the packages of
-// stage P4) are checked here, before the engine is asked.
+// it only asks the engine and reports the refusal with a stable code. The rules
+// of the owner that the engine does not know (the packages of stage P4 and the
+// whole shape of 4.4) are checked here, before the engine is asked; the salary
+// multiples of Q3 are enabled since 4.12 and are decided by the engine.
 
 import { NextResponse } from 'next/server'
 import { resolveCommissionableLines, validateWireCommissionPlan } from '@/lib/commissions/engine'
@@ -16,17 +17,6 @@ export const COMMISSION_PLAN_INVALID = 'COMMISSION_PLAN_INVALID'
 export type PlanBodyResult =
   | { readonly ok: true; readonly plan: CommissionPlanWire }
   | { readonly ok: false; readonly reason: string }
-
-/**
- * The threshold kinds of the tiers of a plan, so a body that asks for a
- * threshold the rules do not allow is found before the engine is asked.
- */
-function thresholdKinds(plan: CommissionPlanWire): string[] {
-  const steps = plan.tiers?.steps ?? []
-  return steps
-    .map((step) => step?.from?.kind)
-    .filter((kind): kind is NonNullable<typeof kind> => typeof kind === 'string')
-}
 
 /**
  * The shape of the whole mode: one band of the revenue, from zero, in percent.
@@ -64,11 +54,14 @@ function wholeTiersAreSingleBand(plan: CommissionPlanWire): boolean {
 /**
  * Validates the body of a plan in the shape of the contract.
  *
- * The rules of the owner come first: a threshold of salary multiples is
- * refused until the payroll of 4.12 (Q3), and the package sale stays disabled
- * while the packages are a stage of their own. The engine then decides the
- * rest: the combinations of the components, the kinds of the thresholds, the
- * ascending steps and the bounds of the percentages.
+ * The rules of the owner come first: the sale of a package stays disabled
+ * while the packages are a stage of their own, and the whole mode of 4.4 stays
+ * a single percentage band from zero (a WHOLE plan with a salary multiple is
+ * refused as INVALID_COMBINATION). The engine then decides the rest: the
+ * combinations of the components, the threshold kinds (the salary multiples of
+ * Q3 are enabled since 4.12: positive multiples with at most two decimals on
+ * the amount accumulator only), the ascending steps and the bounds of the
+ * percentages.
  *
  * The scope of the lines (station 4.5, decision A) is decided here as well:
  * a body that carries a value which is not one of the three scopes is refused,
@@ -84,10 +77,6 @@ export function validatePlanBody(body: unknown): PlanBodyResult {
   const commissionableLines = resolveCommissionableLines(plan)
   if (commissionableLines === null) {
     return { ok: false, reason: 'INVALID_COMMISSIONABLE_LINES' }
-  }
-
-  if (thresholdKinds(plan).includes('SALARY_MULTIPLE')) {
-    return { ok: false, reason: 'SALARY_MULTIPLE_UNSUPPORTED' }
   }
 
   if (plan.package_sale?.enabled) {

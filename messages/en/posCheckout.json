@@ -76,7 +76,11 @@
     "print": "Print receipt",
     "copy": "Print a copy",
     "receipt": "Offline receipt",
-    "invalid": "Check the amount and saved prices."
+    "invalid": "Check the amount and saved prices.",
+    "service": "Service charge",
+    "serviceRemoved": "Service charge removed",
+    "servicePending": "Removal pending sync",
+    "serviceEvidence": "Service charge evidence is unavailable. Reconnect before settling.", "serviceCaptured": "Captured"
   },
   "queueAccess": "Review saved actions",
   "printCopy": {
@@ -87,9 +91,12 @@
   "reviewDraft": "Review rejected change",
   "reapply": "Apply my change",
   "reapplyWarning": "Compare the current order with your last change. Apply it only if it is still needed.",
-  "service": {"zeroInvoice":"Zero invoice","deliveryFee":"Delivery fee","discountReason":"Discount reason","originalTip":"Original tip","addedTip":"Added tip","part":"Part","redeemed":"Points discount",
+  "service": {"serviceCharge":"Service charge ({rate})","serviceChargeGeneric":"Service charge","zeroInvoice":"Zero invoice","deliveryFee":"Delivery fee","discountReason":"Discount reason","originalTip":"Original tip","addedTip":"Added tip","part":"Part","redeemed":"Points discount",
     "order": "Order",
     "type": "Service",
+    "area": "Delivery area",
+    "address": "Delivery address",
+    "acceptedAt": "Delivery accepted",
     "table": "Table",
     "server": "Server",
     "takeaway": "Takeaway",
@@ -422,7 +429,8 @@
     "performerSharesIncomplete": "The shares of a line must add up to 100% before the sale can be paid.",
     "quantityNotStorable": "The quantity of \"{name}\" cannot be stored: a quantity has at most three decimals.",
     "recallPerformersInvalid": "The people of these lines are not valid any more and were removed: {lines}",
-    "recallPerformersNotVerified": "The people of these lines could not be checked against the staff of the branch, so they were kept. The sale checks them again when it is paid: {lines}"
+    "recallPerformersNotVerified": "The people of these lines could not be checked against the staff of the branch, so they were kept. The sale checks them again when it is paid: {lines}",
+    "packagingScanUnsupported": "Packaging unit barcode ({unit}) cannot be added from POS until unit-aware checkout is enabled. Select the base item instead."
   },
   "pendingAttempt": {
     "title": "Unfinished Checkout",
@@ -439,6 +447,9 @@
     "returns": "Returns",
     "netSales": "Net Sales",
     "netDeliveryFees": "Net delivery fees",
+    "netServiceCharge": "Service income",
+    "serviceGross": "Service gross",
+    "serviceReversed": "Service reversed",
     "transactions": "Transactions",
     "variance": "Variance",
     "reconciliation": "Payment Method Reconciliation",
@@ -567,6 +578,7 @@
     "taxTotalChanged": "The tax of the cart changed. Refresh the cart and try again.",
     "creditApprovalChanged": "The credit approval for this customer changed. Ask for approval again.",
     "serialCountMismatch": "The number of serial numbers does not match the quantity. Check the serial numbers and try again.",
+    "commissionNoPlan": "No commission plan is assigned to a performer on this line. Assign a commission plan and try again.",
     "deposit": {
       "DEPOSIT_CHECKOUT_CHANGED": "The deposit changed. Review the cart and try again.",
       "DEPOSIT_CHECKOUT_BALANCE": "The deposit changed. Review the cart and try again.",

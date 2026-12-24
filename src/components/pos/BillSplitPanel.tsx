@@ -17,14 +17,16 @@ import { redemptionRefusal, splitDue } from './split-payment'
 import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
-type Share={id?:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
-type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;total:string;
+type Share={id?:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;serviceEligibleBase?:string|null;taxBreakdown?:{included:boolean;amount:string}[]}
+type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;serviceAmount?:string|null;total:string;
+  chargedFee?:string|null;
   lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;voided?:boolean;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
 type Pending={canResolve:boolean;canFinish:boolean;attemptKey:string;state:string;revision:number;intentDigest:string;results:Record<number,{reference:string;actualAmount:string;outcome:string}>;
   terms:{currency:string;saleId?:string;restaurantBillPartId?:string;payments:Leg[];creditAmount:string;posOpeningEntryId?:string;
-    total:string;additionalTipAmount:string;loyaltyPointsRedeemed:number}}
-type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string|null;deliveryFee?:string;customerId?:string;items:Source[];total:string;
+    total:string;additionalTipAmount:string;loyaltyPointsRedeemed:number;serviceAmount?:string;serviceBase?:string;
+    serviceRateBps?:number;servicePolicyRevision?:string;serviceRemovalId?:string}}
+type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string|null;deliveryFee?:string;customerId?:string;items:Source[];total:string;servicePolicyRevision?:number|null;serviceRateBps?:number|null;serviceBase?:string|null;serviceAmount?:string|null;serviceCurrency?:string|null;serviceRemovalId?:string|null;
   split?:{canRedistribute?:boolean;currency:string;pending?:Pending;parts:Part[];allocationDigest:string;factor?:string;rate:string;protected:boolean}}
 const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
 const primary=control+' bg-pp-primary text-white'
@@ -48,7 +50,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
   const [count,setCount]=useState('2')
   const [equal,setEqual]=useState(true)
   const [moves,assign]=useState<Record<string,number[]>>({})
-  const [preview,setPreview]=useState<{parts:Part[];previewDigest:string}>()
+  const [preview,setPreview]=useState<{parts:Part[];previewDigest:string;deliveryFee?:string|null}>()
   const [edit,setEdit]=useState<'replace'|'merge_unpaid'|'resplit_unpaid'>()
   const [selected,select]=useState<string>()
   const [busy,setBusy]=useState(false)
@@ -194,6 +196,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
       hasFractionalResidual||(draft.parts?.reduce((sum,p)=>sum+p.lines.length,0)??0)>2000||!draft.parts?.every(p=>p.lines.length>0)||
       sources.some(line=>(moves[line.id]??[]).reduce((total,q)=>total+(q??0),0)!==line.quantity)))
   const parts=invoiceId?bill?.split?.parts.filter(p=>p.saleId===invoiceId)??[]:preview?.parts??bill?.split?.parts??[]
+  const fee = preview ? preview.deliveryFee : bill?.deliveryFee
   const unpaidOrdinals=new Map(unpaid.map((part,index)=>[part.id,index+1]))
   const operation=unpaid.length===parts.length?'replace':unpaid.length>1?'merge_unpaid':'resplit_unpaid'
   const proposal=edit==='merge_unpaid'?{}:draft
@@ -216,8 +219,9 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
           onResend={()=>void write(retry.endpoint,{},false,retry.key)}/>} 
         {bill?.id===orderId&&<fieldset disabled={busy||!!retry||(failed&&error==='offline')} className="min-w-0 space-y-3">
           <h3><bdi>{bill.orderNo}{bill.table?.name ? ` · ${bill.table.name}` : ''}</bdi></h3>
-          <p>{t('total')} <bdi>{bill.orderType === 'delivery'
-            ? addMoney(bill.total, bill.deliveryFee ?? '0', currency) : bill.total} {currency}</bdi></p>
+          {bill.orderType === 'delivery' && fee == null ? <p>{t('review')}</p> :
+            <p>{t('total')} <bdi>{bill.orderType === 'delivery'
+              ? addMoney(bill.total, fee!, currency) : bill.total} {currency}</bdi></p>}
           {bill.discountReason&&<p>{t('discount')} · {bill.discountReason}</p>}
           {bill.split&&<p>{t('issued')} <bdi>{sumMoney(bill.split.parts.filter(p=>p.saleId && !p.voided).map(p=>p.invoiceTotal??'0'),currency)}</bdi>
             {' · '}{t('unissued')} <bdi>{sumMoney(unpaid.map(p=>p.total),currency)}</bdi></p>}
@@ -253,6 +257,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
           </>}
           {invoiceId&&!parts.length&&<p role="alert">{t('stale')}</p>}
           {parts.map(p=>{
+            const share = p.saleId ? p.chargedFee : p.deliveryFee
             const ordinal=preview?undefined:unpaidOrdinals.get(p.id)
             const includedAmounts=preview
               ? p.lines.flatMap(line=>(line.taxBreakdown??[]).filter(tax=>tax.included).map(tax=>tax.amount))
@@ -261,8 +266,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
             const exclusiveTax=subMoney(p.taxAmount,includedTax,currency)
             return <section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
-              {p.deliveryFee && compareMoney(p.deliveryFee, '0', currency) > 0 &&
-                <p>{deliveryFeeLabel} <bdi>{p.deliveryFee} {currency}</bdi></p>}
+              {bill.orderType === 'delivery' && share != null &&
+                <p>{deliveryFeeLabel} <bdi>{share} {currency}</bdi></p>}
               {p.lines.map((l)=>{
                 const source=billSources.find(s=>s.id===l.restaurantOrderItemId)
                 // Station QA: a part of a split bill may carry two shares of the
@@ -280,6 +285,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
                 {compareMoney(includedTax,'0',currency)>0&&<> · {t('taxIncluded')} <bdi>{includedTax}</bdi></>}
                 {compareMoney(exclusiveTax,'0',currency)>0&&<> · {t('taxExclusive')} <bdi>{exclusiveTax}</bdi></>}
                 {' · '}{t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
+              {p.serviceAmount!=null&&<p data-testid="split-service">{t('service')} <bdi>{p.serviceAmount} {currency}</bdi></p>}
               {p.saleId&&<p>{t('addedTip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
               {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
                 {p.voided ? <p>{voidedLabel}</p> : <p>{t('balance')} <bdi>{p.outstanding}</bdi></p>}</>}
@@ -289,7 +295,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId,minRedem
                 <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
             </section>
           })}
-          {preview&&<Button className={primary} data-testid="confirm"
+          {preview&&preview.deliveryFee!==null&&<Button className={primary} data-testid="confirm"
             onClick={()=>write(url+'/split',{...version,...proposal,action:edit??'confirm',previewDigest:preview.previewDigest})}>{t('confirm')}</Button>}
           {!invoiceId&&bill.split&&!bill.split.protected&&parts.every(p=>!p.saleId)&&<Button className={control}
             onClick={()=>write(url+'/split',{...version,action:'undo'})}>{t('undo')}</Button>}
@@ -313,6 +319,7 @@ function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
   const [tip,setTip]=useState('')
   const [points,setPoints]=useState('')
   const split=bill.split!
+  const service=partServiceFields(bill,part,currency)
   const extra=parseMoneyInput(tip||'0',currency)
   const redeemedPoints=Number(points)||0
   // The redemption is priced before the request, exactly as the server prices it
@@ -347,7 +354,7 @@ function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
       ...(part.saleId?{operation:'later_collection',saleId:part.saleId,expectedOutstanding:part.outstanding}:
         {operation:orders&&bill.status==='closed'?'orders_settlement':'pos_settlement',restaurantBillPartId:part.id,allocatedTotal:part.total,expectedUpdatedAt:bill.updatedAt}),
       total:part.saleId?paid.value:due,additionalTipAmount:extra.value,loyaltyPointsRedeemed:Number(points),
-      creditAmount:advance.value,payments:legs})
+      creditAmount:advance.value,payments:legs,...service})
     if(part.saleId)return write('/api/sales/'+part.saleId+'/payments',{amount:paid.value,creditAmount:advance.value,
       method:compareMoney(paid.value,'0',currency)>0?method:undefined,expectedOutstanding:part.outstanding})
     const cartItems=part.lines.map(l=>{
@@ -359,7 +366,7 @@ function PartPayment({bill,part,currency,write,orders,minRedemptionPoints}:{
     return write('/api/sales',{restaurantOrderId:bill.id,expectedUpdatedAt:bill.updatedAt,orderType:bill.orderType,
       allocationDigest:split.allocationDigest,restaurantBillPartId:part.id,cartItems,customerId:bill.customerId??undefined,
       subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,total:due,confirmZero:zeroInvoice||undefined,loyaltyPointsRedeemed:Number(points)||undefined,
-      tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:legs.length?legs:undefined})
+      tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:legs.length?legs:undefined,...service})
   }
   return <div className="flex flex-wrap items-center gap-2">
     {!zeroInvoice&&<>
@@ -420,7 +427,8 @@ function TerminalRecovery({bill,pending,write}:{bill:Bill;pending:Pending;
       orderType:bill.orderType,allocationDigest:bill.split!.allocationDigest,restaurantBillPartId:part.id,cartItems,
       customerId:bill.customerId??undefined,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,
       total:terms.total,loyaltyPointsRedeemed:terms.loyaltyPointsRedeemed,tipAmount:part.tipAmount,
-      additionalTipAmount:terms.additionalTipAmount,creditAmount:terms.creditAmount,posOpeningEntryId:terms.posOpeningEntryId,payments},false,attemptKey)
+      additionalTipAmount:terms.additionalTipAmount,creditAmount:terms.creditAmount,posOpeningEntryId:terms.posOpeningEntryId,payments,
+      ...partServiceFields(bill,part,bill.split!.currency)},false,attemptKey)
   }
   return <section className="flex flex-wrap gap-2 rounded-lg border p-3">
     <p className="w-full"><bdi>{leg.terminalId} · {t(leg.method)} · {leg.amount} {bill.split!.currency}</bdi></p>
@@ -432,4 +440,20 @@ function TerminalRecovery({bill,pending,write}:{bill:Bill;pending:Pending;
         disabled={!reference.trim()} onClick={()=>{void record(outcome);setReference('')}}>{t(outcome)}</Button>)}
     </>}
   </section>
+}
+
+// The accepted service evidence of a part, shaped for the sale body and the
+// protected payment terms. Legacy parts (null service) send none of it.
+function partServiceFields(bill:Bill,part:Part,currency:string){
+  if(bill.servicePolicyRevision==null||bill.serviceRateBps==null||bill.serviceBase==null||
+    bill.serviceAmount==null||bill.serviceCurrency==null||part.serviceAmount==null)return {}
+  const fields:Record<string,string|number>={
+    serviceAmount:part.serviceAmount,serviceRateBps:Number(bill.serviceRateBps),
+    servicePolicyRevision:String(bill.servicePolicyRevision),
+    ...(bill.serviceRemovalId?{serviceRemovalId:bill.serviceRemovalId}:{}),
+  }
+  if(part.lines.length>0&&part.lines.every(line=>line.serviceEligibleBase!=null)){
+    fields.serviceBase=sumMoney(part.lines.map(line=>line.serviceEligibleBase as string),currency)
+  }
+  return fields
 }

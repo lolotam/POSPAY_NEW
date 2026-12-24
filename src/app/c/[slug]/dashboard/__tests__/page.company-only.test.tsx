@@ -7,6 +7,9 @@ import {
 } from '@/components/providers/CompanyContextProvider'
 import { __resetMyScopeCacheForTests } from '@/hooks/useMyScope'
 
+import { act } from 'react'
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
+
 const mockUseSession = jest.fn()
 
 jest.mock('next/navigation', () => ({
@@ -23,6 +26,22 @@ jest.mock('next-auth/react', () => ({
 jest.mock('@/hooks', () => ({
   useRealtimeData: () => {},
   useDateFormat: () => ({ fDate: (value: string) => value }),
+}))
+
+// The realtime connection of the tests: the events are given by the test.
+const mockDataChangeHandlers = new Set<(event: unknown) => void>()
+
+jest.mock('@/hooks/useWebSocket', () => ({
+  useWebSocket: () => ({ status: 'connected', isConnected: true }),
+  useDataChange: jest.fn(),
+  wsClient: {
+    onDataChange: (_type: string, handler: (event: unknown) => void) => {
+      mockDataChangeHandlers.add(handler)
+      return () => {
+        mockDataChangeHandlers.delete(handler)
+      }
+    },
+  },
 }))
 
 // The two parts that read company-only routes are replaced by stubs that make
@@ -46,6 +65,10 @@ jest.mock('@/components/dashboard/AIInsightsWidget', () => ({
     }, [])
     return <div data-testid="ai-insights" />
   },
+}))
+
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
 }))
 
 import DashboardPage from '@/app/c/[slug]/dashboard/page'
@@ -108,6 +131,9 @@ describe('DashboardPage with branch scope', () => {
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
+      if (url === '/api/service-appointments/attention') {
+        return { ok: true, status: 200, json: async () => ({ rows: [], count: 0 }) } as Response
+      }
       if (url === '/api/my/attendance/navigation') {
         return { ok: true, status: 200, json: async () => flags } as Response
       }
@@ -120,8 +146,10 @@ describe('DashboardPage with branch scope', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockDataChangeHandlers.clear()
     urls = []
     __resetMyScopeCacheForTests()
+    __resetSharedReadsForTests()
     mockUseSession.mockReturnValue(session('supermarket'))
   })
 
@@ -244,4 +272,500 @@ describe('DashboardPage with branch scope', () => {
       expect(urls).toContain('/api/ai/insights')
     })
   })
+
+  type AttentionRowStub = {
+    id: string
+    status: string
+    state: string
+    version: number
+    depositVersion: number
+    startsAt: string
+    amount: string
+    currency: string
+    canDecide: boolean
+    customerName: string
+    branchId?: string
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+
+  function mockSalonAttentionFetch(options: {
+    mode?: 'scoped' | 'company'
+    branchIds?: string[]
+    granted: boolean
+    methods: string[]
+    rows?: AttentionRowStub[]
+    count?: number
+    attentionStatus?: number
+    statusPostStatus?: number
+    statusPostBody?: unknown
+    attentionAfterPost?: { count: number; rows: AttentionRowStub[]; status?: number }
+  }): void {
+    const mode = options.mode ?? 'scoped'
+    const branchIds = options.branchIds ?? ['branch-1']
+    let posted = false
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      urls.push(url)
+      options.methods.push(method)
+      if (url.startsWith('/api/my/scope')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => (mode === 'company' ? { mode: 'company' } : { mode: 'scoped', branchIds }),
+        } as Response
+      }
+      if (url === '/api/role-permissions/effective') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            permissions: { manageServiceAppointments: options.granted },
+            allowedOrderTypes: [],
+            canDispatchDelivery: false,
+          }),
+        } as Response
+      }
+      if (url.includes('/status') && method === 'POST') {
+        posted = true
+        const status = options.statusPostStatus ?? 200
+        return {
+          ok: status >= 200 && status < 300,
+          status,
+          json: async () => options.statusPostBody ?? { state: 'decision_due' },
+        } as Response
+      }
+      if (url === '/api/service-appointments/attention') {
+        const payload = posted && options.attentionAfterPost
+          ? options.attentionAfterPost
+          : { count: options.count ?? 0, rows: options.rows ?? [], status: options.attentionStatus ?? 200 }
+        const status = payload.status ?? 200
+        return {
+          ok: status >= 200 && status < 300,
+          status,
+          json: async () => ({ count: payload.count, rows: payload.rows }),
+        } as Response
+      }
+      return { ok: true, status: 200, json: async () => ({ data: [] }) } as Response
+    }) as unknown as typeof fetch
+  }
+
+  const HELD_ROW: AttentionRowStub = {
+    id: 'visit-held-1',
+    status: 'confirmed',
+    state: 'held',
+    version: 1,
+    depositVersion: 1,
+    startsAt: '2026-12-22T09:00:00.000Z',
+    amount: '2.000',
+    currency: 'KWD',
+    canDecide: false,
+    customerName: 'Synthetic Client',
+    branchId: 'branch-1',
+  }
+
+  it.each([
+    ['en', 'Missed visits', 'Visit overdue', 'Open appointment', 'Record missed visit', 'Reserve refund', 'Convert to credit'],
+    ['ar', 'المواعيد الفائتة', 'موعد متأخر', 'فتح الموعد', 'تسجيل عدم الحضور', 'حجز مبلغ الرد', 'تحويل إلى رصيد'],
+  ] as const)(
+    'shows held no-show attention for an authorized branch-scoped salon user without workspace or AI requests in %s',
+    async (locale, title, overdue, openVisit, mark, refund, credit) => {
+      const methods: string[] = []
+      mockUseSession.mockReturnValue(session('salon'))
+      mockSalonAttentionFetch({ granted: true, methods, rows: [HELD_ROW], count: 0 })
+
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+          <DashboardPage />
+        </CompanyContextProvider>,
+        { locale },
+      )
+
+      expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+      expect(screen.getByText(overdue)).toBeVisible()
+      expect(screen.getByText('Synthetic Client')).toBeVisible()
+      expect(screen.getByRole('link', { name: openVisit }))
+        .toHaveAttribute('href', expect.stringContaining('service-appointments?appointment=visit-held-1'))
+      expect(screen.getByRole('button', { name: mark })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: refund })).toBeNull()
+      expect(screen.queryByRole('button', { name: credit })).toBeNull()
+      expect(global.fetch).toHaveBeenCalledWith('/api/service-appointments/attention', { cache: 'no-store' })
+      expect(urls.filter((url) => url === '/api/service-appointments/attention')).toHaveLength(1)
+      expect(urls.filter((url) => url.includes('/api/workspace'))).toEqual([])
+      expect(urls.filter((url) => url.includes('/api/ai/insights'))).toEqual([])
+      expect(urls.filter((url) => url.includes('/deposit') || url.includes('/status') || url.includes('/balance'))).toEqual([])
+      expect(methods.every((method) => method === 'GET')).toBe(true)
+      expect(screen.queryByTestId('workspace-renderer')).toBeNull()
+      expect(screen.queryByTestId('ai-insights')).toBeNull()
+    },
+  )
+
+  it.each([
+    ['en', 'Missed visits', 'Deposit decision pending', 'Reserve refund', 'Convert to credit'],
+    ['ar', 'المواعيد الفائتة', 'قرار العربون معلق', 'حجز مبلغ الرد', 'تحويل إلى رصيد'],
+  ] as const)(
+    'mounts NoShowAttention alongside workspace and AI insights for a company-scoped salon user in %s',
+    async (locale, title, pending, refund, credit) => {
+      const methods: string[] = []
+      mockUseSession.mockReturnValue(session('salon'))
+      mockSalonAttentionFetch({
+        mode: 'company',
+        granted: true,
+        methods,
+        count: 1,
+        rows: [{
+          ...HELD_ROW,
+          id: 'visit-pending-company',
+          status: 'no_show',
+          state: 'decision_due',
+          version: 2,
+          depositVersion: 2,
+          canDecide: true,
+          customerName: 'Company Client',
+        }],
+      })
+
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+          <DashboardPage />
+        </CompanyContextProvider>,
+        { locale },
+      )
+
+      expect(await screen.findByTestId('workspace-renderer')).toBeInTheDocument()
+      expect(await screen.findByTestId('ai-insights')).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+      expect(screen.getByText(pending)).toBeVisible()
+      expect(screen.getByText('Company Client')).toBeVisible()
+      expect(screen.getByRole('button', { name: refund })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: credit })).toBeInTheDocument()
+      expect(urls).toContain('/api/workspace/dashboard')
+      expect(urls).toContain('/api/ai/insights')
+      expect(urls).toContain('/api/service-appointments/attention')
+    },
+  )
+
+  it('does not request no-show attention for a branch-scoped salon user without manageServiceAppointments', async () => {
+    const methods: string[] = []
+    const permsDeferred = deferred<Response>()
+    mockUseSession.mockReturnValue(session('salon'))
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      methods.push((init?.method ?? 'GET').toUpperCase())
+      urls.push(url)
+      if (url.startsWith('/api/my/scope')) {
+        return { ok: true, status: 200, json: async () => ({ mode: 'scoped', branchIds: ['branch-1'] }) } as Response
+      }
+      if (url === '/api/role-permissions/effective') {
+        return permsDeferred.promise
+      }
+      if (url === '/api/service-appointments/attention') {
+        return { ok: true, status: 200, json: async () => ({ count: 1, rows: [HELD_ROW] }) } as Response
+      }
+      return { ok: true, status: 200, json: async () => ({ data: [] }) } as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+        <DashboardPage />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(urls.some((url) => url.startsWith('/api/my/scope'))).toBe(true)
+      expect(urls).toContain('/api/role-permissions/effective')
+    })
+    await act(async () => {
+      permsDeferred.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          permissions: { manageServiceAppointments: false },
+          allowedOrderTypes: [],
+          canDispatchDelivery: false,
+        }),
+      } as Response)
+      await permsDeferred.promise
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Attendance' })).toBeInTheDocument()
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(urls.filter((url) => url.startsWith('/api/service-appointments/attention'))).toEqual([])
+    expect(urls.filter((url) => url.includes('/api/workspace'))).toEqual([])
+    expect(urls.filter((url) => url.includes('/api/ai/insights'))).toEqual([])
+    expect(urls.filter((url) => url.includes('/deposit') || url.includes('/status') || url.includes('/balance'))).toEqual([])
+    expect(methods.every((method) => method === 'GET')).toBe(true)
+    expect(screen.queryByRole('heading', { name: 'Missed visits' })).toBeNull()
+    expect(screen.queryByText('Visit overdue')).toBeNull()
+    expect(screen.queryByTestId('workspace-renderer')).toBeNull()
+    expect(screen.queryByTestId('ai-insights')).toBeNull()
+  })
+
+  it.each([
+    ['en', 'Deposit decision pending', 'Reserve refund', 'Convert to credit'],
+    ['ar', 'قرار العربون معلق', 'حجز مبلغ الرد', 'تحويل إلى رصيد'],
+  ] as const)(
+    'shows pending no-show disposition buttons only when canDecide is true for branch-scoped user in %s',
+    async (locale, pendingLabel, refund, credit) => {
+      const methods: string[] = []
+      mockUseSession.mockReturnValue(session('salon'))
+      mockSalonAttentionFetch({
+        granted: true,
+        methods,
+        count: 1,
+        rows: [{
+          ...HELD_ROW,
+          id: 'visit-pending-scoped',
+          status: 'no_show',
+          state: 'decision_due',
+          version: 2,
+          depositVersion: 2,
+          canDecide: true,
+          customerName: 'Pending Client',
+        }],
+      })
+
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+          <DashboardPage />
+        </CompanyContextProvider>,
+        { locale },
+      )
+
+      expect(await screen.findByText(pendingLabel)).toBeVisible()
+      expect(screen.getByText('Pending Client')).toBeVisible()
+      expect(screen.getByRole('button', { name: refund })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: credit })).toBeInTheDocument()
+      expect(screen.queryByTestId('workspace-renderer')).toBeNull()
+      expect(screen.queryByTestId('ai-insights')).toBeNull()
+    },
+  )
+
+  it('hides no-show attention when the server denies a revoked branch-scoped user on read', async () => {
+    const methods: string[] = []
+    const attentionDeferred = deferred<Response>()
+    mockUseSession.mockReturnValue(session('salon'))
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      methods.push((init?.method ?? 'GET').toUpperCase())
+      urls.push(url)
+      if (url.startsWith('/api/my/scope')) {
+        return { ok: true, status: 200, json: async () => ({ mode: 'scoped', branchIds: ['branch-1'] }) } as Response
+      }
+      if (url === '/api/role-permissions/effective') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            permissions: { manageServiceAppointments: true },
+            allowedOrderTypes: [],
+            canDispatchDelivery: false,
+          }),
+        } as Response
+      }
+      if (url === '/api/service-appointments/attention') {
+        return attentionDeferred.promise
+      }
+      return { ok: true, status: 200, json: async () => ({ data: [] }) } as Response
+    }) as unknown as typeof fetch
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+        <DashboardPage />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(urls).toContain('/api/service-appointments/attention')
+    })
+    await act(async () => {
+      attentionDeferred.resolve({
+        ok: false,
+        status: 403,
+        json: async () => ({ code: 'FORBIDDEN' }),
+      } as Response)
+      await attentionDeferred.promise
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Missed visits' })).toBeNull()
+      expect(screen.queryByText('Synthetic Client')).toBeNull()
+    })
+    expect(methods.every((method) => method === 'GET')).toBe(true)
+    expect(screen.queryByTestId('workspace-renderer')).toBeNull()
+    expect(screen.queryByTestId('ai-insights')).toBeNull()
+  })
+
+  it.each([
+    {
+      label: 'permission revoked mid-session (403)',
+      response: { ok: false, status: 403, json: async () => ({ code: 'FORBIDDEN' }) } as Response,
+    },
+    {
+      label: 'booking transferred out of branch mid-session (empty rows)',
+      response: { ok: true, status: 200, json: async () => ({ count: 0, rows: [] }) } as Response,
+    },
+  ])(
+    'clears previously visible no-show attention immediately on live refresh when $label',
+    async ({ response }) => {
+      jest.useFakeTimers({
+        doNotFake: [
+          'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+          'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+          'clearImmediate', 'setTimeout', 'clearTimeout',
+        ],
+      })
+      try {
+        mockUseSession.mockReturnValue(session('salon'))
+        let attentionCalls = 0
+        const nextAttention = deferred<Response>()
+        global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+          const url = typeof input === 'string' ? input : input.toString()
+          urls.push(url)
+          if (url.startsWith('/api/my/scope')) {
+            return { ok: true, status: 200, json: async () => ({ mode: 'scoped', branchIds: ['branch-1'] }) } as Response
+          }
+          if (url === '/api/role-permissions/effective') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                permissions: { manageServiceAppointments: true },
+                allowedOrderTypes: [],
+                canDispatchDelivery: false,
+              }),
+            } as Response
+          }
+          if (url === '/api/service-appointments/attention') {
+            attentionCalls += 1
+            if (attentionCalls === 1) {
+              return { ok: true, status: 200, json: async () => ({ count: 0, rows: [HELD_ROW] }) } as Response
+            }
+            return nextAttention.promise
+          }
+          return { ok: true, status: 200, json: async () => ({ data: [] }) } as Response
+        }) as unknown as typeof fetch
+
+        renderWithIntl(
+          <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+            <DashboardPage />
+          </CompanyContextProvider>,
+        )
+
+        expect(await screen.findByText('Synthetic Client')).toBeVisible()
+        expect(screen.getByRole('heading', { name: 'Missed visits' })).toBeInTheDocument()
+
+        await act(async () => {
+          jest.advanceTimersByTime(30_000)
+        })
+        await waitFor(() => {
+          expect(attentionCalls).toBe(2)
+        })
+        await act(async () => {
+          nextAttention.resolve(response)
+          await nextAttention.promise
+        })
+        await waitFor(() => {
+          expect(screen.queryByText('Synthetic Client')).toBeNull()
+          expect(screen.queryByRole('heading', { name: 'Missed visits' })).toBeNull()
+        })
+      } finally {
+        jest.useRealTimers()
+      }
+    },
+  )
+
+  it('shows only the transferred branch row and hides the section for an unrelated branch view', async () => {
+    const methods: string[] = []
+    mockUseSession.mockReturnValue(session('salon'))
+    mockSalonAttentionFetch({
+      branchIds: ['branch-west'],
+      granted: true,
+      methods,
+      count: 0,
+      rows: [{ ...HELD_ROW, id: 'visit-west', branchId: 'branch-west', customerName: 'West Client' }],
+    })
+
+    const { unmount } = renderWithIntl(
+      <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+        <DashboardPage />
+      </CompanyContextProvider>,
+    )
+
+    expect(await screen.findByText('West Client')).toBeVisible()
+    expect(screen.queryByText('Synthetic Client')).toBeNull()
+    expect(screen.queryByTestId('workspace-renderer')).toBeNull()
+    expect(screen.queryByTestId('ai-insights')).toBeNull()
+    unmount()
+
+    urls = []
+    __resetMyScopeCacheForTests()
+    __resetSharedReadsForTests()
+    mockSalonAttentionFetch({
+      branchIds: ['branch-unrelated'],
+      granted: true,
+      methods: [],
+      count: 0,
+      rows: [],
+    })
+
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+        <DashboardPage />
+      </CompanyContextProvider>,
+    )
+
+    await waitFor(() => {
+      expect(urls).toContain('/api/service-appointments/attention')
+    })
+    expect(screen.queryByRole('heading', { name: 'Missed visits' })).toBeNull()
+    expect(screen.queryByText('West Client')).toBeNull()
+    expect(screen.queryByTestId('workspace-renderer')).toBeNull()
+    expect(screen.queryByTestId('ai-insights')).toBeNull()
+  })
+
+  it.each([
+    ['en', 'Visit overdue', 'Record missed visit'],
+    ['ar', 'موعد متأخر', 'تسجيل عدم الحضور'],
+  ] as const)(
+    'removes a stale overdue arrival prompt after 409 APPOINTMENT_CHANGED on refresh in %s',
+    async (locale, overdue, mark) => {
+      const methods: string[] = []
+      mockUseSession.mockReturnValue(session('salon'))
+      mockSalonAttentionFetch({
+        granted: true,
+        methods,
+        count: 0,
+        rows: [HELD_ROW],
+        statusPostStatus: 409,
+        statusPostBody: { code: 'APPOINTMENT_CHANGED' },
+        attentionAfterPost: { count: 0, rows: [] },
+      })
+
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, businessType: 'salon' }}>
+          <DashboardPage />
+        </CompanyContextProvider>,
+        { locale },
+      )
+
+      fireEvent.click(await screen.findByRole('button', { name: mark }))
+      await waitFor(() => {
+        expect(screen.queryByText(overdue)).not.toBeInTheDocument()
+      })
+      expect(urls.filter((url) => url === '/api/service-appointments/attention')).toHaveLength(2)
+      expect(urls.filter((url) => url.includes('/api/workspace'))).toEqual([])
+      expect(urls.filter((url) => url.includes('/api/ai/insights'))).toEqual([])
+    },
+  )
 })

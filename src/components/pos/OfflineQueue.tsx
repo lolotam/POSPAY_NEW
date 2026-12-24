@@ -3,6 +3,7 @@ import {useOfflineDateTime} from './useOfflineDateTime'
 import {useEffect,useRef,useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {restore} from '@/lib/pos/offline/queue'
+import {listDrafts,type Draft} from '@/lib/pos/offline/delivery-drafts'
 import type {Unlocked} from '@/lib/pos/offline/local'
 import {uploader,presentationState,type Presentations} from '@/lib/pos/offline/sync'
 import {OfflineStatus,waiting} from './OfflineStatus'
@@ -14,7 +15,8 @@ import enPrint from '../../../messages/en/print.json'
 import arPrint from '../../../messages/ar/print.json'
 import enErrors from '../../../messages/en/errors.json'
 import arErrors from '../../../messages/ar/errors.json'
-type Item={operation?:string,capture?:{reference:string,amount:string,currency:string},body?:object,actionId:string,clientOrderId:string,state:string,capturedAt:string,reason?:string}
+type Item={operation?:string,capture?:{reference:string,amount:string,currency:string},body?:object,actionId:string,clientOrderId:string,state:string,capturedAt:string,reason?:string,
+  serviceRemoval?:import('@/lib/pos/offline/service-evidence').OfflineRemovalEvidence}
 function paymentField(body:object|undefined,key:'amount'|'currency'|'allocationId'){
  const value:unknown=body&&Reflect.get(body,key)
  return typeof value==='string'?value:undefined
@@ -23,11 +25,12 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  const t=(locale==='ar'?ar:en).offlineQueue
  const dateTime=useOfflineDateTime()
  const [busy,setBusy]=useState(false)
- const {operation,state,reason}=offlineLabels(locale)
+ const {t:label,operation,state,reason}=offlineLabels(locale)
  const [dismissed,setDismissed]=useState<Set<string>>(()=>new Set())
  const outstanding=waiting(actions)
- const visible=[...outstanding,...actions.filter(a=>a.state==='resolved'&&!dismissed.has(a.actionId)&&
-   (a.reason==='HANDOFF_SUPERSEDED'||a.reason==='PARENT_REJECTED'))]
+ const visible=[...outstanding,...actions.filter(a=>!dismissed.has(a.actionId)&&
+   ((a.state==='resolved'&&(a.reason==='HANDOFF_SUPERSEDED'||a.reason==='PARENT_REJECTED'))||
+    (a.operation==='service.remove'&&['confirmed','rejected'].includes(a.state))))]
  return <section data-testid="offline-queue">
    <OfflineStatus locale={locale} actions={actions}/>
    {refreshFailed&&<p role="alert">{t.failed}</p>}
@@ -38,9 +41,20 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
        <td>{row.operation&&<div>{operation(row.operation)}</div>}<small><bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small></td><td><bdi>{dateTime(row.capturedAt)}</bdi></td>
        <td>{row.operation==='payment.verify'?<bdi title={row.actionId}>
           {(locale==='ar'?arPrint:enPrint).offlineTerminal} {shortRef(row.actionId)} {row.capture?.reference} {row.capture?.amount??paymentField(row.body,'amount')} {row.capture?.currency??paymentField(row.body,'currency')}
-         </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:state(row.state)}
-         {row.operation==='sale.create'&&<bdi className="ms-2">{paymentField(row.body,'allocationId')&&(locale==='ar'?arPrint:enPrint).offlineReceipt.debt} {paymentField(row.body,'amount')} {paymentField(row.body,'currency')}</bdi>}</td><td>{row.reason&&reason(row.reason)}
-         {row.state==='resolved'&&<Button type="button" className="block min-h-[44px] min-w-[44px] underline"
+         </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:
+         row.operation==='service.remove'&&row.state==='queued'?t.removalPending:
+         row.operation==='service.remove'&&row.state==='confirmed'?t.removalConfirmed:
+         row.operation==='service.remove'&&row.state==='rejected'?t.removalRejected:state(row.state)}
+         {row.operation==='sale.create'&&<bdi className="ms-2">{paymentField(row.body,'allocationId')&&(locale==='ar'?arPrint:enPrint).offlineReceipt.debt} {paymentField(row.body,'amount')} {paymentField(row.body,'currency')}</bdi>}
+         {row.operation==='service.remove'&&row.serviceRemoval&&!row.serviceRemoval.restricted&&
+           <small className="block">{(row.serviceRemoval.attempted?.removedAmount??row.serviceRemoval.removedAmount)&&<bdi>
+             {t.removalAttempted} {row.serviceRemoval.attempted?.removedAmount??row.serviceRemoval.removedAmount} {row.serviceRemoval.attempted?.currency??row.serviceRemoval.currency}
+           </bdi>}{row.serviceRemoval.current&&<bdi className="block">
+             {t.removalCurrent} {row.serviceRemoval.current.serviceAmount} {row.serviceRemoval.current.currency} / {row.serviceRemoval.current.total} {row.serviceRemoval.current.currency}
+           </bdi>}</small>}</td><td>{row.reason&&reason(row.reason)}
+         {row.operation==='service.remove'&&row.serviceRemoval?.reasonCode==='SERVICE_CHARGE_MISMATCH'&&<small className="block">{t.removalReview}</small>}
+         {row.operation==='service.remove'&&(row.serviceRemoval?.reasonCode??row.reason)==='PAYMENT_VERIFICATION_PENDING'&&<small className="block">{label('removeServicePaymentGuidance')}</small>}
+         {(row.state==='resolved'||row.operation==='service.remove'&&['confirmed','rejected'].includes(row.state))&&<Button type="button" className="block min-h-[44px] min-w-[44px] underline"
            onClick={()=>setDismissed(ids=>new Set(ids).add(row.actionId))}>{t.dismiss}</Button>}</td>
      </tr>)}</tbody></table>
    </div>}
@@ -52,7 +66,7 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  </section>
 }
 
-export function RegisterQueue({register,locale,onBatches,onBills}:{onBills?:(b:import('@/lib/pos/offline/queue').LocalBill[])=>void,register:Unlocked,locale:string,onBatches?:(b:Presentations)=>void}){
+export function RegisterQueue({register,locale,onDrafts,onBatches,onBills}:{onDrafts?:(rows:Draft[])=>void,onBills?:(b:import('@/lib/pos/offline/queue').LocalBill[])=>void,register:Unlocked,locale:string,onBatches?:(b:Presentations)=>void}){
  const [rows,setRows]=useState<Item[]>([])
  const [failed,fail]=useState(false)
  const controller=useRef<ReturnType<typeof uploader>|null>(null)
@@ -63,8 +77,12 @@ export function RegisterQueue({register,locale,onBatches,onBills}:{onBills?:(b:i
      const now=++revision
      try{
        const local=await restore(db,q)
+       if(q.deliveryAllowed){
+         const drafts=await listDrafts(db,q)
+         if(alive&&revision===now)onDrafts?.(drafts)
+       }
        if(alive&&revision===now){setRows(local.actions);onBills?.(local.bills);onBatches?.(presentationState(local.actions));fail(false)}
-     }catch{if(alive)fail(true)}
+     }catch{if(alive&&revision===now){onDrafts?.([]);fail(true)}}
    }
    const active=uploader(db,q,async failed=>{
      await refresh()
@@ -74,6 +92,6 @@ export function RegisterQueue({register,locale,onBatches,onBills}:{onBills?:(b:i
    void refresh()
    window.addEventListener('offline-saved',refresh)
    return ()=>{alive=false;controller.current=null;active.stop();window.removeEventListener('offline-saved',refresh)}
- },[register,onBatches,onBills])
+ },[register,onBatches,onBills,onDrafts])
  return <OfflineQueue locale={locale} actions={rows} refreshFailed={failed} retry={async()=>{await controller.current?.run()}}/>
 }

@@ -40,7 +40,7 @@ PM decisions recorded 2026-12-19.
 
 | ID | Decision |
 |---|---|
-| Migration | `0184_restaurant_service_charge.sql` |
+| Migration | Original PM assignment: `0184` (superseded). This branch uses `0185_restaurant_service_charge.sql` provisionally; confirm merge order at T074. |
 | I01 | Station 019 introduces the generic persisted `lineKind` discriminator on sale and GL lines. Initial supported values are `'goods'` and `'service_charge'`. Inventory station 028 will later extend it with `'cogs_rounding_settlement'`. |
 
 The detailed conflict classification, replay protocol, accounting fallback and report representation below implement these decisions. Their technical identifiers are defined by this specification and plan.
@@ -594,7 +594,7 @@ Service creates no stock quantity, kitchen item, independent tender, separate re
 ## Assumptions and Dependencies
 
 - The dated owner answers Q1–Q6 and D1–D4 are authoritative.
-- The PM assigned migration `0184` and confirmed station 019 owns the initial generic `lineKind` implementation.
+- The PM confirmed station 019 owns the initial generic `lineKind` implementation. Migration `0185` is provisional on this branch.
 - Existing permissions and supported order types govern related actions. No new role is introduced.
 - Existing tip, loyalty, delivery-fee, credit, tender, stock and shift policies continue except where service explicitly affects payable or refundable amounts.
 - Tax examples demonstrate POS arithmetic. Applicable tax treatment must be confirmed before enabling the policy.
@@ -631,7 +631,7 @@ Service creates no stock quantity, kitchen item, independent tender, separate re
 | I. Tenant isolation | Scoped authorization, explicit tenant filtering and two-tenant persistence tests |
 | II. Money correctness | Exact minor units, accepted snapshots, conservation, tender caps, invoice-based refunds and balanced typed postings |
 | III. Test-backed delivery | Stable acceptance identifiers and reproducible regression scenarios |
-| IV. Migration discipline | PM-assigned migration 0184, matching journal and snapshot, no historical financial backfill |
+| IV. Migration discipline | Provisional migration 0185, matching journal and snapshot, no historical financial backfill |
 | V. Arabic-first UI | Translated RTL/LTR screens, conflict explanations, accounting markers, responsive checks and matching receipt evidence |
 | VI. Production safety | No production operation or secret handling required by this specification |
 | VII. Spec-driven delivery | Dated owner and PM decisions incorporated, heavy-tier review and traceable acceptance coverage |

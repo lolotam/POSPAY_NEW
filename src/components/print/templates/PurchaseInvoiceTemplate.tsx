@@ -1,7 +1,8 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { compareMoney, subMoney } from '@/lib/money'
+import { compareMoney } from '@/lib/money'
+import { purchasePaymentState } from '@/lib/purchases/balance'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { quantityText, usePrintDocument } from './document-labels'
 
@@ -96,16 +97,9 @@ export function PurchaseInvoiceTemplate({
   const formatQuantity = (value: string) =>
     formatting.formatQuantity(quantityText(value))
 
-  /**
-   * The balance of the invoice.
-   *
-   * The payments route normalizes each stored amount to the currency's
-   * minor unit before subtracting. Apply the same order before display.
-   */
-  const totalAmount = subMoney(purchase.total, '0', currency)
-  const paidAmount = subMoney(purchase.paidAmount, '0', currency)
-  const balanceDue = subMoney(totalAmount, paidAmount, currency)
-  const hasBalance = compareMoney(balanceDue, '0', currency) > 0
+  /** The balance of the invoice, at the decimals of the currency. */
+  const { outstanding: balanceDue, status: displayStatus } = purchasePaymentState(purchase, currency)
+  const hasBalance = compareMoney(balanceDue, '0', currency) !== 0
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -132,7 +126,7 @@ export function PurchaseInvoiceTemplate({
         <p className="text-lg font-semibold">{purchase.purchaseNo}</p>
         <div className="flex justify-center gap-4 text-sm mt-2">
           <span className="px-2 py-1 bg-gray-100 rounded">
-            {t('labels.status')}: {statusLabel(purchase.status)}
+            {t('labels.status')}: {statusLabel(displayStatus)}
           </span>
           {purchase.purchaseOrderNo && (
             <span className="px-2 py-1 bg-blue-100 rounded">

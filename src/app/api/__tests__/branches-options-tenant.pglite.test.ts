@@ -245,7 +245,7 @@ describe('The read of the branches of the register (PGlite, review round 1, P2-8
   it('answers the branches of the company of the session, with the zone of every branch', async () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_A_ID))
 
-    const response = await getBranchOptions()
+    const response = await getBranchOptions(new NextRequest('http://localhost/api/branches/options'))
 
     expect(response.status).toBe(200)
     const body = await response.json()
@@ -270,7 +270,7 @@ describe('The read of the branches of the register (PGlite, review round 1, P2-8
   it('answers the branches of the other company to the other company only', async () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_B_ID))
 
-    const response = await getBranchOptions()
+    const response = await getBranchOptions(new NextRequest('http://localhost/api/branches/options'))
 
     expect(response.status).toBe(200)
     const body = await response.json()

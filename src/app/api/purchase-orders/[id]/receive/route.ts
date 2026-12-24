@@ -1,10 +1,11 @@
+import { purchaseBody, uomErrorResponse, purchaseTransaction } from '@/lib/uom/purchase'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { processOrder } from '@/lib/uom/purchase-invoice'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems, warehouseStock, stockMovements, purchaseReceipts, purchaseReceiptItems } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -26,9 +27,9 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, receivePurchaseOrderSchema)
+  const parsed = await validateBody(request, receivePurchaseOrderSchema, purchaseBody)
   if (!parsed.success) return parsed.response
-  const { items: receiveItems, notes, updateStock = false, supplierInvoiceNo, supplierBillDate } = parsed.data
+  const { items: rawItems, notes, updateStock = false, supplierInvoiceNo, supplierBillDate } = parsed.data
 
   const preSession = await authWithCompany()
   if (!preSession) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -36,7 +37,7 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
+  const result = await purchaseTransaction(async (session, tx, client, afterCommit) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
@@ -52,6 +53,9 @@ export async function POST(
 
     // Station 1.9b, B27: fail when RLS hides the purchase order.
     assertRowFoundInScope(scopeOf(session), order)
+    const handled = await processOrder(tx, client, session, order, parsed.data)
+    if (handled) return handled
+    const receiveItems = rawItems.map(r => ({ ...r, receivedQuantity: Number(r.receivedQuantity) }))
 
     // Station 1.8: the goods of this receipt arrive in the stock location of
     // the order, and that stock location has to sit on the branch the order
@@ -94,7 +98,7 @@ export async function POST(
         receivedQuantity: purchaseOrderItems.receivedQuantity,
       })
       .from(purchaseOrderItems)
-      .where(eq(purchaseOrderItems.purchaseOrderId, id))
+      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, id)))
 
     if (orderItems.length === 0) {
       return { error: NextResponse.json({ error: 'Purchase order has no items' }, { status: 400 }) }
@@ -147,7 +151,7 @@ export async function POST(
       // Update purchaseOrderItems.receivedQuantity (cumulative)
       await tx.update(purchaseOrderItems)
         .set({ receivedQuantity: newCumulativeReceived.toString() })
-        .where(eq(purchaseOrderItems.id, receiveItem.itemId))
+        .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.id, receiveItem.itemId)))
 
       updatedItems.push({
         poItem,
@@ -175,7 +179,7 @@ export async function POST(
               currentStock: sql`${warehouseStock.currentStock} + ${receiveItem.receivedQuantity}`,
               updatedAt: new Date(),
             })
-            .where(eq(warehouseStock.id, existingStock.id))
+            .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
         } else {
           // Create new stock record
           await tx.insert(warehouseStock).values({
@@ -251,7 +255,7 @@ export async function POST(
         receivedQuantity: purchaseOrderItems.receivedQuantity,
       })
       .from(purchaseOrderItems)
-      .where(eq(purchaseOrderItems.purchaseOrderId, id))
+      .where(and(eq(purchaseOrderItems.tenantId, session.user.tenantId), eq(purchaseOrderItems.purchaseOrderId, id)))
 
     let totalOrdered = 0
     let totalReceived = 0
@@ -280,20 +284,20 @@ export async function POST(
     if (newStatus !== order.status) {
       await tx.update(purchaseOrders)
         .set({ status: newStatus, updatedAt: new Date() })
-        .where(eq(purchaseOrders.id, id))
+        .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
     } else {
       // Just update the timestamp
       await tx.update(purchaseOrders)
         .set({ updatedAt: new Date() })
-        .where(eq(purchaseOrders.id, id))
+        .where(and(eq(purchaseOrders.tenantId, session.user.tenantId), eq(purchaseOrders.id, id)))
     }
 
     // Broadcast changes
-    logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] })
-    logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'created', receipt.id)
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-order', 'updated', id, { branchIds: [order.branchId] }))
+    afterCommit(() => logAndBroadcast(session.user.tenantId, 'purchase-receipt', 'created', receipt.id))
 
     if (updateStock && order.warehouseId) {
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', order.warehouseId, { branchIds: [order.branchId] })
+      afterCommit(() => logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', order.warehouseId, { branchIds: [order.branchId] }))
 
       // Broadcast changes for each affected item
       const affectedItemIds = new Set<string>()
@@ -303,7 +307,7 @@ export async function POST(
         }
       }
       for (const itemId of affectedItemIds) {
-        logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [order.branchId] })
+        afterCommit(() => logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId, { branchIds: [order.branchId] }))
       }
     }
 
@@ -336,8 +340,11 @@ export async function POST(
   if ('error' in result) {
     return result.error
   }
+  if ('notify' in result) result.notify?.()
   return NextResponse.json(result.data)
   } catch (error) {
+    const uom = uomErrorResponse(error)
+    if (uom) return uom
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

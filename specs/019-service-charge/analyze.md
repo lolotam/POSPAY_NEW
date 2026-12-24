@@ -14,7 +14,7 @@ This analysis compares the four revised text artifacts with the repository's fin
 The review focused on:
 
 - Owner answers Q1–Q6 and D1–D4 dated 2026-12-19.
-- PM assignment of migration 0184.
+- Original PM assignment of migration 0184, superseded by provisional 0185 on this branch.
 - PM decision I01 assigning generic `lineKind` ownership to station 019.
 - Consistency among acceptance criteria, functional requirements, technical design and test tasks.
 - Offline removal authorization, durable queueing, conflict handling and replay.
@@ -40,7 +40,7 @@ This report measures specification and planned implementation coverage. It does 
 | D2 removal boundary | Resolved and incorporated with unpaid whole-bill restriction, split undo and payment protection |
 | D3 lifetime persistence | Resolved and incorporated across edits, additions, splits, settlement and recovery |
 | D4 missing historical posting | Resolved and incorporated with invoice-based refunds, audit and accountant-visible report markers |
-| Migration assignment | Resolved as 0184 |
+| Migration assignment | Provisional 0185; confirm merge order at T074 |
 | Generic line discriminator | Resolved as station 019 responsibility |
 | AC-to-test traceability | 90/90 mapped |
 | Requirement-to-task traceability | 63/63 mapped |
@@ -65,7 +65,7 @@ Resolution means that the specification, plan and tasks now agree on the require
 | A02 | HIGH | Ambiguity | Resolved by D2. Removal applies only to the complete unpaid unsplit bill. An unpaid split must be undone first. Issuance or partial collection prevents removal. | AC-060–063, AC-077, FR-041, plan §2.3 |
 | A03 | MEDIUM | Ambiguity | Resolved by D3. Removal remains effective for the lifetime of the bill. Later merchandise receives zero service and no restore operation exists. | AC-028, AC-058–059, AC-072, FR-042 |
 | A04 | HIGH | Ambiguity | Resolved by D4. Missing original GL posting cannot block an otherwise valid return. The stored service line determines entitlement. Accounting exceptions are audited and reported. | AC-082–090, FR-021, FR-049–050, plan §§4.2–4.5 |
-| R10 | LOW | Delivery | Resolved. PM assigned migration number 0184. | Plan §1.1, T002, T010, T074 |
+| R10 | LOW | Delivery | The branch uses 0185 provisionally. Confirm the final number in merge order at T074. | Plan §1.1, T002, T010, T074 |
 
 ### Remaining implementation risks
 
@@ -194,6 +194,12 @@ The following risks have explicit design requirements and verification tasks. Th
 
 The individual AC-to-test mapping is maintained in `tasks.md`. No acceptance criterion is unmapped.
 
+## Local verification — 2026-12-21
+
+SC-001 (consistency portion of T071): one Jest test passed on PGlite using `3d9cc857` plus the then-untracked `src/app/api/__tests__/restaurant-service-charge-consistency.pglite.test.ts`. It checked 60 distinct cases, each with a unique restaurant order, sale and invoice number. For each case, the test compared the service charge and payable total across the preview calculation, saved order, invoice and receipt to the KWD minor unit.
+
+The test rendered receipt HTML with `receiptDocument`, locale `en` and test labels. It did not verify actual translations, browser rendering or PostgreSQL concurrency. This evidence is separate from the planned coverage above and does not close T071.
+
 ## Constrained-Field Coverage
 
 The canonical proposed data model is embedded in `plan.md`.
@@ -221,7 +227,7 @@ The canonical proposed data model is embedded in `plan.md`.
 | I. Tenant Isolation | Covered by design. Explicit tenant filtering must accompany RLS in activity, reporting, offline replay and historical posting paths. |
 | II. Money Correctness | Covered by exact arithmetic, conservation, invoice-based refund entitlement, protected collections and balanced typed postings. Zero-cash and missing-posting scenarios require verification. |
 | III. Test-Backed Delivery | All 90 acceptance criteria map to test tasks. Runtime tests remain unexecuted. |
-| IV. Migration Discipline | PM-assigned migration 0184 specified with journal and snapshot. No chart changes or historical financial backfill. |
+| IV. Migration Discipline | Provisional migration 0185 specified with journal and snapshot. No chart changes or historical financial backfill. |
 | V. Arabic-First Responsive UI | Covered by translated screens, ui-sdk integration, eight viewport-language checks, offline feedback and accounting exception visibility. |
 | VI. Production and Secret Safety | No production operation, secret retrieval or credential changes requested or performed. |
 | VII. Spec-Driven Delivery | Known owner behavior decisions and PM integration decisions are recorded. Independent heavy-tier review remains required. |
@@ -451,7 +457,7 @@ The implementation must preserve the difference between an absent historical pos
 | D3 | AC-028, AC-058–059, AC-072, FR-042 | §§1.3, 3.2–3.4, 6.3 | T019, T030, T041, T080 |
 | D4 | AC-082–090, FR-021, FR-049–050 | §§1.5, 1.8, 3.5, 4.2–4.5 | T046–T047, T052–T054, T076–T077 |
 | PM I01 | FR-025 | §§0.1, 1.5–1.6 | T005, T020, T053 |
-| PM migration 0184 | Constitution Check IV | §1.1 | T005, T006 |
+| Provisional migration 0185 | Constitution Check IV | §1.1 | T005, T006 |
 
 ## Remaining Owner Decisions
 
@@ -466,7 +472,7 @@ The following implementation choices are documented technical decisions and rema
 - Pessimistic rejection of any intervening authoritative bill-version change.
 - Use of the existing validated return income mapping when original service posting is unavailable and current automatic posting is enabled.
 - Durable return-level exception marker and dedicated accountant-accessible report.
-- Narrow extension of existing split and offline operation constraints in migration 0184.
+- Narrow extension of existing split and offline operation constraints in migration 0185.
 
 These choices do not change the owner's commercial entitlement, removal authority or server-wins conflict rule.
 
@@ -512,7 +518,7 @@ Coverage measures planned traceability. It does not establish passing runtime be
 ## Next Actions
 
 1. Complete the implementation inventory and fixture preparation in T003–T004.
-2. Establish failing schema, calculation, classification and refusal tests before implementing migration 0184.
+2. Establish failing schema, calculation, classification and refusal tests before implementing migration 0185.
 3. Implement the accepted service policy, stored invoice service lines and both settlement writers.
 4. Implement shared removal, protected payment serialization and lifetime persistence.
 5. Implement split allocation, invoice-based service refunds, current posting behavior and accounting exceptions.

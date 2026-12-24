@@ -13,9 +13,18 @@ import { bookingClosePolicy, type BookingClosePolicy } from './transaction'
 import { bookingDateWindow } from './time'
 
 export const BOOKING_LOCK_TIMEOUT_MS = 5000
+export const BOOKING_STATEMENT_TIMEOUT_MS = 15000
 
 export async function setBookingLockTimeout(tx: TenantDb) {
   await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${BOOKING_LOCK_TIMEOUT_MS}ms'`))
+}
+
+export async function setBookingWriteTimeouts(tx: TenantDb, statementTimeoutMs: number = BOOKING_STATEMENT_TIMEOUT_MS) {
+  if (!Number.isInteger(statementTimeoutMs) || statementTimeoutMs < 1 || statementTimeoutMs > BOOKING_STATEMENT_TIMEOUT_MS) {
+    throw new RangeError('BOOKING_STATEMENT_TIMEOUT_INVALID')
+  }
+  await setBookingLockTimeout(tx)
+  await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${statementTimeoutMs}ms'`))
 }
 
 export function bookingSuccess(body: unknown, status = 200) {
@@ -99,7 +108,7 @@ export function createBookingReceiptWriter(checkClose: BookingClosePolicy = book
     options: IdempotentWriteOptions & Required<Pick<IdempotentWriteOptions, 'authorizeReplay' | 'operationBranch'>>,
     write: (audit: BookingAudit, checkPolicy: (evidence: CloseEvidence) => Promise<boolean>) => Promise<NextResponse>,
   ) {
-    if (input.action !== 'buffer') await setBookingLockTimeout(tx)
+    if (input.action !== 'buffer') await setBookingWriteTimeouts(tx)
     const scope = bookingWriteScopes[input.action]
     const routeResources: Record<string, string> = 'appointmentId' in input ? { appointmentId: input.appointmentId }
       : 'itemId' in input ? { itemId: input.itemId } : {}
