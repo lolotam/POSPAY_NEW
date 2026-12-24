@@ -1755,13 +1755,16 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(await customerBalance()).toBe(INITIAL_CREDIT)
   })
 
-  it('posts the change of a mixed gift-card cart out of the cash, and keeps the credited overpayment on the old voucher', async () => {
+  it('posts the change of a mixed gift-card cart out of cash, and credits the retained overpayment on FR-013 without the FR-012 cap', async () => {
     // 10.999 of a new gift card and 2.000 of a regular item, paid with 11.235
     // in cash and 2.000 of the store credit of the customer: the money that
     // comes in (11.235) covers the whole of the new gift card (10.999) and
     // leaves 0.236, and the store credit pays the regular item alone. The
-    // customer hands over 13.235 for 12.999, so 0.236 is an overpayment: the
-    // first sale gives it back as change and the second credits it.
+    // customer hands over 13.235 for 12.999, so 0.236 is an overpayment. The
+    // change-only path (addOverpaymentToCredit false) gives it back as change;
+    // the retained-excess path (FR-013, addOverpaymentToCredit true) credits it
+    // to Customer Advances once, never applies the FR-012 cap (1.764), and keeps
+    // the 2.000 credit use on an idempotent retry.
     const total = 12.999
     const payment = {
       amountPaid: 11.235,
@@ -1774,18 +1777,37 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     await testDb.update(schema.customers).set({ balance: INITIAL_CREDIT }).where(eq(schema.customers.id, CUSTOMER_ID))
     const withoutCredit = await createCustomerSale(total, payment)
     const balanceWithoutOverpayment = await customerBalance()
-    const withCredit = await createCustomerSale(total, { ...payment, addOverpaymentToCredit: true })
+    const withCreditKey = randomUUID()
+    const withCreditBody = {
+      customerId: CUSTOMER_ID,
+      warehouseId: KWD_WAREHOUSE_ID,
+      subtotal: total,
+      tax: 0,
+      total,
+      paymentMethod: 'cash',
+      ...payment,
+      addOverpaymentToCredit: true,
+    }
+    const withCreditResponse = await createSale(saleRequest(withCreditBody, withCreditKey))
+    expect(withCreditResponse.status).toBe(200)
+    const withCredit = ((await withCreditResponse.json()) as { id: string }).id
+    // The same Idempotency-Key replays the sale instead of using the credit or
+    // crediting the overpayment a second time.
+    const replayedResponse = await createSale(saleRequest(withCreditBody, withCreditKey))
+    expect(replayedResponse.status).toBe(200)
+    const replayedBody = (await replayedResponse.json()) as { id: string }
+    expect(replayedBody.id).toBe(withCredit)
     expect(await customerBalance()).toBe(sumMoney([balanceWithoutOverpayment, '-2.000', '0.236'], 'KWD'))
 
     const saleRows = await ledgerRowsOf(KWD_LEDGER, 'sale', withoutCredit)
     const giftCardRows = await ledgerRowsOf(KWD_LEDGER, 'gift_card_sale', withoutCredit)
-    // The voucher of the sale carries the regular item alone (2.000): its
-    // receivable, the revenue and the 2.000 of store credit that settles it.
-    // The 0.236 of cash that is left once the gift card is taken off the money
-    // that was handed over is the change: it goes back out of the cash
-    // (GL-CASH-CHANGE), so the drawer keeps 10.999 and the receivable nets to
-    // zero. The new gift card is posted by its own voucher, funded by the cash
-    // of the sale.
+    // The voucher of the change-only sale carries the regular item alone
+    // (2.000): its receivable, the revenue and the 2.000 of store credit that
+    // settles it. The 0.236 of cash that is left once the gift card is taken
+    // off the money that was handed over is the change: it goes back out of
+    // the cash (GL-CASH-CHANGE), so the drawer keeps 10.999 and the receivable
+    // nets to zero. The new gift card is posted by its own voucher, funded by
+    // the cash of the sale.
     expect(saleRows).toEqual([
       'advance 2.000/0.000',
       'cash 0.000/0.236',
@@ -1798,17 +1820,49 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       'cash 10.999/0.000',
       'giftCard 0.000/10.999',
     ])
-    // The credited overpayment is no change: its sale voucher is the one it was
-    // before GL-CASH-CHANGE.
-    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', withCredit)).toEqual([
+    // FR-013: the retained 0.236 is credited to Customer Advances once
+    // (advance 0.000/0.236) and the receivable nets to 0.000 instead of
+    // carrying a 0.236 credit balance. The 2.000 of store credit stays in the
+    // sale even on replay, so FR-012's 1.764 cap never applies here.
+    const saleRowsWithCredit = await ledgerRowsOf(KWD_LEDGER, 'sale', withCredit)
+    expect(saleRowsWithCredit).toEqual([
+      'advance 0.000/0.236',
       'advance 2.000/0.000',
       'cash 0.236/0.000',
       'income 0.000/2.000',
-      'receivable 0.000/0.236',
       'receivable 0.000/2.000',
       'receivable 2.000/0.000',
     ])
     expect(await ledgerRowsOf(KWD_LEDGER, 'gift_card_sale', withCredit)).toEqual(giftCardRows)
+
+    // T073 regression: the credit tender keeps the full 2.000 (never the FR-012
+    // cap of 1.764), and the retry leaves exactly one advance credit and one
+    // credit use, with the receivable still netting to zero.
+    const creditPayments = await testDb.select().from(schema.payments)
+      .where(and(
+        eq(schema.payments.tenantId, KWD_LEDGER.tenantId),
+        eq(schema.payments.saleId, withCredit),
+        eq(schema.payments.method, 'credit'),
+      ))
+    expect(creditPayments).toHaveLength(1)
+    expect(creditPayments[0].amount).toBe('2.000')
+    expect(creditPayments[0].appliedAmount).toBe('2.000')
+    expect(creditPayments[0].amount).not.toBe('1.764')
+
+    const creditTransactions = await testDb.select().from(schema.customerCreditTransactions)
+      .where(and(
+        eq(schema.customerCreditTransactions.tenantId, KWD_LEDGER.tenantId),
+        eq(schema.customerCreditTransactions.referenceId, withCredit),
+      ))
+      .orderBy(schema.customerCreditTransactions.type)
+    expect(creditTransactions.map((row) => ({ type: row.type, amount: row.amount }))).toEqual([
+      { type: 'overpayment', amount: '0.236' },
+      { type: 'use', amount: '2.000' },
+    ])
+
+    const receivableRowsWithCredit = saleRowsWithCredit.filter((row) => row.startsWith('receivable '))
+    expect(receivableRowsWithCredit).toEqual(['receivable 0.000/2.000', 'receivable 2.000/0.000'])
+    expect(receivableRowsWithCredit).not.toContain('receivable 0.000/0.236')
   })
 
   it('D splits a later KWD payment between the receivable and Customer Advances', async () => {

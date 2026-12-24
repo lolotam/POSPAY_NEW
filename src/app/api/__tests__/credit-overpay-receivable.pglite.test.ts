@@ -7,8 +7,8 @@
  *
  * The cap runs before balance validation, persistence and posting, so excess
  * requested credit is never consumed and the sale receivable never turns
- * negative. FR-013 (mixed new gift-card carts with an elected overpayment) is
- * excluded from this suite and belongs to its own change.
+ * negative. This suite covers both FR-012 (the legacy single-tender credit
+ * cap) and FR-013 (mixed gift-card retained excess).
  */
 
 import { randomUUID } from 'node:crypto'
@@ -1200,6 +1200,287 @@ describe('033 T070 / FR-012: a legacy single-tender sale caps applied store cred
         .from(schema.posPaymentAttempts)
         .where(eq(schema.posPaymentAttempts.attemptKey, attemptKey))
       expect(attempt).toEqual({ state: 'approved', saleId: null })
+    })
+  })
+
+  describe('FR-013 mixed gift-card retained excess', () => {
+    const mixedCartItems = [
+      { itemId: GIFT_CARD_ITEM_ID, name: 'Gift card', quantity: 1, unitPrice: 10.999 },
+      { itemId: REGULAR_ITEM_ID, name: 'Regular item', quantity: 1, unitPrice: 2 },
+    ]
+
+    function requestCoreMixedSale(idempotencyKey?: string) {
+      return requestCustomerSale(12.999, {
+        amountPaid: 11.235,
+        creditAmount: 2,
+        addOverpaymentToCredit: true,
+        cartItems: mixedCartItems,
+      }, idempotencyKey)
+    }
+
+    async function issuedGiftCardsOfSale(saleId: string) {
+      return withoutTenant((tx) => tx
+        .select({
+          id: schema.giftCards.id,
+          initialBalance: schema.giftCards.initialBalance,
+          currentBalance: schema.giftCards.currentBalance,
+          status: schema.giftCards.status,
+        })
+        .from(schema.giftCards)
+        .where(and(
+          eq(schema.giftCards.tenantId, KWD_TENANT_ID),
+          eq(schema.giftCards.purchaseSaleId, saleId),
+        )))
+    }
+
+    async function giftCardSaleVoucherRows(saleId: string) {
+      return withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.tenantId, KWD_TENANT_ID),
+          eq(schema.glEntries.voucherType, 'gift_card_sale'),
+          eq(schema.glEntries.voucherId, saleId),
+        )))
+    }
+
+    async function tenantSnapshot(tenantId: string) {
+      const writes = await tenantWrites(tenantId)
+      const giftCards = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.giftCards)
+        .where(eq(schema.giftCards.tenantId, tenantId))
+        .orderBy(schema.giftCards.id))
+      return { ...writes, giftCards }
+    }
+
+    async function expectVoucherNetZero(
+      voucherType: 'sale' | 'gift_card_sale',
+      voucherId: string,
+    ) {
+      const rows = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(and(
+          eq(schema.glEntries.tenantId, KWD_TENANT_ID),
+          eq(schema.glEntries.voucherType, voucherType),
+          eq(schema.glEntries.voucherId, voucherId),
+        )))
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter((row) => row.remarks?.startsWith('Reversal:')).length).toBeGreaterThan(0)
+      for (const accountId of new Set(rows.map((row) => row.accountId))) {
+        expect(netOf(rows, accountId)).toBe('0.000')
+      }
+    }
+
+    it('books the 0.236 mixed gift-card excess once and replays idempotently', async () => {
+      const idempotencyKey = randomUUID()
+      const first = await requestCoreMixedSale(idempotencyKey)
+      expect(first.status).toBe(200)
+      const { id: saleId } = (await first.json()) as { id: string }
+
+      const replayed = await requestCoreMixedSale(idempotencyKey)
+      expect(replayed.status).toBe(200)
+      const replayedBody = (await replayed.json()) as { id: string }
+      expect(replayedBody.id).toBe(saleId)
+
+      const creditRows = await creditPaymentRows(saleId)
+      expect(creditRows).toHaveLength(1)
+      expect(creditRows).toEqual([
+        { method: 'credit', amount: '2.000', appliedAmount: '2.000' },
+      ])
+      expect(creditRows[0].amount).not.toBe('1.764')
+      expect(creditRows[0].appliedAmount).not.toBe('1.764')
+
+      expect(await saleRecord(saleId)).toMatchObject({ changeAmount: '0.000' })
+      expect(await walletRowsOfSale(saleId)).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '13.236' },
+        { type: 'use', amount: '2.000', balanceAfter: '13.000' },
+      ])
+      expect(await customerBalanceOf()).toBe('13.236')
+
+      const cards = await issuedGiftCardsOfSale(saleId)
+      expect(cards).toHaveLength(1)
+      expect(cards[0]).toMatchObject({
+        initialBalance: '10.999',
+        currentBalance: '10.999',
+        status: 'active',
+      })
+
+      const rows = await saleVoucherRows(saleId)
+      const { receivable, advance, cash, giftCard } = KWD_LEDGER.accounts
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(linesOf(rows, receivable, 'debit')).toEqual(['2.000'])
+      expect(linesOf(rows, receivable, 'credit')).toEqual(['2.000'])
+      expect(debitOf(rows, advance)).toBe('2.000')
+      expect(linesOf(rows, advance, 'debit')).toEqual(['2.000'])
+      expect(creditOf(rows, advance)).toBe('0.236')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(linesOf(rows, cash, 'debit')).toEqual(['0.236'])
+      expect(linesOf(rows, cash, 'credit')).toEqual([])
+      expect(debitOf(rows, giftCard)).toBe('0.000')
+      expect(creditOf(rows, giftCard)).toBe('0.000')
+
+      const giftCardRows = await giftCardSaleVoucherRows(saleId)
+      expect(giftCardRows.length).toBeGreaterThan(0)
+      expect(sumColumn(giftCardRows, 'debit')).toBe(sumColumn(giftCardRows, 'credit'))
+      expect(linesOf(giftCardRows, cash, 'debit')).toEqual(['10.999'])
+      expect(linesOf(giftCardRows, cash, 'credit')).toEqual([])
+      expect(linesOf(giftCardRows, giftCard, 'debit')).toEqual([])
+      expect(linesOf(giftCardRows, giftCard, 'credit')).toEqual(['10.999'])
+      expect(sumMoney([
+        debitOf(rows, cash),
+        debitOf(giftCardRows, cash),
+      ], 'KWD')).toBe('11.235')
+    })
+
+    it('retains the 0.236 cash-only overpayment on a mixed gift-card sale', async () => {
+      const response = await requestCustomerSale(12.999, {
+        amountPaid: 13.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        cartItems: mixedCartItems,
+      })
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await saleRecord(saleId)).toMatchObject({ changeAmount: '0.000' })
+      const rows = await saleVoucherRows(saleId)
+      const { receivable, advance, cash, giftCard } = KWD_LEDGER.accounts
+      expect(sumColumn(rows, 'debit')).toBe(sumColumn(rows, 'credit'))
+      expect(netOf(rows, receivable)).toBe('0.000')
+      expect(debitOf(rows, advance)).toBe('0.000')
+      expect(linesOf(rows, advance, 'credit')).toEqual(['0.236'])
+      expect(linesOf(rows, cash, 'debit')).toEqual(['2.236'])
+      expect(linesOf(rows, cash, 'credit')).toEqual([])
+
+      const giftCardRows = await giftCardSaleVoucherRows(saleId)
+      expect(giftCardRows.length).toBeGreaterThan(0)
+      expect(sumColumn(giftCardRows, 'debit')).toBe(sumColumn(giftCardRows, 'credit'))
+      expect(linesOf(giftCardRows, cash, 'debit')).toEqual(['10.999'])
+      expect(linesOf(giftCardRows, cash, 'credit')).toEqual([])
+      expect(linesOf(giftCardRows, giftCard, 'debit')).toEqual([])
+      expect(linesOf(giftCardRows, giftCard, 'credit')).toEqual(['10.999'])
+      expect(sumMoney([
+        debitOf(rows, cash),
+        debitOf(giftCardRows, cash),
+      ], 'KWD')).toBe('13.235')
+
+      expect(await creditPaymentRows(saleId)).toEqual([])
+      const wallet = await walletRowsOfSale(saleId)
+      expect(wallet.filter((row) => row.type === 'use')).toEqual([])
+      expect(wallet).toEqual([
+        { type: 'overpayment', amount: '0.236', balanceAfter: '15.236' },
+      ])
+      expect(await customerBalanceOf()).toBe('15.236')
+
+      const cards = await issuedGiftCardsOfSale(saleId)
+      expect(cards).toHaveLength(1)
+      expect(cards[0]).toMatchObject({
+        initialBalance: '10.999',
+        currentBalance: '10.999',
+      })
+    })
+
+    it('retains the mixed gift-card excess when auto-posting is off and writes no ledger entries', async () => {
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: false })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+
+      const response = await requestCoreMixedSale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await creditPaymentRows(saleId)).toEqual([
+        { method: 'credit', amount: '2.000', appliedAmount: '2.000' },
+      ])
+      expect(await customerBalanceOf()).toBe('13.236')
+
+      const cards = await issuedGiftCardsOfSale(saleId)
+      expect(cards).toHaveLength(1)
+      expect(cards[0]).toMatchObject({
+        initialBalance: '10.999',
+        currentBalance: '10.999',
+      })
+
+      const glRows = await withoutTenant((tx) => tx
+        .select()
+        .from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, KWD_TENANT_ID)))
+      expect(glRows).toHaveLength(0)
+    })
+
+    it('rolls back the mixed gift-card sale when the Customer Advances account is missing', async () => {
+      await withoutTenant((tx) => tx.update(schema.accountingSettings)
+        .set({ autoPostSales: true, defaultAdvanceReceivedAccountId: null })
+        .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId)))
+
+      const before = await tenantSnapshot(KWD_TENANT_ID)
+      expect(before.sales).toHaveLength(0)
+      expect(before.payments).toHaveLength(0)
+      expect(before.customerCreditTransactions).toHaveLength(0)
+      expect(before.giftCards).toHaveLength(0)
+      expect(before.glEntries).toHaveLength(0)
+      expect(before.idempotencyKeys).toHaveLength(0)
+
+      const response = await requestCustomerSale(12.999, {
+        amountPaid: 13.235,
+        creditAmount: 0,
+        addOverpaymentToCredit: true,
+        cartItems: mixedCartItems,
+      }, randomUUID())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'GL_ACCOUNTS_MISSING' })
+      expect(await tenantSnapshot(KWD_TENANT_ID)).toEqual(before)
+      expect(await customerBalanceOf()).toBe('15.000')
+    })
+
+    it('keeps a tenant A mixed gift-card sale away from every tenant B row', async () => {
+      const beforeB = await tenantSnapshot(SAR_TENANT_ID)
+      expect(beforeB.sales).toHaveLength(0)
+      expect(beforeB.payments).toHaveLength(0)
+      expect(beforeB.customerCreditTransactions).toHaveLength(0)
+      expect(beforeB.giftCards).toHaveLength(0)
+      expect(beforeB.glEntries).toHaveLength(0)
+      expect(beforeB.idempotencyKeys).toHaveLength(0)
+      expect(await customerBalanceOf(SAR_CUSTOMER_ID)).toBe('25.000')
+
+      const response = await requestCoreMixedSale(randomUUID())
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+
+      expect(await creditPaymentRows(saleId)).toEqual([
+        { method: 'credit', amount: '2.000', appliedAmount: '2.000' },
+      ])
+      expect(await customerBalanceOf()).toBe('13.236')
+      expect(await customerBalanceOf(SAR_CUSTOMER_ID)).toBe('25.000')
+      expect(await tenantSnapshot(SAR_TENANT_ID)).toEqual(beforeB)
+    })
+
+    it('voids the mixed gift-card sale: restores credit, closes the card and reverses both vouchers', async () => {
+      const response = await requestCoreMixedSale()
+      expect(response.status).toBe(200)
+      const { id: saleId } = (await response.json()) as { id: string }
+      expect(await customerBalanceOf()).toBe('13.236')
+
+      const voidResponse = await voidSale(
+        new NextRequest('http://localhost/api/sales', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ voidReason: 'Test void' }),
+        }),
+        { params: Promise.resolve({ id: saleId }) },
+      )
+      expect(voidResponse.status).toBe(200)
+      expect(await customerBalanceOf()).toBe('15.000')
+
+      const cards = await issuedGiftCardsOfSale(saleId)
+      expect(cards).toHaveLength(1)
+      expect(cards[0].status).toBe('inactive')
+
+      await expectVoucherNetZero('sale', saleId)
+      await expectVoucherNetZero('gift_card_sale', saleId)
     })
   })
 })
