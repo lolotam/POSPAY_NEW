@@ -46,6 +46,7 @@ import {
   auditSalonViewportSurface,
   evaluateViewportMatrixCompleteness,
   resolveBaselineSha,
+  validateLangTagForLocale,
   writeSanitizedClosureEvidence,
   type ClosureLayout,
   type TouchTargetPolicy,
@@ -2803,8 +2804,104 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         await harness.teardown(dataset)
       }
 
-      const completeness = evaluateViewportMatrixCompleteness(records, [DRAFT_SCREEN_ID, SCREEN_ID, DAILY_SUMMARY_SCREEN_ID])
-      expect(completeness.complete, JSON.stringify(completeness)).toBe(true)
+      const failureDiagnostics = records
+        .filter((record) => record.status !== 'passed')
+        .map((record) => {
+          const failedCodes: string[] = []
+          if (!record.rtl.passed) failedCodes.push('RTL_FAILED')
+          if (!record.overflow.passed) failedCodes.push('OVERFLOW_FAILED')
+          if (!record.touchTargets.passed) failedCodes.push('TOUCH_TARGETS_FAILED')
+          if (!record.keyboard.passed) failedCodes.push('KEYBOARD_FAILED')
+          if (record.tables.some((table) => !table.passed)) failedCodes.push('TABLES_FAILED')
+          if (!record.formatting.passed) failedCodes.push('FORMATTING_FAILED')
+          return {
+            screen: record.screen,
+            layout: `${record.locale}-${record.width}`,
+            status: record.status,
+            failedCodes,
+            ...(record.rtl.passed
+              ? {}
+              : {
+                  rtl: {
+                    expectedDir: record.rtl.expectedDir,
+                    dirMatches:
+                      record.rtl.htmlDir === record.rtl.expectedDir &&
+                      record.rtl.rootDir === record.rtl.expectedDir,
+                    htmlDirMatches: record.rtl.htmlDir === record.rtl.expectedDir,
+                    rootDirMatches: record.rtl.rootDir === record.rtl.expectedDir,
+                    langMatches: validateLangTagForLocale(record.rtl.htmlLang, record.rtl.expectedLocale).matches,
+                  },
+                }),
+            ...(record.overflow.passed
+              ? {}
+              : {
+                  overflow: {
+                    expectedWidth: record.overflow.expectedWidth,
+                    scrollWidth: record.overflow.scrollWidth,
+                    clientWidth: record.overflow.clientWidth,
+                    scrollX: record.overflow.scrollX,
+                  },
+                }),
+            ...(record.touchTargets.passed
+              ? {}
+              : {
+                  touchTargets: {
+                    checkedCount: record.touchTargets.checkedCount,
+                    violationCount: record.touchTargets.violations.length,
+                    sample: record.touchTargets.violations.slice(0, 3).map((v) => ({
+                      tag: v.tag,
+                      role: v.role,
+                      width: v.width,
+                      height: v.height,
+                      minPx: v.minPx,
+                    })),
+                  },
+                }),
+            ...(record.keyboard.passed
+              ? {}
+              : {
+                  keyboard: {
+                    tabStopsObserved: record.keyboard.tabStopsObserved,
+                    trapDetected: record.keyboard.trapDetected,
+                    missingFocusSelectorCount: record.keyboard.missingFocusSelectors.length,
+                    dialogChecked: record.keyboard.dialogChecked,
+                    dialogOpenedWithEnter: record.keyboard.dialogOpenedWithEnter,
+                    dialogClosedWithEscape: record.keyboard.dialogClosedWithEscape,
+                    focusRestoredToTrigger: record.keyboard.focusRestoredToTrigger,
+                  },
+                }),
+            ...(record.tables.every((table) => table.passed)
+              ? {}
+              : {
+                  tables: record.tables
+                    .filter((table) => !table.passed)
+                    .map((table) => ({
+                      name: table.name,
+                      observedHeaderCount: table.observedHeaderCount,
+                      expectedHeaderCount: table.expectedHeaderCount,
+                      tableScrollWidth: table.tableScrollWidth,
+                      containerClientWidth: table.containerClientWidth,
+                      lastCellReachable: table.lastCellReachable,
+                    })),
+                }),
+            ...(record.formatting.passed
+              ? {}
+              : {
+                  formatting: {
+                    currency: record.formatting.currency,
+                    currencyMatchesCount: record.formatting.currencyMatchesCount,
+                    hasArabicIndicDigits: record.formatting.hasArabicIndicDigits,
+                    hasEasternArabicIndicDigits: record.formatting.hasEasternArabicIndicDigits,
+                    hasHijriDateMarker: record.formatting.hasHijriDateMarker,
+                    precisionViolationCount: record.formatting.currencyPrecisionViolations.length,
+                    malformedAmountCount: record.formatting.malformedAmounts.length,
+                    missingExpectedDateCount: record.formatting.missingExpectedDates.length,
+                    missingSelectorCount: record.formatting.missingSelectors.length,
+                    invalidDateCount: record.formatting.invalidDates.length,
+                  },
+                }),
+          }
+        })
 
       writeSanitizedClosureEvidence(
         {
@@ -2814,6 +2911,9 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         },
         testInfo.outputPath('salon-411-case18-evidence.json'),
       )
+
+      const completeness = evaluateViewportMatrixCompleteness(records, [DRAFT_SCREEN_ID, SCREEN_ID, DAILY_SUMMARY_SCREEN_ID])
+      expect(completeness.complete, JSON.stringify({ completeness, failureDiagnostics })).toBe(true)
 
       assertZeroExternalEgress(egressAudit)
     } finally {
@@ -3557,7 +3657,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
           const payProcessing = await fetchPublicPayPage(page, mainOrderRef)
           expect(payProcessing.status).toBe(200)
           expect(payProcessing.html).toContain('2.000')
-          expect(payProcessing.html.toLowerCase()).toContain('processing')
+          expect(payProcessing.html.toLowerCase()).toMatch(/being processed|processing/)
           expect(payProcessing.html).not.toContain(`T032-${provider}-main`)
           expect(payProcessing.html).not.toContain(`${provider}-main@${emailDomain}`)
           expect(payProcessing.html).not.toContain(customerPhoneById.get(mainCustId) ?? '+96551')

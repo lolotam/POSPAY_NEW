@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import http from 'node:http'
 import bcrypt from 'bcryptjs'
 import pg from 'pg'
 import {
@@ -17,6 +18,7 @@ import type { UserRole } from '../../../src/lib/auth/roles'
 import { utcPostgresConfig } from '../../../src/lib/db/utc-postgres.cjs'
 import {
   assertClosureRuntimeReady,
+  assertLoopbackAuthCookieHeaders,
   resolveSalonClosureBoundary,
   verifyClosureDatabasePreflight,
   type SalonClosureIsolationBoundary,
@@ -666,35 +668,94 @@ type EgressRouteErrorCode =
   | 'EGRESS_BLOCKED'
   | 'ROUTE_FETCH_ERROR'
 
+function getErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string') {
+      return code.toLowerCase()
+    }
+  }
+  return ''
+}
+
+function primaryErrorSummary(error: Error): string {
+  const raw = typeof error.message === 'string' ? error.message : ''
+  const beforeCallLog = raw.split(/\r?\n\s*Call log:/i)[0] ?? raw
+  const firstLine = beforeCallLog.split(/\r?\n/)[0] ?? ''
+  return firstLine.replace(/https?:\/\/\S+/gi, '').trim().toLowerCase()
+}
+
 function classifyEgressErrorCode(error: unknown): EgressRouteErrorCode {
   if (!(error instanceof Error)) {
     return 'ROUTE_FETCH_ERROR'
   }
   const name = typeof error.name === 'string' ? error.name.toLowerCase() : ''
-  const message = typeof error.message === 'string' ? error.message.toLowerCase() : ''
+  const code = getErrorCode(error)
+  const summary = primaryErrorSummary(error)
 
-  if (name === 'timeouterror' || /timeout|timed out/.test(message)) {
-    return 'TIMEOUT'
-  }
-  if (name === 'aborterror' || /abort|cancel/.test(message)) {
-    return 'ABORTED'
-  }
-  if (/target closed|context closed|page closed|browser has been closed/.test(message)) {
-    return 'TARGET_CLOSED'
-  }
-  if (/econnrefused|err_connection_refused/.test(message)) {
-    return 'CONNECTION_REFUSED'
-  }
-  if (/econnreset|err_connection_reset|socket hang up/.test(message)) {
-    return 'CONNECTION_RESET'
-  }
-  if (/closure_egress_blocked|closure_provider_mock_blocked/.test(message)) {
+  if (/closure_egress_blocked|closure_provider_mock_blocked/.test(summary)) {
     return 'EGRESS_BLOCKED'
   }
-  if (/enotfound|err_name_not_resolved|err_failed|network/.test(message)) {
+  if (code === 'econnrefused' || /\b(?:econnrefused|err_connection_refused)\b/.test(summary)) {
+    return 'CONNECTION_REFUSED'
+  }
+  if (
+    code === 'econnreset' ||
+    /\b(?:econnreset|err_connection_reset)\b|socket hang up/.test(summary)
+  ) {
+    return 'CONNECTION_RESET'
+  }
+  if (
+    name === 'timeouterror' ||
+    code === 'etimedout' ||
+    /\b(?:timeout|timed out|etimedout)\b/.test(summary)
+  ) {
+    return 'TIMEOUT'
+  }
+  if (
+    code === 'target_closed' ||
+    /target page, context or browser has been closed|target closed|context closed|page closed|browser has been closed/.test(
+      summary,
+    )
+  ) {
+    return 'TARGET_CLOSED'
+  }
+  if (
+    name === 'aborterror' ||
+    code === 'econnaborted' ||
+    code === 'err_aborted' ||
+    /\b(?:net::err_aborted|request\s+was\s+aborted|request\s+aborted|navigation\s+was\s+aborted|navigation\s+aborted|the\s+operation\s+was\s+aborted|operation\s+was\s+aborted|route\s+is\s+already\s+handled|route\s+is\s+not\s+available)\b/.test(
+      summary,
+    )
+  ) {
+    return 'ABORTED'
+  }
+  if (
+    code === 'enotfound' ||
+    /\b(?:enotfound|err_name_not_resolved|err_failed)\b|\bnetwork\b/.test(summary)
+  ) {
     return 'DNS_OR_NETWORK'
   }
   return 'ROUTE_FETCH_ERROR'
+}
+
+function isBenignEgressTeardownError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false
+  }
+  const name = typeof error.name === 'string' ? error.name.toLowerCase() : ''
+  const code = getErrorCode(error)
+  const summary = primaryErrorSummary(error)
+  return (
+    code === 'target_closed' ||
+    /target page, context or browser has been closed|target closed|context closed|page closed|browser has been closed|route is already handled|route is not available/.test(
+      summary,
+    ) ||
+    name === 'aborterror' ||
+    /\b(?:net::err_aborted|request\s+was\s+aborted|request\s+aborted|navigation\s+was\s+aborted|navigation\s+aborted|the\s+operation\s+was\s+aborted|aborted\s+by\s+the\s+user)\b/.test(
+      summary,
+    )
+  )
 }
 
 function buildCompanyBlueprint(
@@ -1754,6 +1815,153 @@ function mapWsOriginToHttp(rawUrl: string): string | null {
 
 const MAX_ROUTE_REDIRECTS = 10
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
+const STATIC_FORWARD_REQUEST_HEADERS = [
+  'accept',
+  'if-none-match',
+  'if-modified-since',
+  'range',
+] as const
+
+function fetchLoopbackStaticRaw(
+  url: URL,
+  method: 'GET' | 'HEAD',
+  requestHeaders: Record<string, string>,
+  timeoutMs: number,
+  closeTargets: readonly (Page | BrowserContext)[],
+): Promise<{ readonly status: number; readonly headers: Record<string, string>; readonly body: Buffer }> {
+  return new Promise<{
+    readonly status: number
+    readonly headers: Record<string, string>
+    readonly body: Buffer
+  }>((resolve, reject) => {
+    const hostname =
+      url.hostname.startsWith('[') && url.hostname.endsWith(']')
+        ? url.hostname.slice(1, -1)
+        : url.hostname
+    const port = url.port !== '' ? Number(url.port) : 80
+    const outHeaders: Record<string, string> = { 'accept-encoding': 'identity' }
+    for (const [key, value] of Object.entries(requestHeaders)) {
+      const lowerKey = key.toLowerCase()
+      if ((STATIC_FORWARD_REQUEST_HEADERS as readonly string[]).includes(lowerKey)) {
+        outHeaders[lowerKey] = value
+      }
+    }
+
+    let settled = false
+    const closeListeners: Array<{ target: Page | BrowserContext; onClose: () => void }> = []
+    const cleanup = () => {
+      for (const entry of closeListeners) {
+        if ('mainFrame' in entry.target) {
+          entry.target.off('close', entry.onClose)
+        } else {
+          entry.target.off('close', entry.onClose)
+        }
+      }
+      closeListeners.length = 0
+    }
+    const settle = (value: {
+      readonly status: number
+      readonly headers: Record<string, string>
+      readonly body: Buffer
+    }) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(value)
+    }
+    const fail = (error: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+
+    const req = http.request(
+      {
+        hostname,
+        port,
+        path: `${url.pathname}${url.search}`,
+        method,
+        headers: outHeaders,
+      },
+      (res) => {
+        const status = res.statusCode ?? 502
+        const flatHeaders: Record<string, string> = {}
+        for (const [rawKey, rawValue] of Object.entries(res.headers)) {
+          if (rawValue === undefined) continue
+          const lowerKey = rawKey.toLowerCase()
+          if (HOP_BY_HOP_RESPONSE_HEADERS.has(lowerKey)) continue
+          if (Array.isArray(rawValue)) {
+            flatHeaders[lowerKey] =
+              lowerKey === 'set-cookie' ? rawValue.join('\n') : rawValue.join(', ')
+          } else {
+            flatHeaders[lowerKey] = String(rawValue)
+          }
+        }
+        if (
+          (status >= 300 && status < 400 && status !== 304) ||
+          method === 'HEAD' ||
+          status === 204 ||
+          status === 304
+        ) {
+          res.resume()
+          settle({ status, headers: flatHeaders, body: Buffer.alloc(0) })
+          return
+        }
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+        })
+        res.on('error', fail)
+        res.on('aborted', () =>
+          fail(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })),
+        )
+        res.on('close', () => {
+          if (!settled && !res.complete) {
+            fail(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))
+          }
+        })
+        res.on('end', () => {
+          const body = Buffer.concat(chunks)
+          flatHeaders['content-length'] = String(body.byteLength)
+          settle({ status, headers: flatHeaders, body })
+        })
+      },
+    )
+
+    for (const target of new Set(closeTargets)) {
+      const onClose = () => {
+        req.destroy(
+          Object.assign(new Error('Target page, context or browser has been closed'), {
+            code: 'TARGET_CLOSED',
+          }),
+        )
+      }
+      if ('mainFrame' in target) {
+        target.once('close', onClose)
+      } else {
+        target.once('close', onClose)
+      }
+      closeListeners.push({ target, onClose })
+    }
+    req.setTimeout(timeoutMs, () =>
+      req.destroy(Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' })),
+    )
+    req.on('error', fail)
+    req.end()
+  })
+}
 
 function omitHeadersCaseInsensitive(
   headers: Record<string, string>,
@@ -1883,11 +2091,80 @@ export async function installLoopbackEgressGuard(
       return
     }
 
+    const initialMethod = request.method().toUpperCase()
+    const isLoopbackNextStatic =
+      (initialMethod === 'GET' || initialMethod === 'HEAD') &&
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '[::1]') &&
+      parsed.pathname.startsWith('/_next/static/') &&
+      !/%(?:2e|2f|5c)|\\/i.test(parsed.pathname)
+    if (isLoopbackNextStatic) {
+      const staticMethod: 'GET' | 'HEAD' = initialMethod === 'HEAD' ? 'HEAD' : 'GET'
+      const closeTargets: (Page | BrowserContext)[] = [target]
+      if (sourcePage && sourcePage !== target) {
+        closeTargets.push(sourcePage)
+      }
+      try {
+        const staticRes = await fetchLoopbackStaticRaw(
+          parsed,
+          staticMethod,
+          request.headers(),
+          30_000,
+          closeTargets,
+        )
+        if (staticRes.status >= 300 && staticRes.status < 400 && staticRes.status !== 304) {
+          const location0 = staticRes.headers.location
+          if (
+            !REDIRECT_STATUSES.has(staticRes.status) ||
+            typeof location0 !== 'string' ||
+            location0.trim() === ''
+          ) {
+            await route.abort('failed')
+            return
+          }
+          let resolved0: URL | null = null
+          try {
+            resolved0 = new URL(location0, parsed.toString())
+          } catch {
+            resolved0 = null
+          }
+          if (!resolved0 || !allowed.has(resolved0.origin)) {
+            recordEgressEvent(
+              audit,
+              initialMethod,
+              resolved0 ? resolved0.toString() : location0,
+              request.resourceType(),
+              false,
+              sourcePage,
+            )
+            await route.abort('blockedbyclient')
+            return
+          }
+        } else {
+          await route.fulfill({
+            status: staticRes.status,
+            headers: staticRes.headers,
+            body: staticRes.body,
+          })
+          return
+        }
+      } catch (error) {
+        if (!isBenignEgressTeardownError(error)) {
+          console.error(
+            `[salon-closure:egress-guard] ${request.method()} ${parsed.origin}${sanitizeEgressPathname(parsed.pathname)} (${request.resourceType()}) failed: ${classifyEgressErrorCode(error)}`,
+          )
+          await route.abort('failed').catch(() => undefined)
+        }
+        return
+      }
+    }
+
     const crossOriginContexts: APIRequestContext[] = []
     let initialResponse: APIResponse | null = null
     let initialFulfilled = false
     try {
-      const initialMethod = request.method().toUpperCase()
       initialResponse = await route.fetch({ maxRedirects: 0, timeout: 120_000 })
       const initialStatus = initialResponse.status()
 
@@ -2085,13 +2362,15 @@ export async function installLoopbackEgressGuard(
         })
       }
     } catch (error) {
-      console.error(
-        `[salon-closure:egress-guard] ${request.method()} ${parsed.origin}${sanitizeEgressPathname(parsed.pathname)} (${request.resourceType()}) failed: ${classifyEgressErrorCode(error)}`,
-      )
+      if (!isBenignEgressTeardownError(error)) {
+        console.error(
+          `[salon-closure:egress-guard] ${request.method()} ${parsed.origin}${sanitizeEgressPathname(parsed.pathname)} (${request.resourceType()}) failed: ${classifyEgressErrorCode(error)}`,
+        )
+        await route.abort('failed').catch(() => undefined)
+      }
       if (initialResponse && !initialFulfilled) {
         await initialResponse.dispose().catch(() => undefined)
       }
-      await route.abort('failed').catch(() => undefined)
     } finally {
       for (const ctx of crossOriginContexts) {
         await ctx.dispose().catch(() => undefined)
@@ -2321,6 +2600,21 @@ async function fetchAndVerifySession(
   }
 }
 
+function deriveGatewayAppOrigin(baseURL: string): string {
+  const parsed = new URL(baseURL)
+  if (parsed.hostname === '127.0.0.1' && parsed.port !== '') {
+    return 'http://localhost:' + parsed.port
+  }
+  return parsed.origin
+}
+
+function extractSetCookieHeaders(res: APIResponse): string[] {
+  return res
+    .headersArray()
+    .filter((h) => h.name.toLowerCase() === 'set-cookie')
+    .map((h) => h.value)
+}
+
 /**
  * Sets `pp_locale` cookie, logs in as `persona` through the NextAuth CSRF
  * credentials callback using `isolatedApiRequest`, verifies `/api/auth/session`
@@ -2344,6 +2638,9 @@ export async function loginAsSalonPersona(
     },
   ])
 
+  const existingCsrfCookies = (await page.context().cookies(baseURL)).filter(
+    (cookie) => cookie.name === 'company-auth.csrf-token',
+  )
   const csrfResponse = await isolatedApiRequest(
     page.request,
     'GET',
@@ -2354,6 +2651,19 @@ export async function loginAsSalonPersona(
   if (!csrfResponse.ok()) {
     throw new Error(`Failed to fetch CSRF token (HTTP ${csrfResponse.status()}).`)
   }
+  const gatewayAppOrigin = deriveGatewayAppOrigin(baseURL)
+  const invalidExistingCookie = existingCsrfCookies.find(
+    (cookie) => cookie.secure === true || cookie.domain.startsWith('.'),
+  )
+  if (invalidExistingCookie) {
+    throw new Error(
+      `Next.js server reused a non-host-only or Secure "company-auth.csrf-token" cookie on loopback HTTP (build baked a non-localhost NEXT_PUBLIC_BASE_DOMAIN, causing MissingCSRF on SALON_CLOSURE_APP_MODE=start). Rebuild with NEXT_PUBLIC_APP_URL=${gatewayAppOrigin} NEXT_PUBLIC_BASE_DOMAIN=localhost.`,
+    )
+  }
+  const csrfSetCookies = extractSetCookieHeaders(csrfResponse)
+  assertLoopbackAuthCookieHeaders(csrfSetCookies, gatewayAppOrigin, {
+    requireCsrfCookie: existingCsrfCookies.length === 0,
+  })
   const csrfPayload = (await csrfResponse.json()) as { csrfToken?: string }
   if (!csrfPayload.csrfToken) {
     throw new Error('CSRF token missing from /api/auth/csrf response.')
@@ -2549,6 +2859,11 @@ export async function verifyDenialPathsBeforePositiveJourney(
     if (csrfRes.status() !== 200) {
       throw new Error(`App readiness check GET /api/auth/csrf returned HTTP ${csrfRes.status()}.`)
     }
+    assertLoopbackAuthCookieHeaders(
+      extractSetCookieHeaders(csrfRes),
+      deriveGatewayAppOrigin(baseURL),
+    )
+    await csrfRes.dispose().catch(() => undefined)
 
     const unauthRoutes = [
       `/api/service-appointments?day=${kuwaitToday}&branchId=${dataset.companyA.branches.east.id}`,

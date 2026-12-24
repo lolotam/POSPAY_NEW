@@ -90,7 +90,6 @@ export interface OverflowCheckResult {
 export interface TouchTargetViolation {
   readonly tag: string
   readonly role: string | null
-  readonly testId: string | null
   readonly labelHint: string
   readonly width: number
   readonly height: number
@@ -616,6 +615,9 @@ export async function checkTouchTargets(
 
   const raw = await page.evaluate(
     ({ rootSel, controlSel, excludeList, minPx }) => {
+      const ALLOWED_TAGS = ['a', 'button', 'input', 'select', 'textarea', 'summary', 'div', 'span', 'li', 'label', 'tr', 'td', 'th', 'section', 'nav', 'header', 'main', 'footer', 'form', 'fieldset', 'legend', 'details', 'dialog', 'table']
+      const ALLOWED_ROLES = ['button', 'link', 'tab', 'switch', 'checkbox', 'radio', 'combobox', 'menuitem', 'option', 'slider', 'textbox', 'spinbutton', 'searchbox', 'listbox', 'menu', 'menubar', 'tablist', 'tabpanel', 'dialog', 'alertdialog', 'gridcell', 'row', 'treeitem']
+      const ALLOWED_INPUT_TYPES = ['text', 'email', 'password', 'number', 'tel', 'url', 'search', 'date', 'month', 'week', 'time', 'datetime-local', 'checkbox', 'radio', 'range', 'file', 'submit', 'reset', 'button', 'color', 'hidden']
       const root = rootSel ? document.querySelector(rootSel) : document.body
       if (!root) {
         return {
@@ -625,7 +627,6 @@ export async function checkTouchTargets(
           violations: [] as Array<{
             tag: string
             role: string | null
-            testId: string | null
             labelHint: string
             width: number
             height: number
@@ -653,7 +654,6 @@ export async function checkTouchTargets(
       const violations: Array<{
         tag: string
         role: string | null
-        testId: string | null
         labelHint: string
         width: number
         height: number
@@ -663,23 +663,46 @@ export async function checkTouchTargets(
       for (const el of nodes) {
         if (excludeList.some((sel) => el.matches(sel) || el.closest(sel) !== null)) continue
         if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') continue
+        if (el.closest('[hidden]') !== null) continue
         const style = window.getComputedStyle(el)
-        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+        if (
+          style.display === 'none' ||
+          style.visibility === 'hidden' ||
+          style.visibility === 'collapse' ||
+          Number.parseFloat(style.opacity) === 0
+        ) {
           continue
         }
         const rect = el.getBoundingClientRect()
         if (rect.width <= 0 || rect.height <= 0) continue
+        const isVisuallyHiddenSrOnly =
+          style.position === 'absolute' &&
+          style.overflow === 'hidden' &&
+          rect.width <= 1 &&
+          rect.height <= 1 &&
+          (/^rect\(\s*0(?:px)?[,\s]+0(?:px)?[,\s]+0(?:px)?[,\s]+0(?:px)?\s*\)$/i.test(style.clip) ||
+            style.clipPath === 'inset(50%)')
+        if (isVisuallyHiddenSrOnly) continue
 
         checkedCount += 1
         if (rect.width < minPx || rect.height < minPx) {
-          const ariaLabel = el.getAttribute('aria-label') ?? ''
-          const id = el.id ? `#${el.id}` : ''
-          const textHint = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ? id : (el.textContent ?? '')
+          const rawTag = el.tagName.toLowerCase()
+          const tag = ALLOWED_TAGS.includes(rawTag) ? rawTag : 'element'
+          const rawRole = (el.getAttribute('role') ?? '').trim().toLowerCase()
+          const safeRole = ALLOWED_ROLES.includes(rawRole) ? rawRole : null
+          const rawType =
+            rawTag === 'input' ? (el.getAttribute('type') ?? 'text').trim().toLowerCase() : ''
+          const safeInputType =
+            rawTag === 'input' ? (ALLOWED_INPUT_TYPES.includes(rawType) ? rawType : 'other') : ''
+          const structuralKind = safeInputType
+            ? `${tag}[type=${safeInputType}]`
+            : safeRole
+              ? `${tag}[role=${safeRole}]`
+              : tag
           violations.push({
-            tag: el.tagName.toLowerCase(),
-            role: el.getAttribute('role'),
-            testId: el.getAttribute('data-testid'),
-            labelHint: ariaLabel || textHint || id || el.tagName.toLowerCase(),
+            tag,
+            role: safeRole,
+            labelHint: structuralKind,
             width: Math.round(rect.width * 10) / 10,
             height: Math.round(rect.height * 10) / 10,
           })
@@ -699,8 +722,7 @@ export async function checkTouchTargets(
   const sanitizedViolations: TouchTargetViolation[] = raw.violations.map((item) => ({
     tag: item.tag,
     role: item.role,
-    testId: item.testId,
-    labelHint: sanitizeText(item.labelHint, 48),
+    labelHint: item.labelHint,
     width: item.width,
     height: item.height,
     minPx: rule.minPx,
@@ -708,13 +730,13 @@ export async function checkTouchTargets(
 
   let reason: string | null = null
   if (raw.rootMissing) {
-    reason = `Touch target root selector "${options.rootSelector}" was not found.`
+    reason = 'TOUCH_TARGETS_ROOT_MISSING: touch target root selector was not found.'
   } else if (raw.rootHidden) {
-    reason = `Touch target root selector "${options.rootSelector ?? 'body'}" is not visible.`
+    reason = 'TOUCH_TARGETS_ROOT_HIDDEN: touch target root is not visible.'
   } else if (raw.checkedCount < minExpectedControls) {
-    reason = `Expected at least ${minExpectedControls} visible interactive control(s), checked ${raw.checkedCount}.`
+    reason = `TOUCH_TARGETS_MIN_CONTROLS: expected at least ${minExpectedControls}, observed ${raw.checkedCount}.`
   } else if (sanitizedViolations.length > 0) {
-    reason = `Found ${sanitizedViolations.length} interactive control(s) smaller than ${rule.minPx}px.`
+    reason = `TOUCH_TARGETS_TOO_SMALL: ${sanitizedViolations.length} control(s) smaller than ${rule.minPx}px.`
   }
 
   return {
@@ -756,70 +778,173 @@ export async function checkKeyboardNavigation(
   let trapDetected = false
   let reason: string | null = null
 
-  const activeSignature = async (): Promise<string> =>
+  const activeFocusState = async (): Promise<{
+    readonly sig: string
+    readonly kind: string
+    readonly maxInternalStops: number
+  }> =>
     page.evaluate(() => {
+      const ALLOWED_TAGS = ['a', 'button', 'input', 'select', 'textarea', 'summary', 'div', 'span', 'li', 'label', 'tr', 'td', 'th', 'section', 'nav', 'header', 'main', 'footer', 'form', 'fieldset', 'legend', 'details', 'dialog', 'table']
+      const ALLOWED_ROLES = ['button', 'link', 'tab', 'switch', 'checkbox', 'radio', 'combobox', 'menuitem', 'option', 'slider', 'textbox', 'spinbutton', 'searchbox', 'listbox', 'menu', 'menubar', 'tablist', 'tabpanel', 'dialog', 'alertdialog', 'gridcell', 'row', 'treeitem']
+      const ALLOWED_INPUT_TYPES = ['text', 'email', 'password', 'number', 'tel', 'url', 'search', 'date', 'month', 'week', 'time', 'datetime-local', 'checkbox', 'radio', 'range', 'file', 'submit', 'reset', 'button', 'color', 'hidden']
       const el = document.activeElement
-      if (!el || el === document.body || el === document.documentElement) return 'BODY'
-      const tag = el.tagName.toLowerCase()
+      if (!el || el === document.body || el === document.documentElement) {
+        return { sig: 'BODY', kind: 'BODY', maxInternalStops: 1 }
+      }
+      const rawTag = el.tagName.toLowerCase()
+      const tag = ALLOWED_TAGS.includes(rawTag) ? rawTag : 'element'
+      const rawRole = (el.getAttribute('role') ?? '').trim().toLowerCase()
+      const safeRole = ALLOWED_ROLES.includes(rawRole) ? rawRole : null
+      const rawType =
+        rawTag === 'input' ? (el.getAttribute('type') ?? 'text').trim().toLowerCase() : ''
+      const safeInputType =
+        rawTag === 'input' ? (ALLOWED_INPUT_TYPES.includes(rawType) ? rawType : 'other') : ''
+      const structuralKind = safeInputType
+        ? `${tag}[type=${safeInputType}]`
+        : safeRole
+          ? `${tag}[role=${safeRole}]`
+          : tag
+      const kind = structuralKind
       const id = el.id ? `#${el.id}` : ''
       const testId = el.getAttribute('data-testid') ? `[data-testid=${el.getAttribute('data-testid')}]` : ''
       const role = el.getAttribute('role') ? `[role=${el.getAttribute('role')}]` : ''
       const rect = el.getBoundingClientRect()
-      return `${tag}${id}${testId}${role}@${Math.round(rect.x)},${Math.round(rect.y)}`
+      const sig = `${rawTag}${id}${testId}${role}@${Math.round(rect.x)},${Math.round(rect.y)}`
+      let maxInternalStops = 1
+      if (rawTag === 'input') {
+        if (safeInputType === 'date' || safeInputType === 'month' || safeInputType === 'week') {
+          maxInternalStops = 4
+        } else if (safeInputType === 'time') {
+          maxInternalStops = 5
+        } else if (safeInputType === 'datetime-local') {
+          maxInternalStops = 7
+        }
+      }
+      return { sig, kind, maxInternalStops }
     })
+
+  const recordMatchedFocusSelectors = async (): Promise<void> => {
+    const matched = await page.evaluate((selectors: string[]) => {
+      const el = document.activeElement
+      if (!el || el === document.body || el === document.documentElement) return []
+      return selectors.filter((selector) => {
+        try {
+          return el.matches(selector)
+        } catch {
+          return false
+        }
+      })
+    }, requiredSelectors)
+    for (const selector of matched) {
+      reachedFocusSelectors.add(selector)
+    }
+  }
+
+  const collapsedSignatures: string[] = []
+  const collapsedKinds: string[] = []
+  let consecutiveSameSig = 0
+  let lastFocusState: {
+    readonly sig: string
+    readonly kind: string
+    readonly maxInternalStops: number
+  } | null = null
 
   for (let i = 0; i < maxTabs; i += 1) {
     await page.keyboard.press('Tab')
-    if (requiredSelectors.length > 0) {
-      const matched = await page.evaluate((selectors: string[]) => {
-        const el = document.activeElement
-        if (!el || el === document.body || el === document.documentElement) return []
-        return selectors.filter((selector) => {
-          try {
-            return el.matches(selector)
-          } catch {
-            return false
-          }
-        })
-      }, requiredSelectors)
-      for (const selector of matched) {
-        reachedFocusSelectors.add(selector)
-      }
-    }
-    const sig = await activeSignature()
-    if (sig !== 'BODY' && seenSignatures.length >= 2 && sig === seenSignatures[seenSignatures.length - 1]) {
+    if (requiredSelectors.length > 0) await recordMatchedFocusSelectors()
+    const state = await activeFocusState()
+    const sig = state.sig
+    consecutiveSameSig = sig !== 'BODY' && seenSignatures.length > 0 && sig === seenSignatures[seenSignatures.length - 1] ? consecutiveSameSig + 1 : 1
+    if (sig !== 'BODY' && consecutiveSameSig > state.maxInternalStops) {
       trapDetected = true
-      reason = `Keyboard focus remained stuck on ${sig} after Tab.`
+      reason = `KEYBOARD_TAB_TRAP: focus remained stuck on ${state.kind} after Tab.`
       break
     }
-    const len = seenSignatures.length
+    if (sig === 'BODY') {
+      collapsedSignatures.length = 0
+      collapsedKinds.length = 0
+    } else if (collapsedSignatures[collapsedSignatures.length - 1] !== sig) {
+      collapsedSignatures.push(sig)
+      collapsedKinds.push(state.kind)
+    }
+    const cLen = collapsedSignatures.length
     if (
-      sig !== 'BODY' &&
-      len >= 3 &&
-      sig === seenSignatures[len - 2] &&
-      seenSignatures[len - 1] === seenSignatures[len - 3] &&
-      sig !== seenSignatures[len - 1]
+      cLen >= 4 &&
+      collapsedSignatures[cLen - 1] === collapsedSignatures[cLen - 3] &&
+      collapsedSignatures[cLen - 2] === collapsedSignatures[cLen - 4] &&
+      collapsedSignatures[cLen - 1] !== collapsedSignatures[cLen - 2]
     ) {
       trapDetected = true
-      reason = `Keyboard focus ping-pong trap detected between ${seenSignatures[len - 1]} and ${sig}.`
+      reason = `KEYBOARD_PING_PONG_TRAP: focus cycled between ${collapsedKinds[cLen - 2]} and ${collapsedKinds[cLen - 1]}.`
       break
     }
     seenSignatures.push(sig)
+    lastFocusState = state
   }
 
-  if (!trapDetected && seenSignatures.length >= 2) {
-    const beforeShift = seenSignatures[seenSignatures.length - 1]
-    await page.keyboard.press('Shift+Tab')
-    const afterShift = await activeSignature()
-    if (afterShift === beforeShift && beforeShift !== 'BODY') {
+  if (
+    !trapDetected &&
+    lastFocusState !== null &&
+    lastFocusState.sig !== 'BODY' &&
+    lastFocusState.maxInternalStops > 1
+  ) {
+    const tailState = lastFocusState
+    const remainingExitTabs = Math.max(1, tailState.maxInternalStops - consecutiveSameSig + 1)
+    let exitedTail = false
+    for (let extra = 0; extra < remainingExitTabs; extra += 1) {
+      await page.keyboard.press('Tab')
+      if (requiredSelectors.length > 0) await recordMatchedFocusSelectors()
+      const nextState = await activeFocusState()
+      seenSignatures.push(nextState.sig)
+      lastFocusState = nextState
+      if (nextState.sig !== tailState.sig) {
+        exitedTail = true
+        if (nextState.sig === 'BODY') {
+          collapsedSignatures.length = 0
+          collapsedKinds.length = 0
+        } else if (collapsedSignatures[collapsedSignatures.length - 1] !== nextState.sig) {
+          collapsedSignatures.push(nextState.sig)
+          collapsedKinds.push(nextState.kind)
+          const cLen = collapsedSignatures.length
+          if (
+            cLen >= 4 &&
+            collapsedSignatures[cLen - 1] === collapsedSignatures[cLen - 3] &&
+            collapsedSignatures[cLen - 2] === collapsedSignatures[cLen - 4] &&
+            collapsedSignatures[cLen - 1] !== collapsedSignatures[cLen - 2]
+          ) {
+            trapDetected = true
+            reason = `KEYBOARD_PING_PONG_TRAP: focus cycled between ${collapsedKinds[cLen - 2]} and ${collapsedKinds[cLen - 1]}.`
+          }
+        }
+        break
+      }
+    }
+    if (!exitedTail && !trapDetected) {
       trapDetected = true
-      reason = `Keyboard focus remained stuck on ${afterShift} after Shift+Tab.`
+      reason = `KEYBOARD_TAB_TAIL_TRAP: focus did not exit ${tailState.kind} after Tab.`
+    }
+  }
+
+  if (!trapDetected && seenSignatures.length >= 2 && lastFocusState !== null && lastFocusState.sig !== 'BODY') {
+    const shiftState = lastFocusState
+    const beforeShift = shiftState.sig
+    let afterShift = beforeShift
+    for (let step = 0; step < shiftState.maxInternalStops; step += 1) {
+      await page.keyboard.press('Shift+Tab')
+      afterShift = (await activeFocusState()).sig
+      if (afterShift !== beforeShift) break
+    }
+    if (afterShift === beforeShift) {
+      trapDetected = true
+      reason = `KEYBOARD_SHIFT_TAB_TRAP: focus remained stuck on ${shiftState.kind} after Shift+Tab.`
     }
   }
 
   const tabStopsObserved = new Set(seenSignatures.filter((sig) => sig !== 'BODY')).size
   if (!trapDetected && tabStopsObserved < minExpectedTabStops) {
-    reason = reason ?? `Expected at least ${minExpectedTabStops} distinct keyboard focus stop(s), observed ${tabStopsObserved}.`
+    reason =
+      reason ??
+      `KEYBOARD_MIN_TAB_STOPS: expected at least ${minExpectedTabStops}, observed ${tabStopsObserved}.`
   }
 
   const missingFocusSelectors = requiredSelectors.filter(
@@ -828,7 +953,7 @@ export async function checkKeyboardNavigation(
   if (missingFocusSelectors.length > 0) {
     reason =
       reason ??
-      `Required focus selector(s) were never reached via Tab traversal: ${missingFocusSelectors.join(', ')}.`
+      `KEYBOARD_MISSING_FOCUS_SELECTORS: ${missingFocusSelectors.length} required selector(s) not reached.`
   }
 
   let dialogChecked = false
@@ -857,11 +982,9 @@ export async function checkKeyboardNavigation(
     if (!reachedTrigger) {
       reason =
         reason ??
-        `Dialog trigger ${options.dialogTrigger} was not reached via Tab within ${maxTabs} press(es).`
+        `KEYBOARD_DIALOG_TRIGGER_NOT_REACHED: trigger was not reached via Tab within ${maxTabs} press(es).`
     } else if (await dialog.isVisible()) {
-      reason =
-        reason ??
-        `Dialog ${options.dialogSelector ?? '[role="dialog"]'} was already visible before pressing Enter on ${options.dialogTrigger}.`
+      reason = reason ?? 'KEYBOARD_DIALOG_ALREADY_VISIBLE: dialog was already visible before pressing Enter.'
     } else {
       await page.keyboard.press('Enter')
 
@@ -869,7 +992,7 @@ export async function checkKeyboardNavigation(
         await dialog.waitFor({ state: 'visible', timeout: 5_000 })
         dialogOpenedWithEnter = true
       } catch {
-        reason = reason ?? `Dialog did not open after pressing Enter on ${options.dialogTrigger}.`
+        reason = reason ?? 'KEYBOARD_DIALOG_NOT_OPENED: dialog did not open after pressing Enter.'
       }
 
       if (dialogOpenedWithEnter) {
@@ -878,13 +1001,15 @@ export async function checkKeyboardNavigation(
           await dialog.waitFor({ state: 'hidden', timeout: 5_000 })
           dialogClosedWithEscape = true
         } catch {
-          reason = reason ?? 'Dialog did not close after pressing Escape.'
+          reason = reason ?? 'KEYBOARD_DIALOG_NOT_CLOSED: dialog did not close after pressing Escape.'
         }
 
         if (dialogClosedWithEscape) {
           focusRestoredToTrigger = await trigger.evaluate((el) => document.activeElement === el)
           if (!focusRestoredToTrigger) {
-            reason = reason ?? `Focus was not restored to ${options.dialogTrigger} after closing dialog.`
+            reason =
+              reason ??
+              'KEYBOARD_DIALOG_FOCUS_NOT_RESTORED: focus was not restored to trigger after closing dialog.'
           }
         }
       }
