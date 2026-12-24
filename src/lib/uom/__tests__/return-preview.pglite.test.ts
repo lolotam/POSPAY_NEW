@@ -17,7 +17,7 @@ import {
   type UomTenantFixture,
 } from '@/lib/uom/test-support/fixtures'
 import type { CompanySession } from '@/lib/auth'
-import { basis } from '@/lib/uom/cost'
+import { allocate, basis } from '@/lib/uom/cost'
 import { allocateLineReturnComponents, type ReturnComponentAmounts } from '@/lib/uom/returns'
 
 let mockPool: ReturnType<typeof pgliteAsPool>
@@ -3273,6 +3273,628 @@ describe('US4 FR-050/FR-051/FR-052 return-preview routes (T103 backend)', () => 
         { params: Promise.resolve({ id: pur.purchaseId }) },
       )
       expect(purRes.status).toBe(415)
+    })
+  })
+
+  describe('Codex P2 regressions: purchase allocatedComponents discounts & loyalty component consistency', () => {
+    it('allocates purchase allocatedComponents line discounts without losing them (PRRT_kwDOWEI51s7IcEfk case 1)', async () => {
+      const pur = await seedPurchase(tenantA, {
+        branchId: tenantA.branchId,
+        warehouseId: tenantA.warehouseId,
+        purchaseNo: nextNo('PUR-P2-C1'),
+        item: wdA,
+        unitId: wdA.cartonMappingId!,
+        unitCode: 'carton',
+        conversionFactor: '24.000000000',
+        quantity: '1.000',
+        baseQuantity: '24.000',
+        unitPrice: '8.400',
+        subtotal: '8.000',
+        taxAmount: '0.400',
+        total: '8.400',
+        lineTotal: '8.400',
+        lineTaxAmount: '0.400',
+        lineTaxRate: '5.00',
+        lineTaxBreakdown: [
+          { taxName: 'VAT', taxComponentId: null, rate: 5, includedInPrice: false, accountId: null, amount: 0.4 },
+        ],
+        allocatedComponents: basis(
+          '8.400',
+          'KWD',
+          '0.400',
+          [{ taxName: 'VAT', taxComponentId: null, rate: 5, includedInPrice: false, accountId: null, amount: '0.400' }],
+          { line: '0.400', document: '0.000' },
+        ),
+      })
+
+      loginAs({ tenant: tenantA })
+      const res = await callPurchasePreview(pur.purchaseId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalPurchaseItemId: pur.purchaseItemId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '6',
+          },
+        ],
+      })
+      expect(res.status).toBe(200)
+      const line = (res.body.lines as Array<Record<string, unknown>>)[0]
+      expect(line).toMatchObject({
+        gross: '2.100',
+        discount: '0.100',
+        invoiceDiscount: '0.000',
+        tax: '0.100',
+        exclusiveTax: '0.100',
+        supplierCredit: '2.100',
+      })
+      expect(line.components).toMatchObject({
+        gross: '2.100',
+        discount: '0.100',
+        invoiceDiscount: '0.000',
+        tax: '0.100',
+        exclusiveTax: '0.100',
+      })
+      expect(line.remainingComponentsAfter).toMatchObject({
+        gross: '6.300',
+        discount: '0.300',
+        invoiceDiscount: '0.000',
+        tax: '0.300',
+        exclusiveTax: '0.300',
+      })
+      expect(res.body.totals).toMatchObject({
+        supplierCredit: '2.100',
+        gross: '2.100',
+        discount: '0.100',
+        invoiceDiscount: '0.000',
+        tax: '0.100',
+        exclusiveTax: '0.100',
+      })
+      expect((res.body.totals as Record<string, unknown>).components).toMatchObject({
+        gross: '2.100',
+        discount: '0.100',
+        invoiceDiscount: '0.000',
+        tax: '0.100',
+        exclusiveTax: '0.100',
+      })
+    })
+
+    it('reconciles line + document discounts with a prior return lacking allocated_components (PRRT_kwDOWEI51s7IcEfk case 2)', async () => {
+      const pur = await seedPurchase(tenantA, {
+        branchId: tenantA.branchId,
+        warehouseId: tenantA.warehouseId,
+        purchaseNo: nextNo('PUR-P2-C2'),
+        item: wdA,
+        unitId: wdA.cartonMappingId!,
+        unitCode: 'carton',
+        conversionFactor: '24.000000000',
+        quantity: '1.000',
+        baseQuantity: '24.000',
+        unitPrice: '8.400',
+        subtotal: '8.000',
+        taxAmount: '0.400',
+        total: '8.400',
+        lineTotal: '8.400',
+        lineTaxAmount: '0.400',
+        lineTaxRate: '5.00',
+        lineTaxBreakdown: [
+          { taxName: 'VAT', taxComponentId: null, rate: 5, includedInPrice: false, accountId: null, amount: 0.4 },
+        ],
+        allocatedComponents: basis(
+          '8.400',
+          'KWD',
+          '0.400',
+          [{ taxName: 'VAT', taxComponentId: null, rate: 5, includedInPrice: false, accountId: null, amount: '0.400' }],
+          { line: '0.200', document: '0.200' },
+        ),
+      })
+
+      const priorReturnPurchaseId = (await pg.query<{ id: string }>(
+        `INSERT INTO purchases (
+           tenant_id, purchase_no, supplier_id, warehouse_id, branch_id,
+           subtotal, tax_amount, total, paid_amount, status, is_return, return_against
+         ) VALUES ($1, $2, $3, $4, $5, '-2.000', '-0.100', '-2.100', '0.000', 'pending', true, $6)
+         RETURNING id`,
+        [tenantA.tenantId, nextNo('RET-P2-C2'), tenantA.supplierId, tenantA.warehouseId, tenantA.branchId, pur.purchaseId],
+      )).rows[0].id
+      await pg.query(
+        `INSERT INTO purchase_items (
+           tenant_id, purchase_id, item_id, item_name, quantity, unit_price, total,
+           tax, tax_rate, tax_amount, original_purchase_item_id, stock_posted, allocated_components,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture WD', '-6.000', '0.350', '-2.100',
+           '0.000', '5.00', '-0.100', $4, true, NULL,
+           $5, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '-6.000'
+         )`,
+        [tenantA.tenantId, priorReturnPurchaseId, wdA.itemId, pur.purchaseItemId, wdA.baseMappingId],
+      )
+
+      loginAs({ tenant: tenantA })
+      const res = await callPurchasePreview(pur.purchaseId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalPurchaseItemId: pur.purchaseItemId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '18',
+          },
+        ],
+      })
+      expect(res.status).toBe(200)
+      const line = (res.body.lines as Array<Record<string, unknown>>)[0]
+      expect(line).toMatchObject({
+        gross: '6.300',
+        discount: '0.150',
+        invoiceDiscount: '0.150',
+        tax: '0.300',
+        supplierCredit: '6.300',
+      })
+      expect(line.remainingComponentsAfter).toMatchObject({
+        gross: '0.000',
+        discount: '0.000',
+        invoiceDiscount: '0.000',
+        tax: '0.000',
+        exclusiveTax: '0.000',
+      })
+    })
+
+    it('preserves exact totals for 3 pcs / 2 fils subtotal / 1 fil line discount with repeated 1-pc entries (PRRT_kwDOWEI51s7IcEfk case 3)', async () => {
+      const pur = await seedPurchase(tenantA, {
+        branchId: tenantA.branchId,
+        warehouseId: tenantA.warehouseId,
+        purchaseNo: nextNo('PUR-P2-C3'),
+        item: wdA,
+        unitId: wdA.baseMappingId,
+        unitCode: 'pcs',
+        conversionFactor: '1.000000000',
+        quantity: '3.000',
+        baseQuantity: '3.000',
+        unitPrice: '0.001',
+        total: '0.001',
+        allocatedComponents: basis('0.002', 'KWD', '0.000', null, { line: '0.001', document: '0.000' }),
+      })
+
+      loginAs({ tenant: tenantA })
+      const res = await callPurchasePreview(pur.purchaseId, {
+        uomContractVersion: 1,
+        items: [
+          { originalPurchaseItemId: pur.purchaseItemId, itemId: wdA.itemId, itemUnitId: wdA.baseMappingId, unitVersion: 1, quantity: '1' },
+          { originalPurchaseItemId: pur.purchaseItemId, itemId: wdA.itemId, itemUnitId: wdA.baseMappingId, unitVersion: 1, quantity: '1' },
+          { originalPurchaseItemId: pur.purchaseItemId, itemId: wdA.itemId, itemUnitId: wdA.baseMappingId, unitVersion: 1, quantity: '1' },
+        ],
+      })
+      expect(res.status).toBe(200)
+      const totals = res.body.totals as Record<string, unknown>
+      expect(totals.supplierCredit).toBe('0.001')
+      expect(totals.gross).toBe('0.002')
+      expect(totals.discount).toBe('0.001')
+      expect(totals.invoiceDiscount).toBe('0.000')
+    })
+
+    it('keeps loyalty consistent across line, components, remainingComponentsAfter, repeated entries, and prior returns (PRRT_kwDOWEI51s7IcEfo)', async () => {
+      const sale = await seedSale(tenantA, {
+        branchId: tenantA.branchId,
+        warehouseId: tenantA.warehouseId,
+        invoiceNo: nextNo('INV-P2-LOY'),
+        item: wdA,
+        unitId: wdA.cartonMappingId!,
+        unitCode: 'carton',
+        conversionFactor: '24.000000000',
+        quantity: '1.000',
+        baseQuantity: '24.000',
+        unitPrice: '10.000',
+        subtotal: '10.000',
+        total: '8.000',
+        paidAmount: '8.000',
+        lineTotal: '10.000',
+        lineCogs: '6.000',
+        tenders: [{ method: 'cash', amount: '8.000', sortOrder: 0 }],
+      })
+      await pg.query(
+        `INSERT INTO loyalty_transactions (tenant_id, customer_id, type, points, balance_after, sale_id, notes)
+         VALUES ($1, $2, 'redeem', -200, 300, $3, 'Fixture loyalty component consistency')`,
+        [tenantA.tenantId, tenantA.customerId, sale.saleId],
+      )
+
+      loginAs({ tenant: tenantA })
+
+      // Half return (12 pcs).
+      const half = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalSaleItemId: sale.saleItemId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '12',
+          },
+        ],
+      })
+      expect(half.status).toBe(200)
+      const halfLine = (half.body.lines as Array<Record<string, unknown>>)[0]
+      const halfTotals = half.body.totals as Record<string, unknown>
+      expect(halfLine.loyalty).toBe('1.000')
+      expect((halfLine.components as Record<string, unknown>).loyalty).toBe('1.000')
+      expect((halfLine.remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('1.000')
+      expect(halfLine.netRefund).toBe('4.000')
+      expect(halfTotals.loyalty).toBe('1.000')
+      expect((halfTotals.components as Record<string, unknown>).loyalty).toBe('1.000')
+      expect(halfTotals.netRefund).toBe('4.000')
+
+      // Repeated same-line entries (6 + 6 pcs in one request).
+      const repeated = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [
+          { originalSaleItemId: sale.saleItemId, itemId: wdA.itemId, itemUnitId: wdA.baseMappingId, unitVersion: 1, quantity: '6' },
+          { originalSaleItemId: sale.saleItemId, itemId: wdA.itemId, itemUnitId: wdA.baseMappingId, unitVersion: 1, quantity: '6' },
+        ],
+      })
+      expect(repeated.status).toBe(200)
+      const repLines = repeated.body.lines as Array<Record<string, unknown>>
+      const repTotals = repeated.body.totals as Record<string, unknown>
+      expect(repLines[0].loyalty).toBe('0.500')
+      expect((repLines[0].components as Record<string, unknown>).loyalty).toBe('0.500')
+      expect((repLines[0].remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('1.500')
+      expect(repLines[1].loyalty).toBe('0.500')
+      expect((repLines[1].components as Record<string, unknown>).loyalty).toBe('0.500')
+      expect((repLines[1].remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('1.000')
+      expect(repTotals.loyalty).toBe('1.000')
+      expect((repTotals.components as Record<string, unknown>).loyalty).toBe('1.000')
+
+      // Seed prior return of 12 pcs (subtotal = -5.000, total = -4.000, returned_cogs = 3.000, cash refund = 4.000).
+      const priorReturnSaleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id, original_branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return, return_against
+         ) VALUES ($1, $2, $3, $4, $5, $5, '-5.000', '0.000', '0.000', '-4.000', '-4.000', 'completed', true, $6)
+         RETURNING id`,
+        [tenantA.tenantId, nextNo('RET-P2-LOY'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId, sale.saleId],
+      )).rows[0].id
+      await pg.query(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, original_sale_item_id, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture WD', '-12.000', '0.417', '-5.000',
+           '0.000', '0.000', '0.00', $4, NULL, '3.000',
+           $5, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '-12.000'
+         )`,
+        [tenantA.tenantId, priorReturnSaleId, wdA.itemId, sale.saleItemId, wdA.baseMappingId],
+      )
+      await pg.query(
+        `INSERT INTO refunds (tenant_id, sale_id, original_sale_id, branch_id, amount, method)
+         VALUES ($1, $2, $3, $4, '4.000', 'cash')`,
+        [tenantA.tenantId, priorReturnSaleId, sale.saleId, tenantA.branchId],
+      )
+
+      // Preview remaining 12 pcs.
+      const remaining = await callSalePreview(sale.saleId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalSaleItemId: sale.saleItemId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '12',
+          },
+        ],
+      })
+      expect(remaining.status).toBe(200)
+      const remLine = (remaining.body.lines as Array<Record<string, unknown>>)[0]
+      const remTotals = remaining.body.totals as Record<string, unknown>
+      expect(remLine.loyalty).toBe('1.000')
+      expect((remLine.components as Record<string, unknown>).loyalty).toBe('1.000')
+      expect((remLine.remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('0.000')
+      expect(remTotals.loyalty).toBe('1.000')
+      expect((remTotals.components as Record<string, unknown>).loyalty).toBe('1.000')
+    })
+
+    it('accepts a partial-bill rounded allocatedComponents snapshot from cost.ts:allocate (PR #442 Codex P2 R2)', async () => {
+      const roundedAllocated = allocate(
+        basis(
+          '1.000',
+          'KWD',
+          '0.050',
+          [{ taxName: 'VAT', taxComponentId: null, rate: 5, includedInPrice: false, accountId: null, amount: '0.050' }],
+          { line: '0.050', document: '0.000' },
+        ),
+        '3.000',
+        [],
+        '1.000',
+      )
+      expect(roundedAllocated).toMatchObject({
+        subtotal: '0.333',
+        discounts: { line: '0.017', document: '0.000' },
+        netSubtotal: '0.317',
+        total: '0.334',
+        eligibleCost: '0.317',
+      })
+      expect(roundedAllocated.taxComponents[0]?.amount).toBe('0.017')
+
+      const pur = await seedPurchase(tenantA, {
+        branchId: tenantA.branchId,
+        warehouseId: tenantA.warehouseId,
+        purchaseNo: nextNo('PUR-P2-R2-RND'),
+        item: wdA,
+        unitId: wdA.baseMappingId,
+        unitCode: 'pcs',
+        conversionFactor: '1.000000000',
+        quantity: '1.000',
+        baseQuantity: '1.000',
+        unitPrice: '0.334',
+        subtotal: '0.317',
+        taxAmount: '0.017',
+        total: '0.334',
+        lineTotal: '0.334',
+        lineTaxAmount: '0.017',
+        lineTaxRate: '5.00',
+        lineTaxBreakdown: [
+          { taxName: 'VAT', taxComponentId: null, rate: 5, includedInPrice: false, accountId: null, amount: 0.017 },
+        ],
+        allocatedComponents: roundedAllocated,
+      })
+
+      loginAs({ tenant: tenantA })
+      const res = await callPurchasePreview(pur.purchaseId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalPurchaseItemId: pur.purchaseItemId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '1',
+          },
+        ],
+      })
+      expect(res.status).toBe(200)
+      const line = (res.body.lines as Array<Record<string, unknown>>)[0]
+      expect(line.supplierCredit).toBe('0.334')
+      expect(line.gross).toBe('0.333')
+      expect(line.discount).toBe('0.017')
+      expect(line.invoiceDiscount).toBe('0.000')
+      expect(line.tax).toBe('0.017')
+      expect(line.remainingComponentsAfter).toEqual({
+        gross: '0.000',
+        discount: '0.000',
+        tax: '0.000',
+        exclusiveTax: '0.000',
+        invoiceDiscount: '0.000',
+        cost: '0.000',
+        loyalty: '0.000',
+      })
+    })
+
+    it('zeros remaining loyalty on both lines when returning a two-line loyalty sale in reverse order (PR #442 Codex P2 R2)', async () => {
+      const saleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return
+         ) VALUES ($1, $2, $3, $4, $5, '0.002', '0.000', '0.000', '0.001', '0.001', 'completed', false)
+         RETURNING id`,
+        [tenantA.tenantId, nextNo('INV-P2-R2-LOY'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId],
+      )).rows[0].id
+
+      const lineAId = (await pg.query<{ id: string }>(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture WD', '1.000', '0.001', '0.001',
+           '0.000', '0.000', '0.00', '0.000', NULL,
+           $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '1.000'
+         ) RETURNING id`,
+        [tenantA.tenantId, saleId, wdA.itemId, wdA.baseMappingId],
+      )).rows[0].id
+
+      const lineBId = (await pg.query<{ id: string }>(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture Other', '1.000', '0.001', '0.001',
+           '0.000', '0.000', '0.00', '0.000', NULL,
+           $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '1.000'
+         ) RETURNING id`,
+        [tenantA.tenantId, saleId, otherItemA.itemId, otherItemA.baseMappingId],
+      )).rows[0].id
+
+      await pg.query(
+        `INSERT INTO payments (
+           tenant_id, sale_id, branch_id, amount, applied_amount, method, sort_order
+         ) VALUES ($1, $2, $3, '0.001', '0.001', 'cash', 0)`,
+        [tenantA.tenantId, saleId, tenantA.branchId],
+      )
+      await pg.query(
+        `INSERT INTO loyalty_transactions (tenant_id, customer_id, type, points, balance_after, sale_id, notes)
+         VALUES ($1, $2, 'redeem', -1, 99, $3, 'Fixture two-line reverse-order loyalty')`,
+        [tenantA.tenantId, tenantA.customerId, saleId],
+      )
+
+      // Order deterministically against previewSaleReturn's ORDER BY sale_items.id ASC
+      // so the request always submits [secondById, firstById] (reverse DB order).
+      const ordered = [
+        { originalSaleItemId: lineAId, item: wdA },
+        { originalSaleItemId: lineBId, item: otherItemA },
+      ].sort((x, y) => (x.originalSaleItemId < y.originalSaleItemId ? -1 : x.originalSaleItemId > y.originalSaleItemId ? 1 : 0))
+
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(saleId, {
+        uomContractVersion: 1,
+        items: [ordered[1], ordered[0]].map((entry) => ({
+          originalSaleItemId: entry.originalSaleItemId,
+          itemId: entry.item.itemId,
+          itemUnitId: entry.item.baseMappingId,
+          unitVersion: 1,
+          quantity: '1',
+        })),
+      })
+      expect(res.status).toBe(200)
+      const totals = res.body.totals as Record<string, unknown>
+      const lines = res.body.lines as Array<Record<string, unknown>>
+      expect(totals.loyalty).toBe('0.001')
+      expect((totals.components as Record<string, unknown>).loyalty).toBe('0.001')
+      expect((lines[0].remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('0.000')
+      expect((lines[1].remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('0.000')
+    })
+
+    it('attributes delivery-fee-absorbed loyalty to totals without deducting it from the cash-paid goods line (PR #442 Codex P2 R3)', async () => {
+      const saleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id,
+           restaurant_bill_part_id, delivery_fee_charged,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return
+         ) VALUES (
+           $1, $2, $3, $4, $5,
+           NULL, '2.000',
+           '1.000', '0.000', '0.000', '1.000', '1.000', 'completed', false
+         ) RETURNING id`,
+        [tenantA.tenantId, nextNo('INV-P2-R3-FEE'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId],
+      )).rows[0].id
+
+      const lineId = (await pg.query<{ id: string }>(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture WD', '1.000', '1.000', '1.000',
+           '0.000', '0.000', '0.00', '0.500', NULL,
+           $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '1.000'
+         ) RETURNING id`,
+        [tenantA.tenantId, saleId, wdA.itemId, wdA.baseMappingId],
+      )).rows[0].id
+
+      await pg.query(
+        `INSERT INTO payments (
+           tenant_id, sale_id, branch_id, amount, applied_amount, method, sort_order
+         ) VALUES ($1, $2, $3, '1.000', '1.000', 'cash', 0)`,
+        [tenantA.tenantId, saleId, tenantA.branchId],
+      )
+      await pg.query(
+        `INSERT INTO loyalty_transactions (tenant_id, customer_id, type, points, balance_after, sale_id, notes)
+         VALUES ($1, $2, 'redeem', -200, 100, $3, 'Fixture delivery-fee loyalty regression')`,
+        [tenantA.tenantId, tenantA.customerId, saleId],
+      )
+
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(saleId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalSaleItemId: lineId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '1',
+          },
+        ],
+      })
+      expect(res.status).toBe(200)
+      const lines = res.body.lines as Array<Record<string, unknown>>
+      const totals = res.body.totals as Record<string, unknown>
+      const tenderCaps = res.body.tenderCaps as Record<string, unknown>
+      expect(lines[0].loyalty).toBe('0.000')
+      expect((lines[0].components as Record<string, unknown>).loyalty).toBe('0.000')
+      expect(lines[0].netRefund).toBe('1.000')
+      expect(lines[0].refund).toBe('1.000')
+      expect((lines[0].remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('0.000')
+      expect(totals.loyalty).toBe('2.000')
+      expect((totals.components as Record<string, unknown>).loyalty).toBe('2.000')
+      expect(totals.netRefund).toBe('1.000')
+      expect(tenderCaps.moneyTotal).toBe('1.000')
+    })
+
+    it('keeps loyalty and refund at zero when returning a free line on a loyalty-redeemed sale (PR #442 Codex P2 R4)', async () => {
+      const saleId = (await pg.query<{ id: string }>(
+        `INSERT INTO sales (
+           tenant_id, invoice_no, customer_id, warehouse_id, branch_id,
+           subtotal, discount_amount, tax_amount, total, paid_amount, status, is_return
+         ) VALUES (
+           $1, $2, $3, $4, $5,
+           '10.000', '0.000', '0.000', '4.999', '4.999', 'completed', false
+         ) RETURNING id`,
+        [tenantA.tenantId, nextNo('INV-P2-R4-FREE'), tenantA.customerId, tenantA.warehouseId, tenantA.branchId],
+      )).rows[0].id
+
+      const freeLineId = (await pg.query<{ id: string }>(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture WD Free', '2.000', '0.000', '0.000',
+           '0.000', '0.000', '0.00', '0.000', NULL,
+           $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '2.000'
+         ) RETURNING id`,
+        [tenantA.tenantId, saleId, wdA.itemId, wdA.baseMappingId],
+      )).rows[0].id
+
+      await pg.query(
+        `INSERT INTO sale_items (
+           tenant_id, sale_id, item_id, item_name, quantity, unit_price, total,
+           discount, tax_amount, tax_rate, line_cogs, returned_cogs,
+           item_unit_id, unit_code, base_unit_code, conversion_factor,
+           quantity_increment, unit_version, base_quantity
+         ) VALUES (
+           $1, $2, $3, 'Fixture Other Paid', '1.000', '10.000', '10.000',
+           '0.000', '0.000', '0.00', '5.000', NULL,
+           $4, 'pcs', 'pcs', '1.000000000', '1.0000', 1, '1.000'
+         )`,
+        [tenantA.tenantId, saleId, otherItemA.itemId, otherItemA.baseMappingId],
+      )
+
+      await pg.query(
+        `INSERT INTO payments (
+           tenant_id, sale_id, branch_id, amount, applied_amount, method, sort_order
+         ) VALUES ($1, $2, $3, '4.999', '4.999', 'cash', 0)`,
+        [tenantA.tenantId, saleId, tenantA.branchId],
+      )
+      await pg.query(
+        `INSERT INTO loyalty_transactions (tenant_id, customer_id, type, points, balance_after, sale_id, notes)
+         VALUES ($1, $2, 'redeem', -500, 100, $3, 'Fixture free-line loyalty regression')`,
+        [tenantA.tenantId, tenantA.customerId, saleId],
+      )
+
+      loginAs({ tenant: tenantA })
+      const res = await callSalePreview(saleId, {
+        uomContractVersion: 1,
+        items: [
+          {
+            originalSaleItemId: freeLineId,
+            itemId: wdA.itemId,
+            itemUnitId: wdA.baseMappingId,
+            unitVersion: 1,
+            quantity: '1',
+          },
+        ],
+      })
+      expect(res.status).toBe(200)
+      const lines = res.body.lines as Array<Record<string, unknown>>
+      const totals = res.body.totals as Record<string, unknown>
+      expect(lines[0].loyalty).toBe('0.000')
+      expect((lines[0].components as Record<string, unknown>).loyalty).toBe('0.000')
+      expect((lines[0].remainingComponentsAfter as Record<string, unknown>).loyalty).toBe('0.000')
+      expect(lines[0].netRefund).toBe('0.000')
+      expect(totals.loyalty).toBe('0.000')
+      expect((totals.components as Record<string, unknown>).loyalty).toBe('0.000')
+      expect(totals.netRefund).toBe('0.000')
     })
   })
 })

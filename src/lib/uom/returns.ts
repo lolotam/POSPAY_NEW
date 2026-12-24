@@ -1497,6 +1497,7 @@ export async function previewSaleReturn(
     priorReturnedTotalsMinor,
     priorReturnedLineTotalSum,
     priorReturnedMoneySum,
+    priorReturnedDeliveryFeeMinor,
     priorDeliveryFeeRefunded,
     priorServiceReversalsText,
     originalRedeemedPoints,
@@ -1578,6 +1579,10 @@ export async function previewSaleReturn(
       activeReturns.map((row) => absMoney(moneyText(row.total, currency), currency)),
       currency,
     )
+    const priorReturnedDeliveryFeeMinor = activeReturns.reduce((sum, row) => {
+      const fee = includedDeliveryFee({ deliveryFeeCharged: row.deliveryFeeCharged ?? null })
+      return fee !== '0' ? sum + storedMoneyMinor(fee, currency) : sum
+    }, ZERO)
     const priorDeliveryFeeRefunded = activeReturns.some(
       (row) => includedDeliveryFee({ deliveryFeeCharged: row.deliveryFeeCharged ?? null }) !== '0',
     )
@@ -1588,6 +1593,7 @@ export async function previewSaleReturn(
       priorReturnedTotalsMinor,
       priorReturnedLineTotalSum,
       priorReturnedMoneySum,
+      priorReturnedDeliveryFeeMinor,
       priorDeliveryFeeRefunded,
       priorServiceReversalsText,
       originalRedeemedPoints,
@@ -1617,6 +1623,8 @@ export async function previewSaleReturn(
 
   const lines: ReturnPreviewLineResult[] = []
   const lineNetMinors: bigint[] = []
+  const lineStatesForPreview: OriginalLineState[] = []
+  const lineReturnedBaseMills: bigint[] = []
   const breakdownRows: Array<{ item: ReturnTaxBreakdownItem; minor: bigint }> = []
   let totalAllocated = emptyComponents()
   let totalNetMinor = ZERO
@@ -1624,6 +1632,9 @@ export async function previewSaleReturn(
 
   const priorReturnedBaseById = new Map(
     states.map((state) => [state.line.id.toLowerCase(), state.returnedBaseMills]),
+  )
+  const runningRemainingBaseById = new Map(
+    states.map((state) => [state.line.id.toLowerCase(), maxZero(state.baseMills - state.returnedBaseMills)]),
   )
   const currentServiceReturnLines: Array<{
     originalSaleItemId: string
@@ -1752,6 +1763,8 @@ export async function previewSaleReturn(
     })
     lines.push(line)
     lineNetMinors.push(netMinor)
+    lineStatesForPreview.push(state)
+    lineReturnedBaseMills.push(unit.baseMills)
     breakdownRows.push(...lineRows)
     totalAllocated = addComponentAmounts(totalAllocated, result.allocated)
     totalNetMinor += netMinor
@@ -1824,17 +1837,85 @@ export async function previewSaleReturn(
     const moneyReturnMinor = minorFromAmount(moneyReturnText, currency)
     const commercialBeforeLoyaltyMinor = maxZero(totalNetMinor) + serviceReversalMinor + refundedDeliveryFeeMinor
     loyaltyDeductedMinor = maxZero(commercialBeforeLoyaltyMinor - moneyReturnMinor)
-    if (loyaltyDeductedMinor > ZERO && totalNetMinor > ZERO) {
-      const lineDeductionMinor = loyaltyDeductedMinor > totalNetMinor ? totalNetMinor : loyaltyDeductedMinor
-      const deductionShares = allocateMinorTotal(lineDeductionMinor, lineNetMinors)
-      for (let index = 0; index < lines.length; index += 1) {
-        const share = deductionShares[index] ?? ZERO
-        const reduced = maxZero((lineNetMinors[index] ?? ZERO) - share)
-        const reducedText = amountFromMinor(reduced, currency)
-        lines[index].netRefund = reducedText
-        lines[index].refund = reducedText
-        lines[index].loyalty = amountFromMinor(share, currency)
+    const originalSaleLoyaltyMinor = maxZero(
+      minorFromAmount(loyaltyBasis.originalLineTotal, currency) -
+      minorFromAmount(loyaltyBasis.paidForLines, currency),
+    )
+    const priorReturnedCommercialMinor = storedMoneyMinor(priorReturnedLineTotalSum, currency) +
+      priorReturnedDeliveryFeeMinor
+    const priorReturnedMoneyMinor = storedMoneyMinor(priorReturnedMoneySum, currency)
+    const rawPriorSaleLoyalty = maxZero(priorReturnedCommercialMinor - priorReturnedMoneyMinor)
+    const priorSaleLoyaltyMinor = rawPriorSaleLoyalty > originalSaleLoyaltyMinor
+      ? originalSaleLoyaltyMinor
+      : rawPriorSaleLoyalty
+    const originalDeliveryFeeMinor = originalDeliveryFee !== '0'
+      ? storedMoneyMinor(originalDeliveryFee, currency)
+      : ZERO
+    const deliveryFeeLoyaltyMinor = originalDeliveryFeeMinor < originalSaleLoyaltyMinor
+      ? originalDeliveryFeeMinor
+      : originalSaleLoyaltyMinor
+    const originalGoodsLoyaltyMinor = maxZero(originalSaleLoyaltyMinor - deliveryFeeLoyaltyMinor)
+    const priorDeliveryFeeLoyaltyMinor = priorDeliveryFeeRefunded
+      ? (priorReturnedDeliveryFeeMinor < deliveryFeeLoyaltyMinor
+        ? priorReturnedDeliveryFeeMinor
+        : deliveryFeeLoyaltyMinor)
+      : ZERO
+    const rawPriorGoodsLoyalty = maxZero(priorSaleLoyaltyMinor - priorDeliveryFeeLoyaltyMinor)
+    const priorGoodsLoyaltyMinor = rawPriorGoodsLoyalty > originalGoodsLoyaltyMinor
+      ? originalGoodsLoyaltyMinor
+      : rawPriorGoodsLoyalty
+    let remainingGoodsLoyaltyMinor = maxZero(originalGoodsLoyaltyMinor - priorGoodsLoyaltyMinor)
+    const maxFeeLoyaltyHere = refundedDeliveryFeeMinor < deliveryFeeLoyaltyMinor
+      ? refundedDeliveryFeeMinor
+      : deliveryFeeLoyaltyMinor
+    const deliveryFeeLoyaltyDeductedMinor = loyaltyDeductedMinor < maxFeeLoyaltyHere
+      ? loyaltyDeductedMinor
+      : maxFeeLoyaltyHere
+    const rawLineLoyaltyDeducted = maxZero(loyaltyDeductedMinor - deliveryFeeLoyaltyDeductedMinor)
+    const lineLoyaltyDeductedMinor = rawLineLoyaltyDeducted > totalNetMinor
+      ? totalNetMinor
+      : rawLineLoyaltyDeducted
+    const stateIndexById = new Map(
+      states.map((state, index) => [state.line.id.toLowerCase(), index]),
+    )
+    const deductionShares = lineLoyaltyDeductedMinor > ZERO && lines.length > 0
+      ? allocateMinorTotal(lineLoyaltyDeductedMinor, lineNetMinors)
+      : lines.map(() => ZERO)
+    totalAllocated.loyalty = loyaltyDeductedMinor
+    for (let index = 0; index < lines.length; index += 1) {
+      const share = deductionShares[index] ?? ZERO
+      const shareText = amountFromMinor(share, currency)
+      const reduced = maxZero((lineNetMinors[index] ?? ZERO) - share)
+      const reducedText = amountFromMinor(reduced, currency)
+      const stateKey = lineStatesForPreview[index].line.id.toLowerCase()
+      remainingGoodsLoyaltyMinor = maxZero(remainingGoodsLoyaltyMinor - share)
+      const prevRemBase = runningRemainingBaseById.get(stateKey) ?? ZERO
+      const nextRemBase = maxZero(prevRemBase - (lineReturnedBaseMills[index] ?? ZERO))
+      runningRemainingBaseById.set(stateKey, nextRemBase)
+      let nextRemLoyalty: bigint
+      if (nextRemBase <= ZERO || remainingGoodsLoyaltyMinor <= ZERO) {
+        nextRemLoyalty = ZERO
+      } else {
+        const remWeights = states.map((state) => {
+          const remBase = runningRemainingBaseById.get(state.line.id.toLowerCase()) ?? ZERO
+          if (remBase <= ZERO || state.baseMills <= ZERO) return ZERO
+          const lineValue = state.originalNetBeforeTaxMinor + state.components.exclusiveTax
+          if (lineValue <= ZERO) return ZERO
+          return roundHalfUpRatio(lineValue * remBase * THOUSAND, state.baseMills)
+        })
+        const stateIdx = stateIndexById.get(stateKey)
+        if (stateIdx !== undefined && (remWeights[stateIdx] ?? ZERO) > ZERO) {
+          const remShares = allocateMinorTotal(remainingGoodsLoyaltyMinor, remWeights)
+          nextRemLoyalty = remShares[stateIdx] ?? ZERO
+        } else {
+          nextRemLoyalty = ZERO
+        }
       }
+      lines[index].netRefund = reducedText
+      lines[index].refund = reducedText
+      lines[index].loyalty = shareText
+      lines[index].components.loyalty = shareText
+      lines[index].remainingComponentsAfter.loyalty = amountFromMinor(nextRemLoyalty, currency)
     }
     totalRefundMinor = moneyReturnMinor
   } else if (allOriginalLinesReturned) {
@@ -2041,6 +2122,8 @@ interface PurchaseLineState {
   line: typeof purchaseItems.$inferSelect
   baseMills: bigint
   components: ReturnComponentAmounts
+  originalNetBeforeTaxMinor: bigint
+  priorNetBeforeTaxAllocatedMinor: bigint
   taxBreakdown: TaxBreakdownItem[]
   taxBreakdownMinors: bigint[]
   returnedBaseMills: bigint
@@ -2118,6 +2201,35 @@ function attributePurchaseReturnLine(
   const hasRecordedBreakdown = recordedBreakdown.items.length > 0
   const grossMinor = maxZero(totalMinor - (hasRecordedBreakdown ? recordedBreakdown.exclusiveMinor : taxMinor))
 
+  const recordedAllocated = returnLine.allocatedComponents !== null && returnLine.allocatedComponents !== undefined
+    ? evidence(
+      returnLine.allocatedComponents,
+      currency,
+      money(storedMoneyMinor(returnLine.total, currency), currency),
+    )
+    : null
+  let recordedSubtotalMinor = ZERO
+  let recordedLineDiscountMinor = ZERO
+  let recordedDocDiscountMinor = ZERO
+  let recordedNetSubtotalMinor = ZERO
+  let recordedInclusiveTaxMinor = ZERO
+  let recordedExclusiveTaxMinor = ZERO
+  if (recordedAllocated) {
+    recordedSubtotalMinor = minorFromAmount(recordedAllocated.subtotal, currency)
+    recordedLineDiscountMinor = minorFromAmount(recordedAllocated.discounts.line, currency)
+    recordedDocDiscountMinor = minorFromAmount(recordedAllocated.discounts.document, currency)
+    recordedNetSubtotalMinor = minorFromAmount(recordedAllocated.netSubtotal, currency)
+    for (const taxComponent of recordedAllocated.taxComponents) {
+      const componentMinor = minorFromAmount(taxComponent.amount, currency)
+      if (taxComponent.inclusive === true) {
+        recordedInclusiveTaxMinor += componentMinor
+      } else {
+        recordedExclusiveTaxMinor += componentMinor
+      }
+    }
+  }
+  const recordedAllocatedTaxMinor = recordedInclusiveTaxMinor + recordedExclusiveTaxMinor
+
   const sliceWeights = slices.map((slice) => slice.baseMills)
   const grossShares = allocateMinorTotal(grossMinor, sliceWeights)
   const taxShares = allocateMinorTotal(taxMinor, sliceWeights)
@@ -2127,17 +2239,32 @@ function attributePurchaseReturnLine(
     const nextReturnedBase = state.returnedBaseMills + slice.baseMills
     const grossValue = slices.length === 1 ? grossMinor : grossShares[sliceIndex]
     const taxValue = slices.length === 1 ? taxMinor : taxShares[sliceIndex]
-    const sliceComponents: ReturnComponentAmounts = {
-      gross: grossValue,
-      discount: ZERO,
-      tax: taxValue,
-      exclusiveTax: taxValue,
-      invoiceDiscount: ZERO,
-      cost: ZERO,
-      loyalty: ZERO,
+    const sliceDerive = (key: ComponentKey, previousAllocated: bigint): bigint => {
+      try {
+        return allocateReturnEntitlement({
+          originalMinor: state.components[key],
+          originalBaseMills: state.baseMills,
+          cumulativeReturnedBaseMills: nextReturnedBase,
+          previouslyAllocatedMinor: previousAllocated,
+        })
+      } catch {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The recorded return allocation is inconsistent')
+      }
     }
     const breakdownAdds: bigint[] = state.taxBreakdown.map(() => ZERO)
-    if (slices.length === 1 && hasRecordedBreakdown && recordedBreakdown.items.length === state.taxBreakdown.length) {
+    if (
+      slices.length === 1 &&
+      recordedAllocated &&
+      recordedAllocated.taxComponents.length === state.taxBreakdown.length
+    ) {
+      for (let index = 0; index < breakdownAdds.length; index += 1) {
+        breakdownAdds[index] = minorFromAmount(recordedAllocated.taxComponents[index].amount, currency)
+      }
+    } else if (
+      slices.length === 1 &&
+      hasRecordedBreakdown &&
+      recordedBreakdown.items.length === state.taxBreakdown.length
+    ) {
       for (let index = 0; index < breakdownAdds.length; index += 1) {
         breakdownAdds[index] = recordedBreakdown.minors[index]
       }
@@ -2155,18 +2282,54 @@ function attributePurchaseReturnLine(
         }
       }
     }
+    let breakdownTax = ZERO
+    let breakdownExclusive = ZERO
     if (state.taxBreakdown.length > 0) {
-      let breakdownTax = ZERO
-      let breakdownExclusive = ZERO
       for (let index = 0; index < breakdownAdds.length; index += 1) {
         breakdownTax += breakdownAdds[index]
         if (state.taxBreakdown[index]?.includedInPrice !== true) breakdownExclusive += breakdownAdds[index]
       }
-      sliceComponents.tax = breakdownTax
-      sliceComponents.exclusiveTax = breakdownExclusive
+    }
+    let sliceNetBeforeTaxMinor: bigint
+    let sliceComponents: ReturnComponentAmounts
+    if (recordedAllocated) {
+      sliceNetBeforeTaxMinor = recordedNetSubtotalMinor + recordedInclusiveTaxMinor
+      sliceComponents = {
+        gross: recordedSubtotalMinor,
+        discount: recordedLineDiscountMinor,
+        tax: state.taxBreakdown.length > 0 ? breakdownTax : recordedAllocatedTaxMinor,
+        exclusiveTax: state.taxBreakdown.length > 0 ? breakdownExclusive : recordedExclusiveTaxMinor,
+        invoiceDiscount: recordedDocDiscountMinor,
+        cost: ZERO,
+        loyalty: ZERO,
+      }
+    } else {
+      const effectiveExclusiveTax = state.taxBreakdown.length > 0
+        ? breakdownExclusive
+        : (hasRecordedBreakdown ? recordedBreakdown.exclusiveMinor : taxValue)
+      sliceNetBeforeTaxMinor = maxZero(totalMinor - effectiveExclusiveTax)
+      const discountAllocation = state.components.discount > ZERO
+        ? sliceDerive('discount', state.allocated.discount)
+        : ZERO
+      const invoiceDiscountAllocation = state.components.invoiceDiscount > ZERO
+        ? sliceDerive('invoiceDiscount', state.allocated.invoiceDiscount)
+        : ZERO
+      const grossAllocation = (state.components.discount > ZERO || state.components.invoiceDiscount > ZERO)
+        ? sliceDerive('gross', state.allocated.gross)
+        : (slices.length === 1 ? sliceNetBeforeTaxMinor : grossValue)
+      sliceComponents = {
+        gross: grossAllocation,
+        discount: discountAllocation,
+        tax: state.taxBreakdown.length > 0 ? breakdownTax : taxValue,
+        exclusiveTax: state.taxBreakdown.length > 0 ? breakdownExclusive : taxValue,
+        invoiceDiscount: invoiceDiscountAllocation,
+        cost: ZERO,
+        loyalty: ZERO,
+      }
     }
     state.returnedBaseMills = nextReturnedBase
     state.allocated = addComponentAmounts(state.allocated, sliceComponents)
+    state.priorNetBeforeTaxAllocatedMinor += sliceNetBeforeTaxMinor
     for (let index = 0; index < state.breakdownAllocated.length; index += 1) {
       state.breakdownAllocated[index] += breakdownAdds[index]
     }
@@ -2226,6 +2389,7 @@ export async function previewPurchaseReturn(
       : absStoredBaseMills(line.quantity)
     let parsedBreakdown: ParsedTaxBreakdown
     let components: ReturnComponentAmounts
+    let originalNetBeforeTaxMinor: bigint
     if (line.allocatedComponents !== null && line.allocatedComponents !== undefined) {
       const allocated = evidence(
         line.allocatedComponents,
@@ -2255,15 +2419,18 @@ export async function previewPurchaseReturn(
           exclusiveTaxMinor += componentMinor
         }
       }
+      const subtotalMinor = minorFromAmount(allocated.subtotal, currency)
+      const lineDiscountMinor = minorFromAmount(allocated.discounts.line, currency)
+      const docDiscountMinor = minorFromAmount(allocated.discounts.document, currency)
       const netSubtotalMinor = minorFromAmount(allocated.netSubtotal, currency)
-      const grossMinor = netSubtotalMinor + inclusiveTaxMinor
+      originalNetBeforeTaxMinor = netSubtotalMinor + inclusiveTaxMinor
       const taxMinor = inclusiveTaxMinor + exclusiveTaxMinor
       components = {
-        gross: grossMinor,
-        discount: ZERO,
+        gross: subtotalMinor,
+        discount: lineDiscountMinor,
         tax: taxMinor,
         exclusiveTax: exclusiveTaxMinor,
-        invoiceDiscount: ZERO,
+        invoiceDiscount: docDiscountMinor,
         cost: ZERO,
         loyalty: ZERO,
       }
@@ -2277,6 +2444,7 @@ export async function previewPurchaseReturn(
         : storedTaxMinor
       const exclusiveMinor = parsed.items.length > 0 ? parsed.exclusiveMinor : storedTaxMinor
       const grossMinor = maxZero(totalMinor - exclusiveMinor)
+      originalNetBeforeTaxMinor = grossMinor
       components = {
         gross: grossMinor,
         discount: ZERO,
@@ -2292,6 +2460,8 @@ export async function previewPurchaseReturn(
       line,
       baseMills,
       components,
+      originalNetBeforeTaxMinor,
+      priorNetBeforeTaxAllocatedMinor: ZERO,
       taxBreakdown: parsedBreakdown.items,
       taxBreakdownMinors: parsedBreakdown.minors,
       returnedBaseMills: ZERO,
@@ -2390,6 +2560,12 @@ export async function previewPurchaseReturn(
     for (const state of states) {
       if (state.returnedBaseMills > state.baseMills) {
         throw uomError('UOM_SNAPSHOT_INVALID', 'The active supplier returns exceed the original base quantity')
+      }
+      if (
+        state.priorNetBeforeTaxAllocatedMinor < ZERO ||
+        state.priorNetBeforeTaxAllocatedMinor > state.originalNetBeforeTaxMinor
+      ) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The prior net allocation is inconsistent')
       }
       validateComponentState(state.components, state.allocated)
     }
@@ -2523,6 +2699,18 @@ export async function previewPurchaseReturn(
 
     state.returnedBaseMills = result.nextReturnedBaseMills
     state.allocated = result.nextAllocated
+    let allocatedNetBeforeTax: bigint
+    try {
+      allocatedNetBeforeTax = allocateReturnEntitlement({
+        originalMinor: state.originalNetBeforeTaxMinor,
+        originalBaseMills: state.baseMills,
+        cumulativeReturnedBaseMills: result.nextReturnedBaseMills,
+        previouslyAllocatedMinor: state.priorNetBeforeTaxAllocatedMinor,
+      })
+    } catch {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The recorded return net allocation is inconsistent')
+    }
+    state.priorNetBeforeTaxAllocatedMinor += allocatedNetBeforeTax
     for (let index = 0; index < state.breakdownAllocated.length; index += 1) {
       state.breakdownAllocated[index] += taxAllocation.allocatedMinorByIndex[index] ?? ZERO
     }
@@ -2537,7 +2725,7 @@ export async function previewPurchaseReturn(
       effectiveRemainingAfter = receiptRemainingAfter
     }
 
-    const supplierCreditMinor = result.allocated.gross + result.allocated.exclusiveTax
+    const supplierCreditMinor = maxZero(allocatedNetBeforeTax + result.allocated.exclusiveTax)
     const { line, breakdownRows: lineRows } = buildLineResult({
       originalLineId: state.line.id,
       originalIdField: 'originalPurchaseItemId',
