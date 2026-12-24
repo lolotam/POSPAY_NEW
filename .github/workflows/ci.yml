@@ -67,11 +67,12 @@ jobs:
           key: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-${{ github.sha }}
           restore-keys: |
             tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-
-      # The default ~4 GB heap is no longer enough for a full type check
-      # (OOM on 2026-12-13, PR #191); the deploy build uses the same limit.
+      # The default ~4 GB heap OOMed on 2026-12-13 (PR #191, raised to 6144),
+      # and 6144 MB OOMed at 191s on 2026-12-24 (Draft PR #447); public ubuntu-24.04
+      # runners provide 16 GB RAM, so 8192 MB gives safe headroom for full typecheck.
       - run: npx tsc --noEmit --incremental --tsBuildInfoFile ~/.cache/pospay-ci/tsc/tsbuildinfo -p .
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
 
   lint:
     needs: changes
