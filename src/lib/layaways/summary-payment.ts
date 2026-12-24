@@ -23,7 +23,7 @@
  * the receipt that brought it in.
  */
 
-import { and, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gte, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import { layawayPayments, layaways, payments, sales, type PaymentMethod } from '@/lib/db/schema'
 import { compareMoney, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
@@ -294,7 +294,7 @@ export interface LayawaySummaryFilters {
    * with (the zone of the tenant). When given, they win over the days above,
    * so the summaries fall on the same days as the tenders of the caller.
    */
-  period?: { from: Date | null; to: Date | null; day: SQL }
+  period?: { from: Date | null; until: Date | null; day: SQL }
 }
 
 /**
@@ -338,7 +338,7 @@ export async function readLayawaySummaryRows(
         ...(filters.period
           ? [
               filters.period.from ? gte(sales.createdAt, filters.period.from) : undefined,
-              filters.period.to ? lte(sales.createdAt, filters.period.to) : undefined,
+              filters.period.until ? lt(sales.createdAt, filters.period.until) : undefined,
             ]
           : [
               filters.fromDate ? gte(sales.createdAt, new Date(filters.fromDate)) : undefined,

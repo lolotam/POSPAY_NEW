@@ -757,13 +757,15 @@ export async function readSalePaymentAllocationsBatch(
     createdAt?: Date | string | null
   }[],
   currency: string,
-  options?: SalePaymentReadOptions,
+  options?: SalePaymentReadOptions & { endExclusive?: Date },
 ): Promise<Map<string, SalePaymentAllocations>> {
   const result = new Map<string, SalePaymentAllocations>()
   if (saleRows.length === 0) return result
 
   const asOfDate = options?.asOfDate ?? null
-  const asOfEnd = asOfDate ? startOfNextDay(asOfDate) : null
+  const asOfEnd = options?.endExclusive
+    ? wallClock(options.endExclusive)
+    : asOfDate ? startOfNextDay(asOfDate) : null
 
   // The reading answers the sales it was handed and nothing else: every
   // query is restricted to their ids (the rows of another sale were dropped

@@ -1,10 +1,8 @@
 // Sales report calculation logic
 // All reports query from sales, sale_items, payments tables
 
-import { eq, and, sql, gte, lte } from 'drizzle-orm'
-import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
-import { isValidTimeZone } from '@/lib/branches/timezone'
-import { FALLBACK_TIME_ZONE } from '@/i18n/formatting'
+import { eq, and, sql, gte, lt, lte } from 'drizzle-orm'
+import { salesPeriod, type SalesDates } from './sales-period'
 import {readSalePaymentAllocationsBatch,saleOutstanding} from '@/lib/sales/outstanding'
 import { restaurantBillParts as parts, restaurantBillPartLines, sales, saleItems, payments, refunds, items, glEntries, chartOfAccounts, paymentEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
@@ -42,12 +40,12 @@ export const ON_ACCOUNT_GROUP = 'on_account'
  * and does not go to the store credit of the customer: it is the receivable
  * of the sale that goes down. It belongs to the same row.
  */
-async function getUncollectedAmounts(
+export async function getUncollectedAmounts(
   db: DbInstance,
   tenantId: string,
   // The instants of the tenant's days, the bounds of every other row of the
   // summary (a server-time window left this row out of step with the totals).
-  bounds: { start: Date; end: Date },
+  bounds: { start: Date; endExclusive: Date },
   currency: string,
   scope: BranchScope,
 ): Promise<{ salesAmount: string; returnsAmount: string; orderCount: number }> {
@@ -64,7 +62,7 @@ async function getUncollectedAmounts(
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, bounds.start),
-      lte(sales.createdAt, bounds.end),
+      lt(sales.createdAt, bounds.endExclusive),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
       // The branch of the sale itself narrows the rows (station 1.9b, B2).
@@ -87,7 +85,7 @@ async function getUncollectedAmounts(
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, bounds.start),
-      lte(sales.createdAt, bounds.end),
+      lt(sales.createdAt, bounds.endExclusive),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, true),
       // The branch of the sale itself narrows the rows (station 1.9b, B2).
@@ -173,16 +171,7 @@ export async function getSalesSummary(
   scope: BranchScope
 ) {
   const { fromDate, toDate, groupBy = 'day' } = filters
-  // The days of the report start and end where the business is, not where
-  // the server runs. created_at holds UTC, so a day is read in the zone.
-  const requestedZone = filters.timeZone ?? FALLBACK_TIME_ZONE
-  const timeZone = isValidTimeZone(requestedZone) ? requestedZone : FALLBACK_TIME_ZONE
-  const { start: rangeStart, end: rangeEnd } = zonedDayBounds(fromDate, toDate, timeZone)
-  // The zone is written into the statement, not bound: a bound value in the
-  // select list and in GROUP BY are two different parameters to Postgres. It
-  // is checked as an IANA name first, so nothing else can reach the text.
-  const zoneLiteral = sql.raw(`'${timeZone.replace(/'/g, "''")}'`)
-  const localCreatedAt = sql`((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${zoneLiteral})`
+  const { start: rangeStart, endExclusive: rangeEnd, timeZone, localCreatedAt } = salesPeriod(filters)
 
   // The branch of the sale itself, not the branch of the stock location of
   // today: a sale keeps the branch it was made at (station 1.8). The scope
@@ -209,7 +198,7 @@ export async function getSalesSummary(
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, rangeStart),
-      lte(sales.createdAt, rangeEnd),
+      lt(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       branchCondition,
     ))
@@ -219,19 +208,19 @@ export async function getSalesSummary(
     id:sales.id,total:sales.total,paidAmount:sales.paidAmount,status:sales.status,createdAt:sales.createdAt,
   }).from(sales).where(and(eq(sales.tenantId,tenantId),branchCondition,eq(sales.isReturn,false),
     sql`${sales.restaurantBillPartId} is not null and ${sales.status}<>'void'`,
-    gte(sales.createdAt,rangeStart),lte(sales.createdAt,rangeEnd)))
-  const settled=await readSalePaymentAllocationsBatch(scope,db,tenantId,invoices,currency,{asOfDate:toDate})
+    gte(sales.createdAt,rangeStart),lt(sales.createdAt,rangeEnd)))
+  const settled=await readSalePaymentAllocationsBatch(scope,db,tenantId,invoices,currency,{asOfDate:toDate,endExclusive:rangeEnd})
   const splitReceivable=sumMoney(invoices.map(row=>saleOutstanding(row.total,settled.get(row.id)!,currency).outstanding),currency)
   const [open]=await db.select({amount:sql<string>`coalesce(sum(${parts.total}),0)`,count:sql<number>`count(*)::int`})
     .from(parts).leftJoin(sales,and(eq(sales.tenantId,tenantId),eq(sales.branchId,parts.branchId),
-      eq(sales.restaurantBillPartId,parts.id),eq(sales.isReturn,false),lte(sales.createdAt,rangeEnd)))
+      eq(sales.restaurantBillPartId,parts.id),eq(sales.isReturn,false),lt(sales.createdAt,rangeEnd)))
     .where(and(eq(parts.tenantId,tenantId),branchFilter(scope,parts.branchId),gte(parts.createdAt,rangeStart),
-      lte(parts.createdAt,rangeEnd),sql`${sales.id} is null`))
+      lt(parts.createdAt,rangeEnd),sql`${sales.id} is null`))
   const [refunded]=await db.select({amount:sql<string>`coalesce(sum(${refunds.amount}),0)`,count:sql<number>`count(*)::int`})
     .from(refunds).innerJoin(sales,and(eq(sales.tenantId,tenantId),eq(sales.id,refunds.saleId),branchCondition,
       eq(sales.isReturn,true),sql`${sales.restaurantBillPartId} is not null and ${sales.status}<>'void'`))
     .where(and(eq(refunds.tenantId,tenantId),branchFilter(scope,refunds.branchId),
-      gte(refunds.createdAt,rangeStart),lte(refunds.createdAt,rangeEnd)))
+      gte(refunds.createdAt,rangeStart),lt(refunds.createdAt,rangeEnd)))
   const splitBalances={splitReceivable,splitUnissued:open.amount,splitUnissuedCount:open.count,
     deliveryFees: moneyText(totals.deliveryFees, currency),
     splitRefunded:refunded.amount,splitRefundCount:refunded.count}
@@ -284,11 +273,11 @@ export async function getSalesSummary(
         amount: sql<string>`COALESCE(SUM(CAST(${refunds.amount} AS numeric)), 0)`,
       })
       .from(refunds)
-      .innerJoin(sales, eq(refunds.saleId, sales.id))
+      .innerJoin(sales, and(eq(refunds.saleId, sales.id), eq(sales.tenantId, tenantId)))
       .where(and(
         eq(refunds.tenantId, tenantId),
         gte(refunds.createdAt, rangeStart),
-        lte(refunds.createdAt, rangeEnd),
+        lt(refunds.createdAt, rangeEnd),
         // A return that was voided paid nothing back.
         sql`${sales.status} != 'void'`,
         // The branch the refund was paid at, which is the stamp of the refund
@@ -314,7 +303,7 @@ export async function getSalesSummary(
     const uncollected = await getUncollectedAmounts(
       db,
       tenantId,
-      { start: rangeStart, end: rangeEnd },
+      { start: rangeStart, endExclusive: rangeEnd },
       currency,
       scope,
     )
@@ -331,7 +320,7 @@ export async function getSalesSummary(
       .where(and(
         eq(sales.tenantId, tenantId),
         gte(sales.createdAt, rangeStart),
-        lte(sales.createdAt, rangeEnd),
+        lt(sales.createdAt, rangeEnd),
         sql`${sales.status} != 'void'`,
         branchCondition,
       ))
@@ -441,7 +430,7 @@ export async function getSalesSummary(
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, rangeStart),
-      lte(sales.createdAt, rangeEnd),
+      lt(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       branchCondition,
     ))
@@ -516,14 +505,15 @@ export interface SalesByItemRow {
 export async function getSalesByItem(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; categoryId?: string },
+  filters: SalesDates & { categoryId?: string },
   currency: string,
   scope: BranchScope
 ): Promise<SalesByItemRow[]> {
+  const { start, endExclusive } = salesPeriod(filters)
   const conditions = [
     eq(saleItems.tenantId, tenantId),
-    gte(sales.createdAt, new Date(filters.fromDate)),
-    lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+    gte(sales.createdAt, start),
+    lt(sales.createdAt, endExclusive),
     sql`${sales.status} != 'void'`,
     // Station 5.2: a dedicated service line is not merchandise.
     sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
@@ -554,7 +544,7 @@ export async function getSalesByItem(
     .leftJoin(restaurantBillPartLines,and(eq(restaurantBillPartLines.tenantId,tenantId),
       eq(restaurantBillPartLines.branchId,sales.branchId),eq(restaurantBillPartLines.partId,sales.restaurantBillPartId),
       eq(restaurantBillPartLines.orderId,sales.restaurantOrderId),eq(restaurantBillPartLines.id,saleItems.restaurantBillPartLineId)))
-    .leftJoin(items, eq(saleItems.itemId, items.id))
+    .leftJoin(items, and(eq(saleItems.itemId, items.id), eq(items.tenantId, tenantId)))
     .where(and(...conditions))
     .groupBy(saleItems.itemId, saleItems.itemName, items.sku)
     .orderBy(sql`SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${saleItems.total} AS numeric) ELSE 0 END) DESC`)
@@ -578,10 +568,11 @@ export async function getSalesByItem(
 export async function getSalesByCustomer(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; timeZone?:string },
+  filters: SalesDates,
   currency: string,
   scope: BranchScope
 ) {
+  const { start, endExclusive } = salesPeriod(filters)
   const data = await db.select({
     customerId: sales.customerId,
     customerName: sql<string>`COALESCE(${sales.customerName}, 'Walk-in Customer')`,
@@ -593,8 +584,8 @@ export async function getSalesByCustomer(
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, start),
+      lt(sales.createdAt, endExclusive),
       sql`${sales.status} != 'void'`,
       branchFilter(scope, sales.branchId),
     ))
@@ -615,17 +606,12 @@ export async function getSalesByCustomer(
 export async function getDailySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; timeZone?: string },
+  filters: SalesDates,
   currency: string,
   scope: BranchScope
 ) {
   // The days of the report are the days of the tenant, not of the server.
-  const requestedZone = filters.timeZone ?? FALLBACK_TIME_ZONE
-  const timeZone = isValidTimeZone(requestedZone) ? requestedZone : FALLBACK_TIME_ZONE
-  const { start: rangeStart, end: rangeEnd } = zonedDayBounds(filters.fromDate, filters.toDate, timeZone)
-  const zoneLiteral = sql.raw(`'${timeZone.replace(/'/g, "''")}'`)
-  const localCreatedAt = sql`((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${zoneLiteral})`
-  const localDate = sql`TO_CHAR(${localCreatedAt}, 'YYYY-MM-DD')`
+  const { start: rangeStart, endExclusive: rangeEnd, timeZone, day: localDate } = salesPeriod(filters)
 
   const issuedTotal = sql`sum(${sales.total}) filter (where not ${sales.isReturn})`
   const issuedCount = sql`count(*) filter (where not ${sales.isReturn})`
@@ -640,7 +626,7 @@ export async function getDailySales(
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, rangeStart),
-      lte(sales.createdAt, rangeEnd),
+      lt(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       sql`(not ${sales.isReturn} or ${sales.deliveryFeeCharged} > 0)`,
       branchFilter(scope, sales.branchId),
@@ -659,7 +645,7 @@ export async function getDailySales(
     .where(and(
       eq(sales.tenantId, tenantId),
       gte(sales.createdAt, rangeStart),
-      lte(sales.createdAt, rangeEnd),
+      lt(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       // A day whose only invoices carry no service (ordinary zero-service
       // sales and zero-fee delivery returns) emits no empty zero row; a day
@@ -676,11 +662,11 @@ export async function getDailySales(
     amount: sql<string>`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0)`,
   })
     .from(payments)
-    .innerJoin(sales, eq(payments.saleId, sales.id))
+    .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
     .where(and(
       eq(payments.tenantId, tenantId),
       gte(sales.createdAt, rangeStart),
-      lte(sales.createdAt, rangeEnd),
+      lt(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
@@ -709,7 +695,7 @@ export async function getDailySales(
   const summaryRows = await readLayawaySummaryRows(
     db,
     tenantId,
-    { fromDate: filters.fromDate, toDate: filters.toDate },
+    { period: { from: rangeStart, until: rangeEnd, day: localDate } },
     [sql`${sales.status} != 'void'`, eq(sales.isReturn, false), branchFilter(scope, payments.branchId)],
   )
   const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
@@ -773,7 +759,7 @@ export async function getDailySales(
 export async function getPaymentCollection(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; timeZone?: string },
+  filters: SalesDates,
   currency: string,
   scope: BranchScope
 ) {
@@ -788,7 +774,7 @@ export async function getPaymentCollection(
   const paymentBranch = branchFilter(scope, payments.branchId)
 
   // Operational receipt totals are separate from the ledger account breakdown.
-  const {start,end}=zonedDayBounds(filters.fromDate,filters.toDate,filters.timeZone??FALLBACK_TIME_ZONE)
+  const { start, endExclusive: end } = salesPeriod(filters)
   const [split]=await db.select({
     receipts:sql<string>`coalesce(sum(coalesce(${payments.appliedAmount},${payments.amount})) filter(where ${payments.method}<>'credit'),0)`,
     advances:sql<string>`coalesce(sum(${payments.amount}) filter(where ${payments.method}='credit'),0)`,
@@ -797,7 +783,7 @@ export async function getPaymentCollection(
   }).from(payments).innerJoin(sales,and(eq(sales.id,payments.saleId),eq(sales.tenantId,tenantId),saleBranch,
     eq(sales.isReturn,false),sql`${sales.restaurantBillPartId} is not null and ${sales.status}<>'void'`))
     .where(and(eq(payments.tenantId,tenantId),paymentBranch,gte(payments.createdAt,start),
-      lte(payments.createdAt,end),sql`${payments.voidedAt} is null`))
+      lt(payments.createdAt,end),sql`${payments.voidedAt} is null`))
 
   // The ledger row itself has no branch, so the branch is taken from the
   // operation behind it: the sale of the voucher, or the sale a payment
@@ -947,33 +933,34 @@ export async function getPaymentCollection(
 export async function getTaxReport(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: SalesDates,
   currency: string,
   scope: BranchScope
 ) {
+  const { start, endExclusive, timeZone, localCreatedAt } = salesPeriod(filters)
   // Tax collected on sales
   const salesTax = await db.select({
-    month: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`,
+    month: sql<string>`TO_CHAR(${localCreatedAt}, 'YYYY-MM')`,
     taxCollected: sql<string>`COALESCE(SUM(CAST(${sales.taxAmount} AS numeric)), 0)`,
     salesTotal: sql<string>`COALESCE(SUM(CAST(${sales.total} AS numeric)), 0)`,
   })
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, start),
+      lt(sales.createdAt, endExclusive),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
       branchFilter(scope, sales.branchId),
     ))
-    .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`)
-    .orderBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`)
+    .groupBy(sql`1`)
+    .orderBy(sql`1`)
 
   // Import purchases for tax paid
   const { purchases: purchasesTable } = await import('@/lib/db/schema')
 
   const purchaseTax = await db.select({
-    month: sql<string>`TO_CHAR(${purchasesTable.createdAt}, 'YYYY-MM')`,
+    month: sql<string>`TO_CHAR(((${purchasesTable.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}), 'YYYY-MM')`,
     taxPaid: sql<string>`COALESCE(SUM(CAST(${purchasesTable.taxAmount} AS numeric)), 0)`,
     purchaseTotal: sql<string>`COALESCE(SUM(CAST(${purchasesTable.total} AS numeric)), 0)`,
   })
@@ -981,12 +968,12 @@ export async function getTaxReport(
     .where(and(
       eq(purchasesTable.tenantId, tenantId),
       eq(purchasesTable.isReturn, false),
-      gte(purchasesTable.createdAt, new Date(filters.fromDate)),
-      lte(purchasesTable.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(purchasesTable.createdAt, start),
+      lt(purchasesTable.createdAt, endExclusive),
       sql`${purchasesTable.status} NOT IN ('cancelled', 'draft')`,
       branchFilter(scope, purchasesTable.branchId),
     ))
-    .groupBy(sql`TO_CHAR(${purchasesTable.createdAt}, 'YYYY-MM')`)
+    .groupBy(sql`1`)
 
   // Merge by month — collect all months from BOTH sales and purchases.
   // The amounts are decimal text, so the monthly totals add up exactly.
