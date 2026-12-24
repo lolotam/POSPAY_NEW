@@ -266,6 +266,7 @@ export const COMPANY_ONLY_API: readonly string[] = [
   'src/app/api/salary-components/[id]/route.ts',
   'src/app/api/salary-components/route.ts',
   'src/app/api/salary-slips/[id]/cancel/route.ts',
+  'src/app/api/salary-slips/[id]/pdf/route.ts',
   'src/app/api/salary-slips/[id]/route.ts',
   'src/app/api/salary-slips/[id]/submit/route.ts',
   'src/app/api/salary-slips/options/route.ts',

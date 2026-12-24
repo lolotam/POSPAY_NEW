@@ -983,7 +983,26 @@
     "commission": "العمولة",
     "advanceRecovery": "استرداد السلفة",
     "workingDaysLabel": "أيام العمل:",
-    "baseSalaryLabel": "الراتب الأساسي:"
+    "baseSalaryLabel": "الراتب الأساسي:",
+    "periodLabel": "الفترة:",
+    "companyLabel": "الشركة:",
+    "absenceReduction": "خصم الغياب المؤكّد",
+    "unpaidReduction": "خصم الإجازة غير المدفوعة المعتمدة",
+    "overtimePay": "أجر العمل الإضافي المعتمد",
+    "advanceRemaining": "رصيد السلفة المتبقي",
+    "statutory": "(نظامي)"
+  },
+  "payslipPdf": {
+    "downloadPdf": "تنزيل PDF",
+    "downloadingPdf": "جارٍ تنزيل PDF…",
+    "retryDownload": "إعادة محاولة التنزيل",
+    "errors": {
+      "generic": "تعذّر تنزيل قسيمة الراتب بصيغة PDF. أعد المحاولة.",
+      "forbidden": "ليست لديك صلاحية تنزيل قسيمة الراتب هذه.",
+      "notFound": "قسيمة الراتب هذه لم تعد متاحة للتنزيل.",
+      "notSubmitted": "يمكن تنزيل قسائم الرواتب المعتمدة فقط بصيغة PDF.",
+      "network": "خطأ في الشبكة أثناء تنزيل ملف PDF. تحقّق من الاتصال وأعد المحاولة."
+    }
   },
   "myAdvances": {
     "title": "سلفي",

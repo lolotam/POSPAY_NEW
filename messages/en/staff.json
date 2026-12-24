@@ -983,7 +983,26 @@
     "commission": "Commission",
     "advanceRecovery": "Advance Recovery",
     "workingDaysLabel": "Working Days:",
-    "baseSalaryLabel": "Base Salary:"
+    "baseSalaryLabel": "Base Salary:",
+    "periodLabel": "Period:",
+    "companyLabel": "Company:",
+    "absenceReduction": "Confirmed absence reduction",
+    "unpaidReduction": "Approved unpaid leave reduction",
+    "overtimePay": "Approved overtime pay",
+    "advanceRemaining": "Remaining advance balance",
+    "statutory": "(Statutory)"
+  },
+  "payslipPdf": {
+    "downloadPdf": "Download PDF",
+    "downloadingPdf": "Downloading PDF…",
+    "retryDownload": "Retry download",
+    "errors": {
+      "generic": "Could not download the payslip PDF. Try again.",
+      "forbidden": "You do not have permission to download this payslip PDF.",
+      "notFound": "This salary slip is no longer available for download.",
+      "notSubmitted": "Only submitted salary slips can be downloaded as PDF.",
+      "network": "Network error while downloading the PDF. Check your connection and retry."
+    }
   },
   "myAdvances": {
     "title": "My Advances",

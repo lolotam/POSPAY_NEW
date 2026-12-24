@@ -3,7 +3,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useRef, use } from 'react'
 import { useSession } from 'next-auth/react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
@@ -13,9 +13,13 @@ import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { CancellationReasonModal } from '@/components/modals'
-import { Loader2, ArrowLeft, CheckCircle, XCircle, Printer } from 'lucide-react'
+import { Loader2, ArrowLeft, CheckCircle, XCircle, Download } from 'lucide-react'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import {
+  downloadPayslipPdf,
+  type PayslipPdfErrorMessageKey,
+} from '@/components/payroll/PayslipDownloadButton'
 import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { PayrollPendingItems } from '@/components/leave/PayrollPendingItems'
@@ -97,6 +101,7 @@ function fmt(val: string | number, currency: string) {
 
 function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const t = useTranslations('staff')
+  const locale = useLocale() === 'ar' ? 'ar' : 'en'
   const { full: months } = useStaffMonths()
   const statusLabel = useStaffStatusLabel()
   const company = useCompanyOptional()
@@ -118,6 +123,8 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
   const [salonError, setSalonError] = useState<SalonPayrollErrorKey | null>(null)
   const [salonNotice, setSalonNotice] = useState<MessageKey | null>(null)
   const [salonRetry, setSalonRetry] = useState<SalonSlipRetry | null>(null)
+  const [pdfDownloading, setPdfDownloading] = useState(false)
+  const [pdfError, setPdfError] = useState<PayslipPdfErrorMessageKey | null>(null)
 
   const fetchSlip = useCallback(async () => {
     try {
@@ -285,6 +292,22 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
     void sendSalonSlipAction(salonRetry)
   }
 
+  async function handleDownloadPdf() {
+    if (pdfDownloading || !slip) return
+    setPdfDownloading(true)
+    setPdfError(null)
+    try {
+      const error = await downloadPayslipPdf({
+        url: `/api/salary-slips/${slip.id}/pdf`,
+        locale,
+        fallbackFilename: `payslip-${slip.slipNo}-${locale}.pdf`,
+      })
+      setPdfError(error)
+    } finally {
+      setPdfDownloading(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
@@ -418,6 +441,26 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
           >
             {t(salonNotice)}
           </p>
+        )}
+
+        {pdfError && (
+          <div
+            role="alert"
+            className="grid gap-2 rounded border border-pp-danger bg-pp-danger-soft p-4 text-sm text-pp-danger break-words"
+          >
+            <p>{t(pdfError)}</p>
+            <button
+              type="button"
+              disabled={pdfDownloading}
+              onClick={handleDownloadPdf}
+              className={
+                touchTarget +
+                ' inline-flex w-fit items-center justify-center rounded border border-pp-danger px-3 font-medium disabled:opacity-60'
+              }
+            >
+              {t('payslipPdf.retryDownload')}
+            </button>
+          </div>
         )}
 
         {/* Summary Cards */}
@@ -683,8 +726,9 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
             if (slip.status === 'draft') {
               a.push({
                 key: 'cancel',
+                className: touchTarget + ' xl:min-h-[44px]',
                 label: t('salarySlipDetail.actions.cancel'),
-                icon: <XCircle className="w-4 h-4" />,
+                icon: <XCircle className="w-4 h-4" aria-hidden="true" />,
                 variant: 'danger',
                 position: 'left',
                 disabled: processing,
@@ -692,8 +736,9 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
               })
               a.push({
                 key: 'submit',
+                className: touchTarget + ' xl:min-h-[44px]',
                 label: t('salarySlipDetail.actions.submit'),
-                icon: <CheckCircle className="w-4 h-4" />,
+                icon: <CheckCircle className="w-4 h-4" aria-hidden="true" />,
                 variant: 'success',
                 disabled: processing,
                 onClick: handleSubmit,
@@ -711,19 +756,22 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
             if (slip.status === 'submitted') {
               a.push({
                 key: 'cancel',
+                className: touchTarget + ' xl:min-h-[44px]',
                 label: t('salarySlipDetail.actions.cancel'),
-                icon: <XCircle className="w-4 h-4" />,
+                icon: <XCircle className="w-4 h-4" aria-hidden="true" />,
                 variant: 'danger',
                 position: 'left',
                 disabled: processing,
                 onClick: () => setShowCancelModal(true),
               })
               a.push({
-                key: 'print',
-                label: t('salarySlipDetail.actions.print'),
-                icon: <Printer className="w-4 h-4" />,
+                key: 'downloadPdf',
+                className: touchTarget + ' xl:min-h-[44px]',
+                label: pdfDownloading ? t('payslipPdf.downloadingPdf') : t('payslipPdf.downloadPdf'),
+                icon: <Download className="w-4 h-4" aria-hidden="true" />,
                 variant: 'outline',
-                onClick: () => window.print(),
+                loading: pdfDownloading,
+                onClick: handleDownloadPdf,
               })
             }
             return a
@@ -775,12 +823,13 @@ function SalarySlipDetailPageInner({ params }: { params: Promise<{ slug: string;
           }
           if (slip.status === 'submitted') {
             a.push({
-              key: 'print',
+              key: 'downloadPdf',
               className: touchTarget + ' xl:min-h-[44px]',
-              label: t('salarySlipDetail.actions.print'),
-              icon: <Printer className="w-4 h-4" />,
+              label: pdfDownloading ? t('payslipPdf.downloadingPdf') : t('payslipPdf.downloadPdf'),
+              icon: <Download className="w-4 h-4" aria-hidden="true" />,
               variant: 'outline',
-              onClick: () => window.print(),
+              loading: pdfDownloading,
+              onClick: handleDownloadPdf,
             })
           }
           return a
