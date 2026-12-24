@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { branchFilter, resolveBranchFilter, scopeOf } from '@/lib/branches'
 import { scopeForBranchParam } from '@/lib/reports/branch-scope'
 import { sales } from '@/lib/db/schema'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { getSalesByStaff } from '@/lib/reports/sales-by-staff'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: branch.error, reason: branch.reason }, { status: branch.status ?? 400 })
       }
 
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
 
       // The tax of a line comes from the line itself, and the tax of a line
       // written before its breakdown was stored comes from the amounts of its
@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
         {
           fromDate,
           toDate,
+          timeZone,
           branchId: branch.branchId,
           // Station 1.9: the report never shows a branch the reader may not
           // see, whatever branch the request asks for.

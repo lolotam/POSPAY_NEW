@@ -631,7 +631,7 @@ describe('GET /api/reports/sales-by-staff (station 4.3, PGlite)', () => {
           total: '12.000',
           status: 'completed',
           isReturn: false,
-          createdAt: new Date('2026-09-30T23:59:59.500'),
+          createdAt: new Date('2026-09-30T20:59:59.500Z'),
         },
         {
           id: SALE_NEXT_DAY,
@@ -641,7 +641,7 @@ describe('GET /api/reports/sales-by-staff (station 4.3, PGlite)', () => {
           total: '30.000',
           status: 'completed',
           isReturn: false,
-          createdAt: new Date('2026-10-01T00:00:00.000'),
+          createdAt: new Date('2026-09-30T21:00:00.000Z'),
         },
       ])
 
