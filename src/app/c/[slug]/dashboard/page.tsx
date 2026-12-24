@@ -183,7 +183,7 @@ export default function DashboardPage() {
   const nav = useTranslations('nav.labels')
   const [hrOpen, setHrOpen] = useState(false)
   const links = useAttendanceNavigation(company, !!scope && hrOpen)
-  const linkClass = 'inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-medium'
+  const linkClass = 'inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-lg border px-4 font-medium'
 
   useEffect(() => {
     // Chef in restaurant -> redirect to kitchen display

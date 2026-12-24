@@ -106,7 +106,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
                   <Link
                     href={fullHref}
                     aria-current={item.attendance && isActive ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-lg:min-h-11' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
+                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-xl:min-h-[44px] max-xl:min-w-[44px]' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
                     style={{
                       padding: '8px 12px',
                       fontSize: '14px',

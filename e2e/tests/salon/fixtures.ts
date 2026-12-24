@@ -730,7 +730,7 @@ function classifyEgressErrorCode(error: unknown): EgressRouteErrorCode {
   }
   if (
     code === 'target_closed' ||
-    /target page, context or browser has been closed|target closed|context closed|page closed|browser has been closed/.test(
+    /target page, context or browser has been closed|target closed|context closed|page closed|browser has been closed|request context disposed|api request context disposed|browser context closed/.test(
       summary,
     )
   ) {
@@ -764,7 +764,7 @@ function isBenignEgressTeardownError(error: unknown): boolean {
   const summary = primaryErrorSummary(error)
   return (
     code === 'target_closed' ||
-    /target page, context or browser has been closed|target closed|context closed|page closed|browser has been closed|route is already handled|route is not available/.test(
+    /target page, context or browser has been closed|target closed|context closed|page closed|browser has been closed|request context disposed|api request context disposed|browser context closed|route is already handled|route is not available/.test(
       summary,
     ) ||
     name === 'aborterror' ||
