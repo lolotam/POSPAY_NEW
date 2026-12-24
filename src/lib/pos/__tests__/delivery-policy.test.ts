@@ -69,9 +69,13 @@ describe('delivery area identity normalisation', () => {
     ])).toEqual(['السالمية'])
 
     expect(duplicateActiveDeliveryAreaNames([
-      area({ nameAr: 'السالمية', nameEn: 'Salmiya' }),
-      area({ nameAr: ' Hawally ', nameEn: '  HAWALLY ' }),
+      area({ nameAr: 'حولي', nameEn: 'Hawally' }),
+      area({ nameAr: ' HAWALLY ', nameEn: 'Mishref' }),
     ])).toEqual(['hawally'])
+
+    expect(duplicateActiveDeliveryAreaNames([
+      area({ nameAr: ' Hawally ', nameEn: '  HAWALLY ' }),
+    ])).toEqual([])
 
     expect(duplicateActiveDeliveryAreaNames([
       area({ nameAr: 'السالمية', nameEn: 'Salmiya' }),
@@ -148,8 +152,12 @@ describe('delivery policy configuration validity', () => {
 
   it('accepts KWD, BHD and SAR precision according to the currency minor unit', () => {
     expect(parseDeliveryPolicyConfig('BHD', config({ areas: [area({ fee: '0.755' })] })).ok).toBe(true)
-    expect(parseDeliveryPolicyConfig('SAR', config({ areas: [area({ fee: '1.25' })] })).ok).toBe(true)
-    expect(parseDeliveryPolicyConfig('SAR', config({ areas: [area({ fee: '1.255' })] }))).toMatchObject({
+    expect(parseDeliveryPolicyConfig('SAR', config({
+      areas: [area({ fee: '1.25', minimumOrder: '3.00', freeDeliveryFrom: '10.00' })],
+    })).ok).toBe(true)
+    expect(parseDeliveryPolicyConfig('SAR', config({
+      areas: [area({ fee: '1.255', minimumOrder: '3.00', freeDeliveryFrom: '10.00' })],
+    }))).toMatchObject({
       ok: false,
       code: 'DELIVERY_ZONE_INVALID',
     })
