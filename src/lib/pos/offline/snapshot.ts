@@ -1,3 +1,5 @@
+import {loadDeliveryDecisionSource} from '../delivery/decision'
+import {loadDeliveryBranchContext} from '../delivery/policy'
 import {creditCapacity} from '@/lib/customers/credit-limit'
 import {compareMoney,subMoney,roundMoney} from '@/lib/money'
 import {posOfflineCreditAllocations as allocations} from '@/lib/db/schema'
@@ -21,7 +23,7 @@ import { signedPayload } from './credential'
 import { keyRing, signed } from './signing'
 import { buildOfflineServicePolicy, OFFLINE_SERVICE_EVIDENCE_VERSION } from './service-evidence'
 
-async function facts(c:Context,input:z.infer<typeof downloadRequest>){
+export async function preparedRegister(c:Context,input:Pick<z.infer<typeof downloadRequest>,'deviceId'|'grantId'|'grant'>){
   const {db,tenantId,userId}=c
   orderingAccess(c)
   const d=await locked(c,input.deviceId)
@@ -39,6 +41,13 @@ async function facts(c:Context,input:z.infer<typeof downloadRequest>){
     eq(credentials.version,grant.credentialVersion),isNull(credentials.revokedAt))).for('share')
   if(!binding)return fail()
   const registered=await profile(c,branchId,posProfileId,true)
+  return {d,grant,registered}
+}
+
+async function facts(c:Context,input:z.infer<typeof downloadRequest>){
+  const {db,tenantId,userId}=c
+  const {d,grant,registered}=await preparedRegister(c,input)
+  const {branchId,posProfileId}=d
   const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:input.openingId})
     .catch(()=>fail(409,'OPEN_SHIFT_REQUIRED'))
   if(shift.kind!=='shift' || shift.branchId!==branchId || shift.posProfileId!==posProfileId ||
@@ -48,7 +57,7 @@ async function facts(c:Context,input:z.infer<typeof downloadRequest>){
       eq(posOpeningEntries.id,shift.openingEntryId),eq(posOpeningEntries.warehouseId,warehouses.id)))
     .where(and(eq(warehouses.tenantId,tenantId),
     eq(warehouses.id,shift.warehouseId),eq(warehouses.branchId,branchId),eq(warehouses.isActive,true)))
-  const [company]=await db.select({name:tenants.name,currency:tenants.currency,dateFormat:tenants.dateFormat,
+  const [company]=await db.select({slug:tenants.slug,name:tenants.name,currency:tenants.currency,dateFormat:tenants.dateFormat,
     timeFormat:tenants.timeFormat,timezone:tenants.timezone,taxRate:tenants.taxRate,taxInclusive:tenants.taxInclusive,
     revision:tenants.posOfflineSettingsRevision,businessType:tenants.businessType,
     serviceChargeEnabled:tenants.serviceChargeEnabled,serviceChargeRateBps:tenants.serviceChargeRateBps,
@@ -94,7 +103,20 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   // may take no order type at all gets no bill.
   const allowedTypes=orderTypeAccess(c.session).types
   const permittedOrders=allowedTypes.length?orders.filter(order=>allowedTypes.includes(order.orderType)):[]
-  const bills=await projectOrders(db,tenantId,permittedOrders)
+  const bills=(await projectOrders(db,tenantId,permittedOrders)).map(order=>{
+    const {deliveryDecision,...bill}=order
+    void deliveryDecision
+    const confirmed=order.orderType==='delivery'&&!order.splitMode&&order.deliveryAcceptedAt&&
+      (order.deliveryPolicyState==='manual'||order.deliveryPolicyState==='accepted')&&order.deliveryDecisionRevision>0
+    return {...bill,deliveryEvidence:confirmed?{version:order.updatedAt.toISOString(),fee:order.deliveryFee}:undefined}
+  })
+  const source=allowedTypes.includes('delivery')?await loadDeliveryDecisionSource(db,tenantId,branchId):null
+  const delivery=source&&{
+    mode:source.policy?.isActive?'governed':'manual',revision:source.policy?.revision??null,
+    timeZone:(await loadDeliveryBranchContext(db,tenantId,branchId))?.timeZone,
+    areas:source.policy?.isActive?source.areas.filter(a=>a.isActive).map(({id,nameAr,nameEn,fee,minimumOrder,freeDeliveryFrom})=>
+      ({id,nameAr,nameEn,fee,minimumOrder,freeDeliveryFrom})):[],
+  }
   const tables=scopeOf(c.session).mode==='company' ? await db.select({id:restaurantTables.id,name:restaurantTables.name,status:restaurantTables.status})
     .from(restaurantTables).where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.isActive,true))) : []
   const buyerIds=new Set(permittedOrders.flatMap(order=>order.customerId?[order.customerId]:[]))
@@ -134,7 +156,7 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,
     // The order types the person may take, as the server decided them: the
     // register works without a connection, so it cannot ask the server.
-    allowedOrderTypes:allowedTypes,
+    allowedOrderTypes:allowedTypes,delivery,
     serviceEvidenceVersion:OFFLINE_SERVICE_EVIDENCE_VERSION,servicePolicy:service,
     prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links,service}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,

@@ -53,6 +53,9 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'purchases',
   'refunds',
   'restaurantOrders',
+  'restaurantDeliveryPolicies',
+  'restaurantDeliveryAreas',
+  'restaurantDeliveryCalendarExceptions',
   'restaurantOrderItemVoids',
   'restaurantBillParts',
   'restaurantBillPartLines',
@@ -90,6 +93,9 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'purchases',
   'refunds',
   'restaurantOrders',
+  'restaurantDeliveryPolicies',
+  'restaurantDeliveryAreas',
+  'restaurantDeliveryCalendarExceptions',
   'restaurantOrderItemVoids',
   'restaurantBillParts',
   'restaurantBillPartLines',
@@ -188,6 +194,9 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The test builds its fixture with the system tenant: it seeds rows of the
   // company without a person, so the scope of a person does not apply.
   'src/app/api/__tests__/payment-connectors.pglite.test.ts',
+  // The delivery-hours test builds its fixture and decision transactions with the
+  // system tenant: it seeds rows of the company without a person.
+  'src/app/api/__tests__/restaurant-delivery-hours.pglite.test.ts',
 
   // The activity log, the error log and the file audit log are written by the
   // system: they belong to the tenant, not to the scope of a person.
@@ -574,6 +583,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/attachments/[fileId]/route.ts#GET': { d: 'P', reason: 'Station 1.9c.iv (R-A2): the object of an attachment is served through this route, and the branch of its parent decides who may read it. A row of a branch outside the scope answers like a row that does not exist; a company-only family answers 403 COMPANY_SCOPE_REQUIRED.' },
   'src/app/api/branches/[id]/assignments/route.ts#GET': { d: 'F' },
   'src/app/api/branches/[id]/assignments/route.ts#PATCH': { d: 'C', reason: 'Moving stock locations and registers between branches is hierarchy administration: the handler already refuses every scoped person with requireCompanyScope, but after the body is read and with the BRANCH_OUT_OF_SCOPE reason.' },
+  'src/app/api/branches/[id]/delivery-policy/route.ts#GET': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and reads only the branch delivery policy of a restaurant branch.' },
+  'src/app/api/branches/[id]/delivery-policy/route.ts#PUT': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and writes only the branch delivery policy of a restaurant branch under slot 2b.' },
   'src/app/api/branches/route.ts#GET': { d: 'F' },
   'src/app/api/commission-payouts/[id]/route.ts#GET': { d: 'C' },
   'src/app/api/commission-payouts/[id]/route.ts#PUT': { d: 'C' },
@@ -668,6 +679,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/items/route.ts#POST': { d: 'C', reason: 'Shared master data with company effect: a new item belongs to the catalog of the whole company and the row carries no branch, so a branch-limited person may not create it (review round 3, finding 1).' },
   'src/app/api/kitchen-orders/retractions/route.ts#GET': { d: 'F' },
   'src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts#POST': { d: 'B' },
+  'src/app/api/restaurant-orders/[id]/confirm-delivery/route.ts#POST': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and confirms one delivery draft through the scoped acceptance module.' },
   'src/app/api/restaurant-orders/[id]/resume/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/send/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/split/route.ts#POST': { d: 'B' },
@@ -740,6 +752,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/pos/offline/credentials/[credentialId]/verify/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
   'src/app/api/pos/offline/grants/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
   'src/app/api/pos/offline/snapshot/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
+  'src/app/api/pos/offline/delivery-drafts/confirm/route.ts#POST': { d: 'B', reason: 'The authenticated register checks the prepared device branch with requireBranchAccess.' },
   'src/app/api/pos/offline/ready/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
   'src/app/api/pos/offline/devices/[deviceId]/resolve-gap/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
   'src/app/api/pos/offline/devices/[deviceId]/access/route.ts#GET': { d: 'B', reason: 'The original device branch is checked on every online continuity verification.' },
@@ -845,6 +858,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/restaurant-orders/[id]/route.ts#GET': { d: 'D' },
   'src/app/api/restaurant-orders/[id]/route.ts#PUT': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/service-charge/remove/route.ts#POST': { d: 'B' },
+  'src/app/api/restaurant-orders/delivery-areas/route.ts#GET': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and exposes only the authorized ordering areas of one scoped branch.' },
+  'src/app/api/restaurant-orders/delivery-quote/route.ts#POST': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and evaluates the read-only quotation of one scoped branch.' },
   'src/app/api/restaurant-orders/route.ts#GET': { d: 'F' },
   'src/app/api/restaurant-orders/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-tables/merge/[id]/route.ts#PUT': { d: 'C' },

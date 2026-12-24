@@ -62,6 +62,7 @@ import {
 import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
 import { hasSaleRefusalMessage, reloadsBookingDepositDraft, saleRefusalAnswer } from '@/lib/pos/sale-refusal'
 import { isKnetBankAccountRefusal, isStaffProfileMissingRefusal, namedPaymentRefusal } from '@/lib/pos/payment-refusal'
+import type { DeliveryConfirmBody } from '@/components/pos/DeliveryQuote'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
@@ -2465,6 +2466,23 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       setRestaurantPending(restaurantQueue.pending())
     }
   }
+  async function confirmRestaurantDelivery(body: DeliveryConfirmBody) {
+    if (!restaurantOrderId) return null
+    if (restaurantQueue.pending()) return null
+    setRestaurantPending(true)
+    setRestaurantError('')
+    try {
+      return await restaurantQueue.confirmDelivery(body)
+    } catch (error) {
+      if (error && typeof error === 'object' && 'refusal' in error) {
+        throw error
+      }
+      setRestaurantError(kitchenText('saveFailed'))
+      return null
+    } finally {
+      setRestaurantPending(restaurantQueue.pending())
+    }
+  }
 
   function selectCustomer(customer: Customer | null) {
     if (cancelOutcomeUnknownNow()) return
@@ -3724,7 +3742,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     return ()=>controller.abort()
   },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId,cancelOutcomeUnknownNow,setCancelAttempt])
 
-  const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
+  const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee ?? undefined : undefined
   const confirmedPayable = confirmedBill?.total == null ? undefined :
     addMoney(confirmedBill.total, confirmedDeliveryFee ?? '0', currencyCode)
   const total = useMemo(() => {
@@ -4926,6 +4944,7 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
             restaurantPending={restaurantPending}
             deliveryBill={confirmedBill}
             onDeliveryChange={fields=>updateRestaurantHeader(fields,()=>{})}
+            onConfirmDelivery={confirmRestaurantDelivery}
             serviceLocked={currentBill?.hasSent || allowTableReassignment}
             allowTableReassignment={allowTableReassignment}
             // Station 4.3: the people who may serve a line in the branch of the
@@ -4977,6 +4996,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
         restaurantBill={confirmedBill}
+        restaurantOrderType={confirmedBill?.orderType}
+        deliveryPolicyState={confirmedBill?.deliveryPolicyState}
         isOpen={!cancelOutcomeUnknown && showPayment}
         onClose={() => { setExcessChoice(undefined); setShowPayment(false) }}
         onCompleteSale={completeSale}

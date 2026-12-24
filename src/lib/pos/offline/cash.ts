@@ -18,14 +18,26 @@ export function exactCash(text:unknown,currency:string){
  return canonical
 }
 
-export function requiresOnlineDeliverySettlement({orderType,deliveryFee}:Pick<LocalBill,'orderType'|'deliveryFee'>){
+export function requiresOnlineDeliverySettlement(bill:LocalBill){
+ const {orderType,deliveryFee,deliveryEvidence}=bill
  if(orderType==='dine_in'||orderType==='takeaway'||orderType==='drive_through')return false
- return orderType!=='delivery'||typeof deliveryFee!=='string'||!/^0+(?:\.0+)?$/.test(deliveryFee)
+ return orderType!=='delivery'||!bill.restaurantOrderId||!bill.confirmedVersion||!!bill.splitMode||
+   !deliveryEvidence||deliveryEvidence.version!==bill.confirmedVersion||deliveryEvidence.fee!==deliveryFee||
+   typeof deliveryFee!=='string'||!/^0+(?:\.0+)?$/.test(deliveryFee)
+}
+
+export function guardCollection(bill:LocalBill){
+ if(bill.orderType==='delivery'&&!bill.restaurantOrderId)throw Error('DELIVERY_REQUIRES_ONLINE')
+ if(requiresOnlineDeliverySettlement(bill))throw Error('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
 }
 
 export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
  if(bill.splitMode)throw Error('SPLIT_ALLOCATION_ACTIVE')
  if(requiresOnlineDeliverySettlement(bill))throw Error('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
+ return estimateBasket(bill,rules)
+}
+
+export function estimateBasket(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
  const {currency}=rules
  const exact=(text:string)=>exactCash(text,currency)
  const tipAmount=exact(rules.tipAmount??'0')

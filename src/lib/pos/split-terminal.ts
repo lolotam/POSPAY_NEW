@@ -62,6 +62,10 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
   let attempt:Attempt
   let partId:string
   if(input.action==='protect_payment'){
+    // An unconfirmed delivery has no accepted charge: no terminal collection
+    // may start for it (spec AC-022, AC-064; T049).
+    if(order.orderType==='delivery'&&(order.deliveryPolicyState==='draft'||order.deliveryPolicyState==='unclassified'))
+      refuse('Delivery not confirmed',409,'DELIVERY_NOT_CONFIRMED')
     const later=input.operation==='later_collection'
     if(current || input.currency!==order.splitCurrency || order.splitAllocationDigest!==input.allocationDigest ||
       !input.payments.some(physical)||input.payments.some(l=>physical(l)&&(!l.terminalId||!l.businessDate)))refuse('SPLIT_TERMS',409)

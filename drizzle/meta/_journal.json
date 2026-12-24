@@ -1310,6 +1310,13 @@
       "when": 1797700964176,
       "tag": "0186_salon_payroll",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797700965176,
+      "tag": "0187_restaurant_delivery_zones_hours",
+      "breakpoints": true
     }
   ]
 }

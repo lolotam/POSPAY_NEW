@@ -74,6 +74,7 @@
     "taxId": "الرقم الضريبي",
     "discount": "الخصم",
     "subtotal": "المجموع قبل الضريبة",
+    "deliveryFee": "رسوم التوصيل",
     "tax": "الضريبة",
     "serviceCharge": "رسوم الخدمة ({rate})",
     "serviceChargeGeneric": "رسوم الخدمة",

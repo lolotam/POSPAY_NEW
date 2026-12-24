@@ -37,6 +37,10 @@ const ALLOWED_PRICE_ASSIGNMENT_PATHS = new Set([
   'src/lib/pos/test-support/screen-sale-bodies.ts',
   // Test-only UOM purchasing fixture helper (unitPrice: '6')
   'src/lib/uom/test-support/purchasing.ts',
+  // Test-only delivery fixture helpers shared by the 020 delivery suites
+  'src/lib/db/test-support/accepted-delivery.ts',
+  'src/lib/db/test-support/offline-draft.ts',
+  'src/lib/db/test-support/restaurant-delivery-fixture.ts',
   // New line-item row initializers (unitPrice: 0)
   'src/app/(dashboard)/purchase-orders/[id]/page.tsx',
   'src/app/(dashboard)/purchases/[id]/page.tsx',

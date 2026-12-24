@@ -1,8 +1,12 @@
 'use client'
 import { useFormatting } from '@/hooks/useFormatting'
-import { useTranslations } from 'next-intl'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { useTranslations, useLocale } from 'next-intl'
+import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoneyExact } from '@/lib/money'
+import type { DeliveryTermsProjection } from '@/lib/pos/delivery/acceptance'
 
-import { CheckCircle, Clock, MapPin, Truck, XCircle } from 'lucide-react'
+import { CheckCircle, Clock, MapPin, Phone, Truck, XCircle } from 'lucide-react'
 
 const DELIVERY_STEPS = [
   { key: 'pending', icon: Clock },
@@ -11,17 +15,56 @@ const DELIVERY_STEPS = [
   { key: 'delivered', icon: CheckCircle },
 ] as const
 
+interface DeliveryPresentation {
+  deliveryTerms: DeliveryTermsProjection | null
+  deliveryAddress: string | null
+  deliveryPhone: string | null
+  deliveryNotes: string | null
+  deliveryFee: string | null
+  driverName: string | null
+  driverPhone: string | null
+}
+
 interface DeliveryStatusTrackerProps {
   status: string
   estimatedTime?: string | null
   actualTime?: string | null
+  delivery?: DeliveryPresentation
+  currency?: string
 }
 
-export function DeliveryStatusTracker({ status, estimatedTime, actualTime }: DeliveryStatusTrackerProps) {
+export function DeliveryStatusTracker({ status, estimatedTime, actualTime, delivery, currency }: DeliveryStatusTrackerProps) {
   const t = useTranslations('restaurant.deliveries')
+  const tOrders = useTranslations('restaurant.orders')
   const formatting = useFormatting()
+  const locale = useLocale()
+  const moneyLocale = useMoneyLocale()
   const isFailed = status === 'failed'
   const currentIdx = DELIVERY_STEPS.findIndex(s => s.key === status)
+
+  const terms = delivery?.deliveryTerms ?? null
+  const isArabic = locale === 'ar' || locale.startsWith('ar-')
+  const areaName = terms ? (isArabic ? terms.areaNameAr ?? terms.areaNameEn : terms.areaNameEn ?? terms.areaNameAr) : null
+  const isOutside = terms !== null && terms.state === 'accepted' && (
+    Boolean(terms.uncoveredDestination) || terms.exceptions.some(exception => exception.types.includes('OUT_OF_ZONE'))
+  )
+  const address = terms ? terms.address : delivery?.deliveryAddress ?? null
+  const phone = terms ? terms.phone : delivery?.deliveryPhone ?? null
+  const notes = terms ? terms.notes : delivery?.deliveryNotes ?? null
+  const confirmedTerms = terms !== null && terms.state !== 'historical'
+  const fee = terms ? terms.deliveryFee : delivery?.deliveryFee ?? null
+  const feeIsConfirmedZero = confirmedTerms && fee !== null && compareMoneyExact(fee, '0') === 0
+  const showFeeAmount = fee !== null && !feeIsConfirmedZero && (confirmedTerms || compareMoneyExact(fee, '0') > 0)
+  const feeCurrency = (confirmedTerms ? terms?.currency : null) ?? currency ?? null
+  const feeText = showFeeAmount && fee !== null && feeCurrency
+    ? displayMoney(fee, feeCurrency, { symbol: true, locale: moneyLocale })
+    : null
+  const driverName = delivery?.driverName ?? null
+  const driverPhone = delivery?.driverPhone ?? null
+  const uncovered = isOutside ? terms?.uncoveredDestination ?? null : null
+  const hasDeliveryDetails = Boolean(
+    isOutside || areaName || address || phone || notes || feeIsConfirmedZero || feeText || driverName || driverPhone,
+  )
 
   return (
     <div className="py-3">
@@ -64,6 +107,52 @@ export function DeliveryStatusTracker({ status, estimatedTime, actualTime }: Del
           <span>{t('actual', { time: formatting.formatWallTime(actualTime) })}</span>
         )}
       </div>
+      {hasDeliveryDetails && (
+        <div className="mt-3 space-y-1.5 text-sm text-pp-fg-soft">
+          {isOutside ? (
+            <div className="flex items-start gap-2 min-w-0">
+              <MapPin aria-hidden="true" size={14} className="mt-0.5 shrink-0" />
+              <div className="min-w-0 break-words">
+                <span className="block text-xs text-pp-fg-muted">{t('outsideDeliveryArea')}</span>
+                {uncovered && <span className="block break-words">{uncovered}</span>}
+              </div>
+            </div>
+          ) : areaName ? (
+            <div className="flex items-start gap-2 min-w-0">
+              <MapPin aria-hidden="true" size={14} className="mt-0.5 shrink-0" />
+              <span className="min-w-0 break-words">{areaName}</span>
+            </div>
+          ) : null}
+          {address && (
+            <div className="flex items-start gap-2 min-w-0">
+              <MapPin aria-hidden="true" size={14} className="mt-0.5 shrink-0" />
+              <bdi className="min-w-0 break-words">{address}</bdi>
+            </div>
+          )}
+          {phone && (
+            <div className="flex items-center gap-2 min-w-0">
+              <Phone aria-hidden="true" size={14} className="shrink-0" />
+              <bdi dir="ltr" className="min-w-0 break-words">{phone}</bdi>
+            </div>
+          )}
+          {notes && <p className="min-w-0 break-words">{notes}</p>}
+          {feeIsConfirmedZero ? (
+            <div className="font-medium text-pp-success">{t('freeDelivery')}</div>
+          ) : feeText ? (
+            <div className="tabular-nums">
+              {tOrders('create.deliveryFee')}{' '}
+              <bdi>{feeText}</bdi>
+            </div>
+          ) : null}
+          {(driverName || driverPhone) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+              <Truck aria-hidden="true" size={14} className="shrink-0" />
+              {driverName && <span className="min-w-0 break-words">{driverName}</span>}
+              {driverPhone && <bdi dir="ltr" className="min-w-0 break-words">{driverPhone}</bdi>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

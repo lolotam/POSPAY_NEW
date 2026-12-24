@@ -5,7 +5,7 @@
 **Date** 2026-12-19  
 **Specification** `specs/020-delivery-zones-hours/spec.md`  
 **Tier** Heavy  
-**Migration** `0185`, assigned by PM on 2026-12-19
+**Migration** `0187` (`drizzle/0187_restaurant_delivery_zones_hours.sql`, official PM merge-order slot after `0186_salon_payroll`; originally provisional `0185` on 2026-12-19).
 
 ## 1. Summary
 
@@ -52,7 +52,7 @@ The plan describes proposed changes alongside existing repository integration po
 | I. Tenant isolation | Tenant-bearing tables, explicit predicates, composite references, forced RLS, register isolation and branch restrictions | Required throughout |
 | II. Money correctness | Numeric scale 3, bigint minor units, currency-specific rounding, server totals and exact settlement | Existing financial model retained |
 | III. Test-backed delivery | Jest, two-tenant PGlite, fault injection and isolated PostgreSQL concurrency evidence where necessary | Test tasks defined |
-| IV. Migration discipline | PM-assigned contiguous migration with transactional SQL and increasing journal timestamp | `0185` assigned |
+| IV. Migration discipline | PM-assigned contiguous migration with transactional SQL and increasing journal timestamp | `0185` provisional |
 | V. Arabic-first responsive UI | Bilingual feedback, standalone translations, viewport checks and touched-component ui-sdk migration | Included |
 | VI. Production safety | No production mutation, credential handling or deployment changes | Within scope |
 | VII. Spec-driven delivery | Dated owner answers, technical decisions and independent heavy review | Q1–Q6 and A01–A03 resolved |
@@ -172,13 +172,13 @@ Preserve those requirements at inactive branches. Apply required area, address a
 
 ### 5.1 Required migration
 
-**Migration** `drizzle/0185_restaurant_delivery_zones_hours.sql`
+**Migration** `drizzle/0187_restaurant_delivery_zones_hours.sql`
 
 **Journal** `drizzle/meta/_journal.json`
 
 **Drizzle schema** `src/lib/db/schema.ts`
 
-The PM assigned `0185` on 2026-12-19. Verify the contiguous predecessor and use a journal `when` newer than its predecessor.
+Official PM merge-order slot `0187` (contiguous after `0186_salon_payroll`, with journal `when` newer than its predecessor; originally provisional `0185` on 2026-12-19).
 
 Follow relevant patterns from:
 

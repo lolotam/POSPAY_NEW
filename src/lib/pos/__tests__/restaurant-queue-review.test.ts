@@ -1,4 +1,4 @@
-import { adoptSplitReview, type ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import { adoptSplitReview, createRestaurantQueue, type ConfirmedBill } from '@/lib/pos/restaurant-queue'
 
 const initial: ConfirmedBill = { id: 'bill-1', items: [], updatedAt: '2026-12-05T08:00:00.000Z' }
 const confirmed = { ...initial, updatedAt: '2026-12-05T08:00:00.001Z', splitMode: 'equal' }
@@ -26,4 +26,20 @@ it('resolves an existing review when the split adopts the reviewed version', () 
   const latest = '2026-12-05T11:00:00.002+03:00'
   expect(adoptSplitReview({ bill: confirmed, latest }, confirmed, adopted))
     .toEqual({ bill: adopted, latest: adopted.updatedAt })
+})
+
+it('keeps exception reasons out of storage and never reapplies a stale grant', async () => {
+  let snapshot = ''
+  const fetcher = jest.fn(async () => {
+    snapshot = JSON.stringify(sessionStorage)
+    return { ok: false, status: 409, json: async () => ({ code: 'CONFLICT' }) } as Response
+  })
+  const queue = createRestaurantQueue(fetcher, () => ({ tenantId: 'A', userId: 'manager' }))
+  queue.hydrate({ ...initial, orderType: 'delivery', deliveryPolicyState: 'draft' })
+  await expect(queue.confirmDelivery({ expectedUpdatedAt: initial.updatedAt,
+    exception: { types: ['AFTER_CUTOFF'], reason: 'Private reason' } })).rejects.toThrow()
+  expect(snapshot).not.toContain('Private reason')
+  expect(queue.disputed()).toBeNull()
+  expect(queue.hasUnresolvedCommand()).toBe(false)
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })

@@ -127,6 +127,19 @@ it('SC-001 reconciles 40 encrypted bills across two installations within five mi
        const tableId=orderType==='dine_in'?crypto.randomUUID():undefined
        if(tableId)await f.pg.query('insert into restaurant_tables(id,tenant_id,name) values ($1,$2,$3)',[tableId,tenantId,'T-'+tableId.slice(0,8)])
        const line={...f.line,id:crypto.randomUUID(),quantity:1}
+       if(orderType==='delivery'){
+         const id=crypto.randomUUID(),version=new Date().toISOString()
+         const rows=i%4===0?[line,{...line,id:crypto.randomUUID()}]:[line]
+         const total=rows.length===2?'2.500':'1.250'
+         await f.pg.query(`insert into restaurant_orders(id,tenant_id,branch_id,order_no,order_type,total,subtotal,
+           delivery_policy_state,delivery_accepted_at,delivery_decision_revision,updated_at,client_order_id)
+           values($1,$2,$3,$4,'delivery',$5,$5,'manual',now(),1,$6,$1)`,[id,tenantId,q.scope.branchId,id,total,version])
+         for(const l of rows)await f.pg.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+           values($1,$2,$3,$4,$5,1,1.250)`,[l.id,tenantId,id,l.itemId,item.name])
+         parked.push({clientOrderId:id,restaurantOrderId:id,confirmedVersion:version,deliveryEvidence:{version,fee:'0.000'},
+           items:rows.map(l=>({...l,itemName:item.name})),orderType,deliveryFee:'0.000',localRevision:0})
+         continue
+       }
        const header={orderType,tableId}
        parked.push(await accept(db,q,{...header,clientOrderId:crypto.randomUUID(),items:[{...line,itemName:item.name}],deliveryFee:'0',localRevision:0},
          'order.create',{...header,items:[line]}))
@@ -134,7 +147,7 @@ it('SC-001 reconciles 40 encrypted bills across two installations within five mi
      }
      for(const [i,bill] of parked.entries()){
        let original=bill
-       if(i%4===0){
+       if(i%4===0&&bill.orderType!=='delivery'){
          const line={...f.line,id:crypto.randomUUID(),quantity:1}
          original=await accept(db,q,{...bill,items:[...bill.items,{...line,itemName:item.name}]},'line.add',line)
          await check()
@@ -177,13 +190,13 @@ it('SC-001 reconciles 40 encrypted bills across two installations within five mi
 import {submitPortions,disposition} from '@/lib/pos/offline/queue'
 import {GET as tickets} from '../kitchen-orders/route'
 import {NextRequest} from 'next/server'
-it('retires only earlier dine-in work and preserves new automatic batches and takeaway and delivery after reconnection',async()=>{
+it('retires only earlier dine-in work and preserves automatic batches, takeaway and drive-through after reconnection',async()=>{
  const f=await commands()
  try{
    const {db,q,connect,item}=await registerClient(f)
    const expected:string[]=[],departed:string[]=[]
    const {tenantId}=f.scope
-   for(const orderType of ['dine_in','takeaway','delivery'] as const){
+   for(const orderType of ['dine_in','takeaway','drive_through'] as const){
      const tableId=orderType==='dine_in'?crypto.randomUUID():undefined
      if(tableId)await f.pg.query("insert into restaurant_tables(id,tenant_id,name) values ($1,$2,'T7')",[tableId,tenantId])
      const line={...f.line,id:crypto.randomUUID(),quantity:1}

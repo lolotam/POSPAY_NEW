@@ -1905,7 +1905,17 @@ export async function POST(request: NextRequest) {
           const restaurant = restaurantOrderId && !isReturn
             ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
           const part=restaurant?.part
-          const saleDeliveryFee = part?.deliveryFee ?? restaurant?.deliveryFee
+          if (paymentAttempt) {
+            const rawProtectedOrder = paymentAttempt.restaurantOrderId ?? paymentAttemptView(paymentAttempt, false).terms.sale?.restaurantOrderId
+            if (rawProtectedOrder != null && typeof rawProtectedOrder !== 'string') refuseAttempt('POS_ATTEMPT_TERMS', 409)
+            const protectedOrder = typeof rawProtectedOrder === 'string' ? rawProtectedOrder.toLowerCase() : undefined
+            const targetOrder = (restaurant?.order.id ?? restaurantOrderId)?.toLowerCase()
+            if ((protectedOrder != null || restaurant?.order.orderType === 'delivery') &&
+                protectedOrder !== targetOrder) refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
+          const saleDeliveryFee = restaurant?.order.orderType === 'delivery'
+            ? (part ? part.deliveryFee : restaurant.deliveryFee)
+            : undefined
           // Station 5.2: the accepted service of a non-split restaurant bill enters
           // the payable exactly once, before the voluntary tip.
           const serviceForTotal = restaurant
@@ -4291,9 +4301,7 @@ export async function POST(request: NextRequest) {
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
-              deliveryFeeCharged: isReturn
-                ? refundedDeliveryFee
-                : restaurant?.order.orderType === 'delivery' ? saleDeliveryFee : null,
+              deliveryFeeCharged: isReturn ? refundedDeliveryFee : saleDeliveryFee ?? null,
               // The tip this invoice charged, recorded on the invoice itself. A
               // return settles an earlier invoice and has no tip of its own.
               tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),

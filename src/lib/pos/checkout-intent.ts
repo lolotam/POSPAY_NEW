@@ -768,7 +768,7 @@ function removeAttempt(storage: CheckoutStorage, key: string): void {
   }
 }
 
-export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'close'|'bump'|'acknowledge', data:unknown):boolean {
+export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'close'|'bump'|'acknowledge'|'confirm-delivery', data:unknown):boolean {
   if (!data || typeof data!=='object') return false
   const value=data as Record<string,unknown>
   if(command==='send'){
@@ -779,6 +779,16 @@ export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'c
       (sent===0 ? value.batch===null : !!(value.batch as {id?:string})?.id)
   }
   if(typeof value.id!=='string'||!value.id) return false
+  if(command==='confirm-delivery'){
+    const state=value.deliveryPolicyState
+    return typeof value.updatedAt==='string' && Number.isFinite(Date.parse(value.updatedAt))
+      && Array.isArray(value.items)
+      && (state==='accepted'||state==='manual')
+      && typeof value.deliveryAcceptedAt==='string' && Number.isFinite(Date.parse(value.deliveryAcceptedAt))
+      && typeof value.deliveryDecisionRevision==='number'
+      && Number.isSafeInteger(value.deliveryDecisionRevision) && value.deliveryDecisionRevision>0
+      && typeof value.deliveryFee==='string' && value.deliveryFee.length>0
+  }
   if(command==='complete') return value.status==='completed' && typeof value.saleId==='string' && !!value.saleId
   if(command==='acknowledge') return value.acknowledged===true && typeof value.acknowledgedAt==='string' && Number.isFinite(Date.parse(value.acknowledgedAt))
   if(command==='bump') return value.active===false && typeof value.leftScreenAt==='string' && Number.isFinite(Date.parse(value.leftScreenAt))

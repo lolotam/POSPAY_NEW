@@ -205,6 +205,15 @@ function exactSplitMinor(value: string, currency: string) {
   return units
 }
 
+export function splitDeliveryFee(
+  order: Pick<import('./restaurant-bill').Bill, 'orderType' | 'deliveryPolicyState' | 'deliveryFee'>,
+): string {
+  if (order.orderType !== 'delivery') return '0'
+  requireSplit(order.deliveryPolicyState !== 'draft' && order.deliveryPolicyState !== 'unclassified',
+    'SPLIT_DELIVERY_FEE')
+  return order.deliveryFee ?? '0'
+}
+
 export function allocateDeliveryFee(
   currency: string,
   fee: string,

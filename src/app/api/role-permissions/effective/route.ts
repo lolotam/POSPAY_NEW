@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { arePermissionOverridesUnavailable, getEffectivePermissions } from '@/lib/auth/roles'
 import { canRoleHandleOrderType, orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
+import { deliveryCapabilities } from '@/lib/pos/delivery/access'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/role-permissions/effective — Get effective permissions for the current user
@@ -30,6 +31,9 @@ export async function GET() {
     // The screen reads the answer of the server, so a button is never enabled
     // for a refusal the server will answer.
     const access = orderTypeAccess(session)
+    // The delivery capabilities are computed on the server so the screen
+    // never grants a configuration or exception control the route refuses.
+    const capabilities = deliveryCapabilities(session)
 
     return NextResponse.json({
       permissions,
@@ -38,6 +42,8 @@ export async function GET() {
       // allow-list of the role, not by takeRestaurantOrders: a station role
       // without the order taking still dispatches its driver.
       canDispatchDelivery: canRoleHandleOrderType(session, 'delivery'),
+      canConfigureDelivery: capabilities.canConfigureDelivery,
+      canOverrideDelivery: capabilities.canOverrideDelivery,
     })
   } catch (error) {
     logError('api/role-permissions/effective', error)

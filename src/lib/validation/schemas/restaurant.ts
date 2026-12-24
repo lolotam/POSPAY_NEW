@@ -7,6 +7,7 @@ import {
   reservationStatusSchema, tableStatusSchema,
   dateStringSchema, timeStringSchema,
 } from './common'
+import { withScheduledServiceGuard } from '@/lib/pos/delivery/scheduling'
 
 // ==================== KITCHEN ORDERS ====================
 
@@ -46,6 +47,7 @@ export const restaurantOrdersListSchema = paginatedSearchSchema.extend({
   running:z.enum(['true','false']).optional().transform(v=>v==='true'),
   openRegisterBranchId: uuidSchema.optional(),
   staleOnly: z.literal('true').optional(),
+  dispatch: z.literal('true').optional(),
   status: z.string().max(50).optional(),
   tableId: z.string().uuid().optional(),
   orderType: orderTypeSchema.optional(),
@@ -96,7 +98,7 @@ export const sendRestaurantOrderSchema = z.object({ expectedUpdatedAt: z.string(
 export const resumeRestaurantOrderSchema = sendRestaurantOrderSchema.extend({ branchId: uuidSchema })
 
 // POST /api/restaurant-orders
-export const createRestaurantOrderSchema = z.object({
+const createRestaurantOrderBaseSchema = z.object({
   tableId: optionalUuid,
   customerId: optionalUuid,
   serverId: optionalUuid,
@@ -116,6 +118,8 @@ export const createRestaurantOrderSchema = z.object({
 }).strict().refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
   .refine(data => !!data.discountType === (data.discountValue !== undefined), { message: 'Invalid discount' })
 
+export const createRestaurantOrderSchema = withScheduledServiceGuard(createRestaurantOrderBaseSchema)
+
 export const issuePartSchema=z.object({
   confirmZero:z.boolean().optional(),
   attemptKey:uuidSchema.optional(),intentDigest:z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -128,7 +132,7 @@ export const issuePartSchema=z.object({
 }).strict()
 
 // PUT /api/restaurant-orders/[id]
-export const updateRestaurantOrderSchema = z.object({
+const updateRestaurantOrderBaseSchema = z.object({
   status: z.enum(['open', 'closed', 'completed', 'cancelled']).optional(),
   orderType: orderTypeSchema.optional(),
   tableId: optionalUuid,
@@ -163,6 +167,8 @@ export const updateRestaurantOrderSchema = z.object({
   })).optional(),
 }).strict().refine(data => !data.tableId || !data.orderType || data.orderType === 'dine_in',
   { message: 'Only dine-in orders can have a table' })
+
+export const updateRestaurantOrderSchema = withScheduledServiceGuard(updateRestaurantOrderBaseSchema)
 
 // POST /api/restaurant-orders/[id]/items
 export const addRestaurantOrderItemSchema = restaurantLine.extend({ expectedUpdatedAt: z.string().datetime() })

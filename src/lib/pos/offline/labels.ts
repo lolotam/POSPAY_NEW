@@ -30,7 +30,10 @@ function labels(locale: 'ar' | 'en') {
     }
   }
   function reason(value: string) {
+    const codes=(locale==='ar'?errorsAr:errorsEn).codes
+    if(value.startsWith('DELIVERY_')&&Object.hasOwn(codes,value))return codes[value as keyof typeof codes]
     switch (value) {
+      case 'INVALID_OPENING':
       case 'SHIFT_CLOSED':
       case 'Shift closed': return errors('OFFLINE_SHIFT_CLOSED')
       case 'SHIFT_NOT_OPEN': return errors('SHIFT_NOT_OPEN')
@@ -109,6 +112,7 @@ function labels(locale: 'ar' | 'en') {
     return lookup(statuses,value)
   }
   return { t, order, reason, state, creditError,
+    draft:messages.deliveryDraft,quote:messages.deliveryQuote,refusal:messages.deliveryRefusal,exception:messages.deliveryException,
     operation:(value:string)=>lookup(operations,value),
     event:(value:string)=>Object.hasOwn(events,value)?lookup(events,value):state(value),
     tender:(value:string)=>value==='knet'?'KNET':lookup(tenders,value),

@@ -5,8 +5,24 @@ import { CompanyContextProvider, type CompanyContext } from '@/components/provid
 import { CartPanel } from '@/components/pos/CartPanel'
 import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
 import type { CartItem, POSBusinessConfig } from '@/components/pos/types'
+import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
+import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import type { DeliveryConfirmBody, DeliveryQuoteData } from '@/components/pos/DeliveryQuote'
 
 jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: jest.fn() }))
+// DeliveryQuote imports usePermission, whose role helpers import next/server,
+// which the jsdom runtime has no Request for.
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
+
+const mockSession = jest.fn(() => ({
+  data: { user: { id: 'user-1', tenantId: 'tenant-1', role: 'owner' } },
+  status: 'authenticated',
+}))
+jest.mock('next-auth/react', () => ({
+  useSession: () => mockSession(),
+}))
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
@@ -404,6 +420,7 @@ describe('CartPanel layout (restaurant register)', () => {
   function renderRestaurantCart(
     overrides: Partial<React.ComponentProps<typeof CartPanel>> = {},
     currency = RESTAURANT_COMPANY.currency,
+    locale: 'en' | 'ar' = 'en',
   ) {
     const props: React.ComponentProps<typeof CartPanel> = {
       cart: RESTAURANT_CART,
@@ -460,6 +477,7 @@ describe('CartPanel layout (restaurant register)', () => {
         <CompanyContextProvider value={{ ...RESTAURANT_COMPANY, currency }}>
           <CartPanel {...props} />
         </CompanyContextProvider>,
+        { locale },
       ),
       props,
     }
@@ -939,6 +957,356 @@ describe('CartPanel layout (restaurant register)', () => {
       addSpy.mockRestore()
       removeSpy.mockRestore()
     }
+  })
+
+  describe('governed delivery draft (020)', () => {
+    const AREA_SALMIYA = {
+      id: '11111111-1111-4111-8111-111111111111',
+      nameAr: 'السالمية',
+      nameEn: 'Salmiya',
+      fee: '0.750',
+      minimumOrder: '3.000',
+      freeDeliveryFrom: '25.000',
+    }
+    const originalFetch = global.fetch
+    let fetchMock: jest.Mock
+
+    function makeGovernedDraft(overrides: Partial<ConfirmedBill> = {}): ConfirmedBill {
+      return {
+        id: 'order-1',
+        updatedAt: '2026-12-20T12:00:00.000Z',
+        items: [],
+        orderType: 'delivery',
+        deliveryPolicyState: 'draft',
+        deliveryAddress: 'Block 2, Street 4',
+        deliveryPhone: '00123456',
+        deliveryNotes: null,
+        deliveryFee: null,
+        deliveryAreaId: null,
+        deliveryAreaName: null,
+        deliveryTerms: null,
+        ...overrides,
+      }
+    }
+
+    function makeDeliveryQuote(overrides: Partial<DeliveryQuoteData> = {}): DeliveryQuoteData {
+      return {
+        outcome: 'ELIGIBLE',
+        code: null,
+        policyMode: 'governed',
+        policyRevision: 3,
+        currency: 'KWD',
+        eligibleAmount: '17.875',
+        minimum: '3.000',
+        shortfall: null,
+        baseFee: '0.750',
+        freeDeliveryFrom: '25.000',
+        ordinaryFee: '0.750',
+        deliveryFee: '0.750',
+        amountDue: '18.625',
+        areaId: AREA_SALMIYA.id,
+        areaNameAr: 'السالمية',
+        areaNameEn: 'Salmiya',
+        quoteFingerprint: 'a'.repeat(64),
+        timeZone: 'Asia/Kuwait',
+        cutoffLocal: '22:30',
+        closingLocal: '23:00',
+        exceptions: [],
+        ...overrides,
+      }
+    }
+
+    function jsonResponse(body: unknown, status = 200): Response {
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+      } as Response
+    }
+
+    function installFetch(
+      quoteReply: (body: Record<string, unknown>, index: number) => DeliveryQuoteData = () => makeDeliveryQuote(),
+    ) {
+      let quoteIndex = 0
+      fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === '/api/role-permissions/effective') {
+          return jsonResponse({
+            permissions: { takeRestaurantOrders: true, overrideDeliveryRules: true },
+            allowedOrderTypes: ['dine_in', 'takeaway', 'delivery', 'drive_through'],
+            canDispatchDelivery: true,
+            canConfigureDelivery: true,
+            canOverrideDelivery: true,
+          })
+        }
+        if (url.startsWith('/api/restaurant-orders/delivery-areas')) {
+          return jsonResponse({
+            branchId: 'branch-1',
+            currency: 'KWD',
+            timeZone: 'Asia/Kuwait',
+            policyMode: 'governed',
+            policyRevision: 3,
+            areas: [AREA_SALMIYA],
+          })
+        }
+        if (url === '/api/restaurant-orders/delivery-quote') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+          return jsonResponse(quoteReply(body, quoteIndex++))
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      })
+      global.fetch = fetchMock as unknown as typeof fetch
+    }
+
+    function callsFor(fragment: string) {
+      return (fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>)
+        .filter(([url]) => String(url).includes(fragment))
+    }
+
+    beforeEach(() => {
+      __resetSharedReadsForTests()
+      mockSession.mockReturnValue({
+        data: { user: { id: 'user-1', tenantId: 'tenant-1', role: 'owner' } },
+        status: 'authenticated',
+      })
+    })
+
+    afterEach(() => {
+      global.fetch = originalFetch
+    })
+
+    it('quotes, confirms with expectedUpdatedAt, accepts the draft, and does not revive pre-acceptance edits', async () => {
+      const user = userEvent.setup({ delay: null })
+      installFetch()
+      const draft = makeGovernedDraft()
+      const accepted: ConfirmedBill = {
+        ...draft,
+        updatedAt: '2026-12-20T12:01:00.000Z',
+        deliveryPolicyState: 'accepted',
+        deliveryFee: '0.750',
+        deliveryAreaId: AREA_SALMIYA.id,
+        deliveryTerms: {
+          state: 'accepted',
+          deliveryFee: '0.750',
+          eligibleAmount: '17.875',
+          amountDue: '18.625',
+        },
+      }
+      const onConfirmDelivery = jest.fn(async (_body: DeliveryConfirmBody) => accepted)
+      const { props, rerender } = renderRestaurantCart({
+        orderType: 'delivery',
+        deliveryBill: draft,
+        onDeliveryChange: jest.fn(),
+        onConfirmDelivery,
+      })
+
+      expect(screen.getByTestId('delivery-quote')).toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Delivery fee' })).toBeNull()
+      expect(screen.queryByText('Delivery fee')).toBeNull()
+      expect(screen.getByTestId('pos-payment')).toBeDisabled()
+      expect(screen.getByTestId('delivery-quote-confirm')).toBeDisabled()
+
+      await waitFor(() => expect(callsFor('/delivery-areas')).toHaveLength(1))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Delivery phone' }), { target: { value: '99999999' } })
+      await user.click(screen.getByRole('combobox', { name: 'Delivery area' }))
+      await user.click(await screen.findByRole('option', { name: 'Salmiya' }))
+
+      await waitFor(() => expect(callsFor('/delivery-quote')).toHaveLength(1))
+      await waitFor(() => expect(screen.getByTestId('delivery-quote-estimated-fee')).toHaveTextContent('KWD 0.750'))
+      expect(screen.getByTestId('delivery-quote-estimated-total')).toHaveTextContent('KWD 18.625')
+      expect(screen.getByTestId('pos-payment')).toBeDisabled()
+
+      const confirm = screen.getByTestId('delivery-quote-confirm')
+      await waitFor(() => expect(confirm).toBeEnabled())
+      await user.click(confirm)
+      await waitFor(() => expect(onConfirmDelivery).toHaveBeenCalledTimes(1))
+      expect(onConfirmDelivery).toHaveBeenCalledWith({
+        expectedUpdatedAt: '2026-12-20T12:00:00.000Z',
+        destination: {
+          areaId: AREA_SALMIYA.id,
+          areaName: null,
+          address: 'Block 2, Street 4',
+          phone: '99999999',
+          notes: null,
+        },
+        quotationFingerprint: 'a'.repeat(64),
+        reviewedDeliveryFee: '0.750',
+      })
+      await waitFor(() => expect(confirm).toBeEnabled())
+
+      rerender(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel {...props} deliveryBill={accepted} />
+        </CompanyContextProvider>,
+      )
+
+      await waitFor(() => expect(screen.queryByTestId('delivery-quote')).toBeNull())
+      expect(screen.getByRole('textbox', { name: 'Delivery phone' })).toHaveValue('00123456')
+      expect(screen.getByRole('textbox', { name: 'Delivery fee' })).toHaveValue('0.750')
+      expect(screen.queryByRole('button', { name: 'Save delivery details' })).toBeNull()
+      const summary = document.querySelector('[data-cart-region="footer-secondary"]') as HTMLElement
+      expect(within(summary).getByText('Delivery fee')).toBeInTheDocument()
+      expect(within(summary).getByText('KWD 0.750')).toBeInTheDocument()
+      expect(screen.getByTestId('pos-payment')).toBeEnabled()
+
+      // Returning to the original draft version must not revive the discarded pre-acceptance edit.
+      rerender(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel {...props} deliveryBill={draft} />
+        </CompanyContextProvider>,
+      )
+      await waitFor(() => expect(callsFor('/delivery-areas')).toHaveLength(2))
+      expect(screen.getByTestId('delivery-quote')).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Delivery phone' })).toHaveValue('00123456')
+      expect(screen.getByTestId('pos-payment')).toBeDisabled()
+    })
+
+    it('re-quotes a governed draft when the bill version changes and confirms with the latest updatedAt', async () => {
+      const user = userEvent.setup({ delay: null })
+      installFetch((_body, index) => index === 0
+        ? makeDeliveryQuote()
+        : makeDeliveryQuote({
+            deliveryFee: '1.000',
+            ordinaryFee: '1.000',
+            baseFee: '1.000',
+            amountDue: '18.875',
+            quoteFingerprint: 'b'.repeat(64),
+          }))
+      const draft = makeGovernedDraft({ deliveryAreaId: AREA_SALMIYA.id })
+      const onConfirmDelivery = jest.fn(async (_body: DeliveryConfirmBody) => ({
+        ...draft,
+        updatedAt: '2026-12-20T12:02:00.000Z',
+        deliveryPolicyState: 'accepted' as const,
+        deliveryFee: '1.000',
+      }))
+      const { props, rerender } = renderRestaurantCart({
+        orderType: 'delivery',
+        deliveryBill: draft,
+        onDeliveryChange: jest.fn(),
+        onConfirmDelivery,
+      })
+
+      await waitFor(() => expect(callsFor('/delivery-quote')).toHaveLength(1))
+      await waitFor(() => expect(screen.getByTestId('delivery-quote-estimated-fee')).toHaveTextContent('KWD 0.750'))
+
+      rerender(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel {...props} deliveryBill={{ ...draft, updatedAt: '2026-12-20T12:01:00.000Z' }} />
+        </CompanyContextProvider>,
+      )
+
+      await waitFor(() => expect(callsFor('/delivery-quote')).toHaveLength(2))
+      await waitFor(() => expect(screen.getByTestId('delivery-quote-estimated-fee')).toHaveTextContent('KWD 1.000'))
+      expect(screen.getByTestId('delivery-quote-estimated-total')).toHaveTextContent('KWD 18.875')
+
+      const confirm = screen.getByTestId('delivery-quote-confirm')
+      await waitFor(() => expect(confirm).toBeEnabled())
+      await user.click(confirm)
+      await waitFor(() => expect(onConfirmDelivery).toHaveBeenCalledTimes(1))
+      expect(onConfirmDelivery).toHaveBeenCalledWith({
+        expectedUpdatedAt: '2026-12-20T12:01:00.000Z',
+        destination: {
+          areaId: AREA_SALMIYA.id,
+          areaName: null,
+          address: 'Block 2, Street 4',
+          phone: '00123456',
+          notes: null,
+        },
+        quotationFingerprint: 'b'.repeat(64),
+        reviewedDeliveryFee: '1.000',
+      })
+      await waitFor(() => expect(confirm).toBeEnabled())
+    })
+
+    it('renders the governed draft and accepted delivery fee in Arabic without English labels', async () => {
+      const user = userEvent.setup({ delay: null })
+      installFetch()
+      const draft = makeGovernedDraft()
+      const accepted: ConfirmedBill = {
+        ...draft,
+        updatedAt: '2026-12-20T12:01:00.000Z',
+        deliveryPolicyState: 'accepted',
+        deliveryFee: '0.750',
+        deliveryAreaId: AREA_SALMIYA.id,
+        deliveryTerms: {
+          state: 'accepted',
+          deliveryFee: '0.750',
+          eligibleAmount: '17.875',
+          amountDue: '18.625',
+        },
+      }
+      const { props, rerender } = renderRestaurantCart(
+        {
+          orderType: 'delivery',
+          deliveryBill: draft,
+          onDeliveryChange: jest.fn(),
+          onConfirmDelivery: jest.fn(async () => accepted),
+        },
+        'KWD',
+        'ar',
+      )
+
+      await waitFor(() => expect(callsFor('/delivery-areas')).toHaveLength(1))
+      expect(screen.getByRole('combobox', { name: 'منطقة التوصيل' })).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'هاتف التوصيل' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'تأكيد التوصيل' })).toBeDisabled()
+      expect(screen.getByTestId('pos-payment')).toBeDisabled()
+      expect(screen.queryByRole('combobox', { name: 'Delivery area' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Confirm delivery' })).toBeNull()
+      expect(screen.queryByRole('textbox', { name: 'Delivery fee' })).toBeNull()
+
+      await user.click(screen.getByRole('combobox', { name: 'منطقة التوصيل' }))
+      await user.click(await screen.findByRole('option', { name: 'السالمية' }))
+      await waitFor(() => expect(screen.getByTestId('delivery-quote-estimated-fee')).toHaveTextContent('د.ك 0.750'))
+      expect(screen.getByTestId('delivery-quote-estimated-total')).toHaveTextContent('د.ك 18.625')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'تأكيد التوصيل' })).toBeEnabled())
+
+      rerender(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel {...props} deliveryBill={accepted} />
+        </CompanyContextProvider>,
+      )
+
+      await waitFor(() => expect(screen.queryByTestId('delivery-quote')).toBeNull())
+      const summary = document.querySelector('[data-cart-region="footer-secondary"]') as HTMLElement
+      expect(within(summary).getByText('رسوم التوصيل')).toBeInTheDocument()
+      expect(within(summary).getByText('د.ك 0.750')).toBeInTheDocument()
+      expect(within(summary).queryByText('Delivery fee')).toBeNull()
+      expect(screen.getByTestId('pos-payment')).toBeEnabled()
+    })
+
+    it('keeps payment available for a takeaway converted from a governed delivery draft', async () => {
+      const user = userEvent.setup({ delay: null })
+      installFetch()
+      const draft = makeGovernedDraft({
+        deliveryPolicyState: 'draft',
+        deliveryFee: null,
+      })
+      const { props, rerender } = renderRestaurantCart({
+        orderType: 'delivery',
+        deliveryBill: draft,
+        onDeliveryChange: jest.fn(),
+      })
+
+      expect(screen.getByTestId('delivery-quote')).toBeInTheDocument()
+      expect(screen.getByTestId('pos-payment')).toBeDisabled()
+
+      rerender(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <CartPanel
+            {...props}
+            orderType="takeaway"
+            deliveryBill={{ ...draft, orderType: 'takeaway', deliveryPolicyState: 'draft', deliveryFee: null }}
+          />
+        </CompanyContextProvider>,
+      )
+
+      expect(screen.queryByTestId('delivery-quote')).toBeNull()
+      const pay = screen.getByTestId('pos-payment')
+      expect(pay).toBeEnabled()
+      await user.click(pay)
+      await waitFor(() => expect(props.onOpenPayment).toHaveBeenCalledTimes(1))
+    })
   })
 })
 

@@ -5,7 +5,7 @@ request. Every path that locks more than one of these rows takes them in this or
 so two requests that share rows meet on them in the same order and never on two locks
 in the opposite order (PostgreSQL answers that with `40P01`).
 
-Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
+Verified against the code on 2026-12-19. The comment beside `loadSimpleKinds`
 (`src/lib/validation/tenant-references.ts`) carries the same order.
 
 ## The order
@@ -14,9 +14,16 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
 2. The POS branch-bills advisory lock — `pg_advisory_xact_lock('pos_open_table_bills', …)`,
    one per branch, taken in the order of the branch ids
    (`src/lib/pos/open-table-bills.ts:117`).
-2b. *(Phase 5 planned, Station 020)* Direct-delivery policy lock (`restaurant_delivery_policies`) —
-   after all affected branch-bills advisory locks (slot 2, sorted by `branch_id`) and before
-   slots 3a and 4.
+2b. The branch delivery policy row — `restaurant_delivery_policies` locked `FOR SHARE`
+    on delivery acceptance and evaluation, and `FOR UPDATE` on configuration writers
+    (activation, areas, hours, revision, exceptions). While the branch has no policy row,
+    the scoped parent `branches` row is locked in the same mode (`FOR SHARE` on acceptance,
+    `FOR UPDATE` on first configuration creation), and the policy is re-read after the parent
+    lock is held; if a row appeared during the wait it is locked in the same mode. The policy
+    row is retained after deactivation as the stable lock target. Configuration publication
+    uses slot 2b only for this global business-lock chain: it must not lock restaurant orders
+    or take any later order, customer, counter or GL lock. Slot 2b comes after slot 2 and
+    before slots 3 and 4 (`lockDeliveryPolicy`, `src/lib/pos/delivery/locks.ts:37`).
 2c. *(Phase 5 planned, Station 023)* Delivery platform catalogue and branch assignments —
    the parent platform row first, then the assignments sorted by `(platform_id, branch_id)`.
    Slots 2b and 2c are mutually exclusive on a saved order.
@@ -57,7 +64,7 @@ Verified against the code on 2026-12-18. The comment beside `loadSimpleKinds`
     (`src/lib/accounting/gl.ts:403`) that precede them inside the same plan. Then the
     writes themselves.
 
-Slots 2b, 2c, 3a and 3b are **Phase 5 planned/conditional subpositions** recorded ahead of the implementation merges for Stations 020, 022, 023 and 024. They do not move anchors 1–13. Add each station's paths to **Verified paths** only after it lands on `main` and passes its PG18 contention tests.
+Slot 2b is implemented by Station 020 and its paths are in **Verified paths** below. Slots 2c, 3a and 3b remain **Phase 5 planned/conditional subpositions** recorded ahead of the implementation merges for Stations 023, 022 and 024. They do not move anchors 1–13. Add each remaining station's paths to **Verified paths** only after it lands on `main` and passes its PG18 contention tests.
 
 Station 6.1 adds the positions 10a and 11a–11d as subpositions of the existing order; they do not move the established shift, order, invoice, customer, counter, stock or ledger anchors. A whole request locks items first (`FOR UPDATE`), then vocabulary and mappings, then warehouse stock, then serials. Deferred base-integrity triggers verify the locked final state and take no later locks.
 
@@ -85,6 +92,13 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
   order (`src/__tests__/deadlock/f1-invoice-customer-order.pg.test.ts`).
 - **The shift row and the branch-bills lock first.** They decide the whole set of rows
   a POS request may write, so no row of that set is locked before them.
+- **The delivery policy row after slot 2 and before slots 3 and 4.** The delivery decision
+  determines whether the entire order may be accepted, so acceptance takes the branch policy
+  row `FOR SHARE` (or the parent `branches` row `FOR SHARE` while no policy row exists)
+  before the salon deposit key (slot 3), `restaurant_orders` / `sales_orders` (slot 4), the
+  customer, the document counter and the GL accounts. Configuration writers take the same
+  target `FOR UPDATE`, and first creation takes the parent branch `FOR UPDATE` and re-reads
+  the policy after the parent lock. A reverse dependency (policy then parent) is never taken.
 - **The work order before the invoice, for a return too.** The row of a return
   carries a `workOrderId` (`src/app/api/sales/route.ts:3498`), so its insert takes a
   `FOR KEY SHARE` on `work_orders` through `sales_work_order_id_work_orders_id_fk`.
@@ -142,13 +156,21 @@ its first lock, so a wait on any lock of this chain ends with `55P03` after 5 se
 
 | Path | Order it takes |
 |---|---|
-| `POST /api/sales` | shift `sales/route.ts:1103` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1136` (a return, FOR UPDATE) → branch bills `:1616`, `:1624` → deposit key (`lockAppointmentDeposit`, a return whose invoice a deposit funded) → the row of the deposit (FOR UPDATE) → work_order `:2226` (invoice of a work order) → work_order `:2554` (key share, the work order of the invoice a return answers) → sale `:2566` (return origin) → customers `:2373` → gift_cards `:3312` → counter `:3437` → insert `:3445` → stock `:3756` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/route.ts:4591` `postSaleVoucherToGL`, `:4627` `postSaleToGL`) |
-| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:846` → restaurant_orders `:858` → sales_orders `:873` → sale `:884` → customers `:894` → gift_cards `:976` → items `:746` → stock `:757` (both in `lockVoidStockRows`, called at `:1089`; the loops re-lock the stock at `:1121`) → accounts of the ledger `gl.ts:438`, `:610` (reached from `sales/[id]/route.ts:1351` `planGLReversals`, `:1366` `postVoidToGL`) |
+| `POST /api/sales` | shift `sales/route.ts:1358` (`findOpenShiftOfCashier`, FOR UPDATE) → shift `:1391` (a return, FOR UPDATE) → branch bills `:1892`, `:1900` → policy (delivery, restaurant-bill.ts:376 lockDeliveryPolicy FOR SHARE) → restaurant_orders (restaurant-bill.ts:379 lockBill FOR UPDATE) → deposit key (`lockAppointmentDeposit`, a return whose invoice a deposit funded) → the row of the deposit (FOR UPDATE) → work_order `:2633` (invoice of a work order) → work_order `:3116` (key share, the work order of the invoice a return answers) → sale `:3128` (return origin) → customers `:2781` (`lockCustomerRow`, called at `:2790` and after the sale `:3316`) → gift_cards `:4138` → counter `:4260` → insert `:4276` → stock `:4661` (`finaliseSaleLineStock`) → accounts of the ledger `gl.ts:446`, `:644` (reached from `sales/route.ts:5685` `postSaleVoucherToGL`, `:5726` `postSaleToGL`) |
+| `PUT /api/sales/[id]` (void) | branch bills `sales/[id]/route.ts:920` → restaurant_orders `:932` → sales_orders `:947` → sale `:959` → customers `:969` → gift_cards `:1054` → items `:819` → stock `:830` (both in `lockVoidStockRows`, called at `:1167`; the loops re-lock the stock at `:1309`) → accounts of the ledger `gl.ts:446`, `:644` (reached from `sales/[id]/route.ts:1638` `planGLReversals`, `:1653` `postVoidToGL`) |
 | `POST /api/sales/[id]/payments` | shift `branches/operations.ts:750` → branch bills `payments/route.ts:628` → sale `:652` → customers `:891` |
 | `lockInvoiceExposure` | sale `customers/credit-limit.ts:170` → customers `:173` |
 | `PUT /api/work-orders/[id]` (cancel) | estimates `work-orders/[id]/route.ts:490` → work_order `:499` → sale `tenant-references.ts:567` → users `:578` → customers `:589` → sale again `commissions/cancellation.ts:64` → payments `:134` → customers again `accounting/void-sale-credit.ts:36` → stock `work-orders/[id]/route.ts:1043` → accounts of the ledger `gl.ts:438`, `:610` (reached from `work-orders/[id]/route.ts:1117`, `:1121`) |
 | `POST /api/work-orders/[id]/invoice` | shift `invoice/route.ts:112` (`findOpenShiftOfCashier`, FOR UPDATE) → branch bills `:119` (`lockBranchTableBills`) → work_order `:136` → customers `:250` (`lockReferences`) → counter `:617` → items `:633` → stock `:767` (`warehouse_stock` FOR UPDATE) → accounts of the ledger `gl.ts:438`, `:610` (reached from `invoice/route.ts:922` `postSaleToGL`, `:941` `postWorkOrderInvoiceWipToGL`) |
 | `loadSimpleKinds` | estimates `tenant-references.ts:522` → work_order `:547` → sale `:567` → users `:578` → customers `:589` → vehicle `:600` → costCenter `:611` → serviceType `:622` → item `:633` → insuranceCompany `:644` → estimateTemplate `:682` → warehouse `:700` → branch `:711` → appointment `:729` |
+| `lockDeliveryPolicy` | policy `src/lib/pos/delivery/locks.ts:37` (query `:44`, `.for(lockMode)` `:54`; FOR SHARE acceptance/create/header / FOR UPDATE configuration) → missing row: parent branch `branches` same mode (`:61`, `.for(lockMode)` `:65`) → policy re-read and lock if it appeared (`src/lib/pos/delivery/locks.ts:70`) |
+| `POST /api/restaurant-orders` (delivery classification) | policy `restaurant-orders/route.ts:465` (`lockDeliveryPolicy`, FOR SHARE, or parent branch) → insert of the order `:500` |
+| `POST /api/restaurant-orders` (`dine_in`) | branch bills `restaurant-orders/route.ts:480` (`lockBranchTableBills`) → table `:487` (`restaurant_tables` FOR UPDATE) → insert of the order `:500` |
+| `PUT /api/restaurant-orders/[id]` (header) | shift (FOR SHARE) → branch bills `restaurant-orders/[id]/route.ts:496` (`lockTableBillWrites`: the open shifts of the branch FOR SHARE, then the branch-bills lock) → policy `:501` (`lockDeliveryPolicy`, FOR SHARE) → restaurant_orders `:503` (`lockBill`, FOR UPDATE) |
+| `POST /api/restaurant-orders/[id]/confirm-delivery` | scoped non-locking pre-read `acceptance.ts:399` → policy `acceptance.ts:416` (`lockDeliveryPolicy`, FOR SHARE) → restaurant_orders `:424` (`lockBill`, FOR UPDATE) → order update and transactional audit |
+| `POST /api/restaurant-orders/[id]/resume` | `lockBill` FOR UPDATE `resume/route.ts:35` (no earlier row lock) → update of the draft |
+| `GET /api/restaurant-orders/delivery-areas`, `POST /api/restaurant-orders/delivery-quote` | no row locks (read-only evaluation) |
+| `publishDeliveryPolicy` | policy `src/lib/pos/delivery/policy.ts:337` (`lockDeliveryPolicy`, FOR UPDATE, or parent branch) → areas and hours persistence of the configuration (no later locks) |
 | Booking create | booking/staff key `booking/transaction.ts:24` → deposit key `booking/transaction.ts:26` → users `:8` → customers `booking/create.ts:122` |
 | Booking change | booking/staff key `booking/transaction.ts:24` → deposit key `booking/transaction.ts:26` → users `:8` (no customer lock) |
 | Layaway complete | layaway `layaways/[id]/complete/route.ts:100` → customers `:507` → counter `:518` → warehouse_stock `:603` → accounts of the ledger `gl.ts:438`, `:610` (`postSaleToGL` from `layaways/[id]/complete/route.ts:680`) |

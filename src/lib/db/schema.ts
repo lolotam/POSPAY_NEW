@@ -8,6 +8,13 @@ import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
 // reads it, so the database and the code never name a type the other does
 // not know.
 import { RESTAURANT_ORDER_TYPES } from '@/lib/pos/restaurant-order-type-policy'
+import type {
+  DeliveryDayHours,
+  DeliveryDecisionEvidence,
+  DeliveryDraftConfirmation,
+  DeliveryOrderPolicyState,
+  WeeklyHours,
+} from '@/lib/pos/delivery/types'
 
 // ==================== ENUMS ====================
 
@@ -3235,6 +3242,94 @@ export const modifierGroupItems = pgTable('modifier_group_items', {
   unique('modifier_group_items_modifier_group_id_item_id_key').on(table.modifierGroupId, table.itemId),
 ])
 
+// ==================== RESTAURANT DELIVERY ZONES & HOURS (STATION 5.10) ====================
+
+// One branch delivery policy per tenant and branch. The row stays after
+// deactivation so acceptance and configuration keep one stable slot 2b lock
+// target. Existing orders that predate this table keep a NULL policy state
+// (the historical rollout evidence); a new row that omits the state receives
+// the protected 'unclassified' default instead.
+export const restaurantDeliveryPolicies = pgTable('restaurant_delivery_policies', {
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  isActive: boolean('is_active').notNull().default(false),
+  revision: integer('revision').notNull().default(1),
+  weeklyHours: jsonb('weekly_hours').$type<WeeklyHours | null>(),
+  activatedAt: timestamp('activated_at', { withTimezone: true }),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table): import('drizzle-orm/pg-core').PgTableExtraConfigValue[] => [
+  unique('restaurant_delivery_policies_tenant_branch_key').on(table.tenantId, table.branchId),
+  foreignKey({
+    name: 'restaurant_delivery_policies_tenant_fk',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'restaurant_delivery_policies_branch_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }),
+  foreignKey({
+    name: 'restaurant_delivery_policies_updated_by_fk',
+    columns: [table.tenantId, table.updatedBy],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  check('restaurant_delivery_policies_check', sql`revision > 0 AND (NOT is_active OR activated_at IS NOT NULL) AND (weekly_hours IS NULL OR jsonb_typeof(weekly_hours) = 'object') AND isfinite(updated_at)`),
+])
+
+// Named delivery areas of a branch. Historic areas are deactivated, never
+// removed while an accepted order names them. Active normalized names are
+// unique per branch through partial indexes.
+export const restaurantDeliveryAreas = pgTable('restaurant_delivery_areas', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  nameAr: text('name_ar').notNull(),
+  nameEn: text('name_en').notNull(),
+  normalizedNameAr: text('normalized_name_ar').notNull(),
+  normalizedNameEn: text('normalized_name_en').notNull(),
+  fee: decimal('fee', { precision: 14, scale: 3 }).notNull(),
+  minimumOrder: decimal('minimum_order', { precision: 14, scale: 3 }),
+  freeDeliveryFrom: decimal('free_delivery_from', { precision: 14, scale: 3 }),
+  isActive: boolean('is_active').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table): import('drizzle-orm/pg-core').PgTableExtraConfigValue[] => [
+  unique('restaurant_delivery_areas_tenant_id_key').on(table.tenantId, table.id),
+  unique('restaurant_delivery_areas_tenant_branch_id_key').on(table.tenantId, table.branchId, table.id),
+  foreignKey({
+    name: 'restaurant_delivery_areas_policy_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [restaurantDeliveryPolicies.tenantId, restaurantDeliveryPolicies.branchId],
+  }),
+  check('restaurant_delivery_areas_names_check', sql`btrim(name_ar) <> '' AND char_length(name_ar) <= 120 AND btrim(name_en) <> '' AND char_length(name_en) <= 120 AND btrim(normalized_name_ar) <> '' AND btrim(normalized_name_en) <> ''`),
+  check('restaurant_delivery_areas_amounts_check', sql`fee >= 0 AND fee < 'Infinity'::numeric AND (minimum_order IS NULL OR (minimum_order >= 0 AND minimum_order < 'Infinity'::numeric)) AND (free_delivery_from IS NULL OR (free_delivery_from >= 0 AND free_delivery_from < 'Infinity'::numeric)) AND (minimum_order IS NULL OR free_delivery_from IS NULL OR free_delivery_from >= minimum_order)`),
+  check('restaurant_delivery_areas_timestamps_check', sql`isfinite(updated_at)`),
+  uniqueIndex('restaurant_delivery_areas_active_name_ar').on(table.tenantId, table.branchId, table.normalizedNameAr).where(sql`is_active = true`),
+  uniqueIndex('restaurant_delivery_areas_active_name_en').on(table.tenantId, table.branchId, table.normalizedNameEn).where(sql`is_active = true`),
+  index('restaurant_delivery_areas_branch_idx').on(table.tenantId, table.branchId),
+])
+
+// Dated calendar replacements (closure, continuous service or replacement
+// periods). One row per local Gregorian date per branch.
+export const restaurantDeliveryCalendarExceptions = pgTable('restaurant_delivery_calendar_exceptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  localDate: date('local_date').notNull(),
+  hours: jsonb('hours').$type<DeliveryDayHours>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table): import('drizzle-orm/pg-core').PgTableExtraConfigValue[] => [
+  unique('restaurant_delivery_calendar_exceptions_tenant_id_key').on(table.tenantId, table.id),
+  unique('restaurant_delivery_calendar_exceptions_branch_date_key').on(table.tenantId, table.branchId, table.localDate),
+  foreignKey({
+    name: 'restaurant_delivery_calendar_exceptions_policy_fk',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [restaurantDeliveryPolicies.tenantId, restaurantDeliveryPolicies.branchId],
+  }),
+  check('restaurant_delivery_calendar_exceptions_hours_check', sql`(isfinite(local_date) AND isfinite(updated_at) AND jsonb_typeof(hours) = 'object' AND hours ? 'mode' AND hours->>'mode' IN ('periods','closed','all_day') AND ((hours->>'mode' = 'periods' AND jsonb_typeof(hours->'periods') = 'array') OR (hours->>'mode' <> 'periods' AND NOT (hours ? 'periods')))) IS TRUE`),
+])
+
 export const restaurantOrders = pgTable('restaurant_orders', {
   splitMode: text('split_mode'),
   splitCurrency: varchar('split_currency', { length: 3 }),
@@ -3283,6 +3378,21 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   actualDeliveryTime: timestamp('actual_delivery_time'),
   deliveryStatus: deliveryStatusEnum('delivery_status').default('pending'),
   deliveryFee: decimal('delivery_fee', { precision: 14, scale: 3 }).default('0'),
+  // Delivery zones, fees and hours (station 5.10). Existing rows keep NULL state as historical evidence;
+  // the default protects new rows that omit a state from claiming the historical exemption.
+  deliveryPolicyState: text('delivery_policy_state').$type<DeliveryOrderPolicyState>().default('unclassified'),
+  deliveryAreaId: uuid('delivery_area_id'),
+  deliveryAreaName: text('delivery_area_name'),
+  deliveryAcceptedAt: timestamp('delivery_accepted_at', { withTimezone: true }),
+  deliveryPolicyRevision: integer('delivery_policy_revision'),
+  deliveryDecisionRevision: integer('delivery_decision_revision').notNull().default(0),
+  deliveryEligibleAmount: decimal('delivery_eligible_amount', { precision: 14, scale: 3 }),
+  deliveryBaseFee: decimal('delivery_base_fee', { precision: 14, scale: 3 }),
+  deliveryMinimumOrder: decimal('delivery_minimum_order', { precision: 14, scale: 3 }),
+  deliveryFreeFrom: decimal('delivery_free_from', { precision: 14, scale: 3 }),
+  deliveryOrdinaryFee: decimal('delivery_ordinary_fee', { precision: 14, scale: 3 }),
+  deliveryDecision: jsonb('delivery_decision').$type<DeliveryDecisionEvidence | null>(),
+  deliveryDraftConfirmation: jsonb('delivery_draft_confirmation').$type<DeliveryDraftConfirmation | null>(),
   serverId: uuid('server_id').references(() => users.id),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -3300,6 +3410,9 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   check('restaurant_orders_service_snapshot_check', sql`num_nonnulls(service_policy_revision, service_rate_bps, service_base, service_amount, service_currency) = 0 OR (num_nonnulls(service_policy_revision, service_rate_bps, service_base, service_amount, service_currency) = 5 AND service_policy_revision >= 0 AND service_rate_bps BETWEEN 0 AND 10000 AND service_base >= 0 AND service_base < 'Infinity'::numeric AND service_amount >= 0 AND service_amount < 'Infinity'::numeric AND service_currency IN ('KWD','BHD','OMR','AED','SAR','QAR'))`),
   check('restaurant_orders_service_removal_check', sql`(service_removed_at IS NULL AND service_removed_amount IS NULL AND service_removal_id IS NULL) OR (service_removed_at IS NOT NULL AND service_removed_amount IS NOT NULL AND service_removal_id IS NOT NULL AND service_removed_amount > 0 AND service_removed_amount < 'Infinity'::numeric AND service_amount IS NOT NULL AND service_amount = 0)`),
   uniqueIndex('ro_service_removal_uidx').on(table.tenantId, table.serviceRemovalId).where(sql`${table.serviceRemovalId} IS NOT NULL`),
+  check('restaurant_orders_delivery_state_check', sql`(delivery_policy_state IS NULL OR delivery_policy_state IN ('draft','accepted','manual','historical','unclassified')) AND delivery_decision_revision >= 0 AND (delivery_accepted_at IS NULL OR isfinite(delivery_accepted_at)) AND (delivery_policy_revision IS NULL OR delivery_policy_revision > 0) AND (delivery_draft_confirmation IS NULL OR ((delivery_policy_state IN ('accepted','manual') AND jsonb_typeof(delivery_draft_confirmation) = 'object' AND delivery_draft_confirmation->>'schemaVersion' = '1' AND (delivery_draft_confirmation->>'draftKey') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND delivery_draft_confirmation->>'orderId' = id::text AND COALESCE(btrim(delivery_draft_confirmation->>'orderNo'),'') <> '' AND delivery_draft_confirmation->>'outcome' = 'CONFIRMED' AND jsonb_typeof(delivery_draft_confirmation->'kitchen') = 'object' AND delivery_draft_confirmation->'kitchen'->>'state' = 'sent' AND (delivery_draft_confirmation->'kitchen'->>'batchId') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND (delivery_draft_confirmation->'kitchen'->>'sentQuantity') ~ '^[1-9][0-9]*$' AND jsonb_typeof(delivery_draft_confirmation->'kitchen'->'lines') = 'array') IS TRUE)) AND (CASE delivery_policy_state WHEN 'accepted' THEN delivery_accepted_at IS NOT NULL AND delivery_decision_revision > 0 AND delivery_fee IS NOT NULL AND delivery_eligible_amount IS NOT NULL AND delivery_decision IS NOT NULL AND jsonb_typeof(delivery_decision) = 'object' AND (delivery_area_id IS NOT NULL OR COALESCE(btrim(delivery_area_name), '') <> '') AND COALESCE(btrim(delivery_address), '') <> '' AND COALESCE(btrim(delivery_phone), '') <> '' WHEN 'manual' THEN delivery_accepted_at IS NOT NULL AND delivery_decision_revision > 0 AND delivery_fee IS NOT NULL AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL WHEN 'draft' THEN delivery_accepted_at IS NULL AND delivery_fee IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL WHEN 'unclassified' THEN delivery_accepted_at IS NULL AND delivery_decision_revision = 0 AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL WHEN 'historical' THEN delivery_accepted_at IS NULL AND delivery_decision_revision = 0 AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL ELSE delivery_accepted_at IS NULL AND delivery_decision_revision = 0 AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL AND delivery_draft_confirmation IS NULL END)`),
+  check('restaurant_orders_delivery_amounts_check', sql`(delivery_fee IS NULL OR (delivery_fee >= 0 AND delivery_fee < 'Infinity'::numeric)) AND (delivery_eligible_amount IS NULL OR (delivery_eligible_amount >= 0 AND delivery_eligible_amount < 'Infinity'::numeric)) AND (delivery_base_fee IS NULL OR (delivery_base_fee >= 0 AND delivery_base_fee < 'Infinity'::numeric)) AND (delivery_minimum_order IS NULL OR (delivery_minimum_order >= 0 AND delivery_minimum_order < 'Infinity'::numeric)) AND (delivery_free_from IS NULL OR (delivery_free_from >= 0 AND delivery_free_from < 'Infinity'::numeric)) AND (delivery_ordinary_fee IS NULL OR (delivery_ordinary_fee >= 0 AND delivery_ordinary_fee < 'Infinity'::numeric)) AND (delivery_minimum_order IS NULL OR delivery_free_from IS NULL OR delivery_free_from >= delivery_minimum_order) AND (delivery_decision IS NULL OR jsonb_typeof(delivery_decision) = 'object')`),
+  foreignKey({ name: 'restaurant_orders_delivery_area_fk', columns: [table.tenantId, table.branchId, table.deliveryAreaId], foreignColumns: [restaurantDeliveryAreas.tenantId, restaurantDeliveryAreas.branchId, restaurantDeliveryAreas.id] }),
   foreignKey({ name: 'ro_table_fk', columns: [table.tenantId, table.tableId], foreignColumns: [restaurantTables.tenantId, restaurantTables.id] }),
   uniqueIndex('offline_restaurant_orders_parent').on(table.tenantId, table.branchId, table.id),
   uniqueIndex('offline_client_order').on(table.tenantId, table.clientOrderId).where(sql`client_order_id IS NOT NULL`),

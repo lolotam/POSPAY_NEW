@@ -481,6 +481,9 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   //   pos_opening_entries (the row of the shift)
   //     -> the POS branch-bills advisory lock, one per branch, in the order of
   //        the branch ids (src/lib/pos/open-table-bills.ts:117)
+  //     -> the branch delivery policy row, or the scoped parent branches row
+  //        while no policy exists: FOR SHARE on acceptance, FOR UPDATE on
+  //        configuration (src/lib/pos/delivery/locks.ts, slot 2b)
   //     -> restaurant_orders / sales_orders
   //     -> work_orders
   //     -> sales

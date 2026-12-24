@@ -17,6 +17,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { canChangeTableBillAmount, lockTableBillWrites } from '@/lib/pos/open-table-bills'
+import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
+import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
 
 // GET all items for a restaurant order
 export async function GET(
@@ -100,11 +102,17 @@ export async function POST(
     const userId = await resolveUserIdRequired(session)
     return await billCommand(request, session, userId, 'restaurant.add', { orderId }, parsed.data, async (db, scope) => {
       const where = and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, orderId))
-      const [preview] = await db.select({ branchId: restaurantOrders.branchId }).from(restaurantOrders).where(where)
+      const [preview] = await db.select({ branchId: restaurantOrders.branchId, orderType: restaurantOrders.orderType }).from(restaurantOrders).where(where)
       assertRowFoundInScope(scope, preview)
       const shift = await lockTableBillWrites(db, tenantId, preview.branchId)
       if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
+      // Station 5.10 (slot 2b): the branch delivery policy lock precedes the order row.
+      const policyLock = preview.orderType === 'delivery'
+        ? await lockDeliveryPolicy(db, tenantId, preview.branchId, 'share')
+        : null
+      if (policyLock && !policyLock.branchFound) refuse('Restaurant order not found', 404)
       const order = await lockBill(db, tenantId, scope, orderId, parsed.data.expectedUpdatedAt)
+      if (order.branchId !== preview.branchId || order.orderType !== preview.orderType) refuse('Order changed', 409)
       // The order type of the order the person touches: the waiter never
       // touches a takeaway or a delivery, not even one that is already there.
       if (!canTakeOrderType(session, order.orderType)) refuse('Order type not allowed', 403, ORDER_TYPE_NOT_ALLOWED)
@@ -113,6 +121,18 @@ export async function POST(
       const profile = await resolveSalePosProfileRules(db, { tenantId, userId, scope, branchId: order.branchId })
       const line = await acceptedLine(db, order, parsed.data, profile)
       await db.insert(restaurantOrderItems).values(line)
+      // Adding an item to an accepted delivery increases the obligation: a
+      // fresh decision must still find it eligible. A refusal rolls back the
+      // inserted line with the transaction. Draft edits stay incremental.
+      await commitDeliveryGuard(db, {
+        tenantId,
+        actorUserId: userId,
+        order,
+        policy: deliveryDecisionPolicyFromLock(policyLock),
+        mode: 'mutation',
+        fresh: true,
+        now: new Date(),
+      })
       const { header } = await priceBill(db, order, profile)
       const [saved] = await db.update(restaurantOrders).set({ ...header, updatedAt: nextBillVersion })
         .where(where).returning()

@@ -3,6 +3,21 @@ import {commands} from '@/lib/db/test-support/offline-commands'
 import {cashBill,attempt,paymentRequest} from '@/lib/db/test-support/offline-cash'
 import {POST} from '../sales/route'
 import {PUT} from '../restaurant-orders/[id]/route'
+import {submit} from '@/lib/db/test-support/offline-commands'
+it('holds legacy delivery without blocking the next device sequence',async()=>{
+ const f=await commands()
+ try{
+   const old=f.make(1,{body:{orderType:'delivery',items:[f.line]}})
+   expect(await (await submit(old)).json()).toMatchObject({reason:'DELIVERY_REQUIRES_ONLINE'})
+   const {pay,order}=await cashBill(f,2)
+   await f.pg.query("update restaurant_orders set order_type='delivery' where id=$1",[order.id])
+   expect(await (await attempt(pay)).json()).toMatchObject({reason:'DELIVERY_SETTLEMENT_REQUIRES_ONLINE'})
+   expect((await submit(f.make(4))).status).toBe(200)
+   expect((await f.pg.query('select id from sales')).rows).toEqual([])
+   expect((await f.pg.query('select amount from pos_offline_actions where id=$1',[pay.actionId])).rows).toEqual([{amount:'2.500'}])
+ }finally{await f.pg.close()}
+},120000)
+
 it('recovers the first online checkout and its linked completion after day 30 without another sale',async()=>{
  const f=await commands()
  try{

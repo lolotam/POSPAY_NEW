@@ -104,6 +104,8 @@ export async function unlockPrepared(row:Prepared){
           : data.content.servicePolicy?parseOfflineServicePolicy(data.content.servicePolicy)??null:undefined
       const q:QueueContext={customerIds:data.content.customers?.map((c:{id:string})=>c.id),credit:data.content.credit,terminalMethods:data.content.payments?.map((p:{method:string})=>p.method),
         receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
+        deliveryAllowed:data.content.allowedOrderTypes?.includes('delivery')===true&&grant.allowedActions.includes('kitchen.send'),
+        takeawayAllowed:data.content.allowedOrderTypes?.includes('takeaway')===true,
         grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
         evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
         allowedActions:grant.allowedActions,membershipId:grant.membershipId,service}
@@ -144,9 +146,9 @@ export async function unlockPrepared(row:Prepared){
           if(legacy.some(a=>(a.body as {restaurantOrderId:string}).restaurantOrderId===bill.restaurantOrderId))bill.protectedAttempt=true
         }
       }
-      register={data:{timeZone:company.timezone,customers:data.content.customers,allowDiscountChange:rules?.allowDiscountChange,maxDiscountPercent:rules?.maxDiscountPercent,
+      register={data:{slug:company.slug,timeZone:data.content.delivery?.timeZone??company.timezone,customers:data.content.customers,allowDiscountChange:rules?.allowDiscountChange,maxDiscountPercent:rules?.maxDiscountPercent,
         taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables,
-        allowedOrderTypes:data.content.allowedOrderTypes,service},db,q,
+        allowedOrderTypes:data.content.allowedOrderTypes,service,delivery:data.content.delivery},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }
     return {title:String(data.title),entryNumber:data.content.shift?.entryNumber,register,check,release:()=>db.close()}

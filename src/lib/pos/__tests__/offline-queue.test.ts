@@ -20,6 +20,15 @@ async function setupQueue(){
  return {id,scope,db,q,bill,recovery}
 }
 
+it.each(['order.create','order.update','kitchen.send','kitchen.handoff','order.complete','split','dispatch'])('blocks delivery %s before enqueue',async operation=>{
+ const {db,q,bill}=await setupQueue()
+ const draft={...bill,orderType:'delivery' as const,deliveryFee:'0.000'}
+ await expect(accept(db,q,draft,operation,draft)).rejects.toThrow('DELIVERY_REQUIRES_ONLINE')
+ expect(()=>submitPortions(draft)).toThrow('DELIVERY_REQUIRES_ONLINE')
+ expect((await restore(db,q)).actions).toEqual([])
+ db.close()
+})
+
 it.each([false,true])('uploads every accepted sequence through cash review after rejection (intervening line: %s)',async intervening=>{
  const {db,q,bill,scope,id}=await setupQueue()
  q.allowedActions.push('kitchen.send','kitchen.handoff','sale.create','order.complete')

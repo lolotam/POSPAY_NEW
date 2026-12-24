@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { splitScenario } from '@/lib/db/test-support/split-scenario'
+import { freshSplitScenario, splitScenario } from '@/lib/db/test-support/split-scenario'
 import { NextRequest } from 'next/server'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { COMPANY_SCOPE } from '@/lib/branches/scope'
@@ -593,6 +593,117 @@ describe('service charge reporting (US5)', () => {
     expect(otherRoutedBody.summary).toMatchObject({ serviceGross: 0, serviceReversed: 0, serviceNet: 0 })
     expect(otherRoutedBody.data).toEqual([])
   })
+
+  it('includes return-only days in getDailySales only for service reversals or delivery fee returns', async () => {
+    const s = splitScenario()
+
+    // 2026-07-20: ordinary non-service, non-delivery return only.
+    const ordinaryDish = await createDish(s, 'Ordinary Return Only', '5.000')
+    const ordinaryOrder = await createOrder(s, {
+      items: [{ ...ordinaryDish, quantity: 1 }],
+      snapshot: false,
+    })
+    const ordinaryInvoice = await settle(s, ordinaryOrder)
+    await pinDay(s, ordinaryInvoice.id, '2026-07-19 09:00+00')
+    const ordinaryLine = await goodsLine(s, ordinaryInvoice.id)
+    const ordinaryReturnRes = await returnOf(s, ordinaryInvoice.id, ordinaryLine, 1)
+    expect(ordinaryReturnRes.status).toBe(200)
+    const ordinaryReturn = await ordinaryReturnRes.json() as { id: string }
+    await pinDay(s, ordinaryReturn.id, '2026-07-20 09:00+00')
+    const [ordinaryMeta] = await s.rows(
+      'select is_return, service_amount, delivery_fee_charged from sales where id=$1',
+      [ordinaryReturn.id],
+    )
+    expect(ordinaryMeta.is_return).toBe(true)
+    expect(Number(ordinaryMeta.service_amount ?? 0)).toBe(0)
+    expect(Number(ordinaryMeta.delivery_fee_charged ?? 0)).toBe(0)
+
+    // 2026-07-21: service-charge reversal return only.
+    const { invoice: serviceInvoice } = await chargedInvoice(s, 'Daily Service Return 10')
+    await pinDay(s, serviceInvoice.id, '2026-07-19 09:05+00')
+    const serviceLine = await goodsLine(s, serviceInvoice.id)
+    const serviceReturnRes = await returnOf(s, serviceInvoice.id, serviceLine, 4)
+    expect(serviceReturnRes.status).toBe(200)
+    const serviceReturn = await serviceReturnRes.json() as { id: string }
+    await pinDay(s, serviceReturn.id, '2026-07-21 09:00+00')
+    const [serviceMeta] = await s.rows(
+      'select is_return, service_amount, delivery_fee_charged from sales where id=$1',
+      [serviceReturn.id],
+    )
+    expect(serviceMeta.is_return).toBe(true)
+    expect(Number(serviceMeta.service_amount ?? 0)).toBeGreaterThan(0)
+
+    // 2026-07-22: delivery-fee return only.
+    const delivery = await freshSplitScenario(false, '0.751')
+    const { body: deliveryPartBody } = await delivery.confirm()
+    const deliveryInvoiceRes = await delivery.sale(deliveryPartBody)
+    expect(deliveryInvoiceRes.status).toBe(200)
+    const deliveryInvoice = await deliveryInvoiceRes.json() as { id: string }
+    await pinDay(s, deliveryInvoice.id, '2026-07-19 09:10+00')
+    const deliveryLines = await delivery.rows(
+      'select id, item_id, item_name, unit_price, total from sale_items where sale_id=$1 order by item_name',
+      [deliveryInvoice.id],
+    )
+    let deliveryFeeReturnId = ''
+    for (const [i, line] of deliveryLines.entries()) {
+      const amount = i === 0 ? '3.000' : '0.715'
+      const res = await delivery.sale({
+        warehouseId: deliveryPartBody.warehouseId,
+        posOpeningEntryId: deliveryPartBody.posOpeningEntryId,
+        isReturn: true,
+        returnAgainst: deliveryInvoice.id,
+        refundMethod: 'cash',
+        refundAmount: amount,
+        subtotal: '-' + String(line.total),
+        total: '-' + amount,
+        cartItems: [{
+          itemId: line.item_id,
+          name: line.item_name,
+          originalSaleItemId: line.id,
+          unitPrice: line.unit_price,
+          quantity: -1,
+        }],
+      })
+      expect(res.status).toBe(200)
+      const returned = await res.json() as { id: string }
+      if (i === 0) {
+        await pinDay(s, returned.id, '2026-07-19 09:15+00')
+      } else {
+        deliveryFeeReturnId = returned.id
+        await pinDay(s, returned.id, '2026-07-22 09:00+00')
+      }
+    }
+    const [deliveryMeta] = await s.rows(
+      'select is_return, service_amount, delivery_fee_charged from sales where id=$1',
+      [deliveryFeeReturnId],
+    )
+    expect(deliveryMeta.is_return).toBe(true)
+    expect(Number(deliveryMeta.delivery_fee_charged ?? 0)).toBeGreaterThan(0)
+
+    const daily = await getDailySales(
+      s.db, s.f.a.tenantId,
+      { fromDate: '2026-07-20', toDate: '2026-07-22', timeZone: 'UTC' },
+      'KWD', COMPANY_SCOPE,
+    )
+    expect(daily.map((row) => row.date)).toEqual(['2026-07-21', '2026-07-22'])
+    expect(daily.find((row) => row.date === '2026-07-20')).toBeUndefined()
+    expect(daily.find((row) => row.date === '2026-07-21')).toMatchObject({
+      totalSales: 0,
+      orderCount: 0,
+      serviceGross: 0,
+      serviceReversed: 0.4,
+      serviceNet: -0.4,
+      deliveryFees: '0.000',
+    })
+    expect(daily.find((row) => row.date === '2026-07-22')).toMatchObject({
+      totalSales: 0,
+      orderCount: 0,
+      serviceGross: 0,
+      serviceReversed: 0,
+      serviceNet: 0,
+      deliveryFees: '-0.465',
+    })
+  }, 120_000)
 })
 
 async function glRowsOf(s: Scenario, voucherId: string) {

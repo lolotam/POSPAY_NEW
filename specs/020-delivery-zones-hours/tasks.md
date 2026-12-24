@@ -4,7 +4,7 @@
 **Specification** `specs/020-delivery-zones-hours/spec.md`  
 **Plan** `specs/020-delivery-zones-hours/plan.md`  
 **Tier** Heavy  
-**Migration** `0185`, PM-assigned on 2026-12-19
+**Migration** `0187` (`drizzle/0187_restaurant_delivery_zones_hours.sql`, official PM merge-order slot after `0186_salon_payroll`; originally provisional `0185` on 2026-12-19).
 
 ## Execution rules
 
@@ -23,29 +23,29 @@
 
 ## Phase 1 — Setup and implementation boundaries
 
-- [ ] T001 Verify the implementation contract against the dated Q1–Q6 and A01–A03 decisions in `specs/020-delivery-zones-hours/spec.md`. Preserve the independent minimum waiver, universal draft capture and atomic automatic submission throughout the implementation brief.
-- [ ] T002 Inventory every first-commitment, service-change, prepared-register, historical order, deletion and kitchen writer in `src/app/api/restaurant-orders/`, `src/app/api/sales/route.ts` and `src/lib/pos/offline/`. Establish deployment compatibility, historical classification, confirmation retention and mutation classification against `plan.md` §§5–6 and 10.
-- [ ] T003 [P] Read applicable installed Next.js guides, the repository `ui-sdk` skill and installed SDK documentation before route or UI implementation.
-- [ ] T004 Verify PM-assigned migration `0185` against the contiguous predecessor and journal timestamp in `drizzle/meta/_journal.json`. Preserve applied migrations.
-- [ ] T096 Update `docs/pospay/LOCK_ORDER.md` with slot **2b** in the ordered list and a **Why** bullet. Document policy `FOR SHARE` versus `FOR UPDATE`, parent `branches` fallback when absent, placement after slot 2 and before slots 3 and 4, and applicable verified paths. Synchronize the comment beside `loadSimpleKinds` in `src/lib/validation/tenant-references.ts`.
+- [x] T001 Verify the implementation contract against the dated Q1–Q6 and A01–A03 decisions in `specs/020-delivery-zones-hours/spec.md`. Preserve the independent minimum waiver, universal draft capture and atomic automatic submission throughout the implementation brief.
+- [x] T002 Inventory every first-commitment, service-change, prepared-register, historical order, deletion and kitchen writer in `src/app/api/restaurant-orders/`, `src/app/api/sales/route.ts` and `src/lib/pos/offline/`. Establish deployment compatibility, historical classification, confirmation retention and mutation classification against `plan.md` §§5–6 and 10.
+- [x] T003 [P] Read applicable installed Next.js guides, the repository `ui-sdk` skill and installed SDK documentation before route or UI implementation.
+- [x] T004 Verify PM-assigned migration `0185` against the contiguous predecessor and journal timestamp in `drizzle/meta/_journal.json`. Preserve applied migrations.
+- [x] T096 Update `docs/pospay/LOCK_ORDER.md` with slot **2b** in the ordered list and a **Why** bullet. Document policy `FOR SHARE` versus `FOR UPDATE`, parent `branches` fallback when absent, placement after slot 2 and before slots 3 and 4, and applicable verified paths. Synchronize the comment beside `loadSimpleKinds` in `src/lib/validation/tenant-references.ts`.
 
 **Checkpoint** Implementation boundaries, existing writer dependencies, migration ownership and lock ordering are documented.
 
 ## Phase 2 — Foundational persistence, money and authorization
 
-- [ ] T005 [P] Add migration, historical-row preservation, omitted-state rollout protection and durable confirmation-schema coverage in `src/lib/db/__tests__/restaurant-delivery-policy-migration.pglite.test.ts`.
-- [ ] T006 [P] Add two-tenant, two-branch RLS, insert, update, foreign-key, scoped replay and concealment cases in `src/lib/db/__tests__/restaurant-delivery-policy-rls.pglite.test.ts`.
-- [ ] T007 [P] Add role defaults, revocation, custom-base-role, unauthorized-role, delivery handling and effective API cases in `src/app/api/__tests__/restaurant-delivery-access.pglite.test.ts`.
-- [ ] T008 [P] Add fail-closed hook cases for null and stale maps, HTTP 503, failed refresh, identity changes and unavailable roles in `src/hooks/__tests__/delivery-permissions.test.tsx`.
-- [ ] T009 Define policy, policy mode, quotation, accepted-term, exception, immutable draft identity and confirmed-sent outcome types in `src/lib/pos/delivery/types.ts`.
-- [ ] T010 Implement strict amount, destination, calendar, exception, minimum-waiver, quotation and confirmation validation in `src/lib/validation/schemas/restaurant-delivery.ts`.
-- [ ] T011 Implement configuration tables, composite references, RLS, rollout classification, accepted evidence and immutable original reconnect evidence in `src/lib/db/schema.ts` and `drizzle/0185_restaurant_delivery_zones_hours.sql`. Update `drizzle/meta/_journal.json`. Preserve `offline_client_order` uniqueness.
-- [ ] T012 Register branch scope and lifecycle dependencies in `src/lib/branches/scope-coverage.ts`, `src/lib/validation/tenant-references.ts` and `src/lib/billing/delete-tenant.ts`. Extend relevant fixtures.
-- [ ] T013 Introduce `overrideDeliveryRules` in `src/lib/auth/roles.ts` and its restaurant module mapping in `src/lib/auth/require-fresh-permission.ts`. Preserve override, reset and escalation protections.
-- [ ] T014 Implement delivery-specific effective authorization in `src/lib/pos/delivery/access.ts`. Extend `src/app/api/role-permissions/effective/route.ts` with server-computed capabilities.
-- [ ] T015 Implement fail-closed delivery hooks in `src/hooks/useEffectivePermissions.ts` and `src/hooks/usePermission.ts`. Update `src/app/c/[slug]/settings/role-permissions/page.tsx` and `messages/{ar,en}/settings.json`.
-- [ ] T016 Register delivery refusal codes and translated messages in `src/lib/errors/catalogue.ts`, `src/lib/errors/message-keys.ts`, `src/lib/pos/refusal.ts` and `messages/{ar,en}/errors.json`.
-- [ ] T017 Build reusable fixtures in `src/lib/db/test-support/restaurant-delivery-fixture.ts` covering two tenants, two branches each, five restaurant roles, active/inactive/absent policies, deterministic monetary evidence and prepared-register identities.
+- [x] T005 [P] Add migration, historical-row preservation, omitted-state rollout protection and durable confirmation-schema coverage in `src/lib/db/__tests__/restaurant-delivery-policy-migration.pglite.test.ts`.
+- [x] T006 [P] Add two-tenant, two-branch RLS, insert, update, foreign-key, scoped replay and concealment cases in `src/lib/db/__tests__/restaurant-delivery-policy-rls.pglite.test.ts`.
+- [x] T007 [P] Add role defaults, revocation, custom-base-role, unauthorized-role, delivery handling and effective API cases in `src/app/api/__tests__/restaurant-delivery-access.pglite.test.ts`.
+- [x] T008 [P] Add fail-closed hook cases for null and stale maps, HTTP 503, failed refresh, identity changes and unavailable roles in `src/hooks/__tests__/delivery-permissions.test.tsx`.
+- [x] T009 Define policy, policy mode, quotation, accepted-term, exception, immutable draft identity and confirmed-sent outcome types in `src/lib/pos/delivery/types.ts`.
+- [x] T010 Implement strict amount, destination, calendar, exception, minimum-waiver, quotation and confirmation validation in `src/lib/validation/schemas/restaurant-delivery.ts`.
+- [x] T011 Implement configuration tables, composite references, RLS, rollout classification, accepted evidence and immutable original reconnect evidence in `src/lib/db/schema.ts` and `drizzle/0185_restaurant_delivery_zones_hours.sql`. Update `drizzle/meta/_journal.json`. Preserve `offline_client_order` uniqueness.
+- [x] T012 Register branch scope and lifecycle dependencies in `src/lib/branches/scope-coverage.ts`, `src/lib/validation/tenant-references.ts` and `src/lib/billing/delete-tenant.ts`. Extend relevant fixtures.
+- [x] T013 Introduce `overrideDeliveryRules` in `src/lib/auth/roles.ts` and its restaurant module mapping in `src/lib/auth/require-fresh-permission.ts`. Preserve override, reset and escalation protections.
+- [x] T014 Implement delivery-specific effective authorization in `src/lib/pos/delivery/access.ts`. Extend `src/app/api/role-permissions/effective/route.ts` with server-computed capabilities.
+- [x] T015 Implement fail-closed delivery hooks in `src/hooks/useEffectivePermissions.ts` and `src/hooks/usePermission.ts`. Update `src/app/c/[slug]/settings/role-permissions/page.tsx` and `messages/{ar,en}/settings.json`.
+- [x] T016 Register delivery refusal codes and translated messages in `src/lib/errors/catalogue.ts`, `src/lib/errors/message-keys.ts`, `src/lib/pos/refusal.ts` and `messages/{ar,en}/errors.json`.
+- [x] T017 Build reusable fixtures in `src/lib/db/test-support/restaurant-delivery-fixture.ts` covering two tenants, two branches each, five restaurant roles, active/inactive/absent policies, deterministic monetary evidence and prepared-register identities.
 
 **Checkpoint** Schema, isolation, confirmation identity, authorization and fixtures support independent story development.
 
@@ -57,13 +57,13 @@
 
 **Independent test** Activate one branch and verify the other retains its independent online manual or published terms.
 
-- [ ] T018 [P] [US1] Add validity, normalized duplicate, weekly calendar, dated replacement and activation cases in `src/lib/pos/__tests__/delivery-policy.test.ts`.
-- [ ] T019 [P] [US1] Add actual route coverage for scope, activation, deactivation, first policy creation, stale revisions, invalid publication rollback and audit persistence in `src/app/api/__tests__/restaurant-delivery-policy.pglite.test.ts`.
-- [ ] T020 [US1] Implement authoritative policy storage, atomic publication, revision checks, area identity and slot 2b helpers in `src/lib/pos/delivery/policy.ts` and `src/lib/pos/delivery/coverage.ts`. Use `FOR UPDATE` for policy edits and the parent branch fallback for first creation. Re-read after acquiring the fallback lock.
-- [ ] T021 [US1] Implement transactional policy audit construction in `src/lib/pos/delivery/audit.ts` using `src/lib/utils/activity-log.ts`.
-- [ ] T022 [US1] Implement administrative GET and PUT in `src/app/api/branches/[id]/delivery-policy/route.ts`. Register handlers in `src/lib/branches/scope-coverage.ts`. Ensure configuration uses only the approved delivery slot in the global business lock chain.
-- [ ] T023 [US1] Implement `src/app/c/[slug]/restaurant/delivery-settings/page.tsx`, `DeliveryAreaEditor.tsx`, `DeliveryHoursEditor.tsx` and `DeliveryPolicyActivation.tsx` under `src/components/restaurant/`. Add scoped navigation in `src/lib/navigation/module-sidebar.ts`.
-- [ ] T024 [US1] Add configuration component coverage for incomplete settings, precision, duplicate coverage, rejected updates, activation and access in `src/components/restaurant/__tests__/DeliverySettings.test.tsx`.
+- [x] T018 [P] [US1] Add validity, normalized duplicate, weekly calendar, dated replacement and activation cases in `src/lib/pos/__tests__/delivery-policy.test.ts`.
+- [x] T019 [P] [US1] Add actual route coverage for scope, activation, deactivation, first policy creation, stale revisions, invalid publication rollback and audit persistence in `src/app/api/__tests__/restaurant-delivery-policy.pglite.test.ts`.
+- [x] T020 [US1] Implement authoritative policy storage, atomic publication, revision checks, area identity and slot 2b helpers in `src/lib/pos/delivery/policy.ts` and `src/lib/pos/delivery/coverage.ts`. Use `FOR UPDATE` for policy edits and the parent branch fallback for first creation. Re-read after acquiring the fallback lock.
+- [x] T021 [US1] Implement transactional policy audit construction in `src/lib/pos/delivery/audit.ts` using `src/lib/utils/activity-log.ts`.
+- [x] T022 [US1] Implement administrative GET and PUT in `src/app/api/branches/[id]/delivery-policy/route.ts`. Register handlers in `src/lib/branches/scope-coverage.ts`. Ensure configuration uses only the approved delivery slot in the global business lock chain.
+- [x] T023 [US1] Implement `src/app/c/[slug]/restaurant/delivery-settings/page.tsx`, `DeliveryAreaEditor.tsx`, `DeliveryHoursEditor.tsx` and `DeliveryPolicyActivation.tsx` under `src/components/restaurant/`. Add scoped navigation in `src/lib/navigation/module-sidebar.ts`.
+- [x] T024 [US1] Add configuration component coverage for incomplete settings, precision, duplicate coverage, rejected updates, activation and access in `src/components/restaurant/__tests__/DeliverySettings.test.tsx`.
 
 **Checkpoint** Configuration is independently manageable. End-user activation remains gated on complete enforcement.
 
@@ -75,11 +75,11 @@
 
 **Independent test** Exercise documented minimum and free-delivery boundary fixtures without requiring a restaurant UI.
 
-- [ ] T025 [P] [US4] Add at least 60 exact monetary cases across KWD, BHD, OMR, SAR, AED and QAR in `src/lib/pos/__tests__/delivery-calc.test.ts`. Include zero, unknown, excessive precision and threshold boundaries.
-- [ ] T026 [P] [US4] Add persisted priced-line, modifier, tax, tip, discount and loyalty scenarios in `src/lib/pos/__tests__/delivery-bill.pglite.test.ts`.
-- [ ] T027 [US4] Implement exact charge, shortfall, minimum, free threshold, manual pricing and final-total calculation in `src/lib/pos/delivery/calc.ts` using `src/lib/money/`.
-- [ ] T028 [US4] Integrate calculations with `priceBill` and `acceptedLine` in `src/lib/pos/restaurant-bill.ts`. Preserve header, modifier and tax semantics.
-- [ ] T029 [US4] Add inconsistent fee and total rejection, KWD 7.050 cash settlement and change evidence in `src/app/api/__tests__/restaurant-delivery-pricing.pglite.test.ts`.
+- [x] T025 [P] [US4] Add at least 60 exact monetary cases across KWD, BHD, OMR, SAR, AED and QAR in `src/lib/pos/__tests__/delivery-calc.test.ts`. Include zero, unknown, excessive precision and threshold boundaries.
+- [x] T026 [P] [US4] Add persisted priced-line, modifier, tax, tip, discount and loyalty scenarios in `src/lib/pos/__tests__/delivery-bill.pglite.test.ts`.
+- [x] T027 [US4] Implement exact charge, shortfall, minimum, free threshold, manual pricing and final-total calculation in `src/lib/pos/delivery/calc.ts` using `src/lib/money/`.
+- [x] T028 [US4] Integrate calculations with `priceBill` and `acceptedLine` in `src/lib/pos/restaurant-bill.ts`. Preserve header, modifier and tax semantics.
+- [x] T029 [US4] Add inconsistent fee and total rejection, KWD 7.050 cash settlement and change evidence in `src/app/api/__tests__/restaurant-delivery-pricing.pglite.test.ts`.
 
 **Checkpoint** Server pricing decisions remain deterministic and exact, with unknown charges distinct from confirmed zero.
 
@@ -91,11 +91,11 @@
 
 **Independent test** Evaluate ordinary, overnight, continuous, closed and special-date intervals at documented boundaries.
 
-- [ ] T030 [P] [US5] Add at least 80 calendar cases in `src/lib/pos/__tests__/delivery-hours.test.ts`, including adjacency, short periods, midnight, UTC conversion, dated truncation, continuous service, all-closed calendars and bounded next-opening lookup.
-- [ ] T031 [P] [US5] Add zone fallback, unavailable zone, incorrect register clock, inactive-branch exemption and unsupported scheduling route tests in `src/app/api/__tests__/restaurant-delivery-hours.pglite.test.ts`.
-- [ ] T032 [US5] Implement weekly and dated interval expansion, carryover, merging, bounded next-opening calculation and fixed 30-minute cutoff in `src/lib/pos/delivery/hours.ts`.
-- [ ] T033 [US5] Integrate authoritative zone resolution through `src/lib/branches/read-timezone.ts` and decision-time handling in `src/lib/pos/delivery/decision.ts`.
-- [ ] T034 [US5] Reject scheduled-service inputs in `src/lib/validation/schemas/restaurant-delivery.ts`, `src/lib/validation/schemas/restaurant.ts`, `src/lib/validation/schemas/sales.ts` and applicable offline intake. Preserve dispatch ETA.
+- [x] T030 [P] [US5] Add at least 80 calendar cases in `src/lib/pos/__tests__/delivery-hours.test.ts`, including adjacency, short periods, midnight, UTC conversion, dated truncation, continuous service, all-closed calendars and bounded next-opening lookup.
+- [x] T031 [P] [US5] Add zone fallback, unavailable zone, incorrect register clock, inactive-branch exemption and unsupported scheduling route tests in `src/app/api/__tests__/restaurant-delivery-hours.pglite.test.ts`.
+- [x] T032 [US5] Implement weekly and dated interval expansion, carryover, merging, bounded next-opening calculation and fixed 30-minute cutoff in `src/lib/pos/delivery/hours.ts`.
+- [x] T033 [US5] Integrate authoritative zone resolution through `src/lib/branches/read-timezone.ts` and decision-time handling in `src/lib/pos/delivery/decision.ts`.
+- [x] T034 [US5] Reject scheduled-service inputs in `src/lib/validation/schemas/restaurant-delivery.ts`, `src/lib/validation/schemas/restaurant.ts`, `src/lib/validation/schemas/sales.ts` and applicable offline intake. Preserve dispatch ETA.
 
 **Checkpoint** Governed availability uses server time. Inactive branches retain ordinary manual operation without delivery-calendar restrictions.
 
@@ -107,15 +107,15 @@
 
 **Independent test** Obtain equivalent quotations and confirm the same eligible basket through POS and Restaurant Orders.
 
-- [ ] T035 [P] [US2] Add at least 60 coverage cases and 30 paired quotation scenarios in `src/lib/pos/__tests__/delivery-decision.test.ts` and `src/app/api/__tests__/restaurant-delivery-quote.pglite.test.ts`.
-- [ ] T036 [P] [US2] Add customer reuse, order-specific destination, branch resolution, manual policy mode and cross-register resume cases in `src/app/api/__tests__/restaurant-delivery-acceptance.pglite.test.ts`.
-- [ ] T037 [US2] Implement the ordered common and governed evaluator in `src/lib/pos/delivery/decision.ts`, including scoped area selection, policy modes and commercial fingerprints.
-- [ ] T038 [US2] Implement `src/app/api/restaurant-orders/delivery-areas/route.ts` and `src/app/api/restaurant-orders/delivery-quote/route.ts`.
-- [ ] T039 [US2] Implement transactional acceptance, slot 2b `FOR SHARE`, missing-policy parent fallback, terms persistence and version protection in `src/lib/pos/delivery/acceptance.ts` and `src/app/api/restaurant-orders/[id]/confirm-delivery/route.ts`. Acquire applicable policy locks before order locks.
-- [ ] T040 [US2] Implement explicit draft/manual classification, rollout protections and accepted projections in `src/app/api/restaurant-orders/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts` and `src/app/api/restaurant-orders/[id]/resume/route.ts`.
-- [ ] T041 [US2] Extend online command serialization, endpoint recognition and replay recovery in `src/lib/pos/restaurant-queue.ts`, `src/lib/pos/checkout-intent.ts` and `src/lib/pos/restaurant-open-orders.ts`.
-- [ ] T042 [US2] Integrate `src/components/pos/DeliveryOrderFields.tsx`, new `src/components/pos/DeliveryQuote.tsx`, `src/components/pos/CartPanel.tsx`, `src/app/c/[slug]/pos/page.tsx` and `src/app/c/[slug]/restaurant/orders/page.tsx`.
-- [ ] T043 [US2] Add component coverage for manual versus governed fields, estimated versus confirmed amounts, customer confirmation, area switching and stale responses in `src/components/pos/__tests__/DeliveryQuote.test.tsx`.
+- [x] T035 [P] [US2] Add at least 60 coverage cases and 30 paired quotation scenarios in `src/lib/pos/__tests__/delivery-decision.test.ts` and `src/app/api/__tests__/restaurant-delivery-quote.pglite.test.ts`.
+- [x] T036 [P] [US2] Add customer reuse, order-specific destination, branch resolution, manual policy mode and cross-register resume cases in `src/app/api/__tests__/restaurant-delivery-acceptance.pglite.test.ts`.
+- [x] T037 [US2] Implement the ordered common and governed evaluator in `src/lib/pos/delivery/decision.ts`, including scoped area selection, policy modes and commercial fingerprints.
+- [x] T038 [US2] Implement `src/app/api/restaurant-orders/delivery-areas/route.ts` and `src/app/api/restaurant-orders/delivery-quote/route.ts`.
+- [x] T039 [US2] Implement transactional acceptance, slot 2b `FOR SHARE`, missing-policy parent fallback, terms persistence and version protection in `src/lib/pos/delivery/acceptance.ts` and `src/app/api/restaurant-orders/[id]/confirm-delivery/route.ts`. Acquire applicable policy locks before order locks.
+- [x] T040 [US2] Implement explicit draft/manual classification, rollout protections and accepted projections in `src/app/api/restaurant-orders/route.ts`, `src/app/api/restaurant-orders/[id]/route.ts` and `src/app/api/restaurant-orders/[id]/resume/route.ts`.
+- [x] T041 [US2] Extend online command serialization, endpoint recognition and replay recovery in `src/lib/pos/restaurant-queue.ts`, `src/lib/pos/checkout-intent.ts` and `src/lib/pos/restaurant-open-orders.ts`.
+- [x] T042 [US2] Integrate `src/components/pos/DeliveryOrderFields.tsx`, new `src/components/pos/DeliveryQuote.tsx`, `src/components/pos/CartPanel.tsx`, `src/app/c/[slug]/pos/page.tsx` and `src/app/c/[slug]/restaurant/orders/page.tsx`.
+- [x] T043 [US2] Add component coverage for manual versus governed fields, estimated versus confirmed amounts, customer confirmation, area switching and stale responses in `src/components/pos/__tests__/DeliveryQuote.test.tsx`.
 
 **Checkpoint** Ordinary eligible deliveries obtain consistent quotations and retain one accepted charge.
 
@@ -127,13 +127,13 @@
 
 **Independent test** Attempt the same ineligible commitment through every route and inspect persisted effects.
 
-- [ ] T044 [P] [US3] Add at least 30 refusal scenarios covering missing, uncovered, ambiguous, disabled, stale and below-minimum destinations, manual-mode validation and protected states in `src/app/api/__tests__/restaurant-delivery-refusals.pglite.test.ts`.
-- [ ] T045 [P] [US3] Add precedence, translated recovery, changed totals, no-opening and unavailable-state cases in `src/components/pos/__tests__/DeliveryRefusal.test.tsx`.
-- [ ] T046 [US3] Guard header changes, service conversion and item mutations in `src/app/api/restaurant-orders/[id]/route.ts`, `items/route.ts` and `items/[itemId]/route.ts`. Use the prescribed pre-read, slot 2b and order recheck sequence where a fresh decision is required.
-- [ ] T047 [US3] Guard explicit online kitchen submissions and implicit settlement submission in `src/app/api/restaurant-orders/[id]/send/route.ts` and `src/lib/pos/restaurant-kitchen.ts`.
-- [ ] T048 [US3] Guard first confirmed split, closing and checkout in `src/app/api/restaurant-orders/[id]/split/route.ts`, `src/lib/pos/restaurant-bill.ts` and `src/app/api/sales/route.ts`.
-- [ ] T049 [US3] Trace and protect collection and terminal initiation in `src/app/api/pos/payment-attempts/route.ts`, `src/lib/pos/payment-attempts.ts`, `src/lib/pos/split-terminal.ts` and `src/components/pos/POSPaymentModal.tsx`.
-- [ ] T050 [US3] Implement retained-basket recovery and translated refusal presentation in `src/components/pos/DeliveryQuote.tsx`, `src/components/restaurant/OrderDetailDrawer.tsx` and `src/components/restaurant/OrderSettleDialog.tsx`.
+- [x] T044 [P] [US3] Add at least 30 refusal scenarios covering missing, uncovered, ambiguous, disabled, stale and below-minimum destinations, manual-mode validation and protected states in `src/app/api/__tests__/restaurant-delivery-refusals.pglite.test.ts`.
+- [x] T045 [P] [US3] Add precedence, translated recovery, changed totals, no-opening and unavailable-state cases in `src/components/pos/__tests__/DeliveryRefusal.test.tsx`.
+- [x] T046 [US3] Guard header changes, service conversion and item mutations in `src/app/api/restaurant-orders/[id]/route.ts`, `items/route.ts` and `items/[itemId]/route.ts`. Use the prescribed pre-read, slot 2b and order recheck sequence where a fresh decision is required.
+- [x] T047 [US3] Guard explicit online kitchen submissions and implicit settlement submission in `src/app/api/restaurant-orders/[id]/send/route.ts` and `src/lib/pos/restaurant-kitchen.ts`.
+- [x] T048 [US3] Guard first confirmed split, closing and checkout in `src/app/api/restaurant-orders/[id]/split/route.ts`, `src/lib/pos/restaurant-bill.ts` and `src/app/api/sales/route.ts`.
+- [x] T049 [US3] Trace and protect collection and terminal initiation in `src/app/api/pos/payment-attempts/route.ts`, `src/lib/pos/payment-attempts.ts`, `src/lib/pos/split-terminal.ts` and `src/components/pos/POSPaymentModal.tsx`.
+- [x] T050 [US3] Implement retained-basket recovery and translated refusal presentation in `src/components/pos/DeliveryQuote.tsx`, `src/components/restaurant/OrderDetailDrawer.tsx` and `src/components/restaurant/OrderSettleDialog.tsx`.
 
 **Checkpoint** Refused commitments retain recoverable work and produce no unauthorized kitchen, financial, stock or dispatch effect.
 
@@ -220,7 +220,7 @@
 ## Phase 12 — Cross-cutting verification and release preparation
 
 - [ ] T086 [P] Add at least 20 competing-action and replay cases in `src/app/api/__tests__/restaurant-delivery-concurrency.pglite.test.ts`. Use `src/lib/pos/__tests__/restaurant-delivery-concurrency.pg.test.ts` only for independent transaction races. Include duplicate draft confirmations, incompatible committed payloads and existing-order contention.
-- [ ] T097 [P] Add the required slot 2b deadlock regression. Cover deterministic ordering and missing-policy fallback in `src/app/api/__tests__/restaurant-delivery-lock-order.pglite.test.ts`. Cover simultaneous acceptance, configuration change and an existing order writer in `src/app/api/__tests__/restaurant-delivery-lock-order.pg.test.ts` on isolated local PostgreSQL where independent transactions are required. Include first policy creation, existing policy, tariff change and activation. Assert bounded completion, no `40P01`, no lock timeout, coherent revision, safe conflicts and no duplicate effects.
+- [x] T097 [P] Add the required slot 2b deadlock regression. Cover deterministic ordering and missing-policy fallback in `src/app/api/__tests__/restaurant-delivery-lock-order.pglite.test.ts`. Cover simultaneous acceptance, configuration change and an existing order writer in `src/app/api/__tests__/restaurant-delivery-lock-order.pg.test.ts` on isolated local PostgreSQL where independent transactions are required. Include first policy creation, existing policy, tariff change and activation. Assert bounded completion, no `40P01`, no lock timeout, coherent revision, safe conflicts and no duplicate effects.
 - [ ] T087 [P] Add cross-tenant and cross-branch checks for quotations, acceptance, confirmation identity, successful replay, list and count projections, printed evidence, realtime, offline partitions and audit privacy in `src/app/api/__tests__/restaurant-delivery-isolation.pglite.test.ts`.
 - [ ] T088 [P] Complete Arabic and English catalogues in `messages/{ar,en}/restaurant.json`, `pos.json`, `settings.json`, `errors.json`, `print.json` and affected navigation and reporting catalogues. Verify translation-key parity.
 - [ ] T089 Add responsive and interaction checks in `src/components/restaurant/__tests__/delivery-responsive.test.tsx`. Record visual verification at 390, 820, 1024 and 1440 px in both directions under `specs/020-delivery-zones-hours/verification.md`.

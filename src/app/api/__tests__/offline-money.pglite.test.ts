@@ -24,6 +24,8 @@ it.each([
      discount_type,discount_value,discount_amount,discount_reason,tax_amount,delivery_fee)
      values($1,$2,$3,'discount',$4,$5,2.500,'fixed',$6,$6,'QA discount',$7,$8)`,
      [orderId,tenant,seed.openings[0].branchId,orderType,orderTotal,discount,discount==='0.001'?'0.185':'0.180',deliveryFee])
+   if(orderType==='delivery')await seed.pg.query(`update restaurant_orders set delivery_policy_state='manual',
+     delivery_accepted_at=now(),delivery_decision_revision=1 where id=$1`,[orderId])
    const ids=[crypto.randomUUID(),crypto.randomUUID()].sort().reverse()
    for(const [i,rate] of [5,10].entries()){
      const tax=crypto.randomUUID(),item=crypto.randomUUID()

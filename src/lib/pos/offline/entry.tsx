@@ -7,6 +7,7 @@ import {PreparedRegister} from '@/components/pos/PreparedRegister'
 import type {Prepared} from './local'
 import ar from '../../../../messages/ar/errors.json'
 import en from '../../../../messages/en/errors.json'
+import {offlineLabels} from './labels'
 
 async function readRegister(){
   const db=await openStore()
@@ -41,7 +42,8 @@ async function launch(){
   }
   const {row,selected}=stored
   const root=createRoot(container)
-  root.render(<NextIntlClientProvider locale={locale} messages={{}} timeZone={resolveTimeZone({tenantTimeZone:row?.timeZone})}>
+  const {draft,quote,refusal}=offlineLabels(locale)
+  root.render(<NextIntlClientProvider locale={locale} messages={{pos:{deliveryDraft:draft,deliveryQuote:quote,deliveryRefusal:refusal}}} timeZone={resolveTimeZone({tenantTimeZone:row?.timeZone})}>
     {row?<PreparedRegister row={row} locale={locale}/>:
     <OfflineLock locale={locale} identity={JSON.stringify(selected)} idleMinutes={row?.idleMinutes ?? 5}
       unlock={async()=>{throw Error('Not prepared')}}/>

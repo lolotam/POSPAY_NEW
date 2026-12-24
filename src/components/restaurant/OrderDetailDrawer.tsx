@@ -19,11 +19,17 @@ import { OrderSettleDialog } from '@/components/restaurant/OrderSettleDialog'
 import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 import { RemoveServiceChargeDialog } from '@/components/restaurant/RemoveServiceChargeDialog'
 import {
+  DeliveryRefusal,
+  isDeliveryDecisionRefusal,
+  type DeliveryRefusalPayload,
+} from '@/components/pos/DeliveryRefusal'
+import {
   Plus, Trash2, Search, Minus, Users, ChefHat,
   Clock, CheckCircle, XCircle, AlertCircle, Loader2
 } from 'lucide-react'
 import { isItemAvailable, formatAvailabilityWindow } from '@/lib/utils/menu-availability'
 import { namedPaymentRefusal } from '@/lib/pos/payment-refusal'
+import { DeliveryQuote, type DeliveryQuoteValue } from '@/components/pos/DeliveryQuote'
 import { useAllowedOrderTypes, usePermission, usePermissionsPending, useResolvedPermission } from '@/hooks/usePermission'
 import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
 
@@ -79,6 +85,12 @@ interface Order extends OrderDocuments {
   serviceRemovedAt?: string | null
   serviceRemovedAmount?: string | null
   serviceRemovalId?: string | null
+  deliveryPolicyState?: string | null
+  deliveryAddress?: string | null
+  deliveryPhone?: string | null
+  deliveryNotes?: string | null
+  deliveryAreaId?: string | null
+  deliveryAreaName?: string | null
   invoiceTotal?: string | null
   /**
    * What the table still owes on its invoice (B9/R2, HIGH-1).
@@ -113,6 +125,7 @@ interface MenuItem {
 interface OrderDetailDrawerProps {
   orderId: string | null
   isOpen: boolean
+  initialDelivery?: DeliveryQuoteValue
   posPath?:string
   onClose: () => void
   onOrderUpdated?: () => void
@@ -136,6 +149,7 @@ const itemStatusIcons: Record<string, React.ReactNode> = {
 export function OrderDetailDrawer({
   orderId,
   isOpen,
+  initialDelivery,
   posPath, onClose,
   onOrderUpdated,
 }: OrderDetailDrawerProps) {
@@ -170,6 +184,7 @@ export function OrderDetailDrawer({
   const [freshSale,setFreshSale]=useState<string>()
   useEffect(()=>{if(!isOpen)setFreshSale(undefined)},[isOpen])
   const [order, setOrder] = useState<Order | null>(null)
+  const [destination, setDestination] = useState<{ id: string; version: string; value: DeliveryQuoteValue }>()
   const [loading, setLoading] = useState(false)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
   const [menuSearch, setMenuSearch] = useState('')
@@ -183,6 +198,11 @@ export function OrderDetailDrawer({
   const [showCancellationModal, setShowCancellationModal] = useState(false)
   const [showSettleDialog, setShowSettleDialog] = useState(false)
   const [showRemoveServiceDialog, setShowRemoveServiceDialog] = useState(false)
+  const [deliveryRefusal, setDeliveryRefusal] = useState<{
+    payload: DeliveryRefusalPayload
+    action: 'close' | 'complete'
+    tenders?: { method: string; amount: string }[]
+  } | null>(null)
 
   const activeRead=useRef(0)
   const lastVersion=useRef<{id:string;updatedAt:string}|null>(null)
@@ -200,6 +220,7 @@ export function OrderDetailDrawer({
         setOrder(null)
         lastVersion.current=null
         setShowSettleDialog(false)
+        setDeliveryRefusal(null)
       }
       if (!res.ok) throw new Error(t('drawer.fetchFailed'))
       const data = await res.json()
@@ -209,6 +230,7 @@ export function OrderDetailDrawer({
         setShowCancellationModal(false)
         setWithdrawLine(null)
         setTipAmount(data.tipAmount || '0')
+        setDeliveryRefusal(null)
       }
       lastVersion.current={id:data.id,updatedAt:data.updatedAt}
       setOrder(data)
@@ -402,6 +424,7 @@ export function OrderDetailDrawer({
     }
 
     setProcessingAction(true)
+    setDeliveryRefusal(null)
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}`, {
         method: 'PUT',
@@ -413,7 +436,12 @@ export function OrderDetailDrawer({
       })
 
       if (!res.ok) {
-        toast.error(settleErrorMessage(await res.json(), t('drawer.closeFailed')))
+        const error = await res.json().catch(() => null)
+        if (isDeliveryDecisionRefusal(error)) {
+          setDeliveryRefusal({ payload: error, action: 'close' })
+          return
+        }
+        toast.error(settleErrorMessage(error, t('drawer.closeFailed')))
         return
       }
 
@@ -461,6 +489,7 @@ export function OrderDetailDrawer({
     if (!order || order.pendingOfflineActionId || (!order.paid && order.status !== 'closed' && !isCompletedWithBalance)) return
 
     setProcessingAction(true)
+    setDeliveryRefusal(null)
     try {
       if(order.paid && order.saleId && !isCompletedWithBalance){
         await recoverPaid(fetch,{id:order.id,saleId:order.saleId,updatedAt:order.updatedAt})
@@ -481,6 +510,10 @@ export function OrderDetailDrawer({
 
       if (!res.ok) {
         const error = await res.json().catch(() => null)
+        if (isDeliveryDecisionRefusal(error)) {
+          setDeliveryRefusal({ payload: error, action: 'complete', tenders })
+          return
+        }
         // A refusal that names the setting the cashier has to fix (the bank
         // account of KNET, the assignment of the cashier on the register of the
         // shift) is answered with the sentence of that setting (fix round 1,
@@ -706,6 +739,36 @@ export function OrderDetailDrawer({
               </div>
             </div>
 
+            {isOpen && order.id === orderId && isOpen_ && mayActOnOrder && !order.pendingOfflineActionId &&
+              order.orderType === 'delivery' && order.deliveryPolicyState === 'draft' && (
+                <DeliveryQuote
+                  key={order.id}
+                  currency={currency}
+                  orderId={order.id}
+                  order={order}
+                  disabled={processingAction || savingTip || !!addingItem || !!removingItem}
+                  value={destination?.id === order.id && destination.version === order.updatedAt
+                    ? destination.value : initialDelivery ?? {
+                      deliveryAddress: order.deliveryAddress ?? '', deliveryPhone: order.deliveryPhone ?? '',
+                      deliveryNotes: order.deliveryNotes ?? '', deliveryFee: '',
+                      deliveryAreaId: order.deliveryAreaId, deliveryAreaName: order.deliveryAreaName,
+                    }}
+                  onChange={value => setDestination({ id: order.id, version: order.updatedAt, value })}
+                  onConfirmDelivery={async body => {
+                    const response = await fetch('/api/restaurant-orders/' + order.id + '/confirm-delivery', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+                      body: JSON.stringify(body),
+                    })
+                    const result = await response.json()
+                    if (!response.ok) return result?.code ? result : null
+                    await fetchOrder()
+                    onOrderUpdated?.()
+                    return result
+                  }}
+                />
+              )}
+
             {isOpen && order.id===orderId && order.canOpenPos && mayActOnOrder && !order.pendingOfflineActionId && (order.orderType === 'dine_in' || order.orderType === 'delivery') && !order.paid &&
           (order.splitMode||order.status==='open'||order.status==='closed')&&<BillSplitPanel orders key={order.id} orderId={order.id} currency={currency}/>}
         {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
@@ -885,6 +948,16 @@ export function OrderDetailDrawer({
               </div>
             )}
 
+            {deliveryRefusal?.action === 'close' && (
+              <DeliveryRefusal
+                refusal={deliveryRefusal.payload}
+                currency={currency}
+                onRetry={() => { void handleCloseOrder() }}
+                onEdit={() => setDeliveryRefusal(null)}
+                retrying={processingAction}
+              />
+            )}
+
             {/* Totals */}
             <div className="border-t border-pp-border pt-4 space-y-2">
               <div className="flex justify-between text-sm">
@@ -986,12 +1059,18 @@ export function OrderDetailDrawer({
       {/* The tenders of the bill (B9): the cashier chooses how the guest pays. */}
       <OrderSettleDialog
         open={showSettleDialog && !order?.pendingOfflineActionId && (isClosed || isCompletedWithBalance)}
-        onOpenChange={setShowSettleDialog}
+        onOpenChange={(next) => {
+          setShowSettleDialog(next)
+          if (!next) setDeliveryRefusal(null)
+        }}
         total={settleTotal}
         currency={currency}
         serviceCharge={orderServiceCharge}
         processing={processingAction}
         onConfirm={handleCompleteOrder}
+        refusal={deliveryRefusal?.action === 'complete' ? deliveryRefusal.payload : null}
+        onRetry={() => { void handleCompleteOrder(deliveryRefusal?.tenders ?? []) }}
+        onEdit={() => { setDeliveryRefusal(null); setShowSettleDialog(false) }}
       />
 
       {/* Full removal of the service charge of this bill (station 5.2). */}

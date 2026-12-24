@@ -227,6 +227,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   // The payment of the customer is applied to the sale: the sale is paid in
   // the same transaction as the payment row.
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
+  { file: 'src/lib/pos/delivery/acceptance.ts', table: 'restaurantOrders', mutations: 2 },
   // Fix round 3 (HIGH-1, HIGH-3): the collection of the balance of an invoice
   // writes the invoice it collects on.
   { file: 'src/lib/pos/offline/cash-guard.ts', table: 'posOfflineActions', mutations: 1 },

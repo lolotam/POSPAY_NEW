@@ -402,6 +402,8 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
        membershipId:c.membershipId,membershipActive:true,routeResources:{clientOrderId:row.clientOrderId},requestHash:row.requestHash!},
        async()=>{
          if(command.operation==='sale.create'||command.operation==='order.complete')return settlement(c,command,restaurantOrderId,version,parent)
+         if(command.body.orderType==='delivery'&&['order.create','order.update','kitchen.send'].includes(command.operation))
+           refuse('DELIVERY_REQUIRES_ONLINE',409)
          const proof=await historical(c,command)
          for(const change of proof.changes)await event(c,row,'price',change)
          if(command.operation==='service.remove')return serviceRemovalWrite(c,command,row,d,restaurantOrderId,version,removalAuthority)
@@ -545,6 +547,7 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  // The type of the STORED order is the one that counts: the kitchen of the
  // waiter never carries an order of a type his role does not take.
  if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
+ if(parsed.operation==='kitchen.send'&&order.orderType==='delivery')refuse('DELIVERY_REQUIRES_ONLINE',409)
  if(parsed.operation==='kitchen.handoff'){
    const change=parsed.body
    const where=and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,id),eq(kitchenOrders.id,change.batchId))

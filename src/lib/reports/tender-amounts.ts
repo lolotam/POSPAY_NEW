@@ -13,6 +13,7 @@
 
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import { customerCreditTransactions, payments, sales } from '@/lib/db/schema'
+import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
@@ -78,6 +79,7 @@ export async function getChangeByDay(
   tenantId: string,
   filters: TenderAmountFilters,
   currency: string,
+  scope?: BranchScope,
 ): Promise<Map<string, string>> {
   const period = periodOf(filters)
   const salesFilter = and(
@@ -106,6 +108,7 @@ export async function getChangeByDay(
       // A summary of a layaway is not a tender: the receipts of the layaway
       // are the money that came in (R06, R08).
       notLayawaySummaryRow(),
+      scope && branchFilter(scope, payments.branchId),
       filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sales.id, period.day, sales.total)

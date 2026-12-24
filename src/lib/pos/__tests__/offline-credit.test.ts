@@ -31,6 +31,8 @@ it('rolls back the receipt and bill on allowance failure and shares consumption 
  await completed(tx)
  const quote=(amount:string)=>({currency:'KWD',amount,request:{total:amount,cartItems:[]}} as unknown as Parameters<typeof chargeAccount>[3])
  const buyer={...bill,customerId:'a'}
+ await expect(chargeAccount(db,q,{...buyer,orderType:'delivery',deliveryFee:'0.000'},quote('5.000')))
+   .rejects.toThrow('DELIVERY_REQUIRES_ONLINE')
  const put=IDBObjectStore.prototype.put
  const broken=jest.spyOn(IDBObjectStore.prototype,'put').mockImplementation(function(this:IDBObjectStore,value,key){
    if(this.name==='allowances')throw Error('quota')

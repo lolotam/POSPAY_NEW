@@ -371,6 +371,15 @@ export async function cascadeDeleteTenant(
     await tx.delete(kitchenOrders).where(eq(kitchenOrders.tenantId, tenantId))
     await tx.delete(restaurantOrderItems).where(eq(restaurantOrderItems.tenantId, tenantId))
     await tx.delete(restaurantOrders).where(eq(restaurantOrders.tenantId, tenantId))
+    // Delivery configuration rows go after the orders that name an area and
+    // before the branches and users their foreign keys reference.
+    for (const table of [
+      'restaurant_delivery_calendar_exceptions',
+      'restaurant_delivery_areas',
+      'restaurant_delivery_policies',
+    ]) {
+      await deleteTenantTableIfExists(tx, table, tenantId)
+    }
     await tx.delete(modifiers).where(eq(modifiers.tenantId, tenantId))
     await tx.delete(modifierGroups).where(eq(modifierGroups.tenantId, tenantId))
     await tx.delete(restaurantTables).where(eq(restaurantTables.tenantId, tenantId))

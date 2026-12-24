@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
@@ -15,7 +15,7 @@ jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
 }))
 
-const mockSession = { role: 'chef', orderStatus: 'open' }
+const mockSession = { role: 'chef', orderStatus: 'open', updatedAt: '2026-04-11T10:30:00Z' }
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
@@ -45,7 +45,7 @@ jest.mock('@/hooks/usePaginatedData', () => ({
       driverPhone: null,
       estimatedDeliveryTime: null,
       actualDeliveryTime: null,
-      updatedAt: '2026-04-11T10:30:00Z',
+      updatedAt: mockSession.updatedAt,
       deliveryStatus: 'pending',
       deliveryFee: '0.000',
       total: '5.000',
@@ -147,6 +147,7 @@ describe('the dispatch buttons of the deliveries screen', () => {
 
   beforeEach(() => {
     mockSession.orderStatus = 'open'
+    mockSession.updatedAt = '2026-04-11T10:30:00Z'
     jsonRead = false
     __resetSharedReadsForTests()
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
@@ -209,6 +210,61 @@ describe('the dispatch buttons of the deliveries screen', () => {
     rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
     expect(await screen.findByRole('button', { name: 'Dispatch' })).toBeEnabled()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('T082 closes Dispatch without submitting stale data, stays closed, and clears input on fresh reopen when updatedAt advances', async () => {
+    const { rerender } = renderPage('chef')
+    fireEvent.click(await screen.findByRole('button', { name: 'Dispatch' }))
+    const dialog = await screen.findByRole('dialog')
+
+    const driverNameInput = within(dialog).getByPlaceholderText('Enter driver name')
+    const driverPhoneInput = within(dialog).getByPlaceholderText('Enter driver phone')
+    const etaInput = dialog.querySelector<HTMLInputElement>('input[type="datetime-local"]')
+    if (!etaInput) throw new Error('Expected estimated delivery time input in Dispatch dialog')
+
+    fireEvent.change(driverNameInput, { target: { value: 'Ali' } })
+    fireEvent.change(driverPhoneInput, { target: { value: '55512345' } })
+    fireEvent.change(etaInput, { target: { value: '2026-04-11T12:00' } })
+    expect(driverNameInput).toHaveValue('Ali')
+    expect(driverPhoneInput).toHaveValue('55512345')
+    expect(etaInput).toHaveValue('2026-04-11T12:00')
+
+    const putCalls = () => (global.fetch as jest.Mock).mock.calls.filter(
+      ([input, init]) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        const method = (init as RequestInit | undefined)?.method?.toUpperCase()
+        return /^\/api\/restaurant-orders\/d1(?:[/?]|$)/.test(url) && method === 'PUT'
+      },
+    )
+
+    mockSession.updatedAt = '2026-04-11T10:35:00Z'
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(putCalls()).toHaveLength(0)
+
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    expect(await screen.findByRole('button', { name: 'Dispatch' })).toBeEnabled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(putCalls()).toHaveLength(0)
+
+    mockSession.updatedAt = '2026-04-11T10:30:00Z'
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    expect(await screen.findByRole('button', { name: 'Dispatch' })).toBeEnabled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(putCalls()).toHaveLength(0)
+
+    mockSession.updatedAt = '2026-04-11T10:35:00Z'
+    rerender(<CompanyContextProvider value={COMPANY}><DeliveriesPage /></CompanyContextProvider>)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Dispatch' }))
+
+    const reopened = await screen.findByRole('dialog')
+    expect(within(reopened).getByPlaceholderText('Enter driver name')).toHaveValue('')
+    expect(within(reopened).getByPlaceholderText('Enter driver phone')).toHaveValue('')
+    const reopenedEta = reopened.querySelector<HTMLInputElement>('input[type="datetime-local"]')
+    if (!reopenedEta) throw new Error('Expected estimated delivery time input in reopened Dispatch dialog')
+    expect(reopenedEta).toHaveValue('')
+    expect(putCalls()).toHaveLength(0)
   })
 
   it.each(['waiter', 'sales_manager'] as const)('hides the dispatch of a delivery from a %s', async (role) => {

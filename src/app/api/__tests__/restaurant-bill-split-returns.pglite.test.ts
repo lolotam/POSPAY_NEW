@@ -124,6 +124,7 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
     taxAmount: '0.300',
     tipAmount: '0.000',
     serviceAmount: null,
+    chargedFee: undefined,
     total: '3.550',
     taxBreakdown: [{ taxName: expect.stringMatching(/^[AB]$/), rate: 5,
       accountId: f.accounts.accounts.income, includedInPrice: false, amount: '0.300' }],
@@ -139,7 +140,8 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
       }
     }).sort((a, b) => a.id.localeCompare(b.id)),
   }], { allocationDigest: body.allocationDigest })
-  expect({ ...split, parts: split.parts.slice(0, 1) }).toStrictEqual(expectedSplit)
+  const [part] = split.parts
+  expect({ ...split, parts: [{ ...part, chargedFee: part.chargedFee }] }).toStrictEqual(expectedSplit)
   const invoice=await (await sale({...body,tax:'0.300'})).json()
   expect(invoice.total).toBe('3.550')
   const [line]=await rows('select id from sale_items where sale_id=$1 and item_id=$2',[invoice.id,source.itemId])
