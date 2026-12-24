@@ -6,12 +6,6 @@ import {
   purchaseReceiptStatusSchema, sortOrderSchema, optimisticLockSchema,
   recordablePaymentMethodSchema, positiveCurrencySchema,
 } from './common'
-import {
-  isUomPurchaseReturnPayload,
-  parsePurchaseReturnPostRequest,
-  type PurchaseReturnPostRequest,
-} from '@/lib/uom/returns'
-import { uomErrorResponse } from '@/lib/uom/purchase'
 
 // ==================== SHARED PURCHASE ITEM SCHEMAS ====================
 
@@ -317,34 +311,11 @@ const purchaseReturnItemSchema = z.object({
   purchaseItemId: uuidSchema,
   returnQuantity: z.coerce.number().positive('Return quantity must be greater than zero'),
 })
-const legacyPurchaseReturnSchema = z.object({
+export const createPurchaseReturnSchema = z.object({
   items: z.array(purchaseReturnItemSchema).min(1, 'At least one item is required').max(200),
   reason: z.string().max(1000).optional(),
   returnReason: z.string().max(1000).optional(),
 })
-export const createPurchaseReturnSchema = legacyPurchaseReturnSchema.or(
-  z.custom<PurchaseReturnPostRequest>((val) => isUomPurchaseReturnPayload(val))
-    .transform((val) => parsePurchaseReturnPostRequest(val)),
-)
-export const purchaseReturnBody = {
-  preserveIdentifierFields: [
-    'uomContractVersion', 'originalPurchaseItemId', 'itemUnitId', 'unitId', 'unitCode',
-    'unitVersion', 'conversionFactor', 'baseQuantity', 'quantity', 'total', 'supplierCredit',
-    'components', 'serialIds', 'serialNumbers', 'itemId', 'stockPosted', 'allocatedComponents',
-    'orderedComponents', 'receivedComponents', 'acceptedComponents', 'poCommandId',
-    'poCommandActorId', 'poCommandHash', 'poCommandResult', 'baseUnitCode', 'quantityIncrement',
-    'measurementUnitCode', 'measuredQuantity', 'pricingBaseAmount',
-  ],
-  checkRaw(raw: unknown) {
-    if (!isUomPurchaseReturnPayload(raw)) return null
-    try {
-      parsePurchaseReturnPostRequest(raw)
-      return null
-    } catch (error) {
-      return uomErrorResponse(error)
-    }
-  },
-}
 
 // PUT /api/purchase-orders/[id]
 export const updatePurchaseOrderSchema = z.object({

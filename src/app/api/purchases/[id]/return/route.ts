@@ -1,6 +1,7 @@
 // POST /api/purchases/[id]/return - Create a purchase return against an existing purchase
 // Fix #8: Implements purchase returns with stock reversal and supplier balance adjustment
 
+import { z } from 'zod'
 import { NextRequest, NextResponse } from 'next/server'
 import { db as rawDb, withAuthTenantTransaction } from '@/lib/db'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
@@ -27,7 +28,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
-import { createPurchaseReturnSchema, purchaseReturnBody } from '@/lib/validation/schemas/purchases'
+import { createPurchaseReturnSchema } from '@/lib/validation/schemas/purchases'
 import { catalogueItemNames, catalogueNameOf } from '@/lib/purchases/line-names'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
@@ -60,11 +61,37 @@ import {
   type PlannedPurchaseReturn,
   type PurchaseLineState,
   type PurchaseReturnEvidence,
+  type PurchaseReturnPostRequest,
 } from '@/lib/uom/returns'
 import { isValidUuid } from '@/lib/uom/snapshot'
 import { assertUniqueSerialIds, expectedWholeSerialCount, validatePhysicalSerials } from '@/lib/uom/serials'
 
 const THOUSAND = BigInt(1000)
+
+const purchaseReturnRequestSchema = createPurchaseReturnSchema.or(
+  z.custom<PurchaseReturnPostRequest>((val) => isUomPurchaseReturnPayload(val))
+    .transform((val) => parsePurchaseReturnPostRequest(val)),
+)
+
+const purchaseReturnBody = {
+  preserveIdentifierFields: [
+    'uomContractVersion', 'originalPurchaseItemId', 'itemUnitId', 'unitId', 'unitCode',
+    'unitVersion', 'conversionFactor', 'baseQuantity', 'quantity', 'total', 'supplierCredit',
+    'components', 'serialIds', 'serialNumbers', 'itemId', 'stockPosted', 'allocatedComponents',
+    'orderedComponents', 'receivedComponents', 'acceptedComponents', 'poCommandId',
+    'poCommandActorId', 'poCommandHash', 'poCommandResult', 'baseUnitCode', 'quantityIncrement',
+    'measurementUnitCode', 'measuredQuantity', 'pricingBaseAmount',
+  ],
+  checkRaw(raw: unknown) {
+    if (!isUomPurchaseReturnPayload(raw)) return null
+    try {
+      parsePurchaseReturnPostRequest(raw)
+      return null
+    } catch (error) {
+      return uomErrorResponse(error)
+    }
+  },
+}
 
 interface ReturnWriteLine {
   originalPurchaseItemId: string | null
@@ -135,7 +162,7 @@ export async function POST(
   }
   const isV1 = isUomPurchaseReturnPayload(rawBody)
 
-  const parsed = await validateBody(request, createPurchaseReturnSchema, purchaseReturnBody)
+  const parsed = await validateBody(request, purchaseReturnRequestSchema, purchaseReturnBody)
   if (!parsed.success) return parsed.response
 
   const rawParams = await params
