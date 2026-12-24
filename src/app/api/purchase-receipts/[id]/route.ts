@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, purchaseItems, purchases, warehouseStock, stockMovements, warehouses, users } from '@/lib/db/schema'
-import { getTableColumns, eq, and, sql, ne, inArray } from 'drizzle-orm'
+import { purchaseReceipts, purchaseReceiptItems, purchaseOrderItems, purchaseOrders, purchaseItems, purchases, warehouseStock, stockMovements, warehouses, users, items as itemsTable } from '@/lib/db/schema'
+import { getTableColumns, eq, and, sql, ne, inArray, asc, or } from 'drizzle-orm'
 import { purchaseTransaction, uomErrorResponse } from '@/lib/uom/purchase'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -14,8 +14,9 @@ import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { mills, zero } from '@/lib/uom/cost'
-import { formatBaseQuantity } from '@/lib/uom/quantity'
+import { check, mills, zero } from '@/lib/uom/cost'
+import { uomError } from '@/lib/uom/errors'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import { reverseReceiptStock } from '@/lib/uom/purchase-stock'
 import { projection, remaining, shares, sources } from '@/lib/uom/receiving'
 
@@ -27,7 +28,7 @@ export async function GET(
   try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const id = paramsParsed.data.id.toLowerCase()
 
   const result = await withAuthTenant(async (session, db) => {
     // QA-022/035: the receipt of a purchase is a purchasing read, like the
@@ -112,7 +113,7 @@ export async function DELETE(
   try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const id = paramsParsed.data.id.toLowerCase()
 
   const parsed = await validateBody(request, deletePurchaseReceiptSchema)
   if (!parsed.success) return parsed.response
@@ -137,6 +138,9 @@ export async function DELETE(
     }
 
     let lockedOrder: typeof purchaseOrders.$inferSelect | undefined
+    let receipt: typeof purchaseReceipts.$inferSelect | undefined
+    let lockedReceiptIds: string[] = []
+
     if (probe.purchaseOrderId) {
       const [order] = await tx
         .select()
@@ -147,17 +151,69 @@ export async function DELETE(
         ))
         .for('update')
       lockedOrder = order
-    }
 
-    // Lock the receipt (explicit tenant predicate, WSR-012)
-    const [receipt] = await tx
-      .select()
-      .from(purchaseReceipts)
-      .where(and(
-        eq(purchaseReceipts.id, id),
-        eq(purchaseReceipts.tenantId, session.user.tenantId)
-      ))
-      .for('update')
+      // LOCK_ORDER: purchaseOrders -> purchaseOrderItems -> purchaseReceipts
+      // (sorted by id) -> purchaseReceiptItems (sorted by id).
+      await tx
+        .select({ id: purchaseOrderItems.id })
+        .from(purchaseOrderItems)
+        .where(and(
+          eq(purchaseOrderItems.tenantId, session.user.tenantId),
+          eq(purchaseOrderItems.purchaseOrderId, probe.purchaseOrderId)
+        ))
+        .orderBy(asc(purchaseOrderItems.id))
+        .for('update')
+
+      const lockedReceipts = await tx
+        .select()
+        .from(purchaseReceipts)
+        .where(and(
+          eq(purchaseReceipts.tenantId, session.user.tenantId),
+          eq(purchaseReceipts.purchaseOrderId, probe.purchaseOrderId),
+          or(
+            eq(purchaseReceipts.status, 'completed'),
+            eq(purchaseReceipts.id, id)
+          )
+        ))
+        .orderBy(asc(purchaseReceipts.id))
+        .for('update')
+
+      receipt = lockedReceipts.find(row => row.id.toLowerCase() === id)
+      if (!receipt) {
+        const [existingReceipt] = await tx
+          .select({ id: purchaseReceipts.id })
+          .from(purchaseReceipts)
+          .where(and(
+            eq(purchaseReceipts.id, id),
+            eq(purchaseReceipts.tenantId, session.user.tenantId)
+          ))
+        if (existingReceipt) {
+          return { error: NextResponse.json({ error: 'Purchase order link changed; please retry.', code: 'CONFLICT' }, { status: 409 }) }
+        }
+        return { error: NextResponse.json({ error: 'Receipt not found' }, { status: 404 }) }
+      }
+      lockedReceiptIds = Array.from(new Set([
+        ...lockedReceipts.filter(row => row.status === 'completed').map(row => row.id),
+        id,
+      ])).sort()
+    } else {
+      const [lockedReceipt] = await tx
+        .select()
+        .from(purchaseReceipts)
+        .where(and(
+          eq(purchaseReceipts.id, id),
+          eq(purchaseReceipts.tenantId, session.user.tenantId)
+        ))
+        .for('update')
+      if (!lockedReceipt) {
+        return { error: NextResponse.json({ error: 'Receipt not found' }, { status: 404 }) }
+      }
+      if (lockedReceipt.purchaseOrderId != null) {
+        return { error: NextResponse.json({ error: 'Purchase order link changed; please retry.', code: 'CONFLICT' }, { status: 409 }) }
+      }
+      receipt = lockedReceipt
+      lockedReceiptIds = [id]
+    }
 
     if (!receipt) {
       return { error: NextResponse.json({ error: 'Receipt not found' }, { status: 404 }) }
@@ -182,7 +238,7 @@ export async function DELETE(
         reversalBranchId = warehouseBranchId
 
         if (receipt.purchaseOrderId) {
-          if (receipt.purchaseOrderId !== probe.purchaseOrderId) {
+          if (receipt.purchaseOrderId.toLowerCase() !== probe.purchaseOrderId?.toLowerCase()) {
             return { error: NextResponse.json({ error: 'Purchase order link changed; please retry.', code: 'CONFLICT' }, { status: 409 }) }
           }
           const linkedOrder = lockedOrder
@@ -214,13 +270,18 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Receipt is already cancelled' }, { status: 400 }) }
     }
 
-    // Get receipt items with a row lock
-    const receiptItems = await tx
+    // Lock every receipt line that belongs to a locked completed receipt (and
+    // the target receipt itself) in canonical id order before purchases.
+    const allLockedReceiptItems = await tx
       .select()
       .from(purchaseReceiptItems)
-      .where(and(eq(purchaseReceiptItems.tenantId, session.user.tenantId), eq(purchaseReceiptItems.receiptId, id)))
-      .orderBy(purchaseReceiptItems.id)
+      .where(and(
+        eq(purchaseReceiptItems.tenantId, session.user.tenantId),
+        inArray(purchaseReceiptItems.receiptId, lockedReceiptIds)
+      ))
+      .orderBy(asc(purchaseReceiptItems.id))
       .for('update')
+    const receiptItems = allLockedReceiptItems.filter(item => item.receiptId.toLowerCase() === id)
 
     const isStructured = receiptItems.some(item =>
       item.baseQuantityReceived != null ||
@@ -250,84 +311,113 @@ export async function DELETE(
     let poStatusUpdate: { purchaseOrderId: string; status: POStatus } | null = null
 
     if (isStructured) {
-      // Active invoice guard BEFORE ANY WRITE: a receipt that still backs an
-      // active purchase invoice cannot be cancelled.
-      const receiptItemIds = receiptItems.map(item => item.id)
-      if (receiptItemIds.length > 0) {
-        const [activeInvoice] = await tx
-          .select({ id: purchaseItems.id })
-          .from(purchaseItems)
-          .innerJoin(purchases, and(
-            eq(purchases.tenantId, session.user.tenantId),
-            eq(purchases.id, purchaseItems.purchaseId)
-          ))
-          .where(and(
-            eq(purchaseItems.tenantId, session.user.tenantId),
-            inArray(purchaseItems.purchaseReceiptItemId, receiptItemIds),
-            ne(purchases.status, 'cancelled')
-          ))
-          .limit(1)
-        if (activeInvoice) {
-          return {
-            error: NextResponse.json(
-              { error: 'Cannot cancel a receipt that has an active purchase invoice. Cancel the invoice first.' },
-              { status: 400 }
-            ),
-          }
+      // Phase 1 PO sources lock BEFORE the active invoice / supplier return
+      // guard and BEFORE stock & tenant_usage (12).
+      const structuredPoState = (lockedOrder && lockedOrder.id.toLowerCase() === receipt.purchaseOrderId?.toLowerCase())
+        ? await sources(tx, lockedOrder, false)
+        : null
+
+      // Active invoice / supplier return guard BEFORE ANY WRITE: a receipt
+      // that still backs an active purchase invoice (or an active supplier
+      // return) cannot be cancelled.
+      const receiptItemIds = receiptItems.map(item => item.id.toLowerCase())
+      const receiptItemIdSet = new Set(receiptItemIds)
+      if (structuredPoState?.billed.some(
+        line => line.purchaseReceiptItemId != null && receiptItemIdSet.has(line.purchaseReceiptItemId.toLowerCase()),
+      )) {
+        return {
+          error: NextResponse.json(
+            { error: 'Cannot cancel a receipt that has an active purchase invoice. Cancel the invoice first.' },
+            { status: 400 }
+          ),
         }
       }
 
-      // Phase 1 PO sources lock BEFORE stock & tenant_usage (12)
-      const structuredPoState = (lockedOrder && lockedOrder.id === receipt.purchaseOrderId)
-        ? await sources(tx, lockedOrder, false)
-        : null
-      const currency = await getTenantCurrency(tx, session.user.tenantId)
-
-      const postedLines = receiptItems.flatMap(item => {
-        if (item.stockPosted !== true || item.itemId == null) return []
-        if (mills(item.baseQuantityAccepted ?? item.quantityAccepted) <= zero) return []
-        return [{
-          id: item.id,
-          itemId: item.itemId,
-          quantityAccepted: item.quantityAccepted,
-          baseQuantityAccepted: item.baseQuantityAccepted,
-          unitPrice: item.unitPrice ?? '0',
-          acceptedValue: item.acceptedValue,
-          acceptedComponents: item.acceptedComponents,
-          stockPosted: item.stockPosted,
-        }]
-      })
-
-      if (receipt.warehouseId && reversalBranchId && postedLines.length > 0) {
-        await reverseReceiptStock(
-          tx,
-          scopeOf(session),
-          {
-            tenantId: session.user.tenantId,
-            branchId: reversalBranchId,
-            warehouseId: receipt.warehouseId,
-            supplierId: receipt.supplierId,
-          },
-          postedLines,
-          receipt.id,
-          receipt.receiptNo,
-          receipt.purchaseOrderId ?? receipt.id,
-          session.user.id,
-          currency,
-        )
+      let hasActiveInvoice = false
+      let hasActiveReturn = false
+      if (receiptItemIds.length > 0) {
+        const candidateLines = await tx
+          .select({ purchaseId: purchaseItems.purchaseId })
+          .from(purchaseItems)
+          .where(and(
+            eq(purchaseItems.tenantId, session.user.tenantId),
+            inArray(purchaseItems.purchaseReceiptItemId, receiptItemIds)
+          ))
+        const candidatePurchaseIds = Array.from(new Set(candidateLines.map(line => line.purchaseId))).sort()
+        if (candidatePurchaseIds.length > 0) {
+          const activeCandidates = await tx
+            .select({ id: purchases.id, isReturn: purchases.isReturn })
+            .from(purchases)
+            .where(and(
+              eq(purchases.tenantId, session.user.tenantId),
+              inArray(purchases.id, candidatePurchaseIds),
+              ne(purchases.status, 'cancelled')
+            ))
+            .orderBy(asc(purchases.id))
+            .for('update')
+          hasActiveInvoice = activeCandidates.some(candidate => candidate.isReturn !== true)
+          hasActiveReturn = activeCandidates.some(candidate => candidate.isReturn === true)
+        }
+      }
+      if (hasActiveInvoice) {
+        return {
+          error: NextResponse.json(
+            { error: 'Cannot cancel a receipt that has an active purchase invoice. Cancel the invoice first.' },
+            { status: 400 }
+          ),
+        }
+      }
+      if (hasActiveReturn) {
+        return {
+          error: NextResponse.json(
+            { error: 'Cannot cancel a receipt that has active supplier returns. Cancel the returns first.' },
+            { status: 400 }
+          ),
+        }
       }
 
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+      const reversalLines = receiptItems.map(item => ({
+        id: item.id,
+        itemId: item.itemId,
+        quantityAccepted: item.quantityAccepted,
+        baseQuantityAccepted: item.baseQuantityAccepted,
+        unitPrice: item.unitPrice ?? '0',
+        acceptedValue: item.acceptedValue,
+        acceptedComponents: item.acceptedComponents,
+        stockPosted: item.stockPosted,
+      }))
+
+      await reverseReceiptStock(
+        tx,
+        scopeOf(session),
+        {
+          tenantId: session.user.tenantId,
+          branchId: reversalBranchId ?? lockedOrder?.branchId ?? null,
+          warehouseId: receipt.warehouseId,
+          supplierId: receipt.supplierId,
+        },
+        reversalLines,
+        receipt.id,
+        receipt.receiptNo,
+        receipt.purchaseOrderId ?? receipt.id,
+        session.user.id,
+        currency,
+      )
+
       for (const item of receiptItems) {
-        if (!item.purchaseOrderItemId) continue
-        const poLine = structuredPoState?.lines.find(line => line.id === item.purchaseOrderItemId)
+        const purchaseOrderItemId = item.purchaseOrderItemId
+        if (!purchaseOrderItemId) continue
+        const poLine = structuredPoState?.lines.find(line => line.id.toLowerCase() === purchaseOrderItemId.toLowerCase())
         if (!poLine) continue
         const prevBase = mills(poLine.receivedBaseQuantity ?? '0')
         const subtractBase = mills(item.baseQuantityReceived ?? item.quantityReceived)
-        const newBase = prevBase > subtractBase ? prevBase - subtractBase : zero
+        check(prevBase >= subtractBase)
+        const newBase = prevBase - subtractBase
         poLine.receivedBaseQuantity = formatBaseQuantity(newBase)
         poLine.receivedQuantity = projection(newBase, poLine.conversionFactor ?? '1')
         await applyPoItemMutation({
-          id: item.purchaseOrderItemId,
+          id: purchaseOrderItemId,
           kind: 'structured',
           receivedBaseQuantity: poLine.receivedBaseQuantity,
           receivedQuantity: poLine.receivedQuantity,
@@ -335,7 +425,7 @@ export async function DELETE(
       }
 
       if (structuredPoState) {
-        structuredPoState.receipts = structuredPoState.receipts.filter(r => r.receiptId !== id)
+        structuredPoState.receipts = structuredPoState.receipts.filter(r => r.receiptId.toLowerCase() !== id)
         let newStatus: POStatus
         if (!structuredPoState.lines.some(line => mills(line.receivedBaseQuantity ?? '0') > zero)) {
           newStatus = 'confirmed'
@@ -354,6 +444,182 @@ export async function DELETE(
       }
     } else {
       // Legacy receipt: reverse receivedQuantity on PO items and deduct stock.
+      const tenantId = session.user.tenantId
+
+      // Active invoice / supplier return guard BEFORE ANY WRITE: a legacy
+      // receipt that still backs an active purchase invoice (or an active
+      // supplier return) cannot be cancelled.
+      if (receipt.purchaseOrderId) {
+        const activePurchases = await tx
+          .select({ id: purchases.id, isReturn: purchases.isReturn })
+          .from(purchases)
+          .where(and(
+            eq(purchases.tenantId, tenantId),
+            eq(purchases.purchaseOrderId, receipt.purchaseOrderId),
+            ne(purchases.status, 'cancelled'),
+          ))
+          .orderBy(asc(purchases.id))
+          .for('update')
+        if (activePurchases.some(purchase => purchase.isReturn !== true)) {
+          return {
+            error: NextResponse.json(
+              { error: 'Cannot cancel a receipt that has an active purchase invoice. Cancel the invoice first.' },
+              { status: 400 }
+            ),
+          }
+        }
+        if (activePurchases.some(purchase => purchase.isReturn === true)) {
+          return {
+            error: NextResponse.json(
+              { error: 'Cannot cancel a receipt that has active supplier returns. Cancel the returns first.' },
+              { status: 400 }
+            ),
+          }
+        }
+      }
+
+      // Proven posting-evidence audit: every completed sibling receipt of the
+      // same purchase order has to be accounted for against the posted legacy
+      // movements BEFORE any write.
+      const legacyItemIds = Array.from(new Set(
+        receiptItems
+          .map(item => item.itemId)
+          .filter((value): value is string => typeof value === 'string' && value.length > 0)
+      )).sort()
+      const cancelledSiblingIds = receipt.purchaseOrderId
+        ? (await tx
+            .select({ id: purchaseReceipts.id })
+            .from(purchaseReceipts)
+            .where(and(
+              eq(purchaseReceipts.tenantId, tenantId),
+              eq(purchaseReceipts.purchaseOrderId, receipt.purchaseOrderId),
+              eq(purchaseReceipts.status, 'cancelled'),
+            ))).map(row => row.id)
+        : []
+      const legacyMovements = await tx
+        .select({
+          id: stockMovements.id,
+          referenceType: stockMovements.referenceType,
+          referenceId: stockMovements.referenceId,
+          itemId: stockMovements.itemId,
+          warehouseId: stockMovements.warehouseId,
+          type: stockMovements.type,
+          quantity: stockMovements.quantity,
+          purchaseReceiptItemId: stockMovements.purchaseReceiptItemId,
+        })
+        .from(stockMovements)
+        .where(and(
+          eq(stockMovements.tenantId, tenantId),
+          or(
+            and(
+              eq(stockMovements.referenceType, 'purchase_order_receive'),
+              eq(stockMovements.referenceId, receipt.purchaseOrderId ?? id),
+            ),
+            and(eq(stockMovements.referenceType, 'purchase_receipt_cancel'), eq(stockMovements.referenceId, id)),
+            ...(cancelledSiblingIds.length > 0
+              ? [and(
+                  eq(stockMovements.referenceType, 'purchase_receipt_cancel'),
+                  inArray(stockMovements.referenceId, cancelledSiblingIds),
+                )]
+              : []),
+          ),
+        ))
+
+      if (legacyMovements.some(move =>
+        move.referenceType === 'purchase_receipt_cancel'
+        && move.referenceId?.toLowerCase() === id
+      )) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'A prior receipt cancellation movement exists')
+      }
+      if (
+        receipt.warehouseId == null
+        && legacyMovements.some(move => move.referenceType === 'purchase_order_receive')
+      ) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'A receipt without a stock location carries posted stock evidence')
+      }
+
+      const provenItemIds: string[] = []
+      const acceptedMills = (value: string): bigint => {
+        const parsed = parseBaseQuantityText(value, { allowNegative: true }).mills
+        if (parsed < zero) throw uomError('UOM_SNAPSHOT_INVALID')
+        return parsed
+      }
+      if (receipt.warehouseId != null) {
+        const receiptWarehouseId = receipt.warehouseId
+        const cancelledSiblingIdSet = new Set(cancelledSiblingIds.map(receiptId => receiptId.toLowerCase()))
+        for (const itemId of legacyItemIds) {
+          const thisReceiptMills = receiptItems
+            .filter(item => item.itemId?.toLowerCase() === itemId.toLowerCase())
+            .reduce((sum, item) => sum + acceptedMills(item.quantityAccepted), zero)
+          if (thisReceiptMills <= zero) continue
+          const otherCompletedMills = allLockedReceiptItems
+            .filter(row => row.receiptId.toLowerCase() !== id && row.itemId?.toLowerCase() === itemId.toLowerCase())
+            .reduce((sum, row) => sum + acceptedMills(row.quantityAccepted), zero)
+          const itemMoves = legacyMovements.filter(move =>
+            move.itemId?.toLowerCase() === itemId.toLowerCase()
+          )
+          const poMoves = itemMoves.filter(move => move.referenceType === 'purchase_order_receive')
+          if (poMoves.some(move =>
+            move.purchaseReceiptItemId != null
+            || move.type !== 'in'
+            || move.warehouseId?.toLowerCase() !== receiptWarehouseId.toLowerCase()
+          )) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'Legacy receipt stock movement evidence is inconsistent')
+          }
+          const poInMills = poMoves
+            .filter(move =>
+              move.type === 'in'
+              && move.purchaseReceiptItemId == null
+              && move.warehouseId?.toLowerCase() === receiptWarehouseId.toLowerCase()
+            )
+            .reduce((sum, move) => sum + acceptedMills(move.quantity), zero)
+          const priorCancelOutMills = itemMoves
+            .filter(move =>
+              move.referenceType === 'purchase_receipt_cancel'
+              && move.type === 'out'
+              && move.referenceId != null
+              && cancelledSiblingIdSet.has(move.referenceId.toLowerCase())
+              && move.warehouseId?.toLowerCase() === receiptWarehouseId.toLowerCase()
+            )
+            .reduce((sum, move) => sum + acceptedMills(move.quantity), zero)
+          const netRemainingPoPostedMills = poInMills - priorCancelOutMills
+          if (netRemainingPoPostedMills === zero) continue
+          if (netRemainingPoPostedMills === thisReceiptMills + otherCompletedMills) {
+            provenItemIds.push(itemId)
+            continue
+          }
+          throw uomError('UOM_SNAPSHOT_INVALID', 'Cannot determine proven legacy receipt stock posting evidence')
+        }
+      }
+
+      // Phase 1 lock order: 11a items BEFORE 11c warehouse_stock before any
+      // mutation of the legacy reversal loop.
+      const provenItemIdSet = new Set(provenItemIds)
+      const lockedStockMap = new Map<string, typeof warehouseStock.$inferSelect>()
+      if (receipt.warehouseId && reversalBranchId && provenItemIds.length > 0) {
+        const lockedItems = await tx
+          .select({ id: itemsTable.id })
+          .from(itemsTable)
+          .where(and(
+            eq(itemsTable.tenantId, tenantId),
+            inArray(itemsTable.id, provenItemIds),
+          ))
+          .orderBy(asc(itemsTable.id))
+          .for('update')
+        if (lockedItems.length !== provenItemIds.length) throw uomError('UOM_REFERENCE_INVALID')
+        const lockedStocks = await tx
+          .select()
+          .from(warehouseStock)
+          .where(and(
+            eq(warehouseStock.tenantId, tenantId),
+            eq(warehouseStock.warehouseId, receipt.warehouseId),
+            inArray(warehouseStock.itemId, provenItemIds)
+          ))
+          .orderBy(asc(warehouseStock.itemId))
+          .for('update')
+        for (const stock of lockedStocks) lockedStockMap.set(stock.itemId, stock)
+      }
+
       for (const item of receiptItems) {
         if (item.purchaseOrderItemId) {
           await applyPoItemMutation({
@@ -363,17 +629,15 @@ export async function DELETE(
           })
         }
 
-        // Reverse stock if warehouse was set
-        if (receipt.warehouseId && item.itemId && reversalBranchId) {
-          const [existingStock] = await tx
-            .select()
-            .from(warehouseStock)
-            .where(and(
-              eq(warehouseStock.tenantId, session.user.tenantId),
-              eq(warehouseStock.warehouseId, receipt.warehouseId),
-              eq(warehouseStock.itemId, item.itemId)
-            ))
-            .for('update')
+        // Reverse stock if warehouse was set and the posting is proven.
+        if (
+          receipt.warehouseId
+          && item.itemId
+          && reversalBranchId
+          && provenItemIdSet.has(item.itemId)
+          && parseBaseQuantityText(item.quantityAccepted, { allowNegative: true }).mills > zero
+        ) {
+          const existingStock = lockedStockMap.get(item.itemId)
 
           if (existingStock) {
             await tx.update(warehouseStock)
