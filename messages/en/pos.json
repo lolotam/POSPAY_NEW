@@ -542,7 +542,14 @@
     "noSales": "No sales found",
     "enterInvoice": "Enter invoice number to search",
     "walkIn": "Walk-in",
-    "itemCount": "{count, plural, other {{countText} items}}"
+    "itemCount": "{count, plural, other {{countText} items}}",
+    "previewUnits": "Preview units",
+    "previewUnitsAria": "Preview units for invoice {invoiceNo}",
+    "backToSearch": "Back to search",
+    "loadIntoCart": "Load into cart",
+    "loadingUnits": "Loading return units…",
+    "loadUnitsError": "Could not load return units.",
+    "retryLoadUnits": "Try again"
   },
   "vehicleMismatch": {
     "title": "Vehicle Ownership",
@@ -730,6 +737,16 @@
     "confirmPurchaseReturn": "Confirm supplier return",
     "confirmSaleReturnAgentPrompt": "Submit this customer return and refund calculation",
     "confirmPurchaseReturnAgentPrompt": "Submit this supplier return and credit calculation",
+    "openSaleReturnPreview": "Return units",
+    "openPurchaseReturn": "Supplier return",
+    "saleReturnModalTitle": "Customer return preview",
+    "purchaseReturnModalTitle": "Supplier return",
+    "loadingDocumentLines": "Loading document lines…",
+    "loadDocumentLinesError": "Could not load document lines.",
+    "retryLoadDocumentLines": "Try again",
+    "returnReasonLabel": "Return reason (optional)",
+    "returnReasonPlaceholder": "Describe why these items are returned",
+    "purchaseReturnCreated": "Supplier return {purchaseNo} created.",
     "methods": {
       "cash": "Cash",
       "card": "Card",

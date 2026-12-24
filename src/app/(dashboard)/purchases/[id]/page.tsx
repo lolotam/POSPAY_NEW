@@ -6,13 +6,15 @@ import { moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
-  ChevronDown, ChevronRight, Heart, RotateCw, MoreHorizontal,
+  ChevronDown, ChevronRight, Heart, RotateCw, RotateCcw, MoreHorizontal,
   Printer, Trash2, Plus, Building2, Warehouse, Calendar,
   User, Package, ChevronUp, Paperclip, Tag, X,
   CreditCard, CheckCircle, FileIcon
 } from 'lucide-react'
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useResolvedPermission } from '@/hooks/usePermission'
+import { DocumentReturnModal } from '@/components/uom/DocumentReturnModal'
 import { addMoney, compareMoney, sumMoney } from '@/lib/money'
 import { purchasePaymentState } from '@/lib/purchases/balance'
 import { parseConversionFactor } from '@/lib/uom/decimal'
@@ -162,6 +164,8 @@ export default function PurchaseDetailPage() {
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
   const tSales = useTranslations('sales')
+  const tReturn = useTranslations('pos.returnUnitSelector')
+  const canManagePurchases = useResolvedPermission('managePurchases')
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
@@ -245,6 +249,7 @@ export default function PurchaseDetailPage() {
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showPrintPreview, setShowPrintPreview] = useState(false)
+  const [showReturnSelector, setShowReturnSelector] = useState(false)
   const [showItemModal, setShowItemModal] = useState(false)
   const [itemInitialName, setItemInitialName] = useState('')
   const [pendingItemRowIndex, setPendingItemRowIndex] = useState<number | null>(null)
@@ -1396,6 +1401,18 @@ export default function PurchaseDetailPage() {
               {t('purchases.detail.amend')}
             </Button>
           )}
+          {!isDraft && !isCancelled && !purchase.isReturn && canManagePurchases && (
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="purchase-open-return-selector"
+              onClick={() => setShowReturnSelector(true)}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              {tReturn('openPurchaseReturn')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -2075,6 +2092,19 @@ export default function PurchaseDetailPage() {
           businessName={tenantName}
         />
       </PrintPreview>
+
+      <DocumentReturnModal
+        kind="purchase"
+        documentId={purchase.id}
+        documentNo={purchase.purchaseNo}
+        currency={currency}
+        isOpen={showReturnSelector}
+        onClose={() => setShowReturnSelector(false)}
+        onReturnCreated={(res) => {
+          toast.success(tReturn('purchaseReturnCreated', { purchaseNo: res.purchaseNo ?? res.id }))
+        }}
+        onDocumentRefreshed={fetchPurchase}
+      />
     </div>
   )
 }

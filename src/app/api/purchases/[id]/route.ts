@@ -129,8 +129,65 @@ export async function GET(
       .leftJoin(users, and(eq(purchasePayments.createdBy, users.id), eq(users.tenantId, tenantId)))
       .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, tenantId)))
 
+    // Supplier returns posted against this purchase, with their lines.
+    const returnHeaders = await db
+      .select({
+        id: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        status: purchases.status,
+        total: purchases.total,
+      })
+      .from(purchases)
+      .where(and(
+        eq(purchases.tenantId, tenantId),
+        eq(purchases.returnAgainst, id),
+        eq(purchases.isReturn, true),
+        ne(purchases.status, 'cancelled'),
+      ))
+      .orderBy(asc(purchases.createdAt))
+
+    const returnLines: Array<{
+      id: string
+      purchaseId: string
+      originalPurchaseItemId: string | null
+      itemId: string | null
+      quantity: string
+      baseQuantity: string | null
+      unitCode: string | null
+      total: string
+    }> = returnHeaders.length > 0
+      ? await db
+        .select({
+          id: purchaseItems.id,
+          purchaseId: purchaseItems.purchaseId,
+          originalPurchaseItemId: purchaseItems.originalPurchaseItemId,
+          itemId: purchaseItems.itemId,
+          quantity: purchaseItems.quantity,
+          baseQuantity: purchaseItems.baseQuantity,
+          unitCode: purchaseItems.unitCode,
+          total: purchaseItems.total,
+        })
+        .from(purchaseItems)
+        .where(and(
+          eq(purchaseItems.tenantId, tenantId),
+          inArray(purchaseItems.purchaseId, returnHeaders.map((row) => row.id)),
+        ))
+      : []
+
+    const linesByPurchase = new Map<string, typeof returnLines>()
+    for (const line of returnLines) {
+      const key = line.purchaseId.toLowerCase()
+      const bucket = linesByPurchase.get(key)
+      if (bucket) bucket.push(line)
+      else linesByPurchase.set(key, [line])
+    }
+    const returns = returnHeaders.map((header) => ({
+      ...header,
+      items: linesByPurchase.get(header.id.toLowerCase()) ?? [],
+    }))
+
     const currencyCode = await getTenantCurrency(db, tenantId)
-    return { data: { ...purchase, items, payments, currencyCode } }
+    return { data: { ...purchase, items, payments, returns, currencyCode } }
   })
 
   if (!result) {

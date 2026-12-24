@@ -565,6 +565,7 @@ export async function GET(
           itemName: item.itemName,
           unitPrice: item.unitPrice,
           quantity: item.quantity,
+          baseQuantity: item.baseQuantity,
           total: item.total,
           discount: item.discount,
           taxAmount: item.taxAmount,

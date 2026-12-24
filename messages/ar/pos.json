@@ -542,7 +542,14 @@
     "noSales": "لم يتم العثور على مبيعات",
     "enterInvoice": "أدخل رقم الفاتورة للبحث",
     "walkIn": "عميل عابر",
-    "itemCount": "{count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}"
+    "itemCount": "{count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
+    "previewUnits": "معاينة الوحدات",
+    "previewUnitsAria": "معاينة الوحدات للفاتورة {invoiceNo}",
+    "backToSearch": "العودة إلى البحث",
+    "loadIntoCart": "تحميل إلى السلة",
+    "loadingUnits": "جارٍ تحميل وحدات الاسترجاع…",
+    "loadUnitsError": "تعذّر تحميل وحدات الاسترجاع.",
+    "retryLoadUnits": "حاول مجدداً"
   },
   "vehicleMismatch": {
     "title": "ملكية المركبة",
@@ -730,6 +737,16 @@
     "confirmPurchaseReturn": "تأكيد مرتجع المورد",
     "confirmSaleReturnAgentPrompt": "اعتماد مرتجع العميل واحتساب المبلغ المسترد",
     "confirmPurchaseReturnAgentPrompt": "اعتماد مرتجع المورد واحتساب إشعار الدائن",
+    "openSaleReturnPreview": "وحدات الاسترجاع",
+    "openPurchaseReturn": "مرتجع مورد",
+    "saleReturnModalTitle": "معاينة استرجاع العميل",
+    "purchaseReturnModalTitle": "مرتجع المورد",
+    "loadingDocumentLines": "جارٍ تحميل بنود المستند…",
+    "loadDocumentLinesError": "تعذّر تحميل بنود المستند.",
+    "retryLoadDocumentLines": "حاول مجدداً",
+    "returnReasonLabel": "سبب الإرجاع (اختياري)",
+    "returnReasonPlaceholder": "اذكر سبب إرجاع هذه الأصناف",
+    "purchaseReturnCreated": "تم إنشاء مرتجع المورد {purchaseNo}.",
     "methods": {
       "cash": "نقداً",
       "card": "بطاقة",
