@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, recordablePaymentMethodSchema, currencyAmountSchema, branchIdParamSchema } from './common'
+import { uuidSchema, optionalUuid, recordablePaymentMethodSchema, currencyAmountSchema, branchIdParamSchema, dateStringSchema } from './common'
 
 // GET /api/pos-opening-entries
 export const posOpeningListSchema = z.object({
@@ -78,7 +78,7 @@ export const posClosingListSchema = z.object({
 
 // GET /api/pos-daily-summary
 export const posDailySummarySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  date: dateStringSchema,
   // The branch of the shifts (station 1.8); an absent value means every
   // branch.
   branchId: branchIdParamSchema,

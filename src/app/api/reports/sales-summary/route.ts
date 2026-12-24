@@ -11,6 +11,7 @@ import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { resolveTimeZone } from '@/i18n/formatting'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
     // A day is YYYY-MM-DD; anything else is a bad request, not a server error.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+    if (!dateStringSchema.safeParse(fromDate).success || !dateStringSchema.safeParse(toDate).success) {
       return NextResponse.json({ error: 'fromDate and toDate must be YYYY-MM-DD' }, { status: 400 })
     }
 
