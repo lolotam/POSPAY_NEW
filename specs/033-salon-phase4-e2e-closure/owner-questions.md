@@ -22,6 +22,19 @@ Obtain these confirmations and owner approval at this HARD STOP. The conditional
 - **A — Recommended.** Confirm a licensed Arabic TTF/OTF and Latin face, provenance and licence evidence. Inherit 032 T038. Adopt `pdfkit` only after offline proof of Arabic TTF/OTF shaping, font embedding, bundled OFL licence text, mixed-direction text, page breaks and deployed packaging. Exclude Inter from PDFs unless the owner expressly permits it and its licence covers embedding and redistribution. Only failed 032 T038 proof may trigger a separate owner/PM decision to switch renderers.
 - **B.** Withhold sign-off pending asset or licence evidence. Keep PDF adoption on hold. Web use grants no PDF rights.
 
+#### Recorded Offline PDF Proof Evidence (2026-12-24 — 033 T065 / 032 T038)
+
+- **Bundled static OFL fonts & licences (6 files under `public/fonts/`, `Inter` explicitly excluded):**
+  - `public/fonts/noto-sans-arabic/NotoSansArabic-Regular.ttf` (`234892` bytes, `sha256=bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48`)
+  - `public/fonts/noto-sans-arabic/NotoSansArabic-Bold.ttf` (`261460` bytes, `sha256=4e5462d2e8be880317b9f49b5b2da109ddb6a3563d91cc604b67f3535832a555`)
+  - `public/fonts/noto-sans-arabic/OFL.txt` (`4382` bytes, `sha256=a7a5a25eb188bf1cd96982030d53e23c33485c69b1044a562254226857ee13af`, SIL Open Font License 1.1)
+  - `public/fonts/noto-sans/NotoSans-Regular.ttf` (`621572` bytes, `sha256=478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823`)
+  - `public/fonts/noto-sans/NotoSans-Bold.ttf` (`631484` bytes, `sha256=1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913`)
+  - `public/fonts/noto-sans/OFL.txt` (`4396` bytes, `sha256=cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a`, SIL Open Font License 1.1)
+- **Upstream provenance:** `notofonts/notofonts.github.io` hinted static TrueType fonts (`00 01 00 00` magic verified) + `notofonts/{arabic,latin-greek-cyrillic}/OFL.txt`.
+- **Offline proof result (`pdfkit@0.21.0` + `bidi-js@1.1.0`):** `proof-ar.pdf` (`52817` bytes, `2` pages) and `proof-en.pdf` (`37869` bytes, `2` pages); `%PDF-1.` header and `%%EOF` trailer present; `/Type0`, `/CIDFontType2`, and `/FontFile2` subset embedding verified for all 4 TTFs (`NotoSans-Regular`, `NotoSans-Bold`, `NotoSansArabic-Regular`, `NotoSansArabic-Bold`); `totalNotdefGlyphs=0`, `overflowCount=0`, `mentionsHelvetica=false`, `mentionsInter=false`. Visually inspected rendered high-res page images for Arabic OpenType contextual shaping (`meemFormsDistinct=true`), lam-alef ligature, UBA mirrored brackets (`levelsResult.levels`), isolated LTR dates/codes/amounts (`LRI...PDI`), baseline alignment (`pdfkit` `ascender`), wrapping, and repeated page-2 headers.
+- **Deployed packaging:** `nixpacks.toml` (`npm ci`, `npm run build`, `npm start`) + `server.ts` run from repo root with `public/fonts/` on disk, `src/middleware.ts` excludes `fonts`, and `next.config.ts` sets `serverExternalPackages: ['pdfkit']`.
+
 ### OQ-08 — PM and Ops · Booking deadline confirmation
 
 **Will PM and Ops confirm the bounded default and document any qualifying override?**

@@ -8,7 +8,11 @@ test.each(['en', 'ar'] as const)('shows counts before explicit confirmation in %
   const process = jest.fn()
   global.fetch = jest.fn().mockResolvedValue(reply({ pendingLeaveCount: 2, pendingOvertimeCount: 3 }))
   mount(<PayrollPendingItems run={{ id: 'id', runNo: 'R', totalEmployees: 1 }} onConfirm={process} onClose={jest.fn()} />, locale)
-  await screen.findByText(locale === 'en' ? 'Leave and overtime affect pay starting in 4.12.' : 'يبدأ تأثير الإجازات والعمل الإضافي على الراتب في 4.12.')
+  await screen.findByText(
+    locale === 'en'
+      ? 'Only approved unpaid leave, confirmed absences, and approved overtime affect pay; pending items never deduct pay automatically.'
+      : 'تؤثر فقط الإجازة غير المدفوعة المعتمدة والغياب المؤكّد والعمل الإضافي المعتمد في الراتب؛ ولا تُخصم البنود المعلّقة تلقائياً.',
+  )
   expect(await screen.findByText(/: 3$/)).toBeVisible()
   expect(screen.getByText(/: 2$/)).toBeVisible()
   expect(screen.getByRole('alert')).toBeVisible()
@@ -118,4 +122,20 @@ test.each([
   const dialog = await screen.findByRole('dialog')
   await screen.findByText(locale === 'en' ? /Pending leave: 0/ : /إجازات معلّقة: 0/)
   expect(dialogDescriptionText(dialog)).toBe(expectedConfirmMessage(locale, `R-${count}`, count))
+})
+
+test.each(['en', 'ar'] as const)('retries unavailable counts after 503 and recovers leave and overtime totals in %s', async locale => {
+  const process = jest.fn()
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce(reply({}, 503))
+    .mockResolvedValueOnce(reply({ pendingLeaveCount: 2, pendingOvertimeCount: 3 }))
+  mount(<PayrollPendingItems run={{ id: 'id', runNo: 'R', totalEmployees: 1 }} onConfirm={process} onClose={jest.fn()} />, locale)
+  expect(await screen.findByText(locale === 'en' ? 'Pending counts unavailable. You can still proceed.' : 'تعذّر تحميل أعداد البنود المعلّقة. يمكنك المتابعة.')).toBeVisible()
+  expect(screen.getByRole('button', { name: locale === 'en' ? 'Process' : 'تنفيذ' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: locale === 'en' ? 'Retry counts' : 'إعادة تحميل الأعداد' }))
+  expect(await screen.findByText(locale === 'en' ? 'Pending leave: 2' : 'إجازات معلّقة: 2')).toBeVisible()
+  expect(screen.getByText(locale === 'en' ? 'Pending overtime: 3' : 'عمل إضافي معلّق: 3')).toBeVisible()
+  expect(global.fetch).toHaveBeenCalledTimes(2)
+  expect(global.fetch).toHaveBeenLastCalledWith('/api/payroll-runs/id/pending-items', expect.objectContaining({ cache: 'no-store' }))
+  expect(process).not.toHaveBeenCalled()
 })

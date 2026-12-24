@@ -28,7 +28,7 @@ async function seedDraftOrder(
   return result.rows[0].id
 }
 
-describe('migration 0186 tenant and branch isolation under app_user', () => {
+describe('migration 0187 tenant and branch isolation under app_user', () => {
   it('enforces forced RLS, least-privilege column grants and security invoker functions', async () => {
     const db = await createMigratedPglite()
     try {

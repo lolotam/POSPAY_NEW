@@ -182,7 +182,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     expect(map.get('ST2026')).toBe(11)
   })
 
-  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 30 total with 0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0186)', async () => {
+  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 30 total with 0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0187)', async () => {
     const res = await pglite.query<{
       tablename: string
       policyname: string

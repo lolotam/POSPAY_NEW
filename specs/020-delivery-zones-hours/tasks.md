@@ -4,7 +4,7 @@
 **Specification** `specs/020-delivery-zones-hours/spec.md`  
 **Plan** `specs/020-delivery-zones-hours/plan.md`  
 **Tier** Heavy  
-**Migration** `0185`, originally assigned on 2026-12-19 and provisional on this branch. Recheck with the PM in merge order.
+**Migration** `0187` (`drizzle/0187_restaurant_delivery_zones_hours.sql`, official PM merge-order slot after `0186_salon_payroll`; originally provisional `0185` on 2026-12-19).
 
 ## Execution rules
 

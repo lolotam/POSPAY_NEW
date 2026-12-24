@@ -171,8 +171,9 @@ export const payrollRunsListSchema = paginationSchema.extend({
   status: payrollRunStatusSchema.optional(),
 })
 
-// POST /api/payroll-runs
-export const createPayrollRunSchema = z.object({
+// POST /api/payroll-runs (legacy retail flow: the working days are caller-provided and
+// unknown fields are ignored, so old clients keep working unchanged).
+export const legacyCreatePayrollRunSchema = z.object({
   payrollMonth: z.coerce.number().int().min(1, 'Month must be 1-12').max(12, 'Month must be 1-12'),
   payrollYear: z.coerce.number().int().min(2000).max(2100),
   totalWorkingDays: z.coerce.number().int().min(1).max(31).default(30),
@@ -180,8 +181,45 @@ export const createPayrollRunSchema = z.object({
   departments: z.array(z.string().trim().max(100)).max(100).nullish(),
 })
 
+// POST /api/payroll-runs (salon, 032 US2): the working days come from the civil
+// calendar of the month and every field outside the contract is refused, so a stale
+// client can never smuggle a salary number past the server-side calculation.
+export const createPayrollRunSchema = z.object({
+  payrollMonth: z.number().int().min(1, 'Month must be 1-12').max(12, 'Month must be 1-12'),
+  payrollYear: z.number().int().min(2000).max(2100),
+  employmentTypes: z.array(employmentTypeSchema).max(50).nullish(),
+  departments: z.array(z.string().trim().max(100)).max(100).nullish(),
+  branchId: z.string().uuid().optional(),
+}).strict()
+
 // POST /api/payroll-runs/[id]/cancel
 export const cancelPayrollRunSchema = cancellationSchema
+
+// POST /api/payroll-runs/[id]/review (salon, 033 T050): the confirmations name the exact
+// fact identities the caller saw, and every field outside the contract is refused. The
+// revisions are sha256 hex digests (64 chars) or prefixed cursor tokens, so max(255) is safe.
+export const reviewConfirmationSchema = z.object({
+  slipId: uuidSchema,
+  factId: z.string().trim().min(1).max(255),
+  revision: z.string().trim().min(1).max(255),
+}).strict()
+
+export const reviewPayrollRunSchema = z.object({
+  reviewVersion: z.number().int().positive(),
+  confirmations: z.array(reviewConfirmationSchema).max(5000),
+}).strict()
+
+// POST /api/payroll-runs/[id]/process and /salary-slips/[id]/submit (salon): the
+// caller names the reviewed version it saw and nothing else.
+export const processSalonPayrollRunSchema = z.object({
+  reviewVersion: z.number().int().positive(),
+}).strict()
+
+// POST /api/payroll-runs/[id]/cancel and /salary-slips/[id]/cancel (salon).
+export const cancelSalonPayrollRunSchema = z.object({
+  reviewVersion: z.number().int().positive(),
+  cancellationReason: z.string().trim().min(1, 'Cancellation reason is required').max(1000),
+}).strict()
 
 // ==================== SALARY SLIPS ====================
 
@@ -204,6 +242,15 @@ export const createSalarySlipSchema = z.object({
   paymentDays: z.coerce.number().int().min(0).max(31).default(30),
   commissionAmount: z.coerce.number().min(0).default(0),
 })
+
+// POST /api/salary-slips (salon, 033 T048): the amounts and days come from the locked
+// period evidence, so only the employee and the period are caller-supplied, and every
+// field outside the contract — including supplied days or money — is refused.
+export const createSalonSalarySlipSchema = z.object({
+  employeeProfileId: uuidSchema,
+  payrollMonth: z.number().int().min(1).max(12),
+  payrollYear: z.number().int().min(2000).max(2100),
+}).strict()
 
 // PUT /api/salary-slips/[id]
 export const updateSalarySlipSchema = z.object({

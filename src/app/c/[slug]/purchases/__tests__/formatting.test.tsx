@@ -26,6 +26,9 @@ import {
 import { subMoney } from '@/lib/money'
 import SuppliersPage from '../../suppliers/page'
 import PurchasesPage from '../page'
+import DashboardPurchases from '@/app/(dashboard)/purchases/page'
+import { PurchaseInvoiceTemplate } from '@/components/print/templates/PurchaseInvoiceTemplate'
+import { DEFAULT_PRINT_SETTINGS } from '@/lib/print/types'
 import PurchasesDetailPage from '../[id]/page'
 import PurchaseOrderDetailPage from '@/app/(dashboard)/purchase-orders/[id]/page'
 
@@ -42,9 +45,10 @@ jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
 }))
 
+const mockPush = jest.fn()
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
-    push: jest.fn(),
+    push: mockPush,
     replace: jest.fn(),
     prefetch: jest.fn(),
     back: jest.fn(),
@@ -310,6 +314,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  mockPush.mockClear()
   fetchMock.mockReset()
   fetchMock.mockImplementation(async (input: unknown) => answerFor(String(input)))
   global.fetch = fetchMock as unknown as typeof fetch
@@ -510,6 +515,53 @@ describe('The document numbers of the buying screens (T047)', () => {
 })
 
 describe('The money of the purchases (T047)', () => {
+  it('floors an overpaid invoice on both lists', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => String(input).startsWith('/api/purchases?')
+      ? answer({
+          data: [{ ...PURCHASE, paidAmount: '1000.001' }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      : answerFor(String(input)))
+    const list = renderPurchaseList()
+    expect(await screen.findByText('KWD 0.000')).toBeInTheDocument()
+    list.unmount()
+    renderWithIntl(withCompany({}, <DashboardPurchases />))
+    expect(await screen.findByText('0.000')).toBeInTheDocument()
+  })
+
+  it('shows Partly Paid and the remaining fils when a paid row still owes 0.001', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => String(input).startsWith('/api/purchases?')
+      ? answer({
+          data: [{ ...PURCHASE, status: 'paid', paidAmount: '999.999' }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      : answerFor(String(input)))
+    renderPurchaseList()
+    expect(await screen.findByText('Partly Paid', { selector: 'span' })).toBeInTheDocument()
+    expect(screen.getByText('KWD 0.001')).toBeInTheDocument()
+  })
+
+  it('prefills the last fils from the invoice even when its history is empty', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => String(input) === '/api/purchases/purchase-1'
+      ? answer({ ...PURCHASE_DETAIL, status: 'paid', paidAmount: '999.999', payments: [] })
+      : answerFor(String(input)))
+    renderPurchaseDetail()
+    const button = await screen.findByRole('button', { name: 'Record Payment' })
+    expect(screen.getAllByText('0.001').length).toBeGreaterThan(0)
+    fireEvent.click(button)
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('amount=0.001&'))
+  })
+
+  it('prints the one fils left on the invoice', () => {
+    renderWithIntl(<PurchaseInvoiceTemplate
+      purchase={{ ...PURCHASE_DETAIL, paidAmount: '999.999' }}
+      currencyCode="KWD"
+      settings={DEFAULT_PRINT_SETTINGS.purchase_invoice}
+      businessName="Test Shop"
+    />)
+    expect(screen.getByText('KWD 0.001')).toBeInTheDocument()
+  })
+
   it('reads the total and the amount that is still due of a purchase', async () => {
     renderPurchaseList()
 
@@ -696,5 +748,46 @@ describe('The Arabic of the buying screens (T047)', () => {
 
     expect(await screen.findByText('02/01/2026')).toBeInTheDocument()
     expect(screen.queryByText(/[\u0660-\u0669]/)).toBeNull()
+  })
+})
+
+describe('Negative purchase return balance due display', () => {
+  it('renders -10.000 in the balance due display for an unrefunded negative purchase return', async () => {
+    const printView = renderWithIntl(<PurchaseInvoiceTemplate
+      purchase={{
+        ...PURCHASE_DETAIL,
+        isReturn: true,
+        subtotal: '-10.000',
+        total: '-10.000',
+        paidAmount: '0.000',
+        status: 'pending',
+        items: [],
+        payments: [],
+      }}
+      currencyCode="KWD"
+      settings={DEFAULT_PRINT_SETTINGS.purchase_invoice}
+      businessName="Test Shop"
+    />)
+
+    const balanceDueLabel = screen.getByText('Balance Due:')
+    expect(balanceDueLabel.parentElement).toHaveTextContent('KWD -10.000')
+    printView.unmount()
+
+    fetchMock.mockImplementation(async (input: unknown) => String(input).startsWith('/api/purchases?')
+      ? answer({
+          data: [{
+            ...PURCHASE,
+            isReturn: true,
+            subtotal: '-10.000',
+            total: '-10.000',
+            paidAmount: '0.000',
+            status: 'pending',
+          }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      : answerFor(String(input)))
+
+    renderPurchaseList()
+    expect(await screen.findAllByText('KWD -10.000')).toHaveLength(2)
   })
 })

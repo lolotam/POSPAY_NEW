@@ -88,7 +88,7 @@ export const EARLY_TENANT_TABLES = [
   'dunnings',
   'employee_advances',
   'salary_slips',
-  'employee_profiles',
+  'payroll_runs',
   'file_audit_logs',
   'file_versions',
   'files',
@@ -283,6 +283,7 @@ export async function cascadeDeleteTenant(
     await deleteServiceAppointments(tx, tenantId)
     for (const table of await prepareLeaveDeletion(tx, tenantId)) missing.add(table)
     await tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId))
+    await deleteTenantTableIfExists(tx, 'salon_payroll_allocations', tenantId)
     await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data
@@ -338,6 +339,7 @@ export async function cascadeDeleteTenant(
     // database that has the schema of the product has them too.
     await tx.delete(salonCommissionEntries).where(eq(salonCommissionEntries.tenantId, tenantId))
     await tx.delete(salonCommissionPeriods).where(eq(salonCommissionPeriods.tenantId, tenantId))
+    await deleteTenantRows(tx, ['employee_profiles'], tenantId)
     await tx.delete(salonCommissionActivations).where(eq(salonCommissionActivations.tenantId, tenantId))
 
     // The commission rules of the salon (station 4.4): the overrides name

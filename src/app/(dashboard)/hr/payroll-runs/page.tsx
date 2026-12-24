@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Plus, Trash2, Search, Eye, RefreshCw, Download, Upload, Play, Check, X, Users } from 'lucide-react'
@@ -13,9 +15,17 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
+import { useResolvedPermission } from '@/hooks/usePermission'
+import { hasPermission, type UserRole } from '@/lib/auth/roles'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { Pagination } from '@/components/ui/pagination'
 import { Badge } from '@/components/ui/badge'
+import { SalonCreateRunDialog } from '@/components/payroll/SalonCreateRunDialog'
+import {
+  SALON_EXCLUSION_KEYS,
+  type SalonPayrollRunReceipt,
+} from '@/components/payroll/salon-payroll-types'
+import { touchTarget } from '@/components/attendance/presentation'
 
 interface PayrollRun {
   id: string
@@ -62,12 +72,19 @@ interface PayrollRunSummary {
 }
 
 export default function PayrollRunsPage() {
-  const { tenantSlug, currency } = useCompany()
+  const t = useTranslations('staff')
+  const { tenantSlug, currency, businessType } = useCompany()
+  const { data: session } = useSession()
+  const resolvedProcess = useResolvedPermission('processPayroll')
+  const canProcess = session?.user?.tenantId
+    ? resolvedProcess
+    : hasPermission((session?.user?.role ?? '') as UserRole, 'processPayroll')
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
 
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false)
+  const [createdReceipt, setCreatedReceipt] = useState<SalonPayrollRunReceipt | null>(null)
   const [showDetails, setShowDetails] = useState(false)
   const [selectedRun, setSelectedRun] = useState<PayrollRun | null>(null)
   const [runSummary, setRunSummary] = useState<PayrollRunSummary | null>(null)
@@ -145,8 +162,9 @@ export default function PayrollRunsPage() {
 
   // Initial fetch of employees
   useEffect(() => {
+    if (businessType === 'salon') return
     fetchEmployees()
-  }, [fetchEmployees])
+  }, [businessType, fetchEmployees])
 
   // Apply filters to paginated data
   const filteredRuns = useMemo(() => {
@@ -308,6 +326,13 @@ export default function PayrollRunsPage() {
     }
   }
 
+  function handleSalonCreated(receipt: SalonPayrollRunReceipt) {
+    setCreatedReceipt(receipt)
+    refreshPaginated()
+    setShowCreateModal(false)
+    toast.success(t('salonPayroll.createRun.created'))
+  }
+
   async function fetchRunSummary(runId: string) {
     try {
       const [runRes, slipsRes] = await Promise.all([
@@ -359,15 +384,45 @@ export default function PayrollRunsPage() {
             <Download size={16} />
             Export
           </button>
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-          >
-            <Plus size={20} />
-            Create Payroll Run
-          </button>
+          {canProcess && (
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className={touchTarget + ' flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700'}
+            >
+              <Plus size={20} />
+              Create Payroll Run
+            </button>
+          )}
         </div>
       </div>
+
+      {createdReceipt && createdReceipt.exclusionCodes.length > 0 && (
+        <div
+          role="status"
+          className="mb-4 grid gap-2 rounded border border-pp-warning/40 bg-pp-warning-soft p-4 text-sm text-pp-warning"
+        >
+          <p className="font-medium">{t('salonPayroll.createRun.exclusionsNotice')}</p>
+          <ul className="list-disc ps-5">
+            {createdReceipt.exclusionCodes.map((code, index) => {
+              const key = SALON_EXCLUSION_KEYS[code as keyof typeof SALON_EXCLUSION_KEYS]
+              return (
+                <li key={`${code}-${index}`}>
+                  {key ? t(`salonPayroll.exclusions.${key}` as Parameters<typeof t>[0]) : code}
+                </li>
+              )
+            })}
+          </ul>
+          <Link
+            href={`/c/${tenantSlug}/hr/payroll-runs/${createdReceipt.id}`}
+            className={
+              touchTarget +
+              ' inline-flex w-fit items-center justify-center rounded border border-pp-border px-3 py-2 font-medium text-pp-fg hover:bg-pp-surface-2'
+            }
+          >
+            {t('salonPayroll.createRun.openRun')}
+          </Link>
+        </div>
+      )}
 
       <div className="mb-4 flex gap-4 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
@@ -421,7 +476,7 @@ export default function PayrollRunsPage() {
       </div>
 
       <div className="bg-white rounded border list-container-xl overflow-x-auto">
-        <table className="w-full">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">List of payroll runs</caption>
           <thead className="bg-gray-50 table-sticky-header">
             <tr>
@@ -499,6 +554,17 @@ export default function PayrollRunsPage() {
                     >
                       <Eye size={18} />
                     </button>
+                    {businessType === 'salon' ? (
+                      <Link
+                        href={`/c/${tenantSlug}/hr/payroll-runs/${run.id}`}
+                        aria-label={`View ${run.runNo}`}
+                        title={`View ${run.runNo}`}
+                        className={touchTarget + ' p-2 text-blue-600 hover:bg-blue-50 rounded ml-1 inline-flex items-center justify-center'}
+                      >
+                        <Eye size={18} />
+                      </Link>
+                    ) : (
+                    <>
                     {run.status === 'draft' && (
                       <>
                         <button
@@ -538,6 +604,8 @@ export default function PayrollRunsPage() {
                         <X size={18} />
                       </button>
                     )}
+                    </>
+                    )}
                   </td>
                 </tr>
               ))
@@ -557,6 +625,13 @@ export default function PayrollRunsPage() {
       </div>
 
       {/* Create Payroll Run Modal */}
+      {canProcess && (businessType === 'salon' ? (
+        <SalonCreateRunDialog
+          open={showCreateModal}
+          onClose={() => setShowCreateModal(false)}
+          onCreated={handleSalonCreated}
+        />
+      ) : (
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
@@ -692,6 +767,7 @@ export default function PayrollRunsPage() {
           </div>
         </div>
       </Modal>
+      ))}
 
       {/* Payroll Run Details Modal */}
       <Modal

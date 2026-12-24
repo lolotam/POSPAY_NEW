@@ -5,7 +5,7 @@
 **Date** 2026-12-19  
 **Specification** `specs/020-delivery-zones-hours/spec.md`  
 **Tier** Heavy  
-**Migration** `0185` (original PM assignment on 2026-12-19; provisional pending merge order).
+**Migration** `0187` (`drizzle/0187_restaurant_delivery_zones_hours.sql`, official PM merge-order slot after `0186_salon_payroll`; originally provisional `0185` on 2026-12-19).
 
 ## 1. Summary
 
@@ -172,13 +172,13 @@ Preserve those requirements at inactive branches. Apply required area, address a
 
 ### 5.1 Required migration
 
-**Migration** `drizzle/0185_restaurant_delivery_zones_hours.sql`
+**Migration** `drizzle/0187_restaurant_delivery_zones_hours.sql`
 
 **Journal** `drizzle/meta/_journal.json`
 
 **Drizzle schema** `src/lib/db/schema.ts`
 
-The PM assigned `0185` on 2026-12-19. Confirm the final number in merge order with the PM. Verify the contiguous predecessor and use a journal `when` newer than its predecessor.
+Official PM merge-order slot `0187` (contiguous after `0186_salon_payroll`, with journal `when` newer than its predecessor; originally provisional `0185` on 2026-12-19).
 
 Follow relevant patterns from:
 

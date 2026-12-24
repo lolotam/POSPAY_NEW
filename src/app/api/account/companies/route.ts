@@ -836,7 +836,14 @@ export async function DELETE(request: NextRequest) {
         JOIN information_schema.tables t ON c.table_name = t.table_name AND c.table_schema = t.table_schema
         WHERE c.column_name = 'tenant_id' AND c.table_schema = 'public' AND t.table_type = 'BASE TABLE'
           AND c.table_name NOT IN ('tenants', 'account_tenants', 'subscriptions')
-        ORDER BY c.table_name
+        ORDER BY CASE c.table_name
+          WHEN 'salon_payroll_allocations' THEN 1
+          WHEN 'advance_recovery_records' THEN 2
+          WHEN 'payroll_runs' THEN 3
+          WHEN 'employee_profiles' THEN 5
+          WHEN 'users' THEN 6
+          ELSE 4
+        END, c.table_name
       `)
       for (const row of tablesRes.rows) {
         await adminClient.query(`DELETE FROM "${row.table_name}" WHERE tenant_id = $1`, [tenantId])

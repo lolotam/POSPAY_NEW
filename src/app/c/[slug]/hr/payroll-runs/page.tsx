@@ -2,9 +2,11 @@
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
+import { useResolvedPermission } from '@/hooks/usePermission'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
 import { Modal, ModalFooter } from '@/components/ui/modal'
@@ -14,6 +16,13 @@ import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { Button } from '@/components/ui/button'
 import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
+import { hasPermission, type UserRole } from '@/lib/auth/roles'
+import { SalonCreateRunDialog } from '@/components/payroll/SalonCreateRunDialog'
+import {
+  SALON_EXCLUSION_KEYS,
+  type SalonPayrollRunReceipt,
+} from '@/components/payroll/salon-payroll-types'
+import { touchTarget } from '@/components/attendance/presentation'
 import { Play, Loader2, Eye, Plus } from 'lucide-react'
 import Link from 'next/link'
 
@@ -45,12 +54,18 @@ function PayrollRunsPageInner() {
   const t = useTranslations('staff')
   const { short: months } = useStaffMonths()
   const statusLabel = useStaffStatusLabel()
-  const { tenantSlug: slug, currency } = useCompany()
+  const { tenantSlug: slug, currency, businessType } = useCompany()
+  const { data: session } = useSession()
+  const resolvedProcess = useResolvedPermission('processPayroll')
+  const canProcess = session?.user?.tenantId
+    ? resolvedProcess
+    : hasPermission((session?.user?.role ?? '') as UserRole, 'processPayroll')
   const currentYear = new Date().getFullYear()
   const currentMonth = new Date().getMonth() + 1
 
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [createdReceipt, setCreatedReceipt] = useState<SalonPayrollRunReceipt | null>(null)
   const [createForm, setCreateForm] = useState({
     payrollMonth: currentMonth,
     payrollYear: currentYear,
@@ -69,6 +84,12 @@ function PayrollRunsPageInner() {
     entityType: 'payroll-run',
     storageKey: 'payroll-runs-page-size',
   })
+
+  async function handleSalonCreated(receipt: SalonPayrollRunReceipt) {
+    setCreatedReceipt(receipt)
+    refresh()
+    toast.success(t('salonPayroll.createRun.created'))
+  }
 
   async function handleCreate() {
     setCreating(true)
@@ -96,7 +117,7 @@ function PayrollRunsPageInner() {
   }
 
   return (
-    <PermissionGuard permission="processPayroll">
+    <PermissionGuard permission="viewPayroll">
       <div className="p-6 space-y-6">
         <Breadcrumb
           items={[
@@ -105,16 +126,40 @@ function PayrollRunsPageInner() {
           ]}
         />
 
+        {createdReceipt && createdReceipt.exclusionCodes.length > 0 && (
+          <div role="status" className="grid gap-2 rounded border border-pp-warning/40 bg-pp-warning-soft p-4 text-sm text-pp-warning">
+            <p className="font-medium">{t('salonPayroll.createRun.exclusionsNotice')}</p>
+            <ul className="list-disc ps-5">
+              {createdReceipt.exclusionCodes.map((code, index) => {
+                const key = SALON_EXCLUSION_KEYS[code as keyof typeof SALON_EXCLUSION_KEYS]
+                return (
+                  <li key={`${code}-${index}`}>
+                    {key ? t(`salonPayroll.exclusions.${key}` as Parameters<typeof t>[0]) : code}
+                  </li>
+                )
+              })}
+            </ul>
+            <Link
+              href={`/c/${slug}/hr/payroll-runs/${createdReceipt.id}`}
+              className={touchTarget + ' inline-flex w-fit items-center justify-center rounded border border-pp-border px-3 py-2 font-medium text-pp-fg hover:bg-pp-surface-2'}
+            >
+              {t('salonPayroll.createRun.openRun')}
+            </Link>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold">{t('payrollRuns.title')}</h2>
-          <Button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
-          >
-            <Plus className="w-4 h-4" />
-            {t('payrollRuns.newRun')}
-          </Button>
+          {canProcess && (
+            <Button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="h-auto min-h-[44px] min-w-[44px] flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
+            >
+              <Plus className="w-4 h-4" />
+              {t('payrollRuns.newRun')}
+            </Button>
+          )}
         </div>
 
         <div className="bg-pp-surface rounded border border-pp-border">
@@ -131,7 +176,7 @@ function PayrollRunsPageInner() {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full text-xs sm:text-sm">
                   <thead className="table-sticky-header">
                     <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       <th className="px-4 py-3">{t('payrollRuns.columns.runNo')}</th>
@@ -155,8 +200,8 @@ function PayrollRunsPageInner() {
                           </bdi>
                         </td>
                         <td className="px-4 py-3 text-sm text-end">{run.totalEmployees}</td>
-                        <td className="px-4 py-3 text-sm text-end">{fmt(run.totalGrossPay, currency)}</td>
-                        <td className="px-4 py-3 text-sm text-end font-medium">{fmt(run.totalNetPay, currency)}</td>
+                        <td className="px-4 py-3 text-sm text-end"><bdi dir="ltr">{fmt(run.totalGrossPay, currency)}</bdi></td>
+                        <td className="px-4 py-3 text-sm text-end font-medium"><bdi dir="ltr">{fmt(run.totalNetPay, currency)}</bdi></td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[run.status] || ''}`}>
                             {statusLabel(run.status)}
@@ -190,6 +235,13 @@ function PayrollRunsPageInner() {
           )}
         </div>
 
+        {canProcess && (businessType === 'salon' ? (
+          <SalonCreateRunDialog
+            open={showCreateModal}
+            onClose={() => setShowCreateModal(false)}
+            onCreated={handleSalonCreated}
+          />
+        ) : (
         <Modal
           isOpen={showCreateModal}
           onClose={() => setShowCreateModal(false)}
@@ -249,6 +301,7 @@ function PayrollRunsPageInner() {
             </Button>
           </ModalFooter>
         </Modal>
+        ))}
       </div>
     </PermissionGuard>
   )

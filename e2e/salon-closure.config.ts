@@ -677,6 +677,47 @@ function assertStartBuildGatewayOriginCore(opts: {
       )
     }
   }
+  const bakedBaseDomain = (serverConfig as { env?: { NEXT_PUBLIC_BASE_DOMAIN?: unknown } }).env
+    ?.NEXT_PUBLIC_BASE_DOMAIN
+  if (typeof bakedBaseDomain === 'string' && bakedBaseDomain.trim() !== '') {
+    const normalizedBakedBase = bakedBaseDomain
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .split('/')[0]
+      .split(':')[0]
+      .replace(/^\.+|\.+$/g, '')
+      .toLowerCase()
+    if (normalizedBakedBase !== 'localhost') {
+      throw new Error(
+        'Next.js production build baked NEXT_PUBLIC_BASE_DOMAIN="' +
+          bakedBaseDomain +
+          '" (normalized "' +
+          (normalizedBakedBase || 'invalid') +
+          '"), which must be "localhost" for SALON_CLOSURE_APP_MODE=start (otherwise NextAuth cookies fail with MissingCSRF on loopback). Rebuild with NEXT_PUBLIC_APP_URL=' +
+          gatewayAppOrigin +
+          ' NEXT_PUBLIC_BASE_DOMAIN=localhost before running SALON_CLOSURE_APP_MODE=start.',
+      )
+    }
+  }
+
+  const authRoutePath = preflightPath.join(
+    nextDir,
+    'server',
+    'app',
+    'api',
+    'auth',
+    '[...nextauth]',
+    'route.js',
+  )
+  if (!preflightFs.existsSync(authRoutePath)) {
+    throw new Error(
+      'SALON_CLOSURE_APP_MODE=start requires the built NextAuth route ' +
+        authRoutePath +
+        ' (missing from the Next.js production build). Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' NEXT_PUBLIC_BASE_DOMAIN=localhost before running SALON_CLOSURE_APP_MODE=start.',
+    )
+  }
 
   const webhookRoutePath = preflightPath.join(
     nextDir,
@@ -827,6 +868,215 @@ function assertStartBuildGatewayOriginCore(opts: {
         ' before running SALON_CLOSURE_APP_MODE=start.',
     )
   }
+}
+
+/**
+ * Plain-JS-body runtime helper validating loopback `Set-Cookie` headers from
+ * `GET /api/auth/csrf` so a production build baked with a non-localhost
+ * `NEXT_PUBLIC_BASE_DOMAIN` fails with a clear rebuild error instead of
+ * surfacing as NextAuth MissingCSRF on `SALON_CLOSURE_APP_MODE=start`.
+ * Must not reference any outer variables or `require(...)` so `.toString()`
+ * works standalone when embedded in `closure-db-preflight.cjs`.
+ */
+function assertLoopbackAuthCookieHeadersCore(
+  setCookieHeaders: readonly string[] | string | undefined | null,
+  gatewayAppOrigin: string,
+  options?: { readonly requireCsrfCookie?: boolean },
+): void {
+  const rawHeaders: readonly unknown[] = Array.isArray(setCookieHeaders)
+    ? setCookieHeaders
+    : typeof setCookieHeaders === 'string'
+      ? [setCookieHeaders]
+      : []
+  let sawCsrfCookie = false
+  for (const rawHeader of rawHeaders) {
+    if (typeof rawHeader !== 'string') continue
+    const parts = rawHeader.split(';')
+    const first = parts[0] ?? ''
+    const eqIdx = first.indexOf('=')
+    if (eqIdx <= 0) continue
+    const name = first.slice(0, eqIdx).trim()
+    const lowerName = name.toLowerCase()
+    const attrs = parts
+      .slice(1)
+      .map((attr) => attr.trim().toLowerCase())
+      .filter((attr) => attr.length > 0)
+    if (lowerName.startsWith('__host-') || lowerName.startsWith('__secure-')) {
+      throw new Error(
+        'Next.js server emitted a __Host-/__Secure- prefixed "' +
+          name +
+          '" cookie on loopback HTTP, which browsers reject (build baked a non-localhost NEXT_PUBLIC_BASE_DOMAIN, causing MissingCSRF on SALON_CLOSURE_APP_MODE=start). Rebuild with NEXT_PUBLIC_APP_URL=' +
+          gatewayAppOrigin +
+          ' NEXT_PUBLIC_BASE_DOMAIN=localhost.',
+      )
+    }
+    if (attrs.some((attr) => attr === 'secure')) {
+      throw new Error(
+        'Next.js server emitted a Secure "' +
+          name +
+          '" cookie on loopback HTTP (build baked a non-localhost NEXT_PUBLIC_BASE_DOMAIN, causing MissingCSRF on SALON_CLOSURE_APP_MODE=start). Rebuild with NEXT_PUBLIC_APP_URL=' +
+          gatewayAppOrigin +
+          ' NEXT_PUBLIC_BASE_DOMAIN=localhost.',
+      )
+    }
+    if (attrs.some((attr) => attr.startsWith('domain='))) {
+      throw new Error(
+        'Next.js server emitted a Domain-scoped "' +
+          name +
+          '" cookie on loopback HTTP (expected host-only cookie without Domain attribute; build baked a non-localhost NEXT_PUBLIC_BASE_DOMAIN, causing MissingCSRF on SALON_CLOSURE_APP_MODE=start). Rebuild with NEXT_PUBLIC_APP_URL=' +
+          gatewayAppOrigin +
+          ' NEXT_PUBLIC_BASE_DOMAIN=localhost.',
+      )
+    }
+    if (lowerName === 'company-auth.csrf-token') {
+      sawCsrfCookie = true
+    }
+  }
+  const requireCsrfCookie = !options || options.requireCsrfCookie !== false
+  if (requireCsrfCookie && !sawCsrfCookie) {
+    throw new Error(
+      'GET /api/auth/csrf did not emit the required host-only "company-auth.csrf-token" Set-Cookie header. Rebuild with NEXT_PUBLIC_APP_URL=' +
+        gatewayAppOrigin +
+        ' NEXT_PUBLIC_BASE_DOMAIN=localhost.',
+    )
+  }
+}
+
+/**
+ * Verifies that loopback `Set-Cookie` headers emitted by the running server
+ * carry the host-only `company-auth.csrf-token` cookie without `Secure` or
+ * `Domain` attributes or `__Host-`/`__Secure-` prefixes.
+ */
+export function assertLoopbackAuthCookieHeaders(
+  setCookieHeaders: readonly string[] | string | undefined | null,
+  gatewayAppOrigin: string,
+  options?: { readonly requireCsrfCookie?: boolean },
+): void {
+  assertLoopbackAuthCookieHeadersCore(setCookieHeaders, gatewayAppOrigin, options)
+}
+
+/**
+ * Plain-JS-body runtime helper that probes `GET /api/auth/csrf` once the
+ * `next start` child server is up and validates the emitted `Set-Cookie`
+ * headers on loopback HTTP. Returns a cleanup callback used by signal and
+ * child-exit handlers. Must stay free of outer closures and `require(...)` so
+ * `.toString()` works when embedded in `closure-db-preflight.cjs`.
+ */
+function startLoopbackAuthCookieProbeCore(opts: {
+  readonly http: {
+    readonly request: (
+      options: {
+        readonly hostname: string
+        readonly port: number
+        readonly path: string
+        readonly method: string
+        readonly timeout: number
+      },
+      callback: (res: {
+        readonly statusCode?: number
+        readonly headers: Readonly<Record<string, string | string[] | undefined>>
+        readonly resume: () => void
+      }) => void,
+    ) => {
+      readonly on: (event: string, listener: (arg?: unknown) => void) => void
+      readonly destroy: (err?: Error) => void
+      readonly end: () => void
+    }
+  }
+  readonly port: number
+  readonly gatewayOrigin: string
+  readonly child: {
+    readonly killed: boolean
+    readonly kill: (signal: string) => unknown
+  }
+}): () => void {
+  let probeDone = false
+  let probeTimer: ReturnType<typeof setTimeout> | null = null
+  let probeReq: { readonly destroy: (err?: Error) => void } | null = null
+  const deadline = Date.now() + 60_000
+  const cleanup = (): void => {
+    probeDone = true
+    if (probeTimer) {
+      clearTimeout(probeTimer)
+      probeTimer = null
+    }
+    if (probeReq) {
+      try {
+        probeReq.destroy()
+      } catch {}
+      probeReq = null
+    }
+  }
+  const failAndExit = (message: string): void => {
+    if (probeDone) return
+    cleanup()
+    console.error(message)
+    if (opts.child.killed === false) {
+      opts.child.kill('SIGTERM')
+    }
+    process.exit(1)
+  }
+  const retryOrFail = (why: string): void => {
+    if (probeDone) return
+    if (Date.now() >= deadline) {
+      failAndExit('Startup auth cookie probe timed out: ' + why)
+      return
+    }
+    probeTimer = setTimeout(probe, 200)
+    if (probeTimer && typeof probeTimer.unref === 'function') {
+      probeTimer.unref()
+    }
+  }
+  const probe = (): void => {
+    if (probeDone) return
+    probeTimer = null
+    const req = opts.http.request(
+      {
+        hostname: '127.0.0.1',
+        port: opts.port,
+        path: '/api/auth/csrf',
+        method: 'GET',
+        timeout: 5000,
+      },
+      (res) => {
+        res.resume()
+        if (probeDone) return
+        if (res.statusCode === 200) {
+          probeDone = true
+          try {
+            assertLoopbackAuthCookieHeadersCore(res.headers['set-cookie'], opts.gatewayOrigin)
+          } catch (err) {
+            console.error(err instanceof Error ? err.message : String(err))
+            if (opts.child.killed === false) {
+              opts.child.kill('SIGTERM')
+            }
+            process.exit(1)
+          }
+          return
+        }
+        retryOrFail('GET /api/auth/csrf returned HTTP ' + String(res.statusCode))
+      },
+    )
+    probeReq = req
+    req.on('timeout', () => {
+      req.destroy(new Error('timeout'))
+    })
+    req.on('error', (err) => {
+      const code =
+        err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : 'request_error'
+      retryOrFail(code)
+    })
+    req.on('close', () => {
+      if (probeReq === req) {
+        probeReq = null
+      }
+    })
+    req.end()
+  }
+  probe()
+  return cleanup
 }
 
 /**
@@ -1011,7 +1261,7 @@ async function runClosureDatabasePreflightCore(
 }
 
 export function buildClosureDatabasePreflightSource(): string {
-  return `'use strict';\n${assertStartBuildGatewayOriginCore.toString()}\nmodule.exports = ${runClosureDatabasePreflightCore.toString()};\n`
+  return `'use strict';\n${assertStartBuildGatewayOriginCore.toString()}\n${assertLoopbackAuthCookieHeadersCore.toString()}\n${startLoopbackAuthCookieProbeCore.toString()}\nconst runPreflight = ${runClosureDatabasePreflightCore.toString()};\nrunPreflight.assertLoopbackAuthCookieHeaders = assertLoopbackAuthCookieHeadersCore;\nrunPreflight.startAuthCookieProbe = startLoopbackAuthCookieProbeCore;\nmodule.exports = runPreflight;\n`
 }
 
 /**
@@ -1243,10 +1493,16 @@ export function resolveSalonClosureBoundary(
 }
 
 /**
- * Verifies that the existing `.next` production build was compiled with the
- * same `NEXT_PUBLIC_APP_URL` origin the closure server is configured to use.
- * Prevents `SALON_CLOSURE_APP_MODE=start` from booting a stale build whose
- * inlined webhook origin disagrees with `boundary.gatewayAppOrigin`.
+ * Verifies that the existing `.next` production build contains `BUILD_ID`,
+ * a valid `required-server-files.json` whose baked `NEXT_PUBLIC_APP_URL`
+ * origin matches `gatewayAppOrigin` and whose `NEXT_PUBLIC_BASE_DOMAIN`
+ * normalizes to `localhost`, plus the built NextAuth and payment webhook
+ * routes. Runtime `Set-Cookie` scope on loopback `GET /api/auth/csrf` is
+ * verified by `assertLoopbackAuthCookieHeaders`, since baked cookie scope can
+ * only be observed while serving. Prevents `SALON_CLOSURE_APP_MODE=start` from
+ * booting a stale build whose inlined webhook origin disagrees with
+ * `boundary.gatewayAppOrigin` or whose NextAuth cookies fail with MissingCSRF
+ * on loopback.
  */
 export function assertStartBuildGatewayOrigin(repoRoot: string, gatewayAppOrigin: string): void {
   assertStartBuildGatewayOriginCore({
@@ -1630,6 +1886,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'SALON_CLOSURE_PRIVILEGED_DATABASE_URL',
     'DATABASE_APP_ROLE',
     'NEXT_PUBLIC_APP_URL',
+    'NEXT_PUBLIC_BASE_DOMAIN',
     'AUTH_URL',
     'NEXTAUTH_URL',
     'NEXTAUTH_URL_INTERNAL',
@@ -1654,7 +1911,7 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'NEXT_FONT_GOOGLE_MOCKED_RESPONSES',
   ]
   const bootStatements = [
-    "const fs=require('node:fs'),os=require('node:os'),path=require('node:path');",
+    "const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http');",
     "const {spawn}=require('node:child_process');",
     "const {Client}=require('pg');",
     'const env=process.env,dq=String.fromCharCode(34),bs=String.fromCharCode(92);',
@@ -1703,7 +1960,9 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     'fs.mkdirSync(path.dirname(guardFile),{recursive:true});',
     "fs.writeFileSync(guardFile,guardCode,'utf8');",
     "fs.writeFileSync(preflightFile,preflightCode,'utf8');",
-    `await require(preflightFile)({Client,fs,path,databaseUrl:dbUrl,privilegedDatabaseUrl:privUrl.length>0?privUrl:null,appMode:'${appMode}',expectedDatabaseName:expectedDb,gatewayAppOrigin:(env.NEXT_PUBLIC_APP_URL||'').trim(),repoRoot:process.cwd()});`,
+    "const preflight=require(preflightFile);",
+    "const gatewayOrigin=(env.NEXT_PUBLIC_APP_URL||'').trim();",
+    `await preflight({Client,fs,path,databaseUrl:dbUrl,privilegedDatabaseUrl:privUrl.length>0?privUrl:null,appMode:'${appMode}',expectedDatabaseName:expectedDb,gatewayAppOrigin:gatewayOrigin,repoRoot:process.cwd()});`,
     `const allow=[...${toSingleQuotedJsList(osBasicEnvVars)},...${toSingleQuotedJsList(allowlistedAppEnvVars)}],cleanEnv={};`,
     'for(const k of allow){if(isS(k))cleanEnv[k]=env[k];}',
     'if(r2Mock.length>0){for(const k of r2v){if(isS(k))cleanEnv[k]=env[k];}}',
@@ -1712,7 +1971,16 @@ function buildWebServerCommand(port: number, appMode: SalonClosureAppMode): stri
     "cleanEnv.NODE_OPTIONS='--require '+dq+absPosix+dq;",
     'cleanEnv.NEXT_FONT_GOOGLE_MOCKED_RESPONSES=fontMock;',
     `const nextBin=path.resolve(process.cwd(),'node_modules/next/dist/bin/next'),child=spawn(process.execPath,[nextBin,'${appMode}',${appMode === 'dev' ? "'--webpack'," : ''}'-H','127.0.0.1','-p','${port}'],{stdio:'inherit',env:cleanEnv});`,
-    "const onSig=(s)=>{if(child.killed===false)child.kill(s);},off=()=>{process.removeListener('SIGINT',onSig);process.removeListener('SIGTERM',onSig);};",
+    ...(appMode === 'start'
+      ? [`const cleanupProbe=preflight.startAuthCookieProbe({http,port:${port},gatewayOrigin,child});`]
+      : []),
+    ...(appMode === 'start'
+      ? [
+          "const onSig=(s)=>{if(child.killed===false)child.kill(s);cleanupProbe();},off=()=>{process.removeListener('SIGINT',onSig);process.removeListener('SIGTERM',onSig);cleanupProbe();};",
+        ]
+      : [
+          "const onSig=(s)=>{if(child.killed===false)child.kill(s);},off=()=>{process.removeListener('SIGINT',onSig);process.removeListener('SIGTERM',onSig);};",
+        ]),
     "process.on('SIGINT',onSig);process.on('SIGTERM',onSig);",
     "child.on('error',(e)=>{off();console.error(e);process.exit(1);});",
     "child.on('exit',(code,signal)=>{off();if(signal){const n=128+((os.constants.signals[signal])||15);try{process.kill(process.pid,signal);}catch{}process.exit(n);}process.exit(code===null?1:code);});",
@@ -1748,6 +2016,7 @@ function buildWebServerEnv(
     SALON_CLOSURE_PRIVILEGED_DATABASE_URL: boundary.privilegedDatabaseUrl ?? '',
     DATABASE_APP_ROLE: 'app_user',
     NEXT_PUBLIC_APP_URL: boundary.gatewayAppOrigin,
+    NEXT_PUBLIC_BASE_DOMAIN: 'localhost',
     AUTH_URL: boundary.baseURL,
     NEXTAUTH_URL: boundary.baseURL,
     NEXTAUTH_URL_INTERNAL: boundary.baseURL,
@@ -1839,6 +2108,7 @@ export default defineConfig({
       testMatch: [
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]phase4-closure\.spec\.ts$/,
         /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]deposits\.spec\.ts$/,
+        /(?:^|[\\/])e2e[\\/]tests[\\/]salon[\\/]stations-48-410-t089\.spec\.ts$/,
       ],
       use: { ...devices['Desktop Chrome'] },
       timeout: 300_000,

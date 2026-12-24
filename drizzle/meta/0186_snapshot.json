@@ -1,5 +1,5 @@
 {
-  "id": "07011323-396b-4b45-9548-180f5daf1638",
+  "id": "35eda56b-46b9-4cf3-b6db-f0d11a7b8157",
   "prevId": "21f0db62-fc5f-4587-abe7-ffc68b874947",
   "version": "7",
   "dialect": "postgresql",
@@ -1960,6 +1960,30 @@
       "name": "advance_recovery_records",
       "schema": "",
       "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_at": {
+          "name": "reversed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_by": {
+          "name": "reversed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -2006,6 +2030,34 @@
         }
       },
       "indexes": {
+        "advance_recovery_records_applied_uq": {
+          "name": "advance_recovery_records_applied_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "advance_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "salary_slip_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"advance_recovery_records\".\"applied_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_advance_recovery_records_advance": {
           "name": "idx_advance_recovery_records_advance",
           "columns": [
@@ -2076,12 +2128,70 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "advance_recovery_records_advance_user_fk": {
+          "name": "advance_recovery_records_advance_user_fk",
+          "tableFrom": "advance_recovery_records",
+          "tableTo": "employee_advances",
+          "columnsFrom": [
+            "tenant_id",
+            "advance_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "advance_recovery_records_salary_slip_user_fk": {
+          "name": "advance_recovery_records_salary_slip_user_fk",
+          "tableFrom": "advance_recovery_records",
+          "tableTo": "salary_slips",
+          "columnsFrom": [
+            "tenant_id",
+            "salary_slip_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "advance_recovery_records_reversed_by_fk": {
+          "name": "advance_recovery_records_reversed_by_fk",
+          "tableFrom": "advance_recovery_records",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "reversed_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "advance_recovery_records_marked_chk": {
+          "name": "advance_recovery_records_marked_chk",
+          "value": "\"advance_recovery_records\".\"applied_at\" IS NULL OR (\"advance_recovery_records\".\"user_id\" IS NOT NULL AND \"advance_recovery_records\".\"amount\" IS NOT NULL AND \"advance_recovery_records\".\"amount\" > 0 AND \"advance_recovery_records\".\"balance_after\" IS NOT NULL AND \"advance_recovery_records\".\"balance_after\" >= 0)"
+        },
+        "advance_recovery_records_reversal_pair_chk": {
+          "name": "advance_recovery_records_reversal_pair_chk",
+          "value": "(\"advance_recovery_records\".\"applied_at\" IS NULL AND \"advance_recovery_records\".\"reversed_at\" IS NULL AND \"advance_recovery_records\".\"reversed_by\" IS NULL) OR (\"advance_recovery_records\".\"applied_at\" IS NOT NULL AND ((\"advance_recovery_records\".\"reversed_at\" IS NULL AND \"advance_recovery_records\".\"reversed_by\" IS NULL) OR (\"advance_recovery_records\".\"reversed_at\" IS NOT NULL AND \"advance_recovery_records\".\"reversed_by\" IS NOT NULL)))"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.ai_alerts": {
@@ -7080,6 +7190,33 @@
         }
       },
       "indexes": {
+        "commission_payouts_tenant_id_id_user_id_uq": {
+          "name": "commission_payouts_tenant_id_id_user_id_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "salon_payout_tenant_id_uq": {
           "name": "salon_payout_tenant_id_uq",
           "columns": [
@@ -11554,6 +11691,33 @@
         }
       },
       "indexes": {
+        "employee_advances_tenant_id_id_user_id_uq": {
+          "name": "employee_advances_tenant_id_id_user_id_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_employee_advances_employee": {
           "name": "idx_employee_advances_employee",
           "columns": [
@@ -11866,6 +12030,33 @@
         }
       },
       "indexes": {
+        "employee_profiles_tenant_id_id_user_id_uq": {
+          "name": "employee_profiles_tenant_id_id_user_id_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_employee_profiles_status": {
           "name": "idx_employee_profiles_status",
           "columns": [
@@ -26950,6 +27141,24 @@
       "name": "payroll_runs",
       "schema": "",
       "columns": {
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "review_version": {
+          "name": "review_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posting": {
+          "name": "posting",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -27163,12 +27372,36 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "payroll_runs_tenant_branch_fk": {
+          "name": "payroll_runs_tenant_branch_fk",
+          "tableFrom": "payroll_runs",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "payroll_runs_review_version_chk": {
+          "name": "payroll_runs_review_version_chk",
+          "value": "\"payroll_runs\".\"review_version\" > 0"
+        },
+        "payroll_runs_posting_object_chk": {
+          "name": "payroll_runs_posting_object_chk",
+          "value": "jsonb_typeof(\"payroll_runs\".\"posting\") = 'object'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.pending_companies": {
@@ -37509,431 +37742,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.restaurant_delivery_areas": {
-      "name": "restaurant_delivery_areas",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name_ar": {
-          "name": "name_ar",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name_en": {
-          "name": "name_en",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "normalized_name_ar": {
-          "name": "normalized_name_ar",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "normalized_name_en": {
-          "name": "normalized_name_en",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fee": {
-          "name": "fee",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "minimum_order": {
-          "name": "minimum_order",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "free_delivery_from": {
-          "name": "free_delivery_from",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "restaurant_delivery_areas_active_name_ar": {
-          "name": "restaurant_delivery_areas_active_name_ar",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "normalized_name_ar",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "is_active = true",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "restaurant_delivery_areas_active_name_en": {
-          "name": "restaurant_delivery_areas_active_name_en",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "normalized_name_en",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "is_active = true",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "restaurant_delivery_areas_branch_idx": {
-          "name": "restaurant_delivery_areas_branch_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "restaurant_delivery_areas_policy_fk": {
-          "name": "restaurant_delivery_areas_policy_fk",
-          "tableFrom": "restaurant_delivery_areas",
-          "tableTo": "restaurant_delivery_policies",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "restaurant_delivery_areas_tenant_id_key": {
-          "name": "restaurant_delivery_areas_tenant_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        },
-        "restaurant_delivery_areas_tenant_branch_id_key": {
-          "name": "restaurant_delivery_areas_tenant_branch_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "branch_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "restaurant_delivery_areas_names_check": {
-          "name": "restaurant_delivery_areas_names_check",
-          "value": "btrim(name_ar) <> '' AND char_length(name_ar) <= 120 AND btrim(name_en) <> '' AND char_length(name_en) <= 120 AND btrim(normalized_name_ar) <> '' AND btrim(normalized_name_en) <> ''"
-        },
-        "restaurant_delivery_areas_amounts_check": {
-          "name": "restaurant_delivery_areas_amounts_check",
-          "value": "fee >= 0 AND fee < 'Infinity'::numeric AND (minimum_order IS NULL OR (minimum_order >= 0 AND minimum_order < 'Infinity'::numeric)) AND (free_delivery_from IS NULL OR (free_delivery_from >= 0 AND free_delivery_from < 'Infinity'::numeric)) AND (minimum_order IS NULL OR free_delivery_from IS NULL OR free_delivery_from >= minimum_order)"
-        },
-        "restaurant_delivery_areas_timestamps_check": {
-          "name": "restaurant_delivery_areas_timestamps_check",
-          "value": "isfinite(updated_at)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.restaurant_delivery_calendar_exceptions": {
-      "name": "restaurant_delivery_calendar_exceptions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "local_date": {
-          "name": "local_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hours": {
-          "name": "hours",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "restaurant_delivery_calendar_exceptions_policy_fk": {
-          "name": "restaurant_delivery_calendar_exceptions_policy_fk",
-          "tableFrom": "restaurant_delivery_calendar_exceptions",
-          "tableTo": "restaurant_delivery_policies",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "restaurant_delivery_calendar_exceptions_tenant_id_key": {
-          "name": "restaurant_delivery_calendar_exceptions_tenant_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        },
-        "restaurant_delivery_calendar_exceptions_branch_date_key": {
-          "name": "restaurant_delivery_calendar_exceptions_branch_date_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "branch_id",
-            "local_date"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "restaurant_delivery_calendar_exceptions_hours_check": {
-          "name": "restaurant_delivery_calendar_exceptions_hours_check",
-          "value": "(isfinite(local_date) AND isfinite(updated_at) AND jsonb_typeof(hours) = 'object' AND hours ? 'mode' AND hours->>'mode' IN ('periods','closed','all_day') AND ((hours->>'mode' = 'periods' AND jsonb_typeof(hours->'periods') = 'array') OR (hours->>'mode' <> 'periods' AND NOT (hours ? 'periods')))) IS TRUE"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.restaurant_delivery_policies": {
-      "name": "restaurant_delivery_policies",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "weekly_hours": {
-          "name": "weekly_hours",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "activated_at": {
-          "name": "activated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "restaurant_delivery_policies_tenant_fk": {
-          "name": "restaurant_delivery_policies_tenant_fk",
-          "tableFrom": "restaurant_delivery_policies",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "restaurant_delivery_policies_branch_fk": {
-          "name": "restaurant_delivery_policies_branch_fk",
-          "tableFrom": "restaurant_delivery_policies",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "restaurant_delivery_policies_updated_by_fk": {
-          "name": "restaurant_delivery_policies_updated_by_fk",
-          "tableFrom": "restaurant_delivery_policies",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "updated_by"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "restaurant_delivery_policies_tenant_branch_key": {
-          "name": "restaurant_delivery_policies_tenant_branch_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "branch_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "restaurant_delivery_policies_check": {
-          "name": "restaurant_delivery_policies_check",
-          "value": "revision > 0 AND (NOT is_active OR activated_at IS NOT NULL) AND (weekly_hours IS NULL OR jsonb_typeof(weekly_hours) = 'object') AND isfinite(updated_at)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.restaurant_order_item_voids": {
       "name": "restaurant_order_item_voids",
       "schema": "",
@@ -38840,86 +38648,6 @@
           "notNull": false,
           "default": "'0'"
         },
-        "delivery_policy_state": {
-          "name": "delivery_policy_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "'unclassified'"
-        },
-        "delivery_area_id": {
-          "name": "delivery_area_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_area_name": {
-          "name": "delivery_area_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_accepted_at": {
-          "name": "delivery_accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_policy_revision": {
-          "name": "delivery_policy_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_decision_revision": {
-          "name": "delivery_decision_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "delivery_eligible_amount": {
-          "name": "delivery_eligible_amount",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_base_fee": {
-          "name": "delivery_base_fee",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_minimum_order": {
-          "name": "delivery_minimum_order",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_free_from": {
-          "name": "delivery_free_from",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_ordinary_fee": {
-          "name": "delivery_ordinary_fee",
-          "type": "numeric(14, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_decision": {
-          "name": "delivery_decision",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_draft_confirmation": {
-          "name": "delivery_draft_confirmation",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "server_id": {
           "name": "server_id",
           "type": "uuid",
@@ -39220,23 +38948,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "restaurant_orders_delivery_area_fk": {
-          "name": "restaurant_orders_delivery_area_fk",
-          "tableFrom": "restaurant_orders",
-          "tableTo": "restaurant_delivery_areas",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id",
-            "delivery_area_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "branch_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "ro_table_fk": {
           "name": "ro_table_fk",
           "tableFrom": "restaurant_orders",
@@ -39314,14 +39025,6 @@
         "ro_discount_valid": {
           "name": "ro_discount_valid",
           "value": "\"restaurant_orders\".\"discount_amount\" >= 0 AND \"restaurant_orders\".\"discount_value\" >= 0"
-        },
-        "restaurant_orders_delivery_state_check": {
-          "name": "restaurant_orders_delivery_state_check",
-          "value": "(delivery_policy_state IS NULL OR delivery_policy_state IN ('draft','accepted','manual','historical','unclassified')) AND delivery_decision_revision >= 0 AND (delivery_accepted_at IS NULL OR isfinite(delivery_accepted_at)) AND (delivery_policy_revision IS NULL OR delivery_policy_revision > 0) AND (delivery_draft_confirmation IS NULL OR ((delivery_policy_state IN ('accepted','manual') AND jsonb_typeof(delivery_draft_confirmation) = 'object' AND delivery_draft_confirmation->>'schemaVersion' = '1' AND (delivery_draft_confirmation->>'draftKey') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND delivery_draft_confirmation->>'orderId' = id::text AND COALESCE(btrim(delivery_draft_confirmation->>'orderNo'),'') <> '' AND delivery_draft_confirmation->>'outcome' = 'CONFIRMED' AND jsonb_typeof(delivery_draft_confirmation->'kitchen') = 'object' AND delivery_draft_confirmation->'kitchen'->>'state' = 'sent' AND (delivery_draft_confirmation->'kitchen'->>'batchId') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND (delivery_draft_confirmation->'kitchen'->>'sentQuantity') ~ '^[1-9][0-9]*$' AND jsonb_typeof(delivery_draft_confirmation->'kitchen'->'lines') = 'array') IS TRUE)) AND (CASE delivery_policy_state WHEN 'accepted' THEN delivery_accepted_at IS NOT NULL AND delivery_decision_revision > 0 AND delivery_fee IS NOT NULL AND delivery_eligible_amount IS NOT NULL AND delivery_decision IS NOT NULL AND jsonb_typeof(delivery_decision) = 'object' AND (delivery_area_id IS NOT NULL OR COALESCE(btrim(delivery_area_name), '') <> '') AND COALESCE(btrim(delivery_address), '') <> '' AND COALESCE(btrim(delivery_phone), '') <> '' WHEN 'manual' THEN delivery_accepted_at IS NOT NULL AND delivery_decision_revision > 0 AND delivery_fee IS NOT NULL AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL WHEN 'draft' THEN delivery_accepted_at IS NULL AND delivery_fee IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL WHEN 'unclassified' THEN delivery_accepted_at IS NULL AND delivery_decision_revision = 0 AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL WHEN 'historical' THEN delivery_accepted_at IS NULL AND delivery_decision_revision = 0 AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL ELSE delivery_accepted_at IS NULL AND delivery_decision_revision = 0 AND delivery_area_id IS NULL AND delivery_area_name IS NULL AND delivery_policy_revision IS NULL AND delivery_eligible_amount IS NULL AND delivery_base_fee IS NULL AND delivery_minimum_order IS NULL AND delivery_free_from IS NULL AND delivery_ordinary_fee IS NULL AND delivery_decision IS NULL AND delivery_draft_confirmation IS NULL END)"
-        },
-        "restaurant_orders_delivery_amounts_check": {
-          "name": "restaurant_orders_delivery_amounts_check",
-          "value": "(delivery_fee IS NULL OR (delivery_fee >= 0 AND delivery_fee < 'Infinity'::numeric)) AND (delivery_eligible_amount IS NULL OR (delivery_eligible_amount >= 0 AND delivery_eligible_amount < 'Infinity'::numeric)) AND (delivery_base_fee IS NULL OR (delivery_base_fee >= 0 AND delivery_base_fee < 'Infinity'::numeric)) AND (delivery_minimum_order IS NULL OR (delivery_minimum_order >= 0 AND delivery_minimum_order < 'Infinity'::numeric)) AND (delivery_free_from IS NULL OR (delivery_free_from >= 0 AND delivery_free_from < 'Infinity'::numeric)) AND (delivery_ordinary_fee IS NULL OR (delivery_ordinary_fee >= 0 AND delivery_ordinary_fee < 'Infinity'::numeric)) AND (delivery_minimum_order IS NULL OR delivery_free_from IS NULL OR delivery_free_from >= delivery_minimum_order) AND (delivery_decision IS NULL OR jsonb_typeof(delivery_decision) = 'object')"
         },
         "restaurant_orders_service_snapshot_check": {
           "name": "restaurant_orders_service_snapshot_check",
@@ -40070,6 +39773,12 @@
       "name": "salary_slips",
       "schema": "",
       "columns": {
+        "evidence": {
+          "name": "evidence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -40301,6 +40010,67 @@
         }
       },
       "indexes": {
+        "salary_slips_tenant_id_id_user_id_uq": {
+          "name": "salary_slips_tenant_id_id_user_id_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "salary_slips_evidence_period_uq": {
+          "name": "salary_slips_evidence_period_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payroll_year",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payroll_month",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"salary_slips\".\"evidence\" IS NOT NULL AND \"salary_slips\".\"status\" <> 'cancelled'::salary_slip_status",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_salary_slips_employee": {
           "name": "idx_salary_slips_employee",
           "columns": [
@@ -44251,6 +44021,24 @@
       "name": "salon_commission_periods",
       "schema": "",
       "columns": {
+        "salary_basis": {
+          "name": "salary_basis",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "salary_profile_id": {
+          "name": "salary_profile_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "salary_sampled_at": {
+          "name": "salary_sampled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "tenant_id": {
           "name": "tenant_id",
           "type": "uuid",
@@ -44299,6 +44087,23 @@
       },
       "indexes": {},
       "foreignKeys": {
+        "salon_commission_periods_salary_profile_fk": {
+          "name": "salon_commission_periods_salary_profile_fk",
+          "tableFrom": "salon_commission_periods",
+          "tableTo": "employee_profiles",
+          "columnsFrom": [
+            "tenant_id",
+            "salary_profile_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "salon_commission_periods_tenant_id_tenants_id_fk": {
           "name": "salon_commission_periods_tenant_id_tenants_id_fk",
           "tableFrom": "salon_commission_periods",
@@ -44342,6 +44147,14 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "salon_commission_periods_salary_basis_chk": {
+          "name": "salon_commission_periods_salary_basis_chk",
+          "value": "\"salon_commission_periods\".\"salary_basis\" >= 0"
+        },
+        "salon_commission_periods_salary_triplet_chk": {
+          "name": "salon_commission_periods_salary_triplet_chk",
+          "value": "num_nonnulls(\"salon_commission_periods\".\"salary_basis\", \"salon_commission_periods\".\"salary_profile_id\", \"salon_commission_periods\".\"salary_sampled_at\") IN (0, 3)"
+        },
         "salon_commission_periods_currency_check": {
           "name": "salon_commission_periods_currency_check",
           "value": "\"salon_commission_periods\".\"currency\" ~ '^[A-Z]{3}$'"
@@ -44361,6 +44174,234 @@
         "salon_commission_periods_last_seq_check": {
           "name": "salon_commission_periods_last_seq_check",
           "value": "\"salon_commission_periods\".\"last_seq\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.salon_payroll_allocations": {
+      "name": "salon_payroll_allocations",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slip_id": {
+          "name": "slip_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payout_id": {
+          "name": "payout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_due": {
+          "name": "approved_due",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payable": {
+          "name": "payable",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "difference": {
+          "name": "difference",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_by": {
+          "name": "released_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "salon_payroll_allocations_open_payout_uq": {
+          "name": "salon_payroll_allocations_open_payout_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"salon_payroll_allocations\".\"released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "salon_payroll_allocations_tenant_fk": {
+          "name": "salon_payroll_allocations_tenant_fk",
+          "tableFrom": "salon_payroll_allocations",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_payroll_allocations_slip_user_fk": {
+          "name": "salon_payroll_allocations_slip_user_fk",
+          "tableFrom": "salon_payroll_allocations",
+          "tableTo": "salary_slips",
+          "columnsFrom": [
+            "tenant_id",
+            "slip_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_payroll_allocations_payout_user_fk": {
+          "name": "salon_payroll_allocations_payout_user_fk",
+          "tableFrom": "salon_payroll_allocations",
+          "tableTo": "commission_payouts",
+          "columnsFrom": [
+            "tenant_id",
+            "payout_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_payroll_allocations_user_fk": {
+          "name": "salon_payroll_allocations_user_fk",
+          "tableFrom": "salon_payroll_allocations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_payroll_allocations_created_by_fk": {
+          "name": "salon_payroll_allocations_created_by_fk",
+          "tableFrom": "salon_payroll_allocations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "created_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_payroll_allocations_released_by_fk": {
+          "name": "salon_payroll_allocations_released_by_fk",
+          "tableFrom": "salon_payroll_allocations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "released_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "salon_payroll_allocations_pkey": {
+          "name": "salon_payroll_allocations_pkey",
+          "columns": [
+            "tenant_id",
+            "slip_id",
+            "payout_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "salon_payroll_allocations_currency_chk": {
+          "name": "salon_payroll_allocations_currency_chk",
+          "value": "\"salon_payroll_allocations\".\"currency\" IN ('AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR')"
+        },
+        "salon_payroll_allocations_amounts_chk": {
+          "name": "salon_payroll_allocations_amounts_chk",
+          "value": "\"salon_payroll_allocations\".\"approved_due\" > 0 AND \"salon_payroll_allocations\".\"payable\" > 0"
+        },
+        "salon_payroll_allocations_payable_chk": {
+          "name": "salon_payroll_allocations_payable_chk",
+          "value": "\"salon_payroll_allocations\".\"payable\" = \"salon_payroll_allocations\".\"approved_due\" + \"salon_payroll_allocations\".\"difference\""
+        },
+        "salon_payroll_allocations_release_pair_chk": {
+          "name": "salon_payroll_allocations_release_pair_chk",
+          "value": "(\"salon_payroll_allocations\".\"released_at\" IS NULL AND \"salon_payroll_allocations\".\"released_by\" IS NULL) OR (\"salon_payroll_allocations\".\"released_at\" IS NOT NULL AND \"salon_payroll_allocations\".\"released_by\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

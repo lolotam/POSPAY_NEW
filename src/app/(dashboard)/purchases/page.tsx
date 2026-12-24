@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney } from '@/lib/money'
+import { purchasePaymentState } from '@/lib/purchases/balance'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -459,7 +461,8 @@ export default function PurchasesPage() {
               </div>
             ) : (
               purchaseList.map((purchase) => {
-                const status = statusConfig[purchase.status] || {
+                const { outstanding, status: paymentStatus } = purchasePaymentState(purchase, currency)
+                const status = statusConfig[paymentStatus] || {
                   label: purchase.status || 'Unknown',
                   color: 'text-gray-600',
                   bgColor: 'bg-gray-100',
@@ -468,7 +471,6 @@ export default function PurchasesPage() {
                 }
                 const isSelected = selectedIds.has(purchase.id)
                 const isLiked = likedIds.has(purchase.id)
-                const outstanding = parseFloat(purchase.total) - parseFloat(purchase.paidAmount)
 
                 return (
                   <div
@@ -524,11 +526,11 @@ export default function PurchasesPage() {
                     </div>
                     <div className="w-32 px-4 py-3 text-right">
                       <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {displayMoney(parseFloat(purchase.total), currency)}
+                        {displayMoney(purchase.total, currency)}
                       </span>
                     </div>
                     <div className="w-32 px-4 py-3 text-right">
-                      <span className={`text-sm font-medium ${outstanding > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
+                      <span className={`text-sm font-medium ${compareMoney(outstanding, '0', currency) > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
                         {displayMoney(outstanding, currency)}
                       </span>
                     </div>

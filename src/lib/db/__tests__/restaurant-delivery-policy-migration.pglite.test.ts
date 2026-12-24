@@ -10,8 +10,8 @@ import {
 import { seedRestaurantFixture } from '../test-support/restaurant-fixture'
 import { deliveryDraftConfirmationSchema } from '@/lib/validation/schemas/restaurant-delivery'
 
-const predecessor = '0185_restaurant_service_charge'
-const migration = '0186_restaurant_delivery_zones_hours'
+const predecessor = '0186_salon_payroll'
+const migration = '0187_restaurant_delivery_zones_hours'
 const newTables = [
   'restaurant_delivery_policies',
   'restaurant_delivery_areas',
@@ -21,7 +21,7 @@ const newTables = [
 const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
   entries: Array<{ idx: number; version: string; when: number; tag: string; breakpoints: boolean }>
 }
-const snapshot = JSON.parse(readFileSync('drizzle/meta/0186_snapshot.json', 'utf8')) as {
+const snapshot = JSON.parse(readFileSync('drizzle/meta/0187_snapshot.json', 'utf8')) as {
   id: string
   prevId: string
   version: string
@@ -117,13 +117,13 @@ function confirmationFor(orderId: string, orderNo: string, overrides: Record<str
   }
 }
 
-describe('migration 0186 restaurant delivery zones, fees and branch hours', () => {
+describe('migration 0187 restaurant delivery zones, fees and branch hours', () => {
   it('is journaled after its predecessor with a newer timestamp and complete snapshot', () => {
     const position = journal.entries.findIndex(entry => entry.tag === migration)
     expect(position).toBeGreaterThan(0)
     const entry = journal.entries[position]
     const previous = journal.entries[position - 1]
-    expect(entry).toMatchObject({ idx: 186, version: '7', tag: migration, breakpoints: true })
+    expect(entry).toMatchObject({ idx: 187, version: '7', tag: migration, breakpoints: true })
     expect(entry.when).toBeGreaterThan(previous.when)
     expect(previous.idx).toBe(entry.idx - 1)
     const previousSnapshot = JSON.parse(
@@ -349,7 +349,7 @@ describe('migration 0186 restaurant delivery zones, fees and branch hours', () =
     }
   }, 60_000)
 
-  it('allows converting pre-0186 non-delivery rows to delivery drafts while keeping historical delivery state immutable', async () => {
+  it('allows converting pre-0187 non-delivery rows to delivery drafts while keeping historical delivery state immutable', async () => {
     const { db, fixture, historicalId } = await seeded()
     try {
       const takeawayToDraftId = await insertOrder(db, fixture.a.tenantId, fixture.a2.branchId, 'PRE-TAKEAWAY-1', {

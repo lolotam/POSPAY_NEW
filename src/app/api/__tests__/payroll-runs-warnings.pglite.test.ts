@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock('server-only', () => ({}), { virtual: true })
 import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 // Station 1.9b: the routes of this suite refuse a scoped person before any read
@@ -71,6 +72,7 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
   logAndBroadcast: jest.fn(),
 }))
 
