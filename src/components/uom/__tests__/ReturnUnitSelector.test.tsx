@@ -851,7 +851,7 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
     await user.type(screen.getByTestId('return-qty-input-sale-line-1'), 'abc')
     await user.type(screen.getByTestId('return-qty-input-sale-line-2'), '2')
     await waitFor(() => {
-      expect(screen.getByText(invalidMessage)).toBeVisible()
+      expect(within(screen.getByTestId('return-line-sale-line-1')).getByText(invalidMessage)).toBeVisible()
       expect(screen.getByTestId('return-confirm-action')).toBeDisabled()
     })
 
@@ -871,7 +871,7 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
       expect(line1Input.value).toBe('')
       expect(line1Input).toBeDisabled()
       expect(line1Input).not.toHaveAttribute('aria-invalid', 'true')
-      expect(screen.queryByText(invalidMessage)).toBeNull()
+      expect(within(screen.getByTestId('return-unit-selector')).queryByText(invalidMessage)).toBeNull()
       expect(screen.getByTestId('return-preview-total')).toHaveTextContent('0.700')
       expect(screen.getByTestId('return-confirm-action')).toBeEnabled()
     })
@@ -1020,7 +1020,7 @@ describe('US4 FR-050/FR-051/FR-052 ReturnUnitSelector', () => {
     const qtyInput = screen.getByTestId('return-qty-input-sale-line-1')
     const invalidMessage = 'Enter a positive quantity with up to 6 decimal places.'
     const assertInvalidField = () => {
-      const error = screen.getByText(invalidMessage)
+      const error = within(screen.getByTestId('return-line-sale-line-1')).getByText(invalidMessage)
       expect(error).toBeVisible()
       const describedBy = qtyInput.getAttribute('aria-describedby') ?? ''
       expect(describedBy.trim().length).toBeGreaterThan(0)
