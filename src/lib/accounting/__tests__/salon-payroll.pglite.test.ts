@@ -36,6 +36,7 @@ import {
   postSalonPayrollRun,
   reverseSalonPayrollRunPosting,
   type SalonPayrollPostingInput,
+  type SalonPayrollPostingLineInput,
   type SalonPayrollPostingOutcome,
 } from '@/lib/accounting/salon-payroll'
 import {
@@ -270,7 +271,7 @@ function quickstartNonzeroInput(
   // Quickstart Checks 11-12 KWD numbers:
   // Basic 300.000, absence -10.000, unpaid -10.000, OT +1.250, commission +25.000 -> gross 306.250
   // Statutory deduction 6.000, employer contribution 3.000, advance instalment 15.000 -> net 285.250
-  const lines: SalonPayrollPostingInput['slips'][number]['lines'] = [
+  const lines: SalonPayrollPostingLineInput[] = [
     {
       abbreviation: 'BASIC',
       componentName: 'Basic Pay',
