@@ -6,6 +6,7 @@ import { accountingSettings, paymentEntries, paymentLedger, paymentSchedules, sa
 import { and, eq, sql } from 'drizzle-orm'
 import { assertRowFoundInScope, type BranchScope } from '@/lib/branches/scope'
 import { percentOf, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { applyPurchasePayment } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { isKnet } from './knet-method'
 import { toAmountText } from '@/lib/utils/round'
@@ -244,13 +245,26 @@ export async function postPaymentEntryToGL(
  */
 export async function updateInvoiceOutstanding(
   tx: DbOrTx,
-  references: PaymentEntryData['references'],
+  references: ReadonlyArray<{
+    referenceType: string
+    referenceId: string
+    allocatedAmount: string
+    paymentScheduleId?: string | null
+  }>,
   currency: string,
   options: { tenantId: string; scope: BranchScope }
 ): Promise<Map<string, string>> {
   const branchByReference = new Map<string, string>()
   for (const ref of references) {
-    const allocated = toDbAmount(toAmountText(ref.allocatedAmount), currency, { integerDigits: 13 })
+    let targetPurchase: {
+      id: string
+      branchId: string
+      total: string
+      paidAmount: string
+      status: string
+      isReturn: boolean
+    } | undefined
+    const allocated = toDbAmount(ref.allocatedAmount, currency, { integerDigits: 13 })
 
     // Station 1.9, K6: the branch of every invoice the allocation belongs to
     // is read in this transaction and checked, so a scoped person never writes
@@ -278,8 +292,8 @@ export async function updateInvoiceOutstanding(
         assertRowFoundInScope(options.scope, targetSale)
         if (targetSale.branchId) branchByReference.set(ref.referenceId, targetSale.branchId)
       } else if (ref.referenceType === 'purchase') {
-        const [targetPurchase] = await tx
-          .select({ id: purchases.id, branchId: purchases.branchId })
+        const [purchaseRow] = await tx
+          .select({ id: purchases.id, branchId: purchases.branchId, total: purchases.total, paidAmount: purchases.paidAmount, status: purchases.status, isReturn: purchases.isReturn })
           .from(purchases)
           .where(and(
             eq(purchases.id, ref.referenceId),
@@ -287,8 +301,9 @@ export async function updateInvoiceOutstanding(
           ))
           .limit(1)
 
-        assertRowFoundInScope(options.scope, targetPurchase)
-        if (targetPurchase.branchId) branchByReference.set(ref.referenceId, targetPurchase.branchId)
+        assertRowFoundInScope(options.scope, purchaseRow)
+        if (purchaseRow.branchId) branchByReference.set(ref.referenceId, purchaseRow.branchId)
+        targetPurchase = purchaseRow
       }
     }
 
@@ -301,17 +316,26 @@ export async function updateInvoiceOutstanding(
           WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
           ELSE ${sales.status}
         END`,
-      }).where(eq(sales.id, ref.referenceId))
-    } else if (ref.referenceType === 'purchase') {
+      }).where(and(eq(sales.tenantId, options.tenantId), eq(sales.id, ref.referenceId)))
+    } else if (ref.referenceType === 'purchase' && targetPurchase) {
       // Update purchase paidAmount
+      //
+      // The row is already locked FOR UPDATE by the caller (the submit route
+      // locks the whole batch before this helper runs), and the money is
+      // computed from the one row the scope check above read, so the decision
+      // is made on the state that read answered with.
+
+      // The paid amount and the status are computed with the money helpers,
+      // not with SQL CASE text: the comparison rounds every operand to the
+      // minor units of the currency, so a purchase with three historic
+      // decimals is marked paid exactly when its rounded balance reaches
+      // zero, and a paid amount that lands on the whole total is not left
+      // 'partial' over a fils the currency cannot express.
+      const { paidAmount: nextPaid, status: nextStatus } = applyPurchasePayment(targetPurchase, allocated, currency)
       await tx.update(purchases).set({
-        paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
-        status: sql`CASE
-          WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) >= CAST(${purchases.total} AS numeric) THEN 'paid'
-          WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
-          ELSE ${purchases.status}
-        END`,
-      }).where(eq(purchases.id, ref.referenceId))
+        paidAmount: nextPaid,
+        status: nextStatus,
+      }).where(and(eq(purchases.tenantId, options.tenantId), eq(purchases.id, ref.referenceId)))
     }
 
     // Update payment schedule if linked
@@ -324,7 +348,7 @@ export async function updateInvoiceOutstanding(
           WHEN CAST(CAST(${paymentSchedules.paidAmount} AS numeric) + ${allocated} AS numeric(16,3)) > 0 THEN 'partly_paid'
           ELSE ${paymentSchedules.status}
         END`,
-      }).where(eq(paymentSchedules.id, ref.paymentScheduleId))
+      }).where(and(eq(paymentSchedules.tenantId, options.tenantId), eq(paymentSchedules.id, ref.paymentScheduleId)))
     }
   }
   return branchByReference

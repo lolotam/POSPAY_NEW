@@ -6,6 +6,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { paymentEntries, paymentEntryReferences, paymentSchedules, sales, purchases, paymentLedger } from '@/lib/db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
+import { reversePurchasePayment } from '@/lib/purchases/balance'
+import { addMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { validateBody } from '@/lib/validation'
@@ -42,6 +45,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (denied) return denied
 
     const tenantId = session.user.tenantId
+    const currency = await getTenantCurrency(tx, tenantId)
 
     const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('update')
     if (!entry) return NextResponse.json({ error: 'Payment entry not found' }, { status: 404 })
@@ -103,6 +107,34 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // the cancellation of a payment entry takes them in the same order.
     await lockInvoiceExposure(tx, tenantId, saleReferenceIds)
 
+    // The purchases the entry was allocated to are locked in ONE reading,
+    // ordered parent-before-return (a purchase locks before its return
+    // against it), like the submit route locks them (sales -> purchases ->
+    // GL), so a cancellation and a submission of two entries that touch the
+    // same purchases never deadlock, and the money of every purchase is read
+    // once, before anything is reversed.
+    const lockedPurchases = new Map<string, {
+      id: string
+      branchId: string
+      total: string
+      paidAmount: string
+      status: string
+      isReturn: boolean
+    }>()
+    if (purchaseReferenceIds.length > 0) {
+      const lockedRows = await tx
+        .select({ id: purchases.id, branchId: purchases.branchId, total: purchases.total, paidAmount: purchases.paidAmount, status: purchases.status, isReturn: purchases.isReturn })
+        .from(purchases)
+        .where(and(eq(purchases.tenantId, tenantId), inArray(purchases.id, [...new Set(purchaseReferenceIds)])))
+        .orderBy(
+          sql`COALESCE(${purchases.returnAgainst}, ${purchases.id})`,
+          sql`(${purchases.returnAgainst} IS NOT NULL)`,
+          purchases.id,
+        )
+        .for('update')
+      for (const row of lockedRows) lockedPurchases.set(row.id.toLowerCase(), row)
+    }
+
     // 1. Reverse GL entries
     await reverseGLEntries(tx, tenantId, 'payment_entry', id, entry.postingDate)
 
@@ -123,6 +155,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // The branch of every invoice the entry is allocated to, so the broadcast
     // of the invoice carries the branch of the row it is about.
     const branchByReference = new Map<string, string>()
+    const purchaseReversals = new Map<string, string>()
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
         const [targetSale] = await tx
@@ -147,27 +180,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           END`,
         }).where(and(eq(sales.tenantId, tenantId), eq(sales.id, ref.referenceId)))
       } else if (ref.referenceType === 'purchase') {
-        const [targetPurchase] = await tx
-          .select({ id: purchases.id, branchId: purchases.branchId })
-          .from(purchases)
-          .where(and(
-            eq(purchases.id, ref.referenceId),
-            eq(purchases.tenantId, tenantId),
-          ))
-          .limit(1)
+        const lockedPurchase = lockedPurchases.get(ref.referenceId.toLowerCase())
 
-        assertRowFoundInScope(branchScope, targetPurchase)
+        assertRowFoundInScope(branchScope, lockedPurchase)
 
-        branchByReference.set(ref.referenceId, targetPurchase.branchId)
+        branchByReference.set(ref.referenceId, lockedPurchase.branchId)
 
-        await tx.update(purchases).set({
-          paidAmount: sql`CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
-          status: sql`CASE
-            WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) <= 0 THEN 'pending'
-            WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) < CAST(${purchases.total} AS numeric) THEN 'partial'
-            ELSE ${purchases.status}
-          END`,
-        }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, ref.referenceId)))
+        // The reversal subtracts exactly the amount that was allocated,
+        // rounded to the decimals of the currency, and floors the result at
+        // zero. The status is computed with the same money helpers the submit
+        // route uses, so a historic row with three decimals is not left
+        // 'paid' over a fils the currency cannot express, and a cancelled or
+        // draft purchase keeps its status. The allocations of every purchase
+        // are accumulated at three decimals and applied once after the loop,
+        // so two references of the same purchase in one cancellation reverse
+        // cumulatively without rounding each reference before subtracting.
+        const key = ref.referenceId.toLowerCase()
+        purchaseReversals.set(key, addMoney(purchaseReversals.get(key) ?? '0', ref.allocatedAmount, 'KWD'))
       }
 
       // Reverse payment schedule updates
@@ -181,6 +210,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           END`,
         }).where(and(eq(paymentSchedules.tenantId, tenantId), eq(paymentSchedules.id, ref.paymentScheduleId)))
       }
+    }
+
+    for (const [purchaseKey, totalAllocated] of purchaseReversals) {
+      const lockedPurchase = lockedPurchases.get(purchaseKey)
+      if (!lockedPurchase) continue
+      const { paidAmount: nextPaid, status: nextStatus } = reversePurchasePayment(
+        lockedPurchase,
+        totalAllocated,
+        currency,
+      )
+      await tx.update(purchases).set({
+        paidAmount: nextPaid,
+        status: nextStatus,
+      }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, lockedPurchase.id)))
+      lockedPurchase.paidAmount = nextPaid
+      lockedPurchase.status = nextStatus
     }
 
     // 3. Delete payment ledger entries for this PE

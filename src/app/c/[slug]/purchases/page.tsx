@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { compareMoney, subMoney } from '@/lib/money'
+import { compareMoney } from '@/lib/money'
+import { purchasePaymentState } from '@/lib/purchases/balance'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -503,7 +504,8 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
               </div>
             ) : (
               purchaseList.map((purchase) => {
-                const status = statusConfig[purchase.status] || {
+                const { outstanding, status: paymentStatus } = purchasePaymentState(purchase, currency)
+                const status = statusConfig[paymentStatus] || {
                   label: purchase.status || t('common.unknown'),
                   color: 'text-pp-fg-soft',
                   bgColor: 'bg-pp-surface-2',
@@ -512,10 +514,6 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
                 }
                 const isSelected = selectedIds.has(purchase.id)
                 const isLiked = likedIds.has(purchase.id)
-                // The amount that is still due is the difference of the server:
-                // the total and the paid amount of the invoice, at the decimals
-                // of the currency of the tenant.
-                const outstanding = subMoney(purchase.total, purchase.paidAmount, currency)
 
                 return (
                   <div

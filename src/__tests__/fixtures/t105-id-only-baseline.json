@@ -171,7 +171,6 @@
   "app/api/vehicles/[id]/route.ts": 5,
   "app/api/vehicles/[id]/service-history/route.ts": 1,
   "app/api/vehicles/route.ts": 1,
-  "lib/accounting/payment-entry.ts": 3,
   "lib/ai/error-logger.ts": 1,
   "lib/api/attachment-handler.ts": 1,
   "lib/auth/index.ts": 3,

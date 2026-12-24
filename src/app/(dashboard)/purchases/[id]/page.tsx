@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -13,7 +13,8 @@ import {
 } from 'lucide-react'
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
-import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, sumMoney } from '@/lib/money'
+import { purchasePaymentState } from '@/lib/purchases/balance'
 import { parseConversionFactor } from '@/lib/uom/decimal'
 import { convertToBaseExact, formatBaseQuantity, parseQuantity, requireInventoryQuantity } from '@/lib/uom/quantity'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
@@ -802,7 +803,6 @@ export default function PurchaseDetailPage() {
   // Build payment entry URL for navigation
   function getPaymentEntryUrl() {
     if (!purchase) return ''
-    const remaining = subMoney(purchase.total, computedTotalPaid, currency)
     const params = new URLSearchParams({
       paymentType: 'pay',
       partyType: 'supplier',
@@ -810,7 +810,7 @@ export default function PurchaseDetailPage() {
       partyName: purchase.supplierName || '',
       referenceType: 'purchase',
       referenceId: purchase.id,
-      amount: String(Math.max(0, moneyNumber(remaining, currency))),
+      amount: balance,
       returnUrl: `/c/${tenantSlug}/purchases/${purchase.id}`,
     })
     return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
@@ -1116,43 +1116,34 @@ export default function PurchaseDetailPage() {
     return <div className="text-center py-8 text-pp-fg-muted">{t('purchases.detail.notFound')}</div>
   }
 
+  // Read both amounts from the invoice even while its payment history is loading.
+  const { outstanding: balance, status: paymentStatus } = purchasePaymentState(purchase, currency)
+  // When the person sees only some branches (scopePartial), the paid total
+  // shown under "Total Paid in your branches" is the sum of the payments
+  // visible to those branches: direct payments, payment entry allocations and
+  // journal entry allocations — not the invoice-wide paidAmount.
+  const scopedTotalPaid = addMoney(
+    addMoney(
+      sumMoney((purchase.payments || []).map((payment) => payment.amount), currency),
+      sumMoney(paymentEntriesData.map((entry) => entry.allocatedAmount), currency),
+      currency,
+    ),
+    sumMoney(jeAllocationsData.map((allocation) => allocation.allocatedAmount), currency),
+    currency,
+  )
   const isDraft = purchase.status === 'draft'
   const isPending = purchase.status === 'pending'
-  const isPartial = purchase.status === 'partial'
-  const isPaid = purchase.status === 'paid'
+  const isPartial = paymentStatus === 'partial'
+  const isPaid = paymentStatus === 'paid'
   const isCancelled = purchase.status === 'cancelled'
   const canEdit = isDraft
   // A PO-linked draft edits its lines only through receipt claims: no add
   // row, no row delete, and no repricing of a receipt-backed line.
   const isPoLinkedDraft = Boolean(purchase.purchaseOrderId)
   const canSubmit = isDraft && !hasUnsavedChanges && editingItems.length > 0
-  const canCancel = (isDraft || isPending || isPartial) && !isCancelled
+  const canCancel = (isDraft || isPending || purchase.status === 'partial') && !isCancelled
 
-  // Compute totalPaid from actual payment records (source of truth) instead of
-  // trusting denormalized paidAmount, which can drift from double-submits or
-  // cancelled payment entries that don't reverse properly.
-  // The amount that was paid is the sum of the payments and of the
-  // allocations, at the decimals of the currency: the same sum the server
-  // keeps in the column of the paid amount of the invoice.
-  const directPaymentsTotal = sumMoney(
-    (purchase.payments || []).map((payment) => payment.amount),
-    currency,
-  )
-  const peAllocatedTotal = sumMoney(
-    paymentEntriesData.map((entry) => entry.allocatedAmount),
-    currency,
-  )
-  const jeAllocatedTotal = sumMoney(
-    jeAllocationsData.map((allocation) => allocation.allocatedAmount),
-    currency,
-  )
-  const computedTotalPaid = addMoney(
-    addMoney(directPaymentsTotal, peAllocatedTotal, currency),
-    jeAllocatedTotal,
-    currency,
-  )
-  const balance = subMoney(purchase.total, computedTotalPaid, currency)
-  const status = statusConfig[purchase.status] || statusConfig.draft
+  const status = statusConfig[paymentStatus] || statusConfig.draft
 
   return (
     <div className="min-h-dvh bg-pp-surface-2 -m-5">
@@ -1336,7 +1327,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || compareMoney(balance, '0', currency) <= 0}
+                disabled={saving || purchase.isReturn || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1363,7 +1354,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || compareMoney(balance, '0', currency) <= 0}
+                disabled={saving || purchase.isReturn || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1851,7 +1842,7 @@ export default function PurchaseDetailPage() {
                   <hr className="border-pp-border" />
                   <div className="flex justify-between text-sm">
                     <span className="text-pp-fg-muted">{scopePartial ? t('common.totalPaidInYourBranches') : t('common.totalPaid')}</span>
-                    <span className="font-medium text-pp-success"><bdi>{formatting.formatMoney(computedTotalPaid, { symbol: false })}</bdi></span>
+                    <span className="font-medium text-pp-success"><bdi>{formatting.formatMoney(scopePartial ? scopedTotalPaid : purchase.paidAmount, { symbol: false })}</bdi></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="font-semibold">{t('common.outstanding')}</span>
@@ -2045,7 +2036,7 @@ export default function PurchaseDetailPage() {
           purchase={{
             purchaseNo: purchase.purchaseNo,
             purchaseOrderNo: purchase.purchaseOrderNo,
-            status: purchase.status,
+            status: paymentStatus,
             supplierName: purchase.supplierName,
             warehouseName: purchase.warehouseName,
             supplierInvoiceNo: purchase.supplierInvoiceNo,
@@ -2054,7 +2045,7 @@ export default function PurchaseDetailPage() {
             subtotal: purchase.subtotal,
             taxAmount: purchase.taxAmount,
             total: purchase.total,
-            paidAmount: String(computedTotalPaid),
+            paidAmount: purchase.paidAmount,
             notes: purchase.notes,
             isReturn: purchase.isReturn,
             createdByName: purchase.createdByName,

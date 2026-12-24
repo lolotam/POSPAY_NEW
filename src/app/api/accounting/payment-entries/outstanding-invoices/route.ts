@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences, refunds } from '@/lib/db/schema'
 import { eq, and, inArray, sql, ne } from 'drizzle-orm'
 import { absMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { purchaseBalanceDue } from '@/lib/purchases/balance'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
@@ -204,6 +205,7 @@ export async function GET(request: NextRequest) {
         })
           .from(purchases)
           .where(and(
+            eq(purchases.tenantId, session.user.tenantId),
             eq(purchases.supplierId, partyId),
             ne(purchases.status, 'cancelled'),
             ne(purchases.status, 'draft'),
@@ -212,6 +214,8 @@ export async function GET(request: NextRequest) {
           ))
 
         for (const purchase of outstandingPurchases) {
+          const due = purchaseBalanceDue(purchase, currency)
+          if (compareMoney(due, '0', currency) <= 0) continue
           invoices.push({
             referenceType: 'purchase',
             referenceId: purchase.id,
@@ -219,40 +223,13 @@ export async function GET(request: NextRequest) {
             postingDate: new Date(purchase.createdAt).toISOString().split('T')[0],
             totalAmount: moneyNumber(purchase.total, currency),
             paidAmount: moneyNumber(purchase.paidAmount, currency),
-            outstandingAmount: moneyNumber(subMoney(purchase.total, purchase.paidAmount, currency), currency),
+            outstandingAmount: moneyNumber(due, currency),
           })
         }
 
-        // Purchase returns (debit notes) - unrefunded returns as negative
-        const purchaseReturns = await db.select({
-          id: purchases.id,
-          purchaseNo: purchases.purchaseNo,
-          createdAt: purchases.createdAt,
-          total: purchases.total,
-          paidAmount: purchases.paidAmount,
-        })
-          .from(purchases)
-          .where(and(
-            eq(purchases.supplierId, partyId),
-            ne(purchases.status, 'cancelled'),
-            eq(purchases.isReturn, true),
-            sql`CAST(${purchases.paidAmount} AS numeric) < CAST(${purchases.total} AS numeric)`,
-          ))
-
-        for (const ret of purchaseReturns) {
-          const unrefunded = subMoney(ret.total, ret.paidAmount, currency)
-          if (Number(unrefunded) > 0) {
-            invoices.push({
-              referenceType: 'purchase',
-              referenceId: ret.id,
-              referenceNumber: `${ret.purchaseNo} (Return)`,
-              postingDate: new Date(ret.createdAt).toISOString().split('T')[0],
-              totalAmount: moneyNumber(subMoney('0', ret.total, currency), currency),
-              paidAmount: moneyNumber(subMoney('0', ret.paidAmount, currency), currency),
-              outstandingAmount: moneyNumber(subMoney('0', unrefunded, currency), currency),
-            })
-          }
-        }
+        // Purchase returns are debit notes (like sales returns) and cannot be
+        // settled through supplier `pay` payment entries (which would post
+        // `Dr Payable / Cr Bank`), so they are not listed as payable.
       }
 
       // Journal entries with party (receivables/payables)

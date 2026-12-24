@@ -2,9 +2,10 @@ import { lockInvoiceExposure } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, sales } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
-import { addMoney, compareMoney, roundMoney } from '@/lib/money'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales } from '@/lib/db/schema'
+import { purchaseOverpayment } from '@/lib/purchases/balance'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { addMoney, compareMoney, hasExcessPrecision, roundMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -59,6 +60,29 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Fetch references and deductions
     const references = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.paymentEntryId, id)))
     const deductions = await tx.select().from(paymentEntryDeductions).where(and(eq(paymentEntryDeductions.tenantId, tenantId), eq(paymentEntryDeductions.paymentEntryId, id)))
+
+    // Reject historic draft entries carrying sub-currency decimals (e.g.
+    // 1.005 SAR) before locking sales/purchases or posting GL, matching
+    // POST /api/accounting/payment-entries and reconcile, so GL,
+    // payment_ledger, invoice paidAmount, cancel, and unreconcile always
+    // post and reverse the exact same amount without rounding drift.
+    if (hasExcessPrecision([
+      entry.paidAmount,
+      entry.receivedAmount,
+      entry.totalAllocatedAmount,
+      entry.unallocatedAmount,
+      entry.writeOffAmount,
+      ...references.map((r) => r.allocatedAmount),
+      ...deductions.map((d) => d.amount),
+    ], currency)) {
+      return NextResponse.json(
+        {
+          error: 'Payment entry amounts must have at most the decimals of the currency',
+          code: 'MONEY_INPUT',
+        },
+        { status: 400 },
+      )
+    }
 
     // Fetch accounting config for payment ledger
     const [settings] = await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId, tenantId)).limit(1)
@@ -179,13 +203,62 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
     }
 
+    // Lock purchases and check the whole draft against each live balance.
+    //
+    // The ids of the references are lower-cased before they are merged and
+    // sorted, so two references that differ only in the case of the id can
+    // never bypass the balance check, and the allocations of the draft are
+    // summed per purchase. The rows are locked in ONE reading ordered
+    // parent-before-return (a purchase locks before its return against it),
+    // like the purchase route locks them, so two submits that touch the same
+    // purchases take the locks in the same order and cannot deadlock.
+    const byPurchase = new Map<string, string>()
+    for (const ref of references) {
+      if (ref.referenceType !== 'purchase') continue
+      const key = ref.referenceId.toLowerCase()
+      const previous = byPurchase.get(key) ?? '0'
+      byPurchase.set(key, addMoney(previous, ref.allocatedAmount, currency))
+    }
+    const purchaseIds = [...new Set(
+      references.filter((ref) => ref.referenceType === 'purchase').map((ref) => ref.referenceId),
+    )]
+    const lockedPurchases = new Map<string, {
+      id: string
+      branchId: string
+      total: string
+      paidAmount: string
+      status: string
+      isReturn: boolean
+    }>()
+    if (purchaseIds.length > 0) {
+      const lockedRows = await tx.select({
+        id: purchases.id, branchId: purchases.branchId, total: purchases.total, paidAmount: purchases.paidAmount, status: purchases.status, isReturn: purchases.isReturn,
+      }).from(purchases).where(and(eq(purchases.tenantId, tenantId), inArray(purchases.id, purchaseIds)))
+        .orderBy(
+          sql`COALESCE(${purchases.returnAgainst}, ${purchases.id})`,
+          sql`(${purchases.returnAgainst} IS NOT NULL)`,
+          purchases.id,
+        )
+        .for('update')
+      for (const row of lockedRows) lockedPurchases.set(row.id.toLowerCase(), row)
+    }
+    for (const [purchaseId, amount] of [...byPurchase].sort(([a], [b]) => a.localeCompare(b))) {
+      const purchase = lockedPurchases.get(purchaseId)
+      assertRowFoundInScope(COMPANY_SCOPE, purchase)
+      if (purchase.isReturn || purchase.status === 'draft' || purchase.status === 'cancelled') {
+        return NextResponse.json({ error: 'Purchase is not payable', code: 'PURCHASE_NOT_PAYABLE' }, { status: 400 })
+      }
+      const excess = purchaseOverpayment(purchase, amount, currency)
+      if (excess) return NextResponse.json(excess, { status: 400 })
+    }
+
     // 1. Create GL entries
     await postPaymentEntryToGL(tx, data, currency)
 
     // 2. Update invoice outstanding amounts
     let branchByReference = new Map<string, string>()
     if (references.length > 0) {
-      branchByReference = await updateInvoiceOutstanding(tx, data.references, currency, {
+      branchByReference = await updateInvoiceOutstanding(tx, references, currency, {
         tenantId: session.user.tenantId,
         scope: scopeOf(session),
       })
