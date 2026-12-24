@@ -1,7 +1,8 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
-import { compareMoney, subMoney } from '@/lib/money'
+import { compareMoney } from '@/lib/money'
+import { purchaseBalanceDue } from '@/lib/purchases/balance'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { quantityText, usePrintDocument } from './document-labels'
 
@@ -96,15 +97,8 @@ export function PurchaseInvoiceTemplate({
   const formatQuantity = (value: string) =>
     formatting.formatQuantity(quantityText(value))
 
-  /**
-   * The balance of the invoice.
-   *
-   * The payments route normalizes each stored amount to the currency's
-   * minor unit before subtracting. Apply the same order before display.
-   */
-  const totalAmount = subMoney(purchase.total, '0', currency)
-  const paidAmount = subMoney(purchase.paidAmount, '0', currency)
-  const balanceDue = subMoney(totalAmount, paidAmount, currency)
+  /** The balance of the invoice, at the decimals of the currency. */
+  const balanceDue = purchaseBalanceDue(purchase, currency)
   const hasBalance = compareMoney(balanceDue, '0', currency) > 0
 
   return (

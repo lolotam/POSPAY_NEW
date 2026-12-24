@@ -18,7 +18,7 @@ import { checkPurchaseAnomalies } from '@/lib/ai/anomaly-detector'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { purchasesListSchema, createPurchaseSchema } from '@/lib/validation/schemas/purchases'
-import { addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, currencyDecimals, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { assertStampsAgree, branchOfWarehouse } from '@/lib/branches/writers'
@@ -60,7 +60,16 @@ export async function GET(request: NextRequest) {
         )
       }
 
-      if (status) {
+      if (status === 'paid' || status === 'partial') {
+        const scale = currencyDecimals(await getTenantCurrency(db, session.user.tenantId))
+        const hasBalanceDue = sql`ROUND(CAST(${purchases.total} AS numeric), ${sql.raw(String(scale))}) > ROUND(CAST(${purchases.paidAmount} AS numeric), ${sql.raw(String(scale))})`
+        const settledBalance = sql`ROUND(CAST(${purchases.total} AS numeric), ${sql.raw(String(scale))}) <= ROUND(CAST(${purchases.paidAmount} AS numeric), ${sql.raw(String(scale))})`
+        if (status === 'paid') {
+          conditions.push(and(eq(purchases.status, 'paid'), settledBalance)!)
+        } else {
+          conditions.push(or(eq(purchases.status, 'partial'), and(eq(purchases.status, 'paid'), hasBalanceDue))!)
+        }
+      } else if (status) {
         conditions.push(eq(purchases.status, status))
       }
 
