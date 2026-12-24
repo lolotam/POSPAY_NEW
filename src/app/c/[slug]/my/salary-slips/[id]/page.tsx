@@ -98,8 +98,12 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
   }
 
   const currency = slip.currency || companyCurrency
-  const earnings = slip.components.filter((c) => c.componentType === 'earning' && !c.isPayableByEmployer)
-  const deductions = slip.components.filter((c) => c.componentType === 'deduction' && !c.isPayableByEmployer)
+  const earnings = slip.components.filter(
+    (c) => c.componentType === 'earning' && !c.isPayableByEmployer && !c.doNotIncludeInTotal,
+  )
+  const deductions = slip.components.filter(
+    (c) => c.componentType === 'deduction' && !c.isPayableByEmployer && !c.doNotIncludeInTotal,
+  )
   const employerContributions = slip.components.filter((c) => c.isPayableByEmployer)
   const adjustments = slip.adjustments
   const hasAbsenceReduction = Number(adjustments.absenceReduction) !== 0

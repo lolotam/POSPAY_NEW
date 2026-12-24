@@ -244,6 +244,30 @@ function isNonZeroMoney(value: string, currency: string): boolean {
   }
 }
 
+export function selectPayslipTableComponents(
+  components: ReadonlyArray<PayslipComponentProjection>,
+): {
+  earnings: PayslipComponentProjection[]
+  deductions: PayslipComponentProjection[]
+  employerContributions: PayslipComponentProjection[]
+} {
+  return {
+    earnings: components.filter(
+      (component) =>
+        component.componentType === 'earning' &&
+        !component.isPayableByEmployer &&
+        !component.doNotIncludeInTotal,
+    ),
+    deductions: components.filter(
+      (component) =>
+        component.componentType === 'deduction' &&
+        !component.isPayableByEmployer &&
+        !component.doNotIncludeInTotal,
+    ),
+    employerContributions: components.filter((component) => component.isPayableByEmployer),
+  }
+}
+
 class PayslipRenderer {
   private readonly doc: PDFKit.PDFDocument
   private readonly projection: PayslipProjection
@@ -803,8 +827,11 @@ class PayslipRenderer {
     const { projection, labels } = this
     const currency = projection.currency
 
-    const earningsRows: TableRow[] = projection.components
-      .filter((component) => component.componentType === 'earning' && !component.isPayableByEmployer)
+    const { earnings, deductions, employerContributions } = selectPayslipTableComponents(
+      projection.components,
+    )
+
+    const earningsRows: TableRow[] = earnings
       .map((component) => ({
         name: this.componentName(component),
         abbreviation: component.abbreviation,
@@ -824,8 +851,7 @@ class PayslipRenderer {
       amount: moneyText(projection.grossPay, currency),
     })
 
-    const deductionRows: TableRow[] = projection.components
-      .filter((component) => component.componentType === 'deduction' && !component.isPayableByEmployer)
+    const deductionRows: TableRow[] = deductions
       .map((component) => ({
         name: this.componentName(component),
         abbreviation: component.abbreviation,
@@ -855,8 +881,7 @@ class PayslipRenderer {
       amountColor: '#b91c1c',
     })
 
-    const employerRows: TableRow[] = projection.components
-      .filter((component) => component.isPayableByEmployer)
+    const employerRows: TableRow[] = employerContributions
       .map((component) => ({
         name: this.componentName(component),
         abbreviation: component.abbreviation,

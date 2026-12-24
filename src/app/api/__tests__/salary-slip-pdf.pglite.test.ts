@@ -7,6 +7,7 @@ import { NextRequest } from 'next/server'
 import type { Company } from '@/lib/attendance/test-support/fixtures'
 import { authWithCompany } from '@/lib/auth'
 import { seedSupportEmployees } from '@/lib/payroll/test-support/fixtures'
+import type { PayslipComponentProjection } from '@/lib/payroll/payslip'
 import * as pdfMod from '@/lib/payroll/pdf'
 import { GET as listMySlips } from '../my/salary-slips/route'
 import { GET as getMySlip } from '../my/salary-slips/[id]/route'
@@ -494,7 +495,7 @@ const seedQuickstartSlip = async (
          abbreviation, formula_used, amount, is_statutory, do_not_include_in_total,
          is_payable_by_employer, sort_order
        ) values (
-         $1, $2, $3, 'earning', $4, null, '0.000', false, true, false, $5
+         $1, $2, $3, 'earning', $4, null, '0.000', false, false, false, $5
        )`,
       [c.tenantId, slipId, label, `EX${i}`, 10 + i],
     )
@@ -1119,6 +1120,101 @@ describe('Slice 5: My salary slips projection & PDF downloads (032 T036–T037 /
     const bytes = Buffer.from(await res.arrayBuffer())
     expectValidEmbeddedPdf(bytes)
     expect(countPdfPages(bytes)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('omits informational (doNotIncludeInTotal, non-employer) components from payslip PDF tables', async () => {
+    const basic: PayslipComponentProjection = {
+      componentName: 'Basic Salary',
+      componentType: 'earning',
+      abbreviation: 'BASIC',
+      amount: '300.000',
+      isStatutory: false,
+      doNotIncludeInTotal: false,
+      isPayableByEmployer: false,
+      sortOrder: 1,
+    }
+    const infoEarning: PayslipComponentProjection = {
+      componentName: 'Informational Bonus',
+      componentType: 'earning',
+      abbreviation: 'INFO_EARN',
+      amount: '50.000',
+      isStatutory: false,
+      doNotIncludeInTotal: true,
+      isPayableByEmployer: false,
+      sortOrder: 2,
+    }
+    const employeeSocSec: PayslipComponentProjection = {
+      componentName: 'Social Security Employee',
+      componentType: 'deduction',
+      abbreviation: 'GOSI_EMP',
+      amount: '6.000',
+      isStatutory: true,
+      doNotIncludeInTotal: false,
+      isPayableByEmployer: false,
+      sortOrder: 3,
+    }
+    const infoDeduction: PayslipComponentProjection = {
+      componentName: 'Informational Deduction',
+      componentType: 'deduction',
+      abbreviation: 'INFO_DED',
+      amount: '12.000',
+      isStatutory: false,
+      doNotIncludeInTotal: true,
+      isPayableByEmployer: false,
+      sortOrder: 4,
+    }
+    const employerSocSec: PayslipComponentProjection = {
+      componentName: 'Social Security Employer',
+      componentType: 'deduction',
+      abbreviation: 'GOSI_ER',
+      amount: '3.000',
+      isStatutory: true,
+      doNotIncludeInTotal: true,
+      isPayableByEmployer: true,
+      sortOrder: 5,
+    }
+
+    expect(
+      pdfMod.selectPayslipTableComponents([
+        basic,
+        infoEarning,
+        employeeSocSec,
+        infoDeduction,
+        employerSocSec,
+      ]),
+    ).toEqual({
+      earnings: [basic],
+      deductions: [employeeSocSec],
+      employerContributions: [employerSocSec],
+    })
+
+    const emp = await seedEmployee(fixture.a, { fullName: 'Laila Informational' })
+    const seeded = await seedQuickstartSlip(fixture.a, emp, { status: 'submitted' })
+
+    for (let i = 1; i <= 36; i += 1) {
+      const componentType = i % 2 === 0 ? 'deduction' : 'earning'
+      await q(
+        fixture.a,
+        `insert into salary_slip_components (
+           tenant_id, salary_slip_id, component_name, component_type,
+           abbreviation, formula_used, amount, is_statutory, do_not_include_in_total,
+           is_payable_by_employer, sort_order
+         ) values (
+           $1, $2, $3, $4, $5, null, '10.000', false, true, false, $6
+         )`,
+        [fixture.a.tenantId, seeded.slipId, `Informational Line ${i}`, componentType, `INFO${i}`, 100 + i],
+      )
+    }
+
+    asUser(fixture.a, emp.userId, 'cashier')
+    const res = await getMySlipPdf(
+      makeGetReq(`https://example.test/api/my/salary-slips/${seeded.slipId}/pdf?locale=en`),
+      params(seeded.slipId),
+    )
+    expectPdfHeaders(res, `payslip-${seeded.slipNo}-en.pdf`)
+    const bytes = Buffer.from(await res.arrayBuffer())
+    expectValidEmbeddedPdf(bytes)
+    expect(countPdfPages(bytes)).toBe(1)
   })
 
   it('fails closed with 500 PDF_GENERATION_FAILED JSON and zero %PDF- bytes on renderer failure', async () => {

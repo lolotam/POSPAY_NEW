@@ -209,6 +209,26 @@ function makeMyQuickstartSlip(locale: Locale): MySalarySlipDetail {
         isPayableByEmployer: true,
         sortOrder: 3,
       },
+      {
+        componentName: 'Informational Bonus',
+        componentType: 'earning',
+        abbreviation: 'INFO_EARN',
+        amount: '50.000',
+        isStatutory: false,
+        doNotIncludeInTotal: true,
+        isPayableByEmployer: false,
+        sortOrder: 4,
+      },
+      {
+        componentName: 'Informational Deduction',
+        componentType: 'deduction',
+        abbreviation: 'INFO_DED',
+        amount: '12.000',
+        isStatutory: false,
+        doNotIncludeInTotal: true,
+        isPayableByEmployer: false,
+        sortOrder: 5,
+      },
     ],
   }
 }
@@ -466,6 +486,11 @@ describe('Slice 5: Payslip self-service & HR PDF UI (032 T037 / 033 T064)', () =
       expectRowAmount(detailCopy.totalDeductions, '21.000')
       expectRowAmount(/Social Security Employer/, '3.000')
       expectRowAmount(detailCopy.totalEmployerContributions, '3.000')
+
+      expect(screen.queryByText('Informational Bonus')).toBeNull()
+      expect(screen.queryByText('INFO_EARN')).toBeNull()
+      expect(screen.queryByText('Informational Deduction')).toBeNull()
+      expect(screen.queryByText('INFO_DED')).toBeNull()
 
       const tables = document.querySelectorAll('table')
       expect(tables.length).toBeGreaterThanOrEqual(3)
