@@ -1,15 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { sales, saleItems, items, categories } from '@/lib/db/schema'
-import { eq, and, sql, gte, lte } from 'drizzle-orm'
+import { eq, and, sql, gte, lt } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { salesPeriod } from '@/lib/reports/sales-period'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { subMoney, sumMoney } from '@/lib/money'
+
+const dateRangeSchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+})
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,12 +34,26 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
+    const fromDateParam = searchParams.get('fromDate')
+    const toDateParam = searchParams.get('toDate')
 
-    if (!fromDate || !toDate) {
+    if (!fromDateParam || !toDateParam) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
+    const dates = dateRangeSchema.safeParse({ fromDate: fromDateParam, toDate: toDateParam })
+    if (!dates.success) {
+      return NextResponse.json(
+        {
+          error: 'fromDate and toDate must be real calendar dates in YYYY-MM-DD format',
+          details: dates.error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        { status: 400 }
+      )
+    }
+    const { fromDate, toDate } = dates.data
 
     return await withTenant(session, async (db) => {
 
@@ -40,7 +62,8 @@ export async function GET(request: NextRequest) {
       // (station 1.9b, B2).
 
       const scope = scopeOf(session)
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
+      const { start, endExclusive } = salesPeriod({ fromDate, toDate, timeZone })
 
       // Sale items joined with items to get cost price, grouped by item
       const data = await db.select({
@@ -52,15 +75,15 @@ export async function GET(request: NextRequest) {
         costOfGoods: sql<string>`COALESCE(SUM(CAST(${saleItems.quantity} AS numeric) * CAST(${items.costPrice} AS numeric)), 0)`,
       })
         .from(saleItems)
-        .innerJoin(sales, eq(saleItems.saleId, sales.id))
-        .leftJoin(items, eq(saleItems.itemId, items.id))
-        .leftJoin(categories, eq(items.categoryId, categories.id))
+        .innerJoin(sales, and(eq(saleItems.saleId, sales.id), eq(sales.tenantId, session.user.tenantId)))
+        .leftJoin(items, and(eq(saleItems.itemId, items.id), eq(items.tenantId, session.user.tenantId)))
+        .leftJoin(categories, and(eq(items.categoryId, categories.id), eq(categories.tenantId, session.user.tenantId)))
         .where(and(
           eq(saleItems.tenantId, session.user.tenantId),
           // Station 5.2: a dedicated service_charge line is not merchandise.
           sql`(${saleItems.lineKind} IS NULL OR ${saleItems.lineKind} <> 'service_charge')`,
-          gte(sales.createdAt, new Date(fromDate)),
-          lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
+          gte(sales.createdAt, start),
+          lt(sales.createdAt, endExclusive),
           sql`${sales.status} != 'void'`,
           eq(sales.isReturn, false),
           // The sale carries the branch it was made at, so the scope of
