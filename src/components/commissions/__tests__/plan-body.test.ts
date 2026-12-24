@@ -5,10 +5,13 @@ import {
   draftFromBody,
   emptyDraft,
   firstDraftError,
+  multiplierText,
   percentToBps,
+  planDraftEquals,
   sessionsText,
   validatePlanDraft,
   type PlanBodyDraft,
+  type TierThresholdKind,
   type WirePlanBody,
 } from '@/components/commissions/plan-body'
 
@@ -72,12 +75,14 @@ describe('plan-body conversions and builder', () => {
   })
 
   describe('buildPlanBody and draftFromBody', () => {
-    function assertNoDisallowedEngineFeatures(body: WirePlanBody) {
+    function assertNoDisallowedEngineFeatures(body: WirePlanBody, allowSalaryMultiple = false) {
       expect(body.package_sale).toEqual({ enabled: false })
-      for (const step of body.tiers.steps ?? []) {
-        expect(step.from.kind).not.toBe('SALARY_MULTIPLE')
+      if (!allowSalaryMultiple) {
+        for (const step of body.tiers.steps ?? []) {
+          expect(step.from.kind).not.toBe('SALARY_MULTIPLE')
+        }
+        expect(JSON.stringify(body)).not.toContain('SALARY_MULTIPLE')
       }
-      expect(JSON.stringify(body)).not.toContain('SALARY_MULTIPLE')
     }
 
     it('builds PER_ITEM_PCT with bps and round-trips through draftFromBody', () => {
@@ -415,6 +420,163 @@ describe('plan-body conversions and builder', () => {
           bands: [{ from: '0', calcKind: 'FIXED', value: '1.2345' }],
         }),
       ).toEqual({ bands: 'amountPrecision' })
+    })
+  })
+
+  describe('salary multiple thresholds (Q3/D5)', () => {
+    function assertNoDisallowedEngineFeatures(body: WirePlanBody, allowSalaryMultiple = false) {
+      expect(body.package_sale).toEqual({ enabled: false })
+      if (!allowSalaryMultiple) {
+        for (const step of body.tiers.steps ?? []) {
+          expect(step.from.kind).not.toBe('SALARY_MULTIPLE')
+        }
+        expect(JSON.stringify(body)).not.toContain('SALARY_MULTIPLE')
+      }
+    }
+
+    it.each([
+      ['2', '2.00'],
+      ['1.5', '1.50'],
+      ['002.05', '2.05'],
+      ['0.01', '0.01'],
+      [' 3.25 ', '3.25'],
+    ])('normalizes valid salary multiple %s -> %s', (input, expected) => {
+      expect(multiplierText(input)).toBe(expected)
+    })
+
+    it.each(['', ' ', '0', '0.00', '-1', '1.234', '1234567890', 'abc', '2.', '.5'])(
+      'rejects invalid salary multiple %j',
+      (invalid) => {
+        expect(multiplierText(invalid)).toBeNull()
+      },
+    )
+
+    it('builds SALARY_MULTIPLE bands and round-trips through draftFromBody', () => {
+      const thresholdKind: TierThresholdKind = 'SALARY_MULTIPLE'
+      const draft: PlanBodyDraft = {
+        ...emptyDraft(),
+        kind: 'TIERED',
+        accumulator: 'AMOUNT',
+        thresholdKind,
+        bands: [
+          { from: '1.5', calcKind: 'PCT', value: '10' },
+          { from: '3', calcKind: 'FIXED', value: '20.5' },
+        ],
+      }
+      const body = buildPlanBody(draft)
+
+      expect(body).toEqual({
+        base: { enabled: false },
+        tiers: {
+          enabled: true,
+          mode: 'MARGINAL',
+          accumulator: 'AMOUNT',
+          steps: [
+            { from: { kind: 'SALARY_MULTIPLE', value: '1.50' }, calc: { kind: 'PCT', bps: 1000 } },
+            { from: { kind: 'SALARY_MULTIPLE', value: '3.00' }, calc: { kind: 'FIXED', amount: '20.500' } },
+          ],
+        },
+        package_sale: { enabled: false },
+        commissionableLines: 'services',
+      })
+      assertNoDisallowedEngineFeatures(body, true)
+
+      const restored = draftFromBody(body)
+      expect(restored.kind).toBe('TIERED')
+      expect(restored.accumulator).toBe('AMOUNT')
+      expect(restored.thresholdKind).toBe('SALARY_MULTIPLE')
+      expect(restored.bands).toEqual([
+        { from: '1.50', calcKind: 'PCT', value: '10' },
+        { from: '3.00', calcKind: 'FIXED', value: '20.500' },
+      ])
+    })
+
+    it('detects thresholdKind changes in planDraftEquals', () => {
+      const base: PlanBodyDraft = {
+        ...emptyDraft(),
+        kind: 'TIERED',
+        accumulator: 'AMOUNT',
+        bands: [{ from: '2.00', calcKind: 'PCT', value: '10' }],
+      }
+      expect(planDraftEquals(base, { ...base, thresholdKind: 'AMOUNT' })).toBe(true)
+      expect(planDraftEquals(base, { ...base, thresholdKind: 'SALARY_MULTIPLE' })).toBe(false)
+      expect(
+        planDraftEquals(
+          { ...base, thresholdKind: 'AMOUNT' },
+          { ...base, thresholdKind: 'SALARY_MULTIPLE' },
+        ),
+      ).toBe(false)
+    })
+
+    it('validates SALARY_MULTIPLE bounds for positivity, precision, and ascending order', () => {
+      const base: PlanBodyDraft = {
+        ...emptyDraft(),
+        kind: 'TIERED',
+        accumulator: 'AMOUNT',
+        thresholdKind: 'SALARY_MULTIPLE',
+      }
+
+      expect(
+        validatePlanDraft({ ...base, bands: [{ from: '0', calcKind: 'PCT', value: '10' }] }),
+      ).toEqual({ bands: 'bandBoundMultiplePositive' })
+      expect(
+        validatePlanDraft({ ...base, bands: [{ from: '0.00', calcKind: 'PCT', value: '10' }] }),
+      ).toEqual({ bands: 'bandBoundMultiplePositive' })
+      expect(
+        validatePlanDraft({ ...base, bands: [{ from: '1.234', calcKind: 'PCT', value: '10' }] }),
+      ).toEqual({ bands: 'bandBoundMultiplePrecision' })
+      expect(
+        validatePlanDraft({ ...base, bands: [{ from: '-1', calcKind: 'PCT', value: '10' }] }),
+      ).toEqual({ bands: 'bandBoundMultiplePositive' })
+      expect(
+        validatePlanDraft({ ...base, bands: [{ from: '-1.50', calcKind: 'PCT', value: '10' }] }),
+      ).toEqual({ bands: 'bandBoundMultiplePositive' })
+      expect(
+        validatePlanDraft({
+          ...base,
+          bands: [
+            { from: '2.00', calcKind: 'PCT', value: '10' },
+            { from: '2.00', calcKind: 'PCT', value: '15' },
+          ],
+        }),
+      ).toEqual({ bands: 'bandsAscending' })
+      expect(
+        validatePlanDraft({
+          ...base,
+          bands: [
+            { from: '2.00', calcKind: 'PCT', value: '10' },
+            { from: '1.99', calcKind: 'PCT', value: '15' },
+          ],
+        }),
+      ).toEqual({ bands: 'bandsAscending' })
+      expect(
+        validatePlanDraft({
+          ...base,
+          bands: [
+            { from: '1.5', calcKind: 'PCT', value: '10' },
+            { from: '3', calcKind: 'PCT', value: '15' },
+          ],
+        }),
+      ).toEqual({})
+    })
+
+    it('never emits SALARY_MULTIPLE for REVENUE_PCT (WHOLE) or SESSIONS drafts', () => {
+      const revenueBody = buildPlanBody({
+        ...emptyDraft(),
+        kind: 'REVENUE_PCT',
+        percent: '10',
+        thresholdKind: 'SALARY_MULTIPLE',
+      })
+      assertNoDisallowedEngineFeatures(revenueBody)
+
+      const sessionsBody = buildPlanBody({
+        ...emptyDraft(),
+        kind: 'TIERED',
+        accumulator: 'SESSIONS',
+        thresholdKind: 'SALARY_MULTIPLE',
+        bands: [{ from: '2', calcKind: 'PCT', value: '10' }],
+      })
+      assertNoDisallowedEngineFeatures(sessionsBody)
     })
   })
 })

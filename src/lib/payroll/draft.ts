@@ -780,7 +780,7 @@ export async function createSalonPayrollRunInTx(
     .innerJoin(users, and(eq(users.tenantId, tenantId), eq(users.id, employeeProfiles.userId)))
     .where(and(...eligibility))
     .orderBy(asc(employeeProfiles.id))
-    .for('update', { of: employeeProfiles })
+    .for('share', { of: employeeProfiles })
 
   await requireFreshPayrollAuthorityWithScope(tx, session, ctx.actor)
 
@@ -1056,7 +1056,7 @@ export async function createSalonIndividualSlipInTx(
     .from(employeeProfiles)
     .innerJoin(users, and(eq(users.tenantId, tenantId), eq(users.id, employeeProfiles.userId)))
     .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.id, input.employeeProfileId)))
-    .for('update', { of: employeeProfiles })
+    .for('share', { of: employeeProfiles })
     .limit(1)
   const profile = profileRows[0]
   if (!profile) {
@@ -1444,7 +1444,7 @@ export async function reviewSalonPayrollRun(
           inArray(employeeProfiles.id, runProfileIds),
         ))
         .orderBy(asc(employeeProfiles.id))
-        .for('update')
+        .for('share')
       const loadedSlips: Array<{
         slip: (typeof slips)[number]
         input: SalonSlipPreparationInput
@@ -1472,7 +1472,7 @@ export async function reviewSalonPayrollRun(
           .from(employeeProfiles)
           .innerJoin(users, and(eq(users.tenantId, tenantId), eq(users.id, employeeProfiles.userId)))
           .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.id, slip.employeeProfileId)))
-          .for('update', { of: employeeProfiles })
+          .for('share', { of: employeeProfiles })
           .limit(1)
         const profile = profileRows[0]
         const employedInRange =

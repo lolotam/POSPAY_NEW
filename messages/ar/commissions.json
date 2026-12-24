@@ -70,8 +70,14 @@
         "amount": "قيمة المبيعات",
         "sessions": "عدد الجلسات"
       },
+      "thresholdKind": "أساس حد الشريحة",
+      "thresholdKindOptions": {
+        "amount": "مبلغ مبيعات ثابت",
+        "salaryMultiple": "مضاعف الراتب الأساسي"
+      },
       "bands": "الشرائح",
       "bandFrom": "من",
+      "bandFromSalaryMultiple": "من (مضاعف الراتب)",
       "bandRate": "معدل الشريحة",
       "bandRateOptions": {
         "percent": "نسبة مئوية",
@@ -98,6 +104,8 @@
       "bandsRequired": "القاعدة الشريطية تحتاج شريحة واحدة على الأقل",
       "bandBoundRequired": "حد الشريحة مطلوب",
       "bandBoundPrecision": "حد الشريحة يقبل ثلاث منازل عشرية على الأكثر",
+      "bandBoundMultiplePositive": "يجب أن يكون مضاعف الراتب أكبر من صفر",
+      "bandBoundMultiplePrecision": "مضاعف الراتب يقبل منزلتين عشريتين على الأكثر",
       "bandBoundSessions": "عدد الجلسات عدد صحيح",
       "bandsAscending": "يجب أن تكون الشرائح بترتيب تصاعدي"
     },

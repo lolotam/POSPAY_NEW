@@ -79,6 +79,8 @@ ALTER TABLE public."salon_commission_periods" ADD COLUMN IF NOT EXISTS "salary_p
 --> statement-breakpoint
 ALTER TABLE public."salon_commission_periods" ADD COLUMN IF NOT EXISTS "salary_sampled_at" timestamp with time zone;
 --> statement-breakpoint
+GRANT UPDATE (salary_basis, salary_profile_id, salary_sampled_at) ON public.salon_commission_periods TO app_user;
+--> statement-breakpoint
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.salon_payroll_allocations'::regclass AND conname = 'salon_payroll_allocations_tenant_fk') THEN

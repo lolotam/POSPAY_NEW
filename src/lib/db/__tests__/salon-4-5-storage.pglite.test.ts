@@ -624,7 +624,7 @@ describe('station 4.5 step 3: the storage of the salon commission (PGlite)', () 
       'salon_commission_periods.SELECT',
     ])
 
-    // The update of a period is limited to the three columns of the balance.
+    // The update of a period is limited to the three balance columns and the three one-time salary basis columns (4.12).
     const columns = await rows<{ column_name: string; granted: boolean }>(
       "SELECT c.column_name," +
         " has_column_privilege('app_user', 'public.salon_commission_periods', c.column_name, 'UPDATE') AS granted" +
@@ -634,6 +634,9 @@ describe('station 4.5 step 3: the storage of the salon commission (PGlite)', () 
     expect(columns.filter((row) => row.granted).map((row) => row.column_name).sort()).toEqual([
       'last_seq',
       'qualifying_amount',
+      'salary_basis',
+      'salary_profile_id',
+      'salary_sampled_at',
       'sessions',
     ])
   })

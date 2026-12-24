@@ -267,7 +267,7 @@ async function executeProcessRunInTx(
       inArray(employeeProfiles.id, runProfileIds),
     ))
     .orderBy(asc(employeeProfiles.id))
-    .for('update')
+    .for('share')
 
   // 6. Phase 1: reload and lock every HR input of every slip.
   const slipsByProfileOrder = [...slips].sort((left, right) => {
@@ -305,7 +305,7 @@ async function executeProcessRunInTx(
         eq(employeeProfiles.tenantId, tenantId),
         eq(employeeProfiles.id, slip.employeeProfileId),
       ))
-      .for('update', { of: employeeProfiles })
+      .for('share', { of: employeeProfiles })
       .limit(1)
     const profile = profileRows[0]
     const employedInRange =

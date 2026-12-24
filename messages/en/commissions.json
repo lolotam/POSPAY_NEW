@@ -70,8 +70,14 @@
         "amount": "The sales amount",
         "sessions": "The number of sessions"
       },
+      "thresholdKind": "Threshold basis",
+      "thresholdKindOptions": {
+        "amount": "Fixed sales amount",
+        "salaryMultiple": "Multiple of basic salary"
+      },
       "bands": "The bands",
       "bandFrom": "From",
+      "bandFromSalaryMultiple": "From (salary multiple)",
       "bandRate": "The rate of the band",
       "bandRateOptions": {
         "percent": "A percentage",
@@ -98,6 +104,8 @@
       "bandsRequired": "A banded rule needs at least one band",
       "bandBoundRequired": "The bound of the band is required",
       "bandBoundPrecision": "The bound of the band accepts at most three decimals",
+      "bandBoundMultiplePositive": "The salary multiple must be greater than zero",
+      "bandBoundMultiplePrecision": "The salary multiple accepts at most two decimals",
       "bandBoundSessions": "The number of sessions is a whole number",
       "bandsAscending": "The bands must be in ascending order"
     },
