@@ -2848,9 +2848,26 @@ test('4.8 Non-Device Gaps: Dubai TZ shifts, cross-branch shift conflict, shift r
                ORDER BY kind`,
               [tenantId, staffMultiId, attendanceId],
             )
+            const consumption = await client.query<{
+              remaining_ms: number
+              window_seconds: number
+            }>(
+              `SELECT
+                 GREATEST(0, CEIL(EXTRACT(EPOCH FROM (window_end - clock_timestamp())) * 1000))::int AS remaining_ms,
+                 window_seconds
+               FROM public.attendance_window_consumptions
+               WHERE tenant_id = $1
+                 AND attendance_id = $2
+                 AND user_id = $3
+                 AND branch_id = $4
+                 AND action = 'clock_in'
+               LIMIT 1`,
+              [tenantId, attendanceId, staffMultiId, westId],
+            )
             return {
               record: record.rows[0] ?? null,
               kinds: corrections.rows.map((row) => row.kind),
+              windowConsumption: consumption.rows[0] ?? null,
             }
           },
         )
@@ -2859,6 +2876,9 @@ test('4.8 Non-Device Gaps: Dubai TZ shifts, cross-branch shift conflict, shift r
         expect(afterClockIn.record?.clock_in_timezone).toBe(TIMEZONE_DUBAI)
         expect(afterClockIn.record?.clock_in_offset_minutes).toBe(DUBAI_OFFSET_MINUTES)
         expect(afterClockIn.kinds).toEqual(['clock_in'])
+        expect(afterClockIn.windowConsumption).not.toBeNull()
+        expect(afterClockIn.windowConsumption?.window_seconds).toBeGreaterThanOrEqual(30)
+        expect(afterClockIn.windowConsumption?.window_seconds).toBeLessThanOrEqual(60)
 
         const clockOutReason = 'T048 missed clock out'
         const clockOutBody: JsonObject = {
@@ -2869,21 +2889,78 @@ test('4.8 Non-Device Gaps: Dubai TZ shifts, cross-branch shift conflict, shift r
           occurredAt: `${pastDate}T16:50:00+04:00`,
           expectedAttendanceId: attendanceId,
         }
-        const clockOutPreview = await previewPast(clockOutBody)
-        expect(
-          clockOutPreview.status,
-          `clock_out preview failed: ${JSON.stringify(clockOutPreview.json)}`,
-        ).toBe(200)
-        const clockOutPreviewJson = asRecord(clockOutPreview.json, 'clockOutPreview')
-        const clockOutCommit = await commitPast(
-          clockOutBody,
-          asString(clockOutPreviewJson.previewRevision, 'clockOutPreview.previewRevision'),
+        const readClockInWindowRemainingMs = async (): Promise<number> =>
+          withTenantClient(poolHandle.pool, tenantId, async (client) => {
+            const result = await client.query<{ remaining_ms: number }>(
+              `SELECT
+                 GREATEST(0, CEIL(EXTRACT(EPOCH FROM (window_end - clock_timestamp())) * 1000))::int AS remaining_ms
+               FROM public.attendance_window_consumptions
+               WHERE tenant_id = $1
+                 AND attendance_id = $2
+                 AND user_id = $3
+                 AND branch_id = $4
+                 AND action = 'clock_in'
+               LIMIT 1`,
+              [tenantId, attendanceId, staffMultiId, westId],
+            )
+            return result.rows[0]?.remaining_ms ?? 0
+          })
+
+        const windowSeconds = afterClockIn.windowConsumption!.window_seconds
+        const maxWaitMs = (windowSeconds + 5) * 1000
+        const initialWaitMs = Math.min(
+          Math.max(afterClockIn.windowConsumption!.remaining_ms, 0) + 1_200,
+          maxWaitMs,
         )
+        await page.waitForTimeout(initialWaitMs)
+
+        const MAX_CLOCK_OUT_ATTEMPTS = 4
+        let clockOutCommit: Awaited<ReturnType<typeof commitPast>> | null = null
+        let clockOutAttempts = 0
+        for (let attempt = 1; attempt <= MAX_CLOCK_OUT_ATTEMPTS; attempt += 1) {
+          clockOutAttempts = attempt
+          const clockOutPreview = await previewPast(clockOutBody)
+          expect(
+            clockOutPreview.status,
+            `clock_out preview failed: ${JSON.stringify(clockOutPreview.json)}`,
+          ).toBe(200)
+          const clockOutPreviewJson = asRecord(clockOutPreview.json, 'clockOutPreview')
+          clockOutCommit = await commitPast(
+            clockOutBody,
+            asString(clockOutPreviewJson.previewRevision, 'clockOutPreview.previewRevision'),
+          )
+          if (clockOutCommit.status === 200) {
+            break
+          }
+          const commitJson = clockOutCommit.json
+          const rawCode =
+            commitJson !== null && typeof commitJson === 'object' && !Array.isArray(commitJson)
+              ? (commitJson as JsonObject).code
+              : undefined
+          const code = typeof rawCode === 'string' ? rawCode : null
+          if (
+            clockOutCommit.status === 409 &&
+            (code === 'WINDOW_ALREADY_USED' || code === 'STALE_PREVIEW') &&
+            attempt < MAX_CLOCK_OUT_ATTEMPTS
+          ) {
+            if (code === 'WINDOW_ALREADY_USED') {
+              const freshRemainingMs = await readClockInWindowRemainingMs()
+              await page.waitForTimeout(
+                Math.min(Math.max(freshRemainingMs, 1_500) + 500, maxWaitMs),
+              )
+            } else {
+              await page.waitForTimeout(500)
+            }
+            continue
+          }
+          break
+        }
+        expect(clockOutCommit).not.toBeNull()
         expect(
-          clockOutCommit.status,
-          `clock_out commit failed: ${JSON.stringify(clockOutCommit.json)}`,
+          clockOutCommit!.status,
+          `clock_out commit failed: ${JSON.stringify(clockOutCommit!.json)}`,
         ).toBe(200)
-        expect(asRecord(clockOutCommit.json, 'clockOutCommit').kind).toBe('clock_out')
+        expect(asRecord(clockOutCommit!.json, 'clockOutCommit').kind).toBe('clock_out')
 
         const afterClockOut = await withTenantClient(
           poolHandle.pool,
@@ -2942,6 +3019,8 @@ test('4.8 Non-Device Gaps: Dubai TZ shifts, cross-branch shift conflict, shift r
           lateMinutes: resultRow.lateMinutes,
           earlyMinutes: resultRow.earlyMinutes,
           graceMinutes: resultRow.graceMinutes,
+          clockInWindowSeconds: windowSeconds,
+          clockOutAttempts,
         }
       },
     })
