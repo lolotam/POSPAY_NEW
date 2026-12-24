@@ -1040,6 +1040,12 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       'src/lib/pos/split-terminal.ts',
       'src/lib/sales/invoice-collection.ts',
       'src/lib/sales/return-replay.ts',
+      // Fix round 2 (HIGH-3): the read-only sale and purchase return previews
+      // lift the branch scope for the bounded aggregate cap reads of ONE
+      // already-authorized invoice or purchase only (active returns, their
+      // lines, payments, refunds, credit, loyalty and tender allocations).
+      // They return aggregate caps and entitlements only and write nothing.
+      'src/lib/uom/returns.ts',
     ])
   })
 

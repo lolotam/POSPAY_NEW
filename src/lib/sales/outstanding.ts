@@ -537,7 +537,13 @@ export async function readSalePaymentAllocations(
       createdAt: wallClockColumn(paymentEntryReferences.createdAt),
     })
     .from(paymentEntryReferences)
-    .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
+    .innerJoin(
+      paymentEntries,
+      and(
+        eq(paymentEntryReferences.paymentEntryId, paymentEntries.id),
+        eq(paymentEntries.tenantId, tenantId),
+      ),
+    )
     .where(
       and(
         eq(paymentEntryReferences.tenantId, tenantId),
@@ -555,8 +561,20 @@ export async function readSalePaymentAllocations(
       createdAt: wallClockColumn(paymentEntryReferences.createdAt),
     })
     .from(paymentEntryReferences)
-    .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))
-    .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+    .innerJoin(
+      journalEntryItems,
+      and(
+        eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id),
+        eq(journalEntryItems.tenantId, tenantId),
+      ),
+    )
+    .innerJoin(
+      journalEntries,
+      and(
+        eq(journalEntryItems.journalEntryId, journalEntries.id),
+        eq(journalEntries.tenantId, tenantId),
+      ),
+    )
     .where(
       and(
         eq(paymentEntryReferences.tenantId, tenantId),
