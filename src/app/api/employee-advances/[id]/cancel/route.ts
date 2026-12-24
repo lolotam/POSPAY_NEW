@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { withTenant } from '@/lib/db'
+import { withTenantTransaction } from '@/lib/db'
 import { employeeAdvances } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -13,6 +13,7 @@ import { cancelEmployeeAdvanceSchema } from '@/lib/validation/schemas/hr'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { hasLiveAdvanceRecoveries } from '@/lib/payroll/recovery'
 
 export async function POST(
   request: NextRequest,
@@ -30,7 +31,8 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return quotaError
 
-    return await withTenant(session, async (db) => {
+    let cancelledId: string | null = null
+    const result = await withTenantTransaction(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -41,15 +43,34 @@ export async function POST(
       if (!parsed.success) return parsed.response
       const { cancellationReason } = parsed.data
 
-      const advance = await db.query.employeeAdvances.findFirst({
-        where: eq(employeeAdvances.id, id),
-      })
+      // Lock the advance row FOR UPDATE so the cancellation serializes with a
+      // payroll run applying recoveries against the same advance. Both
+      // predicates are bound to the session tenant.
+      const [advance] = await db
+        .select()
+        .from(employeeAdvances)
+        .where(and(eq(employeeAdvances.tenantId, session.user.tenantId), eq(employeeAdvances.id, id)))
+        .for('update')
 
       if (!advance) {
         return NextResponse.json({ error: 'Employee advance not found' }, { status: 404 })
       }
 
-      if (advance.status === 'cancelled' || advance.status === 'fully_recovered') {
+      if (advance.status === 'cancelled') {
+        return NextResponse.json({ error: 'Advance cannot be cancelled in current status' }, { status: 400 })
+      }
+
+      if (await hasLiveAdvanceRecoveries(db, session.user.tenantId, advance.id)) {
+        return NextResponse.json(
+          {
+            error: 'Advance cannot be cancelled while live payroll recoveries exist',
+            code: 'ADVANCE_HAS_LIVE_RECOVERIES',
+          },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+        )
+      }
+
+      if (advance.status === 'fully_recovered') {
         return NextResponse.json({ error: 'Advance cannot be cancelled in current status' }, { status: 400 })
       }
 
@@ -71,14 +92,19 @@ export async function POST(
           cancellationReason,
           updatedAt: new Date(),
         })
-        .where(eq(employeeAdvances.id, id))
+        .where(and(eq(employeeAdvances.tenantId, session.user.tenantId), eq(employeeAdvances.id, id)))
         .returning()
 
-      logAndBroadcast(session.user.tenantId, 'employee-advance', 'updated', id)
-      logAndBroadcast(session.user.tenantId, 'gl-entry', 'updated', id)
-
+      cancelledId = id
       return NextResponse.json(updated)
     })
+
+    if (cancelledId !== null) {
+      logAndBroadcast(session.user.tenantId, 'employee-advance', 'updated', cancelledId)
+      logAndBroadcast(session.user.tenantId, 'gl-entry', 'updated', cancelledId)
+    }
+
+    return result
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

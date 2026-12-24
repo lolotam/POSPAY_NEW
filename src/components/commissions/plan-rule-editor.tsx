@@ -23,6 +23,7 @@ import type {
   PlanBodyDraft,
   PlanDraftErrors,
   TierAccumulator,
+  TierThresholdKind,
 } from './plan-body'
 
 interface PlanRuleEditorProps {
@@ -75,6 +76,17 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
     [t],
   )
 
+  const thresholdItems = useMemo(
+    () => [
+      { value: 'AMOUNT', label: t('plans.fields.thresholdKindOptions.amount') },
+      { value: 'SALARY_MULTIPLE', label: t('plans.fields.thresholdKindOptions.salaryMultiple') },
+    ],
+    [t],
+  )
+
+  const thresholdKind: TierThresholdKind =
+    draft.accumulator === 'SESSIONS' ? 'AMOUNT' : (draft.thresholdKind ?? 'AMOUNT')
+
   function updateBand(index: number, patch: Partial<BandDraft>) {
     onChange({
       ...draft,
@@ -86,10 +98,14 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
 
   function addBand() {
     const last = draft.bands[draft.bands.length - 1]
+    const parsed = Number(last?.from)
+    const base = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0
     const nextFrom =
       draft.accumulator === 'SESSIONS'
         ? String((last ? Number(last.from) || 0 : 0) + 1)
-        : '0'
+        : thresholdKind === 'SALARY_MULTIPLE'
+          ? `${base + 1}.00`
+          : '0'
     onChange({
       ...draft,
       bands: [...draft.bands, { from: nextFrom, calcKind: 'PCT', value: '0' }],
@@ -242,11 +258,12 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
               items={accumulatorItems}
               value={draft.accumulator}
               onValueChange={(value) => {
-                if (!value) return
+                if (!value || value === draft.accumulator) return
                 const accumulator = value as TierAccumulator
                 onChange({
                   ...draft,
                   accumulator,
+                  thresholdKind: accumulator === 'SESSIONS' ? 'AMOUNT' : thresholdKind,
                   // The bounds of the bands are counted by another measure, so
                   // they start again from the first band.
                   bands: draft.bands.map((band, index) => ({
@@ -278,6 +295,50 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
             </Select>
           </Field>
 
+          {draft.accumulator === 'AMOUNT' && (
+            <Field name="thresholdKind" className={hierarchyStyles.field}>
+              <FieldLabel className={hierarchyStyles.fieldLabel}>
+                {t('plans.fields.thresholdKind')}
+              </FieldLabel>
+              <Select
+                items={thresholdItems}
+                value={thresholdKind}
+                onValueChange={(value) => {
+                  if (!value || value === thresholdKind) return
+                  const nextThresholdKind = value as TierThresholdKind
+                  onChange({
+                    ...draft,
+                    thresholdKind: nextThresholdKind,
+                    bands: draft.bands.map((band, index) => ({
+                      ...band,
+                      from: nextThresholdKind === 'SALARY_MULTIPLE' ? `${index + 1}.00` : '0',
+                    })),
+                  })
+                }}
+              >
+                <SelectTrigger className={hierarchyStyles.selectTrigger}>
+                  <SelectValue placeholder={t('plans.fields.thresholdKind')} />
+                  <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
+                </SelectTrigger>
+                <SelectContent className={hierarchyStyles.selectContent}>
+                  {thresholdItems.map((item) => (
+                    <SelectItem
+                      key={item.value}
+                      value={item.value}
+                      label={item.label}
+                      className={hierarchyStyles.selectItem}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      <SelectItemIndicator className="text-pp-accent">
+                        <Check className="size-4" aria-hidden="true" />
+                      </SelectItemIndicator>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-pp-sm font-medium text-pp-fg-soft">
@@ -303,13 +364,16 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <Field name={`band-from-${index}`} className={hierarchyStyles.field}>
                     <FieldLabel className={hierarchyStyles.fieldLabel}>
-                      {t('plans.fields.bandFrom')}
+                      {thresholdKind === 'SALARY_MULTIPLE'
+                        ? t('plans.fields.bandFromSalaryMultiple')
+                        : t('plans.fields.bandFrom')}
                     </FieldLabel>
                     <Input
                       value={band.from}
                       type="text"
                       inputMode={draft.accumulator === 'SESSIONS' ? 'numeric' : 'decimal'}
                       dir="ltr"
+                      placeholder={thresholdKind === 'SALARY_MULTIPLE' ? '2.00' : undefined}
                       onValueChange={(value) => updateBand(index, { from: value })}
                       className={hierarchyStyles.input}
                     />

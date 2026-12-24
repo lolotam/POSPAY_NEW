@@ -13,12 +13,14 @@
  * - FIXED: a fixed amount for every line (the base part).
  * - TIERED: the bands of the period, marginal (the tiers part).
  *
- * The packages of stage P4 stay disabled, and the salary multiplier of Q3 is
- * not offered: the API refuses both.
+ * The packages of stage P4 stay disabled. The salary multiplier of Q3 is
+ * offered on the amount accumulator of a tiered rule only, with at most two
+ * decimals and a positive value; the API validates the same bounds.
  */
 
 export type CommissionRuleKind = 'PER_ITEM_PCT' | 'REVENUE_PCT' | 'FIXED' | 'TIERED'
 export type TierAccumulator = 'AMOUNT' | 'SESSIONS'
+export type TierThresholdKind = 'AMOUNT' | 'SALARY_MULTIPLE'
 export type BandCalcKind = 'PCT' | 'FIXED'
 
 export interface WireCalc {
@@ -111,6 +113,8 @@ export interface PlanBodyDraft {
   amount: string
   /** The measure the bands are counted by. */
   accumulator: TierAccumulator
+  /** The basis of the band bounds of an amount tiered rule; absent means amount. */
+  thresholdKind?: TierThresholdKind
   /** The bands of a tiered rule. */
   bands: BandDraft[]
   /** The lines the plan pays a commission on. */
@@ -125,6 +129,7 @@ export interface PlanBodyDraft {
 const PERCENT_SHAPE = /^\d+(\.\d+)?$/
 const AMOUNT_SHAPE = /^\d+(\.\d+)?$/
 const SESSIONS_SHAPE = /^\d+$/
+const MULTIPLIER_SHAPE = /^\d{1,9}(\.\d{1,2})?$/
 
 /**
  * The basis points of a percentage.
@@ -188,6 +193,49 @@ export function sessionsText(value: string): number | null {
 }
 
 /**
+ * A money amount in exact thousandths, for comparing band bounds without a
+ * floating point number.
+ *
+ * @param value The amount as the person typed it
+ * @returns The amount in thousandths, or null when the text is not an amount
+ */
+export function amountThousandths(value: string): bigint | null {
+  const text = value.trim()
+  if (!AMOUNT_SHAPE.test(text)) return null
+  const [whole = '0', fraction = ''] = text.split('.')
+  if (whole.length > 11 || fraction.length > 3) return null
+  return BigInt(whole) * BigInt(1000) + BigInt(fraction.padEnd(3, '0'))
+}
+
+/**
+ * A salary multiple in exact hundredths, read without rounding.
+ *
+ * @param value The multiple as the person typed it
+ * @returns The hundredths of the multiple, or null when the shape is not one
+ */
+export function multiplierHundredths(value: string): bigint | null {
+  const text = value.trim()
+  if (!MULTIPLIER_SHAPE.test(text)) return null
+  const [whole = '0', fraction = ''] = text.split('.')
+  return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, '0'))
+}
+
+/**
+ * A salary multiple as the API reads it: a positively bounded decimal text
+ * with at most two decimals.
+ *
+ * @param value The multiple as the person typed it
+ * @returns The canonical text with two decimals, or null when it is invalid
+ */
+export function multiplierText(value: string): string | null {
+  const text = value.trim()
+  const hundredths = multiplierHundredths(text)
+  if (hundredths === null || hundredths <= BigInt(0)) return null
+  const [whole = '0', fraction = ''] = text.split('.')
+  return `${whole.replace(/^0+(?=\d)/, '')}.${fraction.padEnd(2, '0')}`
+}
+
+/**
  * A draft of a rule of a percentage, the rule the screens start from.
  *
  * The percentage starts empty: a plan that pays nothing is not a plan, so the
@@ -199,6 +247,7 @@ export function emptyDraft(): PlanBodyDraft {
     percent: '',
     amount: '0',
     accumulator: 'AMOUNT',
+    thresholdKind: 'AMOUNT',
     bands: [{ from: '0', calcKind: 'PCT', value: '0' }],
     commissionableLines: 'services',
   }
@@ -228,16 +277,23 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
         percent: first?.calc?.kind === 'PCT' ? bpsToPercent(first.calc.bps ?? 0) : '0',
         amount: '0',
         accumulator: 'AMOUNT',
+        thresholdKind: 'AMOUNT',
         bands: [],
         keptBase: keptBaseOf(base, 'REVENUE_PCT'),
         commissionableLines,
       }
     }
+    const accumulator: TierAccumulator = tiers.accumulator === 'SESSIONS' ? 'SESSIONS' : 'AMOUNT'
+    const thresholdKind: TierThresholdKind =
+      accumulator !== 'SESSIONS' && steps[0]?.from?.kind === 'SALARY_MULTIPLE'
+        ? 'SALARY_MULTIPLE'
+        : 'AMOUNT'
     return {
       kind: 'TIERED',
       percent: '0',
       amount: '0',
-      accumulator: tiers.accumulator === 'SESSIONS' ? 'SESSIONS' : 'AMOUNT',
+      accumulator,
+      thresholdKind,
       bands: steps.map((step) => ({
         from:
           step.from.kind === 'SESSIONS'
@@ -260,6 +316,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
       percent: '0',
       amount: base.calc.amount ?? '0',
       accumulator: 'AMOUNT',
+      thresholdKind: 'AMOUNT',
       bands: [],
       commissionableLines,
     }
@@ -270,6 +327,7 @@ export function draftFromBody(body: unknown): PlanBodyDraft {
     percent: base.calc?.kind === 'PCT' ? bpsToPercent(base.calc.bps ?? 0) : '0',
     amount: '0',
     accumulator: 'AMOUNT',
+    thresholdKind: 'AMOUNT',
     bands: [],
     commissionableLines,
   }
@@ -298,7 +356,12 @@ function buildBands(draft: PlanBodyDraft): WireStep[] {
     from:
       draft.accumulator === 'SESSIONS'
         ? { kind: 'SESSIONS' as const, value: sessionsText(band.from) ?? 0 }
-        : { kind: 'AMOUNT' as const, value: amountText(band.from) ?? '0.000' },
+        : (draft.thresholdKind ?? 'AMOUNT') === 'SALARY_MULTIPLE'
+          ? {
+              kind: 'SALARY_MULTIPLE' as const,
+              value: multiplierText(band.from) ?? band.from.trim(),
+            }
+          : { kind: 'AMOUNT' as const, value: amountText(band.from) ?? '0.000' },
     calc:
       band.calcKind === 'FIXED'
         ? { kind: 'FIXED' as const, amount: amountText(band.value) ?? '0.000' }
@@ -417,6 +480,7 @@ export function planDraftEquals(left: PlanBodyDraft, right: PlanBodyDraft): bool
   if (left.percent !== right.percent) return false
   if (left.amount !== right.amount) return false
   if (left.accumulator !== right.accumulator) return false
+  if ((left.thresholdKind ?? 'AMOUNT') !== (right.thresholdKind ?? 'AMOUNT')) return false
   if (left.commissionableLines !== right.commissionableLines) return false
   if (left.bands.length !== right.bands.length) return false
 
@@ -471,6 +535,8 @@ export type PlanDraftError =
   | 'bandsRequired'
   | 'bandBoundRequired'
   | 'bandBoundPrecision'
+  | 'bandBoundMultiplePositive'
+  | 'bandBoundMultiplePrecision'
   | 'bandBoundSessions'
   | 'bandsAscending'
 
@@ -503,11 +569,22 @@ function amountError(value: string): PlanDraftError | null {
 }
 
 /** The reason a bound of a band is refused, or null when it is a bound. */
-function boundError(value: string, accumulator: TierAccumulator): PlanDraftError | null {
+function boundError(
+  value: string,
+  accumulator: TierAccumulator,
+  thresholdKind: TierThresholdKind,
+): PlanDraftError | null {
   const text = value.trim()
   if (!text) return 'bandBoundRequired'
   if (accumulator === 'SESSIONS') {
     return SESSIONS_SHAPE.test(text) ? null : 'bandBoundSessions'
+  }
+  if (thresholdKind === 'SALARY_MULTIPLE') {
+    if (/^-\d{1,9}(\.\d{1,2})?$/.test(text)) return 'bandBoundMultiplePositive'
+    if (!MULTIPLIER_SHAPE.test(text)) return 'bandBoundMultiplePrecision'
+    const hundredths = multiplierHundredths(text)
+    if (hundredths === null || hundredths <= BigInt(0)) return 'bandBoundMultiplePositive'
+    return null
   }
   if (!AMOUNT_SHAPE.test(text)) return 'bandBoundPrecision'
   const [whole = '', fraction = ''] = text.split('.')
@@ -516,8 +593,14 @@ function boundError(value: string, accumulator: TierAccumulator): PlanDraftError
 }
 
 /** The number a bound of a band is compared by, to keep the bands ascending. */
-function boundValue(value: string, accumulator: TierAccumulator): number {
-  return accumulator === 'SESSIONS' ? (sessionsText(value) ?? 0) : Number(value.trim() || 0)
+function boundValue(
+  value: string,
+  accumulator: TierAccumulator,
+  thresholdKind: TierThresholdKind,
+): bigint {
+  if (accumulator === 'SESSIONS') return BigInt(sessionsText(value) ?? 0)
+  if (thresholdKind === 'SALARY_MULTIPLE') return multiplierHundredths(value) ?? BigInt(0)
+  return amountThousandths(value) ?? BigInt(0)
 }
 
 /**
@@ -546,14 +629,16 @@ export function validatePlanDraft(draft: PlanBodyDraft): PlanDraftErrors {
     if (draft.bands.length === 0) {
       errors.bands = 'bandsRequired'
     } else {
-      let previous: number | null = null
+      const thresholdKind: TierThresholdKind =
+        draft.accumulator === 'SESSIONS' ? 'AMOUNT' : (draft.thresholdKind ?? 'AMOUNT')
+      let previous: bigint | null = null
       for (const band of draft.bands) {
-        const bound = boundError(band.from, draft.accumulator)
+        const bound = boundError(band.from, draft.accumulator, thresholdKind)
         if (bound) {
           errors.bands = bound
           break
         }
-        const value = boundValue(band.from, draft.accumulator)
+        const value = boundValue(band.from, draft.accumulator, thresholdKind)
         if (previous !== null && value <= previous) {
           errors.bands = 'bandsAscending'
           break

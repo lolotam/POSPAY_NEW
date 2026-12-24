@@ -5,6 +5,10 @@ module.exports = {
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
+    // pdfkit 0.21's Node CJS entry requires ESM-only fontkit 3 / linebreak 2 /
+    // unicode-properties 2 (which uses import.meta.url and #binary-trie).
+    // Jest runs in CJS mode, so route pdfkit imports to its bundled UMD/CJS build.
+    '^pdfkit$': '<rootDir>/node_modules/pdfkit/js/pdfkit.standalone.js',
     '\\.(css|less|scss|sass)$': 'identity-obj-proxy',
   },
   transform: {

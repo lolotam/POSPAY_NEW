@@ -3848,6 +3848,7 @@ export const commissionPayouts = pgTable('commission_payouts', {
   postingNote: text('posting_note'),
 }, (table) => [
   // The target of the tenant-qualified foreign keys of salon_statement_lines.
+  uniqueIndex('commission_payouts_tenant_id_id_user_id_uq').on(table.tenantId, table.id, table.userId),
   uniqueIndex('salon_payout_tenant_id_uq').on(table.tenantId, table.id),
   // One edition of a month per employee and currency.
   uniqueIndex('salon_payout_edition_uq')
@@ -4358,6 +4359,9 @@ export const salonCommissionActivations = pgTable('salon_commission_activations'
 // amount and the number of sessions the person reached in that month. It
 // starts at zero and is only ever advanced by the entries of the ledger.
 export const salonCommissionPeriods = pgTable('salon_commission_periods', {
+  salaryBasis: decimal('salary_basis', { precision: 14, scale: 3 }),
+  salaryProfileId: uuid('salary_profile_id'),
+  salarySampledAt: timestamp('salary_sampled_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
   userId: uuid('user_id').notNull(),
   currency: varchar('currency', { length: 3 }).notNull(),
@@ -4368,6 +4372,13 @@ export const salonCommissionPeriods = pgTable('salon_commission_periods', {
   // The sequence of the last entry that advanced the period.
   lastSeq: bigint('last_seq', { mode: 'number' }).notNull().default(0),
 }, (table) => [
+  check('salon_commission_periods_salary_basis_chk', sql`${table.salaryBasis} >= 0`),
+  check('salon_commission_periods_salary_triplet_chk', sql`num_nonnulls(${table.salaryBasis}, ${table.salaryProfileId}, ${table.salarySampledAt}) IN (0, 3)`),
+  foreignKey({
+    columns: [table.tenantId, table.salaryProfileId, table.userId],
+    foreignColumns: [employeeProfiles.tenantId, employeeProfiles.id, employeeProfiles.userId],
+    name: 'salon_commission_periods_salary_profile_fk',
+  }),
   primaryKey({
     name: 'salon_commission_periods_pkey',
     columns: [table.tenantId, table.userId, table.currency, table.tierMonth],
@@ -4829,6 +4840,7 @@ export const employeeProfiles = pgTable('employee_profiles', {
     columns: [table.salaryStructureId],
     foreignColumns: [salaryStructures.id],
   }),
+  uniqueIndex('employee_profiles_tenant_id_id_user_id_uq').on(table.tenantId, table.id, table.userId),
   index('idx_employee_profiles_status').on(table.tenantId, table.employmentStatus),
   index('idx_employee_profiles_tenant').on(table.tenantId),
   uniqueIndex('idx_employee_profiles_tenant_user').on(table.tenantId, table.userId),
@@ -4894,6 +4906,7 @@ export const salaryStructureComponents = pgTable('salary_structure_components', 
 
 // Salary slips (monthly payroll document per employee)
 export const salarySlips = pgTable('salary_slips', {
+  evidence: jsonb('evidence'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   slipNo: varchar('slip_no', { length: 50 }).notNull(),
@@ -4942,6 +4955,10 @@ export const salarySlips = pgTable('salary_slips', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  uniqueIndex('salary_slips_tenant_id_id_user_id_uq').on(table.tenantId, table.id, table.userId),
+  uniqueIndex('salary_slips_evidence_period_uq')
+    .on(table.tenantId, table.userId, table.payrollYear, table.payrollMonth)
+    .where(sql`${table.evidence} IS NOT NULL AND ${table.status} <> 'cancelled'::salary_slip_status`),
   index('idx_salary_slips_employee').on(table.employeeProfileId),
   index('idx_salary_slips_payroll_run').on(table.payrollRunId),
   index('idx_salary_slips_period').on(table.tenantId, table.payrollYear, table.payrollMonth),
@@ -4971,6 +4988,9 @@ export const salarySlipComponents = pgTable('salary_slip_components', {
 
 // Payroll runs (bulk processing batch)
 export const payrollRuns = pgTable('payroll_runs', {
+  branchId: uuid('branch_id'),
+  reviewVersion: integer('review_version'),
+  posting: jsonb('posting'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   runNo: varchar('run_no', { length: 50 }).notNull(),
@@ -5001,6 +5021,13 @@ export const payrollRuns = pgTable('payroll_runs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+    name: 'payroll_runs_tenant_branch_fk',
+  }),
+  check('payroll_runs_review_version_chk', sql`${table.reviewVersion} > 0`),
+  check('payroll_runs_posting_object_chk', sql`jsonb_typeof(${table.posting}) = 'object'`),
   index('idx_payroll_runs_period').on(table.tenantId, table.payrollYear, table.payrollMonth),
   index('idx_payroll_runs_tenant').on(table.tenantId),
 ])
@@ -5049,6 +5076,7 @@ export const employeeAdvances = pgTable('employee_advances', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  uniqueIndex('employee_advances_tenant_id_id_user_id_uq').on(table.tenantId, table.id, table.userId),
   index('idx_employee_advances_employee').on(table.employeeProfileId),
   index('idx_employee_advances_status').on(table.tenantId, table.status),
   index('idx_employee_advances_tenant').on(table.tenantId),
@@ -5056,6 +5084,10 @@ export const employeeAdvances = pgTable('employee_advances', {
 
 // Advance recovery records (tracks each salary slip deduction)
 export const advanceRecoveryRecords = pgTable('advance_recovery_records', {
+  userId: uuid('user_id'),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+  reversedAt: timestamp('reversed_at', { withTimezone: true }),
+  reversedBy: uuid('reversed_by'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   advanceId: uuid('advance_id').notNull().references(() => employeeAdvances.id),
@@ -5064,10 +5096,86 @@ export const advanceRecoveryRecords = pgTable('advance_recovery_records', {
   balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
+  uniqueIndex('advance_recovery_records_applied_uq')
+    .on(table.tenantId, table.advanceId, table.salarySlipId)
+    .where(sql`${table.appliedAt} IS NOT NULL`),
+  check('advance_recovery_records_marked_chk', sql`${table.appliedAt} IS NULL OR (${table.userId} IS NOT NULL AND ${table.amount} IS NOT NULL AND ${table.amount} > 0 AND ${table.balanceAfter} IS NOT NULL AND ${table.balanceAfter} >= 0)`),
+  check('advance_recovery_records_reversal_pair_chk', sql`(${table.appliedAt} IS NULL AND ${table.reversedAt} IS NULL AND ${table.reversedBy} IS NULL) OR (${table.appliedAt} IS NOT NULL AND ((${table.reversedAt} IS NULL AND ${table.reversedBy} IS NULL) OR (${table.reversedAt} IS NOT NULL AND ${table.reversedBy} IS NOT NULL)))`),
+  foreignKey({
+    columns: [table.tenantId, table.advanceId, table.userId],
+    foreignColumns: [employeeAdvances.tenantId, employeeAdvances.id, employeeAdvances.userId],
+    name: 'advance_recovery_records_advance_user_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.salarySlipId, table.userId],
+    foreignColumns: [salarySlips.tenantId, salarySlips.id, salarySlips.userId],
+    name: 'advance_recovery_records_salary_slip_user_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.reversedBy],
+    foreignColumns: [users.tenantId, users.id],
+    name: 'advance_recovery_records_reversed_by_fk',
+  }),
   index('idx_advance_recovery_records_advance').on(table.advanceId),
   index('idx_advance_recovery_records_slip').on(table.salarySlipId),
 ])
 
+export const salonPayrollAllocations = pgTable('salon_payroll_allocations', {
+  tenantId: uuid('tenant_id').notNull(),
+  slipId: uuid('slip_id').notNull(),
+  payoutId: uuid('payout_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  approvedDue: decimal('approved_due', { precision: 14, scale: 3 }).notNull(),
+  payable: decimal('payable', { precision: 14, scale: 3 }).notNull(),
+  difference: decimal('difference', { precision: 14, scale: 3 }).notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+  releasedBy: uuid('released_by'),
+}, (table) => [
+  primaryKey({
+    name: 'salon_payroll_allocations_pkey',
+    columns: [table.tenantId, table.slipId, table.payoutId],
+  }),
+  uniqueIndex('salon_payroll_allocations_open_payout_uq')
+    .on(table.tenantId, table.payoutId)
+    .where(sql`${table.releasedAt} IS NULL`),
+  foreignKey({
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+    name: 'salon_payroll_allocations_tenant_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.slipId, table.userId],
+    foreignColumns: [salarySlips.tenantId, salarySlips.id, salarySlips.userId],
+    name: 'salon_payroll_allocations_slip_user_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.payoutId, table.userId],
+    foreignColumns: [commissionPayouts.tenantId, commissionPayouts.id, commissionPayouts.userId],
+    name: 'salon_payroll_allocations_payout_user_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+    name: 'salon_payroll_allocations_user_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.createdBy],
+    foreignColumns: [users.tenantId, users.id],
+    name: 'salon_payroll_allocations_created_by_fk',
+  }),
+  foreignKey({
+    columns: [table.tenantId, table.releasedBy],
+    foreignColumns: [users.tenantId, users.id],
+    name: 'salon_payroll_allocations_released_by_fk',
+  }),
+  check('salon_payroll_allocations_currency_chk', sql`${table.currency} IN ('AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR')`),
+  check('salon_payroll_allocations_amounts_chk', sql`${table.approvedDue} > 0 AND ${table.payable} > 0`),
+  check('salon_payroll_allocations_payable_chk', sql`${table.payable} = ${table.approvedDue} + ${table.difference}`),
+  check('salon_payroll_allocations_release_pair_chk', sql`(${table.releasedAt} IS NULL AND ${table.releasedBy} IS NULL) OR (${table.releasedAt} IS NOT NULL AND ${table.releasedBy} IS NOT NULL)`),
+])
 // Module access (admin-configurable module visibility per role)
 export const moduleAccess = pgTable('module_access', {
   id: uuid('id').primaryKey().defaultRandom(),

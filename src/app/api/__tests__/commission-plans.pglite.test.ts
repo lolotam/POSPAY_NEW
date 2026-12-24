@@ -539,10 +539,208 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
     })
   })
 
-  it('refuses SALARY_MULTIPLE threshold with 400 COMMISSION_PLAN_INVALID (Q3)', async () => {
-    const res = await createPlan(
+  it('accepts MARGINAL SALARY_MULTIPLE plans on create, update, single assignment, and bulk apply-all (Q3)', async () => {
+    const initialBody = {
+      base: { enabled: false },
+      tiers: {
+        enabled: true,
+        mode: 'MARGINAL' as const,
+        accumulator: 'AMOUNT' as const,
+        steps: [
+          { from: { kind: 'SALARY_MULTIPLE' as const, value: '2.00' }, calc: { kind: 'PCT' as const, bps: 1000 } },
+        ],
+      },
+      package_sale: { enabled: false },
+    }
+
+    const createRes = await createPlan(
       makeRequest('http://localhost/api/commission-plans', 'POST', {
         name: 'Salary Multiple Plan',
+        plan: initialBody,
+      }),
+    )
+    expect(createRes.status).toBe(201)
+    const created = (await createRes.json()) as {
+      id: string
+      plan: typeof initialBody & { commissionableLines: string }
+    }
+    expect(created.plan).toEqual({ ...initialBody, commissionableLines: 'services' })
+
+    const ver1Res = await createPlanVersion(
+      makeRequest(`http://localhost/api/commission-plans/${created.id}/versions`, 'POST', {
+        userId: USER_A_STAFF_1,
+        effectiveFrom: '2026-12-01',
+        wholePeriod: false,
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(ver1Res.status).toBe(201)
+    const ver1 = (await ver1Res.json()) as {
+      id: string
+      version: number
+      plan: typeof initialBody & { commissionableLines: string }
+    }
+    expect(ver1.plan).toEqual({ ...initialBody, commissionableLines: 'services' })
+
+    const updatedBody = {
+      base: { enabled: false },
+      tiers: {
+        enabled: true,
+        mode: 'MARGINAL' as const,
+        accumulator: 'AMOUNT' as const,
+        steps: [
+          { from: { kind: 'SALARY_MULTIPLE' as const, value: '1.50' }, calc: { kind: 'PCT' as const, bps: 1000 } },
+          { from: { kind: 'SALARY_MULTIPLE' as const, value: '3.00' }, calc: { kind: 'PCT' as const, bps: 2000 } },
+        ],
+      },
+      package_sale: { enabled: false },
+      commissionableLines: 'both' as const,
+    }
+
+    const putRes = await updatePlan(
+      makeRequest(`http://localhost/api/commission-plans/${created.id}`, 'PUT', {
+        plan: updatedBody,
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(putRes.status).toBe(200)
+    const updated = (await putRes.json()) as {
+      draft: boolean
+      versionsAffected: number
+      versionCount: number
+      plan: typeof updatedBody
+    }
+    expect(updated.draft).toBe(true)
+    expect(updated.versionsAffected).toBe(0)
+    expect(updated.versionCount).toBe(1)
+    expect(updated.plan).toEqual(updatedBody)
+
+    const applyRes = await applyAllPlanVersions(
+      makeRequest(
+        `http://localhost/api/commission-plans/${created.id}/versions/apply-all`,
+        'POST',
+        { effectiveFrom: '2026-12-15', wholePeriod: false },
+      ),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(applyRes.status).toBe(200)
+    const applied = (await applyRes.json()) as {
+      created: Array<{ userId: string; versionId: string; version: number }>
+      skipped: Array<{ userId: string; reason: string }>
+    }
+    expect(applied.skipped).toEqual([])
+    expect(applied.created).toHaveLength(1)
+    expect(applied.created[0]?.userId).toBe(USER_A_STAFF_1)
+    expect(applied.created[0]?.version).toBe(2)
+
+    const getVer1Res = await getPlanVersion(
+      makeRequest(`http://localhost/api/commission-plan-versions/${ver1.id}`, 'GET'),
+      { params: Promise.resolve({ id: ver1.id }) },
+    )
+    expect(getVer1Res.status).toBe(200)
+    const storedVer1 = (await getVer1Res.json()) as { plan: unknown }
+    expect(storedVer1.plan).toEqual({ ...initialBody, commissionableLines: 'services' })
+
+    const ver2Id = applied.created[0]?.versionId ?? ''
+    const getVer2Res = await getPlanVersion(
+      makeRequest(`http://localhost/api/commission-plan-versions/${ver2Id}`, 'GET'),
+      { params: Promise.resolve({ id: ver2Id }) },
+    )
+    expect(getVer2Res.status).toBe(200)
+    const storedVer2 = (await getVer2Res.json()) as { plan: unknown }
+    expect(storedVer2.plan).toEqual(updatedBody)
+  })
+
+  it('rejects invalid SALARY_MULTIPLE combinations and keeps package_sale disabled (Q3)', async () => {
+    const cases: Array<{
+      name: string
+      plan: Record<string, unknown>
+      expectedReason?: string
+    }> = [
+      {
+        name: 'WHOLE with SALARY_MULTIPLE',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'WHOLE',
+            accumulator: 'AMOUNT',
+            steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 1000 } }],
+          },
+          package_sale: { enabled: false },
+        },
+        expectedReason: 'INVALID_COMBINATION',
+      },
+      {
+        name: 'SESSIONS with SALARY_MULTIPLE',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'SESSIONS',
+            steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 1000 } }],
+          },
+          package_sale: { enabled: false },
+        },
+        expectedReason: 'INVALID_COMBINATION',
+      },
+      {
+        name: 'SALARY_MULTIPLE zero integer',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'AMOUNT',
+            steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '0' }, calc: { kind: 'PCT', bps: 1000 } }],
+          },
+          package_sale: { enabled: false },
+        },
+        expectedReason: 'INVALID_THRESHOLD',
+      },
+      {
+        name: 'SALARY_MULTIPLE zero decimal',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'AMOUNT',
+            steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '0.00' }, calc: { kind: 'PCT', bps: 1000 } }],
+          },
+          package_sale: { enabled: false },
+        },
+        expectedReason: 'INVALID_THRESHOLD',
+      },
+      {
+        name: 'SALARY_MULTIPLE more than two decimals',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'AMOUNT',
+            steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '1.234' }, calc: { kind: 'PCT', bps: 1000 } }],
+          },
+          package_sale: { enabled: false },
+        },
+      },
+      {
+        name: 'SALARY_MULTIPLE negative',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'AMOUNT',
+            steps: [{ from: { kind: 'SALARY_MULTIPLE', value: '-1.00' }, calc: { kind: 'PCT', bps: 1000 } }],
+          },
+          package_sale: { enabled: false },
+        },
+      },
+      {
+        name: 'mixed AMOUNT and SALARY_MULTIPLE steps',
         plan: {
           base: { enabled: false },
           tiers: {
@@ -550,18 +748,77 @@ describe('4.4 salon commission rules API routes (PGlite)', () => {
             mode: 'MARGINAL',
             accumulator: 'AMOUNT',
             steps: [
-              { from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 1500 } },
+              { from: { kind: 'AMOUNT', value: '100.000' }, calc: { kind: 'PCT', bps: 500 } },
+              { from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 1000 } },
             ],
           },
           package_sale: { enabled: false },
         },
-      }),
-    )
+        expectedReason: 'MIXED_THRESHOLDS',
+      },
+      {
+        name: 'equal SALARY_MULTIPLE steps',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'AMOUNT',
+            steps: [
+              { from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 500 } },
+              { from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 1000 } },
+            ],
+          },
+          package_sale: { enabled: false },
+        },
+        expectedReason: 'STEPS_NOT_ASCENDING',
+      },
+      {
+        name: 'descending SALARY_MULTIPLE steps',
+        plan: {
+          base: { enabled: false },
+          tiers: {
+            enabled: true,
+            mode: 'MARGINAL',
+            accumulator: 'AMOUNT',
+            steps: [
+              { from: { kind: 'SALARY_MULTIPLE', value: '2.50' }, calc: { kind: 'PCT', bps: 500 } },
+              { from: { kind: 'SALARY_MULTIPLE', value: '2.00' }, calc: { kind: 'PCT', bps: 1000 } },
+            ],
+          },
+          package_sale: { enabled: false },
+        },
+        expectedReason: 'STEPS_NOT_ASCENDING',
+      },
+      {
+        name: 'package_sale enabled remains disabled',
+        plan: {
+          base: { enabled: true, calc: { kind: 'PCT', bps: 1000 } },
+          tiers: { enabled: false },
+          package_sale: { enabled: true, calc: { kind: 'PCT', bps: 500 } },
+        },
+        expectedReason: 'PACKAGE_SALE_DISABLED',
+      },
+    ]
 
-    expect(res.status).toBe(400)
-    const body = (await res.json()) as { code: string; reason: string }
-    expect(body.code).toBe('COMMISSION_PLAN_INVALID')
-    expect(body.reason).toBe('SALARY_MULTIPLE_UNSUPPORTED')
+    for (const testCase of cases) {
+      const res = await createPlan(
+        makeRequest('http://localhost/api/commission-plans', 'POST', {
+          name: `Invalid ${testCase.name}`,
+          plan: testCase.plan,
+        }),
+      )
+      expect(res.status).toBe(400)
+      if (testCase.expectedReason !== undefined) {
+        const body = (await res.json()) as { code: string; reason: string }
+        expect(body.code).toBe('COMMISSION_PLAN_INVALID')
+        expect(body.reason).toBe(testCase.expectedReason)
+      }
+    }
+
+    await withoutTenant(async (tx) => {
+      expect(await tx.select().from(schema.commissionPlans)).toHaveLength(0)
+    })
   })
 
   it('refuses duplicate plan name within the tenant with 409', async () => {

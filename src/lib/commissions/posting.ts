@@ -27,10 +27,11 @@
 // the absence of an assignment, and an assigned line without any eligible
 // version raises NO_PLAN before a single row is written.
 
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import {
   activities,
   branches,
+  employeeProfiles,
   items,
   saleItemPerformers,
   saleItems,
@@ -187,7 +188,6 @@ interface PendingEarn {
   readonly ruleKind: 'FOLLOW_PLAN' | 'ZERO' | 'PCT' | 'FIXED'
   readonly version: SelectedPlanVersion | null
   readonly override: SelectedServiceOverride | null
-  readonly plan: ResolvedCommissionPlan | null
   readonly scope: CommissionableLines | null
 }
 
@@ -196,9 +196,23 @@ interface PeriodBalance {
   qualifying: bigint
   sessions: bigint
   lastSeq: number
+  salaryBasis: bigint | null
+  salaryProfileId: string | null
+  salarySampledAt: string | null
 }
 
 const THOUSAND = BigInt(1000)
+const NO_SALARY_MESSAGE =
+  'The selected version prices its tiers on a salary multiple and no salary is available'
+
+/** True when the tiers of a plan are priced on a multiple of the basic salary. */
+function planUsesSalaryMultiple(plan: CommissionPlan): boolean {
+  return (
+    plan.tiers.enabled &&
+    plan.tiers.steps.length > 0 &&
+    plan.tiers.steps[0]?.from.kind === 'SALARY_MULTIPLE'
+  )
+}
 
 /** The decimal text of an amount in thousandths, for the numeric(14,3) columns. */
 function toDecimalText(minor: bigint): string {
@@ -508,7 +522,6 @@ export async function postSalonCommission(
   // 6. The live rules of every performer of every line that could earn.
   const versions = new Map<string, SelectedPlanVersion | null>()
   const overrides = new Map<string, SelectedServiceOverride | null>()
-  const resolvedPlans = new Map<string, ResolvedCommissionPlan | null>()
   const pending: PendingEarn[] = []
 
   for (const line of basis.lines) {
@@ -568,8 +581,6 @@ export async function postSalonCommission(
       }
 
       const rule: ServiceCommissionRule = override !== null ? override.rule : { kind: 'FOLLOW_PLAN' }
-      const plan =
-        rule.kind === 'FOLLOW_PLAN' ? await resolvePlan(resolvedPlans, version, line.lineId, performer.userId) : null
 
       pending.push({
         userId: performer.userId,
@@ -587,7 +598,6 @@ export async function postSalonCommission(
         ruleKind: rule.kind,
         version,
         override,
-        plan,
         scope: version === null ? null : version.scope,
       })
     }
@@ -634,6 +644,9 @@ export async function postSalonCommission(
         qualifyingAmount: salonCommissionPeriods.qualifyingAmount,
         sessions: salonCommissionPeriods.sessions,
         lastSeq: salonCommissionPeriods.lastSeq,
+        salaryBasis: salonCommissionPeriods.salaryBasis,
+        salaryProfileId: salonCommissionPeriods.salaryProfileId,
+        salarySampledAt: sql<string | null>`${salonCommissionPeriods.salarySampledAt}::text`,
       })
       .from(salonCommissionPeriods)
       .where(
@@ -653,11 +666,174 @@ export async function postSalonCommission(
       )
     }
 
+    const salaryTriplet = [
+      row.salaryBasis,
+      row.salaryProfileId,
+      row.salarySampledAt,
+    ].filter((value) => value !== null && value !== undefined).length
+    if (salaryTriplet === 1 || salaryTriplet === 2) {
+      throw new SalonPostingError(
+        'INTEGRITY',
+        'The salary basis triplet of a commission period is incomplete',
+      )
+    }
+
+    let salaryBasis: bigint | null = null
+    if (salaryTriplet === 3) {
+      try {
+        salaryBasis = parseMoney(row.salaryBasis ?? '')
+      } catch {
+        throw new SalonPostingError(
+          'INTEGRITY',
+          'The salary basis of a commission period is not a valid amount',
+        )
+      }
+      if (salaryBasis < BigInt(0)) {
+        throw new SalonPostingError(
+          'INTEGRITY',
+          'The salary basis of a commission period is not a valid amount',
+        )
+      }
+    }
+
     balances.set(key, {
       qualifying: parseMoney(row.qualifyingAmount),
       sessions: BigInt(row.sessions),
       lastSeq: row.lastSeq,
+      salaryBasis,
+      salaryProfileId: salaryBasis === null ? null : row.salaryProfileId,
+      salarySampledAt: salaryBasis === null ? null : row.salarySampledAt,
     })
+  }
+
+  // 7.5. The salary basis of every period whose selected version prices its
+  //      tiers on a multiple of the salary. A period that already carries its
+  //      basis reuses it without reading or locking the salary rows again; a
+  //      period without one freezes the single salary row of its employee once,
+  //      after the period is locked and before the pricing reads the bound.
+  const salaryFirstEarn = new Map<string, { readonly lineId: string; readonly userId: string }>()
+  for (const earn of pending) {
+    if (
+      earn.rule.kind !== 'FOLLOW_PLAN' ||
+      earn.version === null ||
+      !planUsesSalaryMultiple(earn.version.engineVersion as CommissionPlan)
+    ) {
+      continue
+    }
+    const key = periodKey(earn.userId, request.currency, dates.tierMonth)
+    if (!salaryFirstEarn.has(key)) {
+      salaryFirstEarn.set(key, { lineId: earn.lineId, userId: earn.userId })
+    }
+  }
+
+  const salaryKeys = Array.from(salaryFirstEarn.keys()).sort()
+  const usersToSampleSet = new Set<string>()
+  for (const key of salaryKeys) {
+    const balance = balances.get(key)
+    const firstEarn = salaryFirstEarn.get(key)
+    if (balance !== undefined && balance.salaryBasis === null && firstEarn !== undefined) {
+      usersToSampleSet.add(firstEarn.userId)
+    }
+  }
+  const usersToSample = Array.from(usersToSampleSet).sort()
+
+  if (usersToSample.length > 0) {
+    const profileRows = await tx
+      .select({
+        id: employeeProfiles.id,
+        userId: employeeProfiles.userId,
+        baseSalary: employeeProfiles.baseSalary,
+        salaryFrequency: employeeProfiles.salaryFrequency,
+      })
+      .from(employeeProfiles)
+      .where(
+        and(
+          eq(employeeProfiles.tenantId, tenantId),
+          inArray(employeeProfiles.userId, usersToSample),
+        ),
+      )
+      .orderBy(asc(employeeProfiles.id))
+      .for('share')
+
+    const profilesByUser = new Map<string, (typeof profileRows)[number][]>()
+    for (const profile of profileRows) {
+      const existing = profilesByUser.get(profile.userId)
+      if (existing === undefined) {
+        profilesByUser.set(profile.userId, [profile])
+      } else {
+        existing.push(profile)
+      }
+    }
+
+    // The instant of the freeze is sampled after the salary rows are locked.
+    const sampledAt = await sampleOperationClock(tx)
+
+    for (const key of salaryKeys) {
+      const balance = balances.get(key)
+      const firstEarn = salaryFirstEarn.get(key)
+      if (balance === undefined || firstEarn === undefined) {
+        throw new SalonPostingError(
+          'INTEGRITY',
+          'The salary basis of a commission period is missing',
+        )
+      }
+      if (balance.salaryBasis !== null) continue
+
+      const [userId = '', currency = '', tierMonth = ''] = key.split('|')
+      const rows = profilesByUser.get(userId) ?? []
+      const profile = rows.length === 1 ? rows[0] : undefined
+      if (profile === undefined || profile.salaryFrequency !== 'monthly') {
+        throw new SalonPostingError('NO_SALARY', NO_SALARY_MESSAGE, {
+          lineId: firstEarn.lineId,
+          userId,
+        })
+      }
+
+      let basisMinor: bigint
+      try {
+        basisMinor = parseMoney(profile.baseSalary)
+      } catch {
+        throw new SalonPostingError('NO_SALARY', NO_SALARY_MESSAGE, {
+          lineId: firstEarn.lineId,
+          userId,
+        })
+      }
+      if (basisMinor < BigInt(0)) {
+        throw new SalonPostingError('NO_SALARY', NO_SALARY_MESSAGE, {
+          lineId: firstEarn.lineId,
+          userId,
+        })
+      }
+
+      const frozen = await tx
+        .update(salonCommissionPeriods)
+        .set({
+          salaryBasis: toDecimalText(basisMinor),
+          salaryProfileId: profile.id,
+          salarySampledAt: sql`${sampledAt}::timestamptz`,
+        })
+        .where(
+          and(
+            eq(salonCommissionPeriods.tenantId, tenantId),
+            eq(salonCommissionPeriods.userId, userId),
+            eq(salonCommissionPeriods.currency, currency),
+            eq(salonCommissionPeriods.tierMonth, tierMonth),
+            isNull(salonCommissionPeriods.salaryBasis),
+          ),
+        )
+        .returning({ userId: salonCommissionPeriods.userId })
+
+      if (frozen.length !== 1) {
+        throw new SalonPostingError(
+          'INTEGRITY',
+          'The salary basis of a commission period could not be frozen',
+        )
+      }
+
+      balance.salaryBasis = basisMinor
+      balance.salaryProfileId = profile.id
+      balance.salarySampledAt = sampledAt
+    }
   }
 
   // 8. The pricing, by increasing sequence inside a period. Inside one invoice
@@ -671,6 +847,7 @@ export async function postSalonCommission(
   })
 
   const entries: SalonPostedEntry[] = []
+  const resolvedPlans = new Map<string, ResolvedCommissionPlan>()
 
   for (const earn of ordered) {
     const key = periodKey(earn.userId, request.currency, dates.tierMonth)
@@ -679,8 +856,37 @@ export async function postSalonCommission(
       throw new SalonPostingError('INTEGRITY', 'The period of an earning is missing')
     }
 
+    let plan: ResolvedCommissionPlan | null = null
+    if (earn.rule.kind === 'FOLLOW_PLAN') {
+      if (earn.version === null) {
+        throw new SalonPostingError(
+          'NO_PLAN',
+          'An assigned line has no eligible commission version',
+          { lineId: earn.lineId, userId: earn.userId },
+        )
+      }
+      const cacheKey = earn.version.id + '|' + key
+      const cached = resolvedPlans.get(cacheKey)
+      if (cached !== undefined) {
+        plan = cached
+      } else {
+        const resolved = resolveCommissionPlan(
+          earn.version.engineVersion as CommissionPlan,
+          balance.salaryBasis,
+        )
+        if (!resolved.ok) {
+          throw new SalonPostingError('NO_SALARY', NO_SALARY_MESSAGE, {
+            lineId: earn.lineId,
+            userId: earn.userId,
+          })
+        }
+        resolvedPlans.set(cacheKey, resolved.plan)
+        plan = resolved.plan
+      }
+    }
+
     const accumulator =
-      earn.plan !== null && earn.plan.tiers.enabled ? earn.plan.tiers.accumulator : 'AMOUNT'
+      plan !== null && plan.tiers.enabled ? plan.tiers.accumulator : 'AMOUNT'
     const before = accumulator === 'SESSIONS' ? balance.sessions : balance.qualifying
     const startingQualifying = balance.qualifying
     const startingSessions = balance.sessions
@@ -688,7 +894,7 @@ export async function postSalonCommission(
     const priced = computeLineCommission(
       { netShare: earn.netShare, shareBps: BigInt(earn.shareBps), counts: true },
       earn.rule,
-      earn.plan,
+      plan,
       before,
       before,
     )
@@ -756,6 +962,17 @@ export async function postSalonCommission(
           startingQualifyingMinor: startingQualifying.toString(),
           startingSessions: startingSessions.toString(),
           seq,
+          ...(earn.rule.kind === 'FOLLOW_PLAN' &&
+          earn.version !== null &&
+          planUsesSalaryMultiple(earn.version.engineVersion as CommissionPlan)
+            ? {
+                salaryBasisPool: {
+                  userId: earn.userId,
+                  currency: request.currency,
+                  tierMonth: dates.tierMonth,
+                },
+              }
+            : {}),
         },
       })
       .returning({ id: salonCommissionEntries.id })
@@ -982,27 +1199,4 @@ async function selectOverride(
   const selected = await selectLiveServiceOverride(tx, { tenantId, userId, serviceId, businessDate })
   cache.set(key, selected)
   return selected
-}
-
-/** The plan of a version with its bounds resolved on the exact scale. */
-async function resolvePlan(
-  cache: Map<string, ResolvedCommissionPlan | null>,
-  version: SelectedPlanVersion | null,
-  lineId: string,
-  userId: string,
-): Promise<ResolvedCommissionPlan | null> {
-  if (version === null) return null
-  const cached = cache.get(version.id)
-  if (cached !== undefined) return cached
-
-  const resolved = resolveCommissionPlan(version.engineVersion as CommissionPlan, null)
-  if (!resolved.ok) {
-    throw new SalonPostingError(
-      'NO_SALARY',
-      'The selected version prices its tiers on a salary multiple and no salary is available',
-      { lineId, userId },
-    )
-  }
-  cache.set(version.id, resolved.plan)
-  return resolved.plan
 }

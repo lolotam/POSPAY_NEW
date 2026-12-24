@@ -16,7 +16,7 @@
  *   "base * 0.08 + 500"
  */
 
-import { roundMoney } from '@/lib/money'
+import { currencyDecimals, roundMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { roundDecimalValue } from '@/lib/utils/round'
 
@@ -28,7 +28,7 @@ export interface FormulaContext {
   [abbreviation: string]: number // other component amounts by abbreviation
 }
 
-class FormulaError extends Error {
+export class FormulaError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'FormulaError'
@@ -454,4 +454,201 @@ export function detectCircularDependencies(
   }
 
   return errors
+}
+
+// ─── Exact rational evaluation (032 US2) ─────────────────────────────────────
+//
+// The legacy `evaluateFormula` above carries the amounts through JS floats, which is
+// fine for the previews and the legacy retail slips. The salon payroll (032 US2) must
+// land the same amount twice on a retry, so its formulas are evaluated over exact
+// BigInt rationals here and rounded exactly once, half away from zero, at the end.
+// The project compiles to ES2017, so every bigint below is built with `BigInt(...)`.
+
+/** An exact rational `num / den` with `den > 0`, always kept in lowest terms. */
+interface Rational {
+  num: bigint
+  den: bigint
+}
+
+const RAT_ZERO = BigInt(0)
+const RAT_TWO = BigInt(2)
+const RAT_TEN = BigInt(10)
+
+function gcdOf(a: bigint, b: bigint): bigint {
+  let left = a < RAT_ZERO ? -a : a
+  let right = b < RAT_ZERO ? -b : b
+  while (right !== RAT_ZERO) {
+    const remainder = left % right
+    left = right
+    right = remainder
+  }
+  return left
+}
+
+function rational(num: bigint, den: bigint): Rational {
+  if (den === RAT_ZERO) throw new FormulaError('Division by zero')
+  if (den < RAT_ZERO) return rational(-num, -den)
+  const divisor = gcdOf(num, den)
+  if (divisor === RAT_ZERO) return { num: RAT_ZERO, den: BigInt(1) }
+  return { num: num / divisor, den: den / divisor }
+}
+
+function addRational(left: Rational, right: Rational): Rational {
+  return rational(left.num * right.den + right.num * left.den, left.den * right.den)
+}
+
+function subRational(left: Rational, right: Rational): Rational {
+  return rational(left.num * right.den - right.num * left.den, left.den * right.den)
+}
+
+function mulRational(left: Rational, right: Rational): Rational {
+  return rational(left.num * right.num, left.den * right.den)
+}
+
+function divRational(left: Rational, right: Rational): Rational {
+  if (right.num === RAT_ZERO) throw new FormulaError('Division by zero')
+  return rational(left.num * right.den, left.den * right.num)
+}
+
+function negateRational(value: Rational): Rational {
+  return { num: -value.num, den: value.den }
+}
+
+/** Parses a plain unsigned decimal literal (`12`, `12.5`, `.5`) into an exact rational. */
+function parseRationalLiteral(text: string): Rational {
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    throw new FormulaError(`Invalid number '${text}'`)
+  }
+  const dotIndex = text.indexOf('.')
+  if (dotIndex === -1) return rational(BigInt(text), BigInt(1))
+  const digits = text.slice(0, dotIndex) + text.slice(dotIndex + 1)
+  const unscaled = BigInt(digits === '' ? '0' : digits)
+  return rational(unscaled, RAT_TEN ** BigInt(text.length - dotIndex - 1))
+}
+
+/** Parses a signed or unsigned decimal context value (`-5.25`, `12`, `.5`) into an exact rational. */
+function parseRationalContextValue(text: string): Rational {
+  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+    throw new FormulaError(`Invalid number '${text}'`)
+  }
+  if (text.startsWith('-')) {
+    return negateRational(parseRationalLiteral(text.slice(1)))
+  }
+  return parseRationalLiteral(text)
+}
+
+// Recursive descent over the shared tokenizer, one exact rational per node.
+class ExactParser {
+  private readonly tokens: Token[]
+  private readonly context: Record<string, string>
+  private pos: number
+
+  constructor(tokens: Token[], context: Record<string, string>) {
+    this.tokens = tokens
+    this.context = context
+    this.pos = 0
+  }
+
+  private current(): Token {
+    return this.tokens[this.pos]
+  }
+
+  parse(): Rational {
+    const result = this.expression()
+    if (this.current().type !== 'EOF') {
+      throw new FormulaError(`Unexpected token '${this.current().value}' after expression`)
+    }
+    return result
+  }
+
+  private expression(): Rational {
+    let result = this.term()
+    while (this.current().type === 'PLUS' || this.current().type === 'MINUS') {
+      const op = this.current().type
+      this.pos += 1
+      const right = this.term()
+      result = op === 'PLUS' ? addRational(result, right) : subRational(result, right)
+    }
+    return result
+  }
+
+  private term(): Rational {
+    let result = this.unary()
+    while (this.current().type === 'STAR' || this.current().type === 'SLASH') {
+      const op = this.current().type
+      this.pos += 1
+      const right = this.unary()
+      result = op === 'STAR' ? mulRational(result, right) : divRational(result, right)
+    }
+    return result
+  }
+
+  private unary(): Rational {
+    if (this.current().type === 'MINUS') {
+      this.pos += 1
+      return negateRational(this.unary())
+    }
+    return this.factor()
+  }
+
+  private factor(): Rational {
+    const token = this.current()
+    if (token.type === 'NUMBER') {
+      this.pos += 1
+      return parseRationalLiteral(token.value)
+    }
+    if (token.type === 'IDENT') {
+      this.pos += 1
+      if (!Object.prototype.hasOwnProperty.call(this.context, token.value)) {
+        throw new FormulaError(`Unknown variable '${token.value}'`)
+      }
+      return parseRationalContextValue(this.context[token.value])
+    }
+    if (token.type === 'LPAREN') {
+      this.pos += 1
+      const result = this.expression()
+      if (this.current().type !== 'RPAREN') {
+        throw new FormulaError(`Expected RPAREN but got ${this.current().type} ('${this.current().value}')`)
+      }
+      this.pos += 1
+      return result
+    }
+    throw new FormulaError(`Unexpected token '${token.value}'`)
+  }
+}
+
+/**
+ * Evaluate a salary formula over exact BigInt rationals and round exactly once.
+ *
+ * The empty (or whitespace-only) expression stands for the component's own amount
+ * (`context.amount`). The result is rounded half away from zero to the currency's
+ * decimals and formatted at the 3-decimal storage scale, so the caller can feed it
+ * straight into a money column or compare it with another stored amount.
+ */
+export function evaluateFormulaExact(
+  expression: string,
+  context: Record<string, string>,
+  currency: string,
+): string {
+  const decimals = currencyDecimals(currency)
+  const result = !expression || expression.trim() === ''
+    ? parseRationalContextValue(context.amount ?? '0')
+    : new ExactParser(tokenize(expression), context).parse()
+
+  // One half-away-from-zero rounding at the currency's minor unit.
+  const negative = result.num < RAT_ZERO
+  const scaledMagnitude = (negative ? -result.num : result.num) * RAT_TEN ** BigInt(decimals)
+  const quotient = scaledMagnitude / result.den
+  const remainder = scaledMagnitude % result.den
+  const units = remainder * RAT_TWO >= result.den ? quotient + BigInt(1) : quotient
+
+  let digits = units.toString()
+  if (decimals > 0) {
+    digits = digits.padStart(decimals + 1, '0')
+    const whole = digits.slice(0, digits.length - decimals)
+    const fraction = digits.slice(digits.length - decimals)
+    digits = `${whole}.${fraction}`
+  }
+  const sign = negative && units > RAT_ZERO ? '-' : ''
+  return toDbAmount(`${sign}${digits}`, currency)
 }
