@@ -3,7 +3,7 @@ import type { TenantDb } from '@/lib/db'
 import { items, itemCostHistory, itemSerialNumbers, itemSupplierCosts, serialNumberMovements, stockMovements, warehouseStock } from '@/lib/db/schema'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
-import { assertResultingBalance, formatBaseQuantity } from './quantity'
+import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from './quantity'
 import { check, evidence, mills, money, unitCost, weightedCost, zero, type Share } from './cost'
 import { calculateBaseCost, minorFromAmount as minor, roundHalfUpRatio } from './money'
 import { uomError } from './errors'
@@ -19,7 +19,7 @@ export type Posting = Share & {
   serialNumbers?: string[]
   serialIds?: string[]
 }
-type Location = { tenantId: string; branchId: string; warehouseId: string; supplierId: string | null }
+export type Location = { tenantId: string; branchId: string; warehouseId: string; supplierId: string | null }
 
 export async function prepareStock(db: TenantDb, client: UomQueryable, site: Location, ids: string[], numbers: string[], serialIds: string[]) {
   const { tenantId, warehouseId } = site
@@ -435,4 +435,265 @@ export async function reverseReceiptStock(
     costNote: `Cost reversed due to cancellation of receipt ${receiptNo}`,
     updateSupplierCosts: false,
   }, actor, currency)
+}
+
+export type SupplierReturnReversalLine = {
+  id: string
+  itemId: string | null
+  purchaseReceiptItemId: string | null
+  quantity: string
+  baseQuantity: string | null
+  stockPosted: boolean | null
+}
+
+export async function reverseSupplierReturnStock(
+  db: TenantDb,
+  scope: BranchScope,
+  site: Location,
+  lines: SupplierReturnReversalLine[],
+  returnPurchaseId: string,
+  returnPurchaseNo: string,
+  actor: string,
+): Promise<void> {
+  const { tenantId, branchId, warehouseId } = site
+  requireBranchAccess(scope, branchId)
+  if (!lines.length) return
+
+  const absStoredMills = (value: string | null | undefined): bigint => {
+    if (value === null || value === undefined) return zero
+    const parsed = parseBaseQuantityText(value, { allowNegative: true }).mills
+    return parsed < zero ? -parsed : parsed
+  }
+  const parsePositiveBaseMills = (value: unknown): bigint => {
+    const parsed = parseBaseQuantityText(value, { allowNegative: true }).mills
+    if (parsed <= zero) throw uomError('UOM_SNAPSHOT_INVALID')
+    return parsed
+  }
+
+  // Phase 1 - lock and validate only (LOCK_ORDER 11a items, 11c warehouse_stock,
+  // 11d serials) before any insert fires track_storage / tenant_usage (12).
+  const outMovements = await db
+    .select({
+      id: stockMovements.id,
+      purchaseItemId: stockMovements.purchaseItemId,
+      itemId: stockMovements.itemId,
+      warehouseId: stockMovements.warehouseId,
+      quantity: stockMovements.quantity,
+    })
+    .from(stockMovements)
+    .where(and(
+      eq(stockMovements.tenantId, tenantId),
+      eq(stockMovements.referenceType, 'purchase'),
+      eq(stockMovements.referenceId, returnPurchaseId),
+      eq(stockMovements.type, 'out'),
+    ))
+
+  type RestoreLinePlan = {
+    line: SupplierReturnReversalLine
+    itemId: string
+    lineMills: bigint
+  }
+  const restorePlans: RestoreLinePlan[] = []
+  const restoreByItem = new Map<string, bigint>()
+  const claimedMovementIds = new Set<string>()
+
+  const hasLegacyUnstructuredLine = lines.some((line) => line.stockPosted === null)
+  if (hasLegacyUnstructuredLine && outMovements.some((move) => move.purchaseItemId == null)) {
+    throw uomError(
+      'UOM_SNAPSHOT_INVALID',
+      'Cannot automatically reverse legacy supplier return without proven per-line stock deduction evidence',
+    )
+  }
+
+  for (const line of lines) {
+    const lineId = line.id.toLowerCase()
+    const lineMovements = outMovements.filter((move) => move.purchaseItemId?.toLowerCase() === lineId)
+    if (line.stockPosted === false) {
+      if (lineMovements.length > 0) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'An unposted supplier return line carries a stock movement')
+      }
+      continue
+    }
+    if (line.stockPosted === true) {
+      if (!line.itemId || lineMovements.length === 0) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence is inconsistent')
+      }
+      const expectedMills = absStoredMills(line.baseQuantity ?? line.quantity)
+      if (expectedMills <= zero) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock quantity is inconsistent')
+      }
+      let sumMills = zero
+      for (const move of lineMovements) {
+        if (move.itemId !== line.itemId || move.warehouseId !== warehouseId) {
+          throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence is inconsistent')
+        }
+        claimedMovementIds.add(move.id)
+        sumMills += parsePositiveBaseMills(move.quantity)
+      }
+      if (sumMills !== expectedMills) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence is inconsistent')
+      }
+      restoreByItem.set(line.itemId, (restoreByItem.get(line.itemId) ?? zero) + expectedMills)
+      restorePlans.push({ line, itemId: line.itemId, lineMills: expectedMills })
+      continue
+    }
+    // Legacy non-structured lines stored stockPosted = null. Their linked
+    // 'out' movements prove the exact deduction that was posted (which may be
+    // clamped below the requested quantity); restore only that proven amount.
+    if (lineMovements.length === 0) continue
+    if (!line.itemId) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence is inconsistent')
+    }
+    const limitMills = absStoredMills(line.quantity)
+    let lineMills = zero
+    for (const move of lineMovements) {
+      if (move.itemId !== line.itemId || move.warehouseId !== warehouseId) {
+        throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence is inconsistent')
+      }
+      claimedMovementIds.add(move.id)
+      lineMills += parsePositiveBaseMills(move.quantity)
+    }
+    if (lineMills > limitMills) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence exceeds the returned quantity')
+    }
+    if (lineMills <= zero) continue
+    restoreByItem.set(line.itemId, (restoreByItem.get(line.itemId) ?? zero) + lineMills)
+    restorePlans.push({ line, itemId: line.itemId, lineMills })
+  }
+
+  for (const move of outMovements) {
+    if (!claimedMovementIds.has(move.id)) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The returned stock posting evidence does not match a line of this return')
+    }
+  }
+
+  const itemIds = Array.from(restoreByItem.keys()).sort()
+  if (itemIds.length > 0) {
+    const lockedItems = await db
+      .select()
+      .from(items)
+      .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+      .orderBy(items.id)
+      .for('update')
+    if (lockedItems.length !== itemIds.length) throw uomError('UOM_REFERENCE_INVALID')
+  }
+
+  const stockMap = new Map<string, typeof warehouseStock.$inferSelect>()
+  if (itemIds.length > 0) {
+    const lockedStocks = await db
+      .select()
+      .from(warehouseStock)
+      .where(and(
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.warehouseId, warehouseId),
+        inArray(warehouseStock.itemId, itemIds),
+      ))
+      .orderBy(warehouseStock.itemId)
+      .for('update')
+    for (const row of lockedStocks) stockMap.set(row.itemId, row)
+  }
+
+  const returnedSerialMoves = await db
+    .select({
+      serialNumberId: serialNumberMovements.serialNumberId,
+      purchaseItemId: serialNumberMovements.purchaseItemId,
+    })
+    .from(serialNumberMovements)
+    .where(and(
+      eq(serialNumberMovements.tenantId, tenantId),
+      eq(serialNumberMovements.referenceType, 'purchase'),
+      eq(serialNumberMovements.referenceId, returnPurchaseId),
+      eq(serialNumberMovements.toStatus, 'returned'),
+    ))
+  const serialIds = Array.from(new Set(returnedSerialMoves.map((move) => move.serialNumberId))).sort()
+  const lineById = new Map(lines.map((line) => [line.id.toLowerCase(), line]))
+  const serialMap = new Map<string, typeof itemSerialNumbers.$inferSelect>()
+  if (serialIds.length > 0) {
+    const lockedSerials = await db
+      .select()
+      .from(itemSerialNumbers)
+      .where(and(eq(itemSerialNumbers.tenantId, tenantId), inArray(itemSerialNumbers.id, serialIds)))
+      .orderBy(itemSerialNumbers.id)
+      .for('update')
+    for (const row of lockedSerials) serialMap.set(row.id, row)
+    if (serialMap.size !== serialIds.length) throw uomError('UOM_SERIAL_INVALID')
+    for (const move of returnedSerialMoves) {
+      const line = move.purchaseItemId ? lineById.get(move.purchaseItemId.toLowerCase()) : undefined
+      const serial = serialMap.get(move.serialNumberId)
+      if (
+        !line
+        || !line.itemId
+        || !serial
+        || serial.tenantId !== tenantId
+        || serial.itemId !== line.itemId
+        || serial.status !== 'returned'
+      ) {
+        throw uomError('UOM_SERIAL_INVALID')
+      }
+    }
+  }
+
+  // Phase 2 - all DB writes happen after every lock of 11a-11d is held.
+  for (const itemId of itemIds) {
+    const restoreMills = restoreByItem.get(itemId) ?? zero
+    if (restoreMills <= zero) continue
+    const stock = stockMap.get(itemId)
+    const beforeMills = mills(stock?.currentStock ?? '0')
+    const after = formatBaseQuantity(assertResultingBalance(beforeMills, restoreMills).mills)
+    if (stock) {
+      await db.update(warehouseStock)
+        .set({ currentStock: after, updatedAt: new Date() })
+        .where(and(
+          eq(warehouseStock.tenantId, tenantId),
+          eq(warehouseStock.itemId, itemId),
+          eq(warehouseStock.warehouseId, warehouseId),
+        ))
+    } else {
+      await db.insert(warehouseStock).values({ tenantId, itemId, warehouseId, currentStock: after })
+    }
+  }
+
+  for (const plan of restorePlans) {
+    if (plan.lineMills <= zero) continue
+    const { line, itemId, lineMills } = plan
+    await db.insert(stockMovements).values(stockMovementInsert({
+      tenantId,
+      purchaseItemId: line.id,
+      ...(line.purchaseReceiptItemId ? { purchaseReceiptItemId: line.purchaseReceiptItemId } : {}),
+      referenceType: 'purchase_return_cancel',
+      referenceId: returnPurchaseId,
+      itemId,
+      warehouseId,
+      branchId,
+      type: 'in',
+      quantity: formatBaseQuantity(lineMills),
+      createdBy: actor,
+      notes: `Purchase return ${returnPurchaseNo} cancelled - reversal`,
+    }))
+  }
+
+  if (serialIds.length > 0) {
+    await db.update(itemSerialNumbers)
+      .set({ status: 'available', warehouseId, updatedAt: new Date() })
+      .where(and(eq(itemSerialNumbers.tenantId, tenantId), inArray(itemSerialNumbers.id, serialIds)))
+    const serialMovementValues = returnedSerialMoves.map((move) => {
+      const line = lineById.get((move.purchaseItemId ?? '').toLowerCase())!
+      return {
+        tenantId,
+        purchaseItemId: line.id,
+        ...(line.purchaseReceiptItemId ? { purchaseReceiptItemId: line.purchaseReceiptItemId } : {}),
+        referenceType: 'purchase_return_cancel' as const,
+        referenceId: returnPurchaseId,
+        serialNumberId: move.serialNumberId,
+        fromStatus: 'returned' as const,
+        toStatus: 'available' as const,
+        toWarehouseId: warehouseId,
+        changedBy: actor,
+        notes: `Purchase return ${returnPurchaseNo} cancelled - reversal`,
+      }
+    })
+    if (serialMovementValues.length > 0) {
+      await db.insert(serialNumberMovements).values(serialMovementValues)
+    }
+  }
 }

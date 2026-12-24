@@ -121,7 +121,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   // branch-authorized parent and matching warehouse branch, with explicit
   // branchId in values and in-file requireBranchAccess checks.
   { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchases', inserts: 1 },
-  { file: 'src/lib/uom/purchase-stock.ts', table: 'stock_movements', inserts: 2 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'stock_movements', inserts: 3 },
 ]
 
 
@@ -322,6 +322,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/purchases/[id]/items/route.ts', table: 'purchaseItems', count: 1 },
   { file: 'src/app/api/purchases/[id]/payments/route.ts', table: 'purchasePayments', count: 1 },
   { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'serialNumberMovements', count: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'itemSerialNumbers', count: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'serialNumberMovements', count: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 1 },
@@ -383,8 +384,8 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   // in-file requireBranchAccess checks.
   { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchaseItems', count: 2 },
   { file: 'src/lib/uom/purchase-stock.ts', table: 'itemSerialNumbers', count: 1 },
-  { file: 'src/lib/uom/purchase-stock.ts', table: 'serialNumberMovements', count: 2 },
-  { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 1 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'serialNumberMovements', count: 3 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/lib/uom/receiving.ts', table: 'purchaseReceipts', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
@@ -440,6 +441,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/purchase-requisitions/[id]/items/route.ts', table: 'purchaseRequisitionItems', count: 1 },
   { file: 'src/app/api/purchases/[id]/items/[itemId]/route.ts', table: 'purchaseItems', count: 2 },
   { file: 'src/app/api/purchases/[id]/items/route.ts', table: 'purchaseItems', count: 1 },
+  { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'itemSerialNumbers', count: 1 },
   { file: 'src/app/api/purchases/[id]/return/route.ts', table: 'warehouseStock', count: 1 },
   // Station 6.1: PUT submit updates structured purchaseItems (under scoped locked purchase) + DELETE.
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchaseItems', count: 2 },
@@ -520,8 +522,8 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   // Station 6.1 (UOM purchasing): child mutations run on tenant-filtered rows
   // under branch-authorized parents with in-file requireBranchAccess checks.
   { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchaseItems', count: 1 },
-  { file: 'src/lib/uom/purchase-stock.ts', table: 'itemSerialNumbers', count: 1 },
-  { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'itemSerialNumbers', count: 2 },
+  { file: 'src/lib/uom/purchase-stock.ts', table: 'warehouseStock', count: 3 },
   { file: 'src/lib/uom/purchase.ts', table: 'purchaseOrderItems', count: 1 },
   { file: 'src/lib/uom/receiving.ts', table: 'purchaseOrderItems', count: 1 },
   { file: 'src/lib/uom/sales-order-reservations.ts', table: 'warehouseStock', count: 2 },
