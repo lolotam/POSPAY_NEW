@@ -30,6 +30,14 @@ jest.mock('next/navigation', () => {
   }
 })
 
+// SalesInvoiceDetailPage imports useResolvedPermission from usePermission,
+// whose role helpers import next/server, which jsdom has no Request for.
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: () => false,
+  useResolvedPermission: () => false,
+  usePermissionsPending: () => false,
+}))
+
 // The invoice is loaded through the realtime hook: the hook reads the sale
 // once, the way it does in the app.
 const mockSaleRefresh = new Set<() => Promise<void>>()
