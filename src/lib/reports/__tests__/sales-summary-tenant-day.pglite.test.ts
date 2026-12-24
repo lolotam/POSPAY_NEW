@@ -11,8 +11,26 @@ import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import { drizzle } from 'drizzle-orm/pglite'
-import { getSalesSummary } from '@/lib/reports/sales'
-import { COMPANY_SCOPE } from '@/lib/branches/scope'
+
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
+jest.mock('@/lib/db', () => ({ withTenant: jest.fn() }))
+jest.mock('@/lib/auth/roles', () => ({ requirePermission: jest.fn() }))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+
+import { eq, sql } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import { authWithCompany } from '@/lib/auth'
+import { withTenant } from '@/lib/db'
+import { COMPANY_SCOPE, setRequestScope } from '@/lib/branches/scope'
+import { getDailySales, getSalesByCustomer, getSalesByItem, getSalesSummary, getTaxReport, getUncollectedAmounts } from '@/lib/reports/sales'
+import { salesPeriod } from '@/lib/reports/sales-period'
+import { getChangeByDay, getTenderAmountsByMethod, periodOf } from '@/lib/reports/tender-amounts'
+import { layawaySummaryReference, readLayawaySummaryRows } from '@/lib/layaways/summary-payment'
+import { readSalePaymentAllocationsBatch } from '@/lib/sales/outstanding'
+import { GET as daily } from '@/app/api/reports/daily-sales/route'
+import { GET as byItem } from '@/app/api/reports/sales-by-item/route'
+import { GET as byCustomer } from '@/app/api/reports/sales-by-customer/route'
+import { GET as tax } from '@/app/api/reports/tax-report/route'
 
 const TENANT = '11111111-1111-4111-8111-111111111111'
 const ACTIVITY = '33333333-3333-4333-8333-333333333333'
@@ -87,6 +105,108 @@ describe('sales summary reads the day in the zone of the tenant', () => {
         ['22222222-2222-4222-8222-222222222224', '80.000'],
       ].map(([saleId, amount]) => ({ tenantId: TENANT, saleId, branchId: BRANCH, amount, method: 'cash' as const })),
     )
+  })
+
+  it('counts INV-2 and INV-3 with their cash on the Kuwait business day', async () => {
+    const filters = { fromDate: '2026-12-14', toDate: '2026-12-14', timeZone: 'Asia/Kuwait' }
+    const rows = await getDailySales(db, TENANT, filters, 'KWD', COMPANY_SCOPE)
+    expect(rows).toEqual([
+      {
+        date: '2026-12-14',
+        orderCount: 2,
+        totalSales: 60,
+        avgOrder: 30,
+        deliveryFees: '0.000',
+        serviceGross: 0,
+        serviceReversed: 0,
+        serviceNet: 0,
+        payments: { cash: 60 },
+      },
+    ])
+  })
+
+  describe('New York month end', () => {
+    const filters = { fromDate: '2026-01-30', toDate: '2026-01-31', timeZone: 'America/New_York' }
+    const bounds = salesPeriod(filters)
+    const first = sale(crypto.randomUUID(), 'FIRST', '1.001', '2026-01-30T05:00:00Z')
+    const last = sale(crypto.randomUUID(), 'LAST', '3.003', '2026-02-01T04:59:59Z')
+    const next = sale(crypto.randomUUID(), 'NEXT', '8.000', '2026-02-01T05:00:00Z')
+    const edge = sql`timestamp '2026-02-01 04:59:59.999999'`
+
+    beforeAll(async () => {
+      await db.insert(schema.sales).values([first, { ...last, createdAt: edge }, next])
+      const [item] = await db.insert(schema.items).values({ tenantId: TENANT, name: 'Test' }).returning()
+      await db.insert(schema.saleItems).values([first, last, next].map(row => ({
+        tenantId: TENANT, saleId: row.id, itemId: item.id, itemName: item.name,
+        quantity: '1.000', unitPrice: row.total, total: row.total,
+      })))
+      await db.insert(schema.payments).values([first, last, next].map(row => ({
+        tenantId: TENANT, branchId: BRANCH, saleId: row.id, method: 'cash' as const,
+        amount: row === last ? '5.003' : row.total, appliedAmount: row.total,
+        createdAt: row === last ? edge : row.createdAt,
+      })))
+    })
+
+    it('resolves both limits and supports open tender periods', () => {
+      expect(bounds.start.toISOString()).toBe('2026-01-30T05:00:00.000Z')
+      expect(bounds.endExclusive.toISOString()).toBe('2026-02-01T05:00:00.000Z')
+      expect(salesPeriod({ ...filters, timeZone: 'Invalid/Zone' }).timeZone).toBe('Asia/Kuwait')
+      expect(periodOf({ ...filters, fromDate: undefined })).toMatchObject({ from: null, until: bounds.endExclusive })
+      expect(periodOf({ ...filters, toDate: undefined })).toMatchObject({ from: bounds.start, until: null })
+    })
+
+    it('keeps the final microsecond and assigns midnight only to the next day', async () => {
+      const args = [db, TENANT, filters, 'KWD', COMPANY_SCOPE] as const
+      expect(await getDailySales(...args)).toMatchObject([
+        { date: '2026-01-30', totalSales: 1.001, payments: { cash: 1.001 } },
+        { date: '2026-01-31', totalSales: 3.003, payments: { cash: 3.003 } },
+      ])
+      expect(await getSalesByItem(...args)).toMatchObject([{ qtySold: 2, revenue: 4.004 }])
+      expect(await getSalesByCustomer(...args)).toMatchObject([{ orderCount: 2, totalSpent: 4.004 }])
+      expect((await getTaxReport(...args)).data).toMatchObject([{ month: '2026-01', salesTotal: 4.004 }])
+      expect((await getSalesSummary(...args)).summary.totalSales).toBe(4.004)
+      expect((await run('2026-02-01', '2026-02-01', filters.timeZone)).summary.totalSales).toBe(8)
+      expect(await getDailySales(db, TENANT, filters, 'KWD', { mode: 'scoped', branchIds: [] })).toEqual([])
+    })
+
+    it('uses the same day for change, net tenders and settlements', async () => {
+      expect((await getChangeByDay(db, TENANT, filters, 'KWD')).get('2026-01-31')).toBe('2.000')
+      expect(await getTenderAmountsByMethod(db, TENANT, filters, 'KWD')).toContainEqual({
+        date: '2026-01-31', method: 'cash', orderCount: 1, amount: '3.003',
+      })
+      const allocations = await readSalePaymentAllocationsBatch(COMPANY_SCOPE, db, TENANT, [last, next],
+        'KWD', { asOfDate: filters.toDate, endExclusive: bounds.endExclusive })
+      expect(allocations.get(last.id)?.directPaid).toBe('3.003')
+      expect(allocations.get(next.id)?.directPaid).toBe('0.000')
+    })
+
+    it('uses the stored zone across report routes even if a different zone is requested', async () => {
+      await db.update(schema.tenants).set({ timezone: filters.timeZone }).where(eq(schema.tenants.id, TENANT))
+      const session = { user: { tenantId: TENANT } }
+      setRequestScope(session, COMPANY_SCOPE)
+      ;(authWithCompany as jest.Mock).mockResolvedValue(session)
+      ;(withTenant as jest.Mock).mockImplementation((_session, read) => read(db))
+      try {
+        const req = new NextRequest('http://localhost/?fromDate=2026-01-30&toDate=2026-01-31&timeZone=UTC')
+        expect(await (await daily(req)).json()).toMatchObject([{ totalSales: 1.001 }, { totalSales: 3.003 }])
+        expect(await (await byItem(req)).json()).toMatchObject([{ revenue: 4.004 }])
+        expect(await (await byCustomer(req)).json()).toMatchObject([{ totalSpent: 4.004 }])
+        expect((await (await tax(req)).json()).data).toMatchObject([{ month: '2026-01', salesTotal: 4.004 }])
+      } finally {
+        await db.update(schema.tenants).set({ timezone: 'Asia/Kuwait' }).where(eq(schema.tenants.id, TENANT))
+      }
+    })
+
+    it('includes only layaway summaries inside the same sale period', async () => {
+      const ids = sql`tenant_id = ${TENANT} and sale_id in (${last.id}, ${next.id})`
+      await db.update(schema.payments).set({ reference: layawaySummaryReference('LAY-000001') }).where(ids)
+      try {
+        expect(await readLayawaySummaryRows(db, TENANT, { period: periodOf(filters) }))
+          .toMatchObject([{ saleId: last.id, date: '2026-01-31' }])
+      } finally {
+        await db.update(schema.payments).set({ reference: null }).where(ids)
+      }
+    })
   })
 
   it('cuts the payment-method rows at the same instants as the totals', async () => {
@@ -166,6 +286,10 @@ describe('sales summary reads the day in the zone of the tenant', () => {
     const id = '22222222-2222-4222-8222-222222222225'
     await db.insert(schema.sales).values({ ...sale(id, 'INV-5', '30.000', '2026-11-19T21:30:00Z'), paidAmount: '10.000' })
     await db.insert(schema.payments).values({ tenantId: TENANT, saleId: id, branchId: BRANCH, amount: '10.000', method: 'cash' })
+
+    const bounds = salesPeriod({ fromDate: '2026-11-20', toDate: '2026-11-20' })
+    expect(await getUncollectedAmounts(db, TENANT, bounds, 'KWD', COMPANY_SCOPE))
+      .toMatchObject({ salesAmount: '20.000', orderCount: 1 })
 
     const result = await run('2026-11-20', '2026-11-20', 'Asia/Kuwait', 'payment_method')
     const rows = result.data as { group: string; totalSales: string }[]
