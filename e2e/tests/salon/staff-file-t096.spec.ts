@@ -1206,7 +1206,9 @@ async function downloadStaffDocumentViaRequest(
   readonly buffer: Buffer
   readonly json: JsonObject
 }> {
-  const response = await isolatedApiRequest(requestContext, 'GET', url, allowedOrigins, audit)
+  const response = await isolatedApiRequest(requestContext, 'GET', url, allowedOrigins, audit, {
+    headers: { 'Accept-Encoding': 'identity' },
+  })
   const status = response.status()
   const headers = response.headers()
   const buffer = Buffer.from(await response.body())
@@ -2136,7 +2138,34 @@ test('T096 (4.13): Upload/AC3-AC4 refusals, AC5 expires-today, AC6 transfer rete
           'attachment; filename="residence-permit.pdf"',
         )
         expect(residenceDownload.headers['content-type']).toBe('application/pdf')
-        expect(Number(residenceDownload.headers['content-length'])).toBe(residenceTodayPdf.length)
+        // The route handler's Content-Length contract
+        // (specs/010-salon-staff-file/contracts/download-staff-document.md) is verified
+        // directly by the PGlite integration test
+        // (src/app/api/hr/staff-documents/__tests__/routes.pglite.test.ts). Over live HTTP
+        // (next start), this request sends Accept-Encoding: identity so gzip compression cannot strip
+        // Content-Length; if an intermediary/runtime still reframes with
+        // Transfer-Encoding: chunked, chunked is accepted while any present Content-Length
+        // must be exact and the body byte count/equality is always verified.
+        const rawContentLength = residenceDownload.headers['content-length']
+        const contentLengthHeaderPresent = rawContentLength !== undefined
+        const transferEncoding = (residenceDownload.headers['transfer-encoding'] ?? '').toLowerCase()
+        let contentLengthMatchedOrChunked = false
+        if (contentLengthHeaderPresent) {
+          const trimmedContentLength = (rawContentLength ?? '').trim()
+          contentLengthMatchedOrChunked =
+            /^\d+$/.test(trimmedContentLength) &&
+            Number(trimmedContentLength) === residenceTodayPdf.length
+        } else {
+          const transferCodings = transferEncoding
+            .split(',')
+            .map((coding) => coding.trim())
+            .filter((coding) => coding.length > 0)
+          const chunkedFinalCoding = transferCodings.at(-1) === 'chunked'
+          expect(chunkedFinalCoding).toBe(true)
+          contentLengthMatchedOrChunked = chunkedFinalCoding
+        }
+        expect(contentLengthMatchedOrChunked).toBe(true)
+        expect(residenceDownload.buffer.length).toBe(residenceTodayPdf.length)
         expect(Buffer.compare(residenceDownload.buffer, residenceTodayPdf) === 0).toBe(true)
 
         const genericFilesIsolation = await withActorPage({
@@ -2292,6 +2321,8 @@ test('T096 (4.13): Upload/AC3-AC4 refusals, AC5 expires-today, AC6 transfer rete
               residenceDownload.headers['x-content-type-options'] === 'nosniff',
             contentDispositionAttachment:
               (residenceDownload.headers['content-disposition'] ?? '').startsWith('attachment;'),
+            contentLengthHeaderPresent,
+            contentLengthMatchedOrChunked,
           },
           bytesMatch: true,
           privateBucketObjectPresent: residenceObject.bucket === PRIVATE_BUCKET,
@@ -3059,7 +3090,8 @@ test('T096 (4.13 AC23): Responsive LTR 390/820 & 1024px ar/en layout + >=44px to
     expect(row.id).toBe(populatedDocumentId)
 
     const records: ViewportMeasurementRecord[] = []
-    const keys = ['en-390', 'en-820', 'en-1024', 'ar-1024'] as const
+    let dialogTouchTargetsCheckedCount = 0
+    const keys = ['en-390', 'en-820', 'ar-390', 'ar-820', 'en-1024', 'ar-1024'] as const
 
     for (const key of keys) {
       const auditLayout = closureLayout(key)
@@ -3133,6 +3165,54 @@ test('T096 (4.13 AC23): Responsive LTR 390/820 & 1024px ar/en layout + >=44px to
           if (auditLayout.width < 1024) {
             expect(record.touchTargets.enforced).toBe(true)
             expect(record.touchTargets.minPx).toBe(44)
+
+            await card
+              .getByRole('button', { name: catalog.messages.remove, exact: true })
+              .click()
+            const dialog = page.getByRole('dialog')
+            await expect(dialog).toBeVisible({ timeout: 10_000 })
+            const confirmButton = dialog.getByRole('button', {
+              name: catalog.messages.confirm,
+              exact: true,
+            })
+            const cancelButton = dialog.getByRole('button', {
+              name: catalog.messages.cancel,
+              exact: true,
+            })
+            await expect(confirmButton).toBeVisible()
+            await expect(cancelButton).toBeVisible()
+            const confirmBox = await confirmButton.boundingBox()
+            const cancelBox = await cancelButton.boundingBox()
+            expect(
+              confirmBox,
+              `${key} dialog confirm button bounding box should be measurable`,
+            ).not.toBeNull()
+            expect(
+              cancelBox,
+              `${key} dialog cancel button bounding box should be measurable`,
+            ).not.toBeNull()
+            if (confirmBox === null || cancelBox === null) {
+              throw new Error(`${key} dialog button bounding box was not measurable.`)
+            }
+            expect(
+              confirmBox.width,
+              `${key} dialog confirm button width must be at least 44px`,
+            ).toBeGreaterThanOrEqual(44)
+            expect(
+              confirmBox.height,
+              `${key} dialog confirm button height must be at least 44px`,
+            ).toBeGreaterThanOrEqual(44)
+            expect(
+              cancelBox.width,
+              `${key} dialog cancel button width must be at least 44px`,
+            ).toBeGreaterThanOrEqual(44)
+            expect(
+              cancelBox.height,
+              `${key} dialog cancel button height must be at least 44px`,
+            ).toBeGreaterThanOrEqual(44)
+            await cancelButton.click()
+            await expect(dialog).toBeHidden({ timeout: 10_000 })
+            dialogTouchTargetsCheckedCount += 1
           }
         },
       })
@@ -3140,19 +3220,20 @@ test('T096 (4.13 AC23): Responsive LTR 390/820 & 1024px ar/en layout + >=44px to
 
     expect(records).toHaveLength(keys.length)
     expect(records.map((record) => record.screen)).toEqual(keys.map(() => 'staff-file'))
+    expect(dialogTouchTargetsCheckedCount).toBe(4)
     await assertControlCompanyUnchanged(poolHandle.pool, controlBefore)
     assertZeroExternalEgress(egressAudit)
 
     const evidencePath = testInfo.outputPath('salon-t096-413-responsive-evidence.json')
     mkdirSync(dirname(evidencePath), { recursive: true })
-    writeSanitizedClosureEvidence(
-      {
-        baselineSha,
-        viewports: records,
-        generatedAt: new Date().toISOString(),
-      },
-      evidencePath,
-    )
+    const responsiveEvidence = {
+      baselineSha,
+      viewports: records,
+      generatedAt: new Date().toISOString(),
+      dialogTouchTargetsCheckedCount,
+      dialogTouchTargetsPassed: true,
+    }
+    writeSanitizedClosureEvidence(responsiveEvidence, evidencePath)
   } finally {
     try {
       if (dataset !== null) {

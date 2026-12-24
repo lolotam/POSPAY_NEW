@@ -721,4 +721,36 @@ describe('staff file upload error remedies, size units, copy separation and touc
     expect(permitInput.className.split(/\s+/)).toContain('min-h-[44px]')
     expect(healthInput.className.split(/\s+/)).toContain('min-h-[44px]')
   })
+
+  it('gives every interactive control of the staff file and its confirmation dialog 44 px touch targets', async () => {
+    global.fetch = makeUploadFetch(200, {}) as unknown as typeof fetch
+
+    renderWithIntl(<StaffFile />, { locale: 'en' })
+    await screen.findByText('Staff One')
+    fireEvent.click(screen.getByText('Staff One'))
+    await screen.findByText('File the document')
+
+    const interactiveControls = (root: HTMLElement) =>
+      Array.from(
+        root.querySelectorAll('button, input, select, textarea, [role="button"], [role="switch"]'),
+      ).filter((element) => element.getAttribute('type') !== 'hidden')
+
+    const staffFile = screen.getByTestId('staff-file')
+    const controls = interactiveControls(staffFile)
+    expect(controls.length).toBeGreaterThan(0)
+    for (const control of controls) {
+      expect(control).toHaveClass('min-h-[44px]')
+      expect(control).toHaveClass('min-w-[44px]')
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the document' }))
+
+    const dialog = await screen.findByRole('dialog')
+    const dialogControls = interactiveControls(dialog)
+    expect(dialogControls.length).toBeGreaterThan(0)
+    for (const control of dialogControls) {
+      expect(control).toHaveClass('min-h-[44px]')
+      expect(control).toHaveClass('min-w-[44px]')
+    }
+  })
 })

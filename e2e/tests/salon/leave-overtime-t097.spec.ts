@@ -3786,6 +3786,24 @@ test('T097 item 6: unpermitted employee 403s, explicit role deny blocks personal
       expect(overtimeDecision.status).toBe(403)
     }
 
+    const assertPreShellDashboardRedirect = async (
+      page: Page,
+      routePath: string,
+    ): Promise<void> => {
+      const response = await isolatedApiRequest(
+        page.request,
+        'GET',
+        `${baseURL}${routePath}`,
+        allowedOrigins,
+        egressAudit,
+      )
+      expect(response.status()).toBe(307)
+      const location = response.headers().location ?? ''
+      expect(location.length).toBeGreaterThan(0)
+      const resolvedLocation = new URL(location, `${baseURL}${routePath}`)
+      expect(resolvedLocation.pathname).toBe(`/c/${slug}/dashboard`)
+    }
+
     await withActorPage({
       browser,
       baseURL,
@@ -3796,16 +3814,25 @@ test('T097 item 6: unpermitted employee 403s, explicit role deny blocks personal
       actor: approverPersona,
       locale: 'en',
       run: async (page) => {
+        await assertPreShellDashboardRedirect(page, `/c/${slug}/leave/requests`)
+        await assertPreShellDashboardRedirect(page, `/c/${slug}/leave/overtime`)
         await page.goto(`${baseURL}/c/${slug}/leave/requests`, {
           waitUntil: 'domcontentloaded',
+        })
+        await page.waitForURL((url) => url.pathname === `/c/${slug}/dashboard`, {
+          timeout: 15_000,
         })
         expect(new URL(page.url()).pathname).toBe(`/c/${slug}/dashboard`)
         await page.goto(`${baseURL}/c/${slug}/leave/overtime`, {
           waitUntil: 'domcontentloaded',
         })
+        await page.waitForURL((url) => url.pathname === `/c/${slug}/dashboard`, {
+          timeout: 15_000,
+        })
         expect(new URL(page.url()).pathname).toBe(`/c/${slug}/dashboard`)
         await assertUnpermitted(page)
         evidence.initialRoleDenied = true
+        evidence.initialPagePreShellRedirect307 = true
       },
     })
 
@@ -3989,6 +4016,24 @@ test('T097 item 6: unpermitted employee 403s, explicit role deny blocks personal
         expect(overtimeAfterRevoke.status).toBe(403)
         expect(asRecord(overtimeAfterRevoke.json, 'overtimeRevoked').code).toBe('LEAVE_FORBIDDEN')
         evidence.revocationImmediateSameSession403 = true
+
+        await assertPreShellDashboardRedirect(page, `/c/${slug}/leave/requests`)
+        await assertPreShellDashboardRedirect(page, `/c/${slug}/leave/overtime`)
+        await page.goto(`${baseURL}/c/${slug}/leave/requests`, {
+          waitUntil: 'domcontentloaded',
+        })
+        await page.waitForURL((url) => url.pathname === `/c/${slug}/dashboard`, {
+          timeout: 15_000,
+        })
+        expect(new URL(page.url()).pathname).toBe(`/c/${slug}/dashboard`)
+        await page.goto(`${baseURL}/c/${slug}/leave/overtime`, {
+          waitUntil: 'domcontentloaded',
+        })
+        await page.waitForURL((url) => url.pathname === `/c/${slug}/dashboard`, {
+          timeout: 15_000,
+        })
+        expect(new URL(page.url()).pathname).toBe(`/c/${slug}/dashboard`)
+        evidence.revocationSameSessionPageRedirect307 = true
       },
     })
 

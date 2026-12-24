@@ -128,6 +128,29 @@ async function CompanyLayoutContent({
     notFound()
   }
 
+  // Leave approver pages check the approver right before the shell mounts, so
+  // an unauthorized visit is a true HTTP redirect and not a streamed 200. The
+  // imports stay dynamic so every other company route (and tests that mock
+  // only the core modules) never loads the leave database modules.
+  const isLeaveApproverPath =
+    pathname === `/c/${slug}/leave/requests` ||
+    pathname.startsWith(`/c/${slug}/leave/requests/`) ||
+    pathname === `/c/${slug}/leave/overtime` ||
+    pathname.startsWith(`/c/${slug}/leave/overtime/`)
+  if (isLeaveApproverPath) {
+    const [{ withTenantTransaction }, { scopeOf }, { approverBranches }] = await Promise.all([
+      import('@/lib/db/tenant-context'),
+      import('@/lib/branches/scope'),
+      import('@/lib/leave/decisions'),
+    ])
+    const allowed = await withTenantTransaction(session, (tx) =>
+      approverBranches(tx, session, scopeOf(session)),
+    )
+    if (!allowed) {
+      redirect(`/c/${slug}/dashboard`)
+    }
+  }
+
   // Build company context for client components
   const companyContext = {
     userId: session.user.id,

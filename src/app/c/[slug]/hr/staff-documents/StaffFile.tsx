@@ -405,6 +405,7 @@ export default function StaffFile() {
             }}
             placeholder={t('searchPlaceholder')}
             aria-label={t('searchPlaceholder')}
+            className="min-h-[44px] min-w-[44px]"
           />
         </label>
         {/*
@@ -421,7 +422,7 @@ export default function StaffFile() {
               setPage(1)
             }}
             aria-label={t('staffMember')}
-            className="min-h-[44px] rounded border border-pp-border bg-pp-surface px-2 text-pp-fg"
+            className="min-h-[44px] min-w-[44px] rounded border border-pp-border bg-pp-surface px-2 text-pp-fg"
           >
             <option value="active">{t('active')}</option>
             <option value="inactive">{t('inactive')}</option>
@@ -445,7 +446,7 @@ export default function StaffFile() {
                   void loadFile(row.userId)
                 }}
                 aria-pressed={selectedId === row.userId}
-                className={`flex min-h-[44px] w-full items-center justify-between rounded border px-3 py-2 text-start text-sm ${
+                className={`flex min-h-[44px] min-w-[44px] w-full items-center justify-between rounded border px-3 py-2 text-start text-sm ${
                   selectedId === row.userId
                     ? 'border-pp-primary bg-pp-primary-soft text-pp-fg'
                     : 'border-pp-border bg-pp-surface text-pp-fg'
@@ -511,7 +512,7 @@ export default function StaffFile() {
                       void download(slot)
                     }}
                     disabled={downloading !== null}
-                    className="inline-flex min-h-[44px] items-center text-sm text-pp-primary underline disabled:opacity-60"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center text-sm text-pp-primary underline disabled:opacity-60"
                   >
                     {t('download')}
                   </button>
@@ -537,7 +538,7 @@ export default function StaffFile() {
                       })
                     }}
                     disabled={removing !== null}
-                    className="inline-flex min-h-[44px] items-center text-sm text-pp-danger underline disabled:opacity-60"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center text-sm text-pp-danger underline disabled:opacity-60"
                   >
                     {t('messages.remove')}
                   </button>
@@ -573,6 +574,7 @@ export default function StaffFile() {
                       }))
                     }
                     aria-label={t('expiresOn')}
+                    className="min-h-[44px] min-w-[44px]"
                   />
                 </label>
 
@@ -586,10 +588,11 @@ export default function StaffFile() {
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png"
                   aria-label={t('chooseFile')}
-                  className="min-h-[44px] py-2 text-xs text-pp-fg"
+                  className="min-h-[44px] min-w-[44px] max-w-full py-2 text-xs text-pp-fg"
                 />
 
                 <Button
+                  className="min-h-[44px] min-w-[44px]"
                   onClick={async () => {
                     // A renewal asks for its confirmation first: the screen
                     // never replaces a revision without asking the person.
@@ -644,6 +647,7 @@ export default function StaffFile() {
           </DialogDescription>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
+              className="min-h-[44px] min-w-[44px]"
               onClick={() => {
                 void confirmPending()
               }}
@@ -654,7 +658,7 @@ export default function StaffFile() {
             <button
               type="button"
               onClick={() => setPending(null)}
-              className="inline-flex min-h-[44px] items-center text-sm text-pp-fg-soft underline"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center text-sm text-pp-fg-soft underline"
             >
               {t('messages.cancel')}
             </button>
