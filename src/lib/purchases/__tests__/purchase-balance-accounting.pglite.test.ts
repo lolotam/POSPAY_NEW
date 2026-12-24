@@ -2490,6 +2490,154 @@ describe('purchase balance due accounting routes (PGlite + RLS)', () => {
       expect(unrec1Res).toEqual({ status: 200, body: { success: true, unreconciled: 1 } })
       expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '0.000', status: 'pending' })
     })
+
+    it('rejects submitting a historic SAR draft PE with 1.005 purchase allocation with MONEY_INPUT and zero writes', async () => {
+      const purchase = await seedPurchase(tenantC, {
+        purchaseNo: 'PI-SAR-SUB-REJECT-1005',
+        total: '10.000',
+        paidAmount: '0.000',
+        status: 'pending',
+      })
+      const pe = await seedPaymentEntry(tenantC, {
+        entryNumber: 'PE-SAR-SUB-REJECT-1005',
+        paidAmount: '1.005',
+        totalAllocatedAmount: '1.005',
+        unallocatedAmount: '0.000',
+        status: 'draft',
+      })
+      await seedReference(tenantC, {
+        paymentEntryId: pe.id,
+        purchaseId: purchase.id,
+        purchaseNo: purchase.purchaseNo,
+        totalAmount: '10.000',
+        outstandingAmount: '10.000',
+        allocatedAmount: '1.005',
+      })
+
+      const glCountBefore = (await glRowsFor(tenantC.tenantId)).length
+      const ledgerCountBefore = (await ledgerRowsFor(tenantC.tenantId)).length
+      const submitRes = await readJson(await submitPaymentEntry(
+        postRequest(`${BASE_URL}/payment-entries/${pe.id}/submit`),
+        idParams(pe.id),
+      ))
+      expect(submitRes.status).toBe(400)
+      expect(submitRes.body).toMatchObject({ code: 'MONEY_INPUT' })
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '0.000', status: 'pending' })
+      expect(await entryRow(pe.id)).toMatchObject({ status: 'draft' })
+      expect(await glRowsFor(tenantC.tenantId)).toHaveLength(glCountBefore)
+      expect(await ledgerRowsFor(tenantC.tenantId)).toHaveLength(ledgerCountBefore)
+    })
+
+    it('rejects submitting a historic SAR draft PE with 1.004 purchase allocation before any invoice or ledger drift', async () => {
+      const purchase = await seedPurchase(tenantC, {
+        purchaseNo: 'PI-SAR-SUB-REJECT-1004',
+        total: '2.000',
+        paidAmount: '0.000',
+        status: 'pending',
+      })
+      const pe = await seedPaymentEntry(tenantC, {
+        entryNumber: 'PE-SAR-SUB-REJECT-1004',
+        paidAmount: '1.004',
+        totalAllocatedAmount: '1.004',
+        unallocatedAmount: '0.000',
+        status: 'draft',
+      })
+      await seedReference(tenantC, {
+        paymentEntryId: pe.id,
+        purchaseId: purchase.id,
+        purchaseNo: purchase.purchaseNo,
+        totalAmount: '2.000',
+        outstandingAmount: '2.000',
+        allocatedAmount: '1.004',
+      })
+
+      const glCountBefore = (await glRowsFor(tenantC.tenantId)).length
+      const ledgerCountBefore = (await ledgerRowsFor(tenantC.tenantId)).length
+      const submitRes = await readJson(await submitPaymentEntry(
+        postRequest(`${BASE_URL}/payment-entries/${pe.id}/submit`),
+        idParams(pe.id),
+      ))
+      expect(submitRes.status).toBe(400)
+      expect(submitRes.body).toMatchObject({ code: 'MONEY_INPUT' })
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '0.000', status: 'pending' })
+      expect(await entryRow(pe.id)).toMatchObject({ status: 'draft' })
+      expect(await glRowsFor(tenantC.tenantId)).toHaveLength(glCountBefore)
+      expect(await ledgerRowsFor(tenantC.tenantId)).toHaveLength(ledgerCountBefore)
+    })
+
+    it('keeps valid SAR purchase submit (1.000) exact across purchase, payment_ledger, unreconcile, and cancel on a historic 1.005 purchase', async () => {
+      const purchase = await seedPurchase(tenantC, {
+        purchaseNo: 'PI-SAR-SUB-VALID-1000',
+        total: '10.000',
+        paidAmount: '1.005',
+        status: 'partial',
+      })
+      const pe1 = await seedPaymentEntry(tenantC, {
+        entryNumber: 'PE-SAR-SUB-VALID-1000-1',
+        paidAmount: '1.000',
+        totalAllocatedAmount: '1.000',
+        unallocatedAmount: '0.000',
+        status: 'draft',
+      })
+      const ref1 = await seedReference(tenantC, {
+        paymentEntryId: pe1.id,
+        purchaseId: purchase.id,
+        purchaseNo: purchase.purchaseNo,
+        totalAmount: '10.000',
+        outstandingAmount: '8.990',
+        allocatedAmount: '1.000',
+      })
+
+      const submit1Res = await readJson(await submitPaymentEntry(
+        postRequest(`${BASE_URL}/payment-entries/${pe1.id}/submit`),
+        idParams(pe1.id),
+      ))
+      expect(submit1Res.status).toBe(200)
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '2.005', status: 'partial' })
+      expect(await ledgerRowsFor(tenantC.tenantId)).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          voucherId: pe1.id,
+          againstVoucherId: purchase.id,
+          amount: '-1.000',
+        }),
+      ]))
+
+      const unrecRes = await readJson(await unreconcilePayments(postRequest(`${BASE_URL}/payment-reconciliation/unreconcile`, {
+        paymentEntryReferenceIds: [ref1.id],
+      })))
+      expect(unrecRes).toEqual({ status: 200, body: { success: true, unreconciled: 1 } })
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '1.005', status: 'partial' })
+
+      const pe2 = await seedPaymentEntry(tenantC, {
+        entryNumber: 'PE-SAR-SUB-VALID-1000-2',
+        paidAmount: '1.000',
+        totalAllocatedAmount: '1.000',
+        unallocatedAmount: '0.000',
+        status: 'draft',
+      })
+      await seedReference(tenantC, {
+        paymentEntryId: pe2.id,
+        purchaseId: purchase.id,
+        purchaseNo: purchase.purchaseNo,
+        totalAmount: '10.000',
+        outstandingAmount: '8.990',
+        allocatedAmount: '1.000',
+      })
+
+      const submit2Res = await readJson(await submitPaymentEntry(
+        postRequest(`${BASE_URL}/payment-entries/${pe2.id}/submit`),
+        idParams(pe2.id),
+      ))
+      expect(submit2Res.status).toBe(200)
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '2.005', status: 'partial' })
+
+      const cancelRes = await readJson(await cancelPaymentEntry(
+        postRequest(`${BASE_URL}/payment-entries/${pe2.id}/cancel`, { cancellationReason: 'Valid 1.000 SAR cancel on historic 1.005 purchase' }),
+        idParams(pe2.id),
+      ))
+      expect(cancelRes.status).toBe(200)
+      expect(await purchaseRow(purchase.id)).toMatchObject({ paidAmount: '1.005', status: 'partial' })
+    })
   })
 
   describe('GET /api/purchases status filter alignment', () => {
@@ -2564,6 +2712,46 @@ describe('purchase balance due accounting routes (PGlite + RLS)', () => {
         status: 200,
         body: {
           data: [expect.objectContaining({ id: sarPartial.id, purchaseNo: 'PI-SAR-LIST-PARTIAL' })],
+          pagination: { total: 1 },
+        },
+      })
+    })
+
+    it('aligns KWD negative return ?status=paid|partial with purchasePaymentState', async () => {
+      mockCompanySession = sessionFor(tenantA)
+      const returnPartial = await seedPurchase(tenantA, {
+        purchaseNo: 'PI-KWD-RET-LIST-PARTIAL',
+        total: '-10.000',
+        paidAmount: '-9.999',
+        status: 'paid',
+        isReturn: true,
+      })
+      const returnSettled = await seedPurchase(tenantA, {
+        purchaseNo: 'PI-KWD-RET-LIST-SETTLED',
+        total: '-10.000',
+        paidAmount: '-10.000',
+        status: 'paid',
+        isReturn: true,
+      })
+
+      const partialRes = await readJson(await listPurchases(
+        new NextRequest('http://localhost/api/purchases?status=partial'),
+      ))
+      expect(partialRes).toMatchObject({
+        status: 200,
+        body: {
+          data: [expect.objectContaining({ id: returnPartial.id, purchaseNo: 'PI-KWD-RET-LIST-PARTIAL' })],
+          pagination: { total: 1 },
+        },
+      })
+
+      const paidRes = await readJson(await listPurchases(
+        new NextRequest('http://localhost/api/purchases?status=paid'),
+      ))
+      expect(paidRes).toMatchObject({
+        status: 200,
+        body: {
+          data: [expect.objectContaining({ id: returnSettled.id, purchaseNo: 'PI-KWD-RET-LIST-SETTLED' })],
           pagination: { total: 1 },
         },
       })

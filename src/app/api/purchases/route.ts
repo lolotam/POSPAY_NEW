@@ -62,8 +62,9 @@ export async function GET(request: NextRequest) {
 
       if (status === 'paid' || status === 'partial') {
         const scale = currencyDecimals(await getTenantCurrency(db, session.user.tenantId))
-        const hasBalanceDue = sql`ROUND(CAST(${purchases.total} AS numeric), ${sql.raw(String(scale))}) > ROUND(CAST(${purchases.paidAmount} AS numeric), ${sql.raw(String(scale))})`
-        const settledBalance = sql`ROUND(CAST(${purchases.total} AS numeric), ${sql.raw(String(scale))}) <= ROUND(CAST(${purchases.paidAmount} AS numeric), ${sql.raw(String(scale))})`
+        const scaleSql = sql.raw(String(scale))
+        const hasBalanceDue = sql`CASE WHEN ${purchases.isReturn} THEN ROUND(ABS(CAST(${purchases.total} AS numeric)), ${scaleSql}) > ROUND(ABS(CAST(${purchases.paidAmount} AS numeric)), ${scaleSql}) ELSE ROUND(CAST(${purchases.total} AS numeric), ${scaleSql}) > ROUND(CAST(${purchases.paidAmount} AS numeric), ${scaleSql}) END`
+        const settledBalance = sql`NOT (${hasBalanceDue})`
         if (status === 'paid') {
           conditions.push(and(eq(purchases.status, 'paid'), settledBalance)!)
         } else {

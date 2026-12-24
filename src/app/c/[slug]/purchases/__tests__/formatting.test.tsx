@@ -750,3 +750,44 @@ describe('The Arabic of the buying screens (T047)', () => {
     expect(screen.queryByText(/[\u0660-\u0669]/)).toBeNull()
   })
 })
+
+describe('Negative purchase return balance due display', () => {
+  it('renders -10.000 in the balance due display for an unrefunded negative purchase return', async () => {
+    const printView = renderWithIntl(<PurchaseInvoiceTemplate
+      purchase={{
+        ...PURCHASE_DETAIL,
+        isReturn: true,
+        subtotal: '-10.000',
+        total: '-10.000',
+        paidAmount: '0.000',
+        status: 'pending',
+        items: [],
+        payments: [],
+      }}
+      currencyCode="KWD"
+      settings={DEFAULT_PRINT_SETTINGS.purchase_invoice}
+      businessName="Test Shop"
+    />)
+
+    const balanceDueLabel = screen.getByText('Balance Due:')
+    expect(balanceDueLabel.parentElement).toHaveTextContent('KWD -10.000')
+    printView.unmount()
+
+    fetchMock.mockImplementation(async (input: unknown) => String(input).startsWith('/api/purchases?')
+      ? answer({
+          data: [{
+            ...PURCHASE,
+            isReturn: true,
+            subtotal: '-10.000',
+            total: '-10.000',
+            paidAmount: '0.000',
+            status: 'pending',
+          }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      : answerFor(String(input)))
+
+    renderPurchaseList()
+    expect(await screen.findAllByText('KWD -10.000')).toHaveLength(2)
+  })
+})

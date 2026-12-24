@@ -80,6 +80,36 @@ describe('purchasePaymentState', () => {
       currency: 'KWD',
       expected: { outstanding: '10.000', status: 'draft' },
     },
+    {
+      purchase: { total: '-10.000', paidAmount: '0.000', status: 'pending', isReturn: true },
+      currency: 'KWD',
+      expected: { outstanding: '-10.000', status: 'pending' },
+    },
+    {
+      purchase: { total: '-10.000', paidAmount: '-4.000', status: 'partial', isReturn: true },
+      currency: 'KWD',
+      expected: { outstanding: '-6.000', status: 'partial' },
+    },
+    {
+      purchase: { total: '-10.000', paidAmount: '-9.999', status: 'paid', isReturn: true },
+      currency: 'KWD',
+      expected: { outstanding: '-0.001', status: 'partial' },
+    },
+    {
+      purchase: { total: '-10.000', paidAmount: '-10.000', status: 'paid', isReturn: true },
+      currency: 'KWD',
+      expected: { outstanding: '0.000', status: 'paid' },
+    },
+    {
+      purchase: { total: '-10.000', paidAmount: '-10.001', status: 'paid', isReturn: true },
+      currency: 'KWD',
+      expected: { outstanding: '0.000', status: 'paid' },
+    },
+    {
+      purchase: { total: '10.000', paidAmount: '4.000', status: 'partial', isReturn: true },
+      currency: 'KWD',
+      expected: { outstanding: '6.000', status: 'partial' },
+    },
   ])('normalizes $purchase.status ($purchase.paidAmount / $purchase.total $currency)', ({ purchase, currency, expected }) => {
     expect(purchasePaymentState(purchase, currency)).toEqual(expected)
   })

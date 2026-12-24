@@ -5,7 +5,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales } from '@/lib/db/schema'
 import { purchaseOverpayment } from '@/lib/purchases/balance'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { addMoney, compareMoney, roundMoney } from '@/lib/money'
+import { addMoney, compareMoney, hasExcessPrecision, roundMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -60,6 +60,29 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Fetch references and deductions
     const references = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.paymentEntryId, id)))
     const deductions = await tx.select().from(paymentEntryDeductions).where(and(eq(paymentEntryDeductions.tenantId, tenantId), eq(paymentEntryDeductions.paymentEntryId, id)))
+
+    // Reject historic draft entries carrying sub-currency decimals (e.g.
+    // 1.005 SAR) before locking sales/purchases or posting GL, matching
+    // POST /api/accounting/payment-entries and reconcile, so GL,
+    // payment_ledger, invoice paidAmount, cancel, and unreconcile always
+    // post and reverse the exact same amount without rounding drift.
+    if (hasExcessPrecision([
+      entry.paidAmount,
+      entry.receivedAmount,
+      entry.totalAllocatedAmount,
+      entry.unallocatedAmount,
+      entry.writeOffAmount,
+      ...references.map((r) => r.allocatedAmount),
+      ...deductions.map((d) => d.amount),
+    ], currency)) {
+      return NextResponse.json(
+        {
+          error: 'Payment entry amounts must have at most the decimals of the currency',
+          code: 'MONEY_INPUT',
+        },
+        { status: 400 },
+      )
+    }
 
     // Fetch accounting config for payment ledger
     const [settings] = await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId, tenantId)).limit(1)

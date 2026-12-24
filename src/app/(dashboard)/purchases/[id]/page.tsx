@@ -1327,7 +1327,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || compareMoney(balance, '0', currency) <= 0}
+                disabled={saving || purchase.isReturn || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1354,7 +1354,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || compareMoney(balance, '0', currency) <= 0}
+                disabled={saving || purchase.isReturn || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />

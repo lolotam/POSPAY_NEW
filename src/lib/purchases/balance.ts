@@ -40,9 +40,19 @@ export function purchaseOverpayment(
 }
 
 export function purchasePaymentState(
-  purchase: PurchaseBalanceFields & { status: string },
+  purchase: PurchaseBalanceFields & { status: string; isReturn?: boolean },
   currency: string,
 ) {
+  if (purchase.isReturn) {
+    const unrefunded = purchaseReturnBalanceDue(purchase, currency)
+    const hasUnrefunded = compareMoney(unrefunded, '0', currency) > 0
+    const outstanding = hasUnrefunded && compareMoney(purchase.total, '0', currency) < 0
+      ? subMoney('0', unrefunded, currency)
+      : unrefunded
+    // Older payments could mark a return paid with a few fils still unrefunded.
+    const status = purchase.status === 'paid' && hasUnrefunded ? 'partial' : purchase.status
+    return { outstanding, status }
+  }
   const outstanding = purchaseBalanceDue(purchase, currency)
   // Older payments could mark a purchase paid with a few fils still due.
   const status = purchase.status === 'paid' && compareMoney(outstanding, '0', currency) > 0

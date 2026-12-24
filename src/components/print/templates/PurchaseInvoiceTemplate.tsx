@@ -2,7 +2,7 @@
 
 import { PrintSettings } from '@/lib/print/types'
 import { compareMoney } from '@/lib/money'
-import { purchaseBalanceDue } from '@/lib/purchases/balance'
+import { purchasePaymentState } from '@/lib/purchases/balance'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { quantityText, usePrintDocument } from './document-labels'
 
@@ -98,8 +98,8 @@ export function PurchaseInvoiceTemplate({
     formatting.formatQuantity(quantityText(value))
 
   /** The balance of the invoice, at the decimals of the currency. */
-  const balanceDue = purchaseBalanceDue(purchase, currency)
-  const hasBalance = compareMoney(balanceDue, '0', currency) > 0
+  const { outstanding: balanceDue, status: displayStatus } = purchasePaymentState(purchase, currency)
+  const hasBalance = compareMoney(balanceDue, '0', currency) !== 0
 
   return (
     <div className="print-content" dir={dir} lang={locale}>
@@ -126,7 +126,7 @@ export function PurchaseInvoiceTemplate({
         <p className="text-lg font-semibold">{purchase.purchaseNo}</p>
         <div className="flex justify-center gap-4 text-sm mt-2">
           <span className="px-2 py-1 bg-gray-100 rounded">
-            {t('labels.status')}: {statusLabel(purchase.status)}
+            {t('labels.status')}: {statusLabel(displayStatus)}
           </span>
           {purchase.purchaseOrderNo && (
             <span className="px-2 py-1 bg-blue-100 rounded">
