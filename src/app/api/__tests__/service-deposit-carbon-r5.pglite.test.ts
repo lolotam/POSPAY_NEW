@@ -652,3 +652,226 @@ it('accepts an appointment invoice with a zero tip (#7)', async () => {
   expect(Number(deposit.applied)).toBe(4)
   expect(deposit.sale_id).toBe(body.id)
 }, 120000)
+
+describe('appointment wallet cap', () => {
+  const setup = async (total: number, funded: boolean) => {
+    const company = await seedPostingCompany()
+    const tenantId = company.tenantId
+    const appointmentId = await seedAppointment(company, 1)
+    const depositId = funded
+      ? await seedDeposit(company, appointmentId, [{ amount: '2.000', posted: true }], '2.000')
+      : null
+
+    await query('UPDATE items SET selling_price=$1 WHERE tenant_id=$2 AND id=$3',
+      [total.toFixed(3), tenantId, company.item])
+    await query('UPDATE customers SET balance=$1 WHERE tenant_id=$2 AND id=$3',
+      ['15.000', tenantId, company.customer])
+
+    const countGlEntries = async (): Promise<number> => {
+      const res = await query('SELECT COUNT(*)::int AS count FROM gl_entries WHERE tenant_id=$1', [tenantId])
+      return Number(res.rows[0]?.count)
+    }
+    const glCountBefore = await countGlEntries()
+
+    const submit = async (
+      creditAmount: number,
+      addOverpaymentToCredit: boolean,
+      paymentMethod = 'cash',
+    ) => createSale(
+      saleRequest({
+        appointment: {
+          id: appointmentId,
+          version: 1,
+          depositVersion: funded ? 1 : null,
+        },
+        customerId: company.customer,
+        warehouseId: await warehouseOf(company),
+        posOpeningEntryId: company.register.openingId,
+        cartItems: [{
+          itemId: company.item,
+          name: 'Service',
+          quantity: 1,
+          unitPrice: total,
+          performers: [{ userId: company.staff, shareBps: 10000 }],
+        }],
+        subtotal: total,
+        discount: 0,
+        tax: 0,
+        total,
+        paymentMethod,
+        amountPaid: 1,
+        creditAmount,
+        addOverpaymentToCredit,
+      }),
+    )
+
+    return { company, tenantId, depositId, glCountBefore, countGlEntries, submit }
+  }
+
+  it.each([
+    { total: 10, funded: false, addOverpaymentToCredit: false },
+    { total: 10, funded: false, addOverpaymentToCredit: true },
+    { total: 12, funded: true, addOverpaymentToCredit: false },
+    { total: 12, funded: true, addOverpaymentToCredit: true },
+  ])(
+    'caps wallet use at 9.000 for total $total funded=$funded addOverpaymentToCredit=$addOverpaymentToCredit',
+    async ({ total, funded, addOverpaymentToCredit }) => {
+      const expectedTotal = total.toFixed(3)
+      const { company, tenantId, depositId, submit } = await setup(total, funded)
+
+      const response = await submit(10, addOverpaymentToCredit)
+      const json = (await response.json()) as { id?: string; code?: string; error?: string }
+      expect(response.status).toBe(200)
+      expect(json.id).toEqual(expect.any(String))
+      const saleId = json.id as string
+
+      const saleRows = await query(
+        'SELECT id, change_amount::numeric(14,3)::text AS change_amount FROM sales WHERE tenant_id=$1',
+        [tenantId],
+      )
+      expect(saleRows.rows).toEqual([{ id: saleId, change_amount: '0.000' }])
+
+      const paymentRows = await query(
+        `SELECT sale_id, method,
+           amount::numeric(14,3)::text AS amount,
+           applied_amount::numeric(14,3)::text AS applied_amount
+         FROM payments
+         WHERE tenant_id=$1
+         ORDER BY method`,
+        [tenantId],
+      )
+      expect(paymentRows.rows).toEqual([
+        { sale_id: saleId, method: 'cash', amount: '1.000', applied_amount: '1.000' },
+        { sale_id: saleId, method: 'credit', amount: '9.000', applied_amount: '9.000' },
+      ])
+
+      const walletRows = await query(
+        `SELECT customer_id, type,
+           amount::numeric(14,3)::text AS amount,
+           balance_after::numeric(14,3)::text AS balance_after
+         FROM customer_credit_transactions
+         WHERE tenant_id=$1`,
+        [tenantId],
+      )
+      expect(walletRows.rows).toEqual([
+        { customer_id: company.customer, type: 'use', amount: '9.000', balance_after: '6.000' },
+      ])
+
+      const customerRows = await query(
+        'SELECT balance::numeric(14,3)::text AS balance FROM customers WHERE tenant_id=$1 AND id=$2',
+        [tenantId, company.customer],
+      )
+      expect(customerRows.rows).toEqual([{ balance: '6.000' }])
+
+      // The individual GL legs of the sale voucher, not only their sums:
+      // unfunded total 10 posts AR debit 10.000, AR credits 1.000 and 9.000,
+      // cash debit 1.000, advance debit 9.000 and no advance credit.
+      // Funded total 12 also applies the 2.000 deposit: AR debit 12.000,
+      // AR credits 1.000 and 11.000, advance debits 2.000 and 9.000.
+      const glRows = (await query(
+        `SELECT account_id,
+           debit::numeric(14,3)::text AS debit,
+           credit::numeric(14,3)::text AS credit
+         FROM gl_entries
+         WHERE tenant_id=$1 AND voucher_type='sale' AND voucher_id=$2`,
+        [tenantId, saleId],
+      )).rows as { account_id: string; debit: string; credit: string }[]
+      const legsOf = (accountId: string, side: 'debit' | 'credit') => glRows
+        .filter(row => row.account_id === accountId && Number(row[side]) > 0)
+        .map(row => row[side])
+        .sort()
+      expect(legsOf(company.receivable, 'debit')).toEqual([expectedTotal])
+      expect(legsOf(company.receivable, 'credit')).toEqual(funded ? ['1.000', '11.000'] : ['1.000', '9.000'])
+      expect(legsOf(company.cash, 'debit')).toEqual(['1.000'])
+      expect(legsOf(company.advance, 'debit')).toEqual(funded ? ['2.000', '9.000'] : ['9.000'])
+      expect(legsOf(company.advance, 'credit')).toEqual([])
+
+      const applyEvents = await query(
+        "SELECT kind, amount::numeric(14,3)::text AS amount, sale_id FROM service_deposit_events WHERE tenant_id=$1 AND kind='apply'",
+        [tenantId],
+      )
+      if (funded) {
+        expect(applyEvents.rows).toEqual([{ kind: 'apply', amount: '2.000', sale_id: saleId }])
+        const depositRows = await query(
+          'SELECT id, applied, sale_id FROM service_deposits WHERE tenant_id=$1 AND id=$2',
+          [tenantId, depositId],
+        )
+        expect(depositRows.rows).toEqual([{ id: depositId, applied: '2.000', sale_id: saleId }])
+      } else {
+        expect(applyEvents.rows).toHaveLength(0)
+        const depositRows = await query(
+          'SELECT id, applied, sale_id FROM service_deposits WHERE tenant_id=$1',
+          [tenantId],
+        )
+        expect(depositRows.rows).toEqual([{ id: expect.any(String), applied: '0.000', sale_id: null }])
+        const decisionRows = await query(
+          `SELECT deposit_id, amount::numeric(14,3)::text AS amount
+           FROM service_deposit_events
+           WHERE tenant_id=$1 AND operation_id=$2 AND kind='decision' AND reference='checkout'`,
+          [tenantId, saleId],
+        )
+        expect(decisionRows.rows).toEqual([
+          { deposit_id: depositRows.rows[0]?.id, amount: '0.000' },
+        ])
+      }
+    },
+    120000,
+  )
+
+  it('returns 409 DEPOSIT_CHECKOUT_BALANCE with no side effects when funded credit request is 10.001', async () => {
+    const { company, tenantId, depositId, glCountBefore, countGlEntries, submit } = await setup(12, true)
+
+    const response = await submit(10.001, false)
+    const json = (await response.json()) as { id?: string; code?: string }
+    expect(response.status).toBe(409)
+    expect(json.code).toBe('DEPOSIT_CHECKOUT_BALANCE')
+
+    expect((await query(
+      'SELECT balance::numeric(14,3)::text AS balance FROM customers WHERE tenant_id=$1 AND id=$2',
+      [tenantId, company.customer],
+    )).rows).toEqual([{ balance: '15.000' }])
+    expect((await query('SELECT id FROM sales WHERE tenant_id=$1', [tenantId])).rows).toHaveLength(0)
+    expect((await query('SELECT sale_id FROM payments WHERE tenant_id=$1', [tenantId])).rows).toHaveLength(0)
+    expect((await query('SELECT customer_id FROM customer_credit_transactions WHERE tenant_id=$1',
+      [tenantId])).rows).toHaveLength(0)
+    expect((await query(
+      "SELECT kind FROM service_deposit_events WHERE tenant_id=$1 AND kind='apply'",
+      [tenantId],
+    )).rows).toHaveLength(0)
+    expect((await query(
+      'SELECT id, applied, sale_id FROM service_deposits WHERE tenant_id=$1 AND id=$2',
+      [tenantId, depositId],
+    )).rows).toEqual([{ id: depositId, applied: '0.000', sale_id: null }])
+    expect(await countGlEntries()).toBe(glCountBefore)
+  }, 120000)
+
+  it('does not cap store credit on a card booking settlement (FR-012)', async () => {
+    const { company, tenantId, submit } = await setup(12, true)
+
+    const response = await submit(10, false, 'card')
+    const json = (await response.json()) as { id?: string; code?: string; error?: string }
+    expect(response.status).toBe(200)
+    const saleId = json.id as string
+
+    expect((await query(
+      `SELECT method, amount::numeric(14,3)::text AS amount
+       FROM payments
+       WHERE tenant_id=$1 AND sale_id=$2 AND method='credit'`,
+      [tenantId, saleId],
+    )).rows).toEqual([{ method: 'credit', amount: '10.000' }])
+    expect((await query(
+      `SELECT customer_id, type,
+         amount::numeric(14,3)::text AS amount,
+         balance_after::numeric(14,3)::text AS balance_after
+       FROM customer_credit_transactions
+       WHERE tenant_id=$1 AND customer_id=$2 AND type='use'`,
+      [tenantId, company.customer],
+    )).rows).toEqual([
+      { customer_id: company.customer, type: 'use', amount: '10.000', balance_after: '5.000' },
+    ])
+    expect((await query(
+      'SELECT balance::numeric(14,3)::text AS balance FROM customers WHERE tenant_id=$1 AND id=$2',
+      [tenantId, company.customer],
+    )).rows).toEqual([{ balance: '5.000' }])
+  }, 120000)
+})
