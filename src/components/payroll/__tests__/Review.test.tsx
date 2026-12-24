@@ -48,7 +48,7 @@ const LOCALE_COPY = {
         'The payroll run was reviewed by someone else. Refresh and try again.',
       CONFIRMATION_FACT_CHANGED: 'A confirmed attendance fact changed. Refresh and try again.',
       PAYROLL_ROSTER_CHANGED: 'The payroll roster changed. Refresh the run before trying again.',
-      PAYROLL_RUN_NOT_DRAFT: 'Only draft payroll runs can be reviewed.',
+      PAYROLL_RUN_NOT_DRAFT: 'Only draft payroll runs can be reviewed or processed.',
     },
     reviewNonRefreshErrors: {
       IDEMPOTENCY_CONFLICT: 'This request conflicts with an earlier request. Refresh and try again.',
@@ -129,7 +129,7 @@ const LOCALE_COPY = {
       PAYROLL_REVIEW_VERSION_MISMATCH: 'راجع شخص آخر دورة الرواتب. حدّث ثم أعد المحاولة.',
       CONFIRMATION_FACT_CHANGED: 'تغيّرت حقيقة حضور مؤكّدة. حدّث ثم أعد المحاولة.',
       PAYROLL_ROSTER_CHANGED: 'تغيّرت قائمة موظفي الرواتب. حدّث الدورة قبل إعادة المحاولة.',
-      PAYROLL_RUN_NOT_DRAFT: 'يمكن مراجعة دورات الرواتب المسودة فقط.',
+      PAYROLL_RUN_NOT_DRAFT: 'يمكن مراجعة أو تنفيذ دورات الرواتب المسودة فقط.',
     },
     reviewNonRefreshErrors: {
       IDEMPOTENCY_CONFLICT: 'يتعارض هذا الطلب مع طلب سابق. حدّث ثم أعد المحاولة.',
