@@ -20,7 +20,7 @@ const radians = (degrees: number) => degrees * Math.PI / 180
 export function checkLocation(area: Area | undefined, reading: Reading | undefined, recordedAt: Date) {
   if (!reading) return 'LOCATION_REQUIRED'
   if (!readingSchema.safeParse(reading).success) return 'LOCATION_INVALID'
-  if (reading.accuracyM <= 0 || reading.accuracyM > 50) return 'LOCATION_ACCURACY'
+  if (reading.accuracyM <= 0 || reading.accuracyM > 150) return 'LOCATION_ACCURACY'
   const age = recordedAt.getTime() - Date.parse(reading.observedAt)
   if (!Number.isFinite(age) || age < -LOCATION_MAX_CLOCK_AHEAD_MS || age > LOCATION_MAX_READING_AGE_MS) {
     return 'LOCATION_TIME'
@@ -36,5 +36,7 @@ export function checkLocation(area: Area | undefined, reading: Reading | undefin
   const h = Math.sin(radians(reading.latitude - area.latitude) / 2) ** 2 +
     Math.cos(lat) * Math.cos(radians(reading.latitude)) * Math.sin(lonDelta / 2) ** 2
   const distance = 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))))
-  return distance <= area.radiusM ? null : 'OUTSIDE_AREA'
+  if (distance > area.radiusM) return 'OUTSIDE_AREA'
+  if (reading.accuracyM > 50 && distance + reading.accuracyM > area.radiusM) return 'LOCATION_ACCURACY'
+  return null
 }
