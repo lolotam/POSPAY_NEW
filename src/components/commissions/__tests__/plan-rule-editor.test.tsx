@@ -248,7 +248,7 @@ describe('PlanRuleEditor SALARY_MULTIPLE support (Q3/D5)', () => {
     }) as HTMLInputElement[]
     expect(percentInputs.map((el) => el.value)).toEqual(['10', '15'])
 
-    fireEvent.change(fromInputs[1], { target: { value: '-2.50' } })
+    fireEvent.input(fromInputs[1], { target: { value: '-2.50' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add a band' }))
 
     const updatedFromInputs = screen.getAllByRole('textbox', {

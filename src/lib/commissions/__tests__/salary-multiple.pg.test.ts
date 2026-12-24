@@ -757,6 +757,7 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
       [fix.tenantId, fix.userId],
     )
 
+    const FREEZE_INSTANT = '2026-10-15T10:00:05.000Z'
     const sale1AtGate = deferred()
     const releaseSale1 = deferred()
     let gatedOnce = false
@@ -769,7 +770,7 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
         sale1AtGate.resolve()
         await releaseSale1.promise
       }
-      return FIXED_INSTANT
+      return FREEZE_INSTANT
     })
 
     // Sale 1 holds salon_commission_periods FOR NO KEY UPDATE and employee_profiles FOR SHARE
@@ -827,7 +828,7 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
     expect(period.rows[0]?.salary_profile_id).toBe(fix.profileId)
     const sampledAt = period.rows[0]?.salary_sampled_at
     expect(sampledAt).not.toBeNull()
-    expect(new Date(sampledAt ?? '').toISOString()).toBe(FIXED_INSTANT)
+    expect(new Date(sampledAt ?? '').toISOString()).toBe(FREEZE_INSTANT)
     expect(period.rows[0]?.qualifying_amount).toBe('620.000')
     expect(period.rows[0]?.last_seq).toBe('2')
   }, TIMEOUT_MS)
