@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { NextResponse } from 'next/server'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { applyJournaledMigration, createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
+import { createMigratedPglite } from '@/lib/db/test-support/replay-migrations'
 import { expectExactDepositMoney, seedDepositTenants } from '../test-support/service-deposit'
 import { depositBalance, depositMinor, depositStoredAmount, requireDepositClaim } from '../deposits/balance'
 import { appendDepositEvent } from '../deposits/posting'
@@ -19,8 +19,7 @@ jest.mock('@/lib/auth', () => ({}))
 let db: PGlite
 
 beforeAll(async () => {
-  db = await createMigratedPglite({ until: '0180_pos_payment_attempts' })
-  await db.transaction(tx => applyJournaledMigration(tx, '0182_service_deposits'))
+  db = await createMigratedPglite()
 }, 60_000)
 afterAll(async () => { await db?.close() })
 

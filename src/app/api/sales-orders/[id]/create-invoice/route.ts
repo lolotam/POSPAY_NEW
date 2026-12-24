@@ -1,6 +1,7 @@
+import { CustomerError, customerRefusal } from '@/lib/customers/policy'
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenantTransaction } from '@/lib/db'
+import { withTenantTransaction } from '@/lib/db'
 import { salesOrders, salesOrderItems, sales, saleItems, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
@@ -8,7 +9,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
-import { addMoney, mulDivMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, mulDivMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
@@ -61,13 +62,13 @@ export async function POST(
   const quotaError = await requireQuota(preSession.user.tenantId, 'essential')
   if (quotaError) return quotaError
 
-  result = await withAuthTenantTransaction(async (session, tx, client) => {
+  result = await withTenantTransaction(preSession, async (tx, client) => {
     // Permission check
-    const permError = requirePermission(session, 'createSales')
+    const permError = requirePermission(preSession, 'createSales')
     if (permError) return { error: permError }
 
     // The currency of the tenant decides the number of decimals of every amount below.
-    const currency = await getTenantCurrency(tx, session.user.tenantId)
+    const currency = await getTenantCurrency(tx, preSession.user.tenantId)
 
     // Station 1.9b (review round 3, finding 2): the branch of the order is
     // checked BEFORE the row is locked, before its status or its lines reach
@@ -80,7 +81,7 @@ export async function POST(
       .from(salesOrders)
       .where(and(
         eq(salesOrders.id, id),
-        eq(salesOrders.tenantId, session.user.tenantId),
+        eq(salesOrders.tenantId, preSession.user.tenantId),
       ))
 
     if (!orderBranch) {
@@ -92,12 +93,12 @@ export async function POST(
       .from(warehouses)
       .where(and(
         eq(warehouses.id, orderBranch.warehouseId),
-        eq(warehouses.tenantId, session.user.tenantId),
+        eq(warehouses.tenantId, preSession.user.tenantId),
       ))
 
     // Fail closed: an order whose stock location cannot be resolved belongs to
     // no branch of the person.
-    requireBranchAccess(scopeOf(session), orderWarehouse?.branchId ?? null)
+    requireBranchAccess(scopeOf(preSession), orderWarehouse?.branchId ?? null)
 
     // Get sales order with lock to prevent double invoicing (RLS filters by tenant)
     const [order] = await tx
@@ -105,7 +106,7 @@ export async function POST(
       .from(salesOrders)
       .where(and(
         eq(salesOrders.id, id),
-        eq(salesOrders.tenantId, session.user.tenantId),
+        eq(salesOrders.tenantId, preSession.user.tenantId),
       ))
       .for('update')
 
@@ -130,7 +131,7 @@ export async function POST(
     // decision and the write.
     const saleBranch = await resolveBranch(
       tx,
-      session.user.tenantId,
+      preSession.user.tenantId,
       { kind: 'warehouse', warehouseId: order.warehouseId }
     )
     const saleBranchId = branchIdOf(saleBranch)
@@ -139,7 +140,7 @@ export async function POST(
     // location, so the branch it answers is the branch of the write. The
     // check runs here, before the lines of the order are read and before the
     // counter is reserved.
-    requireBranchAccess(scopeOf(session), saleBranchId)
+    requireBranchAccess(scopeOf(preSession), saleBranchId)
 
     // The movements of the invoice carry the branch of their OWN stock
     // location. It has to be the branch of the sale: a stock location on
@@ -158,7 +159,7 @@ export async function POST(
       .from(salesOrderItems)
       .where(and(
         eq(salesOrderItems.salesOrderId, id),
-        eq(salesOrderItems.tenantId, session.user.tenantId),
+        eq(salesOrderItems.tenantId, preSession.user.tenantId),
       ))
       .orderBy(salesOrderItems.id)
 
@@ -212,7 +213,7 @@ export async function POST(
       }
 
       return [{
-        tenantId: session.user.tenantId,
+        tenantId: preSession.user.tenantId,
         itemId: item.itemId,
         itemName: item.itemName,
         quantity: fulfillQty.toString(),
@@ -249,7 +250,7 @@ export async function POST(
       itemId: item.itemId,
       lineTotal: mulMoney(item.unitPrice, item.quantity, currency),
     }))
-    const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
+    const taxResult = await recalculateDocumentTax(tx, preSession.user.tenantId, lineItems, { type: 'sales' })
     let invoiceTaxBreakdown: ReturnType<typeof toTaxBreakdownJson> | null = null
 
     if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
@@ -267,15 +268,34 @@ export async function POST(
     // Serialize debt writers without blocking independent ownership FK checks.
     if (order.customerId) {
       const [buyer] = await tx.select({ limit: customers.creditLimit }).from(customers)
-        .where(and(eq(customers.id, order.customerId), eq(customers.tenantId, session.user.tenantId)))
+        .where(and(eq(customers.id, order.customerId), eq(customers.tenantId, preSession.user.tenantId)))
         .for('no key update')
-      if (!buyer) throw new Error('CREDIT_LIMIT_EXCEEDED')
-      await guardReservedInvoice(tx as unknown as TenantDb, {
-        tenantId: session.user.tenantId, customerId: order.customerId, total: totalStr, paid: '0', currency, lockedLimit: buyer.limit,
-      })
+      if (!buyer) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
     }
+    const plannedAllFulfilled = orderItems.every(item => {
+      const planned = plannedByOrderLineId.get(item.id)
+      const nextFulfilledText = planned ? planned.newFulfilledQuantity : (item.fulfilledQuantity || '0')
+      return parseBaseQuantityText(nextFulfilledText, { allowNegative: false }).mills >=
+        parseBaseQuantityText(item.quantity, { allowNegative: false }).mills
+    })
+    const rawExistingHeld = order.creditHeld || '0'
+    const hasHeld = compareMoneyExact(rawExistingHeld, '0') > 0
+    const existingHeld = roundMoney(rawExistingHeld, currency)
+    const nextHold = plannedAllFulfilled || !hasHeld
+      ? roundMoney('0', currency)
+      : compareMoney(existingHeld, totalStr, currency) > 0
+        ? subMoney(existingHeld, totalStr, currency)
+        : roundMoney('0', currency)
+    const nextCreditCurrency = compareMoney(nextHold, '0', currency) > 0
+      ? (order.creditCurrency ?? currency)
+      : null
+    await guardReservedInvoice(tx, {
+      tenantId: preSession.user.tenantId, customerId: order.customerId, total: totalStr, paid: '0', currency,
+      supplied: parsed.data.customerId, clientTotal: parsed.data.total,
+      release: rawExistingHeld, nextHold, sourceCurrency: order.creditCurrency,
+    })
 
-    const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
+    const invoiceNo = await nextCounterNumber(tx, preSession.user.tenantId, 'INV')
 
     // Station 6.1 (T076): the inventory set is prelocked in the canonical
     // order after the counter and before the first tracked insert — items
@@ -291,14 +311,14 @@ export async function POST(
       .filter((itemId): itemId is string => itemId != null)
       .map(itemId => itemId.toLowerCase()))]
     const itemCatalogue: Awaited<ReturnType<typeof lockItems>> = fulfilmentItemIds.length > 0
-      ? await lockItems(tx, client as unknown as UomQueryable, session.user.tenantId, fulfilmentItemIds, order.warehouseId)
+      ? await lockItems(tx, client as unknown as UomQueryable, preSession.user.tenantId, fulfilmentItemIds, order.warehouseId)
       : new Map()
     const stockRows: Array<typeof warehouseStock.$inferSelect> = fulfilmentItemIds.length > 0
       ? await tx
         .select()
         .from(warehouseStock)
         .where(and(
-          eq(warehouseStock.tenantId, session.user.tenantId),
+          eq(warehouseStock.tenantId, preSession.user.tenantId),
           eq(warehouseStock.warehouseId, order.warehouseId),
           inArray(warehouseStock.itemId, fulfilmentItemIds),
         ))
@@ -332,7 +352,7 @@ export async function POST(
     // balance alone and receives no unbacked credit.
     const reservations = fulfilmentItemIds.length > 0
       ? await loadSaleStockReservations(tx, {
-        tenantId: session.user.tenantId,
+        tenantId: preSession.user.tenantId,
         warehouseId: order.warehouseId,
       })
       : null
@@ -369,7 +389,7 @@ export async function POST(
     // right after the resolver answered it, before anything was read or
     // reserved.
     const [newSale] = await tx.insert(sales).values(salesInsert({
-      tenantId: session.user.tenantId,
+      tenantId: preSession.user.tenantId,
       invoiceNo,
       salesOrderId: id,
       customerId: order.customerId,
@@ -389,10 +409,10 @@ export async function POST(
       status: 'pending',
       costCenterId: costCenterId || null,
       notes: notes || `Created from SO ${order.orderNo}`,
-      createdBy: session.user.id,
+      createdBy: preSession.user.id,
       // Station 4.5 (section 1.8): the marks of the invoice.
       ...(await invoiceMarksFor(tx as unknown as TenantDb, {
-        tenantId: session.user.tenantId,
+        tenantId: preSession.user.tenantId,
         writer: 'sales_order_invoice',
         owner: 'legacy',
       })),
@@ -409,7 +429,7 @@ export async function POST(
         ? mulMoney(itemRecord.costPrice, formatBaseQuantity(item.takeBaseMills), currency)
         : null
       return {
-        tenantId: session.user.tenantId,
+        tenantId: preSession.user.tenantId,
         saleId: newSale.id,
         itemId: item.itemId,
         itemName: item.itemName,
@@ -463,7 +483,7 @@ export async function POST(
         })
         .where(and(
           eq(warehouseStock.id, stockRow.id),
-          eq(warehouseStock.tenantId, session.user.tenantId),
+          eq(warehouseStock.tenantId, preSession.user.tenantId),
         ))
     }
 
@@ -474,7 +494,7 @@ export async function POST(
       if (!itemRecord?.trackStock) continue
 
       await tx.insert(stockMovements).values(stockMovementInsert({
-        tenantId: session.user.tenantId,
+        tenantId: preSession.user.tenantId,
         warehouseId: order.warehouseId,
         // Station 1.8: the movement carries the branch of its own stock
         // location, which is the branch of this invoice.
@@ -485,7 +505,7 @@ export async function POST(
         notes: `Sales Invoice ${invoiceNo} (from SO ${order.orderNo})`,
         referenceType: 'sale',
         referenceId: newSale.id,
-        createdBy: session.user.id,
+        createdBy: preSession.user.id,
       }))
     }
 
@@ -499,7 +519,7 @@ export async function POST(
         })
         .where(and(
           eq(salesOrderItems.id, item.soItemId),
-          eq(salesOrderItems.tenantId, session.user.tenantId),
+          eq(salesOrderItems.tenantId, preSession.user.tenantId),
         ))
     }
 
@@ -510,7 +530,7 @@ export async function POST(
       .from(salesOrderItems)
       .where(and(
         eq(salesOrderItems.salesOrderId, id),
-        eq(salesOrderItems.tenantId, session.user.tenantId),
+        eq(salesOrderItems.tenantId, preSession.user.tenantId),
       ))
 
     const allFulfilled = updatedItems.every(item =>
@@ -521,10 +541,23 @@ export async function POST(
     const newStatus = allFulfilled ? 'fulfilled' : 'partially_fulfilled'
 
     await tx.update(salesOrders)
-      .set({ status: newStatus, updatedAt: new Date() })
+      .set({
+        status: newStatus,
+        ...(allFulfilled
+          ? { creditHeld: '0', creditCurrency: null }
+          : hasHeld
+            ? {
+                creditHeld: compareMoney(nextHold, '0', currency) > 0
+                  ? toDbAmount(nextHold, currency, { integerDigits: 11 })
+                  : '0',
+                creditCurrency: nextCreditCurrency,
+              }
+            : {}),
+        updatedAt: new Date(),
+      })
       .where(and(
         eq(salesOrders.id, id),
-        eq(salesOrders.tenantId, session.user.tenantId),
+        eq(salesOrders.tenantId, preSession.user.tenantId),
       ))
 
     // The publishes of this handler fire only after the transaction commits
@@ -546,16 +579,15 @@ export async function POST(
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
 
+    const customerError = customerRefusal(request, error)
+    if (customerError) return customerError
+
     // Station 6.1 (T074): a stable UOM refusal of the fulfilment plan or of
     // the physical conversion is thrown INSIDE the transaction and reaches
     // this catch only after the rollback, so the refusal is atomic — no
     // partial write and no burnt counter number leaves the transaction.
     const uomRefusal = uomErrorResponse(error)
     if (uomRefusal) return uomRefusal
-
-    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
-      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
-    }
 
     logError('api/sales-orders/[id]/create-invoice', error)
     return NextResponse.json({ error: 'Failed to create invoice' }, { status: 500 })
@@ -573,5 +605,5 @@ export async function POST(
   logAndBroadcast(result.data.sale.tenantId, 'sale', 'created', result.data.sale.id, { branchIds: [result.data.sale.branchId] })
   logAndBroadcast(result.data.sale.tenantId, 'sales-order', 'updated', id)
   logAndBroadcast(result.data.sale.tenantId, 'warehouse-stock', 'updated', 'bulk', { branchIds: [result.data.sale.branchId] })
-  return NextResponse.json(result.data)
+  return NextResponse.json(result.data, { headers: { 'Cache-Control': 'private, no-store' } })
 }

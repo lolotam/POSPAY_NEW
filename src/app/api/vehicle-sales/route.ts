@@ -1,12 +1,24 @@
 import { addMoney, subMoney } from '@/lib/money'
+import { minorFromAmount, amountFromMinor } from '@/lib/uom/money'
+import { uomError } from '@/lib/uom/errors'
+import { CustomerError, customerRefusal, requireCustomerAuthority } from '@/lib/customers/policy'
+import { requireCompanyScreen } from '@/lib/branches/scope'
+import { finishIdempotency, hashRequest, parseIdempotencyKey, reserveOrReplay, resolveMembership } from '@/lib/idempotency/server'
+import { payments, customerCreditTransactions, posOpeningEntries, tradeInVehicles, users } from '@/lib/db/schema'
+import { paymentInsert } from '@/lib/branches/inserts'
+import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
+import { postSaleToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
+import { requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { withTenant } from '@/lib/db'
-import { vehicleSaleDetails, vehicleInventory, vehicleMakes, vehicleModels, sales, customers, financingOptions, warehouses } from '@/lib/db/schema'
+import { withTenant, withTenantTransaction } from '@/lib/db'
+import { vehicleSaleDetails, vehicleInventory, vehicleMakes, vehicleModels, sales, customers, financingOptions, warehouses, branches } from '@/lib/db/schema'
 import { eq, and, desc, sql, or, ilike, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -188,9 +200,11 @@ export async function GET(request: NextRequest) {
 
 // POST create new vehicle sale (creates sale record + vehicle sale details)
 export async function POST(request: NextRequest) {
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    requestTenantId = session.user.tenantId
     const permError = requirePermission(session, 'createSales')
     if (permError) return permError
     const quotaError = await requireQuota(session.user.tenantId, 'essential')
@@ -208,9 +222,89 @@ export async function POST(request: NextRequest) {
       notes, deliveryDate, deliveryNotes,
     } = parsed.data
 
-    // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
-      const result = await db.transaction(async (tx) => {
+    const key = parseIdempotencyKey(request)
+    if ('error' in key || !key.key) {
+      const refusal = customerRefusal(request, new CustomerError('INVALID_CUSTOMER_OPERATION'))
+      if (refusal) return refusal
+      return NextResponse.json({ error: 'A valid Idempotency-Key header is required' },
+        { status: 400, headers: { 'Cache-Control': 'private, no-store' } })
+    }
+    const idempotencyKey = key.key
+    const { tender, tradeInVehicleId } = parsed.data
+    const tenantId = session.user.tenantId
+    const userId = session.user.id
+    const result = await withTenantTransaction(session, async (tx) => {
+        // Branch scope before any lock, key reservation or vehicle-state probe:
+        // a scoped user cannot learn whether another branch's vehicle is sold.
+        const [preLockVehicle] = await tx
+          .select({ id: vehicleInventory.id, warehouseId: vehicleInventory.warehouseId })
+          .from(vehicleInventory)
+          .where(and(
+            eq(vehicleInventory.id, vehicleInventoryId),
+            eq(vehicleInventory.tenantId, tenantId),
+          ))
+          .limit(1)
+        if (!preLockVehicle) throw new Error('VEHICLE_NOT_FOUND')
+        // The pre-lock read is a plain SELECT: it takes no row lock (the lock
+        // order keeps its slots) and it runs no branch usability check, so an
+        // inactive branch cannot leak a 409 before the 403 of the scope below.
+        // A missing stock location or default branch answers null, which fails
+        // closed for a scoped user.
+        let preLockBranchId: string | null = null
+        if (preLockVehicle.warehouseId) {
+          const [preLockWarehouse] = await tx
+            .select({ branchId: warehouses.branchId })
+            .from(warehouses)
+            .where(and(
+              eq(warehouses.id, preLockVehicle.warehouseId),
+              eq(warehouses.tenantId, tenantId),
+            ))
+            .limit(1)
+          preLockBranchId = preLockWarehouse?.branchId ?? null
+        } else {
+          const [preLockDefault] = await tx
+            .select({ id: branches.id })
+            .from(branches)
+            .where(and(
+              eq(branches.tenantId, tenantId),
+              eq(branches.isDefault, true),
+            ))
+            .limit(1)
+          preLockBranchId = preLockDefault?.id ?? null
+        }
+        requireBranchAccess(scopeOf(session), preLockBranchId)
+        const op = { key: idempotencyKey, tenantId, scope: 'vehicle.sale' }
+        {
+          const member = await resolveMembership(tx, session.user.accountId, tenantId)
+          const attempt = await reserveOrReplay(tx, {
+            ...op, userId, membershipId: member?.id ?? null,
+            membershipActive: member?.isActive ?? !session.user.accountId,
+            routeResources: { vehicleInventoryId }, requestHash: hashRequest(op.scope, {}, parsed.data),
+          }, scopeOf(session))
+          if (attempt.kind !== 'reserved') {
+            if (attempt.response.status === 422) {
+              const conflict = customerRefusal(request, new CustomerError('CUSTOMER_REQUEST_CONFLICT'))
+              if (conflict) return conflict
+            }
+            attempt.response.headers.set('Cache-Control', 'private, no-store')
+            return attempt.response
+          }
+        }
+        const currency = await getTenantCurrency(tx, tenantId)
+        // D1 is provisional (specs/031-customer-credit-tags-block/contracts/transactions.md#vehicle-settlement):
+        // no verified bank-settlement writer exists yet, so this method fails closed.
+        if (tender?.method === 'bank_transfer') throw new CustomerError('VEHICLE_PAYMENT_UNVERIFIED')
+        const cashTender = tender?.method === 'cash' ? tender : undefined
+        const received = cashTender ? minorFromAmount(cashTender.amount, currency) : BigInt(0)
+        const downPaymentMinor = minorFromAmount(downPayment, currency)
+        if ((received > BigInt(0)) !== Boolean(cashTender) ||
+            (downPaymentMinor > BigInt(0) && !cashTender))
+          throw new CustomerError('VEHICLE_PAYMENT_UNVERIFIED')
+        const [shift] = cashTender ? await tx.select({ branchId: posOpeningEntries.branchId, status: posOpeningEntries.status })
+          .from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId, tenantId),
+            eq(posOpeningEntries.id, cashTender.posOpeningEntryId), eq(posOpeningEntries.userId, userId))).for('update') : []
+        if (cashTender && !shift) throw uomError('OPEN_SHIFT_REQUIRED')
+        if (shift && shift.status !== 'open') throw uomError('SHIFT_NOT_OPEN')
         // Validate vehicle exists and is available for sale
         const vehicleResult = await tx
           .select({
@@ -238,52 +332,17 @@ export async function POST(request: NextRequest) {
         const makeName = vehicleResult[0].makeName
         const modelName = vehicleResult[0].modelName
 
-        if (vehicle.status === 'sold') {
-          throw new Error('VEHICLE_ALREADY_SOLD')
-        }
-
-        // Validate customer if provided
-        //
-        // Lock order (station 1.10, F4/F6/F7): document -> customer ->
-        // nextCounterNumber -> the insert of the sale -> the usage row. The row
-        // of the customer is locked before the counter, so this sale and a
-        // concurrent POS sale of the same customer cannot deadlock.
-        // NO KEY UPDATE serializes debt writers while allowing ownership FK checks.
-        let lockedLimit: string | null = null
-        if (customerId) {
-          const [lockedCustomer] = await tx
-            .select({ id: customers.id, limit: customers.creditLimit })
-            .from(customers)
-            .where(and(
-              eq(customers.id, customerId),
-              eq(customers.tenantId, session.user.tenantId),
-            ))
-            .for('no key update')
-          if (!lockedCustomer) {
-            throw new Error('CUSTOMER_NOT_FOUND')
-          }
-          lockedLimit = lockedCustomer.limit
-        }
-
-        // Validate financing option if provided
-        if (financingOptionId) {
-          const option = await tx.query.financingOptions.findFirst({
-            where: and(
-              eq(financingOptions.id, financingOptionId),
-              eq(financingOptions.tenantId, session.user.tenantId),
-            ),
-          })
-          if (!option) {
-            throw new Error('FINANCING_OPTION_NOT_FOUND')
-          }
-        }
-
-        // Station 1.8: the branch of this operation.
+        // Station 1.8/1.9: the branch of this operation, resolved under the
+        // lock of the vehicle inventory row.
         //
         // The sale copies the stock location of the LOCKED vehicle inventory
         // row, and its branch is the branch of that stock location. A vehicle
         // without a stock location has no site of its own: the sale keeps an
         // empty stock location and takes the default branch of the company.
+        //
+        // The scope of the person is checked right after the resolver answers,
+        // before the state of the vehicle, the trade-in, the customer or the
+        // amounts reach an answer.
         let saleBranchId: string | null = null
         let saleWarehouseId: string | null = null
         if (vehicle.warehouseId) {
@@ -303,23 +362,90 @@ export async function POST(request: NextRequest) {
           saleBranchId = branchIdOf(defaultBranch)
         }
 
-        // Calculate total (Zod already provides numbers)
-        const currency = await getTenantCurrency(tx, session.user.tenantId)
-        const subtotal = moneyText(askingPrice, currency)
-        const allowance = moneyText(tradeInAllowance, currency)
-        const tax = moneyText(taxAmount, currency)
-        const paid = moneyText(downPayment, currency)
-        const calculatedTotal = addMoney(subMoney(subtotal, allowance, currency), tax, currency)
-
-        // Station 1.9, K6: the sale lands in the branch of its own stock
-        // location, so that branch has to be inside the scope of the person.
-        // The check runs before the first write of this handler: taking the
-        // number of the invoice writes the counter (B15).
         requireBranchAccess(scopeOf(session), saleBranchId)
+        if (shift && shift.branchId !== saleBranchId) throw uomError('SHIFT_NOT_OPEN')
 
-        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, {
-          tenantId: session.user.tenantId, customerId, total: calculatedTotal, paid, currency, lockedLimit,
+        if (vehicle.status === 'sold') {
+          throw new Error('VEHICLE_ALREADY_SOLD')
+        }
+        if (!vehicle.isActive || vehicle.status !== 'available') throw new CustomerError('CUSTOMER_SOURCE_STALE')
+        if (tradeInVehicleId) requireCompanyScreen(scopeOf(session))
+        const [trade] = tradeInVehicleId ? await tx.select().from(tradeInVehicles).where(and(
+          eq(tradeInVehicles.tenantId,tenantId),eq(tradeInVehicles.id,tradeInVehicleId))).for('update') : []
+        if (tradeInVehicleId && (!trade || trade.status !== 'accepted' || trade.saleId || !trade.tradeInAllowance))
+          throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
+        if (salespersonId && salespersonId !== userId) {
+          const [person] = await tx.select({id:users.id}).from(users).where(and(eq(users.tenantId,tenantId),
+            eq(users.id,salespersonId),eq(users.isActive,true))).for('share')
+          if (!person) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
+        }
+
+        // Validate customer if provided
+        //
+        // Lock order (station 1.10, F4/F6/F7): document -> customer ->
+        // nextCounterNumber -> the insert of the sale -> the usage row. The row
+        // of the customer is locked before the counter, so this sale and a
+        // concurrent POS sale of the same customer cannot deadlock.
+        // NO KEY UPDATE serializes debt writers while allowing ownership FK checks.
+        let taxExempt = false
+        if (customerId) {
+          const [lockedCustomer] = await tx
+            .select({ id: customers.id, taxExempt: customers.taxExempt })
+            .from(customers)
+            .where(and(
+              eq(customers.id, customerId),
+              eq(customers.tenantId, session.user.tenantId),
+            ))
+            .for('no key update')
+          if (!lockedCustomer) {
+            throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
+          }
+          taxExempt = lockedCustomer.taxExempt === true
+        }
+
+        // Validate financing option if provided
+        if (financingOptionId) {
+          const option = await tx.query.financingOptions.findFirst({
+            where: and(
+              eq(financingOptions.id, financingOptionId),
+              eq(financingOptions.tenantId, session.user.tenantId),
+            ),
+          })
+          if (!option) {
+            throw new Error('FINANCING_OPTION_NOT_FOUND')
+          }
+        }
+
+        const gross = minorFromAmount(vehicle.askingPrice,currency)
+        const discount = minorFromAmount(trade?.tradeInAllowance ?? '0',currency)
+        if (gross <= BigInt(0) || gross !== minorFromAmount(askingPrice,currency) ||
+            discount !== minorFromAmount(tradeInAllowance,currency) || discount > gross)
+          throw uomError('UOM_TOTAL_MISMATCH')
+        const allowance = amountFromMinor(discount,currency)
+        const net = amountFromMinor(gross-discount,currency)
+        const price = await recalculateDocumentTax(tx,tenantId,[{itemId:null,lineTotal:net}],
+          {type:'sales',taxExempt,result:'exact'})
+        const { total:calculatedTotal, totalTax:tax } = price
+        const subtotal = addMoney(subMoney(calculatedTotal,tax,currency),allowance,currency)
+        if (taxAmount != null && minorFromAmount(taxAmount,currency) !== minorFromAmount(tax,currency))
+          throw uomError('UOM_TOTAL_MISMATCH')
+        const due = minorFromAmount(calculatedTotal,currency)
+        const applied = received > due ? due : received
+        if (downPaymentMinor !== applied) throw new CustomerError('VEHICLE_PAYMENT_UNVERIFIED')
+        const paid = amountFromMinor(applied,currency)
+        const retained = amountFromMinor(received,currency)
+        const excess = subMoney(retained,paid,currency)
+
+        if (!customerId && (financingOptionId || financeAmount || received > due))
+          throw new CustomerError('ON_ACCOUNT_NEEDS_CUSTOMER')
+        await guardReservedInvoice(tx, {
+          tenantId,customerId,total:calculatedTotal,paid,currency,clientTotal:parsed.data.total,
         })
+        if (received > due) {
+          if (!parsed.data.addOverpaymentToCredit) throw new CustomerError('VEHICLE_PAYMENT_UNVERIFIED')
+          await requireCustomerAuthority(tx,{userId,accountId:session.user.accountId},'policy')
+          if (await requireOverpaymentAdvanceAccount(tx,tenantId)) throw uomError('GL_ACCOUNTS_MISSING')
+        }
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
@@ -336,13 +462,15 @@ export async function POST(request: NextRequest) {
           vehicleDescription: `${vehicle.year} ${makeName || ''} ${modelName || ''}${vehicle.trim ? ' ' + vehicle.trim : ''}`.trim(),
           subtotal: subtotal,
           discountAmount: allowance,
-          discountType: tradeInAllowance > 0 ? 'fixed' : null,
-          discountReason: tradeInAllowance > 0 ? 'Trade-in allowance' : null,
+          discountType: trade ? 'fixed' : null,
+          discountReason: trade ? 'Trade-in allowance' : null,
+          taxBreakdown: price.taxBreakdown,
           taxAmount: tax,
           total: calculatedTotal,
           paidAmount: paid,
-          paymentMethod: financingOptionId ? 'bank_transfer' : 'cash',
-          status: 'completed',
+          posOpeningEntryId: cashTender?.posOpeningEntryId ?? null,
+          paymentMethod: cashTender ? 'cash' : 'credit',
+          status: received >= due ? 'completed' : cashTender ? 'partial' : 'pending',
           notes: notes || null,
           createdBy: session.user.id,
           // Station 4.5 (section 1.8): the marks of the invoice.
@@ -358,8 +486,9 @@ export async function POST(request: NextRequest) {
           tenantId: session.user.tenantId,
           saleId: newSale.id,
           vehicleInventoryId,
-          tradeInAllowance: tradeInAllowance > 0 ? allowance : null,
-          downPayment: downPayment > 0 ? paid : null,
+          tradeInVehicleId,
+          tradeInAllowance: trade ? allowance : null,
+          downPayment: tender ? paid : null,
           financingOptionId: financingOptionId || null,
           financeAmount: financeAmount != null ? moneyText(financeAmount, currency) : null,
           monthlyPayment: monthlyPayment != null ? moneyText(monthlyPayment, currency) : null,
@@ -389,19 +518,39 @@ export async function POST(request: NextRequest) {
             eq(vehicleInventory.tenantId, session.user.tenantId),
           ))
 
-        return {
-          sale: newSale,
-          vehicleSaleDetails: newVehicleSale,
+        if (trade) await tx.update(tradeInVehicles).set({saleId:newSale.id})
+          .where(and(eq(tradeInVehicles.tenantId,tenantId),eq(tradeInVehicles.id,trade.id)))
+        if (cashTender) await tx.insert(payments).values(paymentInsert({
+          tenantId, saleId:newSale.id, branchId:newSale.branchId, posOpeningEntryId:cashTender.posOpeningEntryId,
+          amount:retained, appliedAmount:paid, method:'cash', receivedBy:userId,
+        }))
+        if (customerId && received > due) {
+          const [buyer] = await tx.update(customers).set({balance:sql`${customers.balance} + ${excess}`,updatedAt:new Date()})
+            .where(and(eq(customers.tenantId,tenantId),eq(customers.id,customerId))).returning({balance:customers.balance})
+          await tx.insert(customerCreditTransactions).values({tenantId,customerId,amount:excess,balanceAfter:buyer.balance,
+            type:'overpayment',referenceType:'sale',referenceId:newSale.id,createdBy:userId})
         }
-      })
-
-      // Broadcast changes
-      logAndBroadcast(session.user.tenantId, 'vehicle-sale', 'created', result.vehicleSaleDetails.id)
-      logAndBroadcast(session.user.tenantId, 'vehicle-inventory', 'updated', vehicleInventoryId)
-      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.sale.id, { branchIds: [result.sale.branchId] })
-
-      return NextResponse.json(result)
+        try {
+          if (due > BigInt(0) || cashTender) await postSaleToGL(tx,tenantId,{
+            saleId:newSale.id,invoiceNumber:invoiceNo,saleDate:newSale.createdAt.toISOString().slice(0,10),
+            subtotal,tax,discount:allowance,total:calculatedTotal,amountPaid:retained,creditAmount:'0',
+            overpaymentCredit:excess,costOfGoodsSold:'0',paymentMethod:cashTender ? 'cash' : 'credit',customerId,
+            taxBreakdown: (price.taxBreakdown ?? undefined) as unknown as TaxBreakdownItem[] | undefined,
+          })
+        } catch (error) {
+          if (glRefusal(error)) throw error
+          if (error instanceof Error && error.message.startsWith('GL_ACCOUNTS_MISSING')) throw uomError('GL_ACCOUNTS_MISSING')
+          throw new CustomerError('GL_POSTING_FAILED')
+        }
+        const body = { sale:newSale,vehicleSaleDetails:newVehicleSale }
+        await finishIdempotency(tx,op,{status:200,body,resourceId:newSale.id,branchId:newSale.branchId})
+        return body
     })
+    if (result instanceof NextResponse) return result
+    logAndBroadcast(tenantId,'vehicle-sale','created',result.vehicleSaleDetails.id)
+    logAndBroadcast(tenantId,'vehicle-inventory','updated',vehicleInventoryId)
+    logAndBroadcast(tenantId,'sale','created',result.sale.id,{branchIds:[result.sale.branchId]})
+    return NextResponse.json(result,{headers:{'Cache-Control':'private, no-store'}})
   } catch (error) {
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.
@@ -409,26 +558,34 @@ export async function POST(request: NextRequest) {
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
 
-    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
-      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
+    const customerError = customerRefusal(request, error)
+    if (customerError) return customerError
+
+    const ledgerRefusal = glRefusal(error)
+    if (ledgerRefusal) {
+      logGLRefusal('api/vehicle-sales', error, requestTenantId)
+      return NextResponse.json(ledgerRefusal.body, {
+        status: ledgerRefusal.status,
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
     }
 
     logError('api/vehicle-sales', error)
     const message = error instanceof Error ? error.message : ''
 
     if (message === 'VEHICLE_NOT_FOUND') {
-      return NextResponse.json({ error: 'Vehicle not found' }, { status: 400 })
+      return NextResponse.json({ error: 'Vehicle not found' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } })
     }
     if (message === 'VEHICLE_ALREADY_SOLD') {
-      return NextResponse.json({ error: 'Vehicle has already been sold' }, { status: 400 })
+      return NextResponse.json({ error: 'Vehicle has already been sold' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } })
     }
     if (message === 'CUSTOMER_NOT_FOUND') {
-      return NextResponse.json({ error: 'Customer not found' }, { status: 400 })
+      return NextResponse.json({ error: 'Customer not found' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } })
     }
     if (message === 'FINANCING_OPTION_NOT_FOUND') {
-      return NextResponse.json({ error: 'Financing option not found' }, { status: 400 })
+      return NextResponse.json({ error: 'Financing option not found' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } })
     }
 
-    return NextResponse.json({ error: 'Failed to create vehicle sale' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to create vehicle sale' }, { status: 500, headers: { 'Cache-Control': 'private, no-store' } })
   }
 }

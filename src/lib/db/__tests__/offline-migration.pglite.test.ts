@@ -76,7 +76,7 @@ it('replays from empty and isolates branch and tenant references under app_user'
       select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h','test','https://test' from pos_offline_devices`)
     await expect(pg.exec(`insert into pos_offline_grants(tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
       select tenant_id,branch_id,device_id,user_id,id,1,1,'key',repeat('a',64),'[]',5,now()+interval '25 hours' from pos_offline_credentials`)).rejects.toMatchObject({code:'23514'})
-    expect((await pg.query("select relname from pg_class where relname like 'pos_offline_%' and relrowsecurity and relforcerowsecurity")).rows).toHaveLength(9)
+    expect((await pg.query("select relname from pg_class where relname like 'pos_offline_%' and relrowsecurity and relforcerowsecurity")).rows).toHaveLength(10)
     expect((await pg.query("select id from restaurant_orders where client_order_id is not null or origin_device_id is not null")).rows).toEqual([])
     for(const name of ['offline_client_order','offline_create_once','offline_decision_once']){
       expect((await pg.query("select indexname from pg_indexes where indexname=$1 and indexdef like '%UNIQUE%'",[name])).rows).toHaveLength(1)

@@ -15,6 +15,8 @@ export const TENANT_TABLES_WITHOUT_APP_USER_UPDATE = [
   'attendance_window_consumptions', // 0170
   'leave_allowances', 'leave_movements', 'leave_events', 'leave_decision_notices', 'overtime_decisions', // 0176
   'pos_offline_action_events', // 0171
+  'customer_source_reviews', 'customer_order_operations', 'pos_offline_policy_receipts',
+  'customer_tag_links', 'customer_tags', 'customer_policy_events',
 ] as const
 
 /** Writes app_user keeps for specific tenant routes. */

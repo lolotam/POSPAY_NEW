@@ -780,6 +780,13 @@ export async function DELETE(request: NextRequest) {
 
       // Enforce attendance constraints only for this cleanup, then resume the legacy sweep.
       await adminClient.query("SET LOCAL session_replication_role = 'origin'")
+      for (const table of [
+        'customer_source_reviews', 'customer_order_operations', 'pos_offline_policy_receipts',
+        'customer_tag_links', 'customer_tags', 'customer_policy_events',
+      ]) {
+        const found = await adminClient.query('SELECT to_regclass($1) AS name', ['public.' + table])
+        if (found.rows[0]?.name) await adminClient.query(`DELETE FROM public."${table}" WHERE tenant_id = $1`, [tenantId])
+      }
       await deleteServiceAppointments(adminClient, tenantId)
       await deleteLeave(adminClient, tenantId)
       await deleteAttendance(adminClient, tenantId)
