@@ -301,7 +301,7 @@ describe('KitchenStationSettings lifecycle confirmations & blockers (T071)', () 
       .snapshot()
       .filter((entry) => !entry.offPage && String(entry.component) !== 'more')
       .map((entry) => entry.label)
-    expect(liveLabels).toEqual(expect.arrayContaining([copy.cancel, copy.apply]))
+    expect(liveLabels).toEqual(expect.arrayContaining([copy.deactivate, copy.title]))
 
     // Cancel sends zero PUT requests.
     await user.click(cancelBtn)
