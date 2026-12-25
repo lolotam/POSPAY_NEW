@@ -1180,34 +1180,36 @@ function KitchenBoard() {
         </>
       )}
 
-      <AlertDialog
-        open={pendingConfirm !== null}
-        onOpenChange={(next, details) => {
-          if (next) return
-          const pending = pendingConfirm
-          setPendingConfirm(null)
-          if (details.returnValue === 'confirm' && pending) {
-            if (pending.action === 'bump') void executeBump(pending.order)
-            else void executeBulk(pending.order, pending.action)
-          }
-        }}
-      >
-        <AlertDialogBackdrop />
-        <AlertDialogContent dir={locale === 'ar' ? 'rtl' : 'ltr'}>
-          <AlertDialogTitle>{tStations('confirmAllTitle')}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {pendingConfirm
-              ? tStations('confirmAllDescription', {
-                  action: confirmActionLabel,
-                  orderNo: publicNumber(pendingConfirm.order.orderNo),
-                  stations: pendingConfirm.stations,
-                })
-              : ''}
-          </AlertDialogDescription>
-          <AlertDialogClose className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3">{tStations('confirmCancel')}</AlertDialogClose>
-          <AlertDialogClose className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" value="confirm">{tStations('confirmApply')}</AlertDialogClose>
-        </AlertDialogContent>
-      </AlertDialog>
+      {(routingEnabled || pendingConfirm !== null || orders.some(order => order.routingVersion === 1)) && (
+        <AlertDialog
+          open={pendingConfirm !== null}
+          onOpenChange={(next, details) => {
+            if (next) return
+            const pending = pendingConfirm
+            setPendingConfirm(null)
+            if (details.returnValue === 'confirm' && pending) {
+              if (pending.action === 'bump') void executeBump(pending.order)
+              else void executeBulk(pending.order, pending.action)
+            }
+          }}
+        >
+          <AlertDialogBackdrop />
+          <AlertDialogContent dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+            <AlertDialogTitle>{tStations('confirmAllTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingConfirm
+                ? tStations('confirmAllDescription', {
+                    action: confirmActionLabel,
+                    orderNo: publicNumber(pendingConfirm.order.orderNo),
+                    stations: pendingConfirm.stations,
+                  })
+                : ''}
+            </AlertDialogDescription>
+            <AlertDialogClose className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3">{tStations('confirmCancel')}</AlertDialogClose>
+            <AlertDialogClose className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" value="confirm">{tStations('confirmApply')}</AlertDialogClose>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   )
 }

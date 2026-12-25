@@ -848,14 +848,22 @@ describe('KDS stations selector & scoped board (T045)', () => {
   })
 
   it('AC-039/AC-119: clears cards and shows accessDenied alert on 403 board read', async () => {
-    setupDefaultFetch()
+    let denyBoard = false
+    const fetchMock = setupDefaultFetch((url) => {
+      if (denyBoard && url.startsWith('/api/kitchen-orders?') && !url.includes('view=outputs')) {
+        return jsonResponse({}, { ok: false, status: 403 })
+      }
+      return undefined
+    })
     const user = userEvent.setup()
     renderWithIntl(<KitchenDisplayPage />, { locale: 'en' })
     await user.click(await screen.findByRole('button', { name: 'Grill' }))
     expect(await screen.findByText('RO-001001')).toBeVisible()
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('departedSince='))).toBe(true)
+    })
 
-    const fetchMock = global.fetch as jest.Mock
-    fetchMock.mockImplementationOnce(async () => jsonResponse({}, { ok: false, status: 403 }))
+    denyBoard = true
     await act(async () => {
       await mockRefresh?.()
     })
@@ -883,7 +891,28 @@ describe('KDS stations selector & scoped board (T045)', () => {
         },
       ],
     })
-    setupDefaultFetch((url) => {
+    let grillDepartureFinished = false
+    const fetchMock = setupDefaultFetch((url) => {
+      const stationScope = url.includes(`stationId=${DRINKS_ID}`)
+        ? 'scope-drinks'
+        : url.includes(`stationId=${GRILL_ID}`)
+          ? 'scope-grill'
+          : 'scope-a'
+      if (url.startsWith('/api/kitchen-orders/retractions')) {
+        return jsonResponse([], { headers: { 'X-Kitchen-Scope': stationScope } })
+      }
+      if (url.includes('departedSince=')) {
+        const res = jsonResponse({ data: [], hasMore: false }, { headers: kitchenHeaders(stationScope) })
+        if (url.includes(`stationId=${GRILL_ID}`)) {
+          const readJson = res.json
+          res.json = async () => {
+            const body = await readJson()
+            grillDepartureFinished = true
+            return body
+          }
+        }
+        return res
+      }
       if (url.includes('activeOnly=true') && url.includes(`stationId=${GRILL_ID}`)) {
         return jsonResponse([makeOrder()], { headers: kitchenHeaders('scope-grill') })
       }
@@ -900,11 +929,22 @@ describe('KDS stations selector & scoped board (T045)', () => {
     renderWithIntl(<KitchenDisplayPage />, { locale: 'en' })
     await user.click(await screen.findByRole('button', { name: 'Grill' }))
     expect(await screen.findByText('RO-001001')).toBeVisible()
+    await waitFor(() => {
+      expect(grillDepartureFinished).toBe(true)
+    })
 
     // Trigger a slow Grill incremental reload, then switch to Drinks
     let staleReload!: Promise<void>
     await act(async () => {
       staleReload = mockRefresh?.() ?? Promise.resolve()
+    })
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const callUrl = String(url)
+          return callUrl.includes('updatedSince=') && callUrl.includes(`stationId=${GRILL_ID}`)
+        }),
+      ).toBe(true)
     })
     await user.click(screen.getByRole('button', { name: 'Drinks' }))
     expect(screen.getByRole('status')).toHaveTextContent('Loading kitchen display...')
