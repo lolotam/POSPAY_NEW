@@ -61,6 +61,20 @@ export const updateKitchenOrderItemSchema = z.object({
   path: ['stationId'],
 })
 
+// GET /api/kitchen-orders/retractions
+export const kitchenRetractionsQuerySchema = z.object({
+  branchId: uuidSchema.toLowerCase().optional(),
+  stationId: uuidSchema.toLowerCase().optional(),
+}).strict().refine(v => !v.stationId || !!v.branchId)
+
+// POST /api/kitchen-orders/retractions/[id]/acknowledge
+export const acknowledgeRetractionSchema = z.object({
+  ...stationScopeFields,
+}).strict().refine(noConflictingStationScope, {
+  message: 'KITCHEN_STATION_ASSIGNMENT_INVALID',
+  path: ['stationId'],
+})
+
 // ==================== RESTAURANT ORDERS ====================
 
 // GET /api/restaurant-orders

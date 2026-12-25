@@ -1,5 +1,5 @@
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
-﻿import { type NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -21,6 +21,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { compareMoney } from '@/lib/money'
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { lockKitchenRouting } from '@/lib/pos/kitchen-stations'
 import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 
 type Context = { params: Promise<{ id: string; itemId: string }> }
@@ -67,6 +68,7 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
         ? await lockDeliveryPolicy(db, tenantId, preview.branchId, 'share')
         : null
       if (policyLock && !policyLock.branchFound) refuse('Restaurant order not found', 404)
+      await lockKitchenRouting(db, tenantId, scope, [preview.branchId], 'shared')
       const order = await lockBill(db,tenantId,scope,id,data.expectedUpdatedAt)
       // The order type of the order the person touches: the waiter never
       // touches a takeaway or a delivery, not even one that is already there.
@@ -76,7 +78,7 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
       const target = and(eq(restaurantOrderItems.tenantId,tenantId),eq(restaurantOrderItems.orderId,id),
         eq(restaurantOrderItems.id,itemId))
       await db.select({id:restaurantOrderItems.id}).from(restaurantOrderItems).where(target).for('update')
-      const current = await kitchenProjection(db,order,true)
+      const current = await kitchenProjection(db,order,true,true,true)
       const line = current.items.find(row => row.id === itemId)
       if (!line) refuse('Line not found',404)
       const at = new Date()

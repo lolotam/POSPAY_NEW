@@ -13,7 +13,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { branchFilter, requireBranchAccess, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite } from '@/lib/idempotency'
+import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type ReplayKeyEvidence } from '@/lib/idempotency'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import {
   addMoney, allocateDiscount, compareMoney, compareMoneyExact, parseMoneyInput,
@@ -244,6 +244,7 @@ export async function billCommand(
   request: Request, session: TenantSessionContext, userId: string, operation: string,
   resources: Record<string, string>, body: unknown,
   write: (db: TenantDb, scope: BranchScope) => Promise<{ branchId: string; result: unknown }>,
+  authorizeReplay?: (db: TenantDb, scope: BranchScope, stored: ReplayKeyEvidence) => Promise<NextResponse | null>,
 ) {
   const key = parseIdempotencyKey(request)
   if ('error' in key) return key.error
@@ -269,10 +270,11 @@ export async function billCommand(
         return NextResponse.json(saved.result)
       }, {
         scope, operationBranch: () => branchId,
-        authorizeReplay: async stored => {
+        authorizeReplay: async (stored) => {
           if (!stored.branchId || (scope.mode !== 'company' && !scope.branchIds.includes(stored.branchId))) {
             return NextResponse.json({ error: 'Order not found' }, { status: 404 })
           }
+          if (authorizeReplay) return authorizeReplay(db, scope, stored)
           return null
         },
       })
