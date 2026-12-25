@@ -69,43 +69,48 @@ async function snapshotAll(tenantId: string, orderId: string) {
     idempotencyRows,
     counterRows,
   ] = await Promise.all([
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM sales WHERE tenant_id = $1 ORDER BY id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM sale_items WHERE tenant_id = $1 ORDER BY id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM payments WHERE tenant_id = $1 ORDER BY id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM stock_movements WHERE tenant_id = $1 ORDER BY id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<{
+      item_id: string
+      warehouse_id: string
+      current_stock: string
+      reserved_stock: string
+    }>(
       'SELECT item_id, warehouse_id, current_stock::text AS current_stock, reserved_stock::text AS reserved_stock FROM warehouse_stock WHERE tenant_id = $1 ORDER BY warehouse_id, item_id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM loyalty_transactions WHERE tenant_id = $1 ORDER BY id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM gl_entries WHERE tenant_id = $1 ORDER BY id',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM kitchen_orders WHERE tenant_id = $1 AND restaurant_order_id = $2 ORDER BY id',
       [tenantId, orderId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM kitchen_station_portions WHERE tenant_id = $1 AND restaurant_order_id = $2 ORDER BY id',
       [tenantId, orderId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       `SELECT koi.*
        FROM kitchen_order_items koi
        JOIN kitchen_orders ko
@@ -114,18 +119,27 @@ async function snapshotAll(tenantId: string, orderId: string) {
        ORDER BY koi.id`,
       [tenantId, orderId],
     ),
-    pg.query(
+    pg.query<{
+      id: string
+      status: string
+      sale_id: string | null
+      split_automatic_batch_id: string | null
+      split_allocation_digest: string | null
+      subtotal: string
+      total: string
+      updated_at: string
+    }>(
       `SELECT id, status, sale_id, split_automatic_batch_id, split_allocation_digest,
               subtotal::text AS subtotal, total::text AS total, updated_at::text AS updated_at
        FROM restaurant_orders
        WHERE tenant_id = $1 AND id = $2`,
       [tenantId, orderId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT tenant_id, scope, key, status, response_status, resource_id FROM idempotency_keys WHERE tenant_id = $1 ORDER BY scope, key',
       [tenantId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT series, last_value::text AS last_value FROM document_counters WHERE tenant_id = $1 ORDER BY series',
       [tenantId],
     ),

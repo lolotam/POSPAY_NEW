@@ -6,7 +6,7 @@ import { ledger } from '@/lib/db/test-support/offline-ledger'
 import { seedRestaurantFixture, seedStationBranch } from '@/lib/db/test-support/restaurant-fixture'
 import { POST as createOrder } from '../restaurant-orders/route'
 import { POST as sendOrder } from '../restaurant-orders/[id]/send/route'
-import { PUT as updateOrder } from '../restaurant-orders/[id]/route'
+import { GET as getOrder, PUT as updateOrder } from '../restaurant-orders/[id]/route'
 import { PUT as updateKitchenItem } from '../kitchen-orders/[id]/items/[itemId]/route'
 import { GET as getShift } from '../pos-opening-entries/[id]/route'
 
@@ -20,7 +20,7 @@ interface OrderLineResponse {
   quantity: number
   unitPrice: string
   notes: string | null
-  modifiers: Array<{ id: string; name: string; price?: string }>
+  modifiers: Array<{ id: string; name: string; price?: string }> | null
 }
 
 interface OrderResponse {
@@ -247,7 +247,12 @@ async function closeOrder(orderId: string, expectedUpdatedAt: string) {
     { params: Promise.resolve({ id: orderId }) },
   )
   expect(res.status).toBe(200)
-  return (await res.json()) as OrderResponse
+  const getRes = await getOrder(
+    new NextRequest(`http://localhost/api/restaurant-orders/${orderId}`),
+    { params: Promise.resolve({ id: orderId }) },
+  )
+  expect(getRes.status).toBe(200)
+  return (await getRes.json()) as OrderResponse
 }
 
 async function sendToKitchen(orderId: string, expectedUpdatedAt: string) {
@@ -678,7 +683,7 @@ describe('kitchen stations money parity (T075 / US7)', () => {
             quantity: line.quantity,
             unitPrice: line.unitPrice,
             total: line.unitPrice,
-            modifiers: line.modifiers.map(mod => ({ id: mod.id })),
+            modifiers: (line.modifiers ?? []).map(mod => ({ id: mod.id })),
             discount: '0.000',
             taxAmount: expectedLineTaxByItem.get(line.itemId ?? '') ?? '0.000',
           })),

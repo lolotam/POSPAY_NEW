@@ -14,15 +14,15 @@ import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 
 async function snapshotKitchen(orderId: string) {
   const [batches, portions, allocations, voids, orderMeta] = await Promise.all([
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM kitchen_orders WHERE tenant_id = $1 AND restaurant_order_id = $2 ORDER BY id',
       [f.a.tenantId, orderId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM kitchen_station_portions WHERE tenant_id = $1 AND restaurant_order_id = $2 ORDER BY id',
       [f.a.tenantId, orderId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       `SELECT koi.*
        FROM kitchen_order_items koi
        JOIN kitchen_orders ko
@@ -31,11 +31,16 @@ async function snapshotKitchen(orderId: string) {
        ORDER BY koi.id`,
       [f.a.tenantId, orderId],
     ),
-    pg.query(
+    pg.query<Record<string, unknown>>(
       'SELECT * FROM restaurant_order_item_voids WHERE tenant_id = $1 AND restaurant_order_id = $2 ORDER BY id',
       [f.a.tenantId, orderId],
     ),
-    pg.query(
+    pg.query<{
+      status: string
+      sale_id: string | null
+      split_automatic_batch_id: string | null
+      split_allocation_digest: string | null
+    }>(
       `SELECT status, sale_id, split_automatic_batch_id, split_allocation_digest
        FROM restaurant_orders
        WHERE tenant_id = $1 AND id = $2`,

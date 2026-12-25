@@ -71,6 +71,11 @@ async function setupRoutedSplitOrder(
     tenantId,
     name: `Drinks ${code}`,
   }).returning()
+  await db.insert(schema.kitchenStationAssignments).values({
+    ...scope,
+    stationId: drinks.id,
+    categoryId: drinksCategory.id,
+  })
   await rows(
     `update branches set kitchen_stations_enabled = true, kitchen_station_revision = 1
      where tenant_id = $1 and id = $2`,

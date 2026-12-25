@@ -6,6 +6,7 @@ import { seedStationBranch } from '@/lib/db/test-support/restaurant-fixture'
 import { POST as createOrder } from '../restaurant-orders/route'
 import { POST as addOrderItem } from '../restaurant-orders/[id]/items/route'
 import { POST as sendOrder } from '../restaurant-orders/[id]/send/route'
+import { GET as getOrder } from '../restaurant-orders/[id]/route'
 import { GET as listKitchenOrders } from '../kitchen-orders/route'
 import { PUT as updateKitchenOrder } from '../kitchen-orders/[id]/route'
 import { PUT as updateKitchenItem } from '../kitchen-orders/[id]/items/[itemId]/route'
@@ -173,7 +174,12 @@ async function closeOrder(orderId: string, expectedUpdatedAt: string) {
     { params: Promise.resolve({ id: orderId }) },
   )
   expect(res.status).toBe(200)
-  return (await res.json()) as OrderResponse
+  const getRes = await getOrder(
+    new NextRequest(`http://localhost/api/restaurant-orders/${orderId}`),
+    { params: Promise.resolve({ id: orderId }) },
+  )
+  expect(getRes.status).toBe(200)
+  return (await getRes.json()) as OrderResponse
 }
 
 async function transitionItem(
