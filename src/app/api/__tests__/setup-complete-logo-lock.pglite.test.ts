@@ -2,7 +2,7 @@
 
 /**
  * The logo of the setup names an object of the bucket, and the setup locks the
- * row of the company FOR UPDATE (round-2 review of fix/body-url-lock).
+ * row of the company FOR NO KEY UPDATE (round-2 review of fix/body-url-lock).
  *
  * A view created from the same key takes the lock of the key and then the row
  * of the company through its foreign key, so the two requests would wait for
@@ -182,7 +182,7 @@ describe('the logo of the setup complete (PGlite)', () => {
     expect(await logoOf(TENANT_ID)).toBe(LOGO_URL)
     // The lock of the key is the one of the storage keys, not the hierarchy lock.
     const advisory = indexOf(/pg_advisory_xact_lock\(hashtextextended/i)
-    const tenantRow = indexOf(/from "tenants"[\s\S]*for update/i)
+    const tenantRow = indexOf(/from "tenants"[\s\S]*for no key update/i)
     expect(advisory).toBeGreaterThanOrEqual(0)
     expect(tenantRow).toBeGreaterThan(advisory)
   }, 120_000)

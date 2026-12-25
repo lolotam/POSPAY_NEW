@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { modesOfPayment, chartOfAccounts } from '@/lib/db/schema'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
+import { modesOfPayment, chartOfAccounts, tenants } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -167,6 +168,19 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
+
+    // Station 0189: lock tenants FOR KEY SHARE before tenant_usage (slot 12),
+    // matching company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+    await db
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, session.user.tenantId))
+      .for('key share')
+      .limit(1)
+
+    // Station 0189: lock tenant_usage (slot 12) before deleting
+    // modes_of_payment (whose AFTER DELETE trigger updates tenant_usage).
+    await lockTenantUsageForGL(db, session.user.tenantId)
 
     const [deleted] = await db.delete(modesOfPayment).where(eq(modesOfPayment.id, id)).returning()
     if (!deleted) {

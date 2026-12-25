@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { recurringJournalTemplates, journalEntries, journalEntryItems } from '@/lib/db/schema'
-import { eq, desc, sql } from 'drizzle-orm'
+import { recurringJournalTemplates, journalEntries, journalEntryItems, costCenters, tenants } from '@/lib/db/schema'
+import { eq, desc, sql, and, inArray } from 'drizzle-orm'
 import { sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
@@ -75,6 +75,16 @@ export async function POST(
         // The currency of the tenant decides the decimals of every amount.
         const currency = await getTenantCurrency(tx, tenantId)
 
+        // Station 0189: lock tenants FOR KEY SHARE before
+        // recurring_journal_templates, the advisory lock, and cost_centers,
+        // matching company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
         // 1. Read the template
         const [template] = await tx
           .select()
@@ -121,6 +131,18 @@ export async function POST(
         const credits = items.map((item) => moneyText(item.credit ?? '0', currency))
         const totalDebit = sumMoney(debits, currency)
         const totalCredit = sumMoney(credits, currency)
+
+        // Station 0189: every cost center the lines of the template name is
+        // taken first (KEY SHARE, by identifier): cost_centers comes before
+        // track_storage / tenant_usage (slot 12) and chart_of_accounts
+        // (slot 13).
+        const costCenterIds = [...new Set(items.flatMap((item) => item.costCenterId ? [item.costCenterId] : []))].sort()
+        if (costCenterIds.length > 0) {
+          await tx.select({ id: costCenters.id }).from(costCenters)
+            .where(and(eq(costCenters.tenantId, tenantId), inArray(costCenters.id, costCenterIds)))
+            .orderBy(costCenters.id)
+            .for('key share')
+        }
 
         // 4. Create journal entry with posting date = nextRunDate
         const [newEntry] = await tx.insert(journalEntries).values({

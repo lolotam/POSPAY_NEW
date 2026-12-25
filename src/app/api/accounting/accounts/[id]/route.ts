@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { withTenant } from '@/lib/db'
-import { chartOfAccounts, glEntries } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { accountingSettings, bankAccounts, chartOfAccounts, glEntries, tenants } from '@/lib/db/schema'
+import { and, eq, sql } from 'drizzle-orm'
 import { formatMoneyPlain } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
@@ -226,6 +227,42 @@ export async function DELETE(
           { status: 400 }
         )
       }
+
+      // Station 0189: lock tenants FOR KEY SHARE before accounting_settings,
+      // bank_accounts, and tenant_usage (slot 12), matching company deletion
+      // (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: global accounting lock order in docs/pospay/LOCK_ORDER.md is
+      // accounting_settings -> bank_accounts -> tenant_usage (slot 12) ->
+      // period_closing_vouchers / budgets / modes_of_payment ->
+      // fiscal_years / chart_of_accounts (slot 13). Locking accounting_settings
+      // FOR UPDATE and referencing bank_accounts FOR KEY SHARE before
+      // lockTenantUsageForGL ensures FK checks on DELETE (including ON DELETE SET
+      // NULL on accounting_settings and NO ACTION on bank_accounts) never cycle.
+      await db
+        .select({ id: accountingSettings.id })
+        .from(accountingSettings)
+        .where(eq(accountingSettings.tenantId, tenantId))
+        .for('update')
+        .limit(1)
+
+      await db
+        .select({ id: bankAccounts.id })
+        .from(bankAccounts)
+        .where(and(eq(bankAccounts.tenantId, tenantId), eq(bankAccounts.accountId, id)))
+        .for('key share')
+
+      // Station 0189: the row of the usage of the company comes BEFORE the
+      // accounts of the ledger (slot 12 before slot 13 of
+      // docs/pospay/LOCK_ORDER.md), and before any FK check on
+      // period_closing_vouchers, budgets, or modes_of_payment.
+      await lockTenantUsageForGL(db, tenantId)
 
       const [deleted] = await db.delete(chartOfAccounts)
         .where(eq(chartOfAccounts.id, id))

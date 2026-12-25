@@ -2,7 +2,7 @@ import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, journalEntryItems } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, journalEntryItems, tenants } from '@/lib/db/schema'
 import { eq, and, sql, inArray, desc, ne, type SQL } from 'drizzle-orm'
 import { subMoney, toDbAmount } from '@/lib/money'
 import { reversePurchasePayment } from '@/lib/purchases/balance'
@@ -12,6 +12,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationUnreconcileSchema } from '@/lib/validation/schemas/accounting'
 import { assertRowFoundInScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 
 // POST: Reverse a reconciliation (unallocate a payment entry reference)
 export async function POST(request: NextRequest) {
@@ -51,7 +52,10 @@ export async function POST(request: NextRequest) {
       rawAllocated: string,
       allocatedAmount: string,
     ) => {
+      // Station 0189: tenant_usage (slot 12) is locked right before a ledger
+      // row goes, after every read of the pair.
       if (siblings.length === 0) {
+        await lockTenantUsageForGL(tx, tenantId)
         await tx.delete(paymentLedger).where(pairPredicate)
         return
       }
@@ -97,6 +101,7 @@ export async function POST(request: NextRequest) {
         available.find((row) => rowMagnitudeKey(row.amount) === allocatedAmount)
 
       if (target) {
+        await lockTenantUsageForGL(tx, tenantId)
         await tx.delete(paymentLedger).where(
           and(eq(paymentLedger.tenantId, tenantId), eq(paymentLedger.id, target.id)),
         )
@@ -106,9 +111,24 @@ export async function POST(request: NextRequest) {
     const refs = await tx.select().from(paymentEntryReferences).where(and(
       eq(paymentEntryReferences.tenantId, tenantId), inArray(paymentEntryReferences.id, paymentEntryReferenceIds)))
     const sources = refs.flatMap(row => row.paymentEntryId ? [row.paymentEntryId] : [])
+    // Station 0189: lock tenants FOR KEY SHARE unconditionally before
+    // payment_entries, journals, invoices, purchases, and
+    // deleteLedgerForReference, matching company deletion (tenants FOR UPDATE
+    // -> child tables -> tenant_usage).
+    await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('key share')
+      .limit(1)
+
+    // Station 0189: unreconcile writes non-key columns only, so NO KEY UPDATE
+    // still serializes the writers of the row and stays compatible with the
+    // RI_FKey_noaction_del check (FOR KEY SHARE) of DELETE
+    // modes-of-payment/[id], DELETE accounts/[id] and DELETE bank-accounts/[id].
     const lockedEntries = sources.length ? await tx.select({ id: paymentEntries.id, status: paymentEntries.status }).from(paymentEntries)
       .where(and(eq(paymentEntries.tenantId, tenantId), inArray(paymentEntries.id, sources)))
-      .orderBy(paymentEntries.id).for('update') : []
+      .orderBy(paymentEntries.id).for('no key update') : []
     const submitted = new Set(lockedEntries.filter(entry => entry.status === 'submitted').map(entry => entry.id))
     const journals = await lockReconciliationJournals(tx, tenantId, refs)
     await lockInvoiceExposure(tx, tenantId, refs.filter(row => row.referenceType === 'sale').map(row => row.referenceId))

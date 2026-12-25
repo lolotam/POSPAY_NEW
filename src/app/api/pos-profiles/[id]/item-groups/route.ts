@@ -129,6 +129,35 @@ export async function POST(
       }
 
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
+      // Station 0189: lock pos_profiles FOR NO KEY UPDATE before pos_profile_item_groups
+      // so concurrent PUT/DELETE /api/pos-profiles/[id] and DELETE /api/warehouses/[id]
+      // serialize on the profile before touching unique keys or tenant_usage.
+      const [lockedProfile] = await db
+        .select({ id: posProfiles.id })
+        .from(posProfiles)
+        .where(and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ))
+        .for('no key update')
+        .limit(1)
+      if (!lockedProfile) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+
+      // Station 0189: lock pos_profile_item_groups ordered by id before removal
+      // so multi-row replacement matches PUT/DELETE /api/pos-profiles/[id] and
+      // DELETE /api/warehouses/[id].
+      await db
+        .select({ id: posProfileItemGroups.id })
+        .from(posProfileItemGroups)
+        .where(and(
+          eq(posProfileItemGroups.posProfileId, id),
+          eq(posProfileItemGroups.tenantId, session.user.tenantId),
+        ))
+        .orderBy(posProfileItemGroups.id)
+        .for('update')
+
       await db.delete(posProfileItemGroups)
         .where(and(
           eq(posProfileItemGroups.posProfileId, id),
@@ -207,6 +236,23 @@ export async function PUT(
       // The write of a child row needs the register itself to be inside the
       // scope of the person (station 1.9b, P).
       assertRowFoundInScope(scopeOf(session), profile)
+
+      // Station 0189: lock pos_profiles FOR NO KEY UPDATE before reading or adding
+      // pos_profile_item_groups so concurrent PUT/DELETE /api/pos-profiles/[id] and
+      // DELETE /api/warehouses/[id] serialize on the profile before touching unique
+      // keys or tenant_usage.
+      const [lockedProfile] = await db
+        .select({ id: posProfiles.id })
+        .from(posProfiles)
+        .where(and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ))
+        .for('no key update')
+        .limit(1)
+      if (!lockedProfile) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
 
       // Check if category already assigned
       const existing = await db.query.posProfileItemGroups.findFirst({

@@ -118,7 +118,7 @@ export async function PUT(request: NextRequest) {
       }
 
       const [company] = await db.select(policyColumns).from(tenants)
-        .where(eq(tenants.id, tenantId)).for('update')
+        .where(eq(tenants.id, tenantId)).for('no key update')
       if (!company) {
         return NextResponse.json({ error: 'Tenant not found' }, { status: 404 })
       }

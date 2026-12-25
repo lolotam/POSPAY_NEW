@@ -1324,6 +1324,13 @@
       "when": 1797700966176,
       "tag": "0188_customer_credit_tags_block",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1798155600000,
+      "tag": "0189_lock_tenant_usage_for_gl",
+      "breakpoints": true
     }
   ]
 }

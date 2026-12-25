@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { withTenant } from '@/lib/db'
-import { bankAccounts, bankTransactions, chartOfAccounts, accountingSettings } from '@/lib/db/schema'
+import { bankAccounts, bankTransactions, chartOfAccounts, accountingSettings, tenants } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -186,10 +187,37 @@ export async function DELETE(
       requireCompanyScreen(scopeOf(session!))
 
       return await db.transaction(async (tx) => {
-        // Fetch the account
-        const account = await tx.query.bankAccounts.findFirst({
-          where: eq(bankAccounts.id, id),
-        })
+        // Station 0189: lock tenants FOR KEY SHARE before accounting_settings,
+        // bank_accounts, and tenant_usage (slot 12), matching company deletion
+        // (tenants FOR UPDATE -> child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
+        // Station 0189: global accounting lock order in docs/pospay/LOCK_ORDER.md is
+        // accounting_settings -> bank_accounts -> tenant_usage (slot 12) ->
+        // chart_of_accounts (slot 13).
+        const [settings] = await tx
+          .select()
+          .from(accountingSettings)
+          .where(eq(accountingSettings.tenantId, tenantId))
+          .for('update')
+          .limit(1)
+
+        // Fetch the account. The row is locked FOR UPDATE until the commit:
+        // the count of the transactions below and the delete are decided on a
+        // row no other transaction changes in between, and an import of a
+        // statement (a KEY SHARE on this row) waits here instead of writing a
+        // transaction for an account that is being deleted.
+        const [account] = await tx
+          .select()
+          .from(bankAccounts)
+          .where(eq(bankAccounts.id, id))
+          .for('update')
+          .limit(1)
 
         if (!account) {
           return NextResponse.json({ error: 'Bank account not found' }, { status: 404 })
@@ -208,6 +236,10 @@ export async function DELETE(
           )
         }
 
+        // Station 0189: lock tenant_usage (slot 12) before deleting
+        // bank_accounts / chart_of_accounts (slot 13).
+        await lockTenantUsageForGL(tx, tenantId)
+
         const [deleted] = await tx
           .delete(bankAccounts)
           .where(eq(bankAccounts.id, id))
@@ -223,12 +255,10 @@ export async function DELETE(
             .delete(chartOfAccounts)
             .where(eq(chartOfAccounts.id, deleted.accountId))
 
-          // If this was the default bank account, reassign to next available
-          const [settings] = await tx
-            .select()
-            .from(accountingSettings)
-            .where(eq(accountingSettings.tenantId, tenantId))
-
+          // If this was the default bank account, reassign to next available.
+          // The row of the settings is the one locked FOR UPDATE at the start
+          // of the transaction: no other transaction could change it since,
+          // so it is not read a second time.
           if (settings?.defaultBankAccountId === deleted.accountId) {
             const nextBank = await tx.query.bankAccounts.findFirst({
               where: and(

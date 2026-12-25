@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { salaryComponents } from '@/lib/db/schema'
+import { salaryComponents, tenants } from '@/lib/db/schema'
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -13,6 +13,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { salaryComponentsListSchema, createSalaryComponentSchema } from '@/lib/validation/schemas/hr'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 
 // GET all salary components for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -161,6 +162,18 @@ export async function POST(request: NextRequest) {
           error: 'A salary component with this abbreviation already exists',
         }, { status: 400 })
       }
+
+      // Station 0189: lock tenants FOR KEY SHARE before tenant_usage (slot
+      // 12), matching company deletion (tenants FOR UPDATE -> child tables ->
+      // tenant_usage), before the foreign keys of the two accounts take KEY
+      // SHARE on chart_of_accounts (slot 13).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, session!.user.tenantId))
+        .for('key share')
+        .limit(1)
+      await lockTenantUsageForGL(db, session!.user.tenantId)
 
       const [newComponent] = await db.insert(salaryComponents).values({
         tenantId: session!.user.tenantId,

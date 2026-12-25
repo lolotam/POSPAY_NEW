@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, modesOfPayment } from '@/lib/db/schema'
-import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, modesOfPayment, bankAccounts, costCenters, tenants } from '@/lib/db/schema'
+import { eq, desc, and, ilike, sql, or, inArray } from 'drizzle-orm'
 import { compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { readMoneyAmount } from '@/lib/accounting/gl'
+import { readMoneyAmount, lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { generateEntryNumber } from '@/lib/accounting/payment-entry'
@@ -265,6 +265,46 @@ export async function POST(request: NextRequest) {
       }
 
       const unallocated = derivedUnallocated
+
+      // Station 0189: lock tenants FOR KEY SHARE unconditionally before
+      // bank_accounts, cost_centers, and tenant_usage (slot 12), matching
+      // company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: follow bank_accounts -> cost_centers -> tenant_usage
+      // (slot 12) -> modes_of_payment / chart_of_accounts (slot 13) before
+      // inserting payment_entries (whose FKs check bank_accounts,
+      // modes_of_payment, and chart_of_accounts before track_storage updates
+      // tenant_usage).
+      if (bankAccountId) {
+        await tx
+          .select({ id: bankAccounts.id })
+          .from(bankAccounts)
+          .where(and(eq(bankAccounts.tenantId, tenantId), eq(bankAccounts.id, bankAccountId)))
+          .for('key share')
+          .limit(1)
+      }
+
+      // Station 0189: every cost center a deduction names is locked in the
+      // order of its ids, so a deduction with a cost center cannot race the
+      // RI_FKey_noaction_del check of DELETE cost-centers/[id].
+      const costCenterIds = [...new Set(
+        deductions
+          .map((deduction) => deduction.costCenterId)
+          .filter((costCenterId): costCenterId is string => !!costCenterId),
+      )].sort()
+      if (costCenterIds.length > 0) {
+        await tx.select({ id: costCenters.id }).from(costCenters)
+          .where(and(eq(costCenters.tenantId, tenantId), inArray(costCenters.id, costCenterIds)))
+          .orderBy(costCenters.id)
+          .for('key share')
+      }
+      await lockTenantUsageForGL(tx, tenantId)
 
       const [entry] = await tx.insert(paymentEntries).values({
         tenantId,

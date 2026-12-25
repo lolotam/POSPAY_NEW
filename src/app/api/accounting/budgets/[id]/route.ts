@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { budgets, budgetItems } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { budgets, budgetItems, costCenters, tenants } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import { toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { readMoneyAmount } from '@/lib/accounting/gl'
+import { lockTenantUsageForGL, readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -85,10 +85,37 @@ export async function PUT(
       // The currency of the tenant decides how many decimals an amount may carry.
       const currency = await getTenantCurrency(tx, tenantId)
 
+      // Station 0189: lock tenants FOR KEY SHARE unconditionally before
+      // cost_centers, tenant_usage (slot 12), and budgets, matching company
+      // deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: a cost center the budget is going to name is taken
+      // first (KEY SHARE): cost_centers -> tenant_usage -> budgets.
+      if (typeof updateFields.costCenterId === 'string' && updateFields.costCenterId) {
+        await tx.select({ id: costCenters.id }).from(costCenters)
+          .where(and(eq(costCenters.tenantId, tenantId), eq(costCenters.id, updateFields.costCenterId)))
+          .for('key share')
+          .limit(1)
+      }
+
+      // Station 0189: lock tenant_usage (slot 12) BEFORE budgets FOR UPDATE
+      // and before budget_items delete/insert (whose FKs lock fiscal_years /
+      // chart_of_accounts at slot 13 before track_storage fires).
+      await lockTenantUsageForGL(tx, tenantId)
+
       // Lock the row for update to prevent race conditions
+      // Station 0189: PUT writes non-key columns only, so NO KEY UPDATE still
+      // serializes with PUT / DELETE, and stays compatible with
+      // RI_FKey_noaction_del (KEY SHARE).
       const [current] = await tx.select().from(budgets)
         .where(eq(budgets.id, id))
-        .for('update')
+        .for('no key update')
 
       if (!current) {
         throw new Error('NOT_FOUND')
@@ -192,9 +219,26 @@ export async function DELETE(
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
-      const existing = await db.query.budgets.findFirst({
-        where: eq(budgets.id, id),
-      })
+      // Station 0189: lock tenants FOR KEY SHARE before tenant_usage (slot 12)
+      // and budgets FOR UPDATE, matching company deletion (tenants FOR UPDATE
+      // -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: lock tenant_usage (slot 12) BEFORE budgets FOR UPDATE
+      // and cascade-deleting budget_items (whose trigger updates tenant_usage).
+      await lockTenantUsageForGL(db, tenantId)
+
+      const [existing] = await db
+        .select()
+        .from(budgets)
+        .where(eq(budgets.id, id))
+        .for('update')
+        .limit(1)
 
       if (!existing) {
         return NextResponse.json({ error: 'Budget not found' }, { status: 404 })

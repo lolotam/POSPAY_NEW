@@ -271,9 +271,13 @@ export async function lockReconciliationJournals(db: Pick<TenantDb, 'select'>, t
   const items = await db.select({ id: journalEntryItems.id, parent: journalEntryItems.journalEntryId })
     .from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), inArray(journalEntryItems.id, [...ids])))
   if (!items.length) return locked
+  // Station 0189: reconcile and unreconcile change neither the keys of the
+  // parents nor remove the parents, so NO KEY UPDATE is enough, and it stays
+  // compatible with RI_FKey_noaction_del (KEY SHARE) of DELETE
+  // fiscal-years/[id], since a journal entry names its fiscal year.
   const parents = await db.select({ id: journalEntries.id, status: journalEntries.status }).from(journalEntries)
     .where(and(eq(journalEntries.tenantId, tenantId), inArray(journalEntries.id, items.map(item => item.parent))))
-    .orderBy(journalEntries.id).for('update')
+    .orderBy(journalEntries.id).for('no key update')
   const byId = new Map(parents.map(parent => [parent.id, parent]))
   for (const item of items) {
     const parent = byId.get(item.parent)

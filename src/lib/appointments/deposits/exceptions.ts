@@ -5,6 +5,8 @@ import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { gatewayTransactions, serviceAppointments, serviceDepositRefunds, serviceDeposits } from '@/lib/db/schema'
 import { visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { fromMinor, toMinor } from '@/lib/money/money'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { hashRequest } from '@/lib/idempotency/server'
 import { bookingClock } from '../booking/create'
 import { bookingFailure, bookingSuccess, setBookingLockTimeout } from '../booking/http'
@@ -132,6 +134,11 @@ export async function writeDepositException(tx: TenantDb, session: TenantSession
           || !tenant.salonMobile || tenant.salonMobile !== attempt.salonMobile) return bookingFailure('DEPOSIT_WAMD_CHANGED', 409)
       }
       if (input.method === 'bank_transfer' && attempt.salonMobile) return bookingFailure('INVALID_INPUT', 422)
+      // Station 0189: follow accounting_settings -> tenant_usage (slot 12) ->
+      // modes_of_payment -> chart_of_accounts (slot 13) before resolveDepositTender
+      // locks modes_of_payment FOR SHARE.
+      await readCustomerAdvancesAccount(tx, tenantId)
+      await lockTenantUsageForGL(tx, tenantId)
       accountId = await resolveDepositTender(tx, tenantId, deposit.currency, input.method)
       if (!accountId) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
     }

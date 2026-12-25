@@ -3,10 +3,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { customers, posProfiles, posProfileUsers, posProfilePaymentMethods, posProfileItemGroups, warehouses } from '@/lib/db/schema'
+import { customers, posProfiles, posProfileUsers, posProfilePaymentMethods, posProfileItemGroups, tenants, warehouses } from '@/lib/db/schema'
 import { eq, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePosProfileSchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -123,6 +124,16 @@ export async function PUT(
       // Station 1.9, K6: a scoped person may edit only the registers of their
       // own branches.
       assertRowInScope(scopeOf(session), existing)
+
+      // Station 0189: lock tenants FOR KEY SHARE after lockHierarchy (K3)
+      // and before any row lock or lockTenantUsageForGL, matching company
+      // deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .for('key share')
+        .limit(1)
 
       const {
         name,
@@ -327,8 +338,46 @@ export async function PUT(
 
       // Update related records (withTenant already wraps in a transaction —
       // no nested db.transaction() which resets SET LOCAL RLS context).
+      const resolvedUserAssignments = userAssignments || (userIds !== undefined ? userIds.map((uid: string) => ({ userId: uid })) : undefined)
+      if (resolvedUserAssignments !== undefined) {
+        // Station 1.8, K2 & Station 0189: lock pos_profile_users ordered by id
+        // before lockTenantUsageForGL / tracked payment-method replacement so
+        // PUT matches DELETE /api/pos-profiles/[id]/users (pos_profile_users ->
+        // tenant_usage).
+        await db
+          .select({ id: posProfileUsers.id })
+          .from(posProfileUsers)
+          .where(and(
+            eq(posProfileUsers.posProfileId, id),
+            eq(posProfileUsers.tenantId, session.user.tenantId),
+          ))
+          .orderBy(posProfileUsers.id)
+          .for('update')
+      }
+
+      if (categoryIds !== undefined) {
+        // Station 0189: lock pos_profile_item_groups ordered by id before
+        // lockTenantUsageForGL / tracked child replacement so PUT matches
+        // DELETE /api/pos-profiles/[id]/item-groups (pos_profile_item_groups
+        // -> tenant_usage).
+        await db
+          .select({ id: posProfileItemGroups.id })
+          .from(posProfileItemGroups)
+          .where(and(
+            eq(posProfileItemGroups.posProfileId, id),
+            eq(posProfileItemGroups.tenantId, session.user.tenantId),
+          ))
+          .orderBy(posProfileItemGroups.id)
+          .for('update')
+      }
+
       // Update payment methods if provided
       if (paymentMethods !== undefined) {
+        // Station 0189: tenant_usage (slot 12) is locked after the register
+        // row is written and before its payment methods go, so the FK on
+        // account_id cannot race the RI_FKey_noaction_del check of DELETE
+        // accounts/[id].
+        await lockTenantUsageForGL(db, session.user.tenantId)
         await db.delete(posProfilePaymentMethods)
           .where(and(eq(posProfilePaymentMethods.posProfileId, id), eq(posProfilePaymentMethods.tenantId, session.user.tenantId)))
 
@@ -359,20 +408,7 @@ export async function PUT(
       }
 
       // Update user assignments if provided
-      const resolvedUserAssignments = userAssignments || (userIds !== undefined ? userIds.map((uid: string) => ({ userId: uid })) : undefined)
       if (resolvedUserAssignments !== undefined) {
-        // Station 1.8, K2: the assignments that are removed are locked FOR
-        // UPDATE before they are deleted, so a removal serializes with a
-        // checkout that locks the same assignment row.
-        await db
-          .select({ id: posProfileUsers.id })
-          .from(posProfileUsers)
-          .where(and(
-            eq(posProfileUsers.posProfileId, id),
-            eq(posProfileUsers.tenantId, session.user.tenantId),
-          ))
-          .for('update')
-
         await db.delete(posProfileUsers)
           .where(and(eq(posProfileUsers.posProfileId, id), eq(posProfileUsers.tenantId, session.user.tenantId)))
 
@@ -501,6 +537,16 @@ export async function DELETE(
       // own branches.
       assertRowInScope(scopeOf(session), existing)
 
+      // Station 0189: lock tenants FOR KEY SHARE before pos_profiles
+      // (FOR UPDATE) and tenant_usage (slot 12), matching company deletion
+      // (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .for('key share')
+        .limit(1)
+
       // Serialize with enrollment before checking both active and retired registrations.
       const registerTenant = session!.user.tenantId
       await db.select({ id: posProfiles.id }).from(posProfiles).where(and(
@@ -526,6 +572,35 @@ export async function DELETE(
       }
 
       // Delete the profile (cascades will handle child records)
+      // Station 0189: lock pos_profile_users ordered by id before
+      // lockTenantUsageForGL (slot 12) so the cascade over assignments matches
+      // DELETE /api/pos-profiles/[id]/users (pos_profile_users -> tenant_usage).
+      await db
+        .select({ id: posProfileUsers.id })
+        .from(posProfileUsers)
+        .where(and(
+          eq(posProfileUsers.posProfileId, id),
+          eq(posProfileUsers.tenantId, session.user.tenantId),
+        ))
+        .orderBy(posProfileUsers.id)
+        .for('update')
+      // Station 0189: lock pos_profile_item_groups ordered by id before
+      // lockTenantUsageForGL (slot 12) so the cascade over item groups matches
+      // DELETE /api/pos-profiles/[id]/item-groups (pos_profile_item_groups ->
+      // tenant_usage).
+      await db
+        .select({ id: posProfileItemGroups.id })
+        .from(posProfileItemGroups)
+        .where(and(
+          eq(posProfileItemGroups.posProfileId, id),
+          eq(posProfileItemGroups.tenantId, session.user.tenantId),
+        ))
+        .orderBy(posProfileItemGroups.id)
+        .for('update')
+      // Station 0189: pos_profiles (FOR UPDATE above) -> pos_profile_users
+      // (FOR UPDATE above) -> pos_profile_item_groups (FOR UPDATE above) ->
+      // tenant_usage (slot 12) -> the cascade over the children of the register.
+      await lockTenantUsageForGL(db, session.user.tenantId)
       await db.delete(posProfiles).where(and(
         eq(posProfiles.id, id),
         eq(posProfiles.tenantId, session.user.tenantId),

@@ -3,10 +3,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { warehouses, warehouseStock, userWarehouses, posProfiles, stockTransfers, workOrders, posOpeningEntries } from '@/lib/db/schema'
-import { eq, and, ne, or, sql } from 'drizzle-orm'
+import { warehouses, warehouseStock, userWarehouses, posProfiles, posProfileUsers, posProfileItemGroups, stockTransfers, workOrders, posOpeningEntries, tenants } from '@/lib/db/schema'
+import { eq, and, inArray, ne, or, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -278,6 +279,16 @@ export async function DELETE(
       // Station 1.9b, B27: fail when the row is missing or out of scope.
       assertRowFoundInScope(scopeOf(session!), existing)
 
+      // Station 0189: lock tenants FOR KEY SHARE before warehouses,
+      // pos_profiles, and tenant_usage (slot 12), matching company deletion
+      // (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, session!.user.tenantId))
+        .for('key share')
+        .limit(1)
+
       // Serialize with enrollment before checking both active and retired registrations.
       const registerTenant = session!.user.tenantId
       await db.select({ id: warehouses.id }).from(warehouses).where(and(
@@ -285,7 +296,7 @@ export async function DELETE(
       )).for('update')
       await db.select({ id: posProfiles.id }).from(posProfiles).where(and(
         eq(posProfiles.tenantId, registerTenant), eq(posProfiles.warehouseId, id),
-      )).for('update')
+      )).orderBy(posProfiles.id).for('update')
       const [device] = await db.select({ id: posOfflineDevices.id }).from(posOfflineDevices)
         .innerJoin(posProfiles, and(eq(posProfiles.id, posOfflineDevices.posProfileId), eq(posProfiles.tenantId, registerTenant)))
         .where(and(eq(posOfflineDevices.tenantId, registerTenant), eq(posProfiles.warehouseId, id))).limit(1)
@@ -334,6 +345,58 @@ export async function DELETE(
       // Delete related records first (in order) - RLS scopes all queries
       // 1. Delete POS profiles (the registers of this stock location sit on
       //    its branch, which was checked above)
+      // Station 0189: follow pos_profiles (FOR UPDATE, ordered by id) ->
+      // pos_profile_users (FOR UPDATE, ordered by id) ->
+      // pos_profile_item_groups (FOR UPDATE, ordered by id) -> user_warehouses
+      // (FOR UPDATE, ordered by id) -> warehouse_stock (FOR UPDATE, ordered by
+      // item_id, id) -> tenant_usage (slot 12) -> the registers of this stock
+      // location, matching DELETE /api/pos-profiles/[id]/users,
+      // DELETE /api/pos-profiles/[id]/item-groups, and
+      // DELETE /api/pos-profiles/[id].
+      const lockedProfiles = await db.select({ id: posProfiles.id }).from(posProfiles)
+        .where(and(
+          eq(posProfiles.warehouseId, id),
+          eq(posProfiles.tenantId, session!.user.tenantId),
+        ))
+        .orderBy(posProfiles.id)
+        .for('update')
+      if (lockedProfiles.length > 0) {
+        const profileIds = lockedProfiles.map((profile) => profile.id)
+        await db.select({ id: posProfileUsers.id }).from(posProfileUsers)
+          .where(and(
+            eq(posProfileUsers.tenantId, session!.user.tenantId),
+            inArray(posProfileUsers.posProfileId, profileIds),
+          ))
+          .orderBy(posProfileUsers.id)
+          .for('update')
+        await db.select({ id: posProfileItemGroups.id }).from(posProfileItemGroups)
+          .where(and(
+            eq(posProfileItemGroups.tenantId, session!.user.tenantId),
+            inArray(posProfileItemGroups.posProfileId, profileIds),
+          ))
+          .orderBy(posProfileItemGroups.id)
+          .for('update')
+      }
+      await db.select({ id: userWarehouses.id }).from(userWarehouses)
+        .where(and(
+          eq(userWarehouses.tenantId, session!.user.tenantId),
+          eq(userWarehouses.warehouseId, id),
+        ))
+        .orderBy(userWarehouses.id)
+        .for('update')
+      const lockedStock = await db.select({ id: warehouseStock.id, currentStock: warehouseStock.currentStock }).from(warehouseStock)
+        .where(and(
+          eq(warehouseStock.tenantId, session!.user.tenantId),
+          eq(warehouseStock.warehouseId, id),
+        ))
+        .orderBy(warehouseStock.itemId, warehouseStock.id)
+        .for('update')
+      if (lockedStock.some((row) => Number(row.currentStock) > 0)) {
+        return NextResponse.json({
+          error: 'Cannot delete warehouse with stock. Transfer or adjust stock first.'
+        }, { status: 400 })
+      }
+      await lockTenantUsageForGL(db, session!.user.tenantId)
       await db.delete(posProfiles).where(and(
         eq(posProfiles.warehouseId, id),
         eq(posProfiles.tenantId, session!.user.tenantId),

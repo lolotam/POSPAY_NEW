@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { accountingSettings, customers, gatewayTransactions, serviceDepositRefundInstructions,
   serviceDepositRefunds, serviceDeposits, tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import { lockGLAccounts } from '@/lib/accounting/gl'
 import { readBankAccountId, readDepositBankMode } from '@/lib/accounting/modes-of-payment'
 import { normalizeGccPhone } from '@/lib/utils/phone'
@@ -425,6 +426,11 @@ export async function mutateDepositRefund(tx: TenantDb, session: TenantSessionCo
     // (docs/pospay/LOCK_ORDER.md, slot 13). A voucher per receipt took the
     // accounts in the order of the RECEIPTS, and met a writer that took them
     // in the order of their identifiers in the opposite order (40P01).
+    // Station 0189: lock accounting_settings FOR SHARE before lockGLAccounts
+    // takes tenant_usage (slot 12) and chart_of_accounts (slot 13) so non-cash
+    // refunds (bank_transfer/wamd; the methods enum has no knet or card) follow
+    // accounting_settings -> tenant_usage before appendDepositEvent reads settings (posting.ts:99).
+    await readCustomerAdvancesAccount(tx, tenantId)
     await lockGLAccounts(tx, tenantId, [account, ...funding
       .filter(part => part.event.postingState === 'posted')
       .map(part => part.event.advanceAccountId)])

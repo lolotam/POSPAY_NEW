@@ -9,7 +9,7 @@ import { scopeOf, requireBranchAccess } from '@/lib/branches/scope'
 import { BranchScopeError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { withAuthTenantTransaction } from '@/lib/db/with-auth-tenant'
-import { accounts, users, tenants, activities, branches, posProfiles, posProfileUsers,
+import { accounts, users, tenants, activities, branches, posProfiles, posProfileUsers, warehouses,
   posOfflineCredentials as credentials, posOfflineGrants as grants, posOfflineDevices as devices, posOfflineChallenges as challenges } from '@/lib/db/schema'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite } from '@/lib/idempotency'
 import { logActivityTx } from '@/lib/utils/activity-log'
@@ -93,12 +93,24 @@ export function sellingAccess(c:Context) {
 }
 export async function profile(c:Context, branchId:string, profileId:string, assigned=false) {
   c.access(scopeOf(c.session),branchId)
+  // Station 0189: follow warehouses (FOR SHARE) -> pos_profiles (FOR SHARE),
+  // matching DELETE warehouses/[id] and assertResourcesMovable.
+  const [pre] = await c.db.select({warehouseId:posProfiles.warehouseId})
+    .from(posProfiles)
+    .where(and(eq(posProfiles.tenantId,c.tenantId),eq(posProfiles.branchId,branchId),eq(posProfiles.id,profileId)))
+    .limit(1)
+  if (!pre) return fail(409,'DEVICE_SCOPE_CHANGED')
+  if (pre.warehouseId) {
+    await c.db.select({id:warehouses.id}).from(warehouses)
+      .where(and(eq(warehouses.tenantId,c.tenantId),eq(warehouses.id,pre.warehouseId)))
+      .for('share')
+  }
   const [row] = await c.db.select({activityId:activities.id,warehouseId:posProfiles.warehouseId})
     .from(posProfiles).innerJoin(branches,and(eq(branches.id,posProfiles.branchId),eq(branches.tenantId,c.tenantId)))
     .innerJoin(activities,and(eq(activities.id,branches.activityId),eq(activities.tenantId,c.tenantId)))
     .where(and(eq(posProfiles.tenantId,c.tenantId),eq(posProfiles.branchId,branchId),eq(posProfiles.id,profileId),
       eq(posProfiles.status,'active'),eq(branches.isActive,true),eq(activities.isActive,true),eq(activities.businessType,'restaurant'))).for('share')
-  if (!row) return fail(409,'DEVICE_SCOPE_CHANGED')
+  if (!row || row.warehouseId !== pre.warehouseId) return fail(409,'DEVICE_SCOPE_CHANGED')
   if (assigned) {
     const [match] = await c.db.select({id:posProfileUsers.id}).from(posProfileUsers).where(and(eq(posProfileUsers.tenantId,c.tenantId),
       eq(posProfileUsers.posProfileId,profileId),eq(posProfileUsers.userId,c.userId))).for('share')

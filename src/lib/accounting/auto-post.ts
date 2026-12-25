@@ -3,7 +3,7 @@
 
 import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, resolveServiceChargePostingEvidence, type GLEntryInput, type GLAccountExpectation } from './gl'
 import {postIfEnabled,PostingRequiredError} from './post-if-enabled'
-import { chartOfAccounts, glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
+import { chartOfAccounts, costCenters, glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -2855,6 +2855,17 @@ export async function postCommissionPayoutToGL(
   const method = normalizeMethodKey(data.paymentMethod)
   const knetPayment = isKnet(method)
 
+  // Station 0189: follow accounting_settings (FOR SHARE) -> cost_centers
+  // (FOR KEY SHARE) -> tenant_usage (slot 12) before resolveKnetBankAccount
+  // (which may take tenant_usage via ensureKnetModeOfPayment) so a KNET
+  // payout never races DELETE cost-centers/[id] or PUT accounting/settings.
+  await tx
+    .select({ id: accountingSettings.id })
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    .for('share')
+    .limit(1)
+
   const config = await getAccountingConfig(tx, tenantId)
   // Station R36 (P1-2): with the posting OFF nothing is posted and nothing
   // changes: the payout is paid and no voucher is written (the same policy as
@@ -2867,6 +2878,16 @@ export async function postCommissionPayoutToGL(
     // route rolls back and the payout stays unpaid.
     if (knetPayment) throw new GLAccountsMissingError()
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
+  }
+
+  const costCenterId = data.costCenterId || config.defaultCostCenterId || null
+  if (costCenterId) {
+    await tx
+      .select({ id: costCenters.id })
+      .from(costCenters)
+      .where(and(eq(costCenters.tenantId, tenantId), eq(costCenters.id, costCenterId)))
+      .for('key share')
+      .limit(1)
   }
 
   // Station R36 (P1-2): the money of a KNET payout is money of the bank of
@@ -2893,8 +2914,6 @@ export async function postCommissionPayoutToGL(
 
   const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
-
-  const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
   // Resolve payment account from Modes of Payment
   let paymentAccountId: string

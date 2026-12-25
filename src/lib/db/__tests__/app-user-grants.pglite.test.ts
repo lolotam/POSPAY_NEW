@@ -159,7 +159,7 @@ describe('app_user write grants (WSR-005)', () => {
     ])
   })
 
-  it('limits app_user to the four bounded SECURITY DEFINER checks with pinned search paths', async () => {
+  it('limits app_user to the five bounded SECURITY DEFINER checks with pinned search paths', async () => {
     const res = await pglite.query<{ name: string; sig: string; app_exec: boolean; public_exec: boolean; config: string[] | null }>(`
       SELECT p.proname AS name,
              p.oid::regprocedure::text AS sig,
@@ -174,6 +174,7 @@ describe('app_user write grants (WSR-005)', () => {
     expect(res.rows.length).toBeGreaterThan(0)
 
     expect(res.rows.filter((fn) => fn.app_exec).map((fn) => fn.name)).toEqual([
+      'lock_tenant_usage_for_gl',
       'pospay_damage_mark_has_foreign_photos',
       'pospay_file_row_has_foreign_dependencies',
       'pospay_inspection_cascade_has_foreign_children',
@@ -221,6 +222,98 @@ describe('app_user write grants (WSR-005)', () => {
         security_definer: false,
       },
     ])
+  })
+
+  it('locks the row of the usage of a company only for the company of the session', async () => {
+    const accountId = '1a1a1a1a-1111-4111-8111-111111111111'
+    const tenantId = '2b2b2b2b-2222-4222-8222-222222222222'
+    const otherTenantId = '3c3c3c3c-3333-4333-8333-333333333333'
+
+    await pglite.exec('BEGIN')
+    try {
+      // The two companies of the test, written by the privileged login.
+      await pglite.query(
+        "insert into accounts (id, email, password_hash, full_name, phone) values ($1, 'usage-lock@example.com', 'hash', 'Usage Lock Owner', '+96550000009')",
+        [accountId],
+      )
+      await pglite.query(
+        "insert into tenants (id, name, slug, email, primary_owner_id, status) values ($1, 'Usage Lock Tenant', 'usage-lock-tenant', 'usage-lock@example.com', $3, 'active'), ($2, 'Usage Lock Other', 'usage-lock-other', 'usage-lock-other@example.com', $3, 'active')",
+        [tenantId, otherTenantId, accountId],
+      )
+      // The first company carries no row of the usage and the second one
+      // carries one: the lock of a company works in both cases.
+      //
+      // The row of the usage of the first company must really be GONE, or the
+      // branch of the lock of a company without a row of the usage never
+      // runs. The table carries no trigger of its own that re-creates the row
+      // (the trigger of the tenants is an AFTER INSERT of the tenants), but
+      // the delete runs with the triggers of the session OFF when the table
+      // does carry one, so the branch is always the branch of a table with no
+      // row.
+      const usageTriggers = await pglite.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM pg_trigger
+          WHERE tgrelid = 'public.tenant_usage'::regclass AND NOT tgisinternal`,
+      )
+      const hasUsageTrigger = (usageTriggers.rows[0]?.count ?? 0) > 0
+      if (hasUsageTrigger) {
+        await pglite.exec("SET LOCAL session_replication_role = 'replica'")
+      }
+      await pglite.query('delete from tenant_usage where tenant_id = $1', [tenantId])
+      if (hasUsageTrigger) {
+        await pglite.exec("SET LOCAL session_replication_role = 'origin'")
+      }
+      await pglite.query(
+        'insert into tenant_usage (tenant_id) values ($1) on conflict (tenant_id) do nothing',
+        [otherTenantId],
+      )
+
+      // The row of the usage of the first company is really absent, BEFORE the
+      // role of the application is taken and BEFORE the lock is called.
+      const missing = await pglite.query<{ rows: number }>(
+        'SELECT count(*)::int AS rows FROM tenant_usage WHERE tenant_id = $1',
+        [tenantId],
+      )
+      expect(missing.rows[0]?.rows).toBe(0)
+
+      await pglite.exec('SET LOCAL ROLE app_user')
+
+      // A refusal aborts the transaction, and a savepoint restores it.
+      const refuses = async (statement: string, values: unknown[] = []) => {
+        await pglite.exec('SAVEPOINT usage_lock_check')
+        await expect(pglite.query(statement, values)).rejects.toMatchObject({ code: '42501' })
+        await pglite.exec('ROLLBACK TO SAVEPOINT usage_lock_check')
+      }
+
+      // A lock of no company.
+      await pglite.query("select set_config('app.tenant_id', $1, true)", [tenantId])
+      await refuses('select public.lock_tenant_usage_for_gl(null)')
+
+      // A session with no company in it: the session of the suite may carry
+      // the company of an earlier test, and an empty setting is no setting.
+      await pglite.query("select set_config('app.tenant_id', '', true)")
+      await refuses('select public.lock_tenant_usage_for_gl($1::uuid)', [tenantId])
+
+      // A session whose company is not an identifier.
+      await pglite.query("select set_config('app.tenant_id', 'not-a-company', true)")
+      await refuses('select public.lock_tenant_usage_for_gl($1::uuid)', [tenantId])
+
+      // A company that is not the company of the session.
+      await pglite.query("select set_config('app.tenant_id', $1, true)", [tenantId])
+      await refuses('select public.lock_tenant_usage_for_gl($1::uuid)', [otherTenantId])
+
+      // The company of the session: the lock works, with a row of the usage
+      // and without one.
+      await expect(
+        pglite.query('select public.lock_tenant_usage_for_gl($1::uuid)', [tenantId]),
+      ).resolves.toBeDefined()
+      await pglite.query("select set_config('app.tenant_id', $1, true)", [otherTenantId])
+      await expect(
+        pglite.query('select public.lock_tenant_usage_for_gl($1::uuid)', [otherTenantId]),
+      ).resolves.toBeDefined()
+    } finally {
+      await pglite.exec('ROLLBACK')
+    }
   })
 
   it('refuses to continue when PUBLIC still has CREATE on schema public', async () => {

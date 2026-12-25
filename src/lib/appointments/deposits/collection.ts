@@ -6,6 +6,8 @@ import { accountingSettings, chartOfAccounts, customers, gatewayTransactions, it
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { readDepositBankMode } from '@/lib/accounting/modes-of-payment'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { bookingClock } from '../booking/create'
 import { bookingFailure, bookingSuccess, hasBookingConstraint, setBookingLockTimeout } from '../booking/http'
 import { lockBookingRows } from '../booking/transaction'
@@ -241,6 +243,11 @@ export async function collectDeposit(tx: TenantDb, session: TenantSessionContext
         || !info.salonMobile || info.salonMobile !== input.salonMobile) return bookingFailure('DEPOSIT_WAMD_CHANGED', 409)
     }
     const method = input.method
+    // Station 0189: follow accounting_settings -> tenant_usage (slot 12) ->
+    // modes_of_payment -> chart_of_accounts (slot 13) before resolveDepositTender
+    // locks modes_of_payment FOR SHARE.
+    await readCustomerAdvancesAccount(tx, tenantId)
+    await lockTenantUsageForGL(tx, tenantId)
     const account = await resolveDepositTender(tx, tenantId, deposit.currency, method)
     if (!account) return bookingFailure('DEPOSIT_TENDER_UNAVAILABLE', 422)
     if (replacingLink) {

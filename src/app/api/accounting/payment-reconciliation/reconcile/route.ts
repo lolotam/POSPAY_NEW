@@ -2,7 +2,7 @@ import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries, tenants } from '@/lib/db/schema'
 import { eq, and, sql, inArray } from 'drizzle-orm'
 import { compareMoney, subMoney, toDbAmount } from '@/lib/money'
 import { applyPurchasePayment, purchaseBalanceDue, purchaseOverpayment } from '@/lib/purchases/balance'
@@ -55,10 +55,24 @@ export async function POST(request: NextRequest) {
 
       const [settings] = await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId, tenantId)).limit(1)
 
+      // Station 0189: lock tenants FOR KEY SHARE unconditionally before
+      // payment_entries, journals, invoices, and purchases, matching company
+      // deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
       const sources = allocations.flatMap(row => row.paymentEntryId ? [row.paymentEntryId] : [])
+      // Station 0189: reconcile writes non-key columns only, so NO KEY UPDATE
+      // still serializes the writers of the row and stays compatible with the
+      // RI_FKey_noaction_del check (FOR KEY SHARE) of DELETE
+      // modes-of-payment/[id], DELETE accounts/[id] and DELETE bank-accounts/[id].
       if (sources.length) await tx.select({ id: paymentEntries.id }).from(paymentEntries)
         .where(and(eq(paymentEntries.tenantId, tenantId), inArray(paymentEntries.id, sources)))
-        .orderBy(paymentEntries.id).for('update')
+        .orderBy(paymentEntries.id).for('no key update')
       const journals = await lockReconciliationJournals(tx, tenantId, allocations)
       await lockInvoiceExposure(tx, tenantId, allocations.flatMap(row =>
         row.referenceType === 'sale' && row.referenceId ? [row.referenceId] : []))
