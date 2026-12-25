@@ -257,6 +257,9 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
+  // Station 6.1 (018 T067/T069): consumeLockedHeldSale locks and deletes one
+  // tenant-filtered hold row with in-file requireBranchAccess check.
+  { file: 'src/lib/uom/holds.ts', table: 'heldSales', mutations: 1 },
   // Station 6.1 (UOM purchasing): all mutations run on tenant-filtered rows
   // under branch-authorized parents with in-file requireBranchAccess checks.
   { file: 'src/lib/uom/purchase-invoice.ts', table: 'purchases', mutations: 2 },

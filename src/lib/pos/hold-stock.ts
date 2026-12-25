@@ -15,6 +15,9 @@
  * the stock can be asked for again without it.
  */
 
+import { readHeldLineBaseMills } from '@/lib/uom/availability'
+import { uomError } from '@/lib/uom/errors'
+
 /** What the item list says about one item. */
 export interface RecalledHoldStock {
   /** The available stock the list returned (the net of every reservation). */
@@ -60,4 +63,84 @@ export function recalledHoldAddBack(
   const withHold = Math.max(0, availableStock)
 
   return Math.max(0, withoutHold - withHold)
+}
+
+/** Exact base-mill inputs for computing physical availability without float drift. */
+export interface PhysicalAvailabilityInput {
+  physicalStockMills: bigint
+  persistentReservedMills: bigint
+  dynamicHeldMills: bigint
+  ownHoldMills?: bigint
+}
+
+/** Exact base-mill result of physical availability after reservations and holds. */
+export interface PhysicalAvailabilityResult {
+  physicalStockMills: bigint
+  persistentReservedMills: bigint
+  dynamicHeldMills: bigint
+  effectiveReservedMills: bigint
+  availableMills: bigint
+}
+
+/**
+ * Computes net available stock in exact base mills, excluding the caller's own
+ * hold once from dynamic held reservations and clamping net availability at zero.
+ */
+export function computePhysicalAvailability(
+  input: PhysicalAvailabilityInput,
+): PhysicalAvailabilityResult {
+  const zero = BigInt(0)
+  const own = input.ownHoldMills && input.ownHoldMills > zero ? input.ownHoldMills : zero
+  const dynamicAfterOwn = input.dynamicHeldMills > own ? input.dynamicHeldMills - own : zero
+  const effectiveReservedMills = input.persistentReservedMills + dynamicAfterOwn
+  const net = input.physicalStockMills - effectiveReservedMills
+  const availableMills = net > zero ? net : zero
+
+  return {
+    physicalStockMills: input.physicalStockMills,
+    persistentReservedMills: input.persistentReservedMills,
+    dynamicHeldMills: input.dynamicHeldMills,
+    effectiveReservedMills,
+    availableMills,
+  }
+}
+
+/**
+ * Exact base-mill equivalent of recalledHoldAddBack: returns only the stock
+ * that this warehouse's active hold actually subtracted from net availability.
+ */
+export function recalledHoldAddBackMills(
+  stock: PhysicalAvailabilityInput,
+  hold: { holdMills: bigint; holdInSameWarehouse: boolean; holdActive: boolean },
+): bigint {
+  const zero = BigInt(0)
+  if (!hold.holdInSameWarehouse || !hold.holdActive || hold.holdMills <= zero) return zero
+
+  const withHold = computePhysicalAvailability({ ...stock, ownHoldMills: zero }).availableMills
+  const withoutHold = computePhysicalAvailability({ ...stock, ownHoldMills: hold.holdMills }).availableMills
+  return withoutHold > withHold ? withoutHold - withHold : zero
+}
+
+/**
+ * Extracts exact non-negative base-unit mill quantities summed per lowercased item id
+ * from a held-sale cartItems JSONB payload.
+ */
+export function extractHoldBaseQuantities(cartItems: unknown): Map<string, bigint> {
+  if (!Array.isArray(cartItems)) {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'The held cart items must be an array')
+  }
+  const totals = new Map<string, bigint>()
+  for (const line of cartItems) {
+    if (typeof line !== 'object' || line === null || Array.isArray(line)) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'The held line must be an object')
+    }
+    const rawItemId = (line as { itemId?: unknown }).itemId
+    if (typeof rawItemId !== 'string' || rawItemId.trim().length === 0) {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'Held line itemId is required')
+    }
+    const mills = readHeldLineBaseMills(line)
+    const itemId = rawItemId.trim().toLowerCase()
+    totals.set(itemId, (totals.get(itemId) ?? BigInt(0)) + mills)
+  }
+  return totals
 }
