@@ -1,11 +1,21 @@
 # Delivery pipeline (owner decision, 2026-12-02)
 
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
+
 Every roadmap station (one subtask of the roadmap) goes through these stages. Claude (the
 session that talks to the owner) orchestrates: it writes the briefs, runs the gates, reviews the
 results, commits, and opens the pull request. Implementers never commit.
 
 Goal of the routing: keep Claude's quota for orchestration and judgement; heavy reading and typing
 go to MiniMax, Codex and Antigravity (agy).
+
+## Current authority (G4 / G8 — 2026-12-25)
+
+Apply the [unified delivery policy](../delivery-pipeline.md) alongside the [constitution](../../.specify/memory/constitution.md) (which prevails on principles not updated by the owner's 2026-12-25 G4/G8 decision; a separate `/speckit-constitution` PR will sync `v1.1.1` wording). It governs the active cross-family stack (`Gemini Neon Orchestrator` / `GPT-6.2 Sol High` / `GLM 5.4 High` / `Gemini 4 Neon High` / `Gemini 4 Hydrogen` / `DeepSeek v4.1 Flash` / `Gemini Helium`), independent test ownership, dual independent cross-family `--read-only` review (default: `GPT-6.2 Sol High` + `Gemini 4 Neon High`; both outside the implementer's model family; optional non-blocking `@codex review` when quota-exhausted), the 3-round shared review limit, P0/P1 merge blockers, linked GitHub issues for deferred P2/P3, routine merge gates (applicable CI, required reviews by tier, and real PostgreSQL `18.7` QA gates where applicable), and Release 1.0 Core scope. **Explicit owner approval (`G8`) is ALWAYS required before** manual production deployments, applying production database migrations or cutovers (`PG 16 -> 18`), changing Dokploy/production settings or `autoDeploy`/env vars, secret rotation/disclosure, new spend, or irreversible data destruction.
+
+Retain the station process, Spec Kit workflow, Stage 6 gates, graphify briefs, `pospay` as the sole push remote, and operating boundaries below. All sections in this file marked `Historical — not active` (both tables and prose notes: the dated 2026-12-02 through 2026-12-12 intro routing note, staffing/CLI/model tables, legacy Stage 7 debate-review paragraph, advisor/escalation rules, trial note, and open points) are retained for archival context only and must not be reused for active routing, advisor, escalation, or availability claims; do not reuse obsolete model IDs.
+
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25): the stage table, advisor line, and stages 2/3 model-author note are superseded by `docs/delivery-pipeline.md`.
 
 ## Stages
 
@@ -26,11 +36,13 @@ Advisor for the orchestrator: Fable 5.2, medium effort.
 Owner decision, 2026-12-12: new stations follow Spec Kit and the project constitution
 (`.specify/memory/constitution.md`): `/speckit-specify`, then `/speckit-clarify` (or `grill-me` for a hard
 design question), then `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze` and `/speckit-implement`. The lead
-runs the commands; stages 2 and 3 above still name who drafts the spec and plan. Specs live in
+runs the commands; see [unified delivery policy](../delivery-pipeline.md) for who drafts the spec and plan (superseding stages 2 and 3 above). Specs live in
 `specs/NNN-<station>/` and land in the same pull request as the station's code. Stations specified before
 2026-12-12 keep their `docs/pospay/specs/<station>.md` file.
 
 ### Stage 6 gates
+
+> **Note (G4 / CI):** These four code gates apply to code PRs; per `.github/workflows/ci.yml`, `docs/*` and `*.md`-only PRs skip the code jobs while `ci-gate` still runs and must pass.
 
 Run by the orchestrator, no model involved. All four must pass before review:
 
@@ -46,10 +58,14 @@ npx jest --ci
 The four guard lenses are `clean-code-guard`, `test-guard`, `docs-guard` and
 `waleed-security-reviewer`. The reviewer reports findings only; it does not edit.
 
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25): `Medium` and `Heavy` PRs require dual independent cross-family `--read-only` review (not a single-review debate substitute), and verified `P0`/`P1` blockers always block merge until fixed.
+
 For money and security stations, the findings then go through the `debate-review` skill: a second
 model from a different family argues each finding, and only findings that survive are fixed.
 `debate-review` is a separate skill (installed at user level) that uses the delegate-skills relays
 in `.claude/skills/` for its lanes.
+
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
 
 ### MiniMax M4 as a second implementer (mcode)
 
@@ -89,6 +105,8 @@ node "<user home>/.claude/skills/mcode-delegate/scripts/relay.mjs" --brief <file
 M4 has not been measured on a full slice yet; the first sessions that use it report how it did (time,
 gates, review findings) to the project manager.
 
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
+
 ### Stage 8 escalation
 
 1. MiniMax 3.1 flash (default effort) fixes the findings.
@@ -98,6 +116,8 @@ gates, review findings) to the project manager.
    advance.
 
 After each fix round, rerun the stage 6 gates.
+
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
 
 ## Routing update (owner decision, 2026-12-04)
 
@@ -142,6 +162,8 @@ in the table above; the other stages are unchanged.
 - OpenCode is no longer the implementer route. Its Go plan hit its monthly limit on 2026-12-04, and
   `opencode run` no longer accepts `--variant`.
 
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
+
 ## Verified model ids (smoke-tested 2026-12-02)
 
 Each was run once through its relay in read-only mode on the same three-question brief; all seven
@@ -181,20 +203,23 @@ explore the repository from scratch:
 ## Operating rules
 
 - The reviewer is never from the same model family as the code writer.
-- Implementers never commit or push. The orchestrator reviews the diff, reruns the gates and
-  commits.
+- Implementers never commit or push. The lead reviews the diff, reruns the gates and commits;
+  the PM numbers migrations and merges.
 - Check each model label live before relying on it (`opencode models`, `agy models`, Codex
   config). The labels above are the owner's names for the models; the exact CLI ids may differ.
 - When an agy account runs out of quota, stop and tell the owner. The owner switches accounts by
   hand; the orchestrator never touches logins.
 - No implementer gets `--dangerously-skip-permissions` on agy for a write run.
-- Database rules from the repository still apply: tests run on PGlite only; no `db:migrate`,
-  `db:push`, `db:seed*` or `drizzle-kit` against any database.
+- Database rules from the repository still apply: database tests run on PGlite (`*.pglite.test.ts`) by default, with the constitution's narrow exception for local throwaway PostgreSQL concurrency tests (`*.pg.test.ts`) and approved isolated PostgreSQL `18.7` QA gates where applicable; never test against or run `db:migrate`, `db:push`, `db:seed*` or `drizzle-kit` against production or shared databases.
+
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
 
 ## Trial and revision
 
 This pipeline is on trial. After 2–3 stations have gone through it, the orchestrator reports what
 worked and what did not, and this document is revised with the owner's decisions.
+
+> **Historical — not active** (superseded by [unified delivery policy](../delivery-pipeline.md), G4 / G8 — 2026-12-25).
 
 ## Open points
 
