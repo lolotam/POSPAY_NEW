@@ -2,7 +2,7 @@ import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import { branchFilter, requireBranchAccess } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deferIfCollecting } from '@/lib/effects/scope'
-﻿import { type NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
@@ -12,6 +12,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { sendRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { assertUnpaid, billCommand, lockBill, refuse } from '@/lib/pos/restaurant-bill'
 import { submitHeld } from '@/lib/pos/restaurant-kitchen'
+import { lockKitchenRouting } from '@/lib/pos/kitchen-stations'
 import { logError } from '@/lib/ai/error-logger'
 import { and, eq } from 'drizzle-orm'
 import { restaurantOrders } from '@/lib/db/schema'
@@ -47,7 +48,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ? await lockDeliveryPolicy(db, session.user.tenantId, preview.branchId, 'share')
         : null
       if (policyLock && !policyLock.branchFound) refuse('Restaurant order not found', 404)
+      const routingStates = await lockKitchenRouting(db, session.user.tenantId, scope, [preview.branchId], 'shared')
+      const routingState = routingStates.get(preview.branchId.toLowerCase())
       const order = await lockBill(db, session.user.tenantId, scope, id, body.data.expectedUpdatedAt)
+      if (order.branchId !== preview.branchId || order.orderType !== preview.orderType || !routingState) {
+        refuse('KITCHEN_ROUTING_FAILED', 409, 'KITCHEN_ROUTING_FAILED')
+      }
+      const routing = routingState.enabled ? { branchId: order.branchId, revision: routingState.revision } : undefined
       // The order type of the order the person sends: the waiter sends the
       // orders of the tables and of the cars, and never a takeaway or a
       // delivery, not even one that is already there.
@@ -67,7 +74,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         mode: 'commit',
         now: new Date(),
       })
-      const result = await submitHeld(db, guarded.order)
+      const result = await submitHeld(db, guarded.order, undefined, true, routing)
       const batch = result.batch
       if (batch) deferIfCollecting(() => logAndBroadcast(order.tenantId, 'kitchen-order', 'created',
         batch.id, { branchIds: [order.branchId] }, { restaurantOrderId: id }))

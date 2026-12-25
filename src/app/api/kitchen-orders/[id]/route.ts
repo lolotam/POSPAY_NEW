@@ -10,9 +10,10 @@ import { branches, kitchenOrders, restaurantOrders } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { scopeOf } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { validateBody, validateParams } from '@/lib/validation/helpers'
-import { updateKitchenOrderSchema } from '@/lib/validation/schemas/restaurant'
+import { validateBody, validateParams, validateSearchParams } from '@/lib/validation/helpers'
+import { kitchenOrderDetailQuerySchema, updateKitchenOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { AbortWrite } from '@/lib/idempotency'
 
 import { billCommand, refuse } from '@/lib/pos/restaurant-bill'
 import { branchOutputs } from '@/lib/print/branch-outputs'
@@ -21,7 +22,7 @@ import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant
 
 type Context = {params:Promise<{id:string}>}
 
-export async function GET(_request:NextRequest,{params}:Context) {
+export async function GET(request:NextRequest,{params}:Context) {
   const session=await authWithCompany()
   if (!session) return NextResponse.json({error:'Unauthorized'},{status:401})
   // The ticket of the kitchen is read by the people who take the orders and
@@ -32,22 +33,32 @@ export async function GET(_request:NextRequest,{params}:Context) {
   if (denied) return denied
   const resource=validateParams(await params,idParamSchema)
   if (!resource.success) return resource.response
-  return withTenant(session,async db=>{
-    const [ticket]=await kitchenTickets(db,session.user.tenantId,scopeOf(session),resource.data.id)
-    let documents = {}
-    if(ticket && ticket.branchId){
-      const [parent]=await db.select({branchId:restaurantOrders.branchId,branchTimeZone:branches.timezone}).from(restaurantOrders)
-        .innerJoin(branches,and(eq(branches.tenantId,session.user.tenantId),eq(branches.id,restaurantOrders.branchId)))
-        .where(and(eq(restaurantOrders.tenantId,session.user.tenantId),eq(restaurantOrders.id,ticket.restaurantOrderId)))
-      if(!visibleRow(scopeOf(session),parent))return NextResponse.json({error:'Ticket not found'},{status:404})
-      const [branch] = await branchOutputs(db,session.user.tenantId,scopeOf(session),ticket.branchId)
-      if (branch) {
-        const rows = await recordedWithdrawals(db,session.user.tenantId,ticket.restaurantOrderId,branch.id)
-        documents = {branchTimeZone:parent.branchTimeZone,outputMode:branch.outputMode, withdrawals:rows.filter(row=>row.kitchenOrderId===ticket.id)}
+  const query=validateSearchParams(request,kitchenOrderDetailQuerySchema)
+  if (!query.success) return query.response
+  try {
+    return await withTenant(session,async db=>{
+      const scope=scopeOf(session)
+      const filter={branchId:query.data.branchId,stationId:query.data.stationId}
+      const [ticket]=await kitchenTickets(db,session.user.tenantId,scope,resource.data.id,false,false,filter)
+      let documents = {}
+      if(ticket && ticket.branchId){
+        const [parent]=await db.select({branchId:restaurantOrders.branchId,branchTimeZone:branches.timezone}).from(restaurantOrders)
+          .innerJoin(branches,and(eq(branches.tenantId,session.user.tenantId),eq(branches.id,restaurantOrders.branchId)))
+          .where(and(eq(restaurantOrders.tenantId,session.user.tenantId),eq(restaurantOrders.id,ticket.restaurantOrderId)))
+        if(!visibleRow(scope,parent))return NextResponse.json({error:'Ticket not found'},{status:404})
+        const [branch] = await branchOutputs(db,session.user.tenantId,scope,ticket.branchId)
+        if (branch) {
+          const rows = await recordedWithdrawals(db,session.user.tenantId,ticket.restaurantOrderId,branch.id)
+          const itemIds = new Set(((ticket.printItems ?? ticket.items) as Array<{id:string}>).map(item=>item.id))
+          documents = {branchTimeZone:parent.branchTimeZone,outputMode:branch.outputMode, withdrawals:rows.filter(row=>row.kitchenOrderId===ticket.id && itemIds.has(row.kitchenOrderItemId))}
+        }
       }
-    }
-    return ticket ? NextResponse.json({...ticket,...documents},{headers:{'X-Kitchen-Scope':kitchenReadScope(session.user.tenantId,session.user.id,scopeOf(session))}}) : NextResponse.json({error:'Ticket not found'},{status:404})
-  })
+      return ticket ? NextResponse.json({...ticket,...documents},{headers:{'X-Kitchen-Scope':kitchenReadScope(session.user.tenantId,session.user.id,scope,filter)}}) : NextResponse.json({error:'Ticket not found'},{status:404})
+    })
+  } catch (error) {
+    if (error instanceof AbortWrite) return error.response
+    throw error
+  }
 }
 
 export async function PUT(request:NextRequest,{params}:Context) {

@@ -352,6 +352,7 @@ export const PARTLY_COMPANY_SCREENS: readonly string[] = [
   '/insurance-estimates/[id]',
   '/items',
   '/pos',
+  '/restaurant/kitchen-stations',
   '/restaurant/modifiers',
   '/restaurant/modifiers/[groupId]',
   '/restaurant/orders',

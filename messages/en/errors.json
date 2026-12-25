@@ -4,6 +4,16 @@
     "stock": "Stock discrepancy"
   },
   "codes": {
+    "KITCHEN_STATION_INELIGIBLE": "Select an active restaurant branch.",
+    "KITCHEN_STATION_NAME_INVALID": "Enter both names using 1 to 100 characters each.",
+    "KITCHEN_STATION_NAME_EXISTS": "This branch already uses one of these names.",
+    "KITCHEN_STATION_ASSIGNMENT_INVALID": "Check the changes and select an active destination.",
+    "KITCHEN_DEFAULT_STATION_REQUIRED": "General must remain active.",
+    "KITCHEN_STATION_BUSY": "Finish preparation, notices and deliveries before disabling.",
+    "KITCHEN_STATION_FORBIDDEN": "You cannot manage kitchen stations.",
+    "KITCHEN_STATION_NOT_FOUND": "The branch, station or menu entry is unavailable.",
+    "KITCHEN_STATION_CHANGED": "Another user changed these settings. Review your edits before reloading.",
+    "KITCHEN_STATION_ACTIVATION_DISABLED": "Station routing activation is temporarily disabled until settlement checks complete.",
     "OFFLINE_SHIFT_CLOSED": "Original shift closed",
     "OFFLINE_PRICE_UNPROVEN": "Saved price could not be verified",
     "OFFLINE_ORDER_CONFLICT": "Bill changed. Compare both versions.",

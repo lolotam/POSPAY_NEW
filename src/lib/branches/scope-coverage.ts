@@ -59,6 +59,9 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'restaurantOrderItemVoids',
   'restaurantBillParts',
   'restaurantBillPartLines',
+  'kitchenStations',
+  'kitchenStationAssignments',
+  'kitchenStationPortions',
   'customerOrderOperations', 'customerSourceReviews', 'posOfflinePolicyReceipts',
   'restaurantCustomerDisplayPolicies',
   'restaurantCustomerDisplays',
@@ -105,6 +108,9 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'restaurantOrderItemVoids',
   'restaurantBillParts',
   'restaurantBillPartLines',
+  'kitchenStations',
+  'kitchenStationAssignments',
+  'kitchenStationPortions',
   'customerOrderOperations', 'customerSourceReviews', 'posOfflinePolicyReceipts',
   'restaurantCustomerDisplayPolicies',
   'restaurantCustomerDisplays',
@@ -416,6 +422,9 @@ export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   // Station 021: the branchOutputs reader filters the restaurant branches of
   // the caller's own scope (branchFilter(scope, branches.id)).
   '@/lib/print/branch-outputs',
+  // Station 022: kitchen station configuration and board readers verify the
+  // branch of the caller's scope and filter the station rows by it.
+  '@/lib/pos/kitchen-station-access',
 ]
 
 /**
@@ -600,6 +609,9 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/branches/[id]/assignments/route.ts#PATCH': { d: 'C', reason: 'Moving stock locations and registers between branches is hierarchy administration: the handler already refuses every scoped person with requireCompanyScope, but after the body is read and with the BRANCH_OUT_OF_SCOPE reason.' },
   'src/app/api/branches/[id]/delivery-policy/route.ts#GET': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and reads only the branch delivery policy of a restaurant branch.' },
   'src/app/api/branches/[id]/delivery-policy/route.ts#PUT': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and writes only the branch delivery policy of a restaurant branch under slot 2b.' },
+  'src/app/api/branches/[id]/kitchen-stations/route.ts#GET': { d: 'B', reason: 'Station 022: stationBranch enforces branchFilter(scope, branches.id) via lockKitchenRouting and conceals out-of-scope branches as 404 KITCHEN_STATION_NOT_FOUND.' },
+  'src/app/api/branches/[id]/kitchen-stations/route.ts#PUT': { d: 'B', reason: 'Station 022: stationBranch enforces branchFilter(scope, branches.id) under exclusive lockKitchenRouting and runIdempotentWrite binds scope and operationBranch to branchId.' },
+  'src/app/api/branches/kitchen-stations/route.ts#GET': { d: 'F', reason: 'Station 022: lists active restaurant branches through branchOutputs filtered with branchFilter(scope, branches.id).' },
   'src/app/api/branches/route.ts#GET': { d: 'F' },
   'src/app/api/commission-payouts/[id]/route.ts#GET': { d: 'C' },
   'src/app/api/commission-payouts/[id]/route.ts#PUT': { d: 'C' },
@@ -705,6 +717,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/kitchen-orders/[id]/route.ts#GET': { d: 'P' },
   'src/app/api/kitchen-orders/[id]/route.ts#PUT': { d: 'P' },
   'src/app/api/kitchen-orders/route.ts#GET': { d: 'P' },
+  'src/app/api/kitchen-orders/stations/route.ts#GET': { d: 'B', reason: 'Station 022: stationBranch enforces branchFilter(scope, branches.id) via lockKitchenRouting and conceals out-of-scope branches as 404 KITCHEN_STATION_NOT_FOUND.' },
   'src/app/api/layaways/[id]/complete/route.ts#POST': { d: 'C' },
   'src/app/api/layaways/[id]/forfeit/route.ts#POST': { d: 'C', reason: 'Appendix A has no row for this handler. The layaway family carries no branch (OD-3), so the screen is company-only.' },
   'src/app/api/layaways/[id]/payments/route.ts#GET': { d: 'C' },

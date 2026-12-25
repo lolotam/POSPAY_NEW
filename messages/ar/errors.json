@@ -4,6 +4,16 @@
     "stock": "فرق المخزون"
   },
   "codes": {
+    "KITCHEN_STATION_INELIGIBLE": "اختر فرع مطعم نشطًا.",
+    "KITCHEN_STATION_NAME_INVALID": "أدخل الاسمين باستخدام 1 إلى 100 حرف لكل اسم.",
+    "KITCHEN_STATION_NAME_EXISTS": "أحد الاسمين مستخدم بالفعل في هذا الفرع.",
+    "KITCHEN_STATION_ASSIGNMENT_INVALID": "راجع التغييرات واختر محطة نشطة.",
+    "KITCHEN_DEFAULT_STATION_REQUIRED": "يجب إبقاء المحطة العامة نشطة.",
+    "KITCHEN_STATION_BUSY": "أكمل التحضير والإشعارات وعمليات التسليم قبل التعطيل.",
+    "KITCHEN_STATION_FORBIDDEN": "لا تملك صلاحية إدارة محطات المطبخ.",
+    "KITCHEN_STATION_NOT_FOUND": "الفرع أو المحطة أو عنصر القائمة غير متاح.",
+    "KITCHEN_STATION_CHANGED": "غيّر مستخدم آخر الإعدادات. راجع تعديلاتك قبل إعادة التحميل.",
+    "KITCHEN_STATION_ACTIVATION_DISABLED": "تفعيل التوجيه إلى المحطات معطّل مؤقتًا حتى اكتمال فحوصات التسوية.",
     "OFFLINE_SHIFT_CLOSED": "الوردية الأصلية مغلقة",
     "OFFLINE_PRICE_UNPROVEN": "تعذر التحقق من السعر المحفوظ",
     "OFFLINE_ORDER_CONFLICT": "تغيّرت الفاتورة. راجع النسختين.",

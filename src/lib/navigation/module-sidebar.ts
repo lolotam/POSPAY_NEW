@@ -165,6 +165,7 @@ const ROUTE_MODULE_MAP: [string, string][] = [
   ['/restaurant', 'restaurant'],
   ['/restaurant/orders', 'restaurant'],
   ['/restaurant/kitchen', 'restaurant'],
+  ['/restaurant/kitchen-stations', 'restaurant'],
   ['/restaurant/customer-display', 'restaurant'],
   ['/restaurant/tables', 'restaurant'],
   ['/restaurant/deliveries', 'restaurant'],
@@ -543,6 +544,7 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       items: [
         { href: '/restaurant/orders', label: 'Orders', icon: 'ClipboardList', permission: 'manageRestaurantOrders' },
         { href: '/restaurant/kitchen', label: 'Kitchen Display', icon: 'UtensilsCrossed', permission: 'manageRestaurantOrders' },
+        { href: '/restaurant/kitchen-stations', label: 'Kitchen Stations', icon: 'UtensilsCrossed', permission: 'manageKitchenStations' },
         { href: '/restaurant/customer-display', label: 'Customer Display', icon: 'Monitor', permission: 'manageRestaurantOrders' },
         { href: '/restaurant/deliveries', label: 'Deliveries', icon: 'Truck', permission: 'manageRestaurantOrders' },
         { href: '/restaurant/delivery-settings', label: 'Delivery Settings', icon: 'Settings', permission: 'manageRestaurantOrders' },

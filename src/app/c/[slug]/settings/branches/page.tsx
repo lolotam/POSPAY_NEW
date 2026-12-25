@@ -68,6 +68,7 @@ interface ActivityOption {
 }
 
 import { KitchenOutputField } from './KitchenOutputField'
+import { KitchenStationSettings } from '@/components/restaurant/KitchenStationSettings'
 import type { KitchenOutput } from '@/lib/print/output-mode'
 
 interface BranchRow {
@@ -1088,6 +1089,9 @@ export default function BranchesSettingsPage() {
               </Button>
             </div>
           </form>
+          {formOpen && restaurant && editingBranch && editingBranch.activityId === activityIdInput && (
+            <KitchenStationSettings branchId={editingBranch.id}/>
+          )}
         </DialogContent>
       </Dialog>
 

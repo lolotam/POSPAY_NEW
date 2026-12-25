@@ -382,8 +382,8 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
   { file: 'src/lib/leave/notices.ts', table: 'leaveDecisionNotices', count: 1 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
-  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 1 },
-  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 2 },
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 2 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
   // Station 6.1 (UOM purchasing): child rows belong to tenant-filtered,
   // branch-authorized purchase orders/invoices and matching warehouses with

@@ -8,7 +8,7 @@
 
 **Tier** Heavy
 
-**Migration** `0186` assigned by the PM in merge order
+**Migration** Official `0191_kitchen_stations` (journal index 191, snapshot `drizzle/meta/0191_snapshot.json`), following predecessor `0190_restaurant_customer_display`. The earlier `0185` provisional label and `0186` estimate were superseded in merge order.
 
 **Constitution** 1.1.1
 
@@ -139,7 +139,8 @@ Existing station-disabled branches retain the current contract. Historical rows 
 | `src/components/restaurant/KitchenStationSelector.tsx` | Branch and station selection. |
 | `src/components/restaurant/KitchenStationProgress.tsx` | Front-of-house progress. |
 | `src/components/pos/OfflineStationReceipts.tsx` | Per-destination offline evidence and local print actions. |
-| `drizzle/0186_kitchen_stations.sql` | PM-numbered migration. |
+| `drizzle/0191_kitchen_stations.sql` | Official branch migration (predecessor `0190_restaurant_customer_display`). |
+| `drizzle/meta/0191_snapshot.json` | Official migration snapshot. |
 
 Existing domain, route, print, offline, UI and test files are extended in their current locations.
 
@@ -325,9 +326,9 @@ The exact check-constraint expressions belong in the migration implementation an
 
 ### 7.1 Migration contract
 
-Proposed migration `drizzle/0186_kitchen_stations.sql`.
+Official branch migration `drizzle/0191_kitchen_stations.sql` (journal index 191, snapshot `drizzle/meta/0191_snapshot.json`), following predecessor `0190_restaurant_customer_display`.
 
-The PM assigns the contiguous final number and corresponding `drizzle/meta/_journal.json` entry in merge order.
+The journal entry and snapshot are recorded in merge order.
 
 Use the current ancestry established by:
 
@@ -336,6 +337,7 @@ Use the current ancestry established by:
 - `drizzle/0171_offline_pos_devices.sql`
 - `drizzle/0175_restaurant_bill_split.sql`
 - `drizzle/0179_restaurant_delivery_split.sql`
+- `drizzle/0190_restaurant_customer_display.sql`
 
 Implementation requirements:
 

@@ -97,6 +97,7 @@ export const ROLE_PERMISSIONS = {
   manageAppointments: ['owner', 'manager', 'technician', 'cashier', 'waiter'],
 
   // Restaurant
+  manageKitchenStations: ['owner', 'manager'],
   // Kitchen-station actions (bump/ready, print, retractions).
   manageRestaurantOrders: ['owner', 'manager', 'chef', 'waiter'],
   // Taking and reading restaurant orders at the point of sale. Cashiers need
@@ -181,7 +182,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
     'manageWorkOrders', 'deleteWorkOrders', 'invoiceWorkOrders',
     'manageInspectionTemplates', 'manageInsuranceEstimates', 'manageInsuranceCompanies',
   ],
-  'Restaurant': ['manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments', 'removeServiceCharge', 'overrideDeliveryRules'],
+  'Restaurant': ['manageKitchenStations', 'manageRestaurantOrders', 'takeRestaurantOrders', 'manageTables', 'manageAppointments', 'removeServiceCharge', 'overrideDeliveryRules'],
   'Accounting': ['viewAccounting', 'manageAccounting'],
   'HR & Payroll': [
     'manageEmployees', 'displayAttendanceQr', 'correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
@@ -224,6 +225,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manageCustomers: 'Manage Customers',
   manageCustomerCredit: 'Manage Customer Credit',
   manageAppointments: 'Manage Appointments',
+  manageKitchenStations: 'Manage Kitchen Stations',
   manageRestaurantOrders: 'Manage Restaurant Orders',
   takeRestaurantOrders: 'Take Restaurant Orders',
   manageTables: 'Manage Tables',

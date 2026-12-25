@@ -9,10 +9,15 @@ import { RESTAURANT_REASONS, BUILTIN_REASONS } from '@/components/modals/cancell
 import { sql, ne, or, and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import {
-  kitchenOrders, kitchenOrderItems, restaurantOrderItems as lines,
+  branches, kitchenStations,
+  kitchenOrders, kitchenOrderItems, kitchenStationPortions, restaurantOrderItems as lines,
   restaurantTables, users, sales, restaurantOrders, restaurantOrderItemVoids,
   restaurantCustomerCollections, restaurantCustomerCollectionItems,
 } from '@/lib/db/schema'
+import { legacyGeneral, groupDestinations, loadRoutingContext, KitchenRoutingError,
+  type RoutableLine } from './kitchen-routing'
+import { buildScopedTicket, sanitizeKitchenModifiers, type KitchenModifier } from './kitchen-station-progress'
+export { sanitizeKitchenModifiers, type KitchenModifier }
 import { type Bill, nextBillVersion, refuse } from './restaurant-bill'
 import { omitInternalDeliveryEvidence } from './delivery/acceptance'
 import { historicalBatch, legacyQuantity, netSubmitted, onKitchenScreen } from './restaurant-preparation'
@@ -33,20 +38,6 @@ function byKey<T>(rows:T[], key:(row:T)=>string) {
 // Use a single array parameter for an entire board, even on a large tenant.
 function matchesIds(column: import('drizzle-orm').Column, ids:string[]) {
   return sql`${column} = ANY(${sql.param(ids)}::uuid[])`
-}
-
-export type KitchenModifier = { id?: string; name: string }
-
-export function sanitizeKitchenModifiers(modifiers: unknown): KitchenModifier[] {
-  if (!Array.isArray(modifiers)) return []
-  const result: KitchenModifier[] = []
-  for (const entry of modifiers) {
-    if (!entry || typeof entry !== 'object') continue
-    const record = entry as { id?: unknown; name?: unknown }
-    if (typeof record.name !== 'string') continue
-    result.push(typeof record.id === 'string' ? { id: record.id, name: record.name } : { name: record.name })
-  }
-  return result
 }
 
 function visibleTicket(tenantId:string) {
@@ -73,10 +64,18 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
       visibleTicket(tenantId))) : undefined
   const includeTicket = activeParents ? or(
     matchesIds(kitchenOrders.restaurantOrderId,orders.filter(o=>o.status!=='completed').map(o=>o.id)),
-    sql`exists (${activeParents})`) : undefined
+    sql`exists (${activeParents})`,
+    and(eq(kitchenOrders.routingVersion, 1), sql`exists (
+      select 1 from kitchen_station_portions live
+      join restaurant_orders live_order on live_order.tenant_id = live.tenant_id
+        and live_order.id = live.restaurant_order_id
+      where live.tenant_id = ${tenantId} and live.kitchen_order_id = ${kitchenOrders.id}
+        and live.left_screen_at is null and live_order.status <> 'cancelled'
+    )`)) : undefined
   // Keep manual print attribution out of shared order and board projections.
   const headers = await db.select({
     id: kitchenOrders.id, tenantId: kitchenOrders.tenantId, restaurantOrderId: kitchenOrders.restaurantOrderId,
+    routingVersion: kitchenOrders.routingVersion,
     offlineSubmittedAt:kitchenOrders.offlineSubmittedAt,offlineHandoff:kitchenOrders.offlineHandoff,
     offlineHandoffRevision:kitchenOrders.offlineHandoffRevision,offlineHandoffAt:kitchenOrders.offlineHandoffAt,
     offlineDeliveryRequired:kitchenOrders.offlineDeliveryRequired,
@@ -84,12 +83,33 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
     createdAt: kitchenOrders.createdAt, updatedAt: kitchenOrders.updatedAt,
   }).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId),
     matchesIds(kitchenOrders.restaurantOrderId, ids), includeTicket)).orderBy(asc(kitchenOrders.createdAt), asc(kitchenOrders.id))
+  if (freeze && headers.some(header => header.routingVersion !== 0)) {
+    refuse('Station context required', 409, 'KITCHEN_STATION_MISMATCH')
+  }
   const work = await db.select({ line: kitchenOrderItems, orderId: kitchenOrders.restaurantOrderId }).from(kitchenOrderItems)
     .innerJoin(kitchenOrders, and(eq(kitchenOrders.tenantId, tenantId), eq(kitchenOrders.id, kitchenOrderItems.kitchenOrderId)))
     .where(and(eq(kitchenOrderItems.tenantId, tenantId), matchesIds(kitchenOrders.restaurantOrderId, ids), includeTicket))
     .orderBy(asc(kitchenOrders.createdAt), asc(kitchenOrderItems.id))
   const voids = await db.select().from(restaurantOrderItemVoids).where(and(eq(restaurantOrderItemVoids.tenantId, tenantId),
     matchesIds(restaurantOrderItemVoids.restaurantOrderId, ids)))
+  // The accepted station partitions ride on their own immutable rows: reads
+  // and resumes project the recorded snapshot, never the live configuration.
+  // A legacy-only projection reads no portion rows, and a routed projection
+  // touches only the accepted batch ids, in stable order.
+  const routedBatchIds = headers.filter(header => header.routingVersion !== 0).map(header => header.id)
+  const portionRows = routedBatchIds.length ? await db.select({
+    id: kitchenStationPortions.id, kitchenOrderId: kitchenStationPortions.kitchenOrderId,
+    stationId: kitchenStationPortions.stationId, stationName: kitchenStationPortions.stationName,
+    stationNameAr: kitchenStationPortions.stationNameAr, routingRevision: kitchenStationPortions.routingRevision,
+    routingSourceVersion: kitchenStationPortions.routingSourceVersion, leftScreenAt: kitchenStationPortions.leftScreenAt,
+    departureReason: kitchenStationPortions.departureReason, deliveryRequired: kitchenStationPortions.deliveryRequired,
+    dispatchedAt: kitchenStationPortions.dispatchedAt, dispatchSource: kitchenStationPortions.dispatchSource,
+    handoffState: kitchenStationPortions.handoffState, handoffRevision: kitchenStationPortions.handoffRevision,
+    printedAt: kitchenStationPortions.printedAt, printOrigin: kitchenStationPortions.printOrigin,
+    createdAt: kitchenStationPortions.createdAt, updatedAt: kitchenStationPortions.updatedAt,
+  }).from(kitchenStationPortions).where(and(eq(kitchenStationPortions.tenantId, tenantId),
+    matchesIds(kitchenStationPortions.kitchenOrderId, routedBatchIds)))
+    .orderBy(asc(kitchenStationPortions.kitchenOrderId), asc(kitchenStationPortions.id)) : []
   const byId = new Map(rows.map(row => [row.id, row]))
   const unfrozen = new Set(work.filter(({line})=>line.submittedQuantity===null && line.legacyBaselineQuantity===null)
     .map(({line})=>line.kitchenOrderId))
@@ -139,10 +159,12 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
   const byOrder = byKey(headers,h=>h.restaurantOrderId)
   const byBatch = byKey(details,d=>d.kitchenOrderId)
   const byLine = byKey(details,d=>d.restaurantOrderItemId)
+  const byPortion = byKey(portionRows,p=>p.kitchenOrderId)
   const orderLines = byKey(rows.filter(row=>row.quantity>0),row=>row.orderId)
   return orders.map(order => {
     const kitchenOrders = (byOrder.get(order.id) ?? [])
-      .map(h => ({ ...h, historical: historicalBatch(order.status, order.orderType, h.batchNo, unfrozen.has(h.id)), items: byBatch.get(h.id) ?? [] }))
+      .map(h => ({ ...h, historical: historicalBatch(order.status, order.orderType, h.batchNo, unfrozen.has(h.id)),
+        portions: byPortion.get(h.id) ?? [], items: byBatch.get(h.id) ?? [] }))
     const items = (orderLines.get(order.id) ?? []).map(row => {
       const group = byLine.get(row.id) ?? []
       const sentQuantity = group.reduce((sum,d) => sum + d.remainingQuantity, 0)
@@ -156,6 +178,28 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
 
 export async function kitchenProjection(db: TenantDb, order: Bill, freeze = false, strict = freeze) {
   return (await projectOrders(db, order.tenantId, [order], freeze, strict))[0]
+}
+
+export async function legacyGeneralForOrder(db: TenantDb, tenantId: string, scope: BranchScope, id: string) {
+  const [source] = await db.select({ order: restaurantOrders, stationId: kitchenStations.id })
+    .from(restaurantOrders)
+    .innerJoin(branches, and(eq(branches.tenantId, tenantId), eq(branches.id, restaurantOrders.branchId),
+      eq(branches.kitchenStationsEnabled, true)))
+    .innerJoin(kitchenStations, and(eq(kitchenStations.tenantId, tenantId), eq(kitchenStations.branchId, branches.id),
+      eq(kitchenStations.isGeneral, true), eq(kitchenStations.isActive, true)))
+    .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, id),
+      branchFilter(scope, restaurantOrders.branchId)))
+  if (!source) return []
+  const order = await kitchenProjection(db, source.order)
+  const headers = await db.select().from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId),
+    eq(kitchenOrders.restaurantOrderId, id), eq(kitchenOrders.routingVersion, 0)))
+  const byId = new Map(headers.map(row => [row.id, row]))
+  return order.kitchenOrders.flatMap(batch => {
+    const header = byId.get(batch.id)
+    if (!header) return []
+    const ticket = ticketState(order, batch)
+    return legacyGeneral(header, source.stationId, ticket.active, ticket.items)
+  })
 }
 
 export async function recordedWithdrawals(db: TenantDb, tenantId: string, orderId: string, branchId: string) {
@@ -172,28 +216,86 @@ export async function recordedWithdrawals(db: TenantDb, tenantId: string, orderI
     .orderBy(asc(v.voidedAt),asc(v.id))
 }
 
+// A recognized incomplete routing decision — an item or category reference
+// invisible to the tenant scope, a malformed assignment or a missing active
+// General — maps to the stable 409 contract before any row is written;
+// unexpected errors keep propagating so the caller's transaction rolls back
+// to its existing 500 handling.
+export async function resolveDestinationGroups<T extends RoutableLine>(
+  db: TenantDb, tenantId: string, branchId: string, lines: readonly T[]) {
+  try {
+    const { stations, routes } = await loadRoutingContext(db, tenantId, branchId,
+      lines.map(line => line.itemId))
+    return groupDestinations(lines, routes, stations)
+  } catch (error) {
+    if (error instanceof KitchenRoutingError) refuse('KITCHEN_ROUTING_FAILED', 409, 'KITCHEN_ROUTING_FAILED')
+    throw error
+  }
+}
+
+// The routing state the outer transaction verified: the caller takes the
+// branch advisory lock and locks the order BEFORE submitHeld runs, so the
+// routing lock itself is never taken inside this function.
+export type KitchenRoutingState = { branchId: string; revision: number }
+
 export async function submitHeld(db: TenantDb, order: Bill, offline?:Pick<typeof kitchenOrders.$inferInsert,
-  'id'|'offlineSubmittedAt'|'offlineHandoff'|'offlineHandoffRevision'|'offlineHandoffBy'|'offlineHandoffAt'|'offlineHandoffDigest'|'offlineDeliveryRequired'>, syncReadiness = true) {
+  'id'|'offlineSubmittedAt'|'offlineHandoff'|'offlineHandoffRevision'|'offlineHandoffBy'|'offlineHandoffAt'|'offlineHandoffDigest'|'offlineDeliveryRequired'>, syncReadiness = true, routing?: KitchenRoutingState) {
   // A draft delivery has no accepted terms yet: kitchen submission is a
   // commitment and can never bypass the delivery decision (spec AC-022, AC-064).
   if (order.orderType === 'delivery' &&
       (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified')) {
     refuse('Delivery not confirmed', 409, 'DELIVERY_NOT_CONFIRMED')
   }
-  const current = await kitchenProjection(db, order, true)
+  // A routed order freezes nothing: the freeze pass refuses existing station
+  // batches and writes legacy baselines, while the routed submission derives
+  // everything from the recorded submitted quantities.
+  const current = await kitchenProjection(db, order, !routing, true)
   const sentQuantity = current.unsentQuantity
-  if (!sentQuantity) return { order: current, batch: null, sentQuantity }
+  if (!sentQuantity) return { order: current, batch: null, sentQuantity,
+    ...(routing ? { stationSummaries: [], fallbackWarnings: [] } : {}) }
   const { id, tenantId } = order
   const batchNo = 1 + current.kitchenOrders.reduce((n,h) => Math.max(n, h.batchNo ?? 0), 0)
-  const [header] = await db.insert(kitchenOrders).values({ ...offline,tenantId, restaurantOrderId: id, batchNo }).returning()
-  await db.insert(kitchenOrderItems).values(current.items.filter(item => item.unsentQuantity > 0).map(item => ({
-    tenantId, kitchenOrderId: header.id, restaurantOrderItemId: item.id, submittedQuantity: item.unsentQuantity,
-  })))
+  let header: typeof kitchenOrders.$inferSelect
+  let stationSummaries: { batchId: string; stationId: string; stationName: string; stationNameAr: string;
+    stationPortionId: string; routingRevision: number; submittedQuantity: number }[] = []
+  let fallbackWarnings: { restaurantOrderItemId: string; stationId: string }[] = []
+  if (routing) {
+    const eligible = current.items.filter(item => item.unsentQuantity > 0)
+    const groups = await resolveDestinationGroups(db, tenantId, order.branchId, eligible)
+    const [routed] = await db.insert(kitchenOrders).values({ tenantId, restaurantOrderId: id, batchNo, routingVersion: 1 }).returning()
+    header = routed
+    const portions = await db.insert(kitchenStationPortions).values(groups.map(group => ({
+      tenantId, branchId: order.branchId, restaurantOrderId: id, kitchenOrderId: header.id,
+      stationId: group.station.id, stationName: group.station.name, stationNameAr: group.station.nameAr,
+      routingRevision: routing.revision, dispatchedAt: sql`statement_timestamp()`, dispatchSource: 'online',
+    }))).returning({ id: kitchenStationPortions.id, stationId: kitchenStationPortions.stationId })
+    const portionByStation = new Map(portions.map(portion => [portion.stationId, portion.id]))
+    await db.insert(kitchenOrderItems).values(groups.flatMap(group => group.lines.map(item => ({
+      tenantId, kitchenOrderId: header.id, restaurantOrderItemId: item.id,
+      stationPortionId: portionByStation.get(group.station.id)!, submittedQuantity: item.unsentQuantity,
+    }))))
+    stationSummaries = groups.map(group => ({
+      batchId: header.id, stationId: group.station.id, stationName: group.station.name,
+      stationNameAr: group.station.nameAr, stationPortionId: portionByStation.get(group.station.id)!,
+      routingRevision: routing.revision,
+      submittedQuantity: group.lines.reduce((n, item) => n + item.unsentQuantity, 0),
+    }))
+    fallbackWarnings = groups.flatMap(group => group.fallbackIds.map(lineId => ({
+      restaurantOrderItemId: lineId, stationId: group.station.id,
+    })))
+  } else {
+    const [legacy] = await db.insert(kitchenOrders).values({ ...offline, tenantId, restaurantOrderId: id, batchNo }).returning()
+    header = legacy
+    await db.insert(kitchenOrderItems).values(current.items.filter(item => item.unsentQuantity > 0).map(item => ({
+      tenantId, kitchenOrderId: header.id, restaurantOrderItemId: item.id, submittedQuantity: item.unsentQuantity,
+    })))
+  }
   const [updated] = await db.update(restaurantOrders).set({ updatedAt: nextBillVersion })
     .where(and(eq(restaurantOrders.tenantId,tenantId), eq(restaurantOrders.id,id))).returning()
   const saved = await kitchenProjection(db, updated, false, true)
   if (syncReadiness) await syncOrderReadiness(db, order.tenantId, order.branchId, order.id)
-  return { order: saved, batch: saved.kitchenOrders.find(h => h.id === header.id)!, sentQuantity }
+  const batch = saved.kitchenOrders.find(h => h.id === header.id)!
+  return { order: saved, batch, sentQuantity, ...(routing ? { stationSummaries, fallbackWarnings } : {}) }
 }
 
 export async function validateReason(db: TenantDb, tenantId: string, reason?: string) {
@@ -268,7 +370,14 @@ export function aggregatePreparation(items: {status:Preparation;remainingQuantit
   return 'preparing'
 }
 
-export function ticketState(order: Projection, batch: Projection['kitchenOrders'][number]) {
+type ProjectionTicketItem = Projection['kitchenOrders'][number]['items'][number]
+type TicketItem = Omit<ProjectionTicketItem, 'stationPortionId'> &
+  Partial<Pick<ProjectionTicketItem, 'stationPortionId'>>
+type TicketBatch = Omit<Projection['kitchenOrders'][number], 'routingVersion' | 'portions' | 'items'> &
+  Partial<Pick<Projection['kitchenOrders'][number], 'routingVersion' | 'portions'>> & { items: TicketItem[] }
+type TicketOrder = Omit<Projection, 'kitchenOrders'> & { kitchenOrders: readonly TicketBatch[] }
+
+export function ticketState(order: TicketOrder, batch: TicketBatch) {
   const items = batch.items.map(item=>({...item,quantity:item.remainingQuantity}))
   const status = aggregatePreparation(items)
   const count = (state?:Preparation) => items.reduce((n,item)=>n+(
@@ -286,6 +395,7 @@ export async function lockTicket(db:TenantDb,tenantId:string,scope:BranchScope,i
     .for('update',{of:restaurantOrders})
   if (!parent) refuse('Ticket not found',404)
   requireBranchAccess(scope,parent.order.branchId)
+  if (parent.order.tenantId !== tenantId) refuse('Ticket not found',404)
   await db.select({id:kitchenOrders.id}).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.id,id),
     eq(kitchenOrders.restaurantOrderId,parent.order.id))).for('update')
   await db.select({id:kitchenOrderItems.id}).from(kitchenOrderItems).where(and(eq(kitchenOrderItems.tenantId,tenantId),
@@ -293,6 +403,7 @@ export async function lockTicket(db:TenantDb,tenantId:string,scope:BranchScope,i
   const order = await kitchenProjection(db,parent.order,parent.order.status!=="completed",true)
   const batch = order.kitchenOrders.find(header=>header.id===id)
   if (!batch) refuse('Ticket not found',404)
+  if (batch.routingVersion !== 0) refuse('Station context required',409,'KITCHEN_STATION_MISMATCH')
   return {order,batch,ticket:ticketState(order,batch)}
 }
 
@@ -334,20 +445,76 @@ export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=
 }
 
 // Scope changes require a fresh board even if no ticket changed. Keep branch IDs off the wire.
-export function kitchenReadScope(tenantId:string,userId:string,scope:BranchScope) {
+export function kitchenReadScope(tenantId:string,userId:string,scope:BranchScope, filter?:{branchId?:string;stationId?:string}) {
   const branches=scope.mode==='company'?null:[...scope.branchIds].sort()
-  return createHash('sha256').update(JSON.stringify([tenantId,userId,branches])).digest('hex')
+  const filtered=!!filter && (filter.branchId !== undefined || filter.stationId !== undefined)
+  const payload=filtered
+    ? [tenantId,userId,branches,filter!.branchId ?? null,filter!.stationId ?? null]
+    : [tenantId,userId,branches]
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex')
 }
 
-export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchScope, id?:string|string[], activeOnly=false,deliveryOnly=false) {
+export type KitchenBoardFilter = { branchId?: string; stationId?: string }
+export type ResolvedKitchenBoardFilter = { branchId?: string; stationId?: string; includeLegacyGeneral: boolean }
+
+export async function validateKitchenBoardFilter(
+  db: TenantDb,
+  tenantId: string,
+  scope: BranchScope,
+  filter?: KitchenBoardFilter,
+): Promise<ResolvedKitchenBoardFilter> {
+  const branchId = filter?.branchId
+  const stationId = filter?.stationId
+  let branch: { id: string; kitchenStationsEnabled: boolean } | undefined
+  if (branchId) {
+    const [row] = await db.select({ id: branches.id, kitchenStationsEnabled: branches.kitchenStationsEnabled })
+      .from(branches)
+      .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId), branchFilter(scope, branches.id)))
+    if (!row) refuse('Kitchen station not found', 404, 'KITCHEN_STATION_NOT_FOUND')
+    branch = row
+  }
+  let station: { id: string; isGeneral: boolean; isActive: boolean } | undefined
+  if (stationId) {
+    if (!branchId) refuse('Kitchen station not found', 404, 'KITCHEN_STATION_NOT_FOUND')
+    const [row] = await db.select({
+      id: kitchenStations.id, isGeneral: kitchenStations.isGeneral, isActive: kitchenStations.isActive,
+    }).from(kitchenStations)
+      .where(and(eq(kitchenStations.tenantId, tenantId), eq(kitchenStations.branchId, branchId),
+        eq(kitchenStations.id, stationId)))
+    if (!row) refuse('Kitchen station not found', 404, 'KITCHEN_STATION_NOT_FOUND')
+    station = row
+  }
+  return {
+    branchId: branch?.id,
+    stationId: station?.id,
+    includeLegacyGeneral: !!(branch?.kitchenStationsEnabled && station?.isGeneral && station.isActive),
+  }
+}
+
+export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchScope, id?:string|string[], activeOnly=false, deliveryOnly=false, filter?:KitchenBoardFilter, resolved?:ResolvedKitchenBoardFilter) {
+  const { branchId, stationId, includeLegacyGeneral } = resolved ?? await validateKitchenBoardFilter(db, tenantId, scope, filter)
+  const activeTicket = or(
+    and(eq(kitchenOrders.routingVersion, 0), visibleTicket(tenantId)),
+    and(eq(kitchenOrders.routingVersion, 1), ne(restaurantOrders.status, 'cancelled'),
+      sql`exists (select 1 from kitchen_station_portions live where live.tenant_id = ${tenantId}
+        and live.kitchen_order_id = ${kitchenOrders.id} and live.left_screen_at is null
+        ${stationId ? sql`and live.station_id = ${stationId}` : sql``})`),
+  )
   const parents = await db.selectDistinct({order:restaurantOrders,tableName:restaurantTables.name,
     tableArea:restaurantTables.area,serverName:users.fullName}).from(restaurantOrders)
     .innerJoin(kitchenOrders,and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,restaurantOrders.id)))
     .leftJoin(restaurantTables,and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.id,restaurantOrders.tableId)))
     .leftJoin(users,and(eq(users.tenantId,tenantId),eq(users.id,restaurantOrders.serverId)))
     .where(and(eq(restaurantOrders.tenantId,tenantId),branchFilter(scope,restaurantOrders.branchId),
-      deliveryOnly ? eq(kitchenOrders.offlineDeliveryRequired,true) : undefined,
-      activeOnly ? visibleTicket(tenantId) : undefined,
+      branchId ? eq(restaurantOrders.branchId, branchId) : undefined,
+      deliveryOnly ? (stationId
+        ? or(
+            and(eq(kitchenOrders.routingVersion, 0), eq(kitchenOrders.offlineDeliveryRequired, true)),
+            and(eq(kitchenOrders.routingVersion, 1),
+              sql`exists (select 1 from kitchen_station_portions p where p.tenant_id = ${tenantId} and p.kitchen_order_id = ${kitchenOrders.id} and p.station_id = ${stationId} and p.delivery_required)`),
+          )
+        : eq(kitchenOrders.offlineDeliveryRequired, true)) : undefined,
+      activeOnly ? activeTicket : undefined,
       Array.isArray(id)?inArray(kitchenOrders.id,id):id ? eq(kitchenOrders.id,id) : undefined))
   if (!parents.length) return []
   const orders=await projectOrders(db,tenantId,parents.map(row=>row.order),false,false,activeOnly)
@@ -379,29 +546,47 @@ export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchS
     const {tableName,tableArea,serverName}=parents[index]
     const sale=order.saleId ? saleById.get(order.saleId) : saleByOrder.get(order.id)
     const paid=(!order.splitMode||order.status==='completed') && !!sale && sale.branchId===order.branchId && (!sale.orderId || sale.orderId===order.id)
-    return order.kitchenOrders.filter(batch=>!deliveryOnly||batch.offlineDeliveryRequired).filter(batch=>requested?requested.has(batch.id):!id||batch.id===id).map(batch=>{
-      const ticket=ticketState(order,batch)
-      const liveItems=batch.items.filter(item=>item.remainingQuantity>0 && item.status!=='cancelled')
-      const collected=liveItems.length>0 && liveItems.every(item=>collectionByAllocation.has(item.id))
-      const collectedByCashier=collected && liveItems.every(item=>collectionByAllocation.get(item.id)?.source==='cashier')
-      let collectedAt: string | null = null
-      if (collected) {
-        let latest = 0
-        for (const item of liveItems) {
-          const at = collectionByAllocation.get(item.id)!.handedAt
-          const time = at instanceof Date ? at.getTime() : Date.parse(String(at))
-          if (time > latest) {
-            latest = time
-            collectedAt = new Date(time).toISOString()
+    return order.kitchenOrders
+      .filter(batch=>!deliveryOnly||(batch.routingVersion === 1 && stationId)||batch.offlineDeliveryRequired)
+      .filter(batch=>requested?requested.has(batch.id):!id||batch.id===id)
+      .filter(batch=>{
+        if (batch.routingVersion === 0 && stationId) return includeLegacyGeneral
+        return true
+      })
+      .flatMap(batch=>{
+        const ticket=buildScopedTicket(order,batch,{stationId})
+        if(!ticket)return []
+        if (deliveryOnly) {
+          const delivery = batch.routingVersion === 1 && stationId
+            ? ticket.portions.some(portion => portion.deliveryRequired)
+            : batch.offlineDeliveryRequired
+          if (!delivery) return []
+        }
+        const liveItems=ticket.items.filter(item=>item.remainingQuantity>0 && item.status!=='cancelled')
+        const collected=liveItems.length>0 && liveItems.every(item=>collectionByAllocation.has(item.id))
+        const collectedByCashier=collected && liveItems.every(item=>collectionByAllocation.get(item.id)?.source==='cashier')
+        let collectedAt: string | null = null
+        if (collected) {
+          let latest = 0
+          for (const item of liveItems) {
+            const at = collectionByAllocation.get(item.id)!.handedAt
+            const time = at instanceof Date ? at.getTime() : Date.parse(String(at))
+            if (time > latest) {
+              latest = time
+              collectedAt = new Date(time).toISOString()
+            }
           }
         }
-      }
-      return {...ticket,paid,tableName,tableArea,serverName,collected,collectedByCashier,collectedAt,
-        ...(typeof id==='string'||deliveryOnly ? { printItems: ticket.items } : {}),
-        ...(deliveryOnly?{nextAction:ticket.active&&ticket.offlineHandoff==='not_handed'?'deliver':'verify'}:{}),
-        active:ticket.active && (order.status!=='completed'||paid),
-        items:ticket.items.filter(item=>item.quantity>0 && item.status!=='cancelled')}
-    })
+        const active=ticket.active && (order.status!=='completed'||paid)
+        const scoped={
+          ...ticket,paid,tableName,tableArea,serverName,collected,collectedByCashier,collectedAt,
+          ...(typeof id==='string'||deliveryOnly ? { printItems: ticket.items } : {}),
+          ...(deliveryOnly?{nextAction:ticket.active&&ticket.offlineHandoff==='not_handed'?'deliver':'verify'}:{}),
+          active,
+          items:ticket.items.filter(item=>item.quantity>0 && item.status!=='cancelled'),
+        }
+        return !activeOnly || active ? [scoped] : []
+      })
   })
 }
 

@@ -113,8 +113,9 @@ export function postgresRace(){
       }
     },suffix,clientIp)
     const seeded=await seedRestaurantFixture(pool,suffix)
+    const b2=await seeded.b.branch('B2',false)
     login(seeded.cashier,seeded.a.tenantId)
-    fixture=await commandsFor({...seeded,pg:mockPool})
+    fixture=await commandsFor({...seeded,b2,pg:mockPool})
     const quota=await pool.query("select attempts from rate_limit_attempts where category='offline-challenge' and key=$1",[clientIp])
     expect(quota.rows).toEqual([{attempts:2}])
   }

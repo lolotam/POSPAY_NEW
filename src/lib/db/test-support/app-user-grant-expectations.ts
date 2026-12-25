@@ -19,6 +19,13 @@ export const TENANT_TABLES_WITHOUT_APP_USER_UPDATE = [
   'customer_tag_links', 'customer_tags', 'customer_policy_events',
 ] as const
 
+/** Historical station and portion deletion belongs to tenant erasure. */
+export const STATION_WRITES: Record<string, readonly string[]> = {
+  kitchen_stations: ['SELECT', 'INSERT', 'UPDATE'],
+  kitchen_station_assignments: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
+  kitchen_station_portions: ['SELECT', 'INSERT', 'UPDATE'],
+}
+
 /** Writes app_user keeps for specific tenant routes. */
 export const TENANT_PATH_WRITES: Record<string, readonly string[]> = {
   tenants: ['UPDATE'], // api/tenant PUT, api/settings/logo
