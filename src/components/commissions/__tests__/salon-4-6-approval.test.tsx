@@ -382,6 +382,409 @@ describe('station 4.6 US2: the approval interaction of the salon commission stat
     expect(onApproved).not.toHaveBeenCalled()
   })
 
+  it('keeps the confirmation and Idempotency-Key across a transport failure so retry replays the approval', async () => {
+    const approved = {
+      id: STATEMENT_ID,
+      status: 'APPROVED',
+      disposition: 'payable',
+      due: '18.000',
+      currency: 'KWD',
+      approvedBy: 'cb99c6cb-b829-4769-a9b2-5d683abb3b32',
+      approvedAt: '2026-12-01T07:00:00Z',
+    }
+    let attemptIndex = 0
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers: Record<string, string> = {}
+      const given = init?.headers
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        for (const [key, value] of Object.entries(given as Record<string, string>)) {
+          headers[key.toLowerCase()] = value
+        }
+      }
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      calls.push({ url, method, headers, body })
+
+      attemptIndex += 1
+      if (attemptIndex === 1) {
+        throw new TypeError('Failed to fetch')
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => approved,
+      } as Response
+    }) as unknown as typeof fetch
+
+    const onApproved = jest.fn()
+    await renderApproval(DRAFT, { onApproved })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(await screen.findByText(message('en', 'salonStatements.approval.error.title'))).toBeInTheDocument()
+    expect(screen.queryByText(message('en', 'salonStatements.approval.approved'))).toBeNull()
+    expect(onApproved).not.toHaveBeenCalled()
+
+    // Retry directly from the still-open confirmation step: exact same Idempotency-Key.
+    fireEvent.click(
+      screen.getByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    const [first, second] = posts()
+    expect(second.headers['idempotency-key']).toBe(first.headers['idempotency-key'])
+    expect(second.body).toEqual({ reviewDigest: REVIEW_DIGEST })
+    expect(await screen.findByText(message('en', 'salonStatements.approval.approved'))).toBeInTheDocument()
+    expect(onApproved).toHaveBeenCalledTimes(1)
+    expect(onApproved).toHaveBeenCalledWith(approved)
+  })
+
+  it('uses a new Idempotency-Key if reviewDigest changes after a transport failure', async () => {
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers: Record<string, string> = {}
+      const given = init?.headers
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        for (const [key, value] of Object.entries(given as Record<string, string>)) {
+          headers[key.toLowerCase()] = value
+        }
+      }
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      calls.push({ url, method, headers, body })
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+
+    const view = await renderApproval(DRAFT)
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(await screen.findByText(message('en', 'salonStatements.approval.error.title'))).toBeInTheDocument()
+
+    const nextDigest = 'a'.repeat(64)
+    const StatementApproval = await loadComponent(APPROVAL_MODULE)
+    view.rerender(<StatementApproval statement={{ ...DRAFT, reviewDigest: nextDigest }} />)
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    expect(posts()[1].headers['idempotency-key']).not.toBe(posts()[0].headers['idempotency-key'])
+    expect(posts()[1].body).toEqual({ reviewDigest: nextDigest })
+  })
+
+  it('reuses the same Idempotency-Key if Cancel is clicked and confirmation is reopened after a lost response', async () => {
+    const approved = {
+      id: STATEMENT_ID,
+      status: 'APPROVED',
+      disposition: 'payable',
+      due: '18.000',
+      currency: 'KWD',
+      approvedBy: 'cb99c6cb-b829-4769-a9b2-5d683abb3b32',
+      approvedAt: '2026-12-01T07:00:00Z',
+    }
+    let attemptIndex = 0
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers: Record<string, string> = {}
+      const given = init?.headers
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        for (const [key, value] of Object.entries(given as Record<string, string>)) {
+          headers[key.toLowerCase()] = value
+        }
+      }
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      calls.push({ url, method, headers, body })
+
+      attemptIndex += 1
+      if (attemptIndex === 1) {
+        throw new TypeError('Failed to fetch')
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => approved,
+      } as Response
+    }) as unknown as typeof fetch
+
+    const onApproved = jest.fn()
+    await renderApproval(DRAFT, { onApproved })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(await screen.findByText(message('en', 'salonStatements.approval.error.title'))).toBeInTheDocument()
+
+    // Close the confirmation and reopen it for the same (statement.id, reviewDigest).
+    fireEvent.click(screen.getByRole('button', { name: message('en', 'salonStatements.approval.cancel') }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    expect(posts()[1].headers['idempotency-key']).toBe(posts()[0].headers['idempotency-key'])
+    expect(await screen.findByText(message('en', 'salonStatements.approval.approved'))).toBeInTheDocument()
+    expect(onApproved).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses the same Idempotency-Key across a 502 response so retry replays the approval', async () => {
+    const approved = {
+      id: STATEMENT_ID,
+      status: 'APPROVED',
+      disposition: 'payable',
+      due: '18.000',
+      currency: 'KWD',
+      approvedBy: 'cb99c6cb-b829-4769-a9b2-5d683abb3b32',
+      approvedAt: '2026-12-01T07:00:00Z',
+    }
+    let attemptIndex = 0
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers: Record<string, string> = {}
+      const given = init?.headers
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        for (const [key, value] of Object.entries(given as Record<string, string>)) {
+          headers[key.toLowerCase()] = value
+        }
+      }
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      calls.push({ url, method, headers, body })
+
+      attemptIndex += 1
+      if (attemptIndex === 1) {
+        return {
+          ok: false,
+          status: 502,
+          json: async () => ({ error: 'Bad Gateway' }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => approved,
+      } as Response
+    }) as unknown as typeof fetch
+
+    const onApproved = jest.fn()
+    await renderApproval(DRAFT, { onApproved })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(await screen.findByText(message('en', 'salonStatements.approval.error.title'))).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    expect(posts()[1].headers['idempotency-key']).toBe(posts()[0].headers['idempotency-key'])
+    expect(await screen.findByText(message('en', 'salonStatements.approval.approved'))).toBeInTheDocument()
+    expect(onApproved).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables Cancel while in flight and ignores a late answer after reviewDigest changes', async () => {
+    let resolveFirst: ((value: Response) => void) | undefined
+    global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers: Record<string, string> = {}
+      const given = init?.headers
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        for (const [key, value] of Object.entries(given as Record<string, string>)) {
+          headers[key.toLowerCase()] = value
+        }
+      }
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      calls.push({ url, method, headers, body })
+
+      return new Promise<Response>((resolve) => {
+        resolveFirst = resolve
+      })
+    }) as unknown as typeof fetch
+
+    const onApproved = jest.fn()
+    const view = await renderApproval(DRAFT, { onApproved })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    const cancelButton = screen.getByRole('button', {
+      name: message('en', 'salonStatements.approval.cancel'),
+    })
+    expect(cancelButton).toBeDisabled()
+    fireEvent.click(cancelButton)
+    expect(
+      screen.getByRole('button', { name: message('en', 'salonStatements.approval.cancel') }),
+    ).toBeInTheDocument()
+
+    // A realtime refresh supplies a new reviewDigest while the first request is in flight.
+    const nextDigest = 'b'.repeat(64)
+    const StatementApproval = await loadComponent(APPROVAL_MODULE)
+    view.rerender(
+      <StatementApproval
+        statement={{ ...DRAFT, reviewDigest: nextDigest }}
+        onApproved={onApproved}
+      />,
+    )
+
+    resolveFirst?.({
+      ok: true,
+      status: 200,
+      json: async () => ({ disposition: 'payable' }),
+    } as Response)
+
+    // Allow microtasks to settle; the stale answer must not report approval or invoke onApproved.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText(message('en', 'salonStatements.approval.approved'))).toBeNull()
+    expect(onApproved).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    ).toBeInTheDocument()
+  })
+
+  it('resets state cleanly on A -> B -> A while in flight and ignores the late A response', async () => {
+    let resolveFirst: ((value: Response) => void) | undefined
+    let callIndex = 0
+    global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers: Record<string, string> = {}
+      const given = init?.headers
+      if (given && typeof given === 'object' && !Array.isArray(given)) {
+        for (const [key, value] of Object.entries(given as Record<string, string>)) {
+          headers[key.toLowerCase()] = value
+        }
+      }
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      calls.push({ url, method, headers, body })
+
+      callIndex += 1
+      if (callIndex === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ disposition: 'payable' }),
+      } as Response)
+    }) as unknown as typeof fetch
+
+    const onApproved = jest.fn()
+    const view = await renderApproval(DRAFT, { onApproved })
+    const StatementApproval = await loadComponent(APPROVAL_MODULE)
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+    await waitFor(() => expect(posts()).toHaveLength(1))
+
+    // Scope changes A -> B -> A while the first A request is still in flight.
+    view.rerender(
+      <StatementApproval
+        statement={{ ...DRAFT, reviewDigest: 'c'.repeat(64) }}
+        onApproved={onApproved}
+      />,
+    )
+    view.rerender(<StatementApproval statement={DRAFT} onApproved={onApproved} />)
+
+    resolveFirst?.({
+      ok: true,
+      status: 200,
+      json: async () => ({ disposition: 'payable' }),
+    } as Response)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(screen.queryByText(message('en', 'salonStatements.approval.approved'))).toBeNull()
+    expect(onApproved).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: message('en', 'salonStatements.approval.cancel') })).toBeNull()
+
+    // Re-approving on the clean remounted A instance sends a fresh Idempotency-Key.
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    expect(posts()[1].headers['idempotency-key']).not.toBe(posts()[0].headers['idempotency-key'])
+    expect(await screen.findByText(message('en', 'salonStatements.approval.approved'))).toBeInTheDocument()
+    expect(onApproved).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a late approval response after the component unmounts', async () => {
+    let resolveFirst: ((value: Response) => void) | undefined
+    global.fetch = jest.fn(() => {
+      return new Promise<Response>((resolve) => {
+        resolveFirst = resolve
+      })
+    }) as unknown as typeof fetch
+
+    const { toast } = jest.requireMock('@/components/ui/toast') as {
+      toast: { success: jest.Mock; error: jest.Mock }
+    }
+    const onApproved = jest.fn()
+    const view = await renderApproval(DRAFT, { onApproved })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.approve') }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: message('en', 'salonStatements.approval.confirm') }),
+    )
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+
+    view.unmount()
+    resolveFirst?.({
+      ok: true,
+      status: 200,
+      json: async () => ({ disposition: 'payable' }),
+    } as Response)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(onApproved).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it('names the terminal disposition of an approved statement and offers no approval', async () => {
     mockApi()
     const dispositions: Array<ApprovalStatement['disposition']> = [

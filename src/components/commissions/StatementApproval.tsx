@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -94,7 +94,17 @@ function newIdempotencyKey(): string {
   ].join('-')
 }
 
-export function StatementApproval({
+// `useLayoutEffect` warns when it runs during SSR; use `useEffect` on the server.
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
+export function StatementApproval(props: StatementApprovalProps) {
+  const scopeKey = `${props.statement.id}\u0000${
+    props.statement.reviewDigest === null ? 'null' : 'd:' + props.statement.reviewDigest
+  }`
+  return <StatementApprovalBody key={scopeKey} {...props} />
+}
+
+function StatementApprovalBody({
   statement,
   onRefresh,
   onApproved,
@@ -108,16 +118,48 @@ export function StatementApproval({
   // The key of a confirmed request belongs to the evidence it was sent with,
   // so the attempt and the answer are remembered per reviewed digest: a new
   // review starts again with nothing remembered.
-  const [attempt, setAttempt] = useState<{ id: string; digest: string; key: string } | null>(
-    null,
-  )
+  const [attempt, setAttempt] = useState<{
+    id: string
+    digest: string
+    key: string
+    submitting: boolean
+  } | null>(null)
   const [answer, setAnswer] = useState<{ id: string; digest: string; outcome: ApprovalOutcome } | null>(
     null,
   )
 
   const reviewDigest = statement.reviewDigest
+
+  // Active in-flight attempt ref guards against late answers, cancellation
+  // while submitting, and concurrent double-clicks (matching StatementSettlement).
+  const activeAttemptRef = useRef<{
+    id: string
+    digest: string
+    key: string
+    seq: number
+    inFlight: boolean
+  } | null>(null)
+  // Uncertain sent key (transport failure or 5xx) survives closing/reopening
+  // the confirmation panel for the same (statement.id, reviewDigest) so retries
+  // still replay the saved server answer instead of hitting INVALID_TRANSITION.
+  const uncertainKeyRef = useRef<{ id: string; digest: string; key: string } | null>(null)
+  const sendSeqRef = useRef(0)
+  const mountedRef = useRef(true)
+  useIsomorphicLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      // Invalidate synchronously at commit time when (statement.id, reviewDigest)
+      // remounts or the component unmounts, so late responses never fire toast
+      // or callbacks or resurrect stale state on A -> B -> A.
+      mountedRef.current = false
+      activeAttemptRef.current = null
+      uncertainKeyRef.current = null
+    }
+  }, [])
+
   const confirming =
     attempt !== null && attempt.id === statement.id && attempt.digest === reviewDigest
+  const submitting = confirming && attempt.submitting
   const outcome =
     answer !== null && answer.id === statement.id && answer.digest === reviewDigest
       ? answer.outcome
@@ -138,14 +180,47 @@ export function StatementApproval({
     (outcome === null || outcome.kind === 'failed')
 
   const openConfirmation = useCallback(() => {
-    setAttempt({ id: statement.id, digest: reviewDigest ?? '', key: newIdempotencyKey() })
+    if (reviewDigest === null) return
+    if (
+      activeAttemptRef.current?.id === statement.id &&
+      activeAttemptRef.current?.digest === reviewDigest &&
+      activeAttemptRef.current.inFlight
+    ) {
+      return
+    }
+    const uncertain = uncertainKeyRef.current
+    const key =
+      uncertain !== null && uncertain.id === statement.id && uncertain.digest === reviewDigest
+        ? uncertain.key
+        : newIdempotencyKey()
+    activeAttemptRef.current = {
+      id: statement.id,
+      digest: reviewDigest,
+      key,
+      seq: 0,
+      inFlight: false,
+    }
+    setAttempt({ id: statement.id, digest: reviewDigest, key, submitting: false })
   }, [reviewDigest, statement.id])
 
   const cancelConfirmation = useCallback(() => {
+    if (
+      submitting ||
+      (activeAttemptRef.current?.id === statement.id &&
+        activeAttemptRef.current?.digest === reviewDigest &&
+        activeAttemptRef.current.inFlight)
+    ) {
+      return
+    }
+    // Keep uncertainKeyRef intact so reopening confirmation for the same
+    // (statement.id, reviewDigest) after a lost response reuses its key.
+    activeAttemptRef.current = null
     setAttempt(null)
-  }, [])
+  }, [reviewDigest, statement.id, submitting])
 
   const refresh = useCallback(() => {
+    activeAttemptRef.current = null
+    uncertainKeyRef.current = null
     setAttempt(null)
     setAnswer(null)
     onRefresh?.()
@@ -153,17 +228,96 @@ export function StatementApproval({
 
   const confirm = useCallback(async () => {
     if (reviewDigest === null) return
+    if (
+      submitting ||
+      (activeAttemptRef.current?.id === statement.id &&
+        activeAttemptRef.current?.digest === reviewDigest &&
+        activeAttemptRef.current.inFlight)
+    ) {
+      return
+    }
+
+    const matchingAttempt = confirming ? attempt : null
+    const uncertain = uncertainKeyRef.current
+    const matchingUncertain =
+      uncertain !== null && uncertain.id === statement.id && uncertain.digest === reviewDigest
+        ? uncertain
+        : null
+    const requestKey = matchingAttempt?.key ?? matchingUncertain?.key ?? newIdempotencyKey()
+    const seq = sendSeqRef.current + 1
+    sendSeqRef.current = seq
+    const isCurrentAttempt = () =>
+      mountedRef.current &&
+      activeAttemptRef.current?.id === statement.id &&
+      activeAttemptRef.current?.digest === reviewDigest &&
+      activeAttemptRef.current?.key === requestKey &&
+      activeAttemptRef.current?.seq === seq
+
+    activeAttemptRef.current = {
+      id: statement.id,
+      digest: reviewDigest,
+      key: requestKey,
+      seq,
+      inFlight: true,
+    }
+    setAttempt({ id: statement.id, digest: reviewDigest, key: requestKey, submitting: true })
+
+    const remember = (result: ApprovalOutcome) => {
+      activeAttemptRef.current = null
+      if (
+        uncertainKeyRef.current?.id === statement.id &&
+        uncertainKeyRef.current?.digest === reviewDigest &&
+        uncertainKeyRef.current?.key === requestKey
+      ) {
+        uncertainKeyRef.current = null
+      }
+      setAnswer({ id: statement.id, digest: reviewDigest, outcome: result })
+      setAttempt((current) =>
+        current &&
+        current.id === statement.id &&
+        current.digest === reviewDigest &&
+        current.key === requestKey
+          ? null
+          : current,
+      )
+    }
+
+    const keepUncertainAttempt = () => {
+      // Keep the key across transport failures and 5xx responses (e.g., proxy
+      // 502/504 after server commit) while (statement.id, reviewDigest) are
+      // unchanged, so retrying replays the saved server answer instead of
+      // hitting INVALID_TRANSITION.
+      uncertainKeyRef.current = { id: statement.id, digest: reviewDigest, key: requestKey }
+      activeAttemptRef.current = {
+        id: statement.id,
+        digest: reviewDigest,
+        key: requestKey,
+        seq,
+        inFlight: false,
+      }
+      setAttempt((current) =>
+        current &&
+        current.id === statement.id &&
+        current.digest === reviewDigest &&
+        current.key === requestKey
+          ? { ...current, submitting: false }
+          : current,
+      )
+      setAnswer({ id: statement.id, digest: reviewDigest, outcome: { kind: 'failed' } })
+      toast.error(t('salonStatements.approval.error.title'))
+    }
 
     try {
       const response = await fetch(`/api/salon-statements/${statement.id}/approve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Idempotency-Key':
-            confirming && attempt ? attempt.key : newIdempotencyKey(),
+          'Idempotency-Key': requestKey,
         },
         body: JSON.stringify({ reviewDigest }),
       })
+
+      if (!isCurrentAttempt()) return
 
       let body: unknown = null
       try {
@@ -172,10 +326,7 @@ export function StatementApproval({
         body = null
       }
 
-      const remember = (result: ApprovalOutcome) => {
-        setAnswer({ id: statement.id, digest: reviewDigest, outcome: result })
-        setAttempt(null)
-      }
+      if (!isCurrentAttempt()) return
 
       if (response.ok) {
         const disposition = (body as { disposition?: unknown } | null)?.disposition
@@ -197,16 +348,17 @@ export function StatementApproval({
         })
       } else if (refusal?.code === 'STALE_REVIEW') {
         remember({ kind: 'stale' })
+      } else if (response.status >= 500) {
+        keepUncertainAttempt()
       } else {
         remember({ kind: 'failed' })
         toast.error(t('salonStatements.approval.error.title'))
       }
     } catch {
-      setAnswer({ id: statement.id, digest: reviewDigest, outcome: { kind: 'failed' } })
-      setAttempt(null)
-      toast.error(t('salonStatements.approval.error.title'))
+      if (!isCurrentAttempt()) return
+      keepUncertainAttempt()
     }
-  }, [attempt, confirming, onApproved, reviewDigest, statement.id, t])
+  }, [attempt, confirming, onApproved, reviewDigest, statement.id, submitting, t])
 
   const dispositionKey =
     dispositionKeyOf(outcome?.kind === 'approved' ? outcome.disposition : null) ??
@@ -371,12 +523,13 @@ export function StatementApproval({
         <div className="mt-4 flex flex-wrap gap-2">
           <Button
             className={TOUCH_TARGET}
+            disabled={submitting}
             onClick={confirm}
             pendingAnnouncement={t('salonStatements.approval.pending')}
           >
             {t('salonStatements.approval.confirm')}
           </Button>
-          <Button className={TOUCH_TARGET} onClick={cancelConfirmation}>
+          <Button className={TOUCH_TARGET} disabled={submitting} onClick={cancelConfirmation}>
             {t('salonStatements.approval.cancel')}
           </Button>
         </div>
