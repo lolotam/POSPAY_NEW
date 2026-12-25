@@ -261,7 +261,7 @@ run('a work-order cancel and the void of another invoice share the ledger accoun
       await admin.query("select set_config('app.tenant_id',$1,true), set_config('app.branch_ids','*',true)", [tenantId])
       for (const table of ['activity_logs', 'refunds', 'payments', 'sale_items', 'sales', 'customer_credit_transactions',
         'gl_entries', 'chart_of_accounts', 'fiscal_years', 'stock_movements', 'work_order_parts', 'work_orders',
-        'warehouse_stock', 'items', 'warehouses', 'customers', 'users', 'branches', 'activities', 'document_counters']) {
+        'warehouse_stock', 'item_units', 'items', 'units_of_measure', 'warehouses', 'customers', 'users', 'branches', 'activities', 'document_counters']) {
         await admin.query('delete from ' + table + ' where tenant_id=$1', [tenantId])
       }
       await admin.query('delete from tenants where id=$1', [tenantId])
