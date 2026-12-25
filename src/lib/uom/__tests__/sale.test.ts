@@ -84,7 +84,7 @@ function makePreparedLine(overrides: Partial<PreparedSaleLine> = {}): PreparedSa
 }
 
 function priceInput(overrides: Record<string, unknown> = {}): SaleLinePricingInput {
-  const raw = {
+  const raw: Record<string, unknown> = {
     baseUnitPrice: '0.350',
     currency: 'KWD',
     factor: '1',
@@ -708,7 +708,6 @@ describe('sale request contract', () => {
     const opts = options as { mapping?: Record<string, unknown>; itemId?: string }
     const requestLine = line({
       itemId: opts.itemId ?? ITEM,
-      itemUnitId: CARTON,
       unitVersion: 1,
       ...lineOverrides,
     })

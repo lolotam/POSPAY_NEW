@@ -1,5 +1,5 @@
 import type { NextResponse } from 'next/server'
-import type { TenantDb } from '@/lib/db'
+import type { TenantDb } from '@/lib/db/tenant-context'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { currencyDecimals } from '@/lib/money/currencies'
 import {
@@ -24,7 +24,6 @@ import {
   pow10,
 } from './decimal'
 import { uomError } from './errors'
-import { extractUomClient } from './holds'
 import { uomErrorResponse } from './http'
 import {
   assertLockSetUnchanged,
@@ -2597,6 +2596,14 @@ async function loadLockedWarehouseReservations(
   }
 
   return { snapshotMills, heldSnapshotMills }
+}
+
+function extractUomClient(tx: TenantDb): UomQueryable {
+  const raw = (tx as unknown as { _?: { session?: { client?: UomQueryable } } })._?.session?.client
+  if (!raw || typeof raw.query !== 'function') {
+    throw new Error('Missing UOM transaction client')
+  }
+  return raw
 }
 
 /**
