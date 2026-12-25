@@ -72,16 +72,59 @@ import { saveDisplayPolicy } from '@/lib/restaurant/customer-display/policy'
 import { updateDisplayPolicy } from '@/lib/validation/schemas/customer-display'
 
 let pg: PGlite
+let transformActivationExpiresAt: ((raw: unknown) => unknown) | null = null
 
 jest.mock('@/lib/db/pool', () => {
+  function maybeTransformExpiry<T extends { rows: unknown[] }>(
+    queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+    result: T,
+  ) {
+    const sqlText = typeof queryOrText === 'string'
+      ? queryOrText
+      : typeof queryOrText?.text === 'string'
+        ? queryOrText.text
+        : ''
+    const rows = result?.rows
+    const first = Array.isArray(rows) ? rows[0] : undefined
+    if (
+      transformActivationExpiresAt !== null &&
+      sqlText.includes('expires_at as "expiresAt"') &&
+      Array.isArray(rows) &&
+      rows.length > 0 &&
+      typeof first === 'object' &&
+      first !== null &&
+      'expiresAt' in first
+    ) {
+      const record = first as Record<string, unknown>
+      return {
+        ...result,
+        rows: [
+          { ...record, expiresAt: transformActivationExpiresAt(record.expiresAt) },
+          ...rows.slice(1),
+        ],
+      }
+    }
+    return result
+  }
   function pool() {
     const clients = pgliteAsPool(pg)
+    const connect = async () => {
+      const client = await clients.connect()
+      return {
+        ...client,
+        query: async (
+          queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+          values?: unknown[],
+        ) => maybeTransformExpiry(queryOrText, await client.query(queryOrText, values)),
+      }
+    }
     return {
       ...clients,
+      connect,
       query: async (
         queryOrText: string | { text: string; values?: unknown[]; rowMode?: 'array' },
         values?: unknown[],
-      ) => (await clients.connect()).query(queryOrText, values),
+      ) => (await connect()).query(queryOrText, values),
     }
   }
   return { getSharedPool: pool, getTenantPool: pool, closeSharedPool: jest.fn() }
@@ -903,4 +946,55 @@ it('returns neutral 503 CUSTOMER_DISPLAY_UNAVAILABLE when server configuration i
   expect(await recovered.text()).toBe('')
   const credential = assertSingleDisplayCookie(recovered, await readDisplayRow(issued.display.id))
   expect(await withCustomerDisplay(credential, async (_db, scope) => scope.branchId)).toBe(branchA1)
+})
+
+it('rolls back the activation transaction on malformed expiry values and accepts a pg timestamptz string expiry', async () => {
+  const tenantA = fixture.a.tenantId
+  const ownerA = fixture.roles[0].owner
+  const branchA1 = await createEnabledBranch(tenantA, ownerA)
+  const issued = await issuePairing(tenantA, ownerA, branchA1, 'Expiry Guard')
+  const before = await dbSnapshot()
+  const consoleCapture = captureConsole()
+  const secrets: string[] = [issued.pairing, sha256Hex(issued.pairing), process.env.CUSTOMER_DISPLAY_KEY ?? '']
+
+  try {
+    for (const bad of ['0', 'not-a-date', '2026-02-30 04:05:06.123+00', 1e16, null, { getTime: () => 1e16 }]) {
+      transformActivationExpiresAt = () => bad
+      await expectGuestRefusal(
+        await activateJson({ pairing: issued.pairing }),
+        503,
+        'CUSTOMER_DISPLAY_UNAVAILABLE',
+        secrets,
+      )
+      expect(await dbSnapshot()).toEqual(before)
+    }
+
+    transformActivationExpiresAt = (raw) => {
+      const d = raw instanceof Date ? raw : new Date(String(raw))
+      return d.toISOString().replace('T', ' ').replace(/\.(\d{3})Z$/, '.$1456+00')
+    }
+    const accepted = await activateJson({ pairing: issued.pairing })
+    expect(accepted.status).toBe(204)
+    assertPrivateNoStore(accepted)
+    expect(await accepted.text()).toBe('')
+    const credential = assertSingleDisplayCookie(accepted, await readDisplayRow(issued.display.id))
+    expect(await withCustomerDisplay(credential, async (_db, scope) => scope.branchId)).toBe(branchA1)
+
+    const issuedNumeric = await issuePairing(tenantA, ownerA, branchA1, 'Numeric Expiry')
+    secrets.push(issuedNumeric.pairing, sha256Hex(issuedNumeric.pairing))
+    transformActivationExpiresAt = (raw) => (raw instanceof Date ? raw.getTime() : typeof (raw as { getTime?: unknown })?.getTime === 'function' ? (raw as { getTime: () => number }).getTime() : Date.parse(String(raw)))
+    const numericAccepted = await activateJson({ pairing: issuedNumeric.pairing })
+    expect(numericAccepted.status).toBe(204)
+    assertPrivateNoStore(numericAccepted)
+    expect(await numericAccepted.text()).toBe('')
+    const numericCredential = assertSingleDisplayCookie(numericAccepted, await readDisplayRow(issuedNumeric.display.id))
+    expect(await withCustomerDisplay(numericCredential, async (_db, scope) => scope.branchId)).toBe(branchA1)
+
+    expect(authWithCompany).not.toHaveBeenCalled()
+    assertNoSecrets(JSON.stringify((logError as jest.Mock).mock.calls), secrets)
+    assertNoSecrets(consoleCapture.output(), secrets)
+  } finally {
+    transformActivationExpiresAt = null
+    consoleCapture.restore()
+  }
 })

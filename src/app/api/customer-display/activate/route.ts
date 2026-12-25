@@ -21,7 +21,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { jsonBody } from '@/lib/attendance/http'
-import { activateDisplayPairing } from '@/lib/restaurant/customer-display/pairing'
+import { activateDisplayPairing, parseDisplayTimestamp } from '@/lib/restaurant/customer-display/pairing'
 import { activateDisplay } from '@/lib/validation/schemas/customer-display'
 
 const DISPLAY_COOKIE_NAME = 'pospay_customer_display'
@@ -50,6 +50,8 @@ export async function POST(request: NextRequest) {
     return guestRefusal(503)
   }
   if (!activated) return guestRefusal(401)
+  const expiresAt = parseDisplayTimestamp(activated.expiresAt)
+  if (!expiresAt) return guestRefusal(503)
 
   const response = new NextResponse(null, { status: 204, headers: NO_STORE_HEADERS })
   response.cookies.set({
@@ -61,7 +63,7 @@ export async function POST(request: NextRequest) {
     httpOnly: true,
     sameSite: 'strict',
     path: DISPLAY_COOKIE_PATH,
-    expires: activated.expiresAt,
+    expires: expiresAt,
   })
   // ResponseCookies mirrors every write into the internal
   // `x-middleware-set-cookie` header for middleware propagation. This route

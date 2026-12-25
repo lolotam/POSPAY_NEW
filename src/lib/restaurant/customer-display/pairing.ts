@@ -509,7 +509,64 @@ type ActivatedRow = {
   branchId: string
   label: string
   deviceRevision: number
-  expiresAt: Date
+  expiresAt: Date | string
+}
+
+const TIMESTAMP_STRING = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-](\d{2})(?::?(\d{2}))?)$/i
+
+function validDateFromMs(ms: number): Date | null {
+  if (!Number.isFinite(ms)) return null
+  const parsed = new Date(ms)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+export function parseDisplayTimestamp(value: unknown): Date | null {
+  if (value instanceof Date) return validDateFromMs(value.getTime())
+  if (typeof value === 'number') return validDateFromMs(value)
+  if (typeof value === 'string') {
+    const match = TIMESTAMP_STRING.exec(value)
+    if (!match) return null
+    const [, yStr, mStr, dStr, hStr, minStr, sStr, frac, rawOffset, rawOffH, rawOffM] = match
+    const year = Number(yStr)
+    const month = Number(mStr)
+    const day = Number(dStr)
+    const hour = Number(hStr)
+    const minute = Number(minStr)
+    const second = Number(sStr)
+    if (
+      month < 1 || month > 12 ||
+      day < 1 || day > 31 ||
+      hour > 23 || minute > 59 || second > 59
+    ) return null
+    const calendar = new Date(0)
+    calendar.setUTCFullYear(year, month - 1, day)
+    if (
+      calendar.getUTCFullYear() !== year ||
+      calendar.getUTCMonth() !== month - 1 ||
+      calendar.getUTCDate() !== day
+    ) return null
+    let offset = 'Z'
+    if (rawOffset.toUpperCase() !== 'Z') {
+      const offH = Number(rawOffH)
+      const offM = rawOffM ? Number(rawOffM) : 0
+      if (offH > 23 || offM > 59) return null
+      const sign = rawOffset[0]
+      offset = `${sign}${rawOffH}:${rawOffM ?? '00'}`
+    }
+    const parsed = new Date(
+      `${yStr}-${mStr}-${dStr}T${hStr}:${minStr}:${sStr}${frac ? `.${frac}` : ''}${offset}`,
+    )
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { getTime?: unknown }).getTime === 'function'
+  ) {
+    const ms = (value as { getTime: () => number }).getTime()
+    return typeof ms === 'number' ? validDateFromMs(ms) : null
+  }
+  return null
 }
 
 /**
@@ -578,6 +635,8 @@ export async function activateDisplayPairing(pairing: string): Promise<Activated
     `)
     const row = rows[0] as ActivatedRow | undefined
     if (!row) return null
+    const expiresAt = parseDisplayTimestamp(row.expiresAt)
+    if (!expiresAt) throw new Error('Invalid display credential expiry')
     return {
       display: {
         id: row.id,
@@ -587,7 +646,7 @@ export async function activateDisplayPairing(pairing: string): Promise<Activated
         state: 'active',
       },
       credential: token,
-      expiresAt: row.expiresAt,
+      expiresAt,
     }
   })
 }

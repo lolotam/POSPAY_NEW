@@ -5,7 +5,7 @@ import { seedDisplayFixture, cover, type Site } from '../test-support/customer-d
 import { commercialSnapshot, kitchenSnapshot, collectionSnapshot, activityCount } from '../test-support/customer-display-assertions'
 
 jest.setTimeout(120000)
-const predecessor = '0187_restaurant_delivery_zones_hours'
+const predecessor = '0189_lock_tenant_usage_for_gl'
 let pg: PGlite
 let a: Site, other: Site, b: Site
 beforeAll(async () => {

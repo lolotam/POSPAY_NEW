@@ -902,7 +902,22 @@ describeIf('Customer display collection and administration races (PostgreSQL)', 
         expect(first.status).toBe(200)
         expect(second.status).toBe(409)
         const loser = await second.json() as { code?: unknown }
-        expect(loser.code).toBe('CUSTOMER_DISPLAY_NOT_READY')
+        expect(loser.code).toBe('CUSTOMER_DISPLAY_PREPARATION_CHANGED')
+        expect((await collectionSummary(order.orderId)).length).toBe(0)
+
+        const readiness = await mockPool.query<{
+          preparation_revision: string
+          ready_since: Date | string | null
+        }>(
+          'select preparation_revision::text, ready_since from restaurant_customer_display_readiness where tenant_id = $1 and order_id = $2',
+          [f.a.tenantId, order.orderId],
+        )
+        expect(readiness.rows[0]?.preparation_revision).toBe('2')
+        expect(readiness.rows[0]?.ready_since).toBeNull()
+
+        const refreshed = await pickup(cashierOneSession, order.orderId, '2')
+        expect(refreshed.status).toBe(409)
+        expect((await refreshed.json() as { code?: unknown }).code).toBe('CUSTOMER_DISPLAY_NOT_READY')
         expect((await collectionSummary(order.orderId)).length).toBe(0)
       }
 
