@@ -3,12 +3,13 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, modesOfPayment } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
-import { addMoney, compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { generateEntryNumber } from '@/lib/accounting/payment-entry'
+import { classifyPaymentEntry } from '@/lib/accounting/payment-classification'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { paymentEntriesListSchema, createPaymentEntrySchema } from '@/lib/validation/schemas/accounting'
@@ -130,10 +131,38 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Party type must be "supplier" for pay payments' }, { status: 400 })
       }
 
+      // Station layaway-cash (R09, decisions A and E): cash is collected on
+      // the invoice screen and never through a payment entry. The
+      // classification reads the mode, the account the money is received into
+      // and the cash account of the tenant; it never trusts a label.
+      const classification = await classifyPaymentEntry(tx, tenantId, {
+        paymentType,
+        partyType: partyType || null,
+        modeOfPaymentId: modeOfPaymentId || null,
+        paidToAccountId: paidToAccountId || null,
+      })
+
+      if (classification.kind === 'invalid') {
+        return NextResponse.json(
+          { error: 'Check the payment method, party and accounts.', code: 'PAYMENT_CLASSIFICATION_INVALID' },
+          { status: 400 }
+        )
+      }
+
+      if (classification.kind === 'cash') {
+        return NextResponse.json(
+          {
+            error: 'Collect cash from the invoice payment screen.',
+            code: 'CASH_INVOICE_DIRECT_ONLY',
+          },
+          { status: 400 }
+        )
+      }
+
       // The amounts arrive as decimal text; an amount with more decimals than the
       // currency has is refused instead of being rounded.
       const paidAmountText = readMoneyAmount(paidAmount, currency)
-      const receivedAmountText = readMoneyAmount(receivedAmount || paidAmount, currency)
+      const receivedAmountText = readMoneyAmount(receivedAmount ?? paidAmount, currency)
       if (paidAmountText === null || receivedAmountText === null) {
         return NextResponse.json({
           error: 'The paid and received amounts must have at most the decimals of the currency',
@@ -175,11 +204,56 @@ export async function POST(request: NextRequest) {
       const totalAllocated = sumMoney(referenceAmounts.map((ref) => ref.allocatedAmount), currency)
       const totalDeductions = sumMoney(deductionAmounts, currency)
 
-      // Validate allocation amounts
-      if (compareMoney(addMoney(totalAllocated, totalDeductions, currency), paidAmountText, currency) > 0) {
-        return NextResponse.json({
-          error: `Total allocated (${totalAllocated}) + deductions (${totalDeductions}) exceeds paid amount (${paidAmountText})`,
-        }, { status: 400 })
+      // Station layaway-cash (R10): the equation of a receipt. P is the
+      // money of the entry, R is the money that was really received, D is the
+      // sum of the deductions, A is the sum of the allocations and U is what
+      // is still available: P = R + D = A + U. The receipt is derived on the
+      // server: R = P - D and U = P - A. A deduction never reduces what is
+      // available.
+      let derivedReceived: string
+      let derivedUnallocated: string
+      if (paymentType === 'pay') {
+        // A supplier payment posts Dr AP(A) + Dr AP(U) + Dr Deduction(D) =
+        // Cr Bank/Cash(P), so U = P - A - D.
+        derivedReceived = receivedAmountText
+        derivedUnallocated = subMoney(subMoney(paidAmountText, totalAllocated, currency), totalDeductions, currency)
+
+        if (compareMoney(derivedUnallocated, '0', currency) < 0) {
+          return NextResponse.json({
+            error: 'Check the amounts, deductions and allocations.',
+            code: 'PAYMENT_AMOUNTS_INVALID',
+          }, { status: 400 })
+        }
+      } else {
+        derivedReceived = subMoney(paidAmountText, totalDeductions, currency)
+        derivedUnallocated = subMoney(paidAmountText, totalAllocated, currency)
+
+        if (compareMoney(derivedReceived, '0', currency) < 0) {
+          return NextResponse.json({
+            error: 'Check the amounts, deductions and allocations.',
+            code: 'PAYMENT_AMOUNTS_INVALID',
+          }, { status: 400 })
+        }
+        if (compareMoney(derivedUnallocated, '0', currency) < 0) {
+          return NextResponse.json({
+            error: 'Check the amounts, deductions and allocations.',
+            code: 'PAYMENT_AMOUNTS_INVALID',
+          }, { status: 400 })
+        }
+
+        // A received amount that the request supplies has to be the derived
+        // one: the server never trusts a client figure that contradicts the
+        // equation.
+        if (
+          receivedAmount !== undefined &&
+          receivedAmount !== null &&
+          compareMoney(receivedAmountText, derivedReceived, currency) !== 0
+        ) {
+          return NextResponse.json({
+            error: 'Check the amounts, deductions and allocations.',
+            code: 'PAYMENT_AMOUNTS_INVALID',
+          }, { status: 400 })
+        }
       }
 
       for (const [index, ref] of references.entries()) {
@@ -190,7 +264,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const unallocated = subMoney(paidAmountText, addMoney(totalAllocated, totalDeductions, currency), currency)
+      const unallocated = derivedUnallocated
 
       const [entry] = await tx.insert(paymentEntries).values({
         tenantId,
@@ -202,11 +276,22 @@ export async function POST(request: NextRequest) {
         partyName: partyName || null,
         paidFromAccountId: paidFromAccountId || null,
         paidToAccountId: paidToAccountId || null,
-        modeOfPaymentId: modeOfPaymentId || null,
+        // Station layaway-cash (R09): a draft of a non-cash receipt may
+        // carry no mode of payment. The mode is required at the submission.
+        modeOfPaymentId:
+          classification.kind === 'non_cash' && !classification.modeUsable
+            ? null
+            : modeOfPaymentId || null,
         paidAmount: toDbAmount(paidAmountText, currency, { integerDigits: 13 }),
-        receivedAmount: toDbAmount(receivedAmountText, currency, { integerDigits: 13 }),
+        receivedAmount: toDbAmount(derivedReceived, currency, { integerDigits: 13 }),
         totalAllocatedAmount: toDbAmount(totalAllocated, currency, { integerDigits: 13 }),
-        unallocatedAmount: toDbAmount(Number(unallocated) > 0 ? unallocated : '0', currency, { integerDigits: 13 }),
+        // Station layaway-cash (R02): the comparison is exact money, never a
+        // JavaScript number.
+        unallocatedAmount: toDbAmount(
+          compareMoney(unallocated, '0', currency) > 0 ? unallocated : '0',
+          currency,
+          { integerDigits: 13 }
+        ),
         writeOffAmount: toDbAmount(totalDeductions, currency, { integerDigits: 13 }),
         referenceNo: referenceNo || null,
         referenceDate: referenceDate || null,

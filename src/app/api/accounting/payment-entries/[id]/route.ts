@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { classifyPaymentEntry } from '@/lib/accounting/payment-classification'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, chartOfAccounts, modesOfPayment, users } from '@/lib/db/schema'
@@ -148,6 +149,62 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
+    // Station layaway-cash (R09, decisions A and E): a cash receipt is
+    // refused here as well: only a fully valid non-cash edit can convert a
+    // legacy cash draft, and a draft is never converted by itself.
+    const effectivePaymentType = body.paymentType ?? existing.paymentType
+    const effectivePartyType =
+      body.partyType !== undefined ? (body.partyType || null) : existing.partyType
+
+    if (effectivePaymentType !== 'internal_transfer' && !effectivePartyType) {
+      return NextResponse.json(
+        { error: 'Party type is required for receive/pay entries' },
+        { status: 400 },
+      )
+    }
+    if (effectivePaymentType === 'receive' && effectivePartyType !== 'customer') {
+      return NextResponse.json(
+        { error: 'Party type must be "customer" for receive payments' },
+        { status: 400 },
+      )
+    }
+    if (effectivePaymentType === 'pay' && effectivePartyType !== 'supplier') {
+      return NextResponse.json(
+        { error: 'Party type must be "supplier" for pay payments' },
+        { status: 400 },
+      )
+    }
+
+    const editClassification = await classifyPaymentEntry(tx, session.user.tenantId, {
+      paymentType: effectivePaymentType,
+      partyType: effectivePartyType,
+      modeOfPaymentId:
+        body.modeOfPaymentId !== undefined
+          ? body.modeOfPaymentId || null
+          : existing.modeOfPaymentId,
+      paidToAccountId:
+        body.paidToAccountId !== undefined
+          ? body.paidToAccountId || null
+          : existing.paidToAccountId,
+    })
+
+    if (editClassification.kind === 'invalid') {
+      return NextResponse.json(
+        { error: 'Check the payment method, party and accounts.', code: 'PAYMENT_CLASSIFICATION_INVALID' },
+        { status: 400 }
+      )
+    }
+
+    if (editClassification.kind === 'cash') {
+      return NextResponse.json(
+        {
+          error: 'Collect cash from the invoice payment screen.',
+          code: 'CASH_INVOICE_DIRECT_ONLY',
+        },
+        { status: 400 }
+      )
+    }
+
     // Optimistic locking: check for concurrent modifications
     if (body.expectedUpdatedAt) {
       const clientTime = new Date(body.expectedUpdatedAt).getTime()
@@ -176,6 +233,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       if (bodyAny[field] !== undefined) {
         updateData[field] = bodyAny[field] || null
       }
+    }
+    if (editClassification.kind === 'non_cash' && !editClassification.modeUsable) {
+      updateData.modeOfPaymentId = null
     }
 
     // The money fields are written as decimal text at the currency's decimals.

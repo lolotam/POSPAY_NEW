@@ -358,6 +358,29 @@ export const ERROR_CATALOGUE = {
   DELIVERY_REQUIRES_ONLINE: { params: {} },
   DELIVERY_NOT_CONFIRMED: { params: {} },
   DELIVERY_AVAILABILITY_UNAVAILABLE: { params: {} },
+
+  // Station layaway-cash (R09-R12): the refusals of the station.
+  SHIFT_SELECTION_REQUIRED: { params: {} },
+  REFUND_OPEN_SHIFT_REQUIRED: { params: {} },
+  REFUND_CASH_EXCEEDS_DRAWER: { params: {} },
+  LAYAWAY_TENDER_UNVERIFIED: { params: {} },
+  PAYMENT_AMOUNTS_INVALID: { params: {} },
+  CASH_INVOICE_DIRECT_ONLY: { params: {} },
+  AMOUNT_OVER_OUTSTANDING: { params: { amount: { kind: 'string', maxLength: 32 } } },
+  LAYAWAY_BALANCE_MISMATCH: { params: {} },
+  LAYAWAY_HAS_RECEIPTS: { params: {} },
+  LAYAWAY_DEPOSIT_TOO_LOW: { params: { amount: { kind: 'string', maxLength: 32 } } },
+  LAYAWAY_TOTAL_MISMATCH: { params: {} },
+  LAYAWAY_METHOD_UNSUPPORTED: { params: {} },
+  LAYAWAY_STORE_CREDIT_ONLY: { params: {} },
+  LAYAWAY_INVOICE_VOID_BLOCKED: { params: {} },
+  SHIFT_HAS_COLLECTIONS: { params: {} },
+  PAYMENT_CLASSIFICATION_INVALID: { params: {} },
+  CASH_ALLOCATION_NOT_ALLOWED: { params: {} },
+  ADVANCE_ALLOCATION_MISMATCH: { params: {} },
+  IDEMPOTENCY_KEY_INVALID: { params: {} },
+  IDEMPOTENCY_KEY_CONFLICT: { params: {} },
+  IDEMPOTENCY_IN_PROGRESS: { params: {} },
 } as const satisfies Record<string, ErrorCodeSpec>
 
 /** The name of a public error code. */
