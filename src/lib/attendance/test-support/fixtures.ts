@@ -32,9 +32,11 @@ async function company(pg: PGlite, slug: string, timezone: string) {
   ]).returning()
   async function branch(code: string, activityId = salon.id, zone?: string, isActive = true) {
     const id = randomUUID()
-    await db.insert(schema.branches).values({
-      id, tenantId, code, name: code, activityId, timezone: zone, isActive, isDefault: code === 'shop',
-    })
+    await pg.query(
+      `insert into branches(id,tenant_id,code,name,activity_id,timezone,is_active,is_default)
+       values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, tenantId, code, code, activityId, zone ?? null, isActive, code === 'shop'],
+    )
     return id
   }
   const shop = await branch('shop', retail.id)

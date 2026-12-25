@@ -1,5 +1,5 @@
 import {assertRowFoundInScope} from '@/lib/branches/scope'
-﻿import { type NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'

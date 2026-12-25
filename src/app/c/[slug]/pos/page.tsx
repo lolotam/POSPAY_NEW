@@ -21,7 +21,7 @@ import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
-import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
+import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type FallbackWarning, type RestaurantVersion, type SplitVersionChange, type StationSummary } from '@/lib/pos/restaurant-queue'
 import { publicOrderNumber } from '@/lib/restaurant/customer-display/contracts'
 import { Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react'
 import { CancelOutcomeContext } from '@/components/pos/BillSplitPanel'
@@ -440,6 +440,27 @@ function hasCardPayment(attempt: CheckoutAttempt | null) {
 function keepCardStockRefusal(attempt: CheckoutAttempt, response: unknown) {
   return !restaurantPayment(attempt) && hasCardPayment(attempt) &&
     readRefusalCode(response) === 'INSUFFICIENT_STOCK'
+}
+
+// The send feedback speaks the language of the screen and names the stations
+// the server accepted, so a station the company renamed keeps its name.
+function formatAcceptedStations(summaries: StationSummary[], locale: 'ar'|'en'): string {
+  const accepted = summaries.filter(summary => summary.submittedQuantity > 0)
+  if (!accepted.length) return ''
+  return new Intl.ListFormat(locale).format(accepted.map(summary =>
+    `${locale === 'ar' ? summary.stationNameAr : summary.stationName} × ${summary.submittedQuantity}`))
+}
+
+// A fallback is only warned about when its station is one of the accepted
+// summaries: a warning without a summary has no name to show, and a raw id
+// would tell the cashier nothing.
+function formatFallbackStations(warnings: FallbackWarning[], summaries: StationSummary[], locale: 'ar'|'en'): string {
+  const names = new Set<string>()
+  for (const warning of warnings) {
+    const summary = summaries.find(row => row.stationId === warning.stationId)
+    if (summary) names.add(locale === 'ar' ? summary.stationNameAr : summary.stationName)
+  }
+  return names.size ? new Intl.ListFormat(locale).format([...names]) : ''
 }
 
 // The suites of the register that mock the permission module may not carry the
@@ -2603,13 +2624,25 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     setRestaurantPending(true)
     setRestaurantError('')
     try {
-      const { order, sentQuantity, batch } = await restaurantQueue.send()
+      const { order, sentQuantity, batch, stationSummaries, fallbackWarnings } = await restaurantQueue.send()
       if (sentQuantity && batch?.id) window.dispatchEvent(new CustomEvent(creationEvent,{detail:batch.id}))
       setCart(previous => previous.map(draft => {
         const confirmed = order.items.find(line => line.id === draft.restaurantOrderItemId)
         return confirmed ? withConfirmedQuantity(draft, confirmed) : draft
       }))
-      toast.success(sentQuantity ? t('posPage.itemsSentToKitchen') : kitchenText('nothingToSend'))
+      // The feedback reads only what the server accepted for this send: the
+      // stations that took quantities, and a warning when items the routing
+      // could not place landed in General. An explicit General assignment is
+      // no fallback, and an empty send keeps its own message.
+      const screenLocale = locale === 'ar' ? 'ar' : 'en'
+      if (sentQuantity) {
+        const stations = formatAcceptedStations(stationSummaries ?? [], screenLocale)
+        toast.success(stations ? kitchenText('sentToStations', { stations }) : t('posPage.itemsSentToKitchen'))
+        const fallback = formatFallbackStations(fallbackWarnings ?? [], stationSummaries ?? [], screenLocale)
+        if (fallback) toast.warning(kitchenText('fallbackToGeneral', { stations: fallback }))
+      } else {
+        toast.success(kitchenText('nothingToSend'))
+      }
     } catch {
       setRestaurantError(kitchenText('sendFailed'))
     } finally {

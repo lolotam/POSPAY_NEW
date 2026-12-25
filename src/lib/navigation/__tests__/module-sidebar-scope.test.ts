@@ -131,6 +131,7 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
     Operations: [
       '/restaurant/orders',
       '/restaurant/kitchen',
+      '/restaurant/kitchen-stations',
       '/restaurant/customer-display',
       '/restaurant/deliveries',
       '/restaurant/delivery-settings',

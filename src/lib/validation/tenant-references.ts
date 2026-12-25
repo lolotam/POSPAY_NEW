@@ -2,6 +2,8 @@ import { and, eq, getTableColumns, inArray, isNull, type SQL } from 'drizzle-orm
 import {
   appointments,
   branches,
+  categories,
+  kitchenStations,
   costCenters,
   customers,
   estimateTemplates,
@@ -59,6 +61,7 @@ export type SimpleReferenceKind =
   | 'costCenter'
   | 'serviceType'
   | 'item'
+  | 'category'
   | 'insuranceCompany'
   | 'insuranceAssessor'
   | 'estimateTemplate'
@@ -96,6 +99,7 @@ export type ReferenceLockMode = 'share' | 'update'
  */
 export type TenantReference =
   | { kind: SimpleReferenceKind; id: string; lock?: ReferenceLockMode }
+  | { kind: 'kitchenStation'; id: string; branchId: string; lock?: ReferenceLockMode }
   | {
       kind: 'workOrderPart' | 'workOrderService' | 'inspection'
       id: string
@@ -133,6 +137,8 @@ export type LockedReferenceRow = {
   costCenter: typeof costCenters.$inferSelect
   serviceType: typeof serviceTypes.$inferSelect
   item: typeof items.$inferSelect
+  category: typeof categories.$inferSelect
+  kitchenStation: typeof kitchenStations.$inferSelect
   insuranceCompany: typeof insuranceCompanies.$inferSelect
   insuranceAssessor: typeof insuranceAssessors.$inferSelect
   insuranceAssessorOfCompany: typeof insuranceAssessors.$inferSelect
@@ -412,6 +418,8 @@ function vehicleTypeContextsOf(ref: TenantReference): Array<string | null> {
 /** The context a reference must match, or null for a simple kind. */
 function contextKeyOf(ref: TenantReference): string | null {
   switch (ref.kind) {
+    case 'kitchenStation':
+      return contextOf(ref, 'branchId')
     case 'workOrderPart':
     case 'workOrderService':
     case 'inspection':
@@ -484,6 +492,9 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   //     -> the branch delivery policy row, or the scoped parent branches row
   //        while no policy exists: FOR SHARE on acceptance, FOR UPDATE on
   //        configuration (src/lib/pos/delivery/locks.ts, slot 2b)
+  //     -> applicable booking and deposit keys (3)
+  //     -> kitchen routing keys (3a), ordered by branch id, before the order
+  //        (shared for operations, exclusive for configuration, no upgrades)
   //     -> restaurant_orders / sales_orders
   //     -> work_orders
   //     -> sales
@@ -624,6 +635,25 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
       .orderBy(serviceTypes.id)
       .for(modeOf(refs, 'serviceType'))
     for (const row of rows) offer(ctx, 'serviceType', row.id, null, row)
+  }
+
+  const stationIds = idsOf(refs, 'kitchenStation')
+  if (stationIds.length > 0) {
+    const rows = await tx.select(getTableColumns(kitchenStations)).from(kitchenStations)
+      .where(allOf(eq(kitchenStations.tenantId, tenantId), inArray(kitchenStations.id, stationIds),
+        branchFilter(scope, kitchenStations.branchId)))
+      .orderBy(kitchenStations.id)
+      .for(modeOf(refs, 'kitchenStation'))
+    for (const row of rows) offer(ctx, 'kitchenStation', row.id, row.branchId, row)
+  }
+
+  const categoryIds = idsOf(refs, 'category')
+  if (categoryIds.length > 0) {
+    const rows = await tx.select(getTableColumns(categories)).from(categories)
+      .where(and(eq(categories.tenantId, tenantId), inArray(categories.id, categoryIds)))
+      .orderBy(categories.id)
+      .for(modeOf(refs, 'category'))
+    for (const row of rows) offer(ctx, 'category', row.id, null, row)
   }
 
   const itemIds = idsOf(refs, 'item')

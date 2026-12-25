@@ -468,6 +468,8 @@
     "deliveryFee": "Delivery fee",
     "sendFailed": "Could not confirm kitchen submission",
     "sendToKitchen": "Send to Kitchen",
+    "sentToStations": "Sent to {stations}",
+    "fallbackToGeneral": "Items without a station were sent to {stations}",
     "clear": "Clear",
     "hold": "Hold",
     "processRefund": "Process Refund",

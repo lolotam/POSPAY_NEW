@@ -96,3 +96,54 @@ export async function seedRestaurantFixture(pg: PGlite | Pool, suffix = '') {
   ]
   return { a, b, deletion, a1, a2, b1, cashier, colleague, waiter, otherBranch, foreign, openings }
 }
+
+type KitchenBranch = Awaited<ReturnType<typeof seedRestaurantFixture>>['a1']
+
+export async function seedLegacyBatch(pg: PGlite, branch: KitchenBranch, actor: string, number: number,
+  handoff: 'uncertain' | 'handed' | 'not_handed' | null = null, printed = false) {
+  const id = crypto.randomUUID()
+  const { tenantId } = branch.order
+  await pg.query(`insert into kitchen_orders(id,tenant_id,restaurant_order_id,batch_no,
+    printed_at,printed_by,offline_submitted_at,offline_handoff,offline_handoff_revision,
+    offline_handoff_at,offline_handoff_by,offline_handoff_digest,offline_delivery_required)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$7,$10,$11,$12)`,
+    [id, tenantId, branch.order.id, number, printed ? new Date().toISOString() : null, printed ? actor : null,
+      handoff ? new Date().toISOString() : null, handoff, handoff ? 1 : null, handoff ? actor : null,
+      handoff ? 'a'.repeat(64) : null, !!handoff && handoff !== 'handed'])
+  await pg.query(`insert into kitchen_order_items(tenant_id,kitchen_order_id,restaurant_order_item_id,submitted_quantity)
+    values ($1,$2,$3,1)`, [tenantId, id, branch.line.id])
+  return id
+}
+
+export async function seedStationBranch(pg: PGlite, branch: KitchenBranch) {
+  const { tenantId, branchId } = branch.order
+  const db = drizzle(pg)
+  const scope = { tenantId, branchId }
+  const [general, grill, drinks] = await db.insert(schema.kitchenStations).values([
+    { ...scope, name: 'General', nameAr: 'عام', isGeneral: true },
+    { ...scope, name: 'Grill', nameAr: 'مشويات' },
+    { ...scope, name: 'Drinks', nameAr: 'مشروبات' },
+  ]).returning()
+  const [category] = await db.insert(schema.categories).values({ tenantId, name: 'Drinks ' + branchId }).returning()
+  await db.insert(schema.kitchenStationAssignments).values([
+    { ...scope, stationId: grill.id, itemId: branch.line.itemId },
+    { ...scope, stationId: drinks.id, categoryId: category.id },
+  ])
+  await pg.query(`update branches set kitchen_stations_enabled=true,kitchen_station_revision=1
+    where tenant_id=$1 and id=$2`, [tenantId, branchId])
+  return { general: general.id, grill: grill.id, drinks: drinks.id, category: category.id }
+}
+
+export async function seedRoutedBranch(pg: PGlite, branch: KitchenBranch) {
+  const stations = await seedStationBranch(pg, branch)
+  const db = drizzle(pg)
+  const { tenantId, branchId, id: restaurantOrderId } = branch.order
+  const [batch] = await db.insert(schema.kitchenOrders).values({
+    tenantId, restaurantOrderId, batchNo: 1, routingVersion: 1, offlineSubmittedAt: new Date(),
+  }).returning()
+  const [portion] = await db.insert(schema.kitchenStationPortions).values({
+    tenantId, branchId, restaurantOrderId, kitchenOrderId: batch.id, stationId: stations.grill,
+    stationName: 'Grill', stationNameAr: 'مشويات', routingRevision: 1,
+  }).returning()
+  return { ...stations, batch: batch.id, portion: portion.id }
+}

@@ -31,9 +31,21 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    keyed by (tenant, appointment), even when no deposit exists. Waitlist promotion holds both keys; its normal booking writer reacquires only the already-held staff key. Queue-only join, withdraw and message operations skip the staff and deposit keys. The row of the deposit
    (`service_deposits`) is locked with that key, right after the appointment: a return that a
    deposit funded and a payout of a deposit take it in the same order.
-3a. *(Phase 5 planned, Station 022)* Kitchen station routing lock — after the salon resources
-   (slot 3) and before slots 3b and 4. Direct delivery with routing takes 2b → 3a → 4.
-   Routed QR approval takes 3a → 3b → 4.
+3a. Kitchen routing advisory keys, ordered by branch UUID within the tenant, after
+   applicable branch-bills, delivery-policy (2b) and service locks. Acquire the full
+   set without upgrades. Only these callers acquire slot 3a in Slice 1: configuration
+   (`PUT /api/branches/[id]/kitchen-stations`) first locks the target `branches`
+   rows `FOR UPDATE` in sorted branch-UUID order, then takes the exclusive
+   `kitchen-routing` advisory keys, so a slot 2b fallback that locks a parent
+   `branches` row `FOR SHARE` never meets configuration in the opposite order; and
+   `GET /api/branches/[id]/kitchen-stations`, `GET /api/kitchen-orders/stations`,
+   `POST /api/restaurant-orders/[id]/send` and `confirmDraft` take shared keys
+   (after slot 2b, the delivery-policy lock, when applicable). Offline replay,
+   preparation, corrections and settlement do not acquire slot 3a yet; those are
+   planned for later Station 022 slices. Revalidate a previewed branch under the original order lock.
+   Lock kitchen children in batch, portion, allocation order. Never acquire routing
+   inside `submitHeld`, `settleKitchen`, `withdraw` or a print claim after locking the
+   order.
 3b. *(Phase 5 planned, Station 024 §9.2)* QR advisory keys — keyed solely by
    `(tenant_id, physical_table_id)`, sorted by `table_id`. A physical table keeps the same
    key across branch reassignment. Ordinary table merges, reassignments, every `releaseTable`
@@ -558,7 +570,7 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
     (`src/lib/accounting/salon-payroll.ts:550`, `:933`) take the `fiscal_years` row
     `FOR SHARE` as well. Then the writes themselves.
 
-Slot 2b is implemented by Station 020 and its paths are in **Verified paths** below. Slots 2c, 3a and 3b remain **Phase 5 planned/conditional subpositions** recorded ahead of the implementation merges for Stations 023, 022 and 024. They do not move anchors 1–13. Add each remaining station's paths to **Verified paths** only after it lands on `main` and passes its PG18 contention tests.
+Slot 2b is implemented by Station 020 and its paths are in **Verified paths** below. Slot 3a is implemented by Station 022. Slots 2c and 3b remain **Phase 5 planned/conditional subpositions** recorded ahead of the implementation merges for Stations 023 and 024. They do not move anchors 1–13. Add each remaining station's paths to **Verified paths** only after it lands on `main` and passes its PG18 contention tests.
 
 Station 6.1 adds the positions 10a and 11a–11d as subpositions of the existing order; they do not move the established shift, order, invoice, customer, counter, stock or ledger anchors. A whole request locks items first (`FOR UPDATE`), then vocabulary and mappings, then warehouse stock, then serials. Deferred base-integrity triggers verify the locked final state and take no later locks.
 

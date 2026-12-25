@@ -6,7 +6,7 @@
 
 **Tier** Heavy
 
-**Migration** `0186` reserved for PM assignment
+**Migration** Official `0191_kitchen_stations` (journal index 191, snapshot `drizzle/meta/0191_snapshot.json`) follows predecessor `0190_restaurant_customer_display`. The earlier `0185` provisional label and `0186` estimate were superseded in merge order.
 
 ## Execution rules
 
@@ -47,7 +47,7 @@
 
 - [ ] T011 Extend `src/lib/db/test-support/restaurant-fixture.ts` and `src/lib/db/test-support/offline-fixture.ts` with two restaurant tenants, independent branches, mixed stations and legacy evidence.
 - [ ] T012 Implement the branch configuration, station, assignment, portion, allocation reference and header compatibility schema from plan §6 in `src/lib/db/schema.ts`.
-- [ ] T013 Prepare the PM-numbered `drizzle/0186_kitchen_stations.sql` migration and corresponding `drizzle/meta/_journal.json` integration, including category ancestry, scoped constraints, forced RLS, grants and indexes.
+- [ ] T013 Prepare the official `drizzle/0191_kitchen_stations.sql` migration (journal index 191, snapshot `drizzle/meta/0191_snapshot.json`, following predecessor `0190_restaurant_customer_display`) and corresponding `drizzle/meta/_journal.json` integration, including category ancestry, scoped constraints, forced RLS, grants and indexes.
 - [ ] T014 Integrate grant expectations, deletion ordering and tenant-reference handling in `src/lib/db/test-support/app-user-grant-expectations.ts`, `src/lib/billing/delete-tenant.ts` and `src/lib/validation/tenant-references.ts`.
 - [ ] T015 Register `manageKitchenStations` in `src/lib/auth/roles.ts` and `src/lib/auth/require-fresh-permission.ts`. Verify override handling through `src/lib/auth/permission-cache.ts` and `src/lib/validation/schemas/role-permissions.ts`.
 - [ ] T016 Verify effective permission enumeration through `src/app/api/role-permissions/effective/route.ts` and grant/reset compatibility through `src/app/api/role-permissions/route.ts` and `src/app/api/role-permissions/reset/route.ts`.
@@ -288,7 +288,7 @@
 - [ ] T120 [P] Add the four-mode competing-device original, repeat and correction population for SC-011 in `e2e/tests/kitchen-stations-print.spec.ts`.
 - [ ] T121 [P] Add the two-tenant, two-branch, custom-role and permission-change matrix for SC-012 in `src/app/api/__tests__/kitchen-stations-access-matrix.pglite.test.ts`.
 - [ ] T122 [P] Add Arabic RTL and English LTR checks at 390, 820, 1024 and 1440 px, touch measurements, phone tables and long-content checks for SC-013 in `e2e/tests/kitchen-stations-responsive.spec.ts`.
-- [ ] T123 Verify the canonical migration ancestry, RLS, grants, journal sequence and tenant cleanup against `drizzle/0186_kitchen_stations.sql`, `drizzle/meta/_journal.json` and `src/lib/billing/delete-tenant.ts`.
+- [ ] T123 Verify the canonical migration ancestry, RLS, grants, journal sequence and tenant cleanup against `drizzle/0191_kitchen_stations.sql`, `drizzle/meta/0191_snapshot.json`, `drizzle/meta/_journal.json` and `src/lib/billing/delete-tenant.ts`.
 - [ ] T124 Review the cumulative lock acquisition paths against `docs/pospay/LOCK_ORDER.md` and execute the isolated PostgreSQL race tests defined in T034, T046, T070, T080, T091 and T108.
 - [ ] T125 During implementation, execute and record the four constitutional quality gates from `.specify/memory/constitution.md`, including migration validation and the complete Jest suite.
 - [ ] T126 Reconcile the completed implementation and evidence with `specs/022-kitchen-stations/analyze.md`, close confirmed findings and prepare the heavy-tier review handoff under `docs/pospay/PIPELINE.md`.

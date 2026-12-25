@@ -468,6 +468,8 @@
     "deliveryFee": "رسوم التوصيل",
     "sendFailed": "تعذّر تأكيد الإرسال للمطبخ",
     "sendToKitchen": "إرسال إلى المطبخ",
+    "sentToStations": "تم الإرسال إلى {stations}",
+    "fallbackToGeneral": "أصناف بلا قسم مضبوط أُرسلت إلى {stations}",
     "clear": "تفريغ",
     "hold": "تعليق",
     "processRefund": "تنفيذ الاسترداد",

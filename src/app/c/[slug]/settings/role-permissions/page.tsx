@@ -153,6 +153,7 @@ const PERMISSION_LABEL_KEYS = {
   collectServiceDeposits: 'rolePermissions.permissions.collectServiceDeposits',
   payServiceDepositRefunds: 'rolePermissions.permissions.payServiceDepositRefunds',
   approveServiceDepositExceptions: 'rolePermissions.permissions.approveServiceDepositExceptions',
+  manageKitchenStations: 'rolePermissions.permissions.manageKitchenStations',
   manageRestaurantOrders: 'rolePermissions.permissions.manageRestaurantOrders',
   takeRestaurantOrders: 'rolePermissions.permissions.takeRestaurantOrders',
   manageTables: 'rolePermissions.permissions.manageTables',

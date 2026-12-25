@@ -73,7 +73,7 @@ function registerMountedRead(identity: string, fetchPermissions: FetchPermission
  * stale. A gate that opens an extra read (the list of the branches) treats
  * a stale map as a refusal and fails closed until the map is read again.
  */
-export function useEffectivePermissions() {
+export function useEffectivePermissions(failClosed = false) {
   const { data: session } = useSession()
   const sessionUser = session?.user
   const tenantId = sessionUser?.tenantId
@@ -238,6 +238,9 @@ export function useEffectivePermissions() {
     // A read that carries a change knows about it: no answer of a read that
     // started before the change may be applied after it.
     if (context?.fresh) {
+      if (failClosed) {
+        setRead(previous => previous.identity === identity ? { ...previous, stale: true } : previous)
+      }
       const since = context.since ?? Date.now()
       changeSinceRef.current = Math.max(changeSinceRef.current, since)
     }
@@ -254,7 +257,7 @@ export function useEffectivePermissions() {
       // The read and its cached promise are bound to the membership as well
       // as to the person and the company, without changing the person of the
       // shared cache of the other surfaces or the URL of the read.
-      { fresh: context?.fresh, since: context?.since, keyPartition: identity },
+      { fresh: failClosed || context?.fresh, since: context?.since, keyPartition: identity },
     )
     // The identity changed while the read was on its way: nothing of it may
     // be applied to the screen of the new identity.
@@ -311,7 +314,7 @@ export function useEffectivePermissions() {
     const markStale = failedOnChange || unavailable
     setRead((previous) =>
       previous.identity === identity
-        ? { ...previous, loading: false, stale: previous.stale || markStale, failed: true }
+        ? { ...previous, loading: false, stale: previous.stale || markStale || failClosed, failed: true }
         : {
             identity,
             permissions: null,
@@ -321,7 +324,7 @@ export function useEffectivePermissions() {
             canConfigureDelivery: null,
             canOverrideDelivery: null,
             loading: false,
-            stale: markStale,
+            stale: markStale || failClosed,
             failed: true,
           },
     )
@@ -344,7 +347,7 @@ export function useEffectivePermissions() {
         inRetryRef.current = false
       })
     }, unavailable ? PERMISSION_UNAVAILABLE_RETRY_MS : PERMISSION_REFRESH_RETRY_MS)
-  }, [tenantId, userId, identity])
+  }, [tenantId, userId, identity, failClosed])
 
   useEffect(() => { fetchPermissionsRef.current = fetchPermissions })
 
@@ -366,14 +369,18 @@ export function useEffectivePermissions() {
   // Initial read: once for the company of the session, and again when the
   // company changes.
   useEffect(() => {
-    if (!tenantId) return
+    if (!tenantId) {
+      loadedForRef.current = null
+      return
+    }
     const loadedFor = identity
     if (loadedForRef.current === loadedFor) return
     loadedForRef.current = loadedFor
+    if (failClosed) changeSinceRef.current = appliedAtRef.current = 0
     void (async () => {
       await fetchPermissions()
     })()
-  }, [tenantId, identity, fetchPermissions])
+  }, [tenantId, identity, failClosed, fetchPermissions])
 
   // Real-time updates when role permissions change. The mount read is not
   // repeated here: the read above is the one of the mount.

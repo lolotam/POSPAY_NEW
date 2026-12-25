@@ -28,6 +28,7 @@ import {canTakeDelivery,freshDeliveryOverrideAuthority} from './access'
 import {addDeliveryChargeToTotal} from './calc'
 import {evaluateDeliveryQuotation,loadDeliveryDecisionSource} from './decision'
 import {lockDeliveryPolicy} from './locks'
+import {lockKitchenRouting} from '../kitchen-stations'
 import {loadDeliveryBranchContext} from './policy'
 import type {DeliveryDraftConfirmation} from './types'
 
@@ -81,6 +82,10 @@ async function create(c:Context,d:Input,currency:string,requestFingerprint:strin
     shift.warehouseId!==d.warehouseId||warehouse!==d.warehouseId)refuse('INVALID_OPENING',409)
  await lockBranchTableBills(db,tenantId,branchId)
  const lock=await lockDeliveryPolicy(db,tenantId,branchId,'share')
+ const routingStates=await lockKitchenRouting(db,tenantId,scopeOf(session),[branchId],'shared')
+ const routingState=routingStates.get(branchId.toLowerCase())
+ if(!routingState)refuse('KITCHEN_ROUTING_FAILED',409,'KITCHEN_ROUTING_FAILED')
+ const routing=routingState.enabled?{branchId,revision:routingState.revision}:undefined
  const context=await loadDeliveryBranchContext(db,tenantId,branchId)
  if(!lock.branchFound||!context||currency!==context.currency)refuse('CURRENCY_MISMATCH',409)
  const [prior]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(
@@ -152,7 +157,7 @@ async function create(c:Context,d:Input,currency:string,requestFingerprint:strin
  const accepted=await commitDeliveryAcceptance(db,{tenantId,actorUserId:userId,order:pricedOrder,quotation,currency,
    contextTimeZone:context.timeZone,address:destination.address,phone:destination.phone,notes:destination.notes,
    uncoveredDestination:destination.areaName,exceptionReason:d.exception?.reason,confirmationId:clientOrderId,now})
- const sent=await submitHeld(db,accepted.order)
+ const sent=await submitHeld(db,accepted.order,undefined,true,routing)
  const batch=sent.batch
  if(!batch||sent.order.unsentQuantity||batch.items.length!==lines.length||
    sent.sentQuantity!==lines.reduce((sum,l)=>sum+l.quantity,0)||sent.order.updatedAt<=accepted.order.updatedAt||

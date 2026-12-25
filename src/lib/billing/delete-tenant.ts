@@ -381,6 +381,12 @@ export async function cascadeDeleteTenant(
       await deleteTenantTableIfExists(tx, table, tenantId)
     }
     await tx.delete(kitchenOrderItems).where(eq(kitchenOrderItems.tenantId, tenantId))
+    if (await tenantColumnExists(tx, 'branches', 'kitchen_stations_enabled')) {
+      await tx.execute(sql`UPDATE branches SET kitchen_stations_enabled=false WHERE tenant_id=${tenantId} AND kitchen_stations_enabled`)
+      await deleteTenantTableIfExists(tx, 'kitchen_station_portions', tenantId)
+      await deleteTenantTableIfExists(tx, 'kitchen_station_assignments', tenantId)
+      await deleteTenantTableIfExists(tx, 'kitchen_stations', tenantId)
+    }
     await tx.delete(kitchenOrders).where(eq(kitchenOrders.tenantId, tenantId))
     await tx.delete(restaurantOrderItems).where(eq(restaurantOrderItems.tenantId, tenantId))
     await tx.delete(restaurantOrders).where(eq(restaurantOrders.tenantId, tenantId))

@@ -2,7 +2,7 @@ import { createHash,generateKeyPairSync,sign } from 'node:crypto'
 import { authWithCompany } from '@/lib/auth'
 import { drizzle } from 'drizzle-orm/pglite'
 import { createMigratedPglite,pgliteAsPool } from './replay-migrations'
-import { seedRestaurantFixture } from './restaurant-fixture'
+import { seedRestaurantFixture, seedLegacyBatch, seedStationBranch } from './restaurant-fixture'
 import { POST as challenge } from '@/app/api/pos/offline/challenges/route'
 import { POST as register } from '@/app/api/pos/offline/devices/route'
 
@@ -40,9 +40,18 @@ export async function setup(){
   process.env.NEXT_PUBLIC_BASE_DOMAIN='test'
   pg=await createMigratedPglite()
   const f=await seedRestaurantFixture(pg)
-  await f.b.branch('B2',false)
+  const b2=await f.b.branch('B2',false)
   login(f.cashier,f.a.tenantId)
-  return {...f,pg}
+  return {...f,b2,pg}
+}
+
+export async function setupKitchenStations() {
+  const f = await setup()
+  const stationsA = await seedStationBranch(f.pg, f.a1)
+  const stationsB = await seedStationBranch(f.pg, f.b1)
+  const unresolved = await seedLegacyBatch(f.pg, f.a2, f.cashier, 1, 'uncertain', true)
+  const handed = await seedLegacyBatch(f.pg, f.b2, f.foreign, 1, 'handed')
+  return { ...f, stationsA, stationsB, unresolved, handed }
 }
 export function fixtureDb(f:Pick<Awaited<ReturnType<typeof setup>>,'pg'>){
   return drizzle(f.pg)

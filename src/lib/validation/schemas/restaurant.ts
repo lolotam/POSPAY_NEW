@@ -24,8 +24,15 @@ export const kitchenOrdersListSchema = z.object({
   afterUpdatedAt:z.string().datetime().optional(),
   afterId:z.string().uuid().optional(),
   pageSize:z.coerce.number().int().min(1).max(100).default(100),
-}).refine(v=>!!v.afterUpdatedAt===!!v.afterId && !(v.updatedSince && v.departedSince) &&
-  (v.updatedSince || v.departedSince ? !v.activeOnly : !v.afterId))
+  branchId: uuidSchema.toLowerCase().optional(),
+  stationId: uuidSchema.toLowerCase().optional(),
+}).strict().refine(v=>!!v.afterUpdatedAt===!!v.afterId && !(v.updatedSince && v.departedSince) &&
+  (v.updatedSince || v.departedSince ? !v.activeOnly : !v.afterId) && (!v.stationId || !!v.branchId))
+
+export const kitchenOrderDetailQuerySchema = z.object({
+  branchId: uuidSchema.toLowerCase().optional(),
+  stationId: uuidSchema.toLowerCase().optional(),
+}).strict().refine(v => !v.stationId || !!v.branchId)
 
 // PUT /api/kitchen-orders/[id]
 export const updateKitchenOrderSchema = z.object({

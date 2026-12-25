@@ -62,6 +62,51 @@ export type SplitVersionChange = {
 
 export type RestaurantVersion = { bill: ConfirmedBill; latest: string }
 
+export interface StationSummary {
+  batchId: string
+  stationId: string
+  stationName: string
+  stationNameAr: string
+  stationPortionId: string
+  routingRevision: number
+  submittedQuantity: number
+}
+export interface FallbackWarning {
+  restaurantOrderItemId: string
+  stationId: string
+}
+export type KitchenSendResult = {
+  order: ConfirmedBill
+  batch: { id?: string } | null
+  sentQuantity: number
+  stationSummaries?: StationSummary[]
+  fallbackWarnings?: FallbackWarning[]
+}
+
+// The optional feedback is data the cashier reads, not state the queue trusts:
+// a malformed array or row is dropped at this boundary instead of breaking the
+// page after the send itself has succeeded.
+function isStationSummaryRow(row: unknown): row is StationSummary {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+  const value = row as Record<string, unknown>
+  return typeof value.batchId === 'string' && typeof value.stationId === 'string' &&
+    typeof value.stationName === 'string' && typeof value.stationNameAr === 'string' &&
+    typeof value.stationPortionId === 'string' &&
+    typeof value.routingRevision === 'number' && Number.isSafeInteger(value.routingRevision) &&
+    typeof value.submittedQuantity === 'number' && Number.isSafeInteger(value.submittedQuantity) && value.submittedQuantity >= 0
+}
+function isFallbackWarningRow(row: unknown): row is FallbackWarning {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+  const value = row as Record<string, unknown>
+  return typeof value.restaurantOrderItemId === 'string' && typeof value.stationId === 'string'
+}
+function usableStationSummaries(value: unknown): StationSummary[] | undefined {
+  return Array.isArray(value) && value.every(isStationSummaryRow) ? value : undefined
+}
+function usableFallbackWarnings(value: unknown): FallbackWarning[] | undefined {
+  return Array.isArray(value) && value.every(isFallbackWarningRow) ? value : undefined
+}
+
 export function adoptSplitReview(
   review: RestaurantVersion | undefined,
   previous: ConfirmedBill | null,
@@ -265,7 +310,17 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
       if (!restaurantCommandSucceeded('send',result)) throw new Error('Invalid submission')
       bill = confirm(result.order, bill)
       finish()
-      return { order: bill, batch: result.batch, sentQuantity: result.sentQuantity as number }
+      const submission: KitchenSendResult = {
+        order: bill, batch: result.batch, sentQuantity: result.sentQuantity as number,
+      }
+      // Each optional field is narrowed on its own: a response whose metadata
+      // is unusable keeps that field out of the answer, and its usable sibling
+      // still passes. An empty array is usable and stays.
+      const summaries = usableStationSummaries(result.stationSummaries)
+      const warnings = usableFallbackWarnings(result.fallbackWarnings)
+      if (summaries) submission.stationSummaries = summaries
+      if (warnings) submission.fallbackWarnings = warnings
+      return submission
     }),
     confirmDelivery: (body: object) => serialize(async () => {
       if (!bill) throw new Error('Order required')

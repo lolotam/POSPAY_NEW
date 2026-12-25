@@ -913,6 +913,8 @@ export const activities = pgTable('activities', {
 // Branch: a site of the company, owned by one activity.
 // Exactly one active default branch per tenant. The code is unique per tenant.
 export const branches = pgTable('branches', {
+  kitchenStationsEnabled: boolean('kitchen_stations_enabled').notNull().default(false),
+  kitchenStationRevision: integer('kitchen_station_revision').notNull().default(0),
   kitchenOutput: text('kitchen_output').$type<import('@/lib/print/output-mode').KitchenOutput>().notNull().default('kds'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
@@ -929,6 +931,7 @@ export const branches = pgTable('branches', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('offline_activity_parent').on(table.tenantId, table.activityId, table.id),
+  check('branches_kitchen_revision', sql`kitchen_station_revision >= 0`),
   check('branches_kitchen_output_check', sql`${table.kitchenOutput} IN ('kds', 'cashier', 'cashier_kds', 'kitchen_pc')`),
   index('idx_branches_tenant_id').on(table.tenantId),
   index('idx_branches_activity_id').on(table.activityId),
@@ -1974,6 +1977,7 @@ export const categories = pgTable('categories', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
+  unique('categories_tenant_id_id_key').on(table.tenantId, table.id),
   uniqueIndex('categories_tenant_name_unique').on(table.tenantId, table.name).where(sql`${table.name} IS NOT NULL AND ${table.name} != ''`),
   index('idx_categories_tenant_id').on(table.tenantId),
 ])
@@ -3615,6 +3619,7 @@ export const restaurantBillPartLines = pgTable('restaurant_bill_part_lines', {
 ])
 
 export const kitchenOrders = pgTable('kitchen_orders', {
+  routingVersion: integer('routing_version').notNull().default(0),
   offlineSubmittedAt: timestamp('offline_submitted_at',{withTimezone:true}),
   offlineHandoff: varchar('offline_handoff',{length:24}),
   offlineHandoffRevision: integer('offline_handoff_revision'),
@@ -3636,7 +3641,7 @@ export const kitchenOrders = pgTable('kitchen_orders', {
   unique('ko_offline_owner').on(table.tenantId,table.restaurantOrderId,table.id),
   foreignKey({name:'ko_offline_actor',columns:[table.tenantId,table.offlineHandoffBy],foreignColumns:[users.tenantId,users.id]}),
   index('ko_offline_delivery').on(table.tenantId,table.restaurantOrderId,table.id).where(sql`offline_delivery_required`),
-  check('ko_offline_state', sql`(offline_submitted_at IS NULL AND offline_handoff IS NULL AND offline_handoff_revision IS NULL AND offline_handoff_digest IS NULL AND offline_handoff_at IS NULL AND offline_handoff_by IS NULL AND NOT offline_delivery_required) OR (offline_submitted_at IS NOT NULL AND offline_handoff IS NOT NULL AND offline_handoff IN ('unspecified','handed','not_handed','uncertain','resolved') AND offline_handoff_revision IS NOT NULL AND offline_handoff_revision > 0 AND offline_handoff_digest IS NOT NULL AND offline_handoff_digest ~ '^[a-f0-9]{64}$' AND offline_handoff_at IS NOT NULL AND offline_handoff_by IS NOT NULL AND offline_delivery_required = (offline_handoff IN ('unspecified','not_handed','uncertain')))`),
+  check('ko_offline_state', sql`CASE WHEN routing_version = 1 THEN batch_no IS NOT NULL AND num_nonnulls(printed_at,printed_by,offline_handoff,offline_handoff_revision,offline_handoff_digest,offline_handoff_at,offline_handoff_by) = 0 AND (offline_submitted_at IS NOT NULL OR NOT offline_delivery_required) ELSE routing_version = 0 AND ((offline_submitted_at IS NULL AND offline_handoff IS NULL AND offline_handoff_revision IS NULL AND offline_handoff_digest IS NULL AND offline_handoff_at IS NULL AND offline_handoff_by IS NULL AND NOT offline_delivery_required) OR (offline_submitted_at IS NOT NULL AND offline_handoff IS NOT NULL AND offline_handoff IN ('unspecified','handed','not_handed','uncertain','resolved') AND offline_handoff_revision IS NOT NULL AND offline_handoff_revision > 0 AND offline_handoff_digest IS NOT NULL AND offline_handoff_digest ~ '^[a-f0-9]{64}$' AND offline_handoff_at IS NOT NULL AND offline_handoff_by IS NOT NULL AND offline_delivery_required = (offline_handoff IN ('unspecified','not_handed','uncertain')))) END`),
   unique('kitchenOrders_tenant_id_id_key').on(table.tenantId, table.id),
   foreignKey({ name: 'ko_order_fk', columns: [table.tenantId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
   check('ko_number', sql`${table.batchNo} > 0`),
@@ -3645,7 +3650,102 @@ export const kitchenOrders = pgTable('kitchen_orders', {
   index('ko_reconcile').on(table.tenantId, table.updatedAt, table.id),
 ])
 
+export const kitchenStations = pgTable('kitchen_stations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  name: varchar('name', { length: 100 }).notNull(),
+  nameAr: varchar('name_ar', { length: 100 }).notNull(),
+  isGeneral: boolean('is_general').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  foreignKey({ name: 'ks_branch', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  unique('ks_scope').on(t.tenantId, t.branchId, t.id),
+  uniqueIndex('ks_general').on(t.tenantId, t.branchId).where(sql`is_general`),
+  uniqueIndex('ks_en').on(t.tenantId, t.branchId, sql`lower(btrim(name))`),
+  uniqueIndex('ks_ar').on(t.tenantId, t.branchId, sql`lower(btrim(name_ar))`),
+  index('ks_active').on(t.tenantId, t.branchId, t.isActive, t.id),
+  check('ks_names', sql`name <> '' AND name_ar <> '' AND name !~ '^[[:space:]]|[[:space:]]$' AND name_ar !~ '^[[:space:]]|[[:space:]]$'`),
+  check('ks_general_active', sql`NOT is_general OR is_active`),
+]).enableRLS()
+
+export const kitchenStationAssignments = pgTable('kitchen_station_assignments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  stationId: uuid('station_id').notNull(),
+  itemId: uuid('item_id'),
+  categoryId: uuid('category_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  foreignKey({ name: 'ksa_station', columns: [t.tenantId, t.branchId, t.stationId],
+    foreignColumns: [kitchenStations.tenantId, kitchenStations.branchId, kitchenStations.id] }),
+  foreignKey({ name: 'ksa_item', columns: [t.tenantId, t.itemId], foreignColumns: [items.tenantId, items.id] }).onDelete('cascade'),
+  foreignKey({ name: 'ksa_category', columns: [t.tenantId, t.categoryId], foreignColumns: [categories.tenantId, categories.id] }).onDelete('cascade'),
+  uniqueIndex('ksa_by_item').on(t.tenantId, t.branchId, t.itemId).where(sql`item_id IS NOT NULL`),
+  uniqueIndex('ksa_by_category').on(t.tenantId, t.branchId, t.categoryId).where(sql`category_id IS NOT NULL`),
+  index('ksa_impact').on(t.tenantId, t.branchId, t.stationId),
+  check('ksa_subject', sql`num_nonnulls(item_id,category_id) = 1`),
+]).enableRLS()
+
+export const kitchenStationPortions = pgTable('kitchen_station_portions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  restaurantOrderId: uuid('restaurant_order_id').notNull(),
+  kitchenOrderId: uuid('kitchen_order_id').notNull(),
+  stationId: uuid('station_id').notNull(),
+  stationName: varchar('station_name', { length: 100 }).notNull(),
+  stationNameAr: varchar('station_name_ar', { length: 100 }).notNull(),
+  routingRevision: integer('routing_revision').notNull(),
+  routingSourceVersion: integer('routing_source_version').notNull().default(1),
+  leftScreenAt: timestamp('left_screen_at', { withTimezone: true }),
+  departureReason: text('departure_reason'),
+  handoffState: text('handoff_state'),
+  handoffRevision: integer('handoff_revision'),
+  handoffAt: timestamp('handoff_at', { withTimezone: true }),
+  handoffBy: uuid('handoff_by'),
+  handoffDigest: text('handoff_digest'),
+  deliveryRequired: boolean('delivery_required').notNull().default(false),
+  dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+  dispatchSource: text('dispatch_source'),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  resolvedBy: uuid('resolved_by'),
+  resolutionReason: text('resolution_reason'),
+  resolutionOutcome: text('resolution_outcome'),
+  printedAt: timestamp('printed_at', { withTimezone: true }),
+  printedBy: uuid('printed_by'),
+  printOrigin: text('print_origin'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  unique('ksp_destination').on(t.tenantId, t.kitchenOrderId, t.stationId),
+  unique('ksp_member').on(t.tenantId, t.kitchenOrderId, t.id),
+  foreignKey({ name: 'ksp_order', columns: [t.tenantId, t.branchId, t.restaurantOrderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  foreignKey({ name: 'ksp_batch', columns: [t.tenantId, t.restaurantOrderId, t.kitchenOrderId],
+    foreignColumns: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId, kitchenOrders.id] }).onDelete('cascade'),
+  foreignKey({ name: 'ksp_station', columns: [t.tenantId, t.branchId, t.stationId],
+    foreignColumns: [kitchenStations.tenantId, kitchenStations.branchId, kitchenStations.id] }),
+  foreignKey({ name: 'ksp_actor', columns: [t.tenantId, t.handoffBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'ksp_resolver', columns: [t.tenantId, t.resolvedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'ksp_printer', columns: [t.tenantId, t.printedBy], foreignColumns: [users.tenantId, users.id] }),
+  index('ksp_cursor').on(t.tenantId, t.branchId, t.stationId, t.updatedAt, t.id),
+  index('ksp_live').on(t.tenantId, t.branchId, t.stationId).where(sql`left_screen_at IS NULL`),
+  index('ksp_delivery').on(t.tenantId, t.branchId, t.stationId, t.updatedAt).where(sql`delivery_required`),
+  index('ksp_projection').on(t.tenantId, t.restaurantOrderId, t.kitchenOrderId),
+  check('ksp_route', sql`routing_source_version = 1 AND routing_revision >= 0 AND btrim(station_name) <> '' AND btrim(station_name_ar) <> ''`),
+  check('ksp_departure', sql`(left_screen_at IS NULL) = (departure_reason IS NULL) AND departure_reason IN ('served','cancelled','withdrawn','dismissed','settled')`),
+  check('ksp_receipt', sql`CASE WHEN handoff_state IS NULL THEN num_nonnulls(handoff_revision,handoff_at,handoff_by,handoff_digest) = 0 AND NOT delivery_required ELSE handoff_state IN ('unspecified','uncertain','handed','not_handed','resolved') AND num_nonnulls(handoff_revision,handoff_at,handoff_by,handoff_digest) = 4 AND handoff_revision > 0 AND handoff_digest ~ '^[a-f0-9]{64}$' AND delivery_required = (handoff_state IN ('unspecified','uncertain') OR (handoff_state = 'not_handed' AND dispatched_at IS NULL)) END`),
+  check('ksp_resolution', sql`CASE WHEN handoff_state = 'resolved' THEN num_nonnulls(resolved_at,resolved_by,resolution_reason,resolution_outcome) = 4 AND btrim(resolution_reason) <> '' AND resolution_outcome IN ('received','not_received') AND (resolution_outcome = 'not_received') = (dispatched_at IS NOT NULL) ELSE num_nonnulls(resolved_at,resolved_by,resolution_reason,resolution_outcome) = 0 END`),
+  check('ksp_dispatch', sql`CASE WHEN dispatched_at IS NULL THEN dispatch_source IS NULL ELSE dispatch_source IS NOT NULL AND CASE WHEN handoff_state IS NULL THEN dispatch_source = 'online' ELSE dispatch_source = 'recovery' AND (handoff_state = 'not_handed' OR (handoff_state = 'resolved' AND resolution_outcome = 'not_received')) END END`),
+  check('ksp_print', sql`num_nonnulls(printed_at,printed_by,print_origin) IN (0,3) AND print_origin IN ('online','offline','inherited')`),
+]).enableRLS()
+
 export const kitchenOrderItems = pgTable('kitchen_order_items', {
+  stationPortionId: uuid('station_portion_id'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   kitchenOrderId: uuid('kitchen_order_id').notNull(),
@@ -3654,6 +3754,8 @@ export const kitchenOrderItems = pgTable('kitchen_order_items', {
   legacyBaselineQuantity: integer('legacy_baseline_quantity'),
   status: kitchenOrderStatusEnum('status').notNull().default('pending'),
 }, (table) => [
+  foreignKey({ name: 'koi_portion', columns: [table.tenantId, table.kitchenOrderId, table.stationPortionId],
+    foreignColumns: [kitchenStationPortions.tenantId, kitchenStationPortions.kitchenOrderId, kitchenStationPortions.id] }),
   unique('kitchenOrderItems_tenant_id_id_key').on(table.tenantId, table.id),
   unique('cd_allocation_key').on(table.tenantId, table.kitchenOrderId, table.restaurantOrderItemId, table.id),
   foreignKey({ name: 'koi_batch_fk', columns: [table.tenantId, table.kitchenOrderId], foreignColumns: [kitchenOrders.tenantId, kitchenOrders.id] }).onDelete('cascade'),
