@@ -869,7 +869,7 @@ describe('structured holds PGlite suite (T063, T067, T068, T069)', () => {
     })
 
     it('returns UOM_UNIT_INACTIVE for inactive mapping and inactive unit', async () => {
-      await pg.query('UPDATE item_units SET is_active = false WHERE tenant_id = $1 AND id = $2', [a.tenantId, wA.cartonMappingId])
+      await pg.query('UPDATE item_units SET is_active = false, is_default_purchase = false, is_default_sale = false WHERE tenant_id = $1 AND id = $2', [a.tenantId, wA.cartonMappingId])
       mockSession = makeSession(a)
       const inactiveMappingRes = await createHoldRoute(
         jsonRequest('http://localhost/api/held-sales', 'POST', {
@@ -1206,7 +1206,7 @@ describe('structured holds PGlite suite (T063, T067, T068, T069)', () => {
 
       await pg.query(
         `UPDATE item_units
-         SET conversion_factor = 12, version = 2, selling_price = '5.000', is_active = false
+         SET conversion_factor = 12, version = 2, selling_price = '5.000', is_active = false, is_default_purchase = false, is_default_sale = false
          WHERE tenant_id = $1 AND id = $2`,
         [a.tenantId, wA.cartonMappingId],
       )
