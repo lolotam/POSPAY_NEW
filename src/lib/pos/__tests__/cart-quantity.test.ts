@@ -1,12 +1,20 @@
+import { exactDecimalsEqual, parseExactDecimal } from '@/lib/uom/decimal'
+import { isUomError, type UomErrorCode } from '@/lib/uom/errors'
 import { isRepresentableQuantity } from '@/lib/utils/quantity-values'
 import {
   addCartQuantity,
   assertScanEligibleForCart,
+  canMergeCartLines,
   commercialCartLineKey,
+  completeCommercialCartLineKey,
   computeScannedLineBaseQuantity,
   isNonBasePackagingScan,
   normalizeCartQuantity,
+  refreshCartLineQuantity,
+  stepCartLineQuantity,
   sumCartQuantities,
+  validateMeasuredCartLine,
+  type CompleteCartLineIdentity,
 } from '../cart-quantity'
 
 /**
@@ -216,5 +224,336 @@ describe('isNonBasePackagingScan (station 6.1 review fix, FR-073)', () => {
     expect(isNonBasePackagingScan({ isBase: true, conversionFactor: '   ' })).toBe(true)
     expect(isNonBasePackagingScan({ isBase: true, conversionFactor: 1 as unknown as string })).toBe(true)
     expect(isNonBasePackagingScan({ isBase: true, conversionFactor: 24 as unknown as string })).toBe(true)
+  })
+})
+
+function expectUomErrorCode(fn: () => unknown, code: UomErrorCode): void {
+  let caught: unknown
+  try {
+    fn()
+  } catch (err) {
+    caught = err
+  }
+  expect(isUomError(caught)).toBe(true)
+  if (isUomError(caught)) {
+    expect(caught.code).toBe(code)
+  }
+}
+
+function baseIdentity(overrides: Partial<CompleteCartLineIdentity> = {}): CompleteCartLineIdentity {
+  return {
+    itemId: 'item-1',
+    itemUnitId: 'unit-carton',
+    unitCode: 'CTN',
+    conversionFactor: '24',
+    unitVersion: 1,
+    measuredQuantity: null,
+    measurementUnitCode: null,
+    weight: null,
+    unitPrice: '7.800',
+    pricingBaseAmount: null,
+    modifiers: [{ id: 'mod-1', optionId: 'opt-1', name: 'Extra', price: '0.500', quantity: '1' }],
+    discount: '0',
+    discountType: 'fixed',
+    isReturn: false,
+    taxTemplateId: 'tax-1',
+    taxRate: '5',
+    taxInclusive: false,
+    serialNumberIds: [],
+    performers: [{ userId: 'user-1', shareBps: 5000 }, { userId: 'user-2', shareBps: 5000 }],
+    restaurant: {
+      restaurantOrderId: 'order-1',
+      restaurantOrderItemId: 'order-item-1',
+      restaurantBillPartId: 'part-1',
+      restaurantBillPartLineId: 'part-line-1',
+      quantityShare: '1/2',
+    },
+    originalSaleItemId: null,
+    salesOrderItemId: null,
+    lineKind: 'standard',
+    ...overrides,
+  }
+}
+
+describe('completeCommercialCartLineKey and canMergeCartLines (Wave-2 Slice 2O, T087/T088)', () => {
+  it.each<[string, Partial<CompleteCartLineIdentity>]>([
+    ['itemUnitId', { itemUnitId: 'unit-pcs' }],
+    ['unitCode', { unitCode: 'BOX' }],
+    ['conversionFactor', { conversionFactor: '12' }],
+    ['unitVersion', { unitVersion: 2 }],
+    ['unitPrice', { unitPrice: '8.400' }],
+    ['pricingBaseAmount', { pricingBaseAmount: '0.350' }],
+    ['modifiers', { modifiers: [{ id: 'mod-2', optionId: 'opt-2', name: 'Other', price: '0.250', quantity: '1' }] }],
+    ['discount', { discount: '0.500' }],
+    ['discountType', { discountType: 'percentage' }],
+    ['isReturn', { isReturn: true }],
+    ['taxTemplateId', { taxTemplateId: 'tax-2' }],
+    ['taxRate', { taxRate: '15' }],
+    ['taxInclusive', { taxInclusive: true }],
+    ['performers', { performers: [{ userId: 'user-1', shareBps: 6000 }, { userId: 'user-2', shareBps: 4000 }] }],
+    ['restaurant', { restaurant: { restaurantOrderId: 'order-2', restaurantOrderItemId: 'order-item-1', restaurantBillPartId: 'part-1', restaurantBillPartLineId: 'part-line-1', quantityShare: '1/2' } }],
+    ['originalSaleItemId', { originalSaleItemId: 'orig-line-1' }],
+    ['salesOrderItemId', { salesOrderItemId: 'so-line-1' }],
+    ['lineKind', { lineKind: 'combo' }],
+  ])('separates lines that differ in %s', (_label, override) => {
+    const left = baseIdentity()
+    const right = baseIdentity(override)
+    expect(completeCommercialCartLineKey(left)).not.toBe(completeCommercialCartLineKey(right))
+    expect(canMergeCartLines(left, right)).toBe(false)
+  })
+
+  it('merges equivalent lines regardless of modifier/performer order, decimal trailing zeros, or id case/whitespace', () => {
+    const left = baseIdentity({
+      itemId: '  ITEM-1  ',
+      itemUnitId: '  UNIT-CARTON ',
+      conversionFactor: '24',
+      unitPrice: '7.8',
+      modifiers: [
+        { id: ' MOD-A ', name: 'Sauce', price: '0.5', quantity: '1' },
+        { id: ' MOD-B ', name: 'Cheese', price: '0.250', quantity: '2.0' },
+      ],
+      performers: [
+        { userId: ' USER-1 ', shareBps: 4000 },
+        { userId: ' USER-2 ', shareBps: 6000 },
+      ],
+    })
+    const right = baseIdentity({
+      itemId: 'item-1',
+      itemUnitId: 'unit-carton',
+      conversionFactor: '24.000000000',
+      unitPrice: '7.800',
+      modifiers: [
+        { id: 'mod-b', name: 'Cheese', price: '0.25', quantity: '2' },
+        { id: 'mod-a', name: 'Sauce', price: '0.500', quantity: '1.000' },
+      ],
+      performers: [
+        { userId: 'user-2', shareBps: 6000 },
+        { userId: 'user-1', shareBps: 4000 },
+      ],
+    })
+    expect(completeCommercialCartLineKey(left)).toBe(completeCommercialCartLineKey(right))
+    expect(canMergeCartLines(left, right)).toBe(true)
+  })
+
+  it('never merges lines carrying serialNumberIds, measuredQuantity, or weight', () => {
+    const plain = baseIdentity()
+    const withSerial = baseIdentity({ serialNumberIds: ['sn-1'] })
+    const withMeasured = baseIdentity({ measuredQuantity: '0.350', measurementUnitCode: 'kg' })
+    const withWeight = baseIdentity({ weight: '0.350' })
+
+    expect(canMergeCartLines(withSerial, withSerial)).toBe(false)
+    expect(canMergeCartLines(withSerial, plain)).toBe(false)
+    expect(canMergeCartLines(plain, withSerial)).toBe(false)
+
+    expect(canMergeCartLines(withMeasured, withMeasured)).toBe(false)
+    expect(canMergeCartLines(withMeasured, plain)).toBe(false)
+    expect(canMergeCartLines(plain, withMeasured)).toBe(false)
+
+    expect(canMergeCartLines(withWeight, withWeight)).toBe(false)
+    expect(canMergeCartLines(withWeight, plain)).toBe(false)
+    expect(canMergeCartLines(plain, withWeight)).toBe(false)
+  })
+})
+
+describe('validateMeasuredCartLine (Wave-2 Slice 2O, T087/T088)', () => {
+  it('validates 0.350 kg and 350 g measured lines to baseQuantity 0.350 and commercial quantity 1', () => {
+    const kg = validateMeasuredCartLine({
+      isWeighable: true,
+      measuredQuantity: '0.350',
+      measurementUnitCode: 'kg',
+      conversionFactor: '1',
+    })
+    expect(kg.quantity).toBe('1')
+    expect(kg.measurementUnitCode).toBe('kg')
+    expect(kg.baseQuantity).toBe('0.350')
+    expect(kg.baseMills).toBe(BigInt(350))
+    expect(exactDecimalsEqual(parseExactDecimal(kg.measuredQuantity), parseExactDecimal('0.350'))).toBe(true)
+
+    const grams = validateMeasuredCartLine({
+      isWeighable: true,
+      measuredQuantity: '350',
+      measurementUnitCode: 'g',
+      conversionFactor: '0.001',
+    })
+    expect(grams.quantity).toBe('1')
+    expect(grams.measurementUnitCode).toBe('g')
+    expect(grams.baseQuantity).toBe('0.350')
+    expect(grams.baseMills).toBe(BigInt(350))
+    expect(exactDecimalsEqual(parseExactDecimal(grams.measuredQuantity), parseExactDecimal('350'))).toBe(true)
+  })
+
+  it('supports measured return lines with quantity -1 and negative base mills', () => {
+    const returned = validateMeasuredCartLine({
+      isWeighable: true,
+      measuredQuantity: '350',
+      measurementUnitCode: 'g',
+      commercialQuantity: '-1',
+      conversionFactor: '0.001',
+      isReturn: true,
+    })
+    expect(returned.quantity).toBe('-1')
+    expect(returned.baseQuantity).toBe('-0.350')
+    expect(returned.baseMills).toBe(BigInt(-350))
+  })
+
+  it('refuses non-weighable items with UOM_NOT_WEIGHABLE', () => {
+    expectUomErrorCode(
+      () =>
+        validateMeasuredCartLine({
+          isWeighable: false,
+          measuredQuantity: '0.350',
+          measurementUnitCode: 'kg',
+        }),
+      'UOM_NOT_WEIGHABLE',
+    )
+  })
+
+  it('refuses non-unit commercial quantity and invalid or missing measurement fields with UOM_MEASUREMENT_INVALID', () => {
+    expectUomErrorCode(
+      () =>
+        validateMeasuredCartLine({
+          isWeighable: true,
+          measuredQuantity: '350',
+          measurementUnitCode: 'g',
+          commercialQuantity: '2',
+          conversionFactor: '0.001',
+        }),
+      'UOM_MEASUREMENT_INVALID',
+    )
+    expectUomErrorCode(
+      () =>
+        validateMeasuredCartLine({
+          isWeighable: true,
+          measuredQuantity: '350',
+          measurementUnitCode: '   ',
+          conversionFactor: '0.001',
+        }),
+      'UOM_MEASUREMENT_INVALID',
+    )
+    expectUomErrorCode(
+      () =>
+        validateMeasuredCartLine({
+          isWeighable: true,
+          measuredQuantity: '350',
+          measurementUnitCode: 'a'.repeat(51),
+          conversionFactor: '0.001',
+        }),
+      'UOM_MEASUREMENT_INVALID',
+    )
+    expectUomErrorCode(
+      () =>
+        validateMeasuredCartLine({
+          isWeighable: true,
+          measuredQuantity: '0',
+          measurementUnitCode: 'kg',
+        }),
+      'UOM_MEASUREMENT_INVALID',
+    )
+  })
+})
+
+describe('refreshCartLineQuantity and stepCartLineQuantity (Wave-2 Slice 2O, T087/T088)', () => {
+  it('computes exact base quantity for cartons and 4dp commercial quantities', () => {
+    const cartons = refreshCartLineQuantity({
+      quantity: '2',
+      conversionFactor: '24',
+      quantityIncrement: '1.0000',
+    })
+    expect(cartons.baseQuantity).toBe('48.000')
+    expect(cartons.baseMills).toBe(BigInt(48000))
+    expect(cartons.measuredQuantity).toBeNull()
+    expect(cartons.measurementUnitCode).toBeNull()
+    expect(cartons.requiredSerialCount).toBeNull()
+    expect(cartons.exceedsAvailability).toBe(false)
+
+    const fractional = refreshCartLineQuantity({
+      quantity: '0.0025',
+      conversionFactor: '400',
+      quantityIncrement: '0.0025',
+    })
+    expect(exactDecimalsEqual(parseExactDecimal(fractional.quantity), parseExactDecimal('0.0025'))).toBe(true)
+    expect(fractional.baseQuantity).toBe('1.000')
+    expect(fractional.baseMills).toBe(BigInt(1000))
+  })
+
+  it('enforces quantityIncrement, wholeBaseUnits, serial counts, availability, and returns', () => {
+    expectUomErrorCode(
+      () =>
+        refreshCartLineQuantity({
+          quantity: '1.5',
+          conversionFactor: '24',
+          quantityIncrement: '1.0000',
+        }),
+      'UOM_QTY_INCREMENT',
+    )
+    expectUomErrorCode(
+      () =>
+        refreshCartLineQuantity({
+          quantity: '0.1',
+          conversionFactor: '24',
+          quantityIncrement: '0.1000',
+          wholeBaseUnits: true,
+        }),
+      'UOM_QTY_NOT_DIVISIBLE',
+    )
+
+    const serials = refreshCartLineQuantity({
+      quantity: '2',
+      conversionFactor: '12',
+      quantityIncrement: '1.0000',
+      trackSerialNumbers: true,
+      availableBaseMills: BigInt(23000),
+    })
+    expect(serials.requiredSerialCount).toBe(24)
+    expect(serials.exceedsAvailability).toBe(true)
+
+    const withinStock = refreshCartLineQuantity({
+      quantity: '2',
+      conversionFactor: '12',
+      quantityIncrement: '1.0000',
+      trackSerialNumbers: true,
+      availableBaseMills: BigInt(24000),
+    })
+    expect(withinStock.requiredSerialCount).toBe(24)
+    expect(withinStock.exceedsAvailability).toBe(false)
+
+    const returned = refreshCartLineQuantity({
+      quantity: '-2',
+      conversionFactor: '24',
+      allowNegative: true,
+    })
+    expect(returned.baseQuantity).toBe('-48.000')
+    expect(returned.baseMills).toBe(BigInt(-48000))
+    expect(returned.exceedsAvailability).toBe(false)
+  })
+
+  it('steps quantities without float drift, returns null at zero, and supports 4dp increments', () => {
+    const returnStep = stepCartLineQuantity({
+      currentQuantity: '-1.100',
+      delta: '1',
+      allowNegative: true,
+    })
+    expect(returnStep).not.toBeNull()
+    if (returnStep) {
+      expect(exactDecimalsEqual(parseExactDecimal(returnStep.quantity), parseExactDecimal('-0.100'))).toBe(true)
+      expect(returnStep.baseQuantity).toBe('-0.100')
+      expect(returnStep.baseMills).toBe(BigInt(-100))
+    }
+
+    expect(stepCartLineQuantity({ currentQuantity: '1', delta: '-1' })).toBeNull()
+    expect(stepCartLineQuantity({ currentQuantity: '-0.100', delta: '0.100', allowNegative: true })).toBeNull()
+
+    const fractionalStep = stepCartLineQuantity({
+      currentQuantity: '0.0025',
+      delta: '0.0025',
+      conversionFactor: '400',
+      quantityIncrement: '0.0025',
+    })
+    expect(fractionalStep).not.toBeNull()
+    if (fractionalStep) {
+      expect(exactDecimalsEqual(parseExactDecimal(fractionalStep.quantity), parseExactDecimal('0.005'))).toBe(true)
+      expect(fractionalStep.baseQuantity).toBe('2.000')
+      expect(fractionalStep.baseMills).toBe(BigInt(2000))
+    }
   })
 })
