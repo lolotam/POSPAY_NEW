@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react'
+import { Badge } from '@/components/pospay/Badge'
 import { toast } from '@/components/ui/toast'
 import { getBusinessTypeLabel, getBusinessTypeIcon } from '@/lib/constants/business-types'
 import { filterSites, type SiteFilter } from '@/lib/account/site-filter'
@@ -45,21 +46,6 @@ interface Site {
 
 /** The filter codes of the site list. The captions are translated. */
 const FILTERS = ['all', 'active', 'free', 'owned'] as const
-
-function getStatusColor(status: string) {
-  switch (status) {
-    case 'active':
-      return { bg: 'bg-green-100', text: 'text-green-700', dot: 'bg-green-500' }
-    case 'trial':
-      return { bg: 'bg-green-100', text: 'text-green-700', dot: 'bg-green-500' }
-    case 'suspended':
-      return { bg: 'bg-red-100', text: 'text-red-700', dot: 'bg-red-500' }
-    case 'past_due':
-      return { bg: 'bg-amber-100', text: 'text-amber-700', dot: 'bg-amber-500' }
-    default:
-      return { bg: 'bg-gray-100 dark:bg-gray-700', text: 'text-gray-700 dark:text-gray-300', dot: 'bg-gray-500' }
-  }
-}
 
 export default function SitesPage() {
   const t = useTranslations('account')
@@ -206,16 +192,16 @@ export default function SitesPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('sites.title')}</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('sites.subtitle')}</p>
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('sites.title')}</h1>
+          <p className="text-pp-sm text-pp-fg-muted mt-1">{t('sites.subtitle')}</p>
         </div>
         <Link
           href="/account/sites/new"
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-5 py-2.5 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors font-medium"
+          className="account-btn-primary"
         >
           <Plus className="w-4 h-4" />
           {t('sites.newSite')}
@@ -223,27 +209,24 @@ export default function SitesPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
           <input
             type="text"
             placeholder={t('sites.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full ps-12 pe-4 py-3 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-md text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+            className="account-input ps-10"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {FILTERS.map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`px-4 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium rounded-md transition-all capitalize ${
-                filter === f
-                  ? 'bg-gray-900 text-white shadow-lg'
-                  : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-              }`}
+              data-active={filter === f ? 'true' : 'false'}
+              className="account-filter-pill capitalize"
             >
               {filterLabels[f]}
             </button>
@@ -253,14 +236,14 @@ export default function SitesPage() {
 
       {/* Sites Grid */}
       {filteredSites.length === 0 ? (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-12 text-center">
-          <div className="w-20 h-20 bg-gradient-to-br from-gray-100 to-gray-200 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <Building2 className="w-10 h-10 text-gray-400" />
+        <div className="account-card p-10 text-center">
+          <div className="w-14 h-14 bg-pp-surface-2 rounded-pp-lg flex items-center justify-center mx-auto mb-3 text-pp-fg-muted">
+            <Building2 className="w-7 h-7" />
           </div>
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
+          <h3 className="text-pp-lg font-semibold text-pp-fg mb-1">
             {sites.length === 0 ? t('sites.emptyTitle') : t('sites.emptySearchTitle')}
           </h3>
-          <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-sm mx-auto">
+          <p className="text-pp-sm text-pp-fg-muted mb-5 max-w-sm mx-auto">
             {sites.length === 0
               ? t('sites.emptyDescription')
               : t('sites.emptySearchDescription')}
@@ -268,7 +251,7 @@ export default function SitesPage() {
           {sites.length === 0 && (
             <Link
               href="/account/sites/new"
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-5 py-2.5 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors font-medium"
+              className="account-btn-primary"
             >
               <Plus className="w-4 h-4" />
               {t('sites.createSite')}
@@ -279,42 +262,47 @@ export default function SitesPage() {
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredSites.map((site) => {
             const BusinessIcon = getBusinessTypeIcon(site.businessType) || Building2
-            const statusColors = site.subscription ? getStatusColor(site.subscription.status) : getStatusColor('active')
+            const statusTone =
+              site.subscription?.status === 'suspended'
+                ? 'danger'
+                : site.subscription?.status === 'past_due'
+                ? 'warning'
+                : 'success'
 
             return (
               <div
                 key={site.id}
-                className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 hover:border-gray-300 hover:shadow-lg transition-all overflow-hidden group"
+                className="account-card hover:border-pp-border-strong transition-colors overflow-hidden group"
               >
-                <div className="p-6">
+                <div className="p-5">
                   <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-gradient-to-br from-gray-100 to-gray-200 rounded-md flex items-center justify-center group-hover:from-gray-200 group-hover:to-gray-300 transition-colors">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-12 h-12 bg-pp-surface-2 border border-pp-border rounded-pp-md flex items-center justify-center shrink-0">
                         {site.logoUrl ? (
                           /* eslint-disable-next-line @next/next/no-img-element */
-                          <img src={site.logoUrl} alt={site.name} className="w-12 h-12 rounded object-cover" />
+                          <img src={site.logoUrl} alt={site.name} className="w-10 h-10 rounded object-cover" />
                         ) : (
-                          <BusinessIcon className="w-7 h-7 text-gray-500 dark:text-gray-400" />
+                          <BusinessIcon className="w-6 h-6 text-pp-fg-soft" />
                         )}
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-semibold text-gray-900 dark:text-white">{site.name}</h3>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="font-semibold text-pp-fg truncate">{site.name}</h3>
                           {site.isOwner && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-xs font-medium rounded">
+                            <Badge tone="warning">
                               <Crown className="w-3 h-3" />
-                            </span>
+                            </Badge>
                           )}
                         </div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">{site.slug}</p>
+                        <p className="text-pp-xs text-pp-fg-muted truncate"><bdi dir="ltr">{site.slug}</bdi></p>
                       </div>
                     </div>
                     <div className="relative">
                       <button
                         onClick={() => setMenuOpen(menuOpen === site.id ? null : site.id)}
-                        className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                        className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-md transition-colors"
                       >
-                        <MoreHorizontal className="w-5 h-5" />
+                        <MoreHorizontal className="w-4 h-4" />
                       </button>
                       {menuOpen === site.id && (
                         <>
@@ -322,13 +310,13 @@ export default function SitesPage() {
                             className="fixed inset-0 z-10"
                             onClick={() => setMenuOpen(null)}
                           />
-                          <div className="absolute end-0 mt-1 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-20">
+                          <div className="absolute end-0 mt-1 w-48 bg-pp-surface rounded-pp-md shadow-pp-md border border-pp-border py-1 z-20">
                             <button
                               onClick={() => {
                                 handleOpen(site.id)
                                 setMenuOpen(null)
                               }}
-                              className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                              className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
                             >
                               <ExternalLink className="w-4 h-4" />
                               {t('sites.openDashboard')}
@@ -338,7 +326,7 @@ export default function SitesPage() {
                                 <Link
                                   href={`/account/subscription/${site.id}`}
                                   onClick={() => setMenuOpen(null)}
-                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
                                 >
                                   <Settings className="w-4 h-4" />
                                   {t('sites.manageSubscription')}
@@ -349,7 +337,7 @@ export default function SitesPage() {
                                 
                                     setMenuOpen(null)
                                   }}
-                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-danger hover:bg-pp-danger-soft"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                   {t('common.deleteSite.title')}
@@ -362,31 +350,28 @@ export default function SitesPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 mb-4">
-                    <span className="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2.5 py-1 rounded">
-                      <BusinessIcon className="w-3.5 h-3.5" />
+                  <div className="flex flex-wrap items-center gap-2 mb-3.5">
+                    <Badge tone="neutral">
+                      <BusinessIcon className="w-3 h-3" />
                       {businessTypeLabels[site.businessType] ?? getBusinessTypeLabel(site.businessType)}
-                    </span>
+                    </Badge>
                     {site.subscription && (
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded ${statusColors.bg} ${statusColors.text}`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${statusColors.dot}`}></span>
+                      <Badge tone={statusTone} dot>
                         {site.subscription.status === 'trial' ? t('sites.freeTrial') : t('sites.standardPlan')}
-                      </span>
+                      </Badge>
                     )}
                   </div>
 
-                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+                  <div className="text-pp-xs text-pp-fg-muted mb-4 account-ledger-num">
                     <span className="capitalize">{roleLabels[site.role] ?? site.role}</span>
-                    <span className="mx-1.5">-</span>
+                    <span className="mx-1.5">·</span>
                     <span>{t('sites.createdOn', { date: new Date(site.createdAt).toLocaleDateString() })}</span>
                   </div>
 
                   <button
                     onClick={() => handleOpen(site.id)}
                     disabled={switching === site.id}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gray-900 text-white rounded-md hover:bg-gray-800 transition-colors disabled:opacity-50 font-medium"
+                    className="account-btn-primary w-full"
                   >
                     {switching === site.id ? (
                       <Loader2 className="w-4 h-4 animate-spin" />

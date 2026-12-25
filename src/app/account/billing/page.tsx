@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { Badge } from '@/components/pospay/Badge'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface BillingData {
@@ -120,18 +121,18 @@ export default function BillingPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('billing.title')}</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('billing.title')}</h1>
+          <p className="text-pp-sm text-pp-fg-muted mt-1">
             {t('billing.subtitle')}
           </p>
         </div>
         <Link
           href="/account/companies/new"
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2 bg-gray-900 dark:bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 transition-colors"
+          className="account-btn-primary"
         >
           <Sparkles className="w-4 h-4" />
           {t('billing.addCompany')}
@@ -141,17 +142,17 @@ export default function BillingPage() {
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-3">
         {/* Yearly Subtotal */}
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
-              <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            </div>
-            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{t('billing.yearlySubtotal')}</span>
+        <div className="account-card p-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <span className="text-pp-sm font-medium text-pp-fg-muted">{t('billing.yearlySubtotal')}</span>
+            <span className="account-icon-box">
+              <CreditCard className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-3xl font-bold text-gray-900 dark:text-white">
+          <p className="text-pp-3xl font-semibold text-pp-fg account-ledger-num">
             {formatCurrencyWithSymbol(billing.summary.subtotal, billing.summary.currency, moneyLocale)}
           </p>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+          <p className="text-pp-xs text-pp-fg-muted mt-2">
             {t('billing.activeCompanies', {
               count: billing.summary.companyCount,
               countText: billing.summary.companyCount,
@@ -160,25 +161,21 @@ export default function BillingPage() {
         </div>
 
         {/* Volume Discount */}
-        <div className={`rounded-2xl border p-6 transition-all ${
-          billing.summary.discountPercent > 0
-            ? 'bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/30 dark:to-emerald-900/30 border-green-200 dark:border-green-700 hover:shadow-lg hover:border-green-300 dark:hover:border-green-600'
-            : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600'
+        <div className={`account-card p-5 ${
+          billing.summary.discountPercent > 0 ? 'border-pp-success/40 bg-pp-success-soft/30' : ''
         }`}>
-          <div className="flex items-center gap-3 mb-4">
-            <div className={`w-10 h-10 rounded-md flex items-center justify-center ${
-              billing.summary.discountPercent > 0 ? 'bg-green-100 dark:bg-green-900/30' : 'bg-gray-100 dark:bg-gray-700'
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <span className="text-pp-sm font-medium text-pp-fg-muted">{t('billing.volumeDiscount')}</span>
+            <span className={`account-icon-box ${
+              billing.summary.discountPercent > 0 ? 'bg-pp-success-soft text-pp-success' : ''
             }`}>
-              <TrendingDown className={`w-5 h-5 ${
-                billing.summary.discountPercent > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400'
-              }`} />
-            </div>
-            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{t('billing.volumeDiscount')}</span>
+              <TrendingDown className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-3xl font-bold text-gray-900 dark:text-white">
+          <p className="text-pp-3xl font-semibold text-pp-fg account-ledger-num">
             {billing.summary.discountPercent > 0 ? `${billing.summary.discountPercent}%` : '0%'}
           </p>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+          <p className="text-pp-xs text-pp-fg-muted mt-2">
             {billing.summary.discountPercent > 0
               ? t('billing.savingPerYear', {
                   amount: formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency, moneyLocale),
@@ -188,230 +185,235 @@ export default function BillingPage() {
         </div>
 
         {/* Yearly Total */}
-        <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-2xl p-6 text-white hover:shadow-lg transition-all">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 bg-white/10 rounded-md flex items-center justify-center">
-              <Receipt className="w-5 h-5 text-white" />
-            </div>
-            <span className="text-sm font-medium text-gray-300">{t('billing.yearlyTotal')}</span>
+        <div className="account-hero-card p-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <span className="account-hero-label account-hero-muted text-pp-sm font-medium">{t('billing.yearlyTotal')}</span>
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-pp-md bg-white/10">
+              <Receipt className="w-4 h-4" />
+            </span>
           </div>
-          <p className="text-3xl font-bold">
+          <p className="text-pp-3xl font-semibold account-ledger-num">
             {formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency, moneyLocale)}
           </p>
-          <p className="text-sm text-gray-400 mt-2">
+          <p className="account-hero-muted text-pp-xs mt-2">
             {t('billing.afterDiscounts')}
           </p>
         </div>
       </div>
 
-      {/* Volume Discount Tiers */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center">
-            <TrendingDown className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('billing.volumeDiscountsTitle')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('billing.volumeDiscountsSubtitle')}</p>
-          </div>
-        </div>
-        <div className="p-6">
-          <div className="flex flex-wrap gap-4">
-            {billing.discountTiers.map((tier, i) => (
-              <div
-                key={i}
-                className={`flex-1 min-w-[160px] p-5 rounded-md border-2 transition-all ${
-                  billing.summary.companyCount >= tier.minCompanies
-                    ? 'bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/30 dark:to-emerald-900/30 border-green-300 dark:border-green-700'
-                    : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
-                }`}
-              >
-                <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                  {t('billing.percentOff', { percent: tier.discount })}
+      {/* Main Asymmetric Split: Subscriptions + Next Payment | Volume Tiers */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] items-start">
+        <div className="space-y-5 min-w-0">
+          {/* Active Subscriptions — Ledger Pro compact rows */}
+          <div className="account-card overflow-hidden">
+            <div className="account-card-header">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="account-icon-box account-icon-box-accent">
+                  <Building2 className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-pp-lg font-semibold text-pp-fg">{t('billing.activeSubscriptions')}</h2>
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    {t('billing.totalSubscriptions', { countText: billing.lineItems.length })}
+                  </p>
                 </div>
-                <div className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                  {t('billing.companiesThreshold', {
-                    count: tier.minCompanies,
-                    countText: tier.minCompanies,
-                  })}
-                </div>
-                {billing.summary.companyCount >= tier.minCompanies && (
-                  <div className="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400 font-medium mt-2 bg-green-100 dark:bg-green-900/30 px-2 py-0.5 rounded-full">
-                    <span className="w-1.5 h-1.5 bg-green-500 rounded-full"></span>
-                    {t('billing.tierActive')}
-                  </div>
-                )}
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
+            </div>
+            <div className="account-ledger-list">
+              {billing.lineItems.map((item) => {
+                const dbPercent = item.dbLimit ? Math.min((item.dbUsed || 0) / item.dbLimit * 100, 100) : 0
+                const filePercent = item.fileLimit ? Math.min((item.fileUsed || 0) / item.fileLimit * 100, 100) : 0
 
-      {/* Active Subscriptions with Mini Storage Bar */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
-            <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('billing.activeSubscriptions')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {t('billing.totalSubscriptions', { countText: billing.lineItems.length })}
-            </p>
-          </div>
-        </div>
-        <div className="divide-y divide-gray-100 dark:divide-gray-700">
-          {billing.lineItems.map((item) => {
-            const dbPercent = item.dbLimit ? Math.min((item.dbUsed || 0) / item.dbLimit * 100, 100) : 0
-            const filePercent = item.fileLimit ? Math.min((item.fileUsed || 0) / item.fileLimit * 100, 100) : 0
-
-            return (
-              <div
-                key={item.tenantId}
-                className="px-6 py-4 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 bg-gray-100 dark:bg-gray-700 rounded-md flex items-center justify-center">
-                      <Building2 className="w-5 h-5 text-gray-500 dark:text-gray-400" />
+                return (
+                  <div key={item.tenantId} className="account-ledger-row">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="account-icon-box">
+                          <Building2 className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-pp-fg truncate">{item.tenantName}</div>
+                          <div className="text-pp-xs text-pp-fg-muted flex items-center gap-2 mt-0.5 flex-wrap">
+                            <span>{item.planName}</span>
+                            {item.status === 'trial' && (
+                              <Badge tone="info">{t('overview.freePlan')}</Badge>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-end shrink-0">
+                        <div className="font-semibold text-pp-fg account-ledger-num">
+                          {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceYearly, item.planCurrency, moneyLocale)}
+                        </div>
+                        <div className="text-pp-xs text-pp-fg-muted">{t('common.perYearCompact')}</div>
+                      </div>
                     </div>
-                    <div>
-                      <div className="font-medium text-gray-900 dark:text-white">{item.tenantName}</div>
-                      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                        {item.planName}
-                        {item.status === 'trial' && (
-                          <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full">
-                            {t('overview.freePlan')}
-                          </span>
+                    {(item.dbLimit || item.fileLimit) && (
+                      <div className="flex gap-4 mt-2.5 ms-12">
+                        {item.dbLimit && (
+                          <div className="flex items-center gap-2 flex-1">
+                            <Database className="w-3.5 h-3.5 text-pp-fg-muted shrink-0" />
+                            <div className="h-1.5 bg-pp-surface-3 rounded-full flex-1 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${dbPercent >= 90 ? 'bg-pp-danger' : dbPercent >= 80 ? 'bg-pp-warning' : 'bg-pp-accent'}`}
+                                style={{ width: `${dbPercent}%` }}
+                              />
+                            </div>
+                            <span className="text-pp-2xs text-pp-fg-muted account-ledger-num">{Math.round(dbPercent)}%</span>
+                          </div>
+                        )}
+                        {item.fileLimit && (
+                          <div className="flex items-center gap-2 flex-1">
+                            <HardDrive className="w-3.5 h-3.5 text-pp-fg-muted shrink-0" />
+                            <div className="h-1.5 bg-pp-surface-3 rounded-full flex-1 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${filePercent >= 90 ? 'bg-pp-danger' : filePercent >= 80 ? 'bg-pp-warning' : 'bg-pp-success'}`}
+                                style={{ width: `${filePercent}%` }}
+                              />
+                            </div>
+                            <span className="text-pp-2xs text-pp-fg-muted account-ledger-num">{Math.round(filePercent)}%</span>
+                          </div>
                         )}
                       </div>
-                    </div>
-                  </div>
-                  <div className="text-end">
-                    <div className="font-semibold text-gray-900 dark:text-white">
-                      {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceYearly, item.planCurrency, moneyLocale)}
-                    </div>
-                    <div className="text-sm text-gray-500 dark:text-gray-400">{t('common.perYearCompact')}</div>
-                  </div>
-                </div>
-                {/* Mini storage bars */}
-                {(item.dbLimit || item.fileLimit) && (
-                  <div className="flex gap-4 ms-14">
-                    {item.dbLimit && (
-                      <div className="flex items-center gap-2 flex-1">
-                        <Database className="w-3 h-3 text-purple-400 dark:text-purple-300" />
-                        <div className="h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full flex-1">
-                          <div
-                            className={`h-full rounded-full ${dbPercent >= 90 ? 'bg-red-500' : dbPercent >= 80 ? 'bg-yellow-500' : 'bg-purple-500'}`}
-                            style={{ width: `${dbPercent}%` }}
-                          />
-                        </div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500">{Math.round(dbPercent)}%</span>
-                      </div>
-                    )}
-                    {item.fileLimit && (
-                      <div className="flex items-center gap-2 flex-1">
-                        <HardDrive className="w-3 h-3 text-green-400 dark:text-green-300" />
-                        <div className="h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full flex-1">
-                          <div
-                            className={`h-full rounded-full ${filePercent >= 90 ? 'bg-red-500' : filePercent >= 80 ? 'bg-yellow-500' : 'bg-green-500'}`}
-                            style={{ width: `${filePercent}%` }}
-                          />
-                        </div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500">{Math.round(filePercent)}%</span>
-                      </div>
                     )}
                   </div>
-                )}
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Next Payment Due Card */}
+          <div className="rounded-pp-lg border border-pp-info/25 bg-pp-info-soft p-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-pp-md bg-pp-surface text-pp-info">
+                <Clock className="w-5 h-5" />
               </div>
-            )
-          })}
+              <div>
+                <h3 className="text-pp-sm font-semibold text-pp-fg">{t('billing.nextPaymentDue')}</h3>
+                <p className="text-pp-xs text-pp-fg-soft mt-0.5">
+                  {billing.summary.total > 0
+                    ? t('billing.amountDueNextPeriod', {
+                        amount: formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency, moneyLocale),
+                      })
+                    : t('billing.noActivePaidSubscriptions')}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Volume Discount Tiers — Context Column */}
+        <div className="account-card overflow-hidden">
+          <div className="account-card-header">
+            <div className="flex items-center gap-3">
+              <span className="account-icon-box">
+                <TrendingDown className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-pp-lg font-semibold text-pp-fg">{t('billing.volumeDiscountsTitle')}</h2>
+                <p className="text-pp-xs text-pp-fg-muted">{t('billing.volumeDiscountsSubtitle')}</p>
+              </div>
+            </div>
+          </div>
+          <div className="p-4 space-y-2.5">
+            {billing.discountTiers.map((tier, i) => {
+              const unlocked = billing.summary.companyCount >= tier.minCompanies
+              return (
+                <div
+                  key={i}
+                  className={`flex items-center justify-between gap-3 rounded-pp-md border p-3.5 transition-colors ${
+                    unlocked
+                      ? 'border-pp-success/40 bg-pp-success-soft/60'
+                      : 'border-pp-border bg-pp-surface-2/60'
+                  }`}
+                >
+                  <div>
+                    <div className="text-pp-lg font-semibold text-pp-fg account-ledger-num">
+                      {t('billing.percentOff', { percent: tier.discount })}
+                    </div>
+                    <div className="text-pp-xs text-pp-fg-muted mt-0.5">
+                      {t('billing.companiesThreshold', {
+                        count: tier.minCompanies,
+                        countText: tier.minCompanies,
+                      })}
+                    </div>
+                  </div>
+                  {unlocked && (
+                    <Badge tone="success" dot>{t('billing.tierActive')}</Badge>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Next Payment Due Card */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-900/30 dark:to-indigo-900/30 border border-blue-200 dark:border-blue-700 rounded-2xl p-6">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center flex-shrink-0">
-            <Clock className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-gray-900 dark:text-white">{t('billing.nextPaymentDue')}</h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-              {billing.summary.total > 0
-                ? t('billing.amountDueNextPeriod', {
-                    amount: formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency, moneyLocale),
-                  })
-                : t('billing.noActivePaidSubscriptions')}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Invoices */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-amber-100 dark:bg-amber-900/30 rounded-md flex items-center justify-center">
-            <Receipt className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('billing.recentInvoices')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('billing.billingHistorySubtitle')}</p>
+      {/* Recent Invoices — Ledger Pro compact table */}
+      <div className="account-card overflow-hidden">
+        <div className="account-card-header">
+          <div className="flex items-center gap-3">
+            <span className="account-icon-box">
+              <Receipt className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-pp-lg font-semibold text-pp-fg">{t('billing.recentInvoices')}</h2>
+              <p className="text-pp-xs text-pp-fg-muted">{t('billing.billingHistorySubtitle')}</p>
+            </div>
           </div>
         </div>
         {billing.recentInvoices.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
-              <Receipt className="w-8 h-8 text-gray-300 dark:text-gray-600" />
+          <div className="p-10 text-center">
+            <div className="w-12 h-12 bg-pp-surface-2 rounded-pp-lg flex items-center justify-center mx-auto mb-3 text-pp-fg-muted">
+              <Receipt className="w-6 h-6" />
             </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('billing.noInvoices')}</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('billing.invoicesWillAppear')}</p>
+            <p className="text-pp-sm text-pp-fg font-medium">{t('billing.noInvoices')}</p>
+            <p className="text-pp-xs text-pp-fg-muted mt-1">{t('billing.invoicesWillAppear')}</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="bg-gray-50 dark:bg-gray-700 border-b border-gray-200 dark:border-gray-700">
-                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.invoice')}</th>
-                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.period')}</th>
-                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.amount')}</th>
-                  <th className="text-start text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.status')}</th>
-                  <th className="text-end text-[11px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3 whitespace-nowrap">{t('billing.table.actions')}</th>
+                <tr className="bg-pp-surface-2 border-b border-pp-border">
+                  <th className="text-start text-pp-2xs font-semibold text-pp-fg-muted uppercase tracking-wider px-4 py-2.5 whitespace-nowrap">{t('billing.table.invoice')}</th>
+                  <th className="text-start text-pp-2xs font-semibold text-pp-fg-muted uppercase tracking-wider px-4 py-2.5 whitespace-nowrap">{t('billing.table.period')}</th>
+                  <th className="text-start text-pp-2xs font-semibold text-pp-fg-muted uppercase tracking-wider px-4 py-2.5 whitespace-nowrap">{t('billing.table.amount')}</th>
+                  <th className="text-start text-pp-2xs font-semibold text-pp-fg-muted uppercase tracking-wider px-4 py-2.5 whitespace-nowrap">{t('billing.table.status')}</th>
+                  <th className="text-end text-pp-2xs font-semibold text-pp-fg-muted uppercase tracking-wider px-4 py-2.5 whitespace-nowrap">{t('billing.table.actions')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody className="divide-y divide-pp-border">
                 {billing.recentInvoices.map((invoice) => (
-                  <tr key={invoice.id} className="hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
-                      <div className="font-medium text-gray-900 dark:text-white"><bdi dir="ltr">{invoice.invoiceNumber}</bdi></div>
+                  <tr key={invoice.id} className="hover:bg-pp-surface-2 transition-colors">
+                    <td className="px-4 py-2.5 text-pp-sm whitespace-nowrap account-ledger-num">
+                      <div className="font-medium text-pp-fg"><bdi dir="ltr">{invoice.invoiceNumber}</bdi></div>
                     </td>
-                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
-                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                        <Calendar className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+                    <td className="px-4 py-2.5 text-pp-sm whitespace-nowrap account-ledger-num">
+                      <div className="flex items-center gap-1.5 text-pp-fg-soft">
+                        <Calendar className="w-3.5 h-3.5 text-pp-fg-muted" />
                         {formatDate(invoice.periodStart)} - {formatDate(invoice.periodEnd)}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
-                      <div className="font-semibold text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-pp-sm whitespace-nowrap account-ledger-num">
+                      <div className="font-semibold text-pp-fg">
                         {formatCurrencyWithSymbol(parseFloat(invoice.total), billing.summary.currency, moneyLocale)}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full ${
+                    <td className="px-4 py-2.5 text-pp-sm whitespace-nowrap">
+                      <Badge
+                        tone={
                           invoice.status === 'paid'
-                            ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
+                            ? 'success'
                             : invoice.status === 'pending'
-                            ? 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400'
-                            : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
-                        }`}
+                            ? 'warning'
+                            : 'neutral'
+                        }
                       >
                         {invoiceStatusLabels[invoice.status] ?? invoice.status}
-                      </span>
+                      </Badge>
                     </td>
-                    <td className="px-6 py-4 text-end text-[12px] md:text-sm whitespace-nowrap">
-                      <button className="inline-flex items-center justify-center gap-1 min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">
-                        <Download className="w-4 h-4" />
+                    <td className="px-4 py-2.5 text-end text-pp-sm whitespace-nowrap">
+                      <button className="inline-flex items-center justify-center gap-1 min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 text-pp-xs font-medium text-pp-fg-soft hover:text-pp-fg transition-colors">
+                        <Download className="w-3.5 h-3.5" />
                         {t('common.download')}
                       </button>
                     </td>

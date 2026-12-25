@@ -21,6 +21,7 @@ import {
   CreditCard
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { Badge } from '@/components/pospay/Badge'
 import { Button } from '@ui-sdk/react/button'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
@@ -352,18 +353,18 @@ function PaymentsContent() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('payments.title')}</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('payments.title')}</h1>
+          <p className="text-pp-sm text-pp-fg-muted mt-1">
             {t('payments.subtitleHeader')}
           </p>
         </div>
         <button
           onClick={() => setShowForm(true)}
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-5 py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-md hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors font-medium"
+          className="account-btn-primary"
         >
           <Plus className="w-4 h-4" />
           {t('payments.submitPayment')}
@@ -371,46 +372,48 @@ function PaymentsContent() {
       </div>
 
       {/* Bank Details Card */}
-      <div className="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded-2xl border border-blue-200 dark:border-blue-800 overflow-hidden">
-        <div className="px-6 py-4 border-b border-blue-200 dark:border-blue-800 flex items-center gap-3">
-          <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/40 rounded-md flex items-center justify-center">
-            <Banknote className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-blue-900 dark:text-blue-100">{t('payments.bankTransferDetails')}</h2>
-            <p className="text-sm text-blue-700 dark:text-blue-300">{t('payments.transferHint')}</p>
+      <div className="account-card overflow-hidden">
+        <div className="account-card-header">
+          <div className="flex items-center gap-3">
+            <span className="account-icon-box bg-pp-info-soft text-pp-info">
+              <Banknote className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-pp-lg font-semibold text-pp-fg">{t('payments.bankTransferDetails')}</h2>
+              <p className="text-pp-xs text-pp-fg-muted">{t('payments.transferHint')}</p>
+            </div>
           </div>
         </div>
-        <div className="p-6">
+        <div className="p-5">
           {bankDetails ? (
             <>
-              <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
-                <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.bankName')}</p>
-                  <p className="text-lg text-blue-900 dark:text-blue-100 font-semibold">{bankDetails.bankName}</p>
+              <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
+                <div className="bg-pp-surface-2 border border-pp-border rounded-pp-md p-3.5">
+                  <p className="text-pp-xs font-medium text-pp-fg-muted mb-1">{t('payments.bankName')}</p>
+                  <p className="text-pp-md text-pp-fg font-semibold">{bankDetails.bankName}</p>
                 </div>
-                <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.accountNumber')}</p>
-                  <p className="text-lg text-blue-900 dark:text-blue-100 font-mono font-semibold"><bdi dir="ltr">{bankDetails.accountNumber}</bdi></p>
+                <div className="bg-pp-surface-2 border border-pp-border rounded-pp-md p-3.5">
+                  <p className="text-pp-xs font-medium text-pp-fg-muted mb-1">{t('payments.accountNumber')}</p>
+                  <p className="text-pp-md text-pp-fg font-mono font-semibold account-ledger-num"><bdi dir="ltr">{bankDetails.accountNumber}</bdi></p>
                 </div>
-                <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.accountName')}</p>
-                  <p className="text-lg text-blue-900 dark:text-blue-100 font-semibold">{bankDetails.accountName}</p>
+                <div className="bg-pp-surface-2 border border-pp-border rounded-pp-md p-3.5">
+                  <p className="text-pp-xs font-medium text-pp-fg-muted mb-1">{t('payments.accountName')}</p>
+                  <p className="text-pp-md text-pp-fg font-semibold">{bankDetails.accountName}</p>
                 </div>
-                <div className="bg-white/60 dark:bg-gray-800/60 rounded-md p-4">
-                  <p className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">{t('payments.branch')}</p>
-                  <p className="text-lg text-blue-900 dark:text-blue-100 font-semibold">{bankDetails.branchName}</p>
+                <div className="bg-pp-surface-2 border border-pp-border rounded-pp-md p-3.5">
+                  <p className="text-pp-xs font-medium text-pp-fg-muted mb-1">{t('payments.branch')}</p>
+                  <p className="text-pp-md text-pp-fg font-semibold">{bankDetails.branchName}</p>
                 </div>
               </div>
               {bankDetails.notes && (
-                <p className="text-sm mt-4 text-blue-700 dark:text-blue-300 bg-blue-100/50 dark:bg-blue-900/30 p-3 rounded-md">
+                <p className="text-pp-xs mt-4 text-pp-info bg-pp-info-soft p-3 rounded-pp-md">
                   {bankDetails.notes}
                 </p>
               )}
             </>
           ) : (
-            <div className="text-center py-6 text-blue-700 dark:text-blue-300">
-              <AlertCircle className="w-8 h-8 mx-auto mb-2 text-blue-400 dark:text-blue-500" />
+            <div className="flex items-center gap-3 rounded-pp-md border border-pp-info/25 bg-pp-info-soft px-4 py-3.5 text-pp-sm text-pp-info">
+              <AlertCircle className="w-5 h-5 shrink-0" />
               <p>{t('payments.bankNotConfigured')}</p>
             </div>
           )}
@@ -658,49 +661,51 @@ function PaymentsContent() {
         </div>
       )}
 
-      {/* Payment History */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center">
-            <FileText className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('payments.historyTitle')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('payments.historyCount', { count: payments.length, countText: payments.length })}</p>
+      {/* Payment History — Ledger Pro compact rows */}
+      <div className="account-card overflow-hidden">
+        <div className="account-card-header">
+          <div className="flex items-center gap-3">
+            <span className="account-icon-box account-icon-box-accent">
+              <FileText className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-pp-lg font-semibold text-pp-fg">{t('payments.historyTitle')}</h2>
+              <p className="text-pp-xs text-pp-fg-muted">{t('payments.historyCount', { count: payments.length, countText: payments.length })}</p>
+            </div>
           </div>
         </div>
         {payments.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
-              <FileText className="w-8 h-8 text-gray-300 dark:text-gray-500" />
+          <div className="p-10 text-center">
+            <div className="w-12 h-12 bg-pp-surface-2 rounded-pp-lg flex items-center justify-center mx-auto mb-3 text-pp-fg-muted">
+              <FileText className="w-6 h-6" />
             </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('payments.noPayments')}</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('payments.noPaymentsHint')}</p>
+            <p className="text-pp-sm text-pp-fg font-medium">{t('payments.noPayments')}</p>
+            <p className="text-pp-xs text-pp-fg-muted mt-1">{t('payments.noPaymentsHint')}</p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+          <div className="account-ledger-list">
             {payments.map((payment) => (
               <div
                 key={payment.id}
-                className="px-6 py-5 flex items-start justify-between hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                className="account-ledger-row flex items-start justify-between gap-3 flex-wrap"
               >
-                <div className="flex items-start gap-4">
-                  <div className={`w-12 h-12 rounded-md flex items-center justify-center ${
-                    payment.isWalletDeposit ? 'bg-blue-100 dark:bg-blue-900/30' : 'bg-gray-100 dark:bg-gray-700'
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className={`account-icon-box ${
+                    payment.isWalletDeposit ? 'bg-pp-info-soft text-pp-info' : ''
                   }`}>
                     {payment.isWalletDeposit ? (
-                      <Wallet className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+                      <Wallet className="w-4 h-4" />
                     ) : (
-                      <Building2 className="w-6 h-6 text-gray-500 dark:text-gray-400" />
+                      <Building2 className="w-4 h-4" />
                     )}
-                  </div>
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-pp-fg truncate">
                       {payment.isWalletDeposit
                         ? t('payments.walletCreditDeposit')
                         : payment.subscription?.tenant?.name || t('payments.unknownCompany')}
                     </p>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                    <p className="text-pp-xs text-pp-fg-muted">
                       {payment.isWalletDeposit
                         ? t('payments.addingFunds')
                         : t('payments.standardPeriod', {
@@ -708,29 +713,29 @@ function PaymentsContent() {
                             countText: payment.periodMonths,
                           })}
                     </p>
-                    <div className="flex items-center gap-4 mt-2 text-sm text-gray-500 dark:text-gray-400">
-                      <span className="flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4" />
+                    <div className="flex items-center gap-3 mt-1.5 text-pp-xs text-pp-fg-muted flex-wrap">
+                      <span className="flex items-center gap-1.5 account-ledger-num">
+                        <Calendar className="w-3.5 h-3.5" />
                         {new Date(payment.depositDate).toLocaleDateString()}
                       </span>
                       {payment.bankReference && (
-                        <span className="font-mono text-xs bg-gray-100 dark:bg-gray-700 dark:text-gray-300 px-2.5 py-1 rounded">
-                          <bdi dir="ltr">{payment.bankReference}</bdi>
-                        </span>
+                        <Badge tone="neutral">
+                          <span className="font-mono"><bdi dir="ltr">{payment.bankReference}</bdi></span>
+                        </Badge>
                       )}
                     </div>
                     {payment.status === 'rejected' && payment.reviewNotes && (
-                      <p className="text-sm text-red-600 dark:text-red-400 mt-2 bg-red-50 dark:bg-red-900/30 px-3 py-2 rounded">
+                      <p className="text-pp-xs text-pp-danger mt-2 bg-pp-danger-soft px-3 py-1.5 rounded-pp-sm">
                         {t('payments.rejectionReason', { notes: payment.reviewNotes })}
                       </p>
                     )}
                   </div>
                 </div>
-                <div className="text-end">
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white">
+                <div className="text-end shrink-0">
+                  <p className="text-pp-md font-semibold text-pp-fg account-ledger-num">
                     {formatCurrencyWithSymbol(Number(payment.amount), payment.currency, moneyLocale)}
                   </p>
-                  <div className="mt-2">
+                  <div className="mt-1.5">
                     {getStatusBadge(payment.status)}
                   </div>
                 </div>

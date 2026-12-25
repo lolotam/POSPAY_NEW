@@ -127,18 +127,18 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('settings.title')}</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">{t('settings.subtitle')}</p>
+        <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('settings.title')}</h1>
+        <p className="text-pp-sm text-pp-fg-muted mt-1">{t('settings.subtitle')}</p>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-6">
+      <div className="flex flex-col lg:flex-row gap-5">
         {/* Tab Navigation */}
-        <div className="lg:w-64 flex-shrink-0">
+        <div className="lg:w-60 flex-shrink-0">
           <nav
-            className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-2 lg:p-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible no-scrollbar"
+            className="account-card p-2 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible no-scrollbar"
             aria-label={t('settings.tabsLabel')}
             role="tablist"
           >
@@ -149,13 +149,13 @@ export default function SettingsPage() {
                 aria-selected={activeTab === tab.id}
                 aria-controls={`panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-shrink-0 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-start gap-2 lg:gap-3 border-0 px-3 lg:px-4 py-2 lg:py-3 rounded-md text-xs lg:text-sm font-medium transition-all lg:w-full ${
+                className={`flex-shrink-0 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-0 items-center justify-start gap-2.5 border-0 px-3.5 py-2 rounded-pp-md text-pp-sm font-medium transition-colors lg:w-full ${
                   activeTab === tab.id
-                    ? 'bg-gray-900 dark:bg-gray-700 text-white shadow-lg hover:bg-gray-900 dark:hover:bg-gray-700'
-                    : 'bg-transparent text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                    ? 'bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover'
+                    : 'bg-transparent text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg'
                 }`}
               >
-                <tab.icon className="w-4 h-4 lg:w-5 lg:h-5" />
+                <tab.icon className="w-4 h-4 shrink-0" />
                 {t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0])}
               </Button>
             ))}
@@ -163,8 +163,8 @@ export default function SettingsPage() {
         </div>
 
         {/* Content */}
-        <div className="flex-1">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="flex-1 min-w-0">
+          <div className="account-card overflow-hidden">
             {activeTab === 'profile' && (
               <div id="panel-profile" role="tabpanel">
                 <ProfileTab profile={profile} onProfileChange={setProfile} />
