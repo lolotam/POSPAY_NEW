@@ -11,12 +11,13 @@ Read the assigned role before making changes. A clone is not permission to start
 - اترك كما هي، بدون ترجمة: أسماء الدوال والمتغيرات، مسارات الملفات، الأوامر، رسائل الأخطاء، وأسماء النماذج.
 - الكود والتعليقات ورسائل الـ commit ووثائق المشروع (`docs/pospay/*.md`) تبقى بالإنجليزية كما هي الآن، إلا إذا طلب المالك غير ذلك.
 
-## خط التسليم (pipeline) — تعليمات المالك، 2026-12-02
+## Unified delivery pipeline (G4 / G8 — 2026-12-25)
 
-- كل محطة في خريطة الطريق تمشي حسب `docs/pospay/PIPELINE.md`: من يستكشف، من يكتب المواصفة، من يكتب الكود والاختبارات، البوابات، المراجعة، والتصليح.
-- الجلسة التي تكلّم المالك هي المنسّق: تكتب الـ briefs، تشغّل البوابات، تراجع، وتعمل الـ commit. المنفّذون (OpenCode وagy وCodex) لا يعملون commit أبداً.
-- مهارات التفويض موجودة في `.claude/skills/` (delegate-skills). المراجعة تكون بـ `--read-only`.
-- لو اختلفت هذه التعليمات مع `docs/pospay/PIPELINE.md`، الوثيقة هي المرجع؛ وأي تغيير فيها يكون بقرار المالك.
+Read the [binding delivery policy](docs/delivery-pipeline.md) before starting. The manager selects and starts Light, Medium or Heavy automatically. Medium and Heavy require an independent test author (distinct model family from the implementer), dual independent cross-family `--read-only` review (default: `GPT-6.2 Sol High` + `Gemini 4 Neon High`; both outside the implementer's model family), and at most three shared review rounds; further rounds need owner approval. GitHub `@codex review` is optional when quota is available and never blocks merge when quota-exhausted if dual independent cross-family review passed. P0/P1 block merge. Track safely deferred P2/P3 in linked GitHub issues.
+
+Managers may merge routine code and docs PRs once applicable CI, required reviews (dual independent cross-family `--read-only` on Medium and Heavy), and real PostgreSQL `18.7` QA gates (where applicable) pass and no hold applies. **Explicit owner approval (`G8`) is ALWAYS required before** manual production deployments, applying production database migrations or cutovers (`PG 16 -> 18`), changing Dokploy/production settings or `autoDeploy`/env vars, secret rotation/disclosure, new spend, or irreversible data destruction.
+
+The [constitution](.specify/memory/constitution.md) prevails on principles not updated by the owner's 2026-12-25 G4/G8 decision (under its "until the owner decides otherwise" Governance clause; a separate `/speckit-constitution` PR will sync `v1.1.1` wording). Preserve the [station workflow](docs/pospay/PIPELINE.md), delegation skills in `.claude/skills/` (`--read-only` reviews), test gates, `pospay` as the sole push remote, and handoff restrictions. Implementers never commit. The lead commits and the PM merges.
 
 ## ui-sdk
 
