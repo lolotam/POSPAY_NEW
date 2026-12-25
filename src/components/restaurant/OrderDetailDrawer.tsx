@@ -18,6 +18,8 @@ import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { OrderSettleDialog } from '@/components/restaurant/OrderSettleDialog'
 import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
 import { RemoveServiceChargeDialog } from '@/components/restaurant/RemoveServiceChargeDialog'
+import { KitchenStationProgress } from './KitchenStationProgress'
+import { deriveOrderStationProgress, hasVisibleStationProgress, type OrderStationProgress } from '@/lib/pos/kitchen-station-progress'
 import {
   DeliveryRefusal,
   isDeliveryDecisionRefusal,
@@ -110,6 +112,7 @@ interface Order extends OrderDocuments {
   outstanding?: string | null
   collection?: StaffCollectionState | null
   paymentVerificationPending?: boolean
+  stationProgress?: OrderStationProgress
   cancellationReason: string | null
   createdAt: string
   updatedAt: string
@@ -189,6 +192,13 @@ export function OrderDetailDrawer({
   const [freshSale,setFreshSale]=useState<string>()
   useEffect(()=>{if(!isOpen)setFreshSale(undefined)},[isOpen])
   const [order, setOrder] = useState<Order | null>(null)
+  const [progressFailureOrderId, setProgressFailureOrderId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!isOpen) {
+      activeRead.current += 1
+      lastVersion.current = null
+    }
+  }, [isOpen])
   const [destination, setDestination] = useState<{ id: string; version: string; value: DeliveryQuoteValue }>()
   const [loading, setLoading] = useState(false)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
@@ -238,8 +248,10 @@ export function OrderDetailDrawer({
         setDeliveryRefusal(null)
       }
       lastVersion.current={id:data.id,updatedAt:data.updatedAt}
+      setProgressFailureOrderId(null)
       setOrder(data)
     } catch (error) {
+      if (read === activeRead.current) setProgressFailureOrderId(orderId)
       console.error('Error fetching order:', error)
       toast.error(t('drawer.loadFailed'))
     } finally {
@@ -288,7 +300,16 @@ export function OrderDetailDrawer({
       && lastVersion.current?.id === previous.id && lastVersion.current.updatedAt === previous.updatedAt) {
       const { updatedAt, tipAmount: savedTipAmount } = saved
       const lineSnapshot = submittedTip === undefined
-        ? { items: saved.items, subtotal: saved.subtotal, taxAmount: saved.taxAmount, total: saved.total }
+        ? {
+            items: saved.items,
+            subtotal: saved.subtotal,
+            taxAmount: saved.taxAmount,
+            total: saved.total,
+            ...(Array.isArray(saved.kitchenOrders) ? { kitchenOrders: saved.kitchenOrders } : {}),
+            stationProgress: saved.stationProgress && typeof saved.stationProgress === 'object'
+              ? saved.stationProgress
+              : undefined,
+          }
         : {}
       lastVersion.current = { id: previous.id, updatedAt }
       setOrder(current => current?.id === previous.id && current.updatedAt === previous.updatedAt
@@ -488,6 +509,16 @@ export function OrderDetailDrawer({
   const settleTotal = hasLinkedInvoice
     ? (outstandingText as string)
     : orderTotal
+  const matchedOrder = order && order.id === orderId ? order : null
+  const progressUnavailable = !!orderId && progressFailureOrderId === orderId
+  const stationProgress = matchedOrder
+    ? (matchedOrder.stationProgress ?? (matchedOrder.kitchenOrders?.length
+      ? deriveOrderStationProgress({
+          ...matchedOrder,
+          kitchenOrders: matchedOrder.kitchenOrders as NonNullable<Parameters<typeof deriveOrderStationProgress>[0]['kitchenOrders']>,
+        })
+      : null))
+    : null
 
   // Complete order (finalize payment) with the tenders the cashier chose (B9).
   async function handleCompleteOrder(tenders: { method: string; amount: string }[]) {
@@ -666,24 +697,24 @@ export function OrderDetailDrawer({
         onClose={onClose}
         title={
           <div className="flex items-center gap-3">
-            <span>{acceptedPublicOrderNumber(order?.orderNo) ? <bdi dir="ltr">{acceptedPublicOrderNumber(order?.orderNo)}</bdi> : t('drawer.title')}</span>
-            {order && (
-              <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
-                {orderStatusLabel(order.status)}
+            <span>{acceptedPublicOrderNumber(matchedOrder?.orderNo) ? <bdi dir="ltr">{acceptedPublicOrderNumber(matchedOrder?.orderNo)}</bdi> : t('drawer.title')}</span>
+            {matchedOrder && (
+              <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[matchedOrder.status]}`}>
+                {orderStatusLabel(matchedOrder.status)}
               </span>
             )}
           </div>
         }
         size="lg"
         footer={
-          order && (order.pendingOfflineActionId ? (
+          matchedOrder && (matchedOrder.pendingOfflineActionId ? (
             <p role="status">{offlinePayment('protected')}</p>
-          ) : order.splitMode ? null : isCompletedWithBalance && mayCollectMoney ? (
+          ) : matchedOrder.splitMode ? null : isCompletedWithBalance && mayCollectMoney ? (
             // B9/R2 (HIGH-1): a table that was completed and still owes money
             // can be collected from the drawer: the balance of its invoice is
             // what the cashier settles.
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {order.canOpenPos && (
+              {matchedOrder.canOpenPos && (
               <LineButton
                 type="button"
                 onClick={() => setShowSettleDialog(true)}
@@ -694,14 +725,14 @@ export function OrderDetailDrawer({
               </LineButton>
               )}
             </div>
-          ) : !isTerminal && order.paid && mayCollectMoney ? (
+          ) : !isTerminal && matchedOrder.paid && mayCollectMoney ? (
             <LineButton className="min-h-11" disabled={processingAction} onClick={()=>handleCompleteOrder([])}>
               {t('finishPaid')}
             </LineButton>
           ) : !isTerminal && mayActOnOrder ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {posPath && order.canOpenPos && <LineButton className="min-h-[44px] min-w-[44px]"
-                onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(order.id))}>
+              {posPath && matchedOrder.canOpenPos && <LineButton className="min-h-[44px] min-w-[44px]"
+                onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(matchedOrder.id))}>
                 {t('openPos')}
               </LineButton>}
               {mayCancelOrder && (
@@ -719,13 +750,13 @@ export function OrderDetailDrawer({
                   <LineButton
                     type="button"
                     onClick={handleCloseOrder}
-                    disabled={processingAction || order.items.length === 0}
+                    disabled={processingAction || matchedOrder.items.length === 0}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-warning text-pp-primary-fg hover:bg-pp-warning/90 active:bg-pp-warning/90 rounded transition-colors disabled:opacity-50"
                   >
                     {processingAction ? t('drawer.processing') : t('drawer.closeOrder')}
                   </LineButton>
                 )}
-                {isClosed && order.canOpenPos && mayCollectMoney && (
+                {isClosed && matchedOrder.canOpenPos && mayCollectMoney && (
                   <LineButton
                     type="button"
                     onClick={() => setShowSettleDialog(true)}
@@ -740,11 +771,22 @@ export function OrderDetailDrawer({
           ) : null)
         }
       >
-        {loading && !order ? (
+        {isOpen && orderId && (!order || order.id !== orderId) ? (
+          progressUnavailable ? (
+            <div className="py-6">
+              <KitchenStationProgress progress={null} statusState="unavailable" />
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-3 h-64">
+              <Loader2 className="animate-spin text-pp-accent" size={32} />
+              <KitchenStationProgress progress={null} statusState="loading" />
+            </div>
+          )
+        ) : loading && !order ? (
           <div className="flex items-center justify-center h-64">
             <Loader2 className="animate-spin text-pp-accent" size={32} />
           </div>
-        ) : order ? (
+        ) : order && (!orderId || order.id === orderId) ? (
           <div className="space-y-6">
             {/* Order Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-pp-surface-2 rounded">
@@ -803,6 +845,13 @@ export function OrderDetailDrawer({
           (order.splitMode||order.status==='open'||order.status==='closed')&&<BillSplitPanel orders key={order.id} orderId={order.id} currency={currency}/>}
         {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
             {isOpen && order.id===orderId && <OrderPrintActions order={order}/>}
+            {isOpen && order.id === orderId && (progressUnavailable || loading || hasVisibleStationProgress(stationProgress)) && (
+              <KitchenStationProgress
+                progress={progressUnavailable || loading ? null : stationProgress}
+                statusState={progressUnavailable ? 'unavailable' : loading ? 'loading' : undefined}
+                orderNo={acceptedPublicOrderNumber(order.orderNo)}
+              />
+            )}
             {/* Order Items */}
             <div>
               <h3 className="text-sm font-semibold text-pp-fg mb-3 flex items-center gap-2">

@@ -1,3 +1,5 @@
+import type { OrderStationProgress } from './kitchen-station-progress'
+
 export const OPEN_ORDER_STALE_MS = 30 * 60 * 1000
 export const OPEN_REGISTER_ORDER_TYPES = ['takeaway', 'delivery', 'drive_through'] as const
 
@@ -8,6 +10,7 @@ export interface OpenRegisterOrder {
   updatedAt: string
   stale: boolean
   blocked: boolean
+  stationProgress?: OrderStationProgress
 }
 
 export function hasPendingRegisterOrderAttempt(orderId: string, hasPending: (billId: string) => boolean) {

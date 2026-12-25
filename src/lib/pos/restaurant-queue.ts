@@ -1,6 +1,7 @@
 import { beginIntent, clearIntent, getPendingAttempt, persistAttempt, restaurantCommandSucceeded } from './checkout-intent'
 import { canParkRegisterOrder, isRegisterOrderCommandPath, requiresDeliveryConfirmation } from './restaurant-open-orders'
 import { isDeliveryDecisionRefusalCode, readRefusalCode } from './refusal'
+import type { OrderProgressInput, OrderStationProgress } from './kitchen-station-progress'
 export interface ConfirmedLine {
   id: string
   quantity: number
@@ -25,6 +26,8 @@ export interface ConfirmedBill {
   discountAmount?: string
   taxAmount?: string
   hasSent?: boolean
+  stationProgress?: OrderStationProgress
+  kitchenOrders?: OrderProgressInput['kitchenOrders']
   // The public order number the server returned with the bill. It only ever
   // travels with a server response; the screen withholds it until the send
   // succeeded and refuses values that fail the strict public rule.

@@ -1,4 +1,26 @@
 {
+  "stationProgress": {
+    "label": "تقدم محطات المطبخ",
+    "orderLabel": "تقدم المطبخ للطلب {orderNo}",
+    "wholeOrderReady": "الطلب جاهز بالكامل",
+    "partiallyReady": "جاهز جزئياً",
+    "status": {
+      "unsent": "لم يُرسل",
+      "pending": "قيد الانتظار",
+      "preparing": "قيد التحضير",
+      "ready": "جاهز",
+      "served": "تم التقديم",
+      "departed": "غادر شاشة المطبخ",
+      "cancelled": "ملغي"
+    },
+    "unsentNotice": "{quantity} لم يُرسل للمطبخ — الطلب غير جاهز بالكامل",
+    "itemCounts": "{done}/{total} جاهز أو مُقدَّم",
+    "stationCount": "{count} أصناف",
+    "stateCount": "{count} {status}",
+    "loading": "جاري تحميل تقدم المحطات...",
+    "unavailable": "تقدم المحطات غير متاح مؤقتاً",
+    "legacyStation": "عام"
+  },
   "serviceCharge": {
     "label": "رسوم الخدمة",
     "removed": "تم إلغاء رسوم الخدمة",

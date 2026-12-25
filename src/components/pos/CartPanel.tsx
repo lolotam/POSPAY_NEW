@@ -24,6 +24,8 @@ import { DeliveryOrderFields, parseDeliveryFee } from './DeliveryOrderFields'
 import { DeliveryQuote, type DeliveryConfirmBody, type DeliveryQuoteValue } from './DeliveryQuote'
 import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
 import { ServiceChargeRow, serviceChargeView } from '@/components/restaurant/ServiceChargeRow'
+import { KitchenStationProgress } from '@/components/restaurant/KitchenStationProgress'
+import { hasVisibleStationProgress, type OrderStationProgress } from '@/lib/pos/kitchen-station-progress'
 import { BUILTIN_REASONS, BUILTIN_REASON_SETS, RESTAURANT_REASONS, restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { Button as KitchenButton } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
@@ -94,6 +96,8 @@ interface CartPanelProps {
   canTakeOrders?: boolean
   /** False when the role of the person may not collect the payment. */
   canCollectPayment?: boolean
+  stationProgress?: OrderStationProgress | null
+  stationProgressStatus?: 'loading' | 'unavailable'
   /**
    * False when the role of the person may not process a return.
    *
@@ -201,6 +205,8 @@ export function CartPanel({
   allowedOrderTypes,
   canTakeOrders = true,
   canCollectPayment = true,
+  stationProgress,
+  stationProgressStatus,
   canProcessReturns,
   tables,
   selectedTableId,
@@ -894,6 +900,15 @@ export function CartPanel({
           </KitchenButton>
         )}
 
+        {!isReturnMode && canTakeOrders && (stationProgressStatus !== undefined || hasVisibleStationProgress(stationProgress)) && (
+          <div className="px-5 pt-3">
+            <KitchenStationProgress
+              progress={stationProgressStatus === 'unavailable' ? null : stationProgress}
+              statusState={stationProgressStatus}
+              compact
+            />
+          </div>
+        )}
         {/* Totals */}
         <div className="px-5 py-4 space-y-2">
           <div className="flex justify-between text-pp-fg-soft">
