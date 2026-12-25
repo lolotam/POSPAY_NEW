@@ -56,6 +56,7 @@ import { splitPartServiceTerms } from '@/lib/pos/split-service'
 import { deliveryFeesMatch } from '@/lib/pos/delivery/calc'
 import { assertNoDeliveryAttempt } from '@/lib/pos/payment-attempts'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { lockKitchenRouting } from '@/lib/pos/kitchen-stations'
 import { deliveryTermsProjection, omitInternalDeliveryEvidence } from '@/lib/pos/delivery/acceptance'
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
 import { syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
@@ -564,7 +565,7 @@ export async function PUT(
               metadata: { branchId: order.branchId, previousDeliveryFee: order.deliveryFee, deliveryFee: fee },
             })
           }
-          const current = await kitchenProjection(db, order, true)
+          const current = await kitchenProjection(db, order, true, true, true)
           const [saved] = await db.update(restaurantOrders).set({
             deliveryFee: fee, deliveryAddress, deliveryPhone, deliveryNotes,
             splitAllocationDigest: digest, updatedAt: nextBillVersion,
@@ -577,7 +578,7 @@ export async function PUT(
           Object.keys(changes).every(k => ['expectedUpdatedAt','orderType','tableId'].includes(k))
         if (order.status !== 'open' && !reassign) refuse('Order is not open', 409)
         await assertUnpaid(db, order)
-        const current = await kitchenProjection(db, order, true)
+        const current = await kitchenProjection(db, order, true, true, true)
         const tableId = changes.tableId === undefined ? (orderType === 'dine_in' ? order.tableId : null) : changes.tableId
         if (!reassign && current.hasSent && (orderType !== order.orderType || tableId !== order.tableId)) refuse('Already sent', 409)
         if (tableId && orderType !== 'dine_in') refuse('Invalid table assignment')
@@ -903,6 +904,11 @@ export async function PUT(
                 'share',
               )
               if (!deliveryPolicyLock.branchFound) refuse('Restaurant order not found', 404)
+            }
+            // Station 5.5 (slot 3a): cancellation withdraws kitchen children
+            // after the routing advisory lock and before the order row (slot 4).
+            if (status === 'cancelled' && visibleRow(scopeOf(session), orderPreview)) {
+              await lockKitchenRouting(tx as unknown as TenantDb, session.user.tenantId, scopeOf(session), [previewBranchId], 'shared')
             }
             // The money of a table belongs to the drawer of the shift that is
             // open: the amount of a bill that is still open may only change
@@ -1303,7 +1309,7 @@ export async function PUT(
             // the rows of the order and the rows of the kitchen are read
             // under the same locks as the write, and nothing is written when
             // the refusal is raised.
-            const current = await kitchenProjection(tenantDb,currentOrder,true)
+            const current = await kitchenProjection(tenantDb,currentOrder,true,true,true)
             if (!mayManageOrders && current.hasSent) {
               refuse('Only the station of the restaurant may cancel an order that was sent to the kitchen',
                 403,'INSUFFICIENT_PERMISSIONS')

@@ -33,23 +33,41 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    deposit funded and a payout of a deposit take it in the same order.
 3a. Kitchen routing advisory keys, ordered by branch UUID within the tenant, after
    applicable branch-bills, delivery-policy (2b) and service locks. Acquire the full
-   set without upgrades. Callers that acquire slot 3a in Slice 1 and Slice 2A:
-   configuration (`PUT /api/branches/[id]/kitchen-stations`) first locks the target
-   `branches` rows `FOR NO KEY UPDATE` in sorted branch-UUID order, then takes the
-   exclusive `kitchen-routing` advisory keys, serializing against a slot 2b
+   set without upgrades. Callers that acquire slot 3a in Slice 1, Slice 2A and
+   Slice 2B: configuration (`PUT /api/branches/[id]/kitchen-stations`) first locks
+   the target `branches` rows `FOR NO KEY UPDATE` in sorted branch-UUID order, then
+   takes the exclusive `kitchen-routing` advisory keys, serializing against a slot 2b
    fallback that locks a parent `branches` row `FOR SHARE` / `FOR UPDATE` while
    staying compatible with `confirmDraft`'s `INSERT INTO restaurant_orders` FK
    `FOR KEY SHARE` lock on `branches(tenant_id, id)`, which resolves the
    `confirmDraft` ↔ station-config lock cycle;
    `GET /api/branches/[id]/kitchen-stations`, `GET /api/kitchen-orders/stations`,
    `POST /api/restaurant-orders/[id]/send` and `confirmDraft` take shared keys
-   (after slot 2b, the delivery-policy lock, when applicable); and
+   (after slot 2b, the delivery-policy lock, when applicable);
    `PUT /api/kitchen-orders/[id]` and `PUT /api/kitchen-orders/[id]/items/[itemId]`
    (via `lockTicket`) take a non-locking branch preview, then the shared slot `3a`
    `lockKitchenRouting`, then slot `4` `restaurant_orders FOR UPDATE` with branch
-   revalidation, then `kitchen_orders`, `kitchen_station_portions` sorted by `id`,
-   `kitchen_order_items` sorted by `id`, and `readiness` inside
-   `ensureLegacyOrderReadiness`/`syncOrderReadiness`. Offline replay, corrections
+   revalidation; `lockTicket` locks all kitchen batches of `parent.order.id` in
+   ascending `id` order, then portions and allocations in ascending `id` order,
+   before `kitchenProjection(freeze=true)` and `readiness` inside
+   `ensureLegacyOrderReadiness`/`syncOrderReadiness`;
+   `PUT`/`DELETE /api/restaurant-orders/[id]/items/[itemId]`: non-locking preview ->
+   slot `1`/`2` -> slot `2b` (when delivery) -> shared slot `3a` -> slot `4`
+   `lockBill` (`restaurant_orders FOR UPDATE`) -> `restaurant_order_items FOR UPDATE`
+   -> `kitchenProjection(freeze=true)` ascending child locks (`kitchen_orders` ->
+   `kitchen_station_portions` -> `kitchen_order_items`, taken before any legacy
+   baseline update) -> `ensureLegacyOrderReadiness` (`readiness`) -> `withdraw`
+   writes -> `syncOrderReadiness`;
+   `PUT /api/restaurant-orders/[id]` (`status === 'cancelled'`): non-locking preview
+   -> slot `1`/`2` -> slot `2b` (when delivery) -> shared slot `3a` -> slot `4`
+   `restaurant_orders FOR UPDATE` -> `kitchenProjection(freeze=true)` ascending child
+   locks (`kitchen_orders` -> `kitchen_station_portions` -> `kitchen_order_items`,
+   taken before any legacy baseline update) -> `withdraw` writes; and
+   `POST /api/kitchen-orders/retractions/[id]/acknowledge`: non-locking preview ->
+   shared slot `3a` -> slot `4` `restaurant_orders FOR UPDATE` (with branch
+   revalidation) -> `kitchen_orders` -> `kitchen_station_portions` sorted by `id` ->
+   `restaurant_order_item_voids FOR UPDATE`; idempotent replays re-authorize current
+   station scope under shared slot `3a` without taking write locks. Offline replay
    and settlement do not acquire slot 3a yet; those are planned for later Station
    022 slices. Revalidate a previewed branch under the original order lock. Lock
    kitchen children in batch, portion, allocation order. Never acquire routing
