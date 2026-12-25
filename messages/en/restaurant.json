@@ -1,4 +1,26 @@
 {
+  "stationProgress": {
+    "label": "Kitchen station progress",
+    "orderLabel": "Kitchen progress for order {orderNo}",
+    "wholeOrderReady": "Whole order ready",
+    "partiallyReady": "Partially ready",
+    "status": {
+      "unsent": "Not sent",
+      "pending": "Pending",
+      "preparing": "Preparing",
+      "ready": "Ready",
+      "served": "Served",
+      "departed": "Left kitchen screen",
+      "cancelled": "Cancelled"
+    },
+    "unsentNotice": "{quantity} unsent — whole order is not ready",
+    "itemCounts": "{done}/{total} ready or served",
+    "stationCount": "{count} items",
+    "stateCount": "{count} {status}",
+    "loading": "Loading station progress...",
+    "unavailable": "Station progress is temporarily unavailable",
+    "legacyStation": "General"
+  },
   "serviceCharge": {
     "label": "Service charge",
     "removed": "Service charge removed",

@@ -1,14 +1,18 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { useLocale, useTranslations } from 'next-intl'
 import type { OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { useAllowedOrderTypes } from '@/hooks/usePermission'
 import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
+import { KitchenStationProgress } from '@/components/restaurant/KitchenStationProgress'
+import { SCOPE_RECONNECTED_EVENT } from '@/lib/websocket/client'
+import { hasVisibleStationProgress } from '@/lib/pos/kitchen-station-progress'
 
 export const openOrderControl = 'min-h-[44px] min-w-[44px] rounded-md border border-pp-border px-3'
+const OPEN_ORDERS_REFRESH_MS = 15000
 
 export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
   branchId: string
@@ -25,34 +29,67 @@ export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{
-    key: string
+    url: string
+    revision: number
     data?: OpenRegisterOrder[]
     hasNext?: boolean
   } | null>(null)
+  const inFlightRef = useRef(false)
   const query = new URLSearchParams({ openRegisterBranchId: branchId, page: String(page), pageSize: '20' })
   if (staleOnly) query.set('staleOnly', 'true')
   const url = '/api/restaurant-orders?' + query
-  const key = url + '#' + revision
-  const current = result?.key === key ? result : null
+  const current = result?.url === url ? result : null
+  const refreshing = open && (!current || current.revision !== revision)
 
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
-    fetch(url, { signal: controller.signal }).then(async response => {
+    inFlightRef.current = true
+    fetch(url, { signal: controller.signal, cache: 'no-store' }).then(async response => {
       if (!response.ok) throw new Error('Open orders unavailable')
       const { data, hasNext } = await response.json()
-      if (!controller.signal.aborted) setResult({ key, data, hasNext })
+      if (!controller.signal.aborted) {
+        inFlightRef.current = false
+        setResult({ url, revision, data, hasNext })
+      }
     }).catch(() => {
-      if (!controller.signal.aborted) setResult({ key })
+      if (!controller.signal.aborted) {
+        inFlightRef.current = false
+        setResult({ url, revision })
+      }
     })
-    return () => controller.abort()
-  }, [open, url, key])
+    return () => {
+      controller.abort()
+      inFlightRef.current = false
+    }
+  }, [open, url, revision])
+
+  useEffect(() => {
+    if (!open) return
+    const refreshWhenIdle = () => {
+      if (!document.hidden && !inFlightRef.current) setRevision(value => value + 1)
+    }
+    const refreshOnReconnect = () => {
+      if (!document.hidden) setRevision(value => value + 1)
+    }
+    const interval = window.setInterval(refreshWhenIdle, OPEN_ORDERS_REFRESH_MS)
+    document.addEventListener('visibilitychange', refreshWhenIdle)
+    window.addEventListener('online', refreshOnReconnect)
+    window.addEventListener(SCOPE_RECONNECTED_EVENT, refreshOnReconnect)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshWhenIdle)
+      window.removeEventListener('online', refreshOnReconnect)
+      window.removeEventListener(SCOPE_RECONNECTED_EVENT, refreshOnReconnect)
+    }
+  }, [open])
 
   return (
     <Dialog open={open} modal onOpenChange={next => {
       if (next) {
         setPage(1)
         setStaleOnly(false)
+        setResult(null)
         setRevision(value => value + 1)
       }
       setOpen(next)
@@ -72,7 +109,7 @@ export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
         {!current && <p role="status">{t('loading')}</p>}
         {current && !current.data && <div>
           <p role="alert">{t('loadFailed')}</p>
-          <Button className={openOrderControl} onClick={() => setRevision(value => value + 1)}>{t('retry')}</Button>
+          <Button className={openOrderControl} onClick={() => { setResult(null); setRevision(value => value + 1) }}>{t('retry')}</Button>
         </div>}
         {current?.data?.length === 0 && <p>{t('empty')}</p>}
         {!!current?.data?.length && <ul className="divide-y divide-pp-border">
@@ -83,6 +120,15 @@ export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
                 <p>{t(order.orderType)}</p>
                 {order.stale && <p className="font-semibold">{t('stale')}</p>}
                 {order.blocked && <p>{t('unavailable')}</p>}
+                {hasVisibleStationProgress(order.stationProgress) && (
+                  <KitchenStationProgress
+                    progress={refreshing ? null : order.stationProgress}
+                    statusState={refreshing ? 'loading' : undefined}
+                    orderNo={order.orderNo}
+                    compact
+                    className="mt-1"
+                  />
+                )}
               </div>
               <Button className={openOrderControl}
                 disabled={resumeDisabled || order.blocked || !allowedOrderTypes.includes(order.orderType as RestaurantOrderType)}

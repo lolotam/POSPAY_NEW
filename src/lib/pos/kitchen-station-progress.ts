@@ -1,4 +1,4 @@
-import { aggregatePreparation, type kitchenProjection } from './restaurant-kitchen'
+import type { kitchenProjection } from './restaurant-kitchen'
 import { onKitchenScreen } from './restaurant-preparation'
 
 type Projection = Awaited<ReturnType<typeof kitchenProjection>>
@@ -6,6 +6,15 @@ type ProjectionBatch = Projection['kitchenOrders'][number]
 type ProjectionItem = ProjectionBatch['items'][number]
 type ProjectionPortion = ProjectionBatch['portions'][number]
 type Preparation = ProjectionItem['status']
+
+function aggregatePreparation(items: { status: Preparation; remainingQuantity: number }[]): Preparation {
+  const live = items.filter(item => item.remainingQuantity && item.status !== 'cancelled')
+  if (!live.length) return 'cancelled'
+  if (live.every(item => item.status === 'served')) return 'served'
+  if (live.every(item => item.status === 'served' || item.status === 'ready')) return 'ready'
+  if (live.every(item => item.status === 'pending')) return 'pending'
+  return 'preparing'
+}
 
 export type KitchenModifier = { id?: string; name: string }
 
@@ -246,5 +255,275 @@ export function buildScopedTicket(
     items,
     portions: batch.portions.map(allowListedPortion),
     ...countItems(items, actionableItems),
+  }
+}
+
+export type OrderPreparationStatus = 'unsent' | 'pending' | 'preparing' | 'ready' | 'served' | 'departed' | 'cancelled'
+export type StationProgressStatus = 'pending' | 'preparing' | 'ready' | 'served' | 'departed' | 'cancelled'
+
+export type StationProgressSummary = {
+  stationId: string | null
+  stationName: string
+  stationNameAr: string
+  status: StationProgressStatus
+  pendingItems: number
+  preparingItems: number
+  readyItems: number
+  servedItems: number
+  totalItems: number
+  activePortionCount: number
+  departedPortionCount: number
+}
+
+export type OrderStationProgress = {
+  status: OrderPreparationStatus
+  wholeOrderReady: boolean
+  partiallyReady: boolean
+  unsentQuantity: number
+  unsentLineCount: number
+  submittedQuantity: number
+  pendingItems: number
+  preparingItems: number
+  readyItems: number
+  servedItems: number
+  hasRoutedStations: boolean
+  stations: StationProgressSummary[]
+}
+
+export function hasVisibleStationProgress(
+  progress: OrderStationProgress | null | undefined,
+): progress is OrderStationProgress {
+  return !!progress && (
+    progress.hasRoutedStations ||
+    progress.submittedQuantity > 0 ||
+    progress.status === 'departed'
+  )
+}
+
+export type OrderProgressInput = {
+  status?: string
+  unsentQuantity?: number
+  items?: readonly { unsentQuantity?: number }[]
+  kitchenOrders?: readonly {
+    routingVersion?: number
+    historical?: boolean
+    leftScreenAt?: Date | string | null
+    portions?: readonly {
+      id: string
+      stationId: string
+      stationName: string
+      stationNameAr: string
+      leftScreenAt?: Date | string | null
+      departureReason?: string | null
+    }[]
+    items?: readonly {
+      stationPortionId?: string | null
+      status: Preparation
+      remainingQuantity?: number
+      quantity?: number
+    }[]
+  }[]
+}
+
+export type StationProgressRefreshGuard = {
+  begin: () => number
+  isLatest: (token: number) => boolean
+  invalidate: () => void
+}
+
+export function createStationProgressRefreshGuard(): StationProgressRefreshGuard {
+  let sequence = 0
+  return {
+    begin: () => ++sequence,
+    isLatest: (token: number) => token === sequence,
+    invalidate: () => { sequence += 1 },
+  }
+}
+
+type ProgressAllocation = { status: Preparation; remainingQuantity: number }
+
+function summarizeStation(
+  base: Pick<StationProgressSummary, 'stationId' | 'stationName' | 'stationNameAr' | 'activePortionCount' | 'departedPortionCount'>,
+  allocations: ProgressAllocation[],
+  emptyStatus: 'cancelled' | 'departed' = 'cancelled',
+): StationProgressSummary {
+  const count = (state: Preparation) => allocations.reduce(
+    (total, item) => total + (item.status === state ? item.remainingQuantity : 0), 0,
+  )
+  const pendingItems = count('pending')
+  const preparingItems = count('preparing')
+  const readyItems = count('ready')
+  const servedItems = count('served')
+  return {
+    ...base,
+    status: allocations.length > 0 ? aggregatePreparation(allocations) : emptyStatus,
+    pendingItems,
+    preparingItems,
+    readyItems,
+    servedItems,
+    totalItems: pendingItems + preparingItems + readyItems + servedItems,
+  }
+}
+
+export function deriveOrderStationProgress(order: OrderProgressInput): OrderStationProgress {
+  const items = order.items ?? []
+  const hasLineUnsent = items.some(line => line.unsentQuantity !== undefined)
+  let unsentQuantity = 0
+  let unsentLineCount = 0
+  if (hasLineUnsent) {
+    for (const line of items) {
+      const quantity = Math.max(0, line.unsentQuantity ?? 0)
+      unsentQuantity += quantity
+      if ((line.unsentQuantity ?? 0) > 0) unsentLineCount += 1
+    }
+  } else {
+    unsentQuantity = Math.max(0, order.unsentQuantity ?? 0)
+    unsentLineCount = unsentQuantity > 0 ? 1 : 0
+  }
+
+  const batches = order.kitchenOrders ?? []
+  const hasRoutedStations = batches.some(
+    batch => batch.routingVersion === 1 || (batch.portions?.length ?? 0) > 0,
+  )
+
+  type StationGroup = {
+    stationId: string
+    stationName: string
+    stationNameAr: string
+    activePortionCount: number
+    departedPortionCount: number
+    allocations: ProgressAllocation[]
+    hasDismissedUnserved: boolean
+  }
+  const groups = new Map<string, StationGroup>()
+  const legacyAllocations: ProgressAllocation[] = []
+  let hasNonCancelledDeparted = false
+
+  for (const batch of batches) {
+    const portions = new Map((batch.portions ?? []).map(portion => [portion.id, portion]))
+    for (const portion of batch.portions ?? []) {
+      const key = portion.stationId.toLowerCase()
+      let group = groups.get(key)
+      if (!group) {
+        group = {
+          stationId: portion.stationId,
+          stationName: portion.stationName,
+          stationNameAr: portion.stationNameAr,
+          activePortionCount: 0,
+          departedPortionCount: 0,
+          allocations: [],
+          hasDismissedUnserved: false,
+        }
+        groups.set(key, group)
+      }
+      if (portion.leftScreenAt == null) group.activePortionCount += 1
+      else group.departedPortionCount += 1
+    }
+    for (const item of batch.items ?? []) {
+      const quantity = Math.max(0, item.remainingQuantity ?? item.quantity ?? 0)
+      if (item.status === 'cancelled' || quantity <= 0) continue
+      const portion = batch.routingVersion !== 0 && item.stationPortionId != null
+        ? portions.get(item.stationPortionId)
+        : undefined
+      if (portion) {
+        const dismissed = portion.leftScreenAt != null &&
+          (portion.departureReason === 'dismissed' || portion.departureReason === 'settled')
+        const group = groups.get(portion.stationId.toLowerCase())
+        if (dismissed && item.status !== 'served') {
+          hasNonCancelledDeparted = true
+          if (group) group.hasDismissedUnserved = true
+          continue
+        }
+        if (group) group.allocations.push({ status: item.status, remainingQuantity: quantity })
+      } else {
+        if ((batch.leftScreenAt != null || batch.historical === true) && item.status !== 'served') {
+          hasNonCancelledDeparted = true
+          continue
+        }
+        legacyAllocations.push({ status: item.status, remainingQuantity: quantity })
+      }
+    }
+  }
+
+  const routedStations = [...groups.values()]
+    .map(group => summarizeStation({
+      stationId: group.stationId,
+      stationName: group.stationName,
+      stationNameAr: group.stationNameAr,
+      activePortionCount: group.activePortionCount,
+      departedPortionCount: group.departedPortionCount,
+    }, group.allocations, group.hasDismissedUnserved ? 'departed' : 'cancelled'))
+    .sort((a, b) =>
+      a.stationName.localeCompare(b.stationName, 'en') ||
+      (a.stationId ?? '').localeCompare(b.stationId ?? ''),
+    )
+  const legacyStation = legacyAllocations.length > 0
+    ? summarizeStation({
+        stationId: null,
+        stationName: 'General',
+        stationNameAr: 'عام',
+        activePortionCount: 0,
+        departedPortionCount: 0,
+      }, legacyAllocations)
+    : null
+  const stations: StationProgressSummary[] = hasRoutedStations
+    ? [...routedStations, ...(legacyStation && legacyStation.totalItems > 0 ? [legacyStation] : [])]
+    : []
+
+  let pendingItems = legacyStation?.pendingItems ?? 0
+  let preparingItems = legacyStation?.preparingItems ?? 0
+  let readyItems = legacyStation?.readyItems ?? 0
+  let servedItems = legacyStation?.servedItems ?? 0
+  for (const station of routedStations) {
+    pendingItems += station.pendingItems
+    preparingItems += station.preparingItems
+    readyItems += station.readyItems
+    servedItems += station.servedItems
+  }
+
+  const submittedQuantity = pendingItems + preparingItems + readyItems + servedItems
+  const outstandingSubmitted = pendingItems + preparingItems
+  let status: OrderPreparationStatus
+  let wholeOrderReady = false
+  let partiallyReady = false
+  if (order.status === 'cancelled') {
+    status = 'cancelled'
+  } else if (submittedQuantity === 0 && batches.length > 0 && unsentQuantity === 0) {
+    status = hasNonCancelledDeparted ? 'departed' : 'cancelled'
+  } else if (submittedQuantity === 0) {
+    status = 'unsent'
+  } else if (outstandingSubmitted === 0 && readyItems === 0 && servedItems > 0) {
+    if (unsentQuantity === 0) {
+      status = 'served'
+    } else {
+      status = 'preparing'
+      partiallyReady = true
+    }
+  } else if (outstandingSubmitted === 0 && readyItems > 0) {
+    if (unsentQuantity === 0) {
+      status = 'ready'
+      wholeOrderReady = true
+    } else {
+      status = 'preparing'
+      partiallyReady = true
+    }
+  } else {
+    partiallyReady = readyItems > 0 || servedItems > 0
+    status = preparingItems > 0 || readyItems > 0 || servedItems > 0 ? 'preparing' : 'pending'
+  }
+
+  return {
+    status,
+    wholeOrderReady,
+    partiallyReady,
+    unsentQuantity,
+    unsentLineCount,
+    submittedQuantity,
+    pendingItems,
+    preparingItems,
+    readyItems,
+    servedItems,
+    hasRoutedStations,
+    stations,
   }
 }

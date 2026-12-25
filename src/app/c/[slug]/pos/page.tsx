@@ -22,6 +22,7 @@ import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersD
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
 import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type FallbackWarning, type RestaurantVersion, type SplitVersionChange, type StationSummary } from '@/lib/pos/restaurant-queue'
+import { createStationProgressRefreshGuard, deriveOrderStationProgress, hasVisibleStationProgress, type OrderStationProgress } from '@/lib/pos/kitchen-station-progress'
 import { publicOrderNumber } from '@/lib/restaurant/customer-display/contracts'
 import { Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react'
 import { CancelOutcomeContext } from '@/components/pos/BillSplitPanel'
@@ -777,6 +778,16 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const [tables, setTables] = useState<RestaurantTable[]>([])
   const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
   const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
+  const refreshVersionGuardRef = useRef(createStationProgressRefreshGuard())
+  const [liveStationProgress, setLiveStationProgress] = useState<{
+    orderId: string
+    billUpdatedAt: string
+    progress?: OrderStationProgress
+    unavailable?: boolean
+  } | null>(null)
+  useEffect(() => {
+    refreshVersionGuardRef.current.invalidate()
+  }, [restaurantOrderId])
   // Store the attempt before sending. Events and async continuations need
   // the same guard as the UI, even before React commits the next render.
   const [cancelAttempt, renderCancelAttempt] = useState<{
@@ -1280,19 +1291,54 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   const refreshRestaurantVersion = useCallback(async () => {
     const current=restaurantQueue.current()
     if(!current || restaurantQueue.pending())return
-    const response=await fetch('/api/restaurant-orders/'+current.id, { cache: 'no-store' })
-    if(!response.ok)return
-    const latest=await response.json()
-    if (current !== restaurantQueue.current()) return
-    if (latest.updatedAt === current.updatedAt) {
-      setRestaurantVersion(review => review?.bill === current && review.latest !== current.updatedAt ? undefined : review)
-    } else if (Date.parse(latest.updatedAt) > Date.parse(current.updatedAt)) {
-      setRestaurantVersion({ bill: current, latest: latest.updatedAt })
-      if(latest.paid && ['open','closed'].includes(latest.status))setRecovery(current.id)
+    const token = refreshVersionGuardRef.current.begin()
+    try {
+      const response=await fetch('/api/restaurant-orders/'+current.id, { cache: 'no-store' })
+      if (!refreshVersionGuardRef.current.isLatest(token) || current !== restaurantQueue.current()) return
+      if(!response.ok){
+        if (refreshVersionGuardRef.current.isLatest(token) && current === restaurantQueue.current()) {
+          setLiveStationProgress({
+            orderId: current.id,
+            billUpdatedAt: current.updatedAt,
+            unavailable: true,
+          })
+        }
+        return
+      }
+      const latest=await response.json()
+      if (!refreshVersionGuardRef.current.isLatest(token) || current !== restaurantQueue.current()) return
+      if (latest.id === current.id && latest.stationProgress && typeof latest.stationProgress === 'object') {
+        setLiveStationProgress({
+          orderId: current.id,
+          billUpdatedAt: current.updatedAt,
+          progress: latest.stationProgress as OrderStationProgress,
+        })
+      } else if (latest.id === current.id) {
+        setLiveStationProgress({
+          orderId: current.id,
+          billUpdatedAt: current.updatedAt,
+          unavailable: true,
+        })
+      }
+      if (latest.updatedAt === current.updatedAt) {
+        setRestaurantVersion(review => review?.bill === current && review.latest !== current.updatedAt ? undefined : review)
+      } else if (Date.parse(latest.updatedAt) > Date.parse(current.updatedAt)) {
+        setRestaurantVersion({ bill: current, latest: latest.updatedAt })
+        if(latest.paid && ['open','closed'].includes(latest.status))setRecovery(current.id)
+      }
+    } catch {
+      if (refreshVersionGuardRef.current.isLatest(token) && current === restaurantQueue.current()) {
+        setLiveStationProgress({
+          orderId: current.id,
+          billUpdatedAt: current.updatedAt,
+          unavailable: true,
+        })
+      }
     }
   }, [restaurantQueue])
   useRealtimeData(refreshRestaurantVersion,
     {entityType:'restaurant-order',enabled:!!restaurantOrderId,refreshOnMount:false,reconcile:true})
+  useRealtimeData(refreshRestaurantVersion, {entityType:'kitchen-order',enabled:!!restaurantOrderId,refreshOnMount:false,reconcile:true})
 
   const addToCartRef = useRef(addToCart)
   useLayoutEffect(() => {
@@ -3421,6 +3467,25 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   } | null>(null)
   const requestedOrder = useRef(false)
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  const liveMatch = confirmedBill && liveStationProgress &&
+    liveStationProgress.orderId === confirmedBill.id &&
+    liveStationProgress.billUpdatedAt === confirmedBill.updatedAt
+    ? liveStationProgress
+    : null
+  const hasKnownKitchenProgress = !!confirmedBill && (
+    !!confirmedBill.hasSent ||
+    hasVisibleStationProgress(confirmedBill.stationProgress) ||
+    (confirmedBill.kitchenOrders?.length ?? 0) > 0 ||
+    !!liveMatch?.progress
+  )
+  const activeStationProgressStatus = liveMatch?.unavailable && hasKnownKitchenProgress
+    ? 'unavailable'
+    : undefined
+  const activeStationProgress = confirmedBill
+    ? (liveMatch?.unavailable
+      ? null
+      : (liveMatch?.progress ?? confirmedBill.stationProgress ?? (confirmedBill.kitchenOrders?.length || confirmedBill.hasSent ? deriveOrderStationProgress(confirmedBill) : null)))
+    : null
   // 021 AC-068: the accepted number the cashier reads out. It comes only from
   // the bill the server answered with; a draft number, a private id or any
   // value the strict public rule refuses is withheld, never substituted.
@@ -3540,6 +3605,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
     }
     try {
       restaurantQueue.hydrate(updated)
+      refreshVersionGuardRef.current.invalidate()
+      setLiveStationProgress(null)
     } catch {
       setServiceChargeRemoval(null)
       refreshServiceChargeRemoval()
@@ -3765,6 +3832,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
       if (attempt && (cancelOrderInFlightRef.current || id !== attempt.orderId ||
           !(Date.parse(order.updatedAt) > Date.parse(attempt.expectedUpdatedAt)))) return
       restaurantQueue.hydrate(order)
+      refreshVersionGuardRef.current.invalidate()
+      setLiveStationProgress(null)
       if (attempt) setCancelAttempt(null)
       setReviewOpen(false)
       setTenders([])
@@ -4993,6 +5062,8 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
                 : undefined}
             restaurantPending={restaurantPending}
             deliveryBill={confirmedBill}
+            stationProgress={activeStationProgress}
+            stationProgressStatus={activeStationProgressStatus}
             onDeliveryChange={fields=>updateRestaurantHeader(fields,()=>{})}
             onConfirmDelivery={confirmRestaurantDelivery}
             serviceLocked={currentBill?.hasSent || allowTableReassignment}

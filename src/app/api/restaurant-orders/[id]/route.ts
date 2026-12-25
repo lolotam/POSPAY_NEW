@@ -57,6 +57,7 @@ import { deliveryFeesMatch } from '@/lib/pos/delivery/calc'
 import { assertNoDeliveryAttempt } from '@/lib/pos/payment-attempts'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
 import { lockKitchenRouting } from '@/lib/pos/kitchen-stations'
+import { deriveOrderStationProgress } from '@/lib/pos/kitchen-station-progress'
 import { deliveryTermsProjection, omitInternalDeliveryEvidence } from '@/lib/pos/delivery/acceptance'
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
 import { syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
@@ -195,6 +196,7 @@ export async function GET(
       const [server]=visibleOrder.serverId?await db.select({name:users.fullName}).from(users)
         .where(and(eq(users.tenantId,session.user.tenantId),eq(users.id,visibleOrder.serverId))):[]
       const projection = await kitchenProjection(db, visibleOrder)
+      const stationProgress = deriveOrderStationProgress(projection)
       const items = projection.items.map(line => ({
         ...line, item: visibleOrder.items.find(row => row.id === line.id)?.item,
       }))
@@ -240,7 +242,7 @@ export async function GET(
         () => DEFAULT_CURRENCY_CODE,
       )
       const { collection, paymentVerificationPending } = await loadStaffCollectionState(db, session, visibleOrder)
-      return NextResponse.json({ ...omitInternalDeliveryEvidence(visibleOrder), ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales"), deliveryTerms: deliveryTermsProjection(visibleOrder, termsCurrency), collection, paymentVerificationPending })
+      return NextResponse.json({ ...omitInternalDeliveryEvidence(visibleOrder), ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales"), deliveryTerms: deliveryTermsProjection(visibleOrder, termsCurrency), collection, paymentVerificationPending, stationProgress })
     })
   } catch (error) {
     if(error instanceof AbortWrite)return error.response

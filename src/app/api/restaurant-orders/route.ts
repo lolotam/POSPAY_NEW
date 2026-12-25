@@ -31,6 +31,7 @@ import { ORDER_TYPE_NOT_ALLOWED } from '@/lib/pos/restaurant-order-type-policy'
 import { canRoleHandleOrderType, canTakeOrderType } from '@/lib/pos/restaurant-order-type-access'
 import { captureServicePolicy, operationalServicePolicy } from '@/lib/pos/restaurant-service-charge'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { deriveOrderStationProgress } from '@/lib/pos/kitchen-station-progress'
 import { deliveryTermsProjection, omitInternalDeliveryEvidence } from '@/lib/pos/delivery/acceptance'
 
 // GET all restaurant orders for the tenant (with pagination)
@@ -169,10 +170,7 @@ export async function GET(request: NextRequest) {
           isNotNull(restaurantBillParts.pendingAttemptKey),
         ))
         const rows = await db.select({
-          id: restaurantOrders.id,
-          orderNo: restaurantOrders.orderNo,
-          orderType: restaurantOrders.orderType,
-          updatedAt: restaurantOrders.updatedAt,
+          order: restaurantOrders,
           stale,
           blocked: sql<boolean>`${restaurantOrders.pendingOfflineActionId} is not null
             or ${restaurantOrders.saleId} is not null or exists (${pendingSplit})`,
@@ -185,7 +183,25 @@ export async function GET(request: NextRequest) {
           staleOnly ? stale : undefined,
         )).orderBy(desc(restaurantOrders.createdAt), desc(restaurantOrders.id))
           .limit(pageSize + 1).offset((page - 1) * pageSize)
-        return NextResponse.json({ data: rows.slice(0, pageSize), hasNext: rows.length > pageSize })
+        const pageRows = rows.slice(0, pageSize)
+        const projected = pageRows.length
+          ? await projectOrders(db, session.user.tenantId, pageRows.map(row => row.order))
+          : []
+        const projectedById = new Map(projected.map(row => [row.id, row]))
+        return NextResponse.json({
+          data: pageRows.map(row => ({
+            id: row.order.id,
+            orderNo: row.order.orderNo,
+            orderType: row.order.orderType,
+            updatedAt: row.order.updatedAt,
+            stale: row.stale,
+            blocked: row.blocked,
+            stationProgress: projectedById.has(row.order.id)
+              ? deriveOrderStationProgress(projectedById.get(row.order.id)!)
+              : undefined,
+          })),
+          hasNext: rows.length > pageSize,
+        })
       })
     }
     const {running}=parsed.data
@@ -307,7 +323,7 @@ export async function GET(request: NextRequest) {
           unsettledPartCount:current.filter(p=>p.unsettled).length}:undefined
         const invoice=invoices.find(row=>row.branchId===order.branchId && (row.orderId===order.id ||
           (!row.orderId && row.id===order.saleId)) && (!order.saleId||order.saleId===row.id))
-        return {...order,splitSummary,serverName:servers.find(u=>u.id===order.serverId)?.name??null,paid:!order.splitMode && !!invoice,saleId:order.splitMode?null:invoice?.id??null}
+        return {...order,splitSummary,serverName:servers.find(u=>u.id===order.serverId)?.name??null,paid:!order.splitMode && !!invoice,saleId:order.splitMode?null:invoice?.id??null,stationProgress:deriveOrderStationProgress(order)}
       })
       if (all) {
         return NextResponse.json(result)
