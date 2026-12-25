@@ -110,7 +110,8 @@ export const createPaymentEntrySchema = z.object({
   partyName: z.string().max(255).optional(),
   paidFromAccountId: optionalUuid,
   paidToAccountId: optionalUuid,
-  modeOfPaymentId: uuidSchema,
+  // Station layaway-cash (R09): a draft of a non-cash receipt may carry no mode.
+  modeOfPaymentId: optionalUuid,
   paidAmount: positiveCurrencySchema,
   receivedAmount: currencyAmountSchema.optional(),
   referenceNo: z.string().max(100).optional(),

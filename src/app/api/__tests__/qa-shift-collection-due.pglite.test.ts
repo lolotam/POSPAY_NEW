@@ -708,9 +708,10 @@ describe('The collection of an invoice uses the money that is really due (PGlite
         partyType: 'customer',
         partyId: CUSTOMER_ID,
         partyName: 'Due Customer',
-        paidFromAccountId: ACCOUNTS.cash,
-        paidToAccountId: ACCOUNTS.receivable,
-        modeOfPaymentId: CASH_METHOD_ID,
+        // R09: customer payment entries are non-cash only; cash receipts go through direct invoice payment.
+        paidFromAccountId: ACCOUNTS.receivable,
+        paidToAccountId: ACCOUNTS.cardBank,
+        modeOfPaymentId: CARD_METHOD_ID,
         paidAmount: '5.000',
         receivedAmount: '5.000',
         references: [
