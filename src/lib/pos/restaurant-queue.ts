@@ -92,8 +92,8 @@ function isStationSummaryRow(row: unknown): row is StationSummary {
   return typeof value.batchId === 'string' && typeof value.stationId === 'string' &&
     typeof value.stationName === 'string' && typeof value.stationNameAr === 'string' &&
     typeof value.stationPortionId === 'string' &&
-    Number.isSafeInteger(value.routingRevision) &&
-    Number.isSafeInteger(value.submittedQuantity) && value.submittedQuantity >= 0
+    typeof value.routingRevision === 'number' && Number.isSafeInteger(value.routingRevision) &&
+    typeof value.submittedQuantity === 'number' && Number.isSafeInteger(value.submittedQuantity) && value.submittedQuantity >= 0
 }
 function isFallbackWarningRow(row: unknown): row is FallbackWarning {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return false

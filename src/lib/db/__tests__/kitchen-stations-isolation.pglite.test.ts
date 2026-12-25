@@ -1,10 +1,10 @@
 /** @jest-environment node */
+import { f, pg } from '@/lib/db/test-support/kitchen-settlement'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { scopeOf } from '@/lib/branches/scope'
 import { lockKitchenRouting } from '@/lib/pos/kitchen-stations'
 import { lockReferences, ReferenceUnavailableError } from '@/lib/validation/tenant-references'
-import { f, pg } from '@/lib/db/test-support/kitchen-settlement'
 import { seedRoutedBranch } from '@/lib/db/test-support/restaurant-fixture'
 import { STATION_WRITES } from '@/lib/db/test-support/app-user-grant-expectations'
 

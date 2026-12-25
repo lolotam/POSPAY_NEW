@@ -249,16 +249,11 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
         isDefault: true,
         isActive: true,
       })
-      await tx.insert(schema.branches).values({
-        id: BRANCH_SALON,
-        tenantId: TENANT_ID,
-        activityId: ACT_SALON,
-        name: 'Salon branch',
-        code: 'BR-S',
-        isDefault: true,
-        isActive: true,
-        timezone: 'Asia/Kuwait',
-      })
+      // Insert only columns present at the 0157 boundary (plus 0168 already applied above).
+      await tx.execute(historicalSql`
+        INSERT INTO branches (id, tenant_id, activity_id, name, code, is_default, is_active, timezone)
+        VALUES (${BRANCH_SALON}, ${TENANT_ID}, ${ACT_SALON}, 'Salon branch', 'BR-S', true, true, 'Asia/Kuwait')
+      `)
       await tx.insert(schema.warehouses).values({
         id: WH_SALON,
         tenantId: TENANT_ID,

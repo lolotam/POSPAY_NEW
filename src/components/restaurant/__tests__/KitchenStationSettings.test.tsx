@@ -1,5 +1,5 @@
 import { createAgent } from '@ui-sdk/react/agent'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { KitchenStationSettings } from '../KitchenStationSettings'
 
@@ -17,11 +17,30 @@ const data = {
   catalogue: [{ kind: 'item', id: 'tea', name: 'Tea', isActive: true, effectiveId: 'g', fallback: true }],
 }
 const ok = { ok: true, json: async () => data }
+beforeAll(() => {
+  HTMLElement.prototype.showPopover = function () {}
+  HTMLElement.prototype.hidePopover = function () {}
+  Element.prototype.scrollIntoView = function () {}
+  HTMLElement.prototype.checkVisibility = function () {
+    return !this.closest('[hidden]') && getComputedStyle(this).display !== 'none'
+  }
+  Element.prototype.getClientRects = () => [] as unknown as DOMRectList
+  document.elementFromPoint = () => null
+  document.elementsFromPoint = () => []
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+})
 beforeEach(() => {
   mockConfigure = true
   global.fetch = fetcher.mockReset().mockResolvedValue(ok)
 })
-afterEach(() => { global.fetch = original })
+afterEach(() => {
+  global.fetch = original
+  cleanup()
+})
 
 it('withholds reads and drops protected controls on revocation or disconnect', async () => {
   mockConfigure = false
@@ -45,10 +64,15 @@ it('withholds reads and drops protected controls on revocation or disconnect', a
 it('keeps bilingual edits after a conflict until explicit reload', async () => {
   renderWithIntl(<KitchenStationSettings branchId="a"/>)
   const input = await screen.findByLabelText('English name')
-  expect(agent.snapshot().map(entry => entry.label)).toContain('English name')
+  expect(agent.snapshot().filter(entry => !entry.offPage && entry.component !== 'more').map(entry => entry.label)).toContain('English name')
+  let applying!: ReturnType<typeof agent.act>
   await act(async () => {
-    expect((await agent.act({ steps: [{ ref: 'English name', action: 'setValue', args: ['Grill'] }] })).ok).toBe(true)
+    applying = agent.act({ steps: [{ ref: 'English name', action: 'setValue', args: ['Grill'] }] })
   })
+  const result = await applying
+  if (!result.ok) throw new Error(result.error?.message ?? 'agent.act failed')
+  expect(result.ok).toBe(true)
+  await waitFor(() => expect(input).toHaveValue('Grill'))
   fireEvent.input(screen.getByLabelText('Arabic name'), { target: { value: 'مشويات' } })
   fetcher.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ code: 'KITCHEN_STATION_CHANGED' }) })
   fireEvent.click(screen.getByRole('button', { name: 'Add station' }))

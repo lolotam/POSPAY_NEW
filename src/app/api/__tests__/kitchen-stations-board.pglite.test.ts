@@ -1278,12 +1278,13 @@ describe('kitchen station board reads (T040 / US3)', () => {
     await setActor(f.cashier, { role: 'chef', mode: 'company', isOwner: false, loadPermissions: true })
 
     const future = new Date(Date.now() + 60000).toISOString()
-    for (const params of [
+    const badQueries: Array<Record<string, string>> = [
       { updatedSince: future, branchId: f.b1.branchId },
       { departedSince: future, branchId: f.b1.branchId },
       { updatedSince: future, branchId: branch.branchId, stationId: stations.grill },
       { departedSince: future, branchId: branch.branchId, stationId: stations.grill },
-    ]) {
+    ]
+    for (const params of badQueries) {
       const res = await getBoard(params)
       expect(res.status).toBe(404)
       expect(await res.json()).toMatchObject({ code: 'KITCHEN_STATION_NOT_FOUND' })

@@ -108,8 +108,8 @@ BEGIN
     IF version <> 1 THEN RAISE check_violation USING MESSAGE='Legacy batch'; END IF;
   ELSIF (version=1) <> (NEW.station_portion_id IS NOT NULL) OR (version=1 AND NEW.submitted_quantity IS NULL) THEN
     RAISE check_violation USING MESSAGE='Invalid allocation membership';
-  ELSIF version=1 AND NOT EXISTS (SELECT FROM restaurant_order_items WHERE tenant_id=NEW.tenant_id
-    AND id=NEW.restaurant_order_item_id AND order_id=parent_id) THEN
+  ELSIF NOT EXISTS (SELECT FROM restaurant_order_items WHERE tenant_id=NEW.tenant_id
+    AND id=NEW.restaurant_order_item_id AND (version <> 1 OR order_id=parent_id)) THEN
     RAISE foreign_key_violation USING MESSAGE='Allocation outside order';
   ELSIF TG_OP='UPDATE' AND (OLD.station_portion_id,OLD.kitchen_order_id,OLD.tenant_id,OLD.restaurant_order_item_id)
     IS DISTINCT FROM (NEW.station_portion_id,NEW.kitchen_order_id,NEW.tenant_id,NEW.restaurant_order_item_id) THEN
