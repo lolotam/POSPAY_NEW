@@ -16,7 +16,11 @@ import {
 } from '@/lib/db/schema'
 import { legacyGeneral, groupDestinations, loadRoutingContext, KitchenRoutingError,
   type RoutableLine } from './kitchen-routing'
-import { buildScopedTicket, sanitizeKitchenModifiers, type KitchenModifier } from './kitchen-station-progress'
+import {
+  aggregateBatchPreparation, buildScopedTicket, isPortionActive, isPortionLive, portionDepartureReason,
+  sanitizeKitchenModifiers, type KitchenModifier, type ScopedKitchenTicket,
+} from './kitchen-station-progress'
+import { lockKitchenRouting } from './kitchen-stations'
 export { sanitizeKitchenModifiers, type KitchenModifier }
 import { type Bill, nextBillVersion, refuse } from './restaurant-bill'
 import { omitInternalDeliveryEvidence } from './delivery/acceptance'
@@ -52,7 +56,7 @@ function visibleTicket(tenantId:string) {
 
 // The caller holds the parent lock for every mutation. Reads compute the same
 // legacy carrier without changing history or taking a write lock.
-export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: string, orders: T[], freeze = false, strict = freeze, activeOnly = false) {
+export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: string, orders: T[], freeze = false, strict = freeze, activeOnly = false, allowRouted = false) {
   if (!orders.length) return []
   const ids = orders.map(order => order.id)
   const rows = await db.select().from(lines).where(and(eq(lines.tenantId, tenantId), matchesIds(lines.orderId, ids)))
@@ -83,7 +87,7 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
     createdAt: kitchenOrders.createdAt, updatedAt: kitchenOrders.updatedAt,
   }).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId),
     matchesIds(kitchenOrders.restaurantOrderId, ids), includeTicket)).orderBy(asc(kitchenOrders.createdAt), asc(kitchenOrders.id))
-  if (freeze && headers.some(header => header.routingVersion !== 0)) {
+  if (freeze && !allowRouted && headers.some(header => header.routingVersion !== 0)) {
     refuse('Station context required', 409, 'KITCHEN_STATION_MISMATCH')
   }
   const work = await db.select({ line: kitchenOrderItems, orderId: kitchenOrders.restaurantOrderId }).from(kitchenOrderItems)
@@ -176,8 +180,8 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
   })
 }
 
-export async function kitchenProjection(db: TenantDb, order: Bill, freeze = false, strict = freeze) {
-  return (await projectOrders(db, order.tenantId, [order], freeze, strict))[0]
+export async function kitchenProjection(db: TenantDb, order: Bill, freeze = false, strict = freeze, allowRouted = false) {
+  return (await projectOrders(db, order.tenantId, [order], freeze, strict, false, allowRouted))[0]
 }
 
 export async function legacyGeneralForOrder(db: TenantDb, tenantId: string, scope: BranchScope, id: string) {
@@ -311,6 +315,14 @@ export async function validateReason(db: TenantDb, tenantId: string, reason?: st
 
 type Projection = Awaited<ReturnType<typeof kitchenProjection>>
 
+export type KitchenWriteScope = { stationId?: string; allStations?: boolean }
+export type ResolvedKitchenWriteScope = {
+  stationId?: string
+  allStations: boolean
+  portionId?: string
+  portion?: Projection['kitchenOrders'][number]['portions'][number]
+}
+
 export async function withdraw(db: TenantDb, order: Projection, line: Projection['items'][number],
   quantity: number, context: { userId: string; openingId: string | null; reason?: string; correctionId: string; at: Date }) {
   const { tenantId, branchId } = order
@@ -388,32 +400,182 @@ export function ticketState(order: TicketOrder, batch: TicketBatch) {
     active: onKitchenScreen(batch) && order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled' }
 }
 
-export async function lockTicket(db:TenantDb,tenantId:string,scope:BranchScope,id:string) {
-  const [parent] = await db.select({order:restaurantOrders}).from(restaurantOrders)
-    .innerJoin(kitchenOrders,and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,restaurantOrders.id)))
-    .where(and(eq(restaurantOrders.tenantId,tenantId),eq(kitchenOrders.id,id),branchFilter(scope,restaurantOrders.branchId)))
-    .for('update',{of:restaurantOrders})
-  if (!parent) refuse('Ticket not found',404)
-  requireBranchAccess(scope,parent.order.branchId)
-  if (parent.order.tenantId !== tenantId) refuse('Ticket not found',404)
-  await db.select({id:kitchenOrders.id}).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.id,id),
-    eq(kitchenOrders.restaurantOrderId,parent.order.id))).for('update')
-  await db.select({id:kitchenOrderItems.id}).from(kitchenOrderItems).where(and(eq(kitchenOrderItems.tenantId,tenantId),
-    eq(kitchenOrderItems.kitchenOrderId,id))).orderBy(asc(kitchenOrderItems.id)).for('update')
-  const order = await kitchenProjection(db,parent.order,parent.order.status!=="completed",true)
-  const batch = order.kitchenOrders.find(header=>header.id===id)
-  if (!batch) refuse('Ticket not found',404)
-  if (batch.routingVersion !== 0) refuse('Station context required',409,'KITCHEN_STATION_MISMATCH')
-  return {order,batch,ticket:ticketState(order,batch)}
+export async function lockTicket(db: TenantDb, tenantId: string, scope: BranchScope, id: string,
+  writeScope?: KitchenWriteScope & { itemId?: string }): Promise<{
+    order: Projection
+    batch: Projection['kitchenOrders'][number]
+    ticket: ReturnType<typeof ticketState> | ScopedKitchenTicket
+    writeScope: ResolvedKitchenWriteScope
+  }> {
+  if (writeScope?.stationId !== undefined && writeScope?.allStations === true) {
+    refuse('KITCHEN_STATION_ASSIGNMENT_INVALID', 400, 'KITCHEN_STATION_ASSIGNMENT_INVALID')
+  }
+  const [preview] = await db.select({ branchId: restaurantOrders.branchId }).from(restaurantOrders)
+    .innerJoin(kitchenOrders, and(eq(kitchenOrders.tenantId, tenantId), eq(kitchenOrders.restaurantOrderId, restaurantOrders.id)))
+    .where(and(eq(restaurantOrders.tenantId, tenantId), eq(kitchenOrders.id, id),
+      branchFilter(scope, restaurantOrders.branchId)))
+  if (!preview) refuse('Ticket not found', 404)
+  const routingStates = await lockKitchenRouting(db, tenantId, scope, [preview.branchId], 'shared')
+  const routingState = routingStates.get(preview.branchId.toLowerCase())
+  const [parent] = await db.select({ order: restaurantOrders }).from(restaurantOrders)
+    .innerJoin(kitchenOrders, and(eq(kitchenOrders.tenantId, tenantId), eq(kitchenOrders.restaurantOrderId, restaurantOrders.id)))
+    .where(and(eq(restaurantOrders.tenantId, tenantId), eq(kitchenOrders.id, id),
+      branchFilter(scope, restaurantOrders.branchId)))
+    .for('update', { of: restaurantOrders })
+  if (!parent) refuse('Ticket not found', 404)
+  requireBranchAccess(scope, parent.order.branchId)
+  if (parent.order.tenantId !== tenantId) refuse('Ticket not found', 404)
+  if (parent.order.branchId.toLowerCase() !== preview.branchId.toLowerCase()) refuse('Ticket changed', 409)
+  await db.select({ id: kitchenOrders.id }).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId), eq(kitchenOrders.id, id),
+    eq(kitchenOrders.restaurantOrderId, parent.order.id))).for('update')
+  await db.select({ id: kitchenStationPortions.id }).from(kitchenStationPortions).where(and(
+    eq(kitchenStationPortions.tenantId, tenantId), eq(kitchenStationPortions.kitchenOrderId, id)))
+    .orderBy(asc(kitchenStationPortions.id)).for('update')
+  await db.select({ id: kitchenOrderItems.id }).from(kitchenOrderItems).where(and(eq(kitchenOrderItems.tenantId, tenantId),
+    eq(kitchenOrderItems.kitchenOrderId, id))).orderBy(asc(kitchenOrderItems.id)).for('update')
+  const order = await kitchenProjection(db, parent.order, parent.order.status !== 'completed', true, true)
+  const batch = order.kitchenOrders.find(header => header.id === id)
+  if (!batch) refuse('Ticket not found', 404)
+  const normalizedStationId = writeScope?.stationId?.toLowerCase()
+  const writeItemId = writeScope?.itemId
+  if (batch.routingVersion === 0) {
+    if (normalizedStationId !== undefined) {
+      const [station] = await db.select({
+        id: kitchenStations.id, isActive: kitchenStations.isActive, isGeneral: kitchenStations.isGeneral,
+      }).from(kitchenStations).where(and(eq(kitchenStations.tenantId, tenantId),
+        eq(kitchenStations.branchId, order.branchId), eq(kitchenStations.id, normalizedStationId)))
+      if (!station) refuse('Kitchen station not found', 404, 'KITCHEN_STATION_NOT_FOUND')
+      if (writeItemId !== undefined && !batch.items.some(line => line.id === writeItemId)) {
+        refuse('Allocation not found', 404)
+      }
+      if (!station.isActive) refuse('Kitchen station inactive', 409, 'KITCHEN_STATION_INACTIVE')
+      if (!(station.isGeneral && routingState?.enabled)) {
+        refuse('Station context required', 409, 'KITCHEN_STATION_MISMATCH')
+      }
+      return { order, batch, ticket: ticketState(order, batch),
+        writeScope: { stationId: station.id, allStations: false } }
+    }
+    return { order, batch, ticket: ticketState(order, batch),
+      writeScope: { allStations: writeScope?.allStations === true } }
+  }
+  if (batch.routingVersion === 1) {
+    if (normalizedStationId !== undefined) {
+      const [station] = await db.select({ id: kitchenStations.id, isActive: kitchenStations.isActive })
+        .from(kitchenStations).where(and(eq(kitchenStations.tenantId, tenantId),
+          eq(kitchenStations.branchId, order.branchId), eq(kitchenStations.id, normalizedStationId)))
+      if (!station) refuse('Kitchen station not found', 404, 'KITCHEN_STATION_NOT_FOUND')
+      const portion = batch.portions.find(candidate => candidate.stationId.toLowerCase() === normalizedStationId)
+      const item = writeItemId !== undefined ? batch.items.find(line => line.id === writeItemId) : undefined
+      if (writeItemId !== undefined && !item) refuse('Allocation not found', 404)
+      if (!portion) {
+        if (!station.isActive) refuse('Kitchen station inactive', 409, 'KITCHEN_STATION_INACTIVE')
+        refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+      }
+      if (writeItemId !== undefined && item!.stationPortionId !== portion.id) {
+        refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+      }
+      if (isPortionLive(portion) && !station.isActive) {
+        refuse('Kitchen station inactive', 409, 'KITCHEN_STATION_INACTIVE')
+      }
+      const scoped = buildScopedTicket(order, batch, { stationId: station.id })
+      if (!scoped) refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+      return { order, batch, ticket: scoped,
+        writeScope: { stationId: station.id, allStations: false, portionId: portion.id, portion } }
+    }
+    if (writeScope?.allStations === true) {
+      let resolvedPortion: ResolvedKitchenWriteScope['portion']
+      if (writeItemId !== undefined) {
+        const item = batch.items.find(line => line.id === writeItemId)
+        if (!item) refuse('Allocation not found', 404)
+        const portion = batch.portions.find(candidate => candidate.id === item.stationPortionId)
+        if (!portion) refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+        resolvedPortion = portion
+        if (isPortionLive(portion)) {
+          const [station] = await db.select({ id: kitchenStations.id, isActive: kitchenStations.isActive })
+            .from(kitchenStations).where(and(eq(kitchenStations.tenantId, tenantId),
+              eq(kitchenStations.branchId, order.branchId), eq(kitchenStations.id, portion.stationId)))
+          if (!station?.isActive) refuse('Kitchen station inactive', 409, 'KITCHEN_STATION_INACTIVE')
+        }
+      } else {
+        const liveStationIds = [...new Set(batch.portions.filter(isPortionLive).map(portion => portion.stationId))]
+        if (liveStationIds.length > 0) {
+          const stationRows = await db.select({ id: kitchenStations.id, isActive: kitchenStations.isActive })
+            .from(kitchenStations).where(and(eq(kitchenStations.tenantId, tenantId),
+              eq(kitchenStations.branchId, order.branchId), inArray(kitchenStations.id, liveStationIds)))
+          if (stationRows.length < liveStationIds.length || stationRows.some(row => !row.isActive)) {
+            refuse('Kitchen station inactive', 409, 'KITCHEN_STATION_INACTIVE')
+          }
+        }
+      }
+      const scoped = resolvedPortion
+        ? buildScopedTicket(order, batch, { stationId: resolvedPortion.stationId })
+        : buildScopedTicket(order, batch)
+      if (!scoped) refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+      return { order, batch, ticket: scoped,
+        writeScope: resolvedPortion
+          ? { allStations: true, portionId: resolvedPortion.id, portion: resolvedPortion }
+          : { allStations: true } }
+    }
+  }
+  if (batch.routingVersion === 1 && writeItemId !== undefined && !batch.items.some(line => line.id === writeItemId)) {
+    refuse('Allocation not found', 404)
+  }
+  refuse('Station context required', 409, 'KITCHEN_STATION_MISMATCH')
 }
 
-export async function refreshTicket(db:TenantDb,order:Projection,batch:Projection['kitchenOrders'][number]) {
-  const state = ticketState(order,batch)
-  const at = new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
-  const [saved] = await db.update(kitchenOrders).set({status:state.status,updatedAt:at,
-    leftScreenAt:state.active ? null : batch.leftScreenAt ?? at})
-    .where(and(eq(kitchenOrders.tenantId,order.tenantId),eq(kitchenOrders.restaurantOrderId,order.id),eq(kitchenOrders.id,batch.id))).returning()
-  return {...state,...saved}
+export async function refreshTicket(db: TenantDb, order: Projection, batch: Projection['kitchenOrders'][number],
+  options?: { portionIds?: readonly string[]; stationId?: string }) {
+  if (batch.routingVersion === 0) {
+    const state = ticketState(order, batch)
+    const at = new Date(Math.max(Date.now(), batch.updatedAt.getTime() + 1))
+    const [saved] = await db.update(kitchenOrders).set({ status: state.status, updatedAt: at,
+      leftScreenAt: state.active ? null : batch.leftScreenAt ?? at })
+      .where(and(eq(kitchenOrders.tenantId, order.tenantId), eq(kitchenOrders.restaurantOrderId, order.id),
+        eq(kitchenOrders.id, batch.id))).returning()
+    return { ...state, ...saved }
+  }
+  const targetIds = options?.portionIds ? new Set(options.portionIds) : null
+  const targets = targetIds ? batch.portions.filter(portion => targetIds.has(portion.id)) : batch.portions
+  const at = new Date(Math.max(Date.now(), batch.updatedAt.getTime() + 1,
+    ...batch.portions.map(portion => portion.updatedAt.getTime() + 1)))
+  for (const portion of targets) {
+    const portionItems = batch.items.filter(item => item.stationPortionId === portion.id)
+    const portionStatus = aggregatePreparation(portionItems)
+    const reason = portionDepartureReason(portionStatus)
+    const [saved] = await db.update(kitchenStationPortions).set({
+      updatedAt: at,
+      ...(portion.leftScreenAt === null && reason !== null
+        ? { leftScreenAt: at, departureReason: reason } : {}),
+    }).where(and(
+      eq(kitchenStationPortions.tenantId, order.tenantId),
+      eq(kitchenStationPortions.restaurantOrderId, order.id),
+      eq(kitchenStationPortions.kitchenOrderId, batch.id),
+      eq(kitchenStationPortions.id, portion.id),
+    )).returning({
+      leftScreenAt: kitchenStationPortions.leftScreenAt,
+      departureReason: kitchenStationPortions.departureReason,
+      updatedAt: kitchenStationPortions.updatedAt,
+    })
+    if (saved) {
+      portion.leftScreenAt = saved.leftScreenAt
+      portion.departureReason = saved.departureReason
+      portion.updatedAt = saved.updatedAt
+    }
+  }
+  const allDeparted = batch.portions.length > 0 && batch.portions.every(portion => portion.leftScreenAt !== null)
+  const batchStatus = aggregateBatchPreparation(batch)
+  const [saved] = await db.update(kitchenOrders).set({
+    status: batchStatus,
+    updatedAt: at,
+    leftScreenAt: allDeparted ? (batch.leftScreenAt ?? at) : batch.leftScreenAt,
+  }).where(and(eq(kitchenOrders.tenantId, order.tenantId), eq(kitchenOrders.restaurantOrderId, order.id),
+    eq(kitchenOrders.id, batch.id))).returning()
+  batch.status = saved.status
+  batch.updatedAt = saved.updatedAt
+  batch.leftScreenAt = saved.leftScreenAt
+  const confirmed = buildScopedTicket(order, batch, { stationId: options?.stationId })
+  if (!confirmed) refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+  return confirmed
 }
 
 // Called only inside the transaction recording payment. Earlier dine-in
@@ -601,11 +763,25 @@ export async function prepareLine(db:TenantDb,tenantId:string,item:Allocation,st
 }
 
 export async function prepareTicket(db:TenantDb,order:Projection,batch:Projection['kitchenOrders'][number],
-  action:'all_ready'|'mark_served', actorUserId?:string) {
+  action:'all_ready'|'mark_served', actorUserId?:string,
+  scope?:{portionId?:string;stationId?:string;allStations?:boolean}) {
   const results=[]
   const servedAllocationIds: string[] = []
+  const touchedPortionIds = new Set<string>()
   let legacyEnsured=false
-  for(const item of batch.items) {
+  let candidateItems: Projection['kitchenOrders'][number]['items'] = []
+  const portionId = scope?.portionId
+  if (batch.routingVersion === 0) {
+    candidateItems = batch.items
+  } else if (portionId) {
+    candidateItems = batch.items.filter(item => item.stationPortionId === portionId)
+  } else if (scope?.allStations) {
+    const livePortionIds = new Set(batch.portions.filter(isPortionActive).map(portion => portion.id))
+    candidateItems = batch.items.filter(item => item.stationPortionId !== null && livePortionIds.has(item.stationPortionId))
+  } else {
+    refuse('Station context required',409,'KITCHEN_STATION_MISMATCH')
+  }
+  for(const item of candidateItems) {
     const line={itemId:item.id,status:item.status,quantity:item.remainingQuantity}
     const target=action==='all_ready'?'ready':'served'
     const eligible=action==='all_ready'?['pending','preparing'].includes(item.status):item.status==='ready'
@@ -627,6 +803,7 @@ export async function prepareTicket(db:TenantDb,order:Projection,batch:Projectio
         legacyEnsured=true
         servedAllocationIds.push(item.id)
       }
+      if(item.stationPortionId) touchedPortionIds.add(item.stationPortionId)
       results.push({...line,status:item.status,outcome:'updated'})
     } catch(error) {
       const cause=(error as {cause?:{code?:string}}).cause ?? error as {code?:string}
@@ -637,7 +814,11 @@ export async function prepareTicket(db:TenantDb,order:Projection,batch:Projectio
   const updated=results.some(line=>line.outcome==='updated')
   const failed=results.some(line=>line.outcome==='failed')
   if(updated){
-    await refreshTicket(db,order,batch)
+    if (batch.routingVersion === 0) {
+      await refreshTicket(db,order,batch)
+    } else {
+      await refreshTicket(db, order, batch, { portionIds: [...touchedPortionIds], stationId: scope?.stationId })
+    }
     if(action==='mark_served' && actorUserId && servedAllocationIds.length > 0) {
       await recordKdsCollectionIfFinal(db, {
         tenantId: order.tenantId,
@@ -651,4 +832,66 @@ export async function prepareTicket(db:TenantDb,order:Projection,batch:Projectio
     logAndBroadcast(order.tenantId,'kitchen-order','updated',batch.id,{branchIds:[order.branchId]},{restaurantOrderId:order.id})
   }
   return {results,outcome:updated?(failed?'partial':'complete'):(failed?'failed':'skipped')}
+}
+
+export async function dismissTicket(db: TenantDb, order: Projection, batch: Projection['kitchenOrders'][number],
+  scope?: { portionId?: string; stationId?: string }) {
+  if (batch.routingVersion !== 1) refuse('Invalid ticket routing version', 409)
+  const portionId = scope?.portionId
+  const stationId = scope?.stationId
+  const targetPortions = portionId
+    ? batch.portions.filter(portion => portion.id === portionId)
+    : stationId
+      ? batch.portions.filter(portion => portion.stationId.toLowerCase() === stationId.toLowerCase())
+      : batch.portions
+  const liveTargets = targetPortions.filter(isPortionActive)
+  if (liveTargets.length === 0) {
+    const unchanged = buildScopedTicket(order, batch, { stationId })
+    if (!unchanged) refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+    return unchanged
+  }
+  const at = new Date(Math.max(Date.now(), batch.updatedAt.getTime() + 1,
+    ...batch.portions.map(portion => portion.updatedAt.getTime() + 1)))
+  await ensureLegacyOrderReadiness(db, order.tenantId, order.branchId, order.id)
+  const savedPortions = await db.update(kitchenStationPortions).set({
+    leftScreenAt: at,
+    departureReason: 'dismissed',
+    updatedAt: at,
+  }).where(and(
+    eq(kitchenStationPortions.tenantId, order.tenantId),
+    eq(kitchenStationPortions.restaurantOrderId, order.id),
+    eq(kitchenStationPortions.kitchenOrderId, batch.id),
+    inArray(kitchenStationPortions.id, liveTargets.map(portion => portion.id)),
+    isNull(kitchenStationPortions.leftScreenAt),
+  )).returning({
+    id: kitchenStationPortions.id,
+    leftScreenAt: kitchenStationPortions.leftScreenAt,
+    departureReason: kitchenStationPortions.departureReason,
+    updatedAt: kitchenStationPortions.updatedAt,
+  })
+  const savedPortionById = new Map(savedPortions.map(portion => [portion.id, portion]))
+  for (const portion of batch.portions) {
+    const saved = savedPortionById.get(portion.id)
+    if (!saved) continue
+    portion.leftScreenAt = saved.leftScreenAt
+    portion.departureReason = saved.departureReason
+    portion.updatedAt = saved.updatedAt
+  }
+  const allDeparted = batch.portions.length > 0 && batch.portions.every(portion => portion.leftScreenAt !== null)
+  const batchStatus = aggregateBatchPreparation(batch)
+  const [saved] = await db.update(kitchenOrders).set({
+    status: batchStatus,
+    updatedAt: at,
+    ...(allDeparted ? { leftScreenAt: batch.leftScreenAt ?? at } : {}),
+  }).where(and(eq(kitchenOrders.tenantId, order.tenantId), eq(kitchenOrders.restaurantOrderId, order.id),
+    eq(kitchenOrders.id, batch.id))).returning()
+  batch.status = saved.status
+  batch.updatedAt = saved.updatedAt
+  batch.leftScreenAt = saved.leftScreenAt
+  await syncOrderReadiness(db, order.tenantId, order.branchId, order.id)
+  logAndBroadcast(order.tenantId, 'kitchen-order', 'updated', batch.id,
+    { branchIds: [order.branchId] }, { restaurantOrderId: order.id })
+  const confirmed = buildScopedTicket(order, batch, { stationId: scope?.stationId })
+  if (!confirmed) refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+  return confirmed
 }

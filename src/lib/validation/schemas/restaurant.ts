@@ -35,9 +35,19 @@ export const kitchenOrderDetailQuerySchema = z.object({
 }).strict().refine(v => !v.stationId || !!v.branchId)
 
 // PUT /api/kitchen-orders/[id]
+const stationScopeFields = {
+  stationId: uuidSchema.toLowerCase().optional(),
+  allStations: z.boolean().optional(),
+}
+const noConflictingStationScope = (v: { stationId?: string; allStations?: boolean }) =>
+  !(v.stationId !== undefined && v.allStations === true)
 export const updateKitchenOrderSchema = z.object({
   action: z.enum(['bump','all_ready','mark_served']),
-}).strict().or(z.object({action:z.literal('resolve_delivery'),revision:z.number().int().positive(),
+  ...stationScopeFields,
+}).strict().refine(noConflictingStationScope, {
+  message: 'KITCHEN_STATION_ASSIGNMENT_INVALID',
+  path: ['stationId'],
+}).or(z.object({action:z.literal('resolve_delivery'),revision:z.number().int().positive(),
  reason:z.string().trim().min(1).max(500)}).strict())
 
 // PUT /api/kitchen-orders/[id]/items/[itemId]
@@ -45,6 +55,10 @@ export const updateKitchenOrderItemSchema = z.object({
   expectedStatus: kitchenOrderStatusSchema,
   expectedRemainingQuantity: z.number().int().positive(),
   status: kitchenOrderStatusSchema,
+  ...stationScopeFields,
+}).strict().refine(noConflictingStationScope, {
+  message: 'KITCHEN_STATION_ASSIGNMENT_INVALID',
+  path: ['stationId'],
 })
 
 // ==================== RESTAURANT ORDERS ====================

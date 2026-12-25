@@ -9,6 +9,37 @@ type Preparation = ProjectionItem['status']
 
 export type KitchenModifier = { id?: string; name: string }
 
+export function aggregateBatchPreparation(
+  batch: Pick<ProjectionBatch, 'routingVersion' | 'portions' | 'items'>,
+): Preparation {
+  if (batch.routingVersion !== 1) return aggregatePreparation(batch.items)
+  const dismissedPortionIds = new Set(
+    batch.portions
+      .filter(portion => portion.leftScreenAt !== null &&
+        (portion.departureReason === 'dismissed' || portion.departureReason === 'settled'))
+      .map(portion => portion.id),
+  )
+  if (dismissedPortionIds.size === 0) return aggregatePreparation(batch.items)
+  const remaining = batch.items.filter(
+    item => item.stationPortionId === null || !dismissedPortionIds.has(item.stationPortionId),
+  )
+  return remaining.length > 0
+    ? aggregatePreparation(remaining)
+    : aggregatePreparation(batch.items)
+}
+
+export function isPortionLive(portion: { leftScreenAt: Date | null }): boolean {
+  return portion.leftScreenAt === null
+}
+
+export function isPortionActive(portion: { leftScreenAt: Date | null; handoffState: string | null }): boolean {
+  return portion.leftScreenAt === null && (!portion.handoffState || portion.handoffState === 'not_handed')
+}
+
+export function portionDepartureReason(status: Preparation): 'served' | 'cancelled' | null {
+  return status === 'served' || status === 'cancelled' ? status : null
+}
+
 export function sanitizeKitchenModifiers(modifiers: unknown): KitchenModifier[] {
   if (!Array.isArray(modifiers)) return []
   const result: KitchenModifier[] = []
@@ -88,7 +119,7 @@ export type ScopedKitchenTicket = {
   servedItems: number
 }
 
-function allowListedItem(item: ProjectionItem, stationPortionId: string | null): ScopedKitchenItem {
+export function allowListedKitchenItem(item: ProjectionItem, stationPortionId: string | null): ScopedKitchenItem {
   return {
     id: item.id,
     tenantId: item.tenantId,
@@ -130,15 +161,15 @@ function allowListedPortion(portion: ProjectionPortion): ScopedKitchenPortion {
   }
 }
 
-function countItems(items: ScopedKitchenItem[]) {
-  const count = (state?: Preparation) => items.reduce((total, item) =>
+function countItems(items: ScopedKitchenItem[], actionableItems: ScopedKitchenItem[] = items) {
+  const count = (list: ScopedKitchenItem[], state?: Preparation) => list.reduce((total, item) =>
     total + (item.status !== 'cancelled' && (!state || item.status === state) ? item.quantity : 0), 0)
   return {
-    totalItems: count(),
-    pendingItems: count('pending'),
-    preparingItems: count('preparing'),
-    readyItems: count('ready'),
-    servedItems: count('served'),
+    totalItems: count(items),
+    pendingItems: count(actionableItems, 'pending'),
+    preparingItems: count(actionableItems, 'preparing'),
+    readyItems: count(actionableItems, 'ready'),
+    servedItems: count(items, 'served'),
   }
 }
 
@@ -171,7 +202,7 @@ export function buildScopedTicket(
   const targetStationId = options?.stationId?.toLowerCase()
   const base = commonTicket(order, batch)
   if (batch.routingVersion === 0) {
-    const items = batch.items.map(item => allowListedItem(item, null))
+    const items = batch.items.map(item => allowListedKitchenItem(item, null))
     const status = aggregatePreparation(items)
     return {
       ...base,
@@ -187,12 +218,12 @@ export function buildScopedTicket(
     const portion = batch.portions.find(candidate => candidate.stationId.toLowerCase() === targetStationId)
     if (!portion) return null
     const items = batch.items.filter(item => item.stationPortionId === portion.id)
-      .map(item => allowListedItem(item, item.stationPortionId))
+      .map(item => allowListedKitchenItem(item, item.stationPortionId))
     const status = aggregatePreparation(items)
     return {
       ...base,
       status,
-      active: portion.leftScreenAt === null && (!portion.handoffState || portion.handoffState === 'not_handed') &&
+      active: isPortionActive(portion) &&
         order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled',
       leftScreenAt: portion.leftScreenAt,
       items,
@@ -200,18 +231,20 @@ export function buildScopedTicket(
       ...countItems(items),
     }
   }
-  const items = batch.items.map(item => allowListedItem(item, item.stationPortionId))
-  const status = aggregatePreparation(items)
-  const hasLivePortion = batch.portions.some(portion =>
-    portion.leftScreenAt === null && (!portion.handoffState || portion.handoffState === 'not_handed'))
+  const items = batch.items.map(item => allowListedKitchenItem(item, item.stationPortionId))
+  const status = aggregateBatchPreparation(batch)
+  const activePortionIds = new Set(batch.portions.filter(isPortionActive).map(portion => portion.id))
+  const actionableItems = items.filter(
+    item => item.stationPortionId !== null && activePortionIds.has(item.stationPortionId),
+  )
   return {
     ...base,
     status,
-    active: hasLivePortion && !batch.leftScreenAt && order.status !== 'cancelled' &&
+    active: activePortionIds.size > 0 && !batch.leftScreenAt && order.status !== 'cancelled' &&
       status !== 'served' && status !== 'cancelled',
     leftScreenAt: batch.leftScreenAt,
     items,
     portions: batch.portions.map(allowListedPortion),
-    ...countItems(items),
+    ...countItems(items, actionableItems),
   }
 }

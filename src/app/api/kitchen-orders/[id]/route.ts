@@ -17,7 +17,7 @@ import { AbortWrite } from '@/lib/idempotency'
 
 import { billCommand, refuse } from '@/lib/pos/restaurant-bill'
 import { branchOutputs } from '@/lib/print/branch-outputs'
-import { recordedWithdrawals, kitchenReadScope, kitchenTickets, lockTicket, prepareTicket } from '@/lib/pos/restaurant-kitchen'
+import { recordedWithdrawals, kitchenReadScope, kitchenTickets, lockTicket, prepareTicket, dismissTicket } from '@/lib/pos/restaurant-kitchen'
 import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 
 type Context = {params:Promise<{id:string}>}
@@ -74,10 +74,14 @@ export async function PUT(request:NextRequest,{params}:Context) {
   const tenantId=session.user.tenantId
   const userId=await resolveUserIdRequired(session)
   return billCommand(request,session,userId,'kitchen.'+command.data.action,{id},command.data,async(db,scope)=>{
-    const {order,batch}=await lockTicket(db,tenantId,scope,id)
+    const requestedScope = command.data.action === 'resolve_delivery'
+      ? undefined
+      : { stationId: command.data.stationId, allStations: command.data.allStations }
+    const {order,batch,writeScope}=await lockTicket(db,tenantId,scope,id,requestedScope)
     const {branchId}=order
     assertRowFoundInScope(scope,order)
-    const [ticket]=await kitchenTickets(db,tenantId,scope,id)
+    const readFilter = writeScope.stationId ? { branchId, stationId: writeScope.stationId } : undefined
+    const [ticket]=await kitchenTickets(db,tenantId,scope,id,false,false,readFilter)
     if(command.data.action==='resolve_delivery'){
       const change=command.data
       if(!batch.offlineDeliveryRequired||change.revision!==batch.offlineHandoffRevision)refuse('Delivery changed',409)
@@ -101,11 +105,25 @@ export async function PUT(request:NextRequest,{params}:Context) {
     }
     if(command.data.action!=='bump'){
       if(!ticket?.active) refuse('Ticket inactive',409)
-      const outcomes=await prepareTicket(db,order,batch,command.data.action,userId)
-      const [confirmed]=await kitchenTickets(db,tenantId,scope,id)
+      const outcomes=await prepareTicket(db,order,batch,command.data.action,userId,
+        batch.routingVersion === 1
+          ? { portionId: writeScope.portionId, stationId: writeScope.stationId, allStations: writeScope.allStations }
+          : undefined)
+      const [confirmed]=await kitchenTickets(db,tenantId,scope,id,false,false,readFilter)
       return {branchId,result:{...confirmed,...outcomes}}
     }
     if (!ticket?.paid) refuse('Paid ticket required',409)
+    if (batch.routingVersion === 1) {
+      const allTargetDeparted = writeScope.portion
+        ? writeScope.portion.leftScreenAt !== null
+        : batch.leftScreenAt !== null || (batch.portions.length > 0 && batch.portions.every(portion => portion.leftScreenAt !== null))
+      if (allTargetDeparted) return {branchId,result:ticket}
+      if (!ticket.active) refuse('Ticket inactive',409)
+      const dismissed = await dismissTicket(db, order, batch,
+        writeScope.stationId ? { portionId: writeScope.portionId, stationId: writeScope.stationId } : undefined)
+      const [confirmed]=await kitchenTickets(db,tenantId,scope,id,false,false,readFilter)
+      return {branchId,result:confirmed ?? dismissed}
+    }
     if (batch.leftScreenAt) return {branchId,result:ticket}
     if (!ticket.active) refuse('Ticket inactive',409)
     const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))

@@ -132,6 +132,7 @@ function hasActiveUncollectedWork(order: PreparationOrder): boolean {
     return batch.items.some(portion =>
       (portion.remainingQuantity ?? 0) > 0
       && !portion.collected
+      && (portion.portionLeftScreenAt ?? null) === null
       && ['pending', 'preparing', 'ready'].includes(portion.status))
   })
 }

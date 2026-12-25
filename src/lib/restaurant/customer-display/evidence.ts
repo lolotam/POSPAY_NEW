@@ -6,7 +6,7 @@ import { legacyQuantity, netSubmitted } from '@/lib/pos/restaurant-preparation'
 import { replacementPartId } from '@/lib/pos/restaurant-bill-split-id'
 import { withScopeElevated } from '@/lib/branches/scope'
 import {
-  kitchenOrderItems, kitchenOrders, posOfflineActions, posOfflineReviews,
+  kitchenOrderItems, kitchenOrders, kitchenStationPortions, posOfflineActions, posOfflineReviews,
   restaurantBillParts, restaurantCustomerCollectionItems, restaurantCustomerDisplayReadiness,
   restaurantOrderItemVoids, restaurantOrderItems, restaurantOrders, saleItems, sales,
 } from '@/lib/db/schema'
@@ -131,8 +131,14 @@ async function hydrateOrders(
     legacyBaselineQuantity: kitchenOrderItems.legacyBaselineQuantity,
     batchNo: kitchenOrders.batchNo, leftScreenAt: kitchenOrders.leftScreenAt,
     offlineHandoff: kitchenOrders.offlineHandoff, createdAt: kitchenOrders.createdAt,
+    portionLeftScreenAt: kitchenStationPortions.leftScreenAt,
   }).from(kitchenOrders).innerJoin(kitchenOrderItems, and(
     eq(kitchenOrderItems.tenantId, tenantId), eq(kitchenOrderItems.kitchenOrderId, kitchenOrders.id),
+  )).leftJoin(kitchenStationPortions, and(
+    eq(kitchenStationPortions.tenantId, tenantId),
+    eq(kitchenStationPortions.branchId, branchId),
+    eq(kitchenStationPortions.kitchenOrderId, kitchenOrders.id),
+    eq(kitchenStationPortions.id, kitchenOrderItems.stationPortionId),
   )).where(and(
     eq(kitchenOrders.tenantId, tenantId), matchesIds(kitchenOrders.restaurantOrderId, orderIds),
   )).orderBy(asc(kitchenOrders.createdAt), asc(kitchenOrderItems.id))
@@ -539,6 +545,7 @@ async function hydrateOrders(
       submittedQuantity: row.submittedQuantity, legacyBaselineQuantity: row.legacyBaselineQuantity,
       voidedQuantity: withdrawnByAllocation.get(row.id) ?? 0,
     }
+    if (row.portionLeftScreenAt) portion.portionLeftScreenAt = row.portionLeftScreenAt
     const remaining = remainingByAllocation.get(row.id)
     if (remaining !== undefined) portion.remainingQuantity = remaining
     // Collected portions stay in the evidence with their quantities; the evaluator stops
