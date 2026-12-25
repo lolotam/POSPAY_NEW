@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import type {
   Browser,
   BrowserContext,
+  CDPSession,
   ConsoleMessage,
   Page,
   Request,
@@ -17,7 +18,6 @@ const PRELOAD_WARNING_PATTERN = /preloaded using link preload|unused preload/i
 const ARABIC_FONT_PRELOAD_WARNING_TARGET = /ibm-plex-sans-arabic|\/fonts\/ibm-plex-sans-arabic\//i
 
 type LoginArea = 'account' | 'tenant'
-type CdpSession = Awaited<ReturnType<BrowserContext['newCDPSession']>>
 type ProbePhase = 'DOMContentLoaded' | 'load' | 'fonts.ready'
 type ProbeSnapshot = {
   phase: ProbePhase
@@ -159,7 +159,7 @@ async function authenticateContext(
 async function enableColdThrottledLoad(
   context: BrowserContext,
   page: Page,
-): Promise<CdpSession> {
+): Promise<CDPSession> {
   const cdp = await context.newCDPSession(page)
   await cdp.send('Network.enable')
   await cdp.send('Network.clearBrowserCache')
@@ -477,6 +477,76 @@ function assertPageLocation(
   expect(current.pathname, 'final page pathname').toBe(expectedPathname)
 }
 
+async function waitForAuthenticatedShell(page: Page, area: LoginArea): Promise<void> {
+  if (area === 'account') {
+    await page.locator('#account-main').waitFor({ state: 'visible', timeout: 30_000 })
+    await page.locator('header').first().waitFor({ state: 'visible', timeout: 30_000 })
+  } else {
+    await page.locator('header').first().waitFor({ state: 'visible', timeout: 30_000 })
+    await page.locator('main').first().waitFor({ state: 'visible', timeout: 30_000 })
+  }
+
+  await page.waitForFunction(
+    () => {
+      let hasWeight400 = false
+      let hasWeight600 = false
+      const roots = document.querySelectorAll('header, nav, aside, main')
+
+      for (const root of roots) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const el = node.parentElement
+          if (!el) continue
+          if (!/[\u0600-\u06FF]/.test(node.textContent ?? '')) continue
+          const style = getComputedStyle(el)
+          const isVisible =
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number.parseFloat(style.opacity) > 0
+          if (!isVisible) continue
+          const rect = el.getBoundingClientRect()
+          const hasVisibleSize = rect.width > 1 && rect.height > 1
+          if (!hasVisibleSize) continue
+          const weight =
+            style.fontWeight === 'normal'
+              ? 400
+              : style.fontWeight === 'bold'
+                ? 700
+                : Number.parseInt(style.fontWeight, 10)
+          if (weight === 400) hasWeight400 = true
+          if (weight === 600) hasWeight600 = true
+          if (hasWeight400 && hasWeight600) return true
+        }
+      }
+
+      return hasWeight400 && hasWeight600
+    },
+    undefined,
+    { timeout: 30_000 },
+  )
+
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => resolve())
+      })
+    })
+    await document.fonts.ready
+    let guard = 0
+    while (guard < 3) {
+      const hasLoadingArabic = Array.from(document.fonts).some(
+        (face) =>
+          face.family.replace(/^["']|["']$/g, '') === 'PosPay Arabic' &&
+          (face.weight.trim() === '400' || face.weight.trim() === '600') &&
+          face.status === 'loading',
+      )
+      if (!hasLoadingArabic && document.fonts.status === 'loaded') break
+      await document.fonts.ready
+      guard += 1
+    }
+  })
+}
+
 async function runArabicColdLoad(
   browser: Browser,
   baseURL: string | undefined,
@@ -495,12 +565,13 @@ async function runArabicColdLoad(
   const navigationUrl = useTenantSubdomain ? `${targetOrigin}${homePath}` : homePath
 
   const context = await browser.newContext({ baseURL: base })
+  let cdp: CDPSession | null = null
 
   try {
     await authenticateContext(context, targetOrigin, area, homePath)
 
     const page = await context.newPage()
-    const cdp = await enableColdThrottledLoad(context, page)
+    cdp = await enableColdThrottledLoad(context, page)
 
     const preloadWarnings: string[] = []
     const fontRequests: string[] = []
@@ -564,6 +635,9 @@ async function runArabicColdLoad(
     const probe = await readFontProbe(page)
     assertProbeSnapshots(probe)
 
+    await waitForAuthenticatedShell(page, area)
+    assertPageLocation(page, targetOrigin, homePath)
+
     const fontState = await readFontFaces(page)
     assertArabicFontFacesLoaded(fontState.fontFaces)
     assertInterFaceLoaded(fontState)
@@ -606,19 +680,26 @@ async function runArabicColdLoad(
     expect(reloadResponse.status(), `reload status for ${navigationUrl}`).toBe(200)
     assertPageLocation(page, targetOrigin, homePath)
 
+    await waitForAuthenticatedShell(page, area)
+    assertPageLocation(page, targetOrigin, homePath)
+
     const reloadedState = await readFontFaces(page)
     assertArabicFontFacesLoaded(reloadedState.fontFaces)
+    assertInterFaceLoaded(reloadedState)
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('pospay')
 
     const reloadedTimings = await readResourceTimings(page)
     assertPreloadInitiators(reloadedTimings, 'cache')
   } finally {
+    if (cdp) {
+      await cdp.detach().catch(() => {})
+    }
     await context.close()
   }
 }
 
 test.describe('Issue #483: admin Arabic font cold load', () => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
 
   test('Arabic /account preloads 400 and 600 once with immutable caching and no unused-preload warnings', async ({
     browser,
@@ -641,12 +722,13 @@ test.describe('Issue #483: admin Arabic font cold load', () => {
     const base = resolveBaseURL(baseURL)
     const origin = originOf(baseURL)
     const context = await browser.newContext({ baseURL: base })
+    let cdp: CDPSession | null = null
 
     try {
       await context.addCookies([{ name: 'pp_locale', value: 'en', url: origin }])
 
       const page = await context.newPage()
-      await enableColdThrottledLoad(context, page)
+      cdp = await enableColdThrottledLoad(context, page)
 
       const preloadWarnings: string[] = []
       const onConsole = (message: ConsoleMessage): void => {
@@ -665,7 +747,8 @@ test.describe('Issue #483: admin Arabic font cold load', () => {
       expect(response.status(), 'document status for /en').toBe(200)
       assertPageLocation(page, origin, '/en')
 
-      const arabicPreloadCount = await page.evaluate(() => {
+      const arabicPreloadCount = await page.evaluate((patternSource) => {
+        const arabicFontPattern = new RegExp(patternSource)
         const links = Array.from(document.head.querySelectorAll('link[rel="preload"]'))
         return links.filter((link) => {
           const href = link.getAttribute('href') ?? ''
@@ -675,9 +758,9 @@ test.describe('Issue #483: admin Arabic font cold load', () => {
           } catch {
             pathname = href
           }
-          return /^\/fonts\/ibm-plex-sans-arabic\/[^/]+\.woff2$/.test(pathname)
+          return arabicFontPattern.test(pathname)
         }).length
-      })
+      }, ARABIC_FONT_URL_PATTERN.source)
       expect(arabicPreloadCount, 'Arabic font preload links in <head>').toBe(0)
 
       await page.waitForTimeout(3_500)
@@ -687,6 +770,9 @@ test.describe('Issue #483: admin Arabic font cold load', () => {
       const fontState = await readFontFaces(page)
       assertInterFaceLoaded(fontState)
     } finally {
+      if (cdp) {
+        await cdp.detach().catch(() => {})
+      }
       await context.close()
     }
   })
