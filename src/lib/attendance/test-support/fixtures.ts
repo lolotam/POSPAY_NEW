@@ -34,8 +34,8 @@ async function company(pg: PGlite, slug: string, timezone: string) {
     const id = randomUUID()
     await pg.query(
       `insert into branches(id,tenant_id,code,name,activity_id,timezone,is_active,is_default)
-       values ($1,$2,$3,$3,$4,$5,$6,$7)`,
-      [id, tenantId, code, activityId, zone ?? null, isActive, code === 'shop'],
+       values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, tenantId, code, code, activityId, zone ?? null, isActive, code === 'shop'],
     )
     return id
   }
