@@ -55,6 +55,7 @@ const nextConfig: NextConfig = {
   },
   typescript: {
     ignoreBuildErrors: false,
+    tsconfigPath: 'tsconfig.build.json',
   },
   // Security headers
   async headers() {

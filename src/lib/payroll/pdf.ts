@@ -191,14 +191,96 @@ const LABELS: Record<PayslipLocale, Labels> = {
   },
 }
 
-function loadFontBuffers(fontsDir: string): Record<FontKey, Buffer> {
+// Turbopack's node file trace resolves the bundled fonts only when each path
+// reaches fs.statSync / fs.readFileSync as a static literal. The four reads
+// are spelled out for that reason: do not fold them into a loop or a helper
+// that takes the path as a parameter, or the build reports a <dynamic> glob
+// warning again.
+function loadBundledFontBuffers(): Record<FontKey, Buffer> {
+  const arRegularPath = path.join(process.cwd(), 'public', 'fonts', 'noto-sans-arabic', 'NotoSansArabic-Regular.ttf')
+  const arBoldPath = path.join(process.cwd(), 'public', 'fonts', 'noto-sans-arabic', 'NotoSansArabic-Bold.ttf')
+  const enRegularPath = path.join(process.cwd(), 'public', 'fonts', 'noto-sans', 'NotoSans-Regular.ttf')
+  const enBoldPath = path.join(process.cwd(), 'public', 'fonts', 'noto-sans', 'NotoSans-Bold.ttf')
+
+  let arRegularIsFile = false
+  try {
+    arRegularIsFile = fs.statSync(arRegularPath).isFile()
+  } catch {
+    arRegularIsFile = false
+  }
+  if (!arRegularIsFile) {
+    throw new PayslipPdfError('Missing payslip font: noto-sans-arabic/NotoSansArabic-Regular.ttf')
+  }
+  let arRegular: Buffer
+  try {
+    arRegular = fs.readFileSync(arRegularPath)
+  } catch (error) {
+    throw new PayslipPdfError('Failed to read payslip font: noto-sans-arabic/NotoSansArabic-Regular.ttf', error)
+  }
+
+  let arBoldIsFile = false
+  try {
+    arBoldIsFile = fs.statSync(arBoldPath).isFile()
+  } catch {
+    arBoldIsFile = false
+  }
+  if (!arBoldIsFile) {
+    throw new PayslipPdfError('Missing payslip font: noto-sans-arabic/NotoSansArabic-Bold.ttf')
+  }
+  let arBold: Buffer
+  try {
+    arBold = fs.readFileSync(arBoldPath)
+  } catch (error) {
+    throw new PayslipPdfError('Failed to read payslip font: noto-sans-arabic/NotoSansArabic-Bold.ttf', error)
+  }
+
+  let enRegularIsFile = false
+  try {
+    enRegularIsFile = fs.statSync(enRegularPath).isFile()
+  } catch {
+    enRegularIsFile = false
+  }
+  if (!enRegularIsFile) {
+    throw new PayslipPdfError('Missing payslip font: noto-sans/NotoSans-Regular.ttf')
+  }
+  let enRegular: Buffer
+  try {
+    enRegular = fs.readFileSync(enRegularPath)
+  } catch (error) {
+    throw new PayslipPdfError('Failed to read payslip font: noto-sans/NotoSans-Regular.ttf', error)
+  }
+
+  let enBoldIsFile = false
+  try {
+    enBoldIsFile = fs.statSync(enBoldPath).isFile()
+  } catch {
+    enBoldIsFile = false
+  }
+  if (!enBoldIsFile) {
+    throw new PayslipPdfError('Missing payslip font: noto-sans/NotoSans-Bold.ttf')
+  }
+  let enBold: Buffer
+  try {
+    enBold = fs.readFileSync(enBoldPath)
+  } catch (error) {
+    throw new PayslipPdfError('Failed to read payslip font: noto-sans/NotoSans-Bold.ttf', error)
+  }
+
+  return { arRegular, arBold, enRegular, enBold }
+}
+
+// Every path here comes from an explicit caller-supplied `opts.fontsDir`
+// override, so each dynamic path is marked turbopackIgnore. Turbopack's node
+// file trace then skips it instead of emitting a whole-project <dynamic> glob
+// warning; the bundled fonts go through loadBundledFontBuffers instead.
+function loadCustomFontBuffers(fontsDir: string): Record<FontKey, Buffer> {
   const buffers = {} as Record<FontKey, Buffer>
   for (const key of FONT_KEYS) {
     const [folder, file] = FONT_FILES[key]
-    const fullPath = path.join(fontsDir, folder, file)
+    const fullPath = path.join(/*turbopackIgnore: true*/ fontsDir, folder, file)
     let isFile = false
     try {
-      isFile = fs.statSync(fullPath).isFile()
+      isFile = fs.statSync(/*turbopackIgnore: true*/ fullPath).isFile()
     } catch {
       isFile = false
     }
@@ -206,7 +288,7 @@ function loadFontBuffers(fontsDir: string): Record<FontKey, Buffer> {
       throw new PayslipPdfError(`Missing payslip font: ${folder}/${file}`)
     }
     try {
-      buffers[key] = fs.readFileSync(fullPath)
+      buffers[key] = fs.readFileSync(/*turbopackIgnore: true*/ fullPath)
     } catch (error) {
       throw new PayslipPdfError(`Failed to read payslip font: ${folder}/${file}`, error)
     }
@@ -963,8 +1045,10 @@ export async function renderPayslipPdf(
   locale: PayslipLocale,
   opts: { fontsDir?: string } = {},
 ): Promise<Buffer> {
-  const fontsDir = opts.fontsDir ?? path.join(process.cwd(), 'public', 'fonts')
-  const fontBuffers = loadFontBuffers(fontsDir)
+  const fontBuffers =
+    opts.fontsDir !== undefined
+      ? loadCustomFontBuffers(opts.fontsDir)
+      : loadBundledFontBuffers()
 
   return await new Promise<Buffer>((resolve, reject) => {
     let settled = false
