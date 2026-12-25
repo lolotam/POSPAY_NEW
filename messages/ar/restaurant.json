@@ -877,7 +877,28 @@
     "updateFailed": "تعذّر تحديث الصنف",
     "allServedDone": "تم تعليم جميع الأصناف كمقدمة",
     "someFailed": "تعذّر تحديث بعض الأصناف",
-    "fetchFailed": "تعذّر تحميل الطلبات"
+    "fetchFailed": "تعذّر تحميل الطلبات",
+    "accessDenied": "ليس لديك صلاحية لعرض شاشة المطبخ.",
+    "offline": "غير متصل — إجراءات المطبخ متوقفة مؤقتاً حتى عودة الاتصال.",
+    "permissionsUnavailable": "الصلاحيات غير متاحة مؤقتاً. إجراءات المطبخ متوقفة.",
+    "stations": {
+      "selectorLabel": "اختيار محطة المطبخ",
+      "branchLabel": "اختيار الفرع",
+      "allStations": "جميع المحطات",
+      "general": "عام",
+      "loading": "جارٍ تحميل محطات المطبخ...",
+      "unavailable": "محطات المطبخ غير متاحة مؤقتاً.",
+      "retry": "إعادة المحاولة",
+      "choosePrompt": "اختر محطة مطبخ أو جميع المحطات لعرض الطلبات النشطة.",
+      "selectionUnavailable": "المحطة المختارة لم تعد متاحة. اختر محطة نشطة أو جميع المحطات.",
+      "emptyForStation": "لا توجد طلبات نشطة لمحطة {station}",
+      "departed": "غادر شاشة المطبخ",
+      "mismatch": "تغيّر نطاق المحطة. تم تحديث الشاشة.",
+      "confirmAllTitle": "تأكيد إجراء الدفعة بالكامل",
+      "confirmAllDescription": "هل تريد تطبيق «{action}» على الطلب {orderNo} ({stations})؟",
+      "confirmCancel": "إلغاء",
+      "confirmApply": "تأكيد"
+    }
   },
   "drawer": {
     "title": "تفاصيل الطلب",
@@ -911,6 +932,8 @@
     "withdraw": "سحب أصناف من المطبخ",
     "acknowledge": "تأكيد الاطلاع",
     "noticeError": "تعذّر تأكيد الأصناف المسحوبة",
+    "noticeMismatch": "هذا التنبيه يخص محطة أخرى. جارٍ تحديث التنبيهات.",
+    "noticeStation": "المحطة: {station}",
     "preparationConflict": "تغيّرت حالة التحضير. حدّث التذكرة.",
     "quantities": "{sent} مرسل · {unsent} غير مرسل · {voided} ملغى",
     "increase": "زيادة كمية {item}",
