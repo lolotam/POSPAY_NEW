@@ -1558,6 +1558,10 @@ tbody tr {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  [data-ready-blinking="true"] {
+    animation-duration: 4s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 
 /* ===== MOBILE-FIRST RESPONSIVE UTILITIES ===== */

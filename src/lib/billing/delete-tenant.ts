@@ -371,6 +371,15 @@ export async function cascadeDeleteTenant(
 
     // 7. Restaurant data
     await tx.delete(reservations).where(eq(reservations.tenantId, tenantId))
+    for (const table of [
+      'restaurant_customer_collection_items',
+      'restaurant_customer_collections',
+      'restaurant_customer_display_readiness',
+      'restaurant_customer_displays',
+      'restaurant_customer_display_policies',
+    ]) {
+      await deleteTenantTableIfExists(tx, table, tenantId)
+    }
     await tx.delete(kitchenOrderItems).where(eq(kitchenOrderItems.tenantId, tenantId))
     await tx.delete(kitchenOrders).where(eq(kitchenOrders.tenantId, tenantId))
     await tx.delete(restaurantOrderItems).where(eq(restaurantOrderItems.tenantId, tenantId))

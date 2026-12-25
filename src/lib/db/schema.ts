@@ -3655,6 +3655,7 @@ export const kitchenOrderItems = pgTable('kitchen_order_items', {
   status: kitchenOrderStatusEnum('status').notNull().default('pending'),
 }, (table) => [
   unique('kitchenOrderItems_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('cd_allocation_key').on(table.tenantId, table.kitchenOrderId, table.restaurantOrderItemId, table.id),
   foreignKey({ name: 'koi_batch_fk', columns: [table.tenantId, table.kitchenOrderId], foreignColumns: [kitchenOrders.tenantId, kitchenOrders.id] }).onDelete('cascade'),
   foreignKey({ name: 'koi_line_fk', columns: [table.tenantId, table.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }).onDelete('cascade'),
   check('koi_quantities', sql`${table.submittedQuantity} > 0 AND ${table.legacyBaselineQuantity} >= 0 AND num_nonnulls(${table.submittedQuantity}, ${table.legacyBaselineQuantity}) <= 1`),
@@ -11061,3 +11062,113 @@ export const posOfflinePolicyReceipts = pgTable('pos_offline_policy_receipts', {
   check('pos_offline_policy_receipts_high_water_valid', sql`high_water >= 0`),
   check('pos_offline_policy_receipts_receipt_shape', sql`jsonb_typeof(receipt) = 'object' AND receipt ?& ARRAY['snapshot', 'prefixDigest', 'previous', 'acknowledgment']`),
 ])
+
+const displayTime = (name: string) => timestamp(name, { withTimezone: true })
+const displayCounter = (name: string) => bigint(name, { mode: 'number' }).notNull().default(1)
+const displayKeys = () => ({ tenantId: uuid('tenant_id').notNull(), branchId: uuid('branch_id').notNull() })
+
+export const restaurantCustomerDisplayPolicies = pgTable('restaurant_customer_display_policies', {
+  ...displayKeys(),
+  enabled: boolean('enabled').notNull().default(false),
+  orderTypes: text('order_types').array().$type<(typeof RESTAURANT_ORDER_TYPES)[number][]>().notNull().default(sql`ARRAY['takeaway']::text[]`),
+  revision: displayCounter('revision'),
+  authorizationGeneration: displayCounter('authorization_generation'),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: displayTime('updated_at').notNull().defaultNow(),
+}, t => [
+  primaryKey({ name: 'cd_policy_pk', columns: [t.tenantId, t.branchId] }),
+  foreignKey({ name: 'cd_policy_branch', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'cd_policy_actor', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('cd_policy_versions', sql`revision > 0 AND authorization_generation > 0`),
+  check('cd_types', sql`CASE WHEN cardinality(order_types) = 0 THEN NOT enabled WHEN array_ndims(order_types) <> 1 THEN false ELSE cardinality(order_types) = num_nonnulls(array_position(order_types,'dine_in'),array_position(order_types,'takeaway'),array_position(order_types,'delivery'),array_position(order_types,'drive_through')) END`),
+]).enableRLS()
+
+export const restaurantCustomerDisplays = pgTable('restaurant_customer_displays', {
+  ...displayKeys(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  label: varchar('label', { length: 80 }).notNull(),
+  authorizationGeneration: bigint('authorization_generation', { mode: 'number' }).notNull(),
+  deviceRevision: displayCounter('device_revision'),
+  credentialDigest: text('credential_digest'),
+  pairingDigest: text('pairing_digest'),
+  pairingExpiresAt: displayTime('pairing_expires_at'),
+  pairedAt: displayTime('paired_at'),
+  expiresAt: displayTime('expires_at'),
+  revokedAt: displayTime('revoked_at'),
+  createdBy: uuid('created_by').notNull(),
+  revokedBy: uuid('revoked_by'),
+  createdAt: displayTime('created_at').notNull().defaultNow(),
+  updatedAt: displayTime('updated_at').notNull().defaultNow(),
+}, t => [
+  foreignKey({ name: 'cd_device_policy', columns: [t.tenantId, t.branchId], foreignColumns: [restaurantCustomerDisplayPolicies.tenantId, restaurantCustomerDisplayPolicies.branchId] }),
+  foreignKey({ name: 'cd_creator', columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'cd_revoker', columns: [t.tenantId, t.revokedBy], foreignColumns: [users.tenantId, users.id] }),
+  index('cd_devices').on(t.tenantId, t.branchId, t.revokedAt, t.id),
+  uniqueIndex('cd_credential').on(t.credentialDigest).where(sql`credential_digest IS NOT NULL`),
+  uniqueIndex('cd_pairing').on(t.pairingDigest).where(sql`pairing_digest IS NOT NULL`),
+  check('cd_device', sql`label = btrim(label) AND label <> '' AND label !~ '[[:cntrl:]]' AND authorization_generation > 0 AND device_revision > 0`),
+  check('cd_state', sql`num_nonnulls(credential_digest,pairing_digest,revoked_at) = 1 AND (revoked_at IS NULL) = (revoked_by IS NULL) AND (revoked_at IS NULL OR isfinite(revoked_at))`),
+  check('cd_pending', sql`(pairing_digest IS NULL) = (pairing_expires_at IS NULL) AND (pairing_digest IS NULL OR (pairing_digest ~ '^[0-9a-f]{64}$' AND isfinite(pairing_expires_at) AND pairing_expires_at > created_at))`),
+  check('cd_active', sql`(credential_digest IS NULL AND paired_at IS NULL AND expires_at IS NULL) OR (credential_digest IS NOT NULL AND credential_digest ~ '^[0-9a-f]{64}$' AND paired_at IS NOT NULL AND expires_at IS NOT NULL AND isfinite(paired_at) AND isfinite(expires_at) AND expires_at > paired_at)`),
+]).enableRLS()
+
+export const restaurantCustomerDisplayReadiness = pgTable('restaurant_customer_display_readiness', {
+  ...displayKeys(),
+  orderId: uuid('order_id').notNull(),
+  preparationRevision: displayCounter('preparation_revision'),
+  readyCycle: bigint('ready_cycle', { mode: 'number' }).notNull().default(0),
+  readySince: displayTime('ready_since'),
+  evaluatedAt: displayTime('evaluated_at').notNull().defaultNow(),
+  coverageDigest: text('coverage_digest').notNull(),
+}, t => [
+  primaryKey({ name: 'cd_ready_pk', columns: [t.tenantId, t.branchId, t.orderId] }),
+  foreignKey({ name: 'cd_ready_order', columns: [t.tenantId, t.branchId, t.orderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  check('cd_ready', sql`preparation_revision > 0 AND ready_cycle >= 0 AND (ready_since IS NULL OR (ready_cycle > 0 AND isfinite(ready_since))) AND coverage_digest ~ '^[0-9a-f]{64}$'`),
+]).enableRLS()
+
+export const restaurantCustomerCollections = pgTable('restaurant_customer_collections', {
+  ...displayKeys(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull(),
+  handedBy: uuid('handed_by').notNull(),
+  handedAt: displayTime('handed_at').notNull().defaultNow(),
+  source: text('source').$type<'cashier' | 'kds'>().notNull(),
+  coverageDigest: text('coverage_digest').notNull(),
+  preparationRevision: bigint('preparation_revision', { mode: 'number' }).notNull(),
+  paymentChecked: boolean('payment_checked'),
+  createdAt: displayTime('created_at').notNull().defaultNow(),
+  insertedXact: text('inserted_xact').notNull().default(sql`pg_current_xact_id()::text`),
+}, t => [
+  foreignKey({ name: 'cd_collection_order', columns: [t.tenantId, t.branchId, t.orderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  foreignKey({ name: 'cd_actor', columns: [t.tenantId, t.handedBy], foreignColumns: [users.tenantId, users.id] }),
+  unique('cd_header').on(t.tenantId, t.branchId, t.orderId, t.id),
+  unique('cd_once').on(t.tenantId, t.branchId, t.orderId, t.coverageDigest),
+  index('cd_order_time').on(t.tenantId, t.branchId, t.orderId, t.handedAt),
+  index('cd_actor_time').on(t.tenantId, t.branchId, t.handedBy, t.handedAt),
+  check('cd_collection', sql`preparation_revision > 0 AND coverage_digest ~ '^[0-9a-f]{64}$' AND isfinite(handed_at) AND (source = 'kds' OR (source = 'cashier' AND payment_checked IS TRUE))`),
+]).enableRLS()
+
+export const restaurantCustomerCollectionItems = pgTable('restaurant_customer_collection_items', {
+  ...displayKeys(),
+  orderId: uuid('order_id').notNull(),
+  collectionId: uuid('collection_id').notNull(),
+  kitchenOrderId: uuid('kitchen_order_id').notNull(),
+  kitchenOrderItemId: uuid('kitchen_order_item_id').notNull(),
+  restaurantOrderItemId: uuid('restaurant_order_item_id').notNull(),
+  coveredQuantity: integer('covered_quantity').notNull(),
+}, t => [
+  primaryKey({ name: 'cd_allocation_pk', columns: [t.tenantId, t.kitchenOrderItemId] }),
+  index('cd_by_header').on(t.tenantId, t.branchId, t.orderId, t.collectionId),
+  foreignKey({ name: 'cd_parent', columns: [t.tenantId, t.branchId, t.orderId, t.collectionId],
+    foreignColumns: [restaurantCustomerCollections.tenantId, restaurantCustomerCollections.branchId,
+      restaurantCustomerCollections.orderId, restaurantCustomerCollections.id] }),
+  foreignKey({ name: 'cd_batch', columns: [t.tenantId, t.orderId, t.kitchenOrderId],
+    foreignColumns: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId, kitchenOrders.id] }),
+  foreignKey({ name: 'cd_line', columns: [t.tenantId, t.orderId, t.restaurantOrderItemId],
+    foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.orderId, restaurantOrderItems.id] }),
+  foreignKey({ name: 'cd_allocation', columns: [t.tenantId, t.kitchenOrderId, t.restaurantOrderItemId, t.kitchenOrderItemId],
+    foreignColumns: [kitchenOrderItems.tenantId, kitchenOrderItems.kitchenOrderId, kitchenOrderItems.restaurantOrderItemId, kitchenOrderItems.id] }),
+  check('cd_quantity', sql`covered_quantity > 0`),
+]).enableRLS()

@@ -1331,6 +1331,13 @@
       "when": 1798155600000,
       "tag": "0189_lock_tenant_usage_for_gl",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1798155660000,
+      "tag": "0190_restaurant_customer_display",
+      "breakpoints": true
     }
   ]
 }

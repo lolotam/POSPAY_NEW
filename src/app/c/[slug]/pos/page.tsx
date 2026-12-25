@@ -22,6 +22,7 @@ import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersD
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canCollectPaymentFor } from '@/lib/pos/collect-payment-policy'
 import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
+import { publicOrderNumber } from '@/lib/restaurant/customer-display/contracts'
 import { Suspense, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react'
 import { CancelOutcomeContext } from '@/components/pos/BillSplitPanel'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -478,6 +479,9 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   // sentence of the server is only the fallback.
   const errorDisplay = useErrorDisplay()
   const kitchenText = useTranslations('pos.cart')
+  // The label of the accepted order number reuses the kitchen printing
+  // strings, so this change ships no new translation.
+  const restaurantPrintText = useTranslations('restaurant.printing')
   const restaurantText = useTranslations('restaurant')
   const actorRef=useRef<{tenantId:string;userId:string}|null>(null)
   const tableUnavailable = useRef(false)
@@ -3384,6 +3388,13 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
   } | null>(null)
   const requestedOrder = useRef(false)
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  // 021 AC-068: the accepted number the cashier reads out. It comes only from
+  // the bill the server answered with; a draft number, a private id or any
+  // value the strict public rule refuses is withheld, never substituted.
+  const acceptedOrderNo =
+    confirmedBill?.orderNo && publicOrderNumber.safeParse(confirmedBill.orderNo).success
+      ? confirmedBill.orderNo
+      : null
   const pendingCancel = cancelAttempt && cancelAttempt.orderId === restaurantOrderId &&
     cancelAttempt.expectedUpdatedAt === confirmedBill?.updatedAt ? cancelAttempt : null
   const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending || cancelOutcomeUnknown ||
@@ -4852,7 +4863,13 @@ function RegisterPage({onPrepared,canReadKitchenOrders}:{onPrepared:(row:Prepare
         }
         cart={
           <CartPanel
-            kitchenDocuments={confirmedBill?.hasSent ? <CashierBatches compact cashierPaper={posProfile?.receiptPrintFormat} key={confirmedBill.id+confirmedBill.updatedAt} id={confirmedBill.id}/> : null}
+            kitchenDocuments={confirmedBill?.hasSent ? <>
+              {acceptedOrderNo && <p className="flex items-center gap-1.5 self-center text-xs text-pp-fg min-w-0">
+                <span className="shrink-0">{restaurantPrintText('orderNumber')}</span>{' '}
+                <span dir="ltr" className="break-all">{acceptedOrderNo}</span>
+              </p>}
+              <CashierBatches compact cashierPaper={posProfile?.receiptPrintFormat} key={confirmedBill.id+confirmedBill.updatedAt} id={confirmedBill.id}/>
+            </> : null}
             cart={returnSale?.splitRefundBasis&&computedReturn?cart.map((item,index)=>({
               ...item,total:computedReturn.lines.find(line=>line.expanded.cartIndex===index)?.expanded.total??item.total,
             })):cart}

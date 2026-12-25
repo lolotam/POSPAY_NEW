@@ -11,6 +11,7 @@ import arabic from '../../../messages/ar/restaurant.json'
 import posEN from '../../../messages/en/pos.json'
 import posAR from '../../../messages/ar/pos.json'
 import {offlineReason} from './offline-reason'
+import {acceptedPublicOrderNumber} from '@/lib/restaurant/customer-display/contracts'
 import {namedPaymentRefusal} from '@/lib/pos/payment-refusal'
 import checkoutEN from '../../../messages/en/posCheckout.json'
 import checkoutAR from '../../../messages/ar/posCheckout.json'
@@ -104,6 +105,10 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      case 'restaurantOrderItemId':return ref(t('item'))
      case 'restaurantOrderId':
      case 'clientOrderId':return ref(t('order'))
+     case 'orderNo': {
+       const accepted=acceptedPublicOrderNumber(text)
+       return accepted?pair(t('order'),<bdi dir="ltr">{accepted}</bdi>):null
+     }
      case 'batchId':return ref(t('batch'))
      case 'tableId':return named(t('tableId'),'tables')
      case 'customerId':return named(t('customer'),'customers')

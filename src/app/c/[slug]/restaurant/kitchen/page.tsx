@@ -37,6 +37,9 @@ interface KitchenOrder {
   serverName?:string|null
   batchNo?:number|null
   paid?:boolean
+  collected?:boolean
+  collectedByCashier?:boolean
+  collectedAt?:string|null
   id: string
   status: string
   createdAt: string
@@ -475,6 +478,11 @@ function KitchenBoard() {
                       {order.paid && order.orderType !== 'dine_in' && (
                         <span className="rounded-full bg-pp-success-soft px-2 py-0.5 text-xs font-medium text-pp-success">
                           {t('paid')}
+                        </span>
+                      )}
+                      {order.collectedByCashier && (
+                        <span className="rounded-full bg-pp-info-soft px-2 py-0.5 text-xs font-medium text-pp-info">
+                          {t('customerDisplay.pickup.collectedByCashier')}
                         </span>
                       )}
                     </div>

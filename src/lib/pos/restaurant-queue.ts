@@ -25,6 +25,10 @@ export interface ConfirmedBill {
   discountAmount?: string
   taxAmount?: string
   hasSent?: boolean
+  // The public order number the server returned with the bill. It only ever
+  // travels with a server response; the screen withholds it until the send
+  // succeeded and refuses values that fail the strict public rule.
+  orderNo?: string | null
   total?: string
   tipAmount?: string
   deliveryAddress?: string | null

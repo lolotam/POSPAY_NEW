@@ -200,6 +200,9 @@ describe('the cash invoice of a restaurant order (PGlite)', () => {
     // before the rows are removed.
     await db.update(schema.sales).set({ restaurantOrderId: null })
     await db.update(schema.restaurantOrders).set({ saleId: null })
+    await db.delete(schema.restaurantCustomerCollectionItems)
+    await db.delete(schema.restaurantCustomerCollections)
+    await db.delete(schema.restaurantCustomerDisplayReadiness)
     await db.delete(schema.restaurantOrderItems)
     await db.delete(schema.restaurantOrders)
     await db.delete(schema.sales)

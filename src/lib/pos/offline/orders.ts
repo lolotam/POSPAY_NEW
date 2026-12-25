@@ -15,6 +15,7 @@ import {locked,orderingAccess,profile,type Context} from './device'
 import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import {canActOnStoredOrderType,canTakeOrderType} from '../restaurant-order-type-access'
 import {captureServicePolicy} from '../restaurant-service-charge'
+import {ensureLegacyOrderReadiness,syncOrderReadiness} from '@/lib/restaurant/customer-display/readiness'
 import type {OfflineServicePolicy} from './service-evidence'
 
 export interface OrderInput {
@@ -88,6 +89,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    if(!canActOnStoredOrderType(c.session,order.orderType))refuse('Order type not allowed',403,ORDER_TYPE_NOT_ALLOWED)
    if(order.orderType==='delivery')refuse('DELIVERY_REQUIRES_ONLINE',409)
    await assertUnpaid(db,order)
+   await ensureLegacyOrderReadiness(db,tenantId,branchId,order.id)
    if(cmd.operation==='order.update'){
      const prior=order
      order={...order,...cmd.body}
@@ -124,5 +126,6 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
  const {customerId,orderType,tableId,deliveryAddress,deliveryPhone,deliveryNotes}=order
  const [saved]=await db.update(restaurantOrders).set({...header,customerId,orderType,tableId,deliveryAddress,deliveryPhone,deliveryNotes,updatedAt:nextBillVersion})
    .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),eq(restaurantOrders.id,order.id))).returning()
+ if(cmd.operation!=='order.create')await syncOrderReadiness(db,tenantId,branchId,order.id)
  return kitchenProjection(db,saved)
 }

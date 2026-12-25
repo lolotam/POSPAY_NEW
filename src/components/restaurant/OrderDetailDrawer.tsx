@@ -60,8 +60,10 @@ interface OrderItem {
 
 import { BillSplitPanel } from '../pos/BillSplitPanel'
 import { OrderReceipt } from './OrderReceipt'
-import { publicNumber } from '@/lib/print/documents'
+import { acceptedPublicOrderNumber, type StaffCollectionState } from '@/lib/restaurant/customer-display/contracts'
+import type { RestaurantOrderSplitResponse } from '@/app/api/restaurant-orders/[id]/route'
 import { OrderPrintActions } from './KitchenPrintActions'
+import { PickupAction } from './customer-display/PickupAction'
 
 type OrderDocuments = React.ComponentProps<typeof OrderPrintActions>['order']
 interface Order extends OrderDocuments {
@@ -104,7 +106,10 @@ interface Order extends OrderDocuments {
   saleId?:string|null
   canOpenPos?:boolean
   splitMode?:string|null
+  split?: RestaurantOrderSplitResponse | null
   outstanding?: string | null
+  collection?: StaffCollectionState | null
+  paymentVerificationPending?: boolean
   cancellationReason: string | null
   createdAt: string
   updatedAt: string
@@ -622,6 +627,31 @@ export function OrderDetailDrawer({
     orderServiceCharge.visible && !orderServiceCharge.removed &&
     compareMoney(orderServiceCharge.amount, '0', currency) > 0
 
+  // Station 021: the settlement state passed to the pickup panel. For a split
+  // bill the drawer reads the issued parts' outstanding and treats the bill as
+  // paid only once every live part has an invoice. When the split details are
+  // withheld, the balance stays unknown instead of claiming it is settled.
+  let pickupOutstanding: string | null | undefined = order?.outstanding
+  let pickupPaid: boolean | undefined = order?.paid
+  if (order?.splitMode && !order.split) {
+    pickupOutstanding = null
+    pickupPaid = undefined
+  } else if (order?.split) {
+    const activeParts = order.split.parts.filter(part => !part.voided)
+    const invoicedParts = activeParts.filter(part => !!part.saleId)
+    const unissuedParts = activeParts.filter(part => !part.saleId)
+    if (invoicedParts.length === 0) {
+      pickupOutstanding = null
+      pickupPaid = false
+    } else {
+      pickupOutstanding = activeParts.reduce(
+        (sum, part) => addMoney(sum, part.saleId ? (part.outstanding ?? '0') : part.total, currency),
+        '0',
+      )
+      pickupPaid = unissuedParts.length === 0
+    }
+  }
+
   function handleServiceChargeRemoved() {
     toast.success(t('serviceCharge.removal.removed'))
     void fetchOrder()
@@ -636,7 +666,7 @@ export function OrderDetailDrawer({
         onClose={onClose}
         title={
           <div className="flex items-center gap-3">
-            <span>{publicNumber(order?.orderNo) ? <bdi dir="ltr">{publicNumber(order?.orderNo)}</bdi> : t('drawer.title')}</span>
+            <span>{acceptedPublicOrderNumber(order?.orderNo) ? <bdi dir="ltr">{acceptedPublicOrderNumber(order?.orderNo)}</bdi> : t('drawer.title')}</span>
             {order && (
               <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                 {orderStatusLabel(order.status)}
@@ -1038,6 +1068,23 @@ export function OrderDetailDrawer({
               )}
             </div>
 
+            {isOpen && order.id === orderId && (order.collection || order.paymentVerificationPending) && (
+              <PickupAction
+                orderId={order.id}
+                orderNo={order.orderNo}
+                orderType={order.orderType as RestaurantOrderType}
+                orderStatus={order.status}
+                collection={order.collection}
+                outstanding={pickupOutstanding}
+                invoiceTotal={order.invoiceTotal}
+                paid={pickupPaid}
+                currency={currency}
+                paymentVerificationPending={order.paymentVerificationPending}
+                onCollected={() => { void fetchOrder(); onOrderUpdated?.() }}
+                onRefresh={() => { void fetchOrder(); onOrderUpdated?.() }}
+              />
+            )}
+
             {/* Cancellation Reason (for cancelled orders) */}
             {order.status === 'cancelled' && order.cancellationReason && (
               <div className="p-3 bg-pp-danger-soft border border-pp-danger/30 rounded">
@@ -1098,7 +1145,7 @@ export function OrderDetailDrawer({
         onClose={() => setShowCancellationModal(false)}
         onConfirm={handleCancelOrder}
         title={t('drawer.cancelOrder')}
-        itemName={publicNumber(order?.orderNo)}
+        itemName={acceptedPublicOrderNumber(order?.orderNo)}
         processing={processingAction}
         documentType="sales_order"
         restaurantCaptions

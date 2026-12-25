@@ -46,6 +46,14 @@ const BILL_SPLIT_RLS_TABLES = ['restaurant_bill_part_lines', 'restaurant_bill_pa
 
 const DELIVERY_RLS_TABLES = ['restaurant_delivery_areas', 'restaurant_delivery_calendar_exceptions', 'restaurant_delivery_policies'] as const
 
+const CUSTOMER_DISPLAY_RLS_TABLES = [
+  'restaurant_customer_collection_items',
+  'restaurant_customer_collections',
+  'restaurant_customer_display_policies',
+  'restaurant_customer_display_readiness',
+  'restaurant_customer_displays',
+] as const
+
 const MONEY_RLS_TABLES = [
   'payments',
   'pos_closing_entries',
@@ -182,7 +190,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     expect(map.get('ST2026')).toBe(11)
   })
 
-  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 33 total with 0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0187 + 0188)', async () => {
+  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 38 total with 0148 + 0150 + 0158 + 0166 + 0171 + 0172 + 0173 + 0175 + 0180 + 0187 + 0188 + 0190)', async () => {
     const res = await pglite.query<{
       tablename: string
       policyname: string
@@ -200,7 +208,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
 
     const allPolicyTables = res.rows.map((r) => r.tablename).sort()
     const expectedAll = [...MONEY_RLS_TABLES, ...OPERATIONAL_RLS_TABLES, 'salon_commission_entries', 'restaurant_order_item_voids',
-      ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, 'pos_payment_attempts',
+      ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, ...CUSTOMER_DISPLAY_RLS_TABLES, 'pos_payment_attempts',
       'customer_order_operations', 'customer_source_reviews', 'pos_offline_policy_receipts'].sort()
     expect(allPolicyTables).toEqual(expectedAll)
     expect(allPolicyTables).toEqual(RLS_BRANCH_TABLES.map(toSnakeCase).sort())
@@ -211,7 +219,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     }
 
     const byTable = new Map(res.rows.map((r) => [r.tablename, r]))
-    for (const table of [...OPERATIONAL_RLS_TABLES, ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, 'customer_order_operations', 'customer_source_reviews', 'pos_offline_policy_receipts']) {
+    for (const table of [...OPERATIONAL_RLS_TABLES, ...OFFLINE_RLS_TABLES, ...BILL_SPLIT_RLS_TABLES, ...DELIVERY_RLS_TABLES, ...CUSTOMER_DISPLAY_RLS_TABLES, 'customer_order_operations', 'customer_source_reviews', 'pos_offline_policy_receipts']) {
       const policy = byTable.get(table)
       expect(policy).toBeDefined()
       expect(policy?.permissive).toBe('RESTRICTIVE')

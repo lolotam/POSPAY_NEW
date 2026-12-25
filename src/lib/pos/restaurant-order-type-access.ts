@@ -74,6 +74,40 @@ export function canRoleHandleOrderType(
 }
 
 /**
+ * The effective roles that may record the dedicated cashier pickup (O1): the
+ * cashier and the owner and the manager who supervise the counter. Chef and
+ * waiter keep the hand-over of the kitchen station.
+ *
+ * The list is an allow-list and fails closed: a role that is not named here
+ * records no pickup.
+ */
+const PICKUP_ROLES: ReadonlySet<string> = new Set(['cashier', 'owner', 'manager'])
+
+/**
+ * May a person of this effective role, holding this effective permission,
+ * record the dedicated cashier pickup?
+ *
+ * O1: the effective cashier role (including a custom role based on the
+ * cashier) and the owner and manager supervision, with the effective
+ * `takeRestaurantOrders` permission and at least one allowed order type.
+ * `manageRestaurantOrders` is not the pickup authority: a cashier takes the
+ * orders of the counter without driving the kitchen station. A withdrawn
+ * `takeRestaurantOrders` leaves no allowed order type, so the answer is false
+ * and the missing permission fails closed.
+ *
+ * This is a pure decision: the caller resolves the effective role
+ * (sessionEffectiveRole) and the effective permission (hasPermission) on the
+ * request, so the screen, the route and the command answer the same way.
+ */
+export function canRoleRecordRestaurantPickup(
+  effectiveRole: string,
+  mayTakeRestaurantOrders: boolean,
+): boolean {
+  if (!PICKUP_ROLES.has(effectiveRole)) return false
+  return allowedOrderTypesFor(effectiveRole, mayTakeRestaurantOrders).length > 0
+}
+
+/**
  * May the person of this session act on an order that is ALREADY stored with
  * this type?
  *

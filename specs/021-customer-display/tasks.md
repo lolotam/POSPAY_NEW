@@ -2,7 +2,7 @@
 
 **Input** `specs/021-customer-display/spec.md`, `specs/021-customer-display/plan.md`  
 **Tier** Heavy  
-**Migration** `0187_restaurant_customer_display.sql`, assigned by PM  
+**Migration** `drizzle/0190_restaurant_customer_display.sql` + `drizzle/meta/0190_snapshot.json` (official slot `0190`).\
 **Tests** Mandatory  
 **Execution status** All implementation and verification tasks remain open.
 
@@ -18,7 +18,7 @@
 - Preserve existing tests and financial contracts.
 - Never assign the migration number locally.
 - Existing owner answers 5.5-Q1 through 5.5-Q8 are settled.
-- Resolve the explicitly identified interpretation boundaries before implementing the affected behavior.
+- Apply O1–O3 as delegated PM interpretations dated 2026-12-20 (decisions 08–10), separate from the eight owner answers.
 - All new filenames below are proposed.
 
 ## Phase 1 — Setup and decision closure
@@ -49,7 +49,7 @@ The integration inventory, contract boundaries and reusable tests are available.
 
 ### Implementation
 
-- [ ] T011 Obtain the PM-assigned migration number for `drizzle/0187_restaurant_customer_display.sql`. Recheck contiguous numbering, the predecessor timestamp and current schema references.
+- [x] T011 Confirmed at official slot `0190`: `drizzle/0190_restaurant_customer_display.sql` and `drizzle/meta/0190_snapshot.json` chained to `0189_snapshot.json`, idx `190` in `drizzle/meta/_journal.json`. Rechecked contiguous numbering, the predecessor timestamp and current schema references.
 - [ ] T012 Implement `restaurantCustomerDisplayPolicies` and `restaurantCustomerDisplays` in `src/lib/db/schema.ts` and the assigned migration using `plan.md` §§6.2–6.3. Enforce `enabled`, `orderTypes`, `revision`, `authorizationGeneration`, `deviceRevision`, `credentialDigest`, `pairingDigest`, expiry and revocation constraints.
 - [ ] T013 Implement `restaurantCustomerDisplayReadiness`, `restaurantCustomerCollections` and `restaurantCustomerCollectionItems` in `src/lib/db/schema.ts` and the assigned migration using `plan.md` §§6.4–6.6. Enforce `preparationRevision`, `readyCycle`, `readySince`, `coverageDigest`, `handedBy`, `handedAt`, `source`, `paymentChecked` and positive `coveredQuantity`.
 - [ ] T014 Add composite reference support, restrictive grants, forced tenant RLS, applicable branch policies and indexes to the migration. Update `drizzle/meta/_journal.json` and the required snapshot using the repository convention.
@@ -422,7 +422,7 @@ Every row identifies a test or manual verification task. Implementation-only tas
 | 3. US3 | Phase 2 | Safe browser activation and authorization |
 | 4. US1 | Phases 2–3 | Confirmed, minimal public projection |
 | 5. US2 | Phases 2–4 | Accurate whole-order preparation and Ready-cycle evidence |
-| 6. US4 | Phases 2–5, disposition of collection interpretations | Audited and serialized hand-over |
+| 6. US4 | Phases 2–5, delegated PM interpretations O1–O3 | Audited and serialized hand-over |
 | 7. US5 | Phases 2, 5 and 6 | Commercial correction and financial invariants |
 | 8. US6 | Phases 2–5 | Confirmed offline publication and freshness |
 | 9. US7 | Phases 3–5 and 8 | Complete operational presentation and audio |

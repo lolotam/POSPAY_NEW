@@ -9,6 +9,7 @@ import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSidebar } from './Sidebar'
 import { getModuleFromPathname, getModuleSidebar, isDetailPage } from '@/lib/navigation/module-sidebar'
+import { applyCustomerDisplayNavigationGuard } from '@/lib/navigation/customer-display'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { useMyScope } from '@/hooks/useMyScope'
@@ -31,7 +32,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   // opens its screen, and a role that the company took a permission away from
   // loses it. While the map is not read yet, the defaults of the role decide,
   // exactly as before.
-  const { permissions, hasPermission: hasEffectivePermission, stale } = useEffectivePermissions()
+  const { permissions, loading, hasPermission: hasEffectivePermission, stale, failed } = useEffectivePermissions()
   const { scope } = useMyScope({
     userId: session?.user?.id,
     tenantId: session?.user?.tenantId,
@@ -63,13 +64,22 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   }
 
   // Get sidebar sections for this module, filtered by role and module access
-  const sections = getModuleSidebar(
-    currentModule,
-    businessType,
-    userRole,
-    isModuleEnabled,
-    scope && { ...scope, attendance: attendance ?? undefined, canOpenServiceAppointments },
-    permissions ? (permission) => hasEffectivePermission(permission) : undefined,
+  // (and by the customer display guard of 021 AC-081 / FR-072, which removes
+  // the entry unless the effective permissions are present, resolved, fresh
+  // and grant manageRestaurantOrders literally).
+  const sections = applyCustomerDisplayNavigationGuard(
+    getModuleSidebar(
+      currentModule,
+      businessType,
+      userRole,
+      isModuleEnabled,
+      scope && { ...scope, attendance: attendance ?? undefined, canOpenServiceAppointments },
+      permissions ? (permission) => hasEffectivePermission(permission) : undefined,
+    ),
+    permissions,
+    loading,
+    stale,
+    failed,
   )
 
   if (sections.length === 0) {

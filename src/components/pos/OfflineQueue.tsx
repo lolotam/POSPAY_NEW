@@ -8,6 +8,7 @@ import type {Unlocked} from '@/lib/pos/offline/local'
 import {uploader,presentationState,type Presentations} from '@/lib/pos/offline/sync'
 import {OfflineStatus,waiting} from './OfflineStatus'
 import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
+import {acceptedPublicOrderNumber} from '@/lib/restaurant/customer-display/contracts'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
@@ -15,7 +16,7 @@ import enPrint from '../../../messages/en/print.json'
 import arPrint from '../../../messages/ar/print.json'
 import enErrors from '../../../messages/en/errors.json'
 import arErrors from '../../../messages/ar/errors.json'
-type Item={operation?:string,capture?:{reference:string,amount:string,currency:string},body?:object,actionId:string,clientOrderId:string,state:string,capturedAt:string,reason?:string,
+type Item={operation?:string,capture?:{reference:string,amount:string,currency:string},body?:object,actionId:string,clientOrderId:string,state:string,capturedAt:string,reason?:string,orderNo?:string,
   serviceRemoval?:import('@/lib/pos/offline/service-evidence').OfflineRemovalEvidence}
 function paymentField(body:object|undefined,key:'amount'|'currency'|'allocationId'){
  const value:unknown=body&&Reflect.get(body,key)
@@ -37,8 +38,8 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
    {visible.length>0&&<div className="overflow-x-auto">
      <table className="w-full table-fixed break-words text-xs md:text-sm"><thead><tr>
        <th>{t.bill}</th><th>{t.time}</th><th>{t.state}</th><th>{t.reason}</th>
-     </tr></thead><tbody>{visible.map(row=><tr key={row.actionId}>
-       <td>{row.operation&&<div>{operation(row.operation)}</div>}<small><bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small></td><td><bdi>{dateTime(row.capturedAt)}</bdi></td>
+     </tr></thead><tbody>{visible.map(row=>{const acceptedOrderNo=row.state==='confirmed'?acceptedPublicOrderNumber(row.orderNo):undefined;return <tr key={row.actionId}>
+       <td>{row.operation&&<div>{operation(row.operation)}</div>}<small><bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small>{acceptedOrderNo&&<bdi dir="ltr" className="ms-1 font-medium">{acceptedOrderNo}</bdi>}</td><td><bdi>{dateTime(row.capturedAt)}</bdi></td>
        <td>{row.operation==='payment.verify'?<bdi title={row.actionId}>
           {(locale==='ar'?arPrint:enPrint).offlineTerminal} {shortRef(row.actionId)} {row.capture?.reference} {row.capture?.amount??paymentField(row.body,'amount')} {row.capture?.currency??paymentField(row.body,'currency')}
          </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:
@@ -56,7 +57,7 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
          {row.operation==='service.remove'&&(row.serviceRemoval?.reasonCode??row.reason)==='PAYMENT_VERIFICATION_PENDING'&&<small className="block">{label('removeServicePaymentGuidance')}</small>}
          {(row.state==='resolved'||row.operation==='service.remove'&&['confirmed','rejected'].includes(row.state))&&<Button type="button" className="block min-h-[44px] min-w-[44px] underline"
            onClick={()=>setDismissed(ids=>new Set(ids).add(row.actionId))}>{t.dismiss}</Button>}</td>
-     </tr>)}</tbody></table>
+     </tr>})}</tbody></table>
    </div>}
    {outstanding.some(a=>['queued','unknown','blocked','retry'].includes(a.state))&&<Button className="min-h-[44px] px-3" disabled={busy} onClick={async()=>{
      if(busy)return
