@@ -7,6 +7,7 @@ import {
 } from '@/lib/accounting/post-if-enabled'
 import {
   createExactGLEntries,
+  lockTenantUsageForGL,
   type ExactGLAccountExpectation,
   type ExactGLAccountRow,
   type ExactGLEntryInput,
@@ -527,6 +528,12 @@ export async function postSalonPayrollRun(
   }
 
   const fiscalYearId = requireAccount(settings.currentFiscalYearId, 'current fiscal year')
+  // Station 0189: the row of the usage of the company comes BEFORE the
+  // year of the voucher (slot 12 before slot 13 of docs/pospay/LOCK_ORDER.md),
+  // so a writer of the ledger never meets a writer of a tracked table in the
+  // opposite order (40P01).
+  await lockTenantUsageForGL(tx, tenantId)
+
   const periodRows = await rawRows<{
     id: string
     name: string
@@ -903,6 +910,12 @@ export async function reverseSalonPayrollRunPosting(
       500,
     )
   }
+
+  // Station 0189: the row of the usage of the company comes BEFORE the
+  // year of the voucher (slot 12 before slot 13 of docs/pospay/LOCK_ORDER.md),
+  // so a writer of the ledger never meets a writer of a tracked table in the
+  // opposite order (40P01).
+  await lockTenantUsageForGL(tx, input.tenantId)
 
   const fiscalRows = await rawRows<{
     id: string

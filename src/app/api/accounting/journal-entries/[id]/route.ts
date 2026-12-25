@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { journalEntries, journalEntryItems, users } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { journalEntries, journalEntryItems, tenants, users, costCenters } from '@/lib/db/schema'
+import { and, eq, inArray } from 'drizzle-orm'
 import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { readMoneyAmount } from '@/lib/accounting/gl'
+import { lockTenantUsageForGL, readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -100,10 +100,24 @@ export async function PUT(
       const currency = await getTenantCurrency(db, tenantId)
 
       const result = await db.transaction(async (tx) => {
+        // Station 0189: lock tenants FOR KEY SHARE before journal_entries
+        // (FOR NO KEY UPDATE), cost_centers, and lockTenantUsageForGL,
+        // matching company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
         // Lock the row for update to prevent race conditions
+        // Station 0189: PUT writes non-key columns only, so NO KEY UPDATE still
+        // serializes with PUT / submit / cancel / DELETE, and stays compatible
+        // with the RI_FKey_noaction_del check (FOR KEY SHARE) of DELETE
+        // fiscal-years/[id].
         const [current] = await tx.select().from(journalEntries)
           .where(eq(journalEntries.id, id))
-          .for('update')
+          .for('no key update')
 
         if (!current) {
           throw new Error('NOT_FOUND')
@@ -154,7 +168,22 @@ export async function PUT(
           updateData.totalDebit = toDbAmount(totalDebit, currency, { integerDigits: 13 })
           updateData.totalCredit = toDbAmount(totalCredit, currency, { integerDigits: 13 })
 
+          // Station 0189: every cost center the lines name is taken first
+          // (KEY SHARE, by identifier): cost_centers comes before the usage
+          // row (slot 12, tenant_usage) and before chart_of_accounts (slot 13).
+          const costCenterIds = [...new Set(items.flatMap((item) => item.costCenterId ? [item.costCenterId] : []))].sort()
+          if (costCenterIds.length > 0) {
+            await tx.select({ id: costCenters.id }).from(costCenters)
+              .where(and(eq(costCenters.tenantId, tenantId), inArray(costCenters.id, costCenterIds)))
+              .orderBy(costCenters.id)
+              .for('key share')
+          }
+
           // Delete old items and insert new
+          // Station 0189: the usage row (slot 12) is held before the lines that
+          // carry an account take KEY SHARE on chart_of_accounts (slot 13); it
+          // protects a legacy draft that had no lines.
+          await lockTenantUsageForGL(tx, tenantId)
           await tx.delete(journalEntryItems).where(eq(journalEntryItems.journalEntryId, id))
 
           for (const [index, item] of items.entries()) {
@@ -224,9 +253,27 @@ export async function DELETE(
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
 
-      const existing = await db.query.journalEntries.findFirst({
-        where: eq(journalEntries.id, id),
-      })
+      // Station 0189: lock tenants FOR KEY SHARE before journal_entries
+      // (FOR NO KEY UPDATE) and tenant_usage (slot 12), matching company
+      // deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: lock the entry header FOR NO KEY UPDATE before the draft
+      // check and before the usage row (slot 12, tenant_usage), matching PUT /
+      // submit / cancel (journal_entries -> tenant_usage) while staying
+      // compatible with the RI_FKey_noaction_del check (FOR KEY SHARE) of
+      // DELETE fiscal-years/[id].
+      const [existing] = await db
+        .select({ id: journalEntries.id, status: journalEntries.status })
+        .from(journalEntries)
+        .where(eq(journalEntries.id, id))
+        .for('no key update')
+        .limit(1)
 
       if (!existing) {
         return NextResponse.json({ error: 'Journal entry not found' }, { status: 404 })
@@ -235,6 +282,14 @@ export async function DELETE(
       if (existing.status !== 'draft') {
         return NextResponse.json({ error: 'Only draft entries can be deleted' }, { status: 400 })
       }
+
+      // Station 0189: the usage row (slot 12, tenant_usage) is held before the
+      // draft entry and its lines go, since the lines name accounts of
+      // chart_of_accounts (slot 13, KEY SHARE through the foreign key). A
+      // concurrent DELETE accounts/[id] or DELETE fiscal-years/[id] holds the
+      // same usage row first, so the two wait for each other on tenant_usage
+      // instead of meeting on journal_entry_items / journal_entries.
+      await lockTenantUsageForGL(db, tenantId)
 
       await db.delete(journalEntries).where(eq(journalEntries.id, id))
 

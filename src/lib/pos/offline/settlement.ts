@@ -9,7 +9,7 @@ import {exactCash} from './cash'
 import {requireBranchAccess,scopeOf} from '@/lib/branches/scope'
 import {NextRequest,NextResponse} from 'next/server'
 import {and,eq,isNull} from 'drizzle-orm'
-import {posProfilePaymentMethods as methods,posOpeningEntries as openings,restaurantOrders as orders,sales,type posOfflineActions} from '@/lib/db/schema'
+import {posProfiles,posProfilePaymentMethods as methods,posOpeningEntries as openings,restaurantOrders as orders,sales,warehouses,type posOfflineActions} from '@/lib/db/schema'
 import {terminalBody,cashBody,completionBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {compareMoneyExact,toMinor} from '@/lib/money'
 import {priceBill,refuse} from '../restaurant-bill'
@@ -66,8 +66,12 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
       verified.terminalMethod!==terminal.method||!terminal.request||opening.status!==(approval?.late?'closed':'open'))
      refuse('FINANCIAL_REVIEW_REQUIRED',409)
    const {request,amount,currency,method}=terminal
-   const [enabled]=await db.select({method:methods.paymentMethod}).from(methods).where(and(
-     eq(methods.tenantId,tenantId),eq(methods.posProfileId,posProfileId),eq(methods.paymentMethod,method))).for('share')
+   await db.select({id:warehouses.id}).from(warehouses).where(and(
+     eq(warehouses.tenantId,tenantId),eq(warehouses.id,warehouseId))).for('share')
+   const [profile]=await db.select({id:posProfiles.id}).from(posProfiles).where(and(
+     eq(posProfiles.tenantId,tenantId),eq(posProfiles.id,posProfileId))).for('share')
+   const [enabled]=profile?await db.select({method:methods.paymentMethod}).from(methods).where(and(
+     eq(methods.tenantId,tenantId),eq(methods.posProfileId,posProfileId),eq(methods.paymentMethod,method))):[]
    if((request.customerId??null)!==order.customerId||!enabled||await getTenantCurrency(db,tenantId)!==currency||request.posOpeningEntryId!==openingId||
      request.warehouseId!==warehouseId||request.restaurantOrderId&&request.restaurantOrderId!==id||
      compareMoneyExact(request.total,amount)!==0)refuse('TERMINAL_MISMATCH',409)
@@ -92,8 +96,12 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
      customerId:order.customerId,amount,currency}
    body={...request,restaurantOrderId:id,expectedUpdatedAt:version,payments:[{method:'credit',amount}]}
  }else if(payment){
-   const [cash]=await db.select({id:methods.posProfileId}).from(methods).where(and(eq(methods.tenantId,tenantId),
-     eq(methods.posProfileId,posProfileId),eq(methods.paymentMethod,'cash'))).for('share')
+   await db.select({id:warehouses.id}).from(warehouses).where(and(
+     eq(warehouses.tenantId,tenantId),eq(warehouses.id,warehouseId))).for('share')
+   const [profile]=await db.select({id:posProfiles.id}).from(posProfiles).where(and(
+     eq(posProfiles.tenantId,tenantId),eq(posProfiles.id,posProfileId))).for('share')
+   const [cash]=profile?await db.select({id:methods.posProfileId}).from(methods).where(and(eq(methods.tenantId,tenantId),
+     eq(methods.posProfileId,posProfileId),eq(methods.paymentMethod,'cash'))):[]
    if(!cash)refuse('CASH_DISABLED',409)
    if(opening.status!==(approval?.late?'closed':'open'))refuse('SHIFT_CLOSED',409)
    const {request,currency,amount,cashTendered,cashRetained,change}=payment

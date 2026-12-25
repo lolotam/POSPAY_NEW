@@ -2,6 +2,7 @@ import 'server-only'
 import { NextResponse } from 'next/server'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import {
+  accountingSettings,
   accountTenants,
   employeeProfiles,
   payrollRuns,
@@ -614,6 +615,18 @@ async function executeProcessRunInTx(
   const appliedAt = new Date(instant)
   const timeZone = safeTimeZone(storedTenant.timezone)
   const processingDay = calendar({ occurredAt: appliedAt, timeZone }).localDate
+
+  // Station 0189: lock accounting_settings FOR UPDATE before Step 11
+  // (applySalonAdvanceRecoveries writes advance_recovery_records, which fires
+  // track_storage -> tenant_usage, slot 12) so payroll runs always follow
+  // accounting_settings -> tenant_usage without changing Step 11/12/13
+  // validation error precedence.
+  await tx
+    .select({ id: accountingSettings.id })
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    .for('update')
+    .limit(1)
 
   // 11. Apply the reviewed advance recoveries.
   const appliedRecoveries = await applySalonAdvanceRecoveries(tx, {

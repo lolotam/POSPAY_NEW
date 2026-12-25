@@ -4,13 +4,13 @@ import { authWithCompany } from '@/lib/auth'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { paymentEntries, paymentEntryReferences, paymentSchedules, sales, purchases, paymentLedger } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, paymentSchedules, sales, purchases, paymentLedger, tenants } from '@/lib/db/schema'
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import { reversePurchasePayment } from '@/lib/purchases/balance'
 import { addMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { reverseGLEntries } from '@/lib/accounting/gl'
+import { reverseGLEntries, lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { validateBody } from '@/lib/validation'
 import { cancelPaymentEntrySchema } from '@/lib/validation/schemas/accounting'
 import { validateParams } from '@/lib/validation/helpers'
@@ -47,7 +47,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const tenantId = session.user.tenantId
     const currency = await getTenantCurrency(tx, tenantId)
 
-    const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('update')
+    // Station 0189: lock tenants FOR KEY SHARE before payment_entries
+    // (FOR NO KEY UPDATE) and lockTenantUsageForGL, matching company deletion
+    // (tenants FOR UPDATE -> child tables -> tenant_usage).
+    await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('key share')
+      .limit(1)
+
+    // Station 0189: cancel writes non-key columns only, so NO KEY UPDATE still
+    // serializes with the other writers of the row, and stays compatible with
+    // the RI_FKey_noaction_del check (FOR KEY SHARE) of DELETE
+    // bank-accounts/[id], DELETE accounts/[id] and DELETE modes-of-payment/[id].
+    const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('no key update')
     if (!entry) return NextResponse.json({ error: 'Payment entry not found' }, { status: 404 })
     if (entry.status !== 'submitted') {
       return NextResponse.json({ error: 'Only submitted entries can be cancelled' }, { status: 400 })
@@ -229,6 +243,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // 3. Delete payment ledger entries for this PE
+    // Station 0189: tenant_usage (slot 12) is locked before the ledger rows
+    // go. A payment with no GL entries turns back early from the reversal
+    // above, so this is the only lock of tenant_usage on that path; it is a
+    // no-op when the reversal already took it.
+    await lockTenantUsageForGL(tx, tenantId)
     await tx.delete(paymentLedger).where(
       and(
         eq(paymentLedger.tenantId, tenantId),

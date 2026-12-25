@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { journalEntries, journalEntryItems, chartOfAccounts, costCenters } from '@/lib/db/schema'
-import { and, ilike, sql, desc, eq } from 'drizzle-orm'
+import { journalEntries, journalEntryItems, chartOfAccounts, costCenters, tenants } from '@/lib/db/schema'
+import { and, ilike, sql, desc, eq, inArray } from 'drizzle-orm'
 import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
@@ -174,6 +174,16 @@ export async function POST(request: NextRequest) {
       }
 
       const result = await db.transaction(async (tx) => {
+        // Station 0189: lock tenants FOR KEY SHARE before the advisory lock
+        // and cost_centers, matching company deletion (tenants FOR UPDATE ->
+        // child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
         // Generate entry number
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('journal_entry_' || ${tenantId}))`)
 
@@ -188,6 +198,17 @@ export async function POST(request: NextRequest) {
           if (match) nextNum = parseInt(match[1], 10) + 1
         }
         const entryNumber = `JE-${String(nextNum).padStart(4, '0')}`
+
+        // Station 0189: every cost center the lines name is taken first
+        // (KEY SHARE, by identifier), so cost_centers precedes track_storage /
+        // tenant_usage (slot 12) and chart_of_accounts (slot 13).
+        const costCenterIds = [...new Set(items.flatMap((item) => item.costCenterId ? [item.costCenterId] : []))].sort()
+        if (costCenterIds.length > 0) {
+          await tx.select({ id: costCenters.id }).from(costCenters)
+            .where(and(eq(costCenters.tenantId, tenantId), inArray(costCenters.id, costCenterIds)))
+            .orderBy(costCenters.id)
+            .for('key share')
+        }
 
         // Create journal entry
         const [newEntry] = await tx.insert(journalEntries).values({

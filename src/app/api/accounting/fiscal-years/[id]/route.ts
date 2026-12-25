@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { withTenant } from '@/lib/db'
 import {
   fiscalYears,
@@ -9,6 +10,7 @@ import {
   budgets,
   periodClosingVouchers,
   accountingSettings,
+  tenants,
 } from '@/lib/db/schema'
 import { eq, and, sql, lte, gte, ne } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -200,6 +202,29 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
           dependencies,
         }, { status: 400 })
       }
+
+      // Station 0189: lock tenants FOR KEY SHARE before accounting_settings
+      // and tenant_usage (slot 12), matching company deletion (tenants FOR
+      // UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: global accounting lock order in docs/pospay/LOCK_ORDER.md is
+      // accounting_settings -> bank_accounts -> tenant_usage (slot 12) ->
+      // period_closing_vouchers / budgets / modes_of_payment ->
+      // fiscal_years / chart_of_accounts (slot 13).
+      await db
+        .select({ id: accountingSettings.id })
+        .from(accountingSettings)
+        .where(eq(accountingSettings.tenantId, tenantId))
+        .for('key share')
+        .limit(1)
+
+      await lockTenantUsageForGL(db, tenantId)
 
       const [deleted] = await db.delete(fiscalYears).where(eq(fiscalYears.id, id)).returning()
       if (!deleted) {

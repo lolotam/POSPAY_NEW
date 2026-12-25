@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { modesOfPayment, chartOfAccounts } from '@/lib/db/schema'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
+import { modesOfPayment, chartOfAccounts, tenants } from '@/lib/db/schema'
 import { eq, asc, ilike, and, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -121,6 +122,18 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       )
     }
+
+    // Station 0189: lock tenants FOR KEY SHARE before tenant_usage (slot 12),
+    // matching company deletion (tenants FOR UPDATE -> child tables ->
+    // tenant_usage), before inserting modes_of_payment (whose FK checks
+    // chart_of_accounts at slot 13 before track_storage fires).
+    await db
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, session.user.tenantId))
+      .for('key share')
+      .limit(1)
+    await lockTenantUsageForGL(db, session.user.tenantId)
 
     const [mode] = await db.insert(modesOfPayment).values({
       tenantId: session.user.tenantId,

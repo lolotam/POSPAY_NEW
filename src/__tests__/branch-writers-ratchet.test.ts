@@ -157,6 +157,11 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/accounting/payment-reconciliation/reconcile/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts', table: 'sales', mutations: 1 },
+  // Station 0189: DELETE /api/accounting/tax-templates/[id] is a company-only
+  // screen (requireCompanyScreen) that clears ON DELETE SET NULL references
+  // atomically in global lock order before locking accounting_settings.
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/appointments/[id]/route.ts', table: 'appointments', mutations: 4 },
   { file: 'src/app/api/appointments/[id]/route.ts', table: 'workOrders', mutations: 1 },
   { file: 'src/app/api/branches/[id]/assignments/route.ts', table: 'posProfiles', mutations: 1 },
@@ -391,6 +396,12 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/accounting/dunnings/[id]/route.ts', table: 'dunnings', count: 1 },
+  // Station 0189: DELETE /api/accounting/tax-templates/[id] clears these
+  // ON DELETE SET NULL references under requireCompanyScreen before locking
+  // accounting_settings, tax_templates, and tenant_usage.
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'salesOrders', count: 1 },
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'supplierQuotations', count: 1 },
   { file: 'src/app/api/commission-payouts/[id]/route.ts', table: 'commissions', count: 2 },
   { file: 'src/app/api/commission-payouts/route.ts', table: 'commissions', count: 1 },
   { file: 'src/app/api/commissions/[id]/route.ts', table: 'commissions', count: 1 },
@@ -655,6 +666,7 @@ const SCOPE_CHECK_MARKERS = [
   'assertRowInScope(',
   'assertRowFoundInScope(',
   'visibleRow(',
+  'requireCompanyScreen(',
 ]
 
 const INSERT_PATTERN = /\.insert\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g

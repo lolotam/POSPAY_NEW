@@ -27,7 +27,7 @@ import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, costCenters, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -2681,6 +2681,12 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            // Station 0189: hold accounting_settings (FOR SHARE) and cost_centers (FOR KEY SHARE) before any tracked insert.
+            await readCustomerAdvancesAccount(tx, session.user.tenantId)
+            if (costCenterId) {
+              await tx.select({ id: costCenters.id }).from(costCenters).where(and(eq(costCenters.tenantId, session.user.tenantId), eq(costCenters.id, costCenterId))).for('key share').limit(1)
+            }
+
             // F3: the restaurant order is linked inside the sale transaction. The order is
             // locked, an order that is already invoiced is refused, and the sale id is written
             // back to the order in the same transaction. A lost answer can therefore neither
@@ -2744,7 +2750,7 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
               }
 
-              if(restaurant&&!part)await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic)
+              // Station 0189: unsplit settleKitchen runs after counter, items, and stock locks below.
               linkedRestaurantOrderId = lockedOrder.id
             }
 
@@ -4290,10 +4296,12 @@ export async function POST(request: NextRequest) {
                 inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
             }
 
-            if(restaurant && part && (part.first || part.last)){
-              const batch=await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic,
-                {last:part.last,keep:automaticBatchId??null})
-              automaticBatchId=batch?.id??automaticBatchId
+            if (linkedRestaurantOrderId && restaurant && !part) {
+              await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic)
+            } else if (restaurant && part && (part.first || part.last)) {
+              const batch = await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic,
+                { last: part.last, keep: automaticBatchId ?? null })
+              automaticBatchId = batch?.id ?? automaticBatchId
             }
             // Create sale
             const saleResult = await tx.insert(sales).values(salesInsert({

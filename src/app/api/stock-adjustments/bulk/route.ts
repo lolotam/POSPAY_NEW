@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { warehouseStock, stockMovements, items } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { warehouseStock, stockMovements, items, accountingSettings } from '@/lib/db/schema'
+import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
@@ -53,6 +53,40 @@ export async function POST(request: NextRequest) {
     // by the error list of the items (station 1.9, fix round 2, item 4).
     requireBranchAccess(scopeOf(session), adjustmentBranchId)
 
+    // Station 0189: follow warehouses (FOR SHARE via branchOfWarehouse) ->
+    // accounting_settings (FOR SHARE) -> items (ORDER BY id FOR KEY SHARE) ->
+    // warehouse_stock (ORDER BY item_id, id FOR UPDATE) -> tenant_usage (slot 12),
+    // matching POST /api/warehouses/[id]/stock and POST /api/sales so neither
+    // items nor warehouse_stock is ever locked after the first movement.
+    await tx.select({ id: accountingSettings.id }).from(accountingSettings)
+      .where(eq(accountingSettings.tenantId, session.user.tenantId))
+      .for('share')
+      .limit(1)
+
+    const uniqueItemIds = [...new Set(body.adjustments.map((adj) => adj.itemId.toLowerCase()))]
+    if (uniqueItemIds.length > 0) {
+      await tx.select({ id: items.id })
+        .from(items)
+        .where(and(
+          eq(items.tenantId, session.user.tenantId),
+          inArray(items.id, uniqueItemIds),
+        ))
+        .orderBy(items.id)
+        .for('key share')
+    }
+    const prelockedStocks = uniqueItemIds.length > 0
+      ? await tx.select()
+          .from(warehouseStock)
+          .where(and(
+            eq(warehouseStock.tenantId, session.user.tenantId),
+            eq(warehouseStock.warehouseId, body.warehouseId),
+            inArray(warehouseStock.itemId, uniqueItemIds),
+          ))
+          .orderBy(warehouseStock.itemId, warehouseStock.id)
+          .for('update')
+      : []
+    const lockedStockByItemId = new Map(prelockedStocks.map((row) => [row.itemId.toLowerCase(), { ...row }]))
+
     let adjusted = 0
     const errors: string[] = []
 
@@ -66,15 +100,8 @@ export async function POST(request: NextRequest) {
           continue
         }
 
-        // Lock and update warehouse stock
-        const [existingStock] = await tx.select()
-          .from(warehouseStock)
-          .where(and(
-            eq(warehouseStock.itemId, adj.itemId),
-            eq(warehouseStock.tenantId, session.user.tenantId),
-            eq(warehouseStock.warehouseId, body.warehouseId)
-          ))
-          .for('update')
+        // Read the pre-locked warehouse stock row (locked above in item_id, id order).
+        const existingStock = lockedStockByItemId.get(adj.itemId.toLowerCase())
 
         if (!existingStock) {
           errors.push(`Item ${adj.itemId}: no stock record in this warehouse`)
@@ -86,12 +113,16 @@ export async function POST(request: NextRequest) {
 
         if (variance === 0) continue // No change needed
 
-        await tx.update(warehouseStock)
+        const [updatedStock] = await tx.update(warehouseStock)
           .set({
             currentStock: adj.newQuantity.toString(),
             updatedAt: new Date(),
           })
           .where(eq(warehouseStock.id, existingStock.id))
+          .returning({ currentStock: warehouseStock.currentStock })
+        if (updatedStock) {
+          existingStock.currentStock = updatedStock.currentStock
+        }
 
         // Create stock movement record
         const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({

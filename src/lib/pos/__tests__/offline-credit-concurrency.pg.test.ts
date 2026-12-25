@@ -35,7 +35,7 @@ async function buyerWithAllocation(){
 describeIf('PostgreSQL offline device ceiling',()=>{
   it('locks the settings revision before simultaneous cap changes',async()=>{
     const f=fixture
-    const lock=/from "tenants"[\s\S]*for update/i
+    const lock=/from "tenants"[\s\S]*for no key update/i
     const host=new URL(origin).host
     const update=(customerCap:string)=>PUT(new NextRequest('https://'+host+'/api/pos/offline/settings',{
       method:'PUT',headers:{host,origin:'https://'+host,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
@@ -277,7 +277,7 @@ async function journalRace(){
     const [ref]=await refs()
     return ()=>unreconcile(post('accounting/payment-reconciliation/unreconcile',{paymentEntryReferenceIds:[ref.id]}))
   }
-  const lock=/from "journal_entries"[\s\S]*for update$/i
+  const lock=/from "journal_entries"[\s\S]*for no key update$/i
   const probe=()=>mockPool.query('select id from journal_entries where tenant_id=$1 and id=$2 for update nowait',[tenant,entry])
   const verify=async()=>{await expect(probe()).rejects.toMatchObject({code:'55P03'})}
   const free=async()=>{expect((await probe()).rowCount).toBe(1)}

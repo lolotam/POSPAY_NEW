@@ -5,6 +5,7 @@ import { paymentRequests, tenants } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { DEFAULT_CURRENCY_CODE, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -90,12 +91,27 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Station 0189: lock tenants FOR KEY SHARE before the advisory lock and
+    // lockTenantUsageForGL, matching company deletion (tenants FOR UPDATE ->
+    // child tables -> tenant_usage).
+    await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('key share')
+      .limit(1)
+
     // Generate request number
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payment_request_' || ${tenantId}))`)
     const [maxResult] = await tx.select({
       maxNum: sql<string>`COALESCE(MAX(CAST(SUBSTRING(${paymentRequests.requestNumber} FROM 5) AS integer)), 0)`,
     }).from(paymentRequests)
     const requestNumber = `PRQ-${String(Number(maxResult?.maxNum || 0) + 1).padStart(4, '0')}`
+
+    // Station 0189: lock tenant_usage (slot 12) before inserting
+    // payment_requests (whose mode_of_payment_id FK takes KEY SHARE on
+    // modes_of_payment before track_storage updates tenant_usage).
+    await lockTenantUsageForGL(tx, tenantId)
 
     const [pr] = await tx.insert(paymentRequests).values({
       tenantId,

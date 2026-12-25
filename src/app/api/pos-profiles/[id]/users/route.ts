@@ -123,6 +123,22 @@ export async function POST(
       // it.
       assertRowInScope(scopeOf(session), profile)
 
+      // Station 0189: lock pos_profiles FOR NO KEY UPDATE before pos_profile_users
+      // so concurrent PUT/DELETE /api/pos-profiles/[id] and DELETE /api/warehouses/[id]
+      // serialize on the profile before touching unique keys or tenant_usage.
+      const [lockedProfile] = await db
+        .select({ id: posProfiles.id })
+        .from(posProfiles)
+        .where(and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ))
+        .for('no key update')
+        .limit(1)
+      if (!lockedProfile) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
       //
       // Station 1.8, K2: the assignments that are removed are locked FOR
@@ -135,6 +151,7 @@ export async function POST(
           eq(posProfileUsers.posProfileId, id),
           eq(posProfileUsers.tenantId, session.user.tenantId),
         ))
+        .orderBy(posProfileUsers.id)
         .for('update')
 
       await db.delete(posProfileUsers)
@@ -218,6 +235,23 @@ export async function PUT(
       // the register may not assign anybody to it.
       assertRowInScope(scopeOf(session), profile)
 
+      // Station 0189: lock pos_profiles FOR NO KEY UPDATE before reading or adding
+      // pos_profile_users so concurrent PUT/DELETE /api/pos-profiles/[id] and
+      // DELETE /api/warehouses/[id] serialize on the profile before touching unique
+      // keys or tenant_usage.
+      const [lockedProfile] = await db
+        .select({ id: posProfiles.id })
+        .from(posProfiles)
+        .where(and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ))
+        .for('no key update')
+        .limit(1)
+      if (!lockedProfile) {
+        return NextResponse.json({ error: 'POS profile not found' }, { status: 404 })
+      }
+
       // Check if user already assigned
       const existing = await db.query.posProfileUsers.findFirst({
         where: and(
@@ -231,6 +265,18 @@ export async function PUT(
         // Update default status if needed
         if (isDefault !== existing.isDefault) {
           if (isDefault) {
+            // Station 0189: lock pos_profile_users ordered by id before
+            // clearing defaults so multi-row writes match PUT/DELETE
+            // /api/pos-profiles/[id] and DELETE /api/warehouses/[id].
+            await db
+              .select({ id: posProfileUsers.id })
+              .from(posProfileUsers)
+              .where(and(
+                eq(posProfileUsers.posProfileId, id),
+                eq(posProfileUsers.tenantId, session.user.tenantId),
+              ))
+              .orderBy(posProfileUsers.id)
+              .for('update')
             // Unset other defaults
             await db.update(posProfileUsers)
               .set({ isDefault: false })
@@ -251,6 +297,18 @@ export async function PUT(
 
       // If setting as default, unset others
       if (isDefault) {
+        // Station 0189: lock pos_profile_users ordered by id before clearing
+        // defaults so multi-row writes match PUT/DELETE /api/pos-profiles/[id]
+        // and DELETE /api/warehouses/[id].
+        await db
+          .select({ id: posProfileUsers.id })
+          .from(posProfileUsers)
+          .where(and(
+            eq(posProfileUsers.posProfileId, id),
+            eq(posProfileUsers.tenantId, session.user.tenantId),
+          ))
+          .orderBy(posProfileUsers.id)
+          .for('update')
         await db.update(posProfileUsers)
           .set({ isDefault: false })
           .where(and(
@@ -332,6 +390,7 @@ export async function DELETE(
           eq(posProfileUsers.userId, userId),
           eq(posProfileUsers.tenantId, session.user.tenantId),
         ))
+        .orderBy(posProfileUsers.id)
         .for('update')
 
       await db.delete(posProfileUsers)

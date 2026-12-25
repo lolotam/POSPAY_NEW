@@ -47,7 +47,7 @@ export async function POST(
       : await savedLocaleOfAccountId(session.user.accountId)
     const locale = screenLocale ?? accountLocale ?? DEFAULT_LOCALE
 
-    // Execute everything in a transaction with FOR UPDATE lock to prevent double-submission
+    // Execute everything in a transaction with FOR NO KEY UPDATE lock to prevent double-submission
     const transactionResult = await db.transaction(async (tx) => {
       // Set tenant context for RLS
       await tx.execute(
@@ -59,8 +59,8 @@ export async function POST(
       )
 
       // The tenant id keys the hierarchy lock, so it is read first without a
-      // row lock. The id never changes, and the row itself is re-read FOR
-      // UPDATE under the hierarchy lock below.
+      // row lock. The id never changes, and the row itself is re-read FOR NO
+      // KEY UPDATE under the hierarchy lock below.
       const [tenantRef] = await tx
         .select({ id: tenants.id })
         .from(tenants)
@@ -91,7 +91,7 @@ export async function POST(
         .select()
         .from(tenants)
         .where(eq(tenants.slug, slug))
-        .for('update')
+        .for('no key update')
 
       if (!tenant) {
         throw new Error('NOT_FOUND')

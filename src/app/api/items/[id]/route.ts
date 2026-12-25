@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers, commissionServiceOverrides } from '@/lib/db/schema'
+import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers, commissionServiceOverrides, taxTemplates } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { serviceAppointmentLines, serviceBookingBuffers } from '@/lib/db/schema'
@@ -368,6 +368,14 @@ export async function PUT(
 
         let finalUnitLabel = currentItem.unit || 'pcs'
         const tenantDb = tx as unknown as TenantDb
+        // Station 0189: follow tax_templates -> tenant_usage (slot 12) before
+        // applyItemBaseLabelChange can write tracked UOM/audit rows.
+        if (taxTemplateId) {
+          await tx.select({ id: taxTemplates.id }).from(taxTemplates)
+            .where(and(eq(taxTemplates.tenantId, session!.user.tenantId), eq(taxTemplates.id, taxTemplateId)))
+            .for('key share')
+            .limit(1)
+        }
         await lockItemUnits(tenantDb, session!.user.tenantId, [id], unit === undefined ? [] : [unit || 'pcs'])
         let switched = false
         if (unit !== undefined) {

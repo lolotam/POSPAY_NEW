@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction } from '@/lib/db'
-import { periodClosingVouchers, fiscalYears, chartOfAccounts, glEntries } from '@/lib/db/schema'
+import { periodClosingVouchers, fiscalYears, chartOfAccounts, glEntries, tenants } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm'
 import { addMoney, subMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber } from '@/lib/utils/money-values'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { getProfitAndLoss } from '@/lib/accounting/reports'
-import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
+import { createGLEntries, lockTenantUsageForGL, type GLEntryInput } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
@@ -41,6 +41,18 @@ export async function POST(
 
       // The currency of the tenant decides the decimals of every amount.
       const currency = await getTenantCurrency(db, tenantId)
+
+      // Station 0189: lock tenants FOR KEY SHARE before tenant_usage (slot
+      // 12), period_closing_vouchers FOR UPDATE, fiscal_years FOR UPDATE, and
+      // chart_of_accounts (slot 13), matching company deletion (tenants FOR
+      // UPDATE -> child tables -> tenant_usage) and docs/pospay/LOCK_ORDER.md.
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+      await lockTenantUsageForGL(db, tenantId)
 
       // 1. Get the period closing voucher with FOR UPDATE lock
       const [voucher] = await db

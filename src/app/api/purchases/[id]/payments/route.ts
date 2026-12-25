@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db as rawDb, withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { purchases, purchasePayments, suppliers, users, supplierBalanceAudit, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
+import { purchases, purchasePayments, suppliers, users, supplierBalanceAudit, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries, costCenters, accountingSettings } from '@/lib/db/schema'
 import { eq, desc, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPaymentToGL } from '@/lib/accounting/auto-post'
@@ -260,6 +260,27 @@ export async function POST(
     const effectiveAmountStr = parsedAmount.value
     const effectiveMethod = paymentMethod
     const effectiveReference = effectiveMethod === 'cash' ? null : (paymentReference || null)
+
+    // Station 0189: follow accounting_settings -> cost_centers -> tenant_usage
+    // (slot 12) before the receipt row goes, protecting defaultCostCenterId
+    // fallback in postPaymentToGL.
+    await tx.select({ id: accountingSettings.id }).from(accountingSettings)
+      .where(eq(accountingSettings.tenantId, session.user.tenantId))
+      .for('share')
+      .limit(1)
+    // Station 0189: follow cost_centers -> tenant_usage (slot 12) before the
+    // receipt row goes. The cost center of the purchase is locked FOR KEY
+    // SHARE, so the receipt cannot race the RI_FKey_noaction_del check of
+    // DELETE cost-centers/[id].
+    if (purchase.costCenterId) {
+      await tx.select({ id: costCenters.id }).from(costCenters)
+        .where(and(
+          eq(costCenters.tenantId, session.user.tenantId),
+          eq(costCenters.id, purchase.costCenterId),
+        ))
+        .for('key share')
+        .limit(1)
+    }
 
     const [payment] = await tx.insert(purchasePayments).values({
       tenantId: session.user.tenantId,

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { commissionPayouts, commissions, users, sales, workOrders } from '@/lib/db/schema'
+import { commissionPayouts, commissions, tenants, users, sales, workOrders } from '@/lib/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -269,6 +269,18 @@ export async function PUT(
 
       // Update payout and commissions in transaction
       const result = await db.transaction(async (tx) => {
+        // Station 0189: lock tenants FOR KEY SHARE before locking payout /
+        // commission rows or posting GL when paying, matching company deletion
+        // (tenants FOR UPDATE -> child tables -> tenant_usage).
+        if (status === 'paid') {
+          await tx
+            .select({ id: tenants.id })
+            .from(tenants)
+            .where(eq(tenants.id, session!.user.tenantId))
+            .for('key share')
+            .limit(1)
+        }
+
         // Station 4.6: the change of the state of a payout is a COMPARE AND
         // SET: the write carries the state the row must be in, so two
         // people who approve the same payout at the same time cannot both

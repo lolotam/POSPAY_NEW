@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { posProfiles, posProfilePaymentMethods } from '@/lib/db/schema'
+import { posProfiles, posProfilePaymentMethods, tenants } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -13,6 +13,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 
 // GET payment methods for a POS profile
 export async function GET(
@@ -114,6 +115,25 @@ export async function POST(
       assertRowFoundInScope(scopeOf(session), profile)
 
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
+      // Station 0189: follow tenants (FOR KEY SHARE) -> pos_profiles
+      // (FOR NO KEY UPDATE) -> tenant_usage (slot 12) ->
+      // pos_profile_payment_methods, matching company deletion (tenants
+      // FOR UPDATE -> child tables -> tenant_usage) and serializing with
+      // offline settlement's pos_profiles FOR SHARE while keeping the FK on
+      // account_id safe against DELETE accounts/[id].
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .for('key share')
+        .limit(1)
+      await db.select({ id: posProfiles.id }).from(posProfiles)
+        .where(and(
+          eq(posProfiles.id, id),
+          eq(posProfiles.tenantId, session.user.tenantId),
+        ))
+        .for('no key update')
+      await lockTenantUsageForGL(db, session.user.tenantId)
       await db.delete(posProfilePaymentMethods)
         .where(and(
           eq(posProfilePaymentMethods.posProfileId, id),

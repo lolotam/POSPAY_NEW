@@ -16,7 +16,7 @@
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
-import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import { GLAccountInvalidError, lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { isKnet, KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
 import { knetBankAccountRefusal as markKnetBankAccountRefusal } from '@/lib/accounting/knet-bank-account-setting'
 
@@ -390,6 +390,10 @@ export async function ensureKnetModeOfPayment(
       const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
       if (!resolvedAccountId) return null
 
+      // Station 0189: the usage row (slot 12) is held before the write, whose
+      // account foreign key takes KEY SHARE on chart_of_accounts (slot 13).
+      await lockTenantUsageForGL(db, tenantId)
+
       const replaced = await db
         .update(modesOfPayment)
         .set({ defaultAccountId: resolvedAccountId })
@@ -419,6 +423,10 @@ export async function ensureKnetModeOfPayment(
     // P3): a row that was filled by somebody else in the meantime keeps the
     // account it carries, so two postings of the same company never fight
     // over the account of the KNET money.
+    // Station 0189: the usage row (slot 12) is held before the write, whose
+    // account foreign key takes KEY SHARE on chart_of_accounts (slot 13).
+    await lockTenantUsageForGL(db, tenantId)
+
     const filled = await db
       .update(modesOfPayment)
       .set({ defaultAccountId: resolvedAccountId })
@@ -465,24 +473,29 @@ export async function ensureKnetModeOfPayment(
     .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
     .limit(1)
 
-  if (!disabled) await db.insert(modesOfPayment).values({
-    tenantId,
-    name: KNET_MODE_NAME,
-    type: 'bank',
-    methodKey: KNET_METHOD_KEY,
-    defaultAccountId: resolvedAccountId,
-    isEnabled: true,
-    sortOrder: 5,
-  }).onConflictDoNothing({
-    target: [modesOfPayment.tenantId, modesOfPayment.methodKey],
-    // The unique index of the method is partial
-    // (`idx_modes_of_payment_tenant_method_key ON modes_of_payment(tenant_id, method_key) WHERE method_key IS NOT NULL`).
-    // The predicate of the index has to travel with the conflict target, or
-    // Postgres cannot infer the index and refuses the statement with 42P10
-    // ("there is no unique or exclusion constraint matching the ON CONFLICT
-    // specification").
-    where: sql`${modesOfPayment.methodKey} IS NOT NULL`,
-  })
+  // Station 0189: the usage row (slot 12) is held before the write, whose
+  // account foreign key takes KEY SHARE on chart_of_accounts (slot 13).
+  if (!disabled) {
+    await lockTenantUsageForGL(db, tenantId)
+    await db.insert(modesOfPayment).values({
+      tenantId,
+      name: KNET_MODE_NAME,
+      type: 'bank',
+      methodKey: KNET_METHOD_KEY,
+      defaultAccountId: resolvedAccountId,
+      isEnabled: true,
+      sortOrder: 5,
+    }).onConflictDoNothing({
+      target: [modesOfPayment.tenantId, modesOfPayment.methodKey],
+      // The unique index of the method is partial
+      // (`idx_modes_of_payment_tenant_method_key ON modes_of_payment(tenant_id, method_key) WHERE method_key IS NOT NULL`).
+      // The predicate of the index has to travel with the conflict target, or
+      // Postgres cannot infer the index and refuses the statement with 42P10
+      // ("there is no unique or exclusion constraint matching the ON CONFLICT
+      // specification").
+      where: sql`${modesOfPayment.methodKey} IS NOT NULL`,
+    })
+  }
 
   // The write may have LOST the race (R36, fix round 4, P1): the row of the
   // company then carries the account of the writer that won it, and that

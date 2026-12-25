@@ -250,6 +250,14 @@ export async function createSeedData(
     )
   }
   const defaultBranchId = defaultBranch.id
+  // Station 0189: follow accounting_settings -> tenant_usage (slot 12) before
+  // any tracked seed row is written, because seedChartOfAccounts removes and
+  // recreates accounting_settings for this tenant.
+  await tx.select({ id: accountingSettings.id })
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    .for('update')
+    .limit(1)
   const defaultWarehouse = await seedWarehouses(tx, tenantId, data, defaultBranchId)
 
   // 3. Create categories (deduplicated)
@@ -1034,6 +1042,15 @@ export async function createMinimalDefaults(
   const defaultBranchId = defaultBranch.id
 
   requireBranchAccess(COMPANY_SCOPE, defaultBranchId)
+
+  // Station 0189: follow accounting_settings -> tenant_usage (slot 12) before
+  // any tracked seed row is written, because seedChartOfAccounts removes and
+  // recreates accounting_settings for this tenant.
+  await tx.select({ id: accountingSettings.id })
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    .for('update')
+    .limit(1)
 
   const [warehouse] = await tx.insert(warehouses).values(warehouseInsert({
     tenantId,

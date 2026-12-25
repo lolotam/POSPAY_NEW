@@ -373,7 +373,7 @@ suite('station 4.6 P1-2 and P1-3: the locks of the GL writer on a real PostgreSQ
     }
   })
 
-  it('the writer of a voucher passes the accounts while a draft of a journal entry holds the KEY SHARE of one of them', async () => {
+  it('the writer of a voucher waits on tenant_usage (slot 12) before chart_of_accounts (slot 13) while a draft holds the usage row', async () => {
     const company = await seedCompany()
     let closed = false
     const closePool = async () => {
@@ -419,22 +419,33 @@ suite('station 4.6 P1-2 and P1-3: the locks of the GL writer on a real PostgreSQ
       )
       await waitFor(() => reachedFirstLine)
 
-      // The writer of the ledger takes the accounts with NO KEY UPDATE: the
-      // KEY SHARE of the draft does not stop it, and it passes the accounts
-      // and writes its first leg while the draft waits.
+      // Station 0189: the writer of the ledger takes the row of the usage of
+      // the company BEFORE the accounts (slot 12 before slot 13 of
+      // docs/pospay/LOCK_ORDER.md). The draft of the journal entry already
+      // holds that row: the trigger of the storage of the entry updated the
+      // counters of the company when the header was inserted. The writer
+      // therefore waits for the draft at `lock_tenant_usage_for_gl`, and never
+      // reaches the accounts while the draft is open.
       const writePromise = createGLEntries(writer.db, journalVoucher(company, randomUUID()))
       write = writePromise
-      await waitFor(() =>
-        writerRecorded.some((text) => text.toLowerCase().includes('for no key update')),
+      await waitFor(async () =>
+        (await blockersOf(company.pool, writer.pid)).includes(drafter.pid) &&
+        (await runningStatement(company.pool, writer.pid))
+          .toLowerCase()
+          .includes('lock_tenant_usage_for_gl'),
       )
+      expect(await blockersOf(company.pool, writer.pid)).toContain(drafter.pid)
       expect(
-        writerRecorded.some((text) => text.toLowerCase().includes('for no key update')),
-      ).toBe(true)
+        (await runningStatement(company.pool, writer.pid)).toLowerCase(),
+      ).toContain('lock_tenant_usage_for_gl')
 
       // The draft writes its second line, on the FIRST account of the lock
-      // order, while the writer holds the accounts: the lock of the writer
-      // never changes the key of the account, so the foreign key of the line
-      // may take its KEY SHARE at the same time. No cycle takes place.
+      // order, while the writer still WAITS for the draft: the draft holds
+      // `tenant_usage` and the writer is stopped at
+      // `lock_tenant_usage_for_gl`, so the writer holds no account yet and
+      // the foreign key of the line takes its KEY SHARE at once. The draft
+      // commits first; only then does the writer take `tenant_usage`,
+      // `fiscal_years` and `chart_of_accounts`. No cycle takes place.
       release()
       if (firstLine) await firstLine
       await within(
@@ -450,6 +461,22 @@ suite('station 4.6 P1-2 and P1-3: the locks of the GL writer on a real PostgreSQ
       const legs = await within(writePromise, 'voucher')
       expect(legs).toHaveLength(2)
       await writer.client.query('COMMIT')
+
+      // The order of the locks of the writer: the row of the usage of the
+      // company (slot 12) comes BEFORE the accounts (slot 13). Without the
+      // lock of the usage, the writer would take the accounts while the draft
+      // holds the row of the usage, and the two transactions would meet in
+      // the opposite order (40P01).
+      const usageLock = writerRecorded.findIndex((text) =>
+        text.toLowerCase().includes('lock_tenant_usage_for_gl'),
+      )
+      const accountsLock = writerRecorded.findIndex(
+        (text) =>
+          text.toLowerCase().includes('chart_of_accounts') && /for no key update/i.test(text),
+      )
+      expect(usageLock).toBeGreaterThanOrEqual(0)
+      expect(accountsLock).toBeGreaterThanOrEqual(0)
+      expect(usageLock).toBeLessThan(accountsLock)
 
       // Both transactions finished: two legs of the voucher and two lines of
       // the draft are written.
