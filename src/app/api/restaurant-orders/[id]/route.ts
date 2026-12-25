@@ -841,6 +841,7 @@ export async function PUT(
         let actorOpeningId: string | null = null
         let previewBranchId: string | null = null
         let deliveryPolicyLock: Awaited<ReturnType<typeof lockDeliveryPolicy>> | null = null
+        let routingState: { enabled: boolean; revision: number } | undefined
         // The shift a settle that takes no cash still belongs to. It is read
         // (and locked FOR SHARE) HERE, before the order is locked.
         let reservedShiftId: string | null = null
@@ -907,10 +908,12 @@ export async function PUT(
               )
               if (!deliveryPolicyLock.branchFound) refuse('Restaurant order not found', 404)
             }
-            // Station 5.5 (slot 3a): cancellation withdraws kitchen children
-            // after the routing advisory lock and before the order row (slot 4).
-            if (status === 'cancelled' && visibleRow(scopeOf(session), orderPreview)) {
-              await lockKitchenRouting(tx as unknown as TenantDb, session.user.tenantId, scopeOf(session), [previewBranchId], 'shared')
+            // Station 5.5 (slot 3a): cancellation and unbound completion read
+            // kitchen routing after the routing advisory lock and before the
+            // order row (slot 4); cancellation then withdraws kitchen children.
+            if ((status === 'cancelled' || (status === 'completed' && !binding)) && visibleRow(scopeOf(session), orderPreview)) {
+              const routingStates = await lockKitchenRouting(tx as unknown as TenantDb, session.user.tenantId, scopeOf(session), [previewBranchId], 'shared')
+              routingState = routingStates.get(previewBranchId.toLowerCase())
             }
             // The money of a table belongs to the drawer of the shift that is
             // open: the amount of a bill that is still open may only change
@@ -971,6 +974,9 @@ export async function PUT(
         // refused instead of locking a second shift and a second branch out of
         // the order every writer uses.
         if (previewBranchId && previewBranchId !== orderBranchId) {
+          throw new Error('ORDER_BRANCH_CHANGED')
+        }
+        if ((status === 'cancelled' || (status === 'completed' && !binding)) && (!routingState || !previewBranchId)) {
           throw new Error('ORDER_BRANCH_CHANGED')
         }
 
@@ -1353,12 +1359,13 @@ export async function PUT(
             }
 
             const tenantDb = tx as unknown as TenantDb
+            const kitchenRouting = routingState?.enabled ? { branchId: currentOrder.branchId, revision: routingState.revision } : undefined
             const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,currentOrder) : null
             if (settlement) {
               if (currentOrder.status !== 'closed') refuse('Close the order before payment',409)
-              await settleKitchen(tenantDb,currentOrder,false,undefined,undefined,false)
+              await settleKitchen(tenantDb,currentOrder,false,undefined,undefined,false,kitchenRouting)
             } else {
-              await settleKitchen(tenantDb,currentOrder,true,undefined,undefined,false)
+              await settleKitchen(tenantDb,currentOrder,true,undefined,undefined,false,kitchenRouting)
             }
             const subtotalStr = settlement?.header.subtotal ?? currentOrder.subtotal
             const taxAmountStr = settlement?.header.taxAmount ?? currentOrder.taxAmount

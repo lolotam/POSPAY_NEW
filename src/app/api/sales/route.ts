@@ -1903,7 +1903,7 @@ export async function POST(request: NextRequest) {
             }
           }
           const restaurant = restaurantOrderId && !isReturn
-            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
+            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision, { acquireRouting: !binding }) : null
           const part=restaurant?.part
           if (paymentAttempt) {
             const rawProtectedOrder = paymentAttempt.restaurantOrderId ?? paymentAttemptView(paymentAttempt, false).terms.sale?.restaurantOrderId
@@ -4297,10 +4297,10 @@ export async function POST(request: NextRequest) {
             }
 
             if (linkedRestaurantOrderId && restaurant && !part) {
-              await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic)
+              await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic, undefined, true, restaurant.kitchenRouting)
             } else if (restaurant && part && (part.first || part.last)) {
               const batch = await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic,
-                { last: part.last, keep: automaticBatchId ?? null })
+                { last: part.last, keep: automaticBatchId ?? null }, true, restaurant.kitchenRouting)
               automaticBatchId = batch?.id ?? automaticBatchId
             }
             // Create sale
