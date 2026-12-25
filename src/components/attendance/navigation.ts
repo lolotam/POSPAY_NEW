@@ -16,6 +16,7 @@ async function load() {
     leaveAllowances: flags.leaveAllowances === true,
     myLeave: flags.myLeave === true,
     leaveRequests: flags.leaveRequests === true,
+    leavePeriod: flags.leavePeriod === true,
     management: flags.management === true, past: flags.past === true }
 }
 
