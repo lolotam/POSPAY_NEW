@@ -1,3 +1,4 @@
+/** @jest-environment node */
 /**
  * Schema contract tests for versioned UOM sale payloads (Wave-2 Slice 2O, T087/T088).
  *
