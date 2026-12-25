@@ -26,7 +26,8 @@ export async function GET(request: Request, context: Context) {
     if (!target) return invalid()
     return withTenant(actor.session, async db => {
       const state = await stationBranch(db, actor, scopeOf(actor.session), target.branchId)
-      return NextResponse.json(await stationConfig(db, state, target.page))
+      const config = await stationConfig(db, state, target.page)
+      return NextResponse.json(config, { headers: { 'X-Kitchen-Station-Revision': String(config.revision) } })
     })
   })
 }
@@ -56,18 +57,28 @@ export async function PUT(request: Request, context: Context) {
         return stationError('KITCHEN_STATION_ACTIVATION_DISABLED', 409)
       }
       const member = await resolveMembership(db, accountId, tenantId)
-      return runIdempotentWrite(db, {
+      const response = await runIdempotentWrite(db, {
         tenantId, scope: operation, key, userId, membershipId: member?.id ?? null,
         membershipActive: member?.isActive ?? !accountId, routeResources: target,
         requestHash: hashRequest(operation, target, parsed.data),
-      }, async () => NextResponse.json(await saveStationConfig(db, session, userId, state, parsed.data,
-        page, () => checkStationAccess(db, actor))), {
+      }, async () => {
+        const saved = await saveStationConfig(db, session, userId, state, parsed.data,
+          page, () => checkStationAccess(db, actor))
+        return NextResponse.json(saved, { headers: { 'X-Kitchen-Station-Revision': String(saved.revision) } })
+      }, {
         scope: scopeOf(session), operationBranch: () => branchId,
         authorizeReplay: async stored => {
           await checkStationAccess(db, actor)
           return stored.branchId === branchId ? null : stationError('KITCHEN_STATION_NOT_FOUND', 404)
         },
       })
+      if (response.ok && !response.headers.has('X-Kitchen-Station-Revision')) {
+        const body = await response.clone().json().catch(() => null)
+        if (body && typeof body === 'object' && typeof (body as { revision?: unknown }).revision === 'number') {
+          response.headers.set('X-Kitchen-Station-Revision', String((body as { revision: number }).revision))
+        }
+      }
+      return response
     })
   })
 }

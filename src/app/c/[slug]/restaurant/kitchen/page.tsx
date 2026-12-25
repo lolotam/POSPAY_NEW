@@ -20,7 +20,9 @@ import { KitchenHistory, KitchenPrintActions } from '@/components/restaurant/Kit
 import { Retractions } from '@/components/restaurant/Retractions'
 import {
   KitchenStationSelector,
+  historicalStationLabel,
   readStoredStationSelection,
+  reconcileStationSelection,
   stationDisplayName,
   stationStorageKey,
   writeStoredStationSelection,
@@ -508,17 +510,14 @@ function KitchenBoard() {
           : stationKey
             ? readStoredStationSelection(stationKey)
             : null
-        if (requested?.mode === 'station') {
-          const wanted = requested.stationId.toLowerCase()
-          const matched = parsedStations.find(station => station.id.toLowerCase() === wanted)
-          if (matched) {
-            if (!previous) clearContext()
-            setChoice({ branchId: targetBranchId, selection: { mode: 'station', stationId: matched.id }, unavailable: false })
-          } else {
-            if (stationKey) writeStoredStationSelection(stationKey, null)
-            clearContext()
-            setChoice({ branchId: targetBranchId, selection: null, unavailable: true })
-          }
+        const reconciled = reconcileStationSelection(parsedStations, requested)
+        if (requested?.mode === 'station' && reconciled.selection) {
+          if (!previous) clearContext()
+          setChoice({ branchId: targetBranchId, selection: reconciled.selection, unavailable: false })
+        } else if (requested?.mode === 'station' && reconciled.unavailable) {
+          if (stationKey) writeStoredStationSelection(stationKey, null)
+          clearContext()
+          setChoice({ branchId: targetBranchId, selection: null, unavailable: true })
         } else if (requested?.mode === 'all') {
           if (!previous) clearContext()
           setChoice({ branchId: targetBranchId, selection: { mode: 'all' }, unavailable: false })
@@ -650,7 +649,7 @@ function KitchenBoard() {
         : active
     const target = relevant.length > 0 ? relevant : active
     const names = target
-      .map(portion => stationDisplayName({ name: portion.stationName, nameAr: portion.stationNameAr }, locale, tStations('general')))
+      .map(portion => historicalStationLabel(portion, locale, tStations('general')))
       .filter(Boolean)
     return names.length > 0 ? names.join(', ') : tStations('allStations')
   }
@@ -1015,6 +1014,13 @@ function KitchenBoard() {
                     ? [...(order.portions ?? [])].sort((a, b) =>
                         a.stationName.localeCompare(b.stationName, 'en') || a.id.localeCompare(b.id))
                     : []
+                  const stationBadge = order.routingVersion === 1
+                    ? historicalStationLabel(
+                        order.portions?.find(p => p.stationId.toLowerCase() === selectedStationId?.toLowerCase()) ?? order.portions?.[0],
+                        locale,
+                        activeStationName || tStations('general'),
+                      )
+                    : activeStationName || tStations('general')
                   return (
                     <div
                       key={order.id} data-batch-id={order.id}
@@ -1043,7 +1049,7 @@ function KitchenBoard() {
                             </span>
                             {routingEnabled && stationSelection?.mode === 'station' && activeStationName && (
                               <span className="rounded-full bg-pp-surface-2 px-2 py-0.5 text-xs font-medium text-pp-fg-soft">
-                                <bdi>{activeStationName}</bdi>
+                                <bdi>{stationBadge}</bdi>
                               </span>
                             )}
                             {routingEnabled && stationSelection?.mode === 'all' && order.routingVersion === 0 && (
@@ -1085,7 +1091,7 @@ function KitchenBoard() {
                       {/* Card Body - Items */}
                       <div className="p-3 space-y-2">
                         {groupedPortions.length > 0 ? groupedPortions.map(portion => {
-                          const label = stationDisplayName({ name: portion.stationName, nameAr: portion.stationNameAr }, locale, tStations('general'))
+                          const label = historicalStationLabel(portion, locale, tStations('general'))
                           const portionItems = order.items.filter(item => item.stationPortionId === portion.id)
                           const departed = portion.leftScreenAt != null
                           return (
