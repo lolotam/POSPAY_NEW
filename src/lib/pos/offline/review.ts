@@ -21,6 +21,8 @@ import {historical} from './pricing'
 import {applyOrder} from './orders'
 import {assertUnpaid,releaseTable,nextBillVersion} from '../restaurant-bill'
 import {kitchenProjection} from '../restaurant-kitchen'
+import {acceptedPublicOrderNumber} from '@/lib/restaurant/customer-display/contracts'
+import {syncOrderReadiness} from '@/lib/restaurant/customer-display/readiness'
 
 function manager(c:Context){
  if(requirePermission(c.session,'manageSales'))fail()
@@ -82,7 +84,8 @@ async function comparison(c:Context,row:Action){
    unitPrice:restaurantOrderItems.unitPrice}).from(restaurantOrderItems).where(and(eq(restaurantOrderItems.tenantId,c.tenantId),eq(restaurantOrderItems.orderId,orderId)))
  const ready=parent?.id===header.id&&!!parent?.version&&header.pendingOfflineActionId===row.id
  return {settled:!!header.saleId,ready,details:{id:header.id,status:header.status,updatedAt:header.updatedAt,
-   tableId:header.tableId,customerId:header.customerId,items}}
+   tableId:header.tableId,customerId:header.customerId,items,
+   ...(acceptedPublicOrderNumber(header.orderNo)?{orderNo:acceptedPublicOrderNumber(header.orderNo)}:{})}}
 }
 function catalogRefs(data:unknown){
  const refs={menu:new Set<string>(),links:new Set<string>(),tables:new Set<string>(),customers:new Set<string>()}
@@ -327,6 +330,7 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
          await releaseTable(db,order)
          await db.update(restaurantOrders).set({status:'cancelled',cancellationReason:input.reason,cancelledAt:new Date(),updatedAt:nextBillVersion})
            .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,order.id)))
+         await syncOrderReadiness(db,tenantId,branchId,order.id)
        }
      }
    }else if(review.reasonCode==='Shift closed')return fail(409)

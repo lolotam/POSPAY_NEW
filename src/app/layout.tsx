@@ -15,6 +15,7 @@ import {
   THEME_REQUEST_HEADER,
   LANDING_LOCALE_HEADER,
 } from "@/lib/navigation/product-theme"
+import { GUEST_DISPLAY_REQUEST_HEADER } from "@/lib/navigation/guest-display"
 import { headers } from "next/headers"
 import "./globals.css"
 
@@ -104,9 +105,16 @@ export default async function RootLayout({
   // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
   // as reconcilers.
   const requestHeaders = await headers()
-  const analyticsAllowed = requestHeaders.get(NO_ANALYTICS_REQUEST_HEADER) !== '1'
+  // The middleware owns this marker: it strips any browser-supplied value and
+  // sets `1` only on its own guest-display pass-through, so a spoofed header
+  // can never isolate a staff or reset page.
+  const isGuestDisplay = requestHeaders.get(GUEST_DISPLAY_REQUEST_HEADER) === '1'
+  const analyticsAllowed = !isGuestDisplay && requestHeaders.get(NO_ANALYTICS_REQUEST_HEADER) !== '1'
   const landingLocale = requestHeaders.get(LANDING_LOCALE_HEADER)
-  const locale = landingLocale === 'en' || landingLocale === 'ar' ? landingLocale : await readRequestLocale()
+  const locale =
+    landingLocale === 'en' || landingLocale === 'ar'
+      ? landingLocale
+      : await readRequestLocale(isGuestDisplay ? { accountId: null } : undefined)
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
 
   return (
@@ -116,10 +124,17 @@ export default async function RootLayout({
       </head>
       <body suppressHydrationWarning>
         <ThemeProvider>
-          <ErrorCaptureProvider>
-            <ProductThemeScope />
-            {children}
-          </ErrorCaptureProvider>
+          {isGuestDisplay ? (
+            <>
+              <ProductThemeScope />
+              {children}
+            </>
+          ) : (
+            <ErrorCaptureProvider>
+              <ProductThemeScope />
+              {children}
+            </ErrorCaptureProvider>
+          )}
           {analyticsAllowed && process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
             <AnalyticsConsent measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
           )}

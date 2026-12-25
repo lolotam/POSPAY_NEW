@@ -6,7 +6,9 @@ import { and, eq, sql } from 'drizzle-orm'
 import { getSharedPool, getTenantPool } from './pool'
 import { assertUnprivilegedLogin } from './login-checks'
 import { branchScopeSetting, COMPANY_SCOPE, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
+import type { ScopeElevationClient } from '@/lib/branches/scope'
 import { isSystemTenant, tenantIdOf, type SystemTenant } from './system-tenant'
+import { displayScope, openDisplayCredential, type DisplayLocator } from '@/lib/restaurant/customer-display/authorization'
 
 // Use a more flexible type that works with both Pool and PoolClient
 export type TenantDb = NodePgDatabase<typeof schema>
@@ -32,6 +34,12 @@ export interface TenantSessionContext {
  * branch). There is no bare tenant id: a call site states who acts.
  */
 export type TenantContext = TenantSessionContext | SystemTenant
+
+// The transaction behind a select-only customer-display handle. The guest
+// boundary exposes only `select`, and this private map lets the evidence
+// loader reach the transaction handle for the one read-only scope elevation
+// without adding a key to the handle itself.
+const displayElevationClients = new WeakMap<object, ScopeElevationClient>()
 
 
 /**
@@ -258,6 +266,104 @@ export async function withTenant<T>(
       },
       callback
     )
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * The application role for the customer-display boundaries, or a refusal.
+ *
+ * Guest pairing redemption and snapshot reads run without a staff session, so
+ * unlike `withTenant` there is no login role to fall back to: without the role
+ * the transaction would run unsandboxed. Both boundaries therefore refuse with
+ * the neutral `CUSTOMER_DISPLAY_UNAVAILABLE` instead of silently reading
+ * unscoped (plan §7.5).
+ */
+export function requireDisplayAppRole(): string {
+  const role = resolveAppRole()
+  if (!role) throw new Error('CUSTOMER_DISPLAY_UNAVAILABLE')
+  return role
+}
+
+// No tenant argument, staff identity, scope cache or privileged pool on this path.
+export async function withCustomerDisplay<T>(
+  credential: string,
+  read: (db: Pick<TenantDb, 'select'>, scope: NonNullable<Awaited<ReturnType<typeof displayScope>>>) => Promise<T>,
+): Promise<T | null> {
+  const proof = openDisplayCredential(credential)
+  if (!proof) return null
+  const role = requireDisplayAppRole()
+  const client = await getTenantPool().connect()
+  try {
+    return await runInTransaction(client, async () => {
+      await switchToAppRole(client, role)
+      const branch = branchScopeSetting({ mode: 'scoped', branchIds: [proof.branchId] })
+      await client.query("select set_config('app.tenant_id',$1,true), set_config('app.branch_ids',$2,true)",
+        [proof.tenantId, branch])
+    }, async tx => {
+      const scope = await displayScope(tx, proof)
+      if (!scope) return null
+      const selectOnly: Pick<TenantDb, 'select'> = { select: tx.select.bind(tx) }
+      displayElevationClients.set(selectOnly, tx as unknown as ScopeElevationClient)
+      try {
+        return await read(selectOnly, scope)
+      } finally {
+        displayElevationClients.delete(selectOnly)
+      }
+    }, true)
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * The elevation handle behind a read-only customer-display handle, or null
+ * when the handle cannot lift its branch scope. A select-only handle opened by
+ * `withCustomerDisplay` resolves to its transaction; a transaction handle
+ * passed directly to the evidence loader resolves to itself.
+ */
+export function customerDisplayElevationClient(db: Pick<TenantDb, 'select'>): ScopeElevationClient | null {
+  const mapped = displayElevationClients.get(db)
+  if (mapped) return mapped
+  if (typeof (db as Partial<ScopeElevationClient>).execute === 'function') {
+    return db as unknown as ScopeElevationClient
+  }
+  return null
+}
+
+/**
+ * Run the one-time pairing redemption of a customer display in its own
+ * read-write transaction (station 021, T026).
+ *
+ * This is the writing counterpart of `withCustomerDisplay`: the locator was
+ * sealed by this application, so it names the tenant and the one branch
+ * itself, and the browser never chooses either through a request parameter
+ * (plan §7.5). The scope is the single branch, the role is the normal
+ * application role and RLS is forced — no `withoutTenant`, no system tenant,
+ * no staff identity is constructed.
+ *
+ * The transaction must write — the pairing is consumed and the browser
+ * credential is bound in the same statement — which the read-only repeatable
+ * read of `withCustomerDisplay` cannot do, so this helper exists next to it
+ * instead of weakening the snapshot path.
+ *
+ * @param locator  The display locator recovered from a sealed pairing token
+ * @param activate The redemption work, on the tenant-scoped transaction
+ */
+export async function withCustomerDisplayActivation<T>(
+  locator: DisplayLocator,
+  activate: (db: TenantDb) => Promise<T>,
+): Promise<T> {
+  const role = requireDisplayAppRole()
+  const client = await getTenantPool().connect()
+  try {
+    return await runInTransaction(client, async () => {
+      await switchToAppRole(client, role)
+      const branch = branchScopeSetting({ mode: 'scoped', branchIds: [locator.branchId] })
+      await client.query("select set_config('app.tenant_id',$1,true), set_config('app.branch_ids',$2,true)",
+        [locator.tenantId, branch])
+    }, activate)
   } finally {
     client.release()
   }

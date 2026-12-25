@@ -11,9 +11,13 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import {
   kitchenOrders, kitchenOrderItems, restaurantOrderItems as lines,
   restaurantTables, users, sales, restaurantOrders, restaurantOrderItemVoids,
+  restaurantCustomerCollections, restaurantCustomerCollectionItems,
 } from '@/lib/db/schema'
 import { type Bill, nextBillVersion, refuse } from './restaurant-bill'
 import { omitInternalDeliveryEvidence } from './delivery/acceptance'
+import { historicalBatch, legacyQuantity, netSubmitted, onKitchenScreen } from './restaurant-preparation'
+import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
+import { recordKdsCollectionIfFinal } from '@/lib/restaurant/customer-display/collection'
 
 function byKey<T>(rows:T[], key:(row:T)=>string) {
   const index = new Map<string,T[]>()
@@ -101,13 +105,13 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
       continue
     }
     if (line.submittedQuantity !== null) continue
+    const baseline = legacyQuantity(carriers, source.id, source.quantity, line.legacyBaselineQuantity)
     if (line.legacyBaselineQuantity === null) {
-      line.legacyBaselineQuantity = carriers.has(source.id) ? 0 : source.quantity
+      line.legacyBaselineQuantity = baseline
       if (freeze) await db.update(kitchenOrderItems).set({ legacyBaselineQuantity: line.legacyBaselineQuantity })
         .where(and(eq(kitchenOrderItems.tenantId, tenantId), eq(kitchenOrderItems.id, line.id),
           isNull(kitchenOrderItems.legacyBaselineQuantity), isNull(kitchenOrderItems.submittedQuantity)))
     }
-    carriers.add(source.id)
   }
   const withdrawn = new Map<string,number>()
   for (const row of voids) withdrawn.set(row.kitchenOrderItemId,(withdrawn.get(row.kitchenOrderItemId) ?? 0) + row.quantity)
@@ -115,7 +119,7 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
     const source = byId.get(line.restaurantOrderItemId)
     if (!source || source.orderId !== orderId) return []
     const voidedQuantity = withdrawn.get(line.id) ?? 0
-    const remainingQuantity = (line.submittedQuantity ?? line.legacyBaselineQuantity!) - voidedQuantity
+    const remainingQuantity = netSubmitted(line.submittedQuantity, line.legacyBaselineQuantity, voidedQuantity)
     if (remainingQuantity < 0) {
       invalid('Invalid withdrawal quantity',orderId)
       return []
@@ -138,7 +142,7 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
   const orderLines = byKey(rows.filter(row=>row.quantity>0),row=>row.orderId)
   return orders.map(order => {
     const kitchenOrders = (byOrder.get(order.id) ?? [])
-      .map(h => ({ ...h, historical: order.status==="completed" && h.batchNo===null && (unfrozen.has(h.id)||order.orderType==="dine_in"), items: byBatch.get(h.id) ?? [] }))
+      .map(h => ({ ...h, historical: historicalBatch(order.status, order.orderType, h.batchNo, unfrozen.has(h.id)), items: byBatch.get(h.id) ?? [] }))
     const items = (orderLines.get(order.id) ?? []).map(row => {
       const group = byLine.get(row.id) ?? []
       const sentQuantity = group.reduce((sum,d) => sum + d.remainingQuantity, 0)
@@ -169,7 +173,7 @@ export async function recordedWithdrawals(db: TenantDb, tenantId: string, orderI
 }
 
 export async function submitHeld(db: TenantDb, order: Bill, offline?:Pick<typeof kitchenOrders.$inferInsert,
-  'id'|'offlineSubmittedAt'|'offlineHandoff'|'offlineHandoffRevision'|'offlineHandoffBy'|'offlineHandoffAt'|'offlineHandoffDigest'|'offlineDeliveryRequired'>) {
+  'id'|'offlineSubmittedAt'|'offlineHandoff'|'offlineHandoffRevision'|'offlineHandoffBy'|'offlineHandoffAt'|'offlineHandoffDigest'|'offlineDeliveryRequired'>, syncReadiness = true) {
   // A draft delivery has no accepted terms yet: kitchen submission is a
   // commitment and can never bypass the delivery decision (spec AC-022, AC-064).
   if (order.orderType === 'delivery' &&
@@ -188,6 +192,7 @@ export async function submitHeld(db: TenantDb, order: Bill, offline?:Pick<typeof
   const [updated] = await db.update(restaurantOrders).set({ updatedAt: nextBillVersion })
     .where(and(eq(restaurantOrders.tenantId,tenantId), eq(restaurantOrders.id,id))).returning()
   const saved = await kitchenProjection(db, updated, false, true)
+  if (syncReadiness) await syncOrderReadiness(db, order.tenantId, order.branchId, order.id)
   return { order: saved, batch: saved.kitchenOrders.find(h => h.id === header.id)!, sentQuantity }
 }
 
@@ -271,7 +276,7 @@ export function ticketState(order: Projection, batch: Projection['kitchenOrders'
   return { ...batch, branchId:order.branchId, status, items, orderNo:order.orderNo, orderType:order.orderType,
     totalItems: count(), pendingItems:count('pending'), preparingItems:count('preparing'),
     readyItems:count('ready'), servedItems:count('served'),
-    active: (!batch.offlineHandoff||batch.offlineHandoff==='not_handed') && !batch.historical && !batch.leftScreenAt && order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled' }
+    active: onKitchenScreen(batch) && order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled' }
 }
 
 export async function lockTicket(db:TenantDb,tenantId:string,scope:BranchScope,id:string) {
@@ -302,12 +307,12 @@ export async function refreshTicket(db:TenantDb,order:Projection,batch:Projectio
 
 // Called only inside the transaction recording payment. Earlier dine-in
 // work leaves the screen without manufacturing a served timestamp.
-export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false, automatic?:Parameters<typeof submitHeld>[2], split?:{last:boolean;keep:string|null}) {
+export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false, automatic?:Parameters<typeof submitHeld>[2], split?:{last:boolean;keep:string|null}, syncReadiness = true) {
   // A linked sale has already sent any new batch. Only legacy allocations
   // still need their baseline and departure established during recovery.
   const submitted=linkedCompletion
     ? {order:await kitchenProjection(db,order,true),batch:null}
-    : await submitHeld(db,order,automatic)
+    : await submitHeld(db,order,automatic,false)
   if(automatic&&!submitted.batch)refuse('Portions changed',409)
   const {tenantId,branchId,id}=order
   for (const batch of submitted.order.kitchenOrders) {
@@ -324,6 +329,7 @@ export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=
   }
   if (submitted.batch) logAndBroadcast(tenantId,'kitchen-order','created',submitted.batch.id,
     {branchIds:[branchId]},{restaurantOrderId:id})
+  if (syncReadiness) await syncOrderReadiness(db, tenantId, branchId, id)
   return submitted.batch
 }
 
@@ -345,6 +351,23 @@ export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchS
       Array.isArray(id)?inArray(kitchenOrders.id,id):id ? eq(kitchenOrders.id,id) : undefined))
   if (!parents.length) return []
   const orders=await projectOrders(db,tenantId,parents.map(row=>row.order),false,false,activeOnly)
+  const collections=await db.select({
+    kitchenOrderItemId: restaurantCustomerCollectionItems.kitchenOrderItemId,
+    source: restaurantCustomerCollections.source,
+    handedAt: restaurantCustomerCollections.handedAt,
+  }).from(restaurantCustomerCollectionItems)
+    .innerJoin(restaurantCustomerCollections, and(
+      eq(restaurantCustomerCollections.tenantId, restaurantCustomerCollectionItems.tenantId),
+      eq(restaurantCustomerCollections.branchId, restaurantCustomerCollectionItems.branchId),
+      eq(restaurantCustomerCollections.orderId, restaurantCustomerCollectionItems.orderId),
+      eq(restaurantCustomerCollections.id, restaurantCustomerCollectionItems.collectionId),
+    ))
+    .where(and(eq(restaurantCustomerCollectionItems.tenantId, tenantId),
+      matchesIds(restaurantCustomerCollectionItems.orderId, orders.map(order=>order.id)),
+      branchFilter(scope, restaurantCustomerCollections.branchId)))
+  const collectionByAllocation=new Map(collections.map(row=>[row.kitchenOrderItemId,{
+    source: row.source, handedAt: row.handedAt,
+  }]))
   const paymentIds=orders.flatMap(order=>order.saleId?[order.saleId]:[])
   const payments=await db.select({id:sales.id,orderId:sales.restaurantOrderId,branchId:sales.branchId})
     .from(sales).where(and(eq(sales.tenantId,tenantId),ne(sales.status,'void'),eq(sales.isReturn,false),
@@ -358,7 +381,22 @@ export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchS
     const paid=(!order.splitMode||order.status==='completed') && !!sale && sale.branchId===order.branchId && (!sale.orderId || sale.orderId===order.id)
     return order.kitchenOrders.filter(batch=>!deliveryOnly||batch.offlineDeliveryRequired).filter(batch=>requested?requested.has(batch.id):!id||batch.id===id).map(batch=>{
       const ticket=ticketState(order,batch)
-      return {...ticket,paid,tableName,tableArea,serverName,
+      const liveItems=batch.items.filter(item=>item.remainingQuantity>0 && item.status!=='cancelled')
+      const collected=liveItems.length>0 && liveItems.every(item=>collectionByAllocation.has(item.id))
+      const collectedByCashier=collected && liveItems.every(item=>collectionByAllocation.get(item.id)?.source==='cashier')
+      let collectedAt: string | null = null
+      if (collected) {
+        let latest = 0
+        for (const item of liveItems) {
+          const at = collectionByAllocation.get(item.id)!.handedAt
+          const time = at instanceof Date ? at.getTime() : Date.parse(String(at))
+          if (time > latest) {
+            latest = time
+            collectedAt = new Date(time).toISOString()
+          }
+        }
+      }
+      return {...ticket,paid,tableName,tableArea,serverName,collected,collectedByCashier,collectedAt,
         ...(typeof id==='string'||deliveryOnly ? { printItems: ticket.items } : {}),
         ...(deliveryOnly?{nextAction:ticket.active&&ticket.offlineHandoff==='not_handed'?'deliver':'verify'}:{}),
         active:ticket.active && (order.status!=='completed'||paid),
@@ -378,8 +416,10 @@ export async function prepareLine(db:TenantDb,tenantId:string,item:Allocation,st
 }
 
 export async function prepareTicket(db:TenantDb,order:Projection,batch:Projection['kitchenOrders'][number],
-  action:'all_ready'|'mark_served') {
+  action:'all_ready'|'mark_served', actorUserId?:string) {
   const results=[]
+  const servedAllocationIds: string[] = []
+  let legacyEnsured=false
   for(const item of batch.items) {
     const line={itemId:item.id,status:item.status,quantity:item.remainingQuantity}
     const target=action==='all_ready'?'ready':'served'
@@ -391,10 +431,17 @@ export async function prepareTicket(db:TenantDb,order:Projection,batch:Projectio
     try {
       const draft={...item}
       await db.transaction(async tx=>{
+        if(action==='mark_served' && !legacyEnsured) {
+          await ensureLegacyOrderReadiness(tx,order.tenantId,order.branchId,order.id)
+        }
         if(draft.status==='pending') await prepareLine(tx,order.tenantId,draft,'preparing')
         await prepareLine(tx,order.tenantId,draft,target)
       })
       item.status=draft.status
+      if(action==='mark_served') {
+        legacyEnsured=true
+        servedAllocationIds.push(item.id)
+      }
       results.push({...line,status:item.status,outcome:'updated'})
     } catch(error) {
       const cause=(error as {cause?:{code?:string}}).cause ?? error as {code?:string}
@@ -406,6 +453,16 @@ export async function prepareTicket(db:TenantDb,order:Projection,batch:Projectio
   const failed=results.some(line=>line.outcome==='failed')
   if(updated){
     await refreshTicket(db,order,batch)
+    if(action==='mark_served' && actorUserId && servedAllocationIds.length > 0) {
+      await recordKdsCollectionIfFinal(db, {
+        tenantId: order.tenantId,
+        branchId: order.branchId,
+        orderId: order.id,
+        actorUserId,
+        servedAllocationIds,
+      })
+    }
+    await syncOrderReadiness(db, order.tenantId, order.branchId, order.id)
     logAndBroadcast(order.tenantId,'kitchen-order','updated',batch.id,{branchIds:[order.branchId]},{restaurantOrderId:order.id})
   }
   return {results,outcome:updated?(failed?'partial':'complete'):(failed?'failed':'skipped')}

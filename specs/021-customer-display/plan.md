@@ -4,7 +4,7 @@
 **Date** 2026-12-19  
 **Spec** `specs/021-customer-display/spec.md`  
 **Tier** Heavy  
-**Migration** `0187_restaurant_customer_display.sql` — number assigned by PM in merge order  
+**Migration** `0190_restaurant_customer_display.sql` + `drizzle/meta/0190_snapshot.json` — official slot `0190` in merge order.\
 **Constitution** 1.1.1
 
 ## 1. Summary
@@ -64,7 +64,7 @@ No dependency upgrade is proposed.
 | I | Tenant-bearing storage, composite references, forced RLS, explicit tenant predicates, independently constrained publication | Required |
 | II | Read existing financial evidence and preserve authoritative money calculations | Required |
 | III | Two-tenant PGlite persistence, deterministic Jest behavior, dedicated concurrency proof | Required |
-| IV | PM-numbered contiguous migration, monotonic journal entry and no manual deployment SQL | `0187` reserved as placeholder |
+| IV | PM-numbered contiguous migration, monotonic journal entry and no manual deployment SQL | Official `0190` assigned after merged `0188` (`#413`) and `0189` (`#473`); Draft PR #447 pending `JOB #40` and final CI |
 | V | Arabic-first controls, bilingual guest screen, responsive UI and touched-component ui-sdk migration | Required |
 | VI | No production writes, secrets, URLs carrying credentials or external deployment changes | Required |
 | VII | Owner decisions preserved, one station, technical critique and independent heavy review | Required |
@@ -336,6 +336,27 @@ messages/en/restaurant.json
 
 The inventory identifies integration points. A file requires modification only where an implementation responsibility exists. Existing receipt and sale behavior should remain unchanged when verification is sufficient.
 
+### 5.5 Foundation inventory (T001–T004, 2026-12-19)
+
+Q1–Q8 remain authoritative. Branch opt-in defaults to takeaway. Publish the complete accepted number from confirmed submission regardless of payment. Whole-order readiness includes unsent additions. Blink continuously and sound once per transition. Management follows effective scoped `manageRestaurantOrders`. Preserve authenticated cashier and KDS collection without a timer, void/replacement and merchandise-return exclusions, confirmed offline work and the 30-second cutoff.
+
+I01–I07 remain implementation interpretations. On 2026-12-20 the PM adopted O1–O3 under delegated authority (08–10): effective cashiers and cashier-based custom roles with `takeRestaurantOrders`, plus owners and managers, can record pickup. Chefs and waiters retain KDS hand-over. Show the authoritative balance and require explicit payment verification without blocking approved credit. One final hand-over hides the guest number and marks work collected on KDS, preserving preparation history and the handing actor without forcing `served`.
+
+| Area | Verified integration boundary |
+|---|---|
+| Restaurant | `restaurant-bill.ts` owns bill locking, version, pricing, replay and settlement checks. In `restaurant-orders`, creation, resume, item inserts/edits, withdrawals and cancellation change the parent or its lines. `[id]/send` calls `submitHeld`, `[id]/split` creates parts and `[id]` can settle through `settleKitchen`. |
+| Kitchen | `projectOrders` assigns legacy carriers in ticket time and allocation ID order. `withdraw` persists corrections. `kitchen-orders/[id]` and its item route lock via `lockTicket` before `prepareTicket` or `prepareLine`. Service and departure affect eligibility. Printing and retraction acknowledgement cannot imply service. |
+| Offline | `offline/replay.ts:kitchenWrite` accepts submissions and handoff revisions. `resolve_delivery` resolves kitchen delivery. Neither operation records customer collection. |
+| Commercial | `sales/route.ts` settles and allocates ordinary and split returns. `sales/[id]` voids, reopens and replaces split obligations. Follow original sale-item ancestry and exact return fractions. A cleared sale link proves nothing about a prior void. |
+
+At the original research baseline (`pospay/main` `0dac8e4922997a452b9ee3bdcbe923d7a84b1203`), 0184 was last, the original placeholder was `0187` (not a reservation) and the earlier provisional number was 0185 per implementation brief (PM-01), and neither 019 nor 020 was integrated yet (PM-10). On the current integration base (`pospay/main` `55dd9ed62`), both 019 (`ca49aa6be`, `0185`) and 020 (`55dd9ed62`, `0187`) are integrated alongside Salon 032 (`0186`), so provisional `0185` was superseded by provisional `0188` on this branch; the official merged slot is `0190` after `0188` (`#413`) and `0189` (`#473`) in merge order (recheck numbering and metadata at integration). Because 019 is now integrated, classify `lineKind = 'goods'` as merchandise and exclude `service_charge`. Require proven source linkage for historical null classifications. Never match by price.
+
+Preserve LOCK_ORDER slots 1 (cash only), 2 (sorted branch bills), future 2b (delivery decisions only), 4 (parent, then sorted tickets and allocations), 6 (sales), 7 (users including actor FK checks), 8–10, 10a, 11a–d, 12 and 13. Collection references the same parent, batch, source and allocation under the parent lock. No new storage trigger or late order lock. Prefer consistent correction reads for PM-06. PM-07 cross-branch evidence still needs review. Management locks sorted policies before devices. Snapshots take no writer locks.
+
+PM-02/05/08 proposals for review are a sealed locator bound to the stored verifier, persisted readiness transitions and only documented `RO-` numbers with 6–47 Latin digits. Provision a dedicated base64-encoded 32-byte `CUSTOMER_DISPLAY_KEY` before activation. No key is needed for staff transactions. PM-03/04/09 lifetimes, polling and audio remain later-stage recommendations. No additional PM or owner approval is implied.
+
+Installed Next.js guidance requires asynchronous cookie access, cookie writes before streaming and server-only credentials. Use explicit private no-store responses. Follow installed ui-sdk React entry points and accessible labels for future controls. No route or UI ships in this phase. The lead retains the constitutional gates and independent heavy review under PIPELINE.
+
 ## 6. Phase 1 — Data model
 
 ### 6.1 Migration
@@ -343,9 +364,9 @@ The inventory identifies integration points. A file requires modification only w
 Proposed files:
 
 ```text
-drizzle/0187_restaurant_customer_display.sql
+drizzle/0190_restaurant_customer_display.sql
 drizzle/meta/_journal.json
-drizzle/meta/0187_snapshot.json
+drizzle/meta/0190_snapshot.json
 src/lib/db/schema.ts
 ```
 
@@ -1838,7 +1859,7 @@ The following items require implementation evidence before a passing assessment:
 - Definitive split-return and cross-branch return evidence.
 - Safe readiness transition maintenance in every contributing writer.
 - Measured refresh and sound behavior.
-- PM assignment of migration `0187`.
+- PM confirmation of the final migration number in merge order (official `0190` confirmed after `0188` `#413` and `0189` `#473`).
 
-The product interpretation questions in `analyze.md` must be disposed of before the affected implementation decisions are treated as final approvals.
+The PM resolved O1–O3 on 2026-12-20 as recorded in `analyze.md` §11. Implementation verification remains open.
 

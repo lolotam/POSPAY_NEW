@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { effectiveHost, tenantSubdomain } from '@/lib/http/tenant-host'
 import { isResetTokenPath, NO_ANALYTICS_REQUEST_HEADER } from '@/lib/navigation/reset-token-paths'
+import { GUEST_DISPLAY_REQUEST_HEADER } from '@/lib/navigation/guest-display'
 import { resetContext, setResetTokenCookie, type ResetContext } from '@/lib/auth/reset-token-cookie'
 import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 import {
@@ -24,6 +25,18 @@ const SENSITIVE_PARAMS = ['password', 'pwd', 'pass', 'secret', 'token', 'apikey'
 
 // Routes where we should be extra careful about sensitive data in URLs
 const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password']
+
+// The standalone guest display (plan 021 §§7, 8, 13.4): one exact path, served
+// on the app host, on tenant subdomains and in local development without staff
+// authentication, tenant lookup, rewrite, redirect or cookies.
+const GUEST_DISPLAY_PATH = '/customer-display'
+// The response policy of the guest display.
+const GUEST_DISPLAY_CACHE_CONTROL = 'private, no-store'
+// The internal marker the guest branch stamps on its response, so
+// forwardPathname can identify that response exactly — never by matching the
+// cache policy string. It is read and stripped inside the middleware and the
+// client never sees it.
+const GUEST_DISPLAY_INTERNAL_MARKER = 'x-pospay-customer-display-internal'
 
 /**
  * The parameters that travel with the redirect from the domain of the account
@@ -110,9 +123,38 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
   return response
 }
 
+/** Whether the path is the standalone guest display itself: no prefix, no suffix. */
+function isGuestDisplayPath(pathname: string): boolean {
+  return pathname === GUEST_DISPLAY_PATH
+}
+
 /**
- * Forwards the product scope and reset-page analytics decision for the path
- * the browser asked for to the root layout as request headers.
+ * The uncached pass-through response of the standalone guest display. The
+ * internal route marker lets forwardPathname identify this response exactly;
+ * it is stripped there before the response leaves the middleware.
+ */
+function guestDisplayResponse(): NextResponse {
+  const response = NextResponse.next()
+  response.headers.set('Cache-Control', GUEST_DISPLAY_CACHE_CONTROL)
+  response.headers.set(GUEST_DISPLAY_INTERNAL_MARKER, '1')
+  return response
+}
+
+/**
+ * Reads and strips the internal guest marker from the response. Only the
+ * guest branch stamps it, so a truthy result identifies the standalone guest
+ * display response exactly, and the marker never leaves the middleware.
+ */
+function takeGuestDisplayMarker(response: NextResponse): boolean {
+  const isGuestDisplay = response.headers.get(GUEST_DISPLAY_INTERNAL_MARKER) === '1'
+  response.headers.delete(GUEST_DISPLAY_INTERNAL_MARKER)
+  return isGuestDisplay
+}
+
+/**
+ * Forwards the product scope, the reset-page analytics decision and the
+ * guest-display decision for the path the browser asked for to the root
+ * layout as request headers.
  *
  * The resolved pathname travels as the `x-pathname` request header; the
  * carrier copies it to `x-middleware-request-x-pathname`, and it overwrites
@@ -126,6 +168,8 @@ function forwardPathname(request: NextRequest, response: NextResponse): NextResp
   const path = request.nextUrl.pathname
   const isReset = isResetTokenPath(path)
   if (isReset) response.headers.set('Referrer-Policy', 'no-referrer')
+
+  const isGuestDisplay = takeGuestDisplayMarker(response)
   if (response.headers.has('location')) return response
 
   const forwarded = new Headers(request.headers)
@@ -141,7 +185,11 @@ function forwardPathname(request: NextRequest, response: NextResponse): NextResp
   const resolvedPathname = response.headers.get('x-pathname') || rewritePathname || path
   forwarded.set('x-pathname', resolvedPathname)
   forwarded.delete(NO_ANALYTICS_REQUEST_HEADER)
-  if (isReset) forwarded.set(NO_ANALYTICS_REQUEST_HEADER, '1')
+  // A caller-supplied guest header never travels: the guest decision is the
+  // middleware's alone, set only on the standalone guest page.
+  forwarded.delete(GUEST_DISPLAY_REQUEST_HEADER)
+  if (isReset || isGuestDisplay) forwarded.set(NO_ANALYTICS_REQUEST_HEADER, '1')
+  if (isGuestDisplay) forwarded.set(GUEST_DISPLAY_REQUEST_HEADER, '1')
   // A tenant rewrite can share a public URL with a landing page.
   forwarded.delete(LANDING_LOCALE_HEADER)
   if (!response.headers.has('x-middleware-rewrite') && isLandingPath(path)) {
@@ -270,6 +318,10 @@ async function routeRequest(request: NextRequest) {
 
   // 2. APP DOMAIN (Account Management)
   if (normalizedHostname === APP_DOMAIN.toLowerCase()) {
+    // The standalone guest display belongs to no account session: it passes
+    // straight through on the app host.
+    if (isGuestDisplayPath(pathname)) return guestDisplayResponse()
+
     // Root path: redirect to account dashboard (account layout handles auth → /login if needed)
     if (pathname === '/') {
       return NextResponse.redirect(`${protocol}://${APP_DOMAIN}/account`)
@@ -347,6 +399,12 @@ async function routeRequest(request: NextRequest) {
     if (!slugRegex.test(subdomain)) {
       return NextResponse.redirect(`${protocol}://${APP_DOMAIN}/error?code=invalid-subdomain`)
     }
+
+    // The standalone guest display is served on every valid tenant subdomain
+    // without a tenant lookup: the display authorizes itself with its own
+    // credential later, and a missing or unreachable tenant record must not
+    // take the guest screen down. The invalid-format redirect above stands.
+    if (isGuestDisplayPath(pathname)) return guestDisplayResponse()
 
     // The page of a payment is not a page of the company: the customer
     // comes back to it after paying, and it is the same page for every
@@ -440,6 +498,10 @@ async function routeRequest(request: NextRequest) {
         return response
       }
     }
+
+    // The standalone guest display passes straight through in local
+    // development too.
+    if (isGuestDisplayPath(pathname)) return guestDisplayResponse()
 
     return NextResponse.next()
   }

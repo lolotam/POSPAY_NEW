@@ -15,9 +15,12 @@
 
 import {
   MODULE_TABS,
+  getModuleFromPathname,
   getModuleSidebar,
   getModuleTabHref,
+  isDetailPage,
   isModuleTabVisible,
+  type EffectivePermissionResolver,
   type ModuleTab,
   type NavScope,
 } from '@/lib/navigation/module-sidebar'
@@ -125,7 +128,15 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
     Reports: ['/dealership/reports'],
   },
   restaurant: {
-    Operations: ['/restaurant/orders', '/restaurant/kitchen', '/restaurant/deliveries', '/restaurant/delivery-settings', '/restaurant/reservations', '/restaurant/waitstaff'],
+    Operations: [
+      '/restaurant/orders',
+      '/restaurant/kitchen',
+      '/restaurant/customer-display',
+      '/restaurant/deliveries',
+      '/restaurant/delivery-settings',
+      '/restaurant/reservations',
+      '/restaurant/waitstaff',
+    ],
     'Menu Management': ['/restaurant/recipes', '/restaurant/modifiers', '/restaurant/waste-log'],
     Masters: ['/restaurant/tables', '/restaurant/floor-plan'],
   },
@@ -383,4 +394,162 @@ test('restaurant company settings are independent of display and manual correcti
   expect(links(true)).toContain('/attendance/settings')
   expect(links(false)).not.toContain('/attendance/settings')
   expect(links(true)).not.toContain('/attendance/display')
+})
+
+describe('Station 021: restaurant customer display navigation', () => {
+  const CUSTOMER_DISPLAY_HREF = '/restaurant/customer-display'
+  const GUEST_DISPLAY_HREF = '/customer-display'
+
+  it('places /restaurant/customer-display in restaurant Operations right after /restaurant/kitchen without company-only restriction', () => {
+    expect(COMPANY_ONLY_SCREENS).not.toContain(CUSTOMER_DISPLAY_HREF)
+
+    const manageOnly: EffectivePermissionResolver = (permission) =>
+      permission === 'manageRestaurantOrders'
+
+    for (const scope of [COMPANY, SCOPED, LOADING, FAILED]) {
+      const operations =
+        getModuleSidebar('restaurant', 'restaurant', 'owner', undefined, scope, manageOnly).find(
+          (section) => section.title === 'Operations',
+        )?.items ?? []
+      const kitchenIndex = operations.findIndex((item) => item.href === '/restaurant/kitchen')
+      const displayIndex = operations.findIndex((item) => item.href === CUSTOMER_DISPLAY_HREF)
+
+      expect(kitchenIndex).toBeGreaterThanOrEqual(0)
+      expect(displayIndex).toBe(kitchenIndex + 1)
+      expect(operations[displayIndex]?.permission).toBe('manageRestaurantOrders')
+    }
+
+    expect(
+      hrefsOf(getModuleSidebar('selling', 'restaurant', 'owner', undefined, COMPANY)),
+    ).not.toContain(CUSTOMER_DISPLAY_HREF)
+    expect(
+      getModuleSidebar('restaurant', 'restaurant', 'owner', () => false, COMPANY, () => true),
+    ).toEqual([])
+  })
+
+  it('excludes default cashier and shows eligible restaurant employees across company and scoped views', () => {
+    for (const scope of [COMPANY, SCOPED]) {
+      for (const role of ['owner', 'manager', 'chef', 'waiter']) {
+        expect(
+          hrefsOf(getModuleSidebar('restaurant', 'restaurant', role, undefined, scope)),
+        ).toContain(CUSTOMER_DISPLAY_HREF)
+        expect(
+          buildShortcutCatalog('restaurant', role, undefined, scope)
+            .flatMap((group) => group.items)
+            .map((item) => item.href),
+        ).toContain(CUSTOMER_DISPLAY_HREF)
+      }
+
+      expect(
+        hrefsOf(getModuleSidebar('restaurant', 'restaurant', 'cashier', undefined, scope)),
+      ).not.toContain(CUSTOMER_DISPLAY_HREF)
+      expect(
+        buildShortcutCatalog('restaurant', 'cashier', undefined, scope)
+          .flatMap((group) => group.items)
+          .map((item) => item.href),
+      ).not.toContain(CUSTOMER_DISPLAY_HREF)
+    }
+  })
+
+  it('requires effective manageRestaurantOrders independently of generic branch administration or pickup', () => {
+    const manageOnly: EffectivePermissionResolver = (permission) =>
+      permission === 'manageRestaurantOrders'
+    const branchAdminOnly: EffectivePermissionResolver = (permission) =>
+      permission === 'manageTenant'
+    const settingsOnly: EffectivePermissionResolver = (permission) =>
+      permission === 'manageSettings'
+    const pickupOnly: EffectivePermissionResolver = (permission) =>
+      permission === 'takeRestaurantOrders'
+    const adminAndPickupWithoutManage: EffectivePermissionResolver = (permission) =>
+      permission === 'manageTenant' ||
+      permission === 'manageSettings' ||
+      permission === 'manageUsers' ||
+      permission === 'takeRestaurantOrders' ||
+      permission === 'createSales' ||
+      permission === 'managePOS'
+
+    for (const scope of [COMPANY, SCOPED]) {
+      expect(
+        hrefsOf(getModuleSidebar('restaurant', 'restaurant', 'cashier', undefined, scope, manageOnly)),
+      ).toContain(CUSTOMER_DISPLAY_HREF)
+      expect(
+        isModuleTabVisible(tab('restaurant'), 'restaurant', 'cashier', undefined, scope, manageOnly),
+      ).toBe(true)
+
+      for (const resolver of [
+        branchAdminOnly,
+        settingsOnly,
+        pickupOnly,
+        adminAndPickupWithoutManage,
+      ]) {
+        for (const role of ['owner', 'manager', 'cashier']) {
+          expect(
+            hrefsOf(getModuleSidebar('restaurant', 'restaurant', role, undefined, scope, resolver)),
+          ).not.toContain(CUSTOMER_DISPLAY_HREF)
+        }
+      }
+    }
+  })
+
+  it('honours effective grant and revocation overrides and fails closed when effective denies all', () => {
+    const grantManage: EffectivePermissionResolver = (permission) =>
+      permission === 'manageRestaurantOrders'
+    const revokeManage: EffectivePermissionResolver = (permission) =>
+      permission !== 'manageRestaurantOrders'
+    const denyAll: EffectivePermissionResolver = () => false
+
+    for (const scope of [COMPANY, SCOPED]) {
+      expect(
+        hrefsOf(getModuleSidebar('restaurant', 'restaurant', 'cashier', undefined, scope, grantManage)),
+      ).toContain(CUSTOMER_DISPLAY_HREF)
+
+      for (const role of ['owner', 'manager', 'chef', 'waiter']) {
+        expect(
+          hrefsOf(getModuleSidebar('restaurant', 'restaurant', role, undefined, scope, revokeManage)),
+        ).not.toContain(CUSTOMER_DISPLAY_HREF)
+      }
+    }
+
+    for (const scope of [COMPANY, SCOPED, LOADING, FAILED]) {
+      for (const role of ['owner', 'manager', 'chef', 'waiter', 'cashier']) {
+        expect(
+          hrefsOf(getModuleSidebar('restaurant', 'restaurant', role, undefined, scope, denyAll)),
+        ).not.toContain(CUSTOMER_DISPLAY_HREF)
+      }
+    }
+  })
+
+  it('maps /restaurant/customer-display to restaurant and excludes guest /customer-display', () => {
+    expect(getModuleFromPathname(CUSTOMER_DISPLAY_HREF, 'restaurant')).toBe('restaurant')
+    expect(getModuleFromPathname('/c/my-restaurant' + CUSTOMER_DISPLAY_HREF, 'restaurant')).toBe(
+      'restaurant',
+    )
+    expect(getModuleFromPathname(CUSTOMER_DISPLAY_HREF)).toBe('restaurant')
+    expect(getModuleFromPathname('/c/my-restaurant' + CUSTOMER_DISPLAY_HREF)).toBe('restaurant')
+    expect(isDetailPage(CUSTOMER_DISPLAY_HREF)).toBe(false)
+    expect(isDetailPage('/c/my-restaurant' + CUSTOMER_DISPLAY_HREF)).toBe(false)
+
+    expect(getModuleFromPathname(GUEST_DISPLAY_HREF, 'restaurant')).toBeNull()
+    expect(getModuleFromPathname('/c/my-restaurant' + GUEST_DISPLAY_HREF, 'restaurant')).toBeNull()
+    expect(getModuleFromPathname(GUEST_DISPLAY_HREF)).toBeNull()
+    expect(getModuleFromPathname('/c/my-restaurant' + GUEST_DISPLAY_HREF)).toBeNull()
+    expect(getModuleFromPathname(GUEST_DISPLAY_HREF + '/activate', 'restaurant')).toBeNull()
+
+    expect(MODULE_TABS.map((candidate) => candidate.href)).not.toContain(GUEST_DISPLAY_HREF)
+    for (const scope of [COMPANY, SCOPED]) {
+      for (const key of MODULE_KEYS) {
+        expect(
+          hrefsOf(getModuleSidebar(key, 'restaurant', 'owner', undefined, scope)),
+        ).not.toContain(GUEST_DISPLAY_HREF)
+      }
+      expect(
+        hrefsOf(getModuleSidebar('restaurant', 'restaurant', 'cashier', undefined, scope)),
+      ).not.toContain(GUEST_DISPLAY_HREF)
+      expect(
+        buildShortcutCatalog('restaurant', 'owner', undefined, scope)
+          .flatMap((group) => group.items)
+          .map((item) => item.href),
+      ).not.toContain(GUEST_DISPLAY_HREF)
+    }
+  })
 })

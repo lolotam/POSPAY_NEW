@@ -23,6 +23,34 @@ export const PERMISSION_REFRESH_RETRY_MS = 1500
  */
 export const PERMISSION_UNAVAILABLE_RETRY_MS = 5000
 
+type FetchPermissionsFn = (context?: RealtimeRefreshContext) => Promise<void>
+
+/**
+ * The mounted reads of the effective permissions, grouped by identity.
+ *
+ * A manual refresh asked for by one surface is fanned out to every mounted
+ * surface of the same membership: sharedRead still makes one request for the
+ * same context, and a 503 marks every one of them stale so no gate keeps an
+ * old grant open. A surface unregisters when it unmounts or its identity
+ * changes. No other source is fanned out.
+ */
+const mountedReadsByIdentity = new Map<string, Set<FetchPermissionsFn>>()
+
+function registerMountedRead(identity: string, fetchPermissions: FetchPermissionsFn): () => void {
+  let reads = mountedReadsByIdentity.get(identity)
+  if (!reads) {
+    reads = new Set()
+    mountedReadsByIdentity.set(identity, reads)
+  }
+  reads.add(fetchPermissions)
+  return () => {
+    const current = mountedReadsByIdentity.get(identity)
+    if (!current) return
+    current.delete(fetchPermissions)
+    if (current.size === 0) mountedReadsByIdentity.delete(identity)
+  }
+}
+
 /**
  * Fetches and caches the current user's effective permissions from the server.
  *
@@ -47,8 +75,13 @@ export const PERMISSION_UNAVAILABLE_RETRY_MS = 5000
  */
 export function useEffectivePermissions() {
   const { data: session } = useSession()
-  const tenantId = session?.user?.tenantId
-  const userId = session?.user?.id
+  const sessionUser = session?.user
+  const tenantId = sessionUser?.tenantId
+  const userId = sessionUser?.id
+  const role = typeof sessionUser?.role === 'string' ? sessionUser.role : ''
+  const customRoleId = typeof sessionUser?.customRoleId === 'string' ? sessionUser.customRoleId : ''
+  const accountId = typeof sessionUser?.accountId === 'string' ? sessionUser.accountId : ''
+  const sessionVersion = typeof sessionUser?.sessionVersion === 'number' ? sessionUser.sessionVersion : null
   /** The person and the company the permissions were read for. */
   const loadedForRef = useRef<string | null>(null)
   /**
@@ -82,12 +115,26 @@ export function useEffectivePermissions() {
    * The retry reads with the newest read of the map and not with the one
    * that was closed when the timer was set.
    */
-  const fetchPermissionsRef = useRef<
-    ((context?: RealtimeRefreshContext) => Promise<void>) | null
-  >(null)
+  const fetchPermissionsRef = useRef<FetchPermissionsFn | null>(null)
 
-  /** The person and the company the answer on the screen belongs to. */
-  const identity = [userId ?? '', tenantId ?? ''].join('::')
+  /**
+   * The person, the company, the membership and the session the answer on
+   * the screen belongs to.
+   *
+   * The role and the custom role are the membership: a custom role changes
+   * the effective grants of the same person in the same company. The account
+   * and the session version are bound too, so a membership moved to another
+   * account or a session revoked and signed again is a new identity. No
+   * credential (the session token) is ever part of the identity or of a key.
+   */
+  const identity = JSON.stringify([
+    userId ?? null,
+    tenantId ?? null,
+    role,
+    customRoleId,
+    accountId,
+    sessionVersion,
+  ])
 
   /** The last answer of the server, with the identity it was read for. */
   const [read, setRead] = useState<{
@@ -105,6 +152,14 @@ export function useEffectivePermissions() {
      * (the dispatch of a driver), independent of takeRestaurantOrders.
      */
     canDispatchDelivery: boolean | null
+    /**
+     * Whether the server allows the person to record the dedicated cashier
+     * pickup (a derived capability of the effective role and permission, never
+     * a configurable permission and never a role default). Only the boolean
+     * of the server is kept: a missing or untrusted value stays null and
+     * fails closed.
+     */
+    canRecordRestaurantPickup: boolean | null
     /** Server-computed branch delivery configuration capability. */
     canConfigureDelivery: boolean | null
     /** Server-computed single-order delivery exception capability. */
@@ -125,6 +180,7 @@ export function useEffectivePermissions() {
     permissions: null,
     allowedOrderTypes: null,
     canDispatchDelivery: null,
+    canRecordRestaurantPickup: null,
     canConfigureDelivery: null,
     canOverrideDelivery: null,
     loading: true,
@@ -132,15 +188,31 @@ export function useEffectivePermissions() {
     failed: false,
   })
 
-  /** The identity of the newest render: a late answer of another one is dropped. */
+  /**
+   * The identity of the newest render: a late answer of another one is
+   * dropped, and the retry and the ordering of the previous identity do not
+   * carry over to the new one.
+   */
   const identityRef = useRef(identity)
-  useEffect(() => { identityRef.current = identity })
+  useEffect(() => {
+    if (identityRef.current === identity) return
+    identityRef.current = identity
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+    retryUsedRef.current = false
+    inRetryRef.current = false
+    changeSinceRef.current = 0
+    appliedAtRef.current = 0
+  })
 
   // The grants of another identity are not the grants of this one.
   const isCurrent = read.identity === identity
   const permissions = isCurrent ? read.permissions : null
   const allowedOrderTypes = isCurrent ? read.allowedOrderTypes : null
   const canDispatchDelivery = isCurrent ? read.canDispatchDelivery : null
+  const canRecordRestaurantPickup = isCurrent ? read.canRecordRestaurantPickup : null
   const canConfigureDelivery = isCurrent ? read.canConfigureDelivery : null
   const canOverrideDelivery = isCurrent ? read.canOverrideDelivery : null
   const loading = isCurrent ? read.loading : true
@@ -154,6 +226,7 @@ export function useEffectivePermissions() {
         permissions: null,
         allowedOrderTypes: null,
         canDispatchDelivery: null,
+        canRecordRestaurantPickup: null,
         canConfigureDelivery: null,
         canOverrideDelivery: null,
         loading: false,
@@ -172,12 +245,16 @@ export function useEffectivePermissions() {
       permissions?: Record<string, boolean>
       allowedOrderTypes?: readonly RestaurantOrderType[]
       canDispatchDelivery?: boolean
+      canRecordRestaurantPickup?: unknown
       canConfigureDelivery?: boolean
       canOverrideDelivery?: boolean
     }>(
       { userId, tenantId },
       '/api/role-permissions/effective',
-      { fresh: context?.fresh, since: context?.since },
+      // The read and its cached promise are bound to the membership as well
+      // as to the person and the company, without changing the person of the
+      // shared cache of the other surfaces or the URL of the read.
+      { fresh: context?.fresh, since: context?.since, keyPartition: identity },
     )
     // The identity changed while the read was on its way: nothing of it may
     // be applied to the screen of the new identity.
@@ -200,11 +277,16 @@ export function useEffectivePermissions() {
         retryTimerRef.current = null
       }
       retryUsedRef.current = false
+      // Only the boolean of the server is trusted: a missing or untrusted
+      // value stays null, so the pickup fails closed and no role default can
+      // open it.
+      const serverPickup = result.data.canRecordRestaurantPickup
       setRead({
         identity,
         permissions: result.data.permissions,
         allowedOrderTypes: result.data.allowedOrderTypes ?? null,
         canDispatchDelivery: result.data.canDispatchDelivery ?? null,
+        canRecordRestaurantPickup: typeof serverPickup === 'boolean' ? serverPickup : null,
         canConfigureDelivery: result.data.canConfigureDelivery ?? null,
         canOverrideDelivery: result.data.canOverrideDelivery ?? null,
         loading: false,
@@ -221,22 +303,29 @@ export function useEffectivePermissions() {
     // and the gate that opens an extra read fails closed.
     const failedOnChange = context?.source === 'event'
     const unavailable = result.status === 503
+    // A 503 means the overrides of the company are unknown, whatever asked
+    // for the read (an event, a poll or a manual refresh): the map may not be
+    // the one of the server any more, so it is stale and the gates fail
+    // closed. A failed refresh that follows a change of the settings is stale
+    // for the same reason.
+    const markStale = failedOnChange || unavailable
     setRead((previous) =>
       previous.identity === identity
-        ? { ...previous, loading: false, stale: previous.stale || failedOnChange, failed: true }
+        ? { ...previous, loading: false, stale: previous.stale || markStale, failed: true }
         : {
             identity,
             permissions: null,
             allowedOrderTypes: null,
             canDispatchDelivery: null,
+            canRecordRestaurantPickup: null,
             canConfigureDelivery: null,
             canOverrideDelivery: null,
             loading: false,
-            stale: failedOnChange,
+            stale: markStale,
             failed: true,
           },
     )
-    if (!failedOnChange && !unavailable) return
+    if (!markStale) return
     // The retry of the failed read: one only, and not the retry itself. A 503
     // is retried until the server answers (one timer at a time).
     if (unavailable) {
@@ -259,6 +348,13 @@ export function useEffectivePermissions() {
 
   useEffect(() => { fetchPermissionsRef.current = fetchPermissions })
 
+  // A manual refresh is shared with the other mounted reads of the same
+  // membership so every surface learns that the read went stale.
+  useEffect(
+    () => registerMountedRead(identity, fetchPermissions),
+    [identity, fetchPermissions],
+  )
+
   // A surface that is gone does not wait for a retry any more.
   useEffect(() => () => {
     if (retryTimerRef.current) {
@@ -271,13 +367,13 @@ export function useEffectivePermissions() {
   // company changes.
   useEffect(() => {
     if (!tenantId) return
-    const loadedFor = [userId ?? '', tenantId].join('::')
+    const loadedFor = identity
     if (loadedForRef.current === loadedFor) return
     loadedForRef.current = loadedFor
     void (async () => {
       await fetchPermissions()
     })()
-  }, [tenantId, userId, fetchPermissions])
+  }, [tenantId, identity, fetchPermissions])
 
   // Real-time updates when role permissions change. The mount read is not
   // repeated here: the read above is the one of the mount.
@@ -286,6 +382,28 @@ export function useEffectivePermissions() {
     refreshOnMount: false,
     mountRead: true,
   })
+
+  /**
+   * The public refresh of the surface.
+   *
+   * A manual refresh is fanned out to every mounted read of the same
+   * identity. Every call carries the same context, so sharedRead shares the
+   * one request (and the retry that follows a 503), and the older or
+   * superseded answers stay dropped by the ordering of each read. Every
+   * other source keeps its own path and is not duplicated.
+   */
+  const refresh = useCallback(async (context?: RealtimeRefreshContext) => {
+    if (context?.source !== 'manual') {
+      await fetchPermissions(context)
+      return
+    }
+    const reads = mountedReadsByIdentity.get(identity)
+    if (!reads || reads.size === 0) {
+      await fetchPermissions(context)
+      return
+    }
+    await Promise.all([...reads].map((read) => read(context)))
+  }, [identity, fetchPermissions])
 
   const hasPermission = useCallback((permission: Permission): boolean => {
     if (!permissions) return false
@@ -296,11 +414,12 @@ export function useEffectivePermissions() {
     permissions,
     allowedOrderTypes,
     canDispatchDelivery,
+    canRecordRestaurantPickup,
     canConfigureDelivery,
     canOverrideDelivery,
     loading,
     hasPermission,
-    refresh: fetchPermissions,
+    refresh,
     stale,
     failed,
   }

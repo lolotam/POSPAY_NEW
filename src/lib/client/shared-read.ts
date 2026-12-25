@@ -17,7 +17,9 @@
  *     served from the cache;
  *   - the key carries the person, the company, the version of the branch
  *     scope, the method and the whole URL, so an answer is never served to
- *     another person, another company or another scope.
+ *     another person, another company or another scope. A surface may also
+ *     ask for a partition of its own, so two memberships of the same person
+ *     never share an answer or a read in flight.
  *
  * A change that arrives while a read is in flight is not lost: a read that
  * started before the change is followed by exactly one more read.
@@ -52,6 +54,18 @@ export interface SharedReadOptions {
    * read that started before it is followed by one more read.
    */
   since?: number
+  /**
+   * Extra identity dimensions that partition the answers and the reads in
+   * flight of this request.
+   *
+   * The partition enters the cache key before the method and the URL, so two
+   * partitions never share an answer or a read in flight, while the key still
+   * ends with the method and the URL: invalidateSharedRead keeps forgetting
+   * every partition of the URL it is asked for. The partition neither changes
+   * the person of the global cache nor enters the URL, and an absent
+   * partition keeps the key of the reads that do not ask for one.
+   */
+  keyPartition?: string
 }
 
 export interface SharedReadResult<T> {
@@ -196,7 +210,13 @@ export async function sharedRead<T>(
   // The answers nobody reads any more are dropped.
   sweep(now)
 
-  const key = [person, contextVersion, method, url].join('|')
+  // The partition sits before the method and the URL, and no partition keeps
+  // the key as it was. The encoded partition cannot introduce a separator of
+  // its own into the key.
+  const keyParts = [person, String(contextVersion)]
+  if (options.keyPartition) keyParts.push(encodeURIComponent(options.keyPartition))
+  keyParts.push(method, url)
+  const key = keyParts.join('|')
   const entry = ensureEntry(key)
 
   if (options.fresh) {

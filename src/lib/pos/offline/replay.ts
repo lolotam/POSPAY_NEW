@@ -33,6 +33,8 @@ import {requireFreshPermission} from '@/lib/auth/require-fresh-permission'
 import {removeServiceCharge,type LateRemovalLocks} from '../restaurant-service-removal'
 import {parseOfflineServiceRemoveBody} from '@/lib/validation/schemas/service-charge'
 import type {OfflineRemovalEvidence} from './service-evidence'
+import {acceptedPublicOrderNumber} from '@/lib/restaurant/customer-display/contracts'
+import {ensureLegacyOrderReadiness,syncOrderReadiness} from '@/lib/restaurant/customer-display/readiness'
 
 /**
  * The operations of the register that take the money of a sale. They ask the
@@ -85,9 +87,10 @@ export function archivedCommand(row:Row){
 }
 
 export function outcome(row:Row,replayed=false){
- const result=row.result as {serviceRemoval?:OfflineRemovalEvidence,restaurantOrderUpdatedAt?:string,updatedAt?:string,
+ const result=row.result as {serviceRemoval?:OfflineRemovalEvidence,restaurantOrderUpdatedAt?:string,updatedAt?:string,orderNo?:string,
    serviceCharge?:{removalId?:string,percentage?:string,base?:string,amount?:string},total?:string,
    removal?:{removedAmount?:string,beforeTotal?:string,afterTotal?:string,policyRevision?:string|null,currency?:string}}|null
+ const acceptedOrderNo=row.state==='confirmed'?acceptedPublicOrderNumber(result?.orderNo):undefined
  const evidence:OfflineRemovalEvidence|null=row.operation==='service.remove'&&row.state==='confirmed'&&result?.serviceCharge?{
    reasonCode:null,confirmed:true,removalId:result.serviceCharge.removalId,
    removedAmount:result.removal?.removedAmount,currency:result.removal?.currency,
@@ -98,6 +101,7 @@ export function outcome(row:Row,replayed=false){
  if(evidence?.attempted)delete evidence.attempted.reason
  return {actionId:row.id,deviceSequence:String(row.deviceSequence),terminalMatchState:row.terminalMatchState??undefined,outcome:replayed&&row.state==='confirmed'?'replayed':row.state,
    restaurantOrderId:row.restaurantOrderId,saleId:row.saleId??undefined,updatedAt:result?.restaurantOrderUpdatedAt??result?.updatedAt,reason:row.reasonCode,
+   ...(acceptedOrderNo?{orderNo:acceptedOrderNo}:{}),
    ...(evidence?{serviceRemoval:evidence}:{})}
 }
 export const actionWhere=(c:EvidenceContext,id:string)=>and(eq(posOfflineActions.tenantId,c.tenantId),eq(posOfflineActions.id,id))
@@ -562,12 +566,14 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
    }else{
      if(change.revision!==batch.offlineHandoffRevision+1||batch.offlineHandoff==='resolved'||batch.offlineHandoff==='handed'||
        batch.offlineHandoff==='uncertain'&&change.disposition==='not_handed')refuse('Manager verification required',409)
+     await ensureLegacyOrderReadiness(db,tenantId,branchId,order.id)
      await db.update(kitchenOrders).set({offlineHandoff:change.disposition,offlineHandoffRevision:change.revision,
        offlineHandoffDigest:command.commandDigest,offlineDeliveryRequired:change.disposition!=='handed',
        offlineHandoffAt:new Date(change.reportedAt),updatedAt:new Date()}).where(where)
+     await syncOrderReadiness(db,tenantId,branchId,order.id)
      await event(c,row,'handoff',change)
    }
-   return {id,batchId:batch.id,updatedAt:order.updatedAt,revision:change.revision}
+   return {id,batchId:batch.id,orderNo:order.orderNo,updatedAt:order.updatedAt,revision:change.revision}
  }
  if(parsed.operation!=='kitchen.send'||!command.frozen)return fail(409)
  await assertUnpaid(db,order)
@@ -580,7 +586,7 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
    offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:deliveryRequired})
  if(!result.batch)refuse('Empty batch',409)
  for(const entry of proof.history)await event(c,row,'handoff',{batchId:body.batchId,...entry})
- return {id,batchId:body.batchId,batchNo:result.batch.batchNo,sentQuantity:result.sentQuantity,updatedAt:result.order.updatedAt,
+ return {id,batchId:body.batchId,batchNo:result.batch.batchNo,sentQuantity:result.sentQuantity,orderNo:result.order.orderNo,updatedAt:result.order.updatedAt,
    frozenRevision:proof.frozenRevision,disposition:proof.disposition,deliveryRequired}
 }
 

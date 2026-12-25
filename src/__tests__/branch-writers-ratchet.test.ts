@@ -531,6 +531,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 4 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
   { file: 'src/lib/pos/split-issuance.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/lib/restaurant/customer-display/collection.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
   // Station 6.1 (UOM purchasing): child mutations run on tenant-filtered rows
   // under branch-authorized parents with in-file requireBranchAccess checks.
@@ -1055,6 +1056,10 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       'src/lib/pos/shift-drawer-cash.ts',
       // A later terminal collection checks all payments of the locked, branch-authorized invoice.
       'src/lib/pos/split-terminal.ts',
+      // Station 021 (plan §10.5): the read-only display evidence loader lifts
+      // branch scope to resolve effective returns recorded against the live
+      // original invoice from another branch; derived eligibility only.
+      'src/lib/restaurant/customer-display/evidence.ts',
       'src/lib/sales/invoice-collection.ts',
       'src/lib/sales/return-replay.ts',
       // Fix round 2 (HIGH-3): the read-only sale and purchase return previews
@@ -1157,6 +1162,23 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // the scope for the time of the read. It reads only.
     expect(calls).toBe(1)
     expect(content).toContain('eq(payments.posOpeningEntryId, openingEntryId)')
+  })
+
+  it('lifts the branch scope in the customer display evidence loader for cross-branch returns only', () => {
+    const content = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/lib/restaurant/customer-display/evidence.ts'),
+      'utf8',
+    )
+    const calls = content.split('withScopeElevated(').length - 1
+
+    // Station 021 (plan §10.5): a return may be recorded in another branch
+    // than the original invoice. The read-only evidence loader lifts scope
+    // once for the effective returns and their merchandise lines, then hands
+    // only derived preparation eligibility to the guest projection.
+    expect(calls).toBe(1)
+    expect(content).toContain('eq(sales.isReturn, true)')
+    expect(content).toContain("ne(sales.status, 'void')")
+    expect(content).toContain('sales.returnAgainst')
   })
 
   it('uses the shared active-return guard for both void routes', () => {

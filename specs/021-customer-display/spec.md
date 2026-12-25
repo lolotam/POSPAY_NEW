@@ -49,11 +49,11 @@ The following choices make the owner decisions executable without introducing ad
 
 These are implementation interpretations, not additional owner answers. Their implications are reviewed in `analyze.md`.
 
-### Follow-up decisions — pending owner card 2026-12-19
+### Follow-up interpretations — delegated PM decisions, 2026-12-20
 
-Written as the lead's recommendation; to be amended if the owner chooses otherwise.
+The PM adopted option 1 for decisions 08–10 under delegated authority. These interpretations supplement the eight original owner answers; they are not new owner cards.
 
-| ID | Recommendation (pending owner) |
+| ID | Adopted interpretation |
 |---|---|
 | O1 | "تم الاستلام" is available to the effective cashier role and cashier-based custom roles with takeRestaurantOrders, plus owner/manager; chef and waiter keep KDS hand-over. |
 | O2 | At pickup, show the authoritative outstanding amount and require explicit payment verification; keep existing credit/payment arrangements; no universal zero-balance block. |
