@@ -12,9 +12,12 @@ import type { StationChanges } from '@/lib/validation/schemas/kitchen-stations'
 import { refuse } from './restaurant-bill'
 
 // Acquire the complete set before any order lock. Never upgrade a shared key.
-// Configuration locks the target branches FOR UPDATE, in the same sorted UUID
-// order, BEFORE its exclusive routing advisory locks so slot 2b's parent branch
-// lock never inverts with 3a.
+// Configuration locks the target branches FOR NO KEY UPDATE in sorted branch-UUID
+// order, BEFORE its exclusive routing advisory locks, serializing against slot 2b
+// fallback locks (FOR SHARE / FOR UPDATE) while staying compatible with
+// `confirmDraft`'s INSERT INTO restaurant_orders FK FOR KEY SHARE lock on
+// `branches(tenant_id, id)`. This resolves the `confirmDraft` ↔ station-config
+// lock cycle.
 export async function lockKitchenRouting(db: TenantDb, tenantId: string, scope: BranchScope,
   branchIds: readonly string[], mode: 'shared' | 'exclusive') {
   const sorted = [...new Set(branchIds.map(value => value.toLowerCase()))].sort()
@@ -23,7 +26,7 @@ export async function lockKitchenRouting(db: TenantDb, tenantId: string, scope: 
   if (mode === 'exclusive') {
     const lockedBranches = await db.select({ id: branches.id }).from(branches)
       .where(and(eq(branches.tenantId, tenantId), inArray(branches.id, sorted), branchFilter(scope, branches.id)))
-      .orderBy(asc(branches.id)).for('update')
+      .orderBy(asc(branches.id)).for('no key update')
     if (lockedBranches.length !== sorted.length) {
       refuse('Kitchen station not found', 404, 'KITCHEN_STATION_NOT_FOUND')
     }

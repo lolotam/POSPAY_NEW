@@ -7,7 +7,7 @@ type Scope = { tenantId: string, branchId: string, orderTypes: readonly Restaura
 export type Portion = {
   id: string, restaurantOrderItemId: string, status: 'pending' | 'preparing' | 'ready' | 'cancelled' | 'served',
   submittedQuantity: number | null, legacyBaselineQuantity: number | null, voidedQuantity: number,
-  remainingQuantity?: number, collected?: boolean,
+  remainingQuantity?: number, collected?: boolean, portionLeftScreenAt?: Date | null,
 }
 type Batch = {
   id: string, createdAt: Date, batchNo: number | null, leftScreenAt: Date | null,
@@ -92,8 +92,8 @@ function evaluate(order: PreparationOrder): EvaluationResult | null {
   const work = order.kitchenOrders.flatMap(batch => {
     const historical = historicalBatch(order.status, order.orderType, batch.batchNo,
       batch.items.some(i => i.submittedQuantity === null && i.legacyBaselineQuantity === null))
-    const active = onKitchenScreen({ ...batch, historical })
-    return batch.items.map(item => ({ batch, item, active }))
+    const batchActive = onKitchenScreen({ ...batch, historical })
+    return batch.items.map(item => ({ batch, item, active: batchActive && (item.portionLeftScreenAt ?? null) === null }))
   })
   for (const batch of order.kitchenOrders) {
     if (batches.has(batch.id) || !Number.isFinite(batch.createdAt.getTime())) return null

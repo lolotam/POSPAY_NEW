@@ -33,17 +33,26 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    deposit funded and a payout of a deposit take it in the same order.
 3a. Kitchen routing advisory keys, ordered by branch UUID within the tenant, after
    applicable branch-bills, delivery-policy (2b) and service locks. Acquire the full
-   set without upgrades. Only these callers acquire slot 3a in Slice 1: configuration
-   (`PUT /api/branches/[id]/kitchen-stations`) first locks the target `branches`
-   rows `FOR UPDATE` in sorted branch-UUID order, then takes the exclusive
-   `kitchen-routing` advisory keys, so a slot 2b fallback that locks a parent
-   `branches` row `FOR SHARE` never meets configuration in the opposite order; and
+   set without upgrades. Callers that acquire slot 3a in Slice 1 and Slice 2A:
+   configuration (`PUT /api/branches/[id]/kitchen-stations`) first locks the target
+   `branches` rows `FOR NO KEY UPDATE` in sorted branch-UUID order, then takes the
+   exclusive `kitchen-routing` advisory keys, serializing against a slot 2b
+   fallback that locks a parent `branches` row `FOR SHARE` / `FOR UPDATE` while
+   staying compatible with `confirmDraft`'s `INSERT INTO restaurant_orders` FK
+   `FOR KEY SHARE` lock on `branches(tenant_id, id)`, which resolves the
+   `confirmDraft` ↔ station-config lock cycle;
    `GET /api/branches/[id]/kitchen-stations`, `GET /api/kitchen-orders/stations`,
    `POST /api/restaurant-orders/[id]/send` and `confirmDraft` take shared keys
-   (after slot 2b, the delivery-policy lock, when applicable). Offline replay,
-   preparation, corrections and settlement do not acquire slot 3a yet; those are
-   planned for later Station 022 slices. Revalidate a previewed branch under the original order lock.
-   Lock kitchen children in batch, portion, allocation order. Never acquire routing
+   (after slot 2b, the delivery-policy lock, when applicable); and
+   `PUT /api/kitchen-orders/[id]` and `PUT /api/kitchen-orders/[id]/items/[itemId]`
+   (via `lockTicket`) take a non-locking branch preview, then the shared slot `3a`
+   `lockKitchenRouting`, then slot `4` `restaurant_orders FOR UPDATE` with branch
+   revalidation, then `kitchen_orders`, `kitchen_station_portions` sorted by `id`,
+   `kitchen_order_items` sorted by `id`, and `readiness` inside
+   `ensureLegacyOrderReadiness`/`syncOrderReadiness`. Offline replay, corrections
+   and settlement do not acquire slot 3a yet; those are planned for later Station
+   022 slices. Revalidate a previewed branch under the original order lock. Lock
+   kitchen children in batch, portion, allocation order. Never acquire routing
    inside `submitHeld`, `settleKitchen`, `withdraw` or a print claim after locking the
    order.
 3b. *(Phase 5 planned, Station 024 §9.2)* QR advisory keys — keyed solely by
