@@ -215,7 +215,8 @@ function OrdersScreen() {
   })
 
   useRealtimeData(()=>refresh(),{entityType:'restaurant-order',reconcile:true,refreshOnMount:false})
-  // Handle row click to open detail drawer
+  // Every row stays openable regardless of status: the drawer records
+  // customer pickup for completed/paid Ready orders too (station 021).
   function handleRowClick(orderId: string) {
     setSelectedOrderId(orderId)
   }

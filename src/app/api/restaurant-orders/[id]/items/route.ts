@@ -19,6 +19,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { canChangeTableBillAmount, lockTableBillWrites } from '@/lib/pos/open-table-bills'
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 
 // GET all items for a restaurant order
 export async function GET(
@@ -120,6 +121,7 @@ export async function POST(
       if (order.status !== 'open') refuse('Order is not open', 409)
       const profile = await resolveSalePosProfileRules(db, { tenantId, userId, scope, branchId: order.branchId })
       const line = await acceptedLine(db, order, parsed.data, profile)
+      await ensureLegacyOrderReadiness(db, tenantId, order.branchId, orderId)
       await db.insert(restaurantOrderItems).values(line)
       // Adding an item to an accepted delivery increases the obligation: a
       // fresh decision must still find it eligible. A refusal rolls back the
@@ -136,6 +138,7 @@ export async function POST(
       const { header } = await priceBill(db, order, profile)
       const [saved] = await db.update(restaurantOrders).set({ ...header, updatedAt: nextBillVersion })
         .where(where).returning()
+      await syncOrderReadiness(db, tenantId, order.branchId, orderId)
       logAndBroadcast(tenantId, 'restaurant-order', 'updated', orderId, { branchIds: [order.branchId] })
       return { branchId: order.branchId, result: await kitchenProjection(db, saved, false, true) }
     })

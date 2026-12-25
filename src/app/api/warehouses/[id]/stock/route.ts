@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { db as rawDb, withTenant, withTenantTransaction } from '@/lib/db'
-import { warehouses, warehouseStock, items, stockMovements } from '@/lib/db/schema'
+import { warehouses, warehouseStock, items, stockMovements, accountingSettings, costCenters } from '@/lib/db/schema'
 import { eq, and, ilike, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -226,6 +226,34 @@ export async function POST(
       // person never touches the stock of another branch.
       requireBranchAccess(scopeOf(session!), movementBranchId)
 
+      const isMetadataOnly =
+        quantity === undefined
+        && (binLocation !== undefined || minStock !== undefined || reorderQty !== undefined)
+
+      // Station 0189: follow warehouses (FOR SHARE via branchOfWarehouse) ->
+      // accounting_settings (FOR SHARE) -> cost_centers (FOR KEY SHARE) ->
+      // items (FOR KEY SHARE) -> warehouse_stock (FOR UPDATE) -> tenant_usage
+      // (slot 12), matching POST /api/stock-adjustments/bulk and POST /api/sales.
+      // Never hold a warehouse_stock lock while acquiring accounting_settings,
+      // cost_centers, or items, and skip those locks entirely when updating
+      // metadata on an existing stock row (no tracked row or GL write).
+      if (!isMetadataOnly) {
+        await tx.select({ id: accountingSettings.id }).from(accountingSettings)
+          .where(eq(accountingSettings.tenantId, session!.user.tenantId))
+          .for('share')
+          .limit(1)
+        if (costCenterId) {
+          await tx.select({ id: costCenters.id }).from(costCenters)
+            .where(and(eq(costCenters.tenantId, session!.user.tenantId), eq(costCenters.id, costCenterId)))
+            .for('key share')
+            .limit(1)
+        }
+        await tx.select({ id: items.id }).from(items)
+          .where(and(eq(items.tenantId, session!.user.tenantId), eq(items.id, itemId)))
+          .for('key share')
+          .limit(1)
+      }
+
       // Get or create stock record with FOR UPDATE lock
       const [existingStock] = await tx
         .select()
@@ -237,9 +265,47 @@ export async function POST(
         ))
         .for('update')
 
+      // Metadata-only edit on an existing stock row performs no tracked write
+      // and no GL posting; return immediately without accounting locks.
+      if (existingStock && isMetadataOnly) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const updates: any = { updatedAt: new Date() }
+        if (binLocation !== undefined) updates.binLocation = binLocation
+        if (minStock !== undefined) updates.minStock = minStock.toString()
+        if (reorderQty !== undefined) updates.reorderQty = reorderQty?.toString()
+
+        const [updated] = await tx.update(warehouseStock)
+          .set(updates)
+          .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session!.user.tenantId)))
+          .returning()
+
+        logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
+        return NextResponse.json(updated)
+      }
+
       let stockRecord = existingStock
 
       if (!stockRecord) {
+        // Metadata-only creation matched 0 existing warehouse_stock rows (no
+        // warehouse_stock row lock held), so locking settings before the
+        // tracked warehouse_stock creation keeps the same global order.
+        if (isMetadataOnly) {
+          await tx.select({ id: accountingSettings.id }).from(accountingSettings)
+            .where(eq(accountingSettings.tenantId, session!.user.tenantId))
+            .for('share')
+            .limit(1)
+          if (costCenterId) {
+            await tx.select({ id: costCenters.id }).from(costCenters)
+              .where(and(eq(costCenters.tenantId, session!.user.tenantId), eq(costCenters.id, costCenterId)))
+              .for('key share')
+              .limit(1)
+          }
+          await tx.select({ id: items.id }).from(items)
+            .where(and(eq(items.tenantId, session!.user.tenantId), eq(items.id, itemId)))
+            .for('key share')
+            .limit(1)
+        }
+
         // Create new stock record
         const [newStock] = await tx.insert(warehouseStock).values({
           tenantId: session!.user.tenantId,
@@ -252,23 +318,11 @@ export async function POST(
         }).returning()
 
         stockRecord = newStock
-      }
 
-      // If just updating settings (no quantity change)
-      if (quantity === undefined && (binLocation !== undefined || minStock !== undefined || reorderQty !== undefined)) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const updates: any = { updatedAt: new Date() }
-        if (binLocation !== undefined) updates.binLocation = binLocation
-        if (minStock !== undefined) updates.minStock = minStock.toString()
-        if (reorderQty !== undefined) updates.reorderQty = reorderQty?.toString()
-
-        const [updated] = await tx.update(warehouseStock)
-          .set(updates)
-          .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session!.user.tenantId)))
-          .returning()
-
-        logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
-        return NextResponse.json(updated)
+        if (isMetadataOnly) {
+          logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
+          return NextResponse.json(stockRecord)
+        }
       }
 
       // Calculate new stock based on type

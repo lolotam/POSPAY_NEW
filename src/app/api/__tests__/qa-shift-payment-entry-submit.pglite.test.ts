@@ -97,6 +97,7 @@ const POS_PROFILE_ID = '44444444-4444-4444-8444-444444444444'
 const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
 const ITEM_ID = '77777777-7777-4777-8777-777777777771'
 const CASH_METHOD_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1'
+const CARD_METHOD_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2'
 
 const ACCOUNTS = {
   receivable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
@@ -320,9 +321,10 @@ function draftBody() {
     partyType: 'customer',
     partyId: CUSTOMER_ID,
     partyName: 'Due Customer',
-    paidFromAccountId: ACCOUNTS.cash,
-    paidToAccountId: ACCOUNTS.receivable,
-    modeOfPaymentId: CASH_METHOD_ID,
+    // R09: customer payment entries are non-cash only; cash receipts go through direct invoice payment.
+    paidFromAccountId: ACCOUNTS.receivable,
+    paidToAccountId: ACCOUNTS.cardBank,
+    modeOfPaymentId: CARD_METHOD_ID,
     paidAmount: '5.000',
     receivedAmount: '5.000',
     references: [

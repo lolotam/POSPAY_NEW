@@ -1,15 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { sales } from '@/lib/db/schema'
-import { eq, and, sql, gte, lte } from 'drizzle-orm'
+import { eq, and, sql, gte, lt } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { salesPeriod } from '@/lib/reports/sales-period'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { addMoney, mulDivMoney } from '@/lib/money'
+
+const dateRangeSchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+})
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,12 +34,26 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
+    const fromDateParam = searchParams.get('fromDate')
+    const toDateParam = searchParams.get('toDate')
 
-    if (!fromDate || !toDate) {
+    if (!fromDateParam || !toDateParam) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
+    const dates = dateRangeSchema.safeParse({ fromDate: fromDateParam, toDate: toDateParam })
+    if (!dates.success) {
+      return NextResponse.json(
+        {
+          error: 'fromDate and toDate must be real calendar dates in YYYY-MM-DD format',
+          details: dates.error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        { status: 400 }
+      )
+    }
+    const { fromDate, toDate } = dates.data
 
     return await withTenant(session, async (db) => {
 
@@ -40,11 +62,12 @@ export async function GET(request: NextRequest) {
       // (station 1.9b, B2).
 
       const scope = scopeOf(session)
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
+      const { start, endExclusive, localCreatedAt } = salesPeriod({ fromDate, toDate, timeZone })
 
       // Sales grouped by hour of day
       const data = await db.select({
-        hour: sql<number>`EXTRACT(HOUR FROM ${sales.createdAt})::int`,
+        hour: sql<number>`EXTRACT(HOUR FROM ${localCreatedAt})::int`,
         orderCount: sql<number>`COUNT(*)::int`,
         totalRevenue: sql<string>`COALESCE(SUM(CAST(${sales.total} AS numeric)), 0)`,
         avgOrderValue: sql<string>`CASE WHEN COUNT(*) > 0 THEN SUM(CAST(${sales.total} AS numeric)) / COUNT(*) ELSE 0 END`,
@@ -52,16 +75,16 @@ export async function GET(request: NextRequest) {
         .from(sales)
         .where(and(
           eq(sales.tenantId, session.user.tenantId),
-          gte(sales.createdAt, new Date(fromDate)),
-          lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
+          gte(sales.createdAt, start),
+          lt(sales.createdAt, endExclusive),
           sql`${sales.status} != 'void'`,
           eq(sales.isReturn, false),
           // The sale carries the branch it was made at, so the scope of
           // the person is the filter of the rows (station 1.9b, B2).
           branchFilter(scope, sales.branchId),
         ))
-        .groupBy(sql`EXTRACT(HOUR FROM ${sales.createdAt})`)
-        .orderBy(sql`EXTRACT(HOUR FROM ${sales.createdAt})`)
+        .groupBy(sql`1`)
+        .orderBy(sql`1`)
 
       let totalOrders = 0
       // Money: the revenue is summed exactly, at the tenant's currency decimals.

@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { scopeOf } from '@/lib/branches/scope'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { getItemProfitability } from '@/lib/reports/inventory'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
+
+const dateRangeSchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+})
 
 export async function GET(request: NextRequest) {
   const session = await authWithCompany()
@@ -18,15 +25,29 @@ export async function GET(request: NextRequest) {
   const tenantId = session.user.tenantId
   const searchParams = request.nextUrl.searchParams
 
-  const fromDate = searchParams.get('fromDate')
-  const toDate = searchParams.get('toDate')
+  const fromDateParam = searchParams.get('fromDate')
+  const toDateParam = searchParams.get('toDate')
 
-  if (!fromDate || !toDate) {
+  if (!fromDateParam || !toDateParam) {
     return NextResponse.json(
       { error: 'fromDate and toDate are required' },
       { status: 400 }
     )
   }
+  const dates = dateRangeSchema.safeParse({ fromDate: fromDateParam, toDate: toDateParam })
+  if (!dates.success) {
+    return NextResponse.json(
+      {
+        error: 'fromDate and toDate must be real calendar dates in YYYY-MM-DD format',
+        details: dates.error.issues.map((issue) => ({
+          field: issue.path.join('.'),
+          message: issue.message,
+        })),
+      },
+      { status: 400 }
+    )
+  }
+  const { fromDate, toDate } = dates.data
 
   const categoryId = searchParams.get('categoryId') || undefined
 
@@ -40,8 +61,8 @@ export async function GET(request: NextRequest) {
     // The scope of the person decides the branches of the report
     // (station 1.9b, B5 and B2).
     const scope = scopeOf(session)
-    const currency = await getTenantCurrency(db, tenantId)
-    return getItemProfitability(db, tenantId, { fromDate, toDate, categoryId }, currency, scope)
+    const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, tenantId)
+    return getItemProfitability(db, tenantId, { fromDate, toDate, timeZone, categoryId }, currency, scope)
   })
 
   return NextResponse.json(result)

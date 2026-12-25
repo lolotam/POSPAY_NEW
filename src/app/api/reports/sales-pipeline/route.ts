@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
@@ -7,8 +8,15 @@ import { branchFilter, warehouseBranchFilter, scopeOf } from '@/lib/branches/sco
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { salesPeriod } from '@/lib/reports/sales-period'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 import { moneyNumber } from '@/lib/utils/money-values'
+
+const dateRangeSchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+})
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,18 +33,33 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
+    const fromDateParam = searchParams.get('fromDate')
+    const toDateParam = searchParams.get('toDate')
 
-    if (!fromDate || !toDate) {
+    if (!fromDateParam || !toDateParam) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
+    const dates = dateRangeSchema.safeParse({ fromDate: fromDateParam, toDate: toDateParam })
+    if (!dates.success) {
+      return NextResponse.json(
+        {
+          error: 'fromDate and toDate must be real calendar dates in YYYY-MM-DD format',
+          details: dates.error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        { status: 400 }
+      )
+    }
+    const { fromDate, toDate } = dates.data
 
     return await withTenant(session, async (db) => {
       // The scope of the person decides the branches of the report
       // (station 1.9b, B2).
       const scope = scopeOf(session)
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
+      const { start, endExclusive } = salesPeriod({ fromDate, toDate, timeZone })
 
       // The stock location of the vehicle carries its branch, so the scope of
       // the person is the filter of the rows (station 1.9b, B2 and B1a).
@@ -51,10 +74,10 @@ export async function GET(request: NextRequest) {
       const inventoryResult = await db.execute(sql`
         SELECT COUNT(*) AS count
         FROM vehicle_inventory
-        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id
+        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id AND warehouses.tenant_id = vehicle_inventory.tenant_id
         WHERE vehicle_inventory.tenant_id = ${session.user.tenantId}
-          AND vehicle_inventory.created_at >= ${fromDate}::date
-          AND vehicle_inventory.created_at < (${toDate}::date + interval '1 day')
+          AND vehicle_inventory.created_at >= ${start.toISOString()}::timestamp
+          AND vehicle_inventory.created_at < ${endExclusive.toISOString()}::timestamp
           AND ${warehouseScope}
       `)
       const totalInventoryAdded = Number((inventoryResult.rows || [])[0]?.count) || 0
@@ -65,11 +88,11 @@ export async function GET(request: NextRequest) {
           test_drives.status,
           COUNT(*) AS count
         FROM test_drives
-        JOIN vehicle_inventory ON vehicle_inventory.id = test_drives.vehicle_inventory_id
-        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id
+        JOIN vehicle_inventory ON vehicle_inventory.id = test_drives.vehicle_inventory_id AND vehicle_inventory.tenant_id = test_drives.tenant_id
+        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id AND warehouses.tenant_id = vehicle_inventory.tenant_id
         WHERE test_drives.tenant_id = ${session.user.tenantId}
-          AND test_drives.created_at >= ${fromDate}::date
-          AND test_drives.created_at < (${toDate}::date + interval '1 day')
+          AND test_drives.created_at >= ${start.toISOString()}::timestamp
+          AND test_drives.created_at < ${endExclusive.toISOString()}::timestamp
           AND ${warehouseScope}
         GROUP BY test_drives.status
       `)
@@ -87,10 +110,10 @@ export async function GET(request: NextRequest) {
           COUNT(*) AS count,
           COALESCE(SUM(CAST(sales.total AS numeric)), 0) AS "totalValue"
         FROM vehicle_sale_details vsd
-        JOIN sales ON sales.id = vsd.sale_id
+        JOIN sales ON sales.id = vsd.sale_id AND vsd.tenant_id = sales.tenant_id
         WHERE sales.tenant_id = ${session.user.tenantId}
-          AND sales.created_at >= ${fromDate}::date
-          AND sales.created_at < (${toDate}::date + interval '1 day')
+          AND sales.created_at >= ${start.toISOString()}::timestamp
+          AND sales.created_at < ${endExclusive.toISOString()}::timestamp
           AND sales.status != 'void'
           AND sales.is_return = false
           AND ${salesScope}
@@ -105,7 +128,7 @@ export async function GET(request: NextRequest) {
           vehicle_inventory.status,
           COUNT(*) AS count
         FROM vehicle_inventory
-        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id
+        LEFT JOIN warehouses ON warehouses.id = vehicle_inventory.warehouse_id AND warehouses.tenant_id = vehicle_inventory.tenant_id
         WHERE vehicle_inventory.tenant_id = ${session.user.tenantId}
           AND vehicle_inventory.is_active = true
           AND ${warehouseScope}

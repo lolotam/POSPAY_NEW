@@ -85,6 +85,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stock_movements', inserts: 5 }, // QA #226: + the transit-loss adjustment of a short receipt
   { file: 'src/app/api/stock-transfers/route.ts', table: 'stock_transfers', inserts: 1 },
   { file: 'src/app/api/supplier-quotations/[id]/convert-to-po/route.ts', table: 'purchase_orders', inserts: 1 },
+  { file: 'src/app/api/vehicle-sales/route.ts', table: 'payments', inserts: 1 },
   { file: 'src/app/api/vehicle-sales/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/warehouses/[id]/stock/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/warehouses/route.ts', table: 'warehouses', inserts: 1 },
@@ -156,6 +157,11 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/accounting/payment-reconciliation/reconcile/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts', table: 'sales', mutations: 1 },
+  // Station 0189: DELETE /api/accounting/tax-templates/[id] is a company-only
+  // screen (requireCompanyScreen) that clears ON DELETE SET NULL references
+  // atomically in global lock order before locking accounting_settings.
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'purchaseOrders', mutations: 1 },
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/appointments/[id]/route.ts', table: 'appointments', mutations: 4 },
   { file: 'src/app/api/appointments/[id]/route.ts', table: 'workOrders', mutations: 1 },
   { file: 'src/app/api/branches/[id]/assignments/route.ts', table: 'posProfiles', mutations: 1 },
@@ -390,6 +396,12 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/accounting/dunnings/[id]/route.ts', table: 'dunnings', count: 1 },
+  // Station 0189: DELETE /api/accounting/tax-templates/[id] clears these
+  // ON DELETE SET NULL references under requireCompanyScreen before locking
+  // accounting_settings, tax_templates, and tenant_usage.
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'insuranceEstimates', count: 1 },
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'salesOrders', count: 1 },
+  { file: 'src/app/api/accounting/tax-templates/[id]/route.ts', table: 'supplierQuotations', count: 1 },
   { file: 'src/app/api/commission-payouts/[id]/route.ts', table: 'commissions', count: 2 },
   { file: 'src/app/api/commission-payouts/route.ts', table: 'commissions', count: 1 },
   { file: 'src/app/api/commissions/[id]/route.ts', table: 'commissions', count: 1 },
@@ -480,6 +492,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/vehicle-imports/[id]/route.ts', table: 'vehicleImports', count: 2 },
   { file: 'src/app/api/vehicle-inventory/[id]/route.ts', table: 'vehicleInventory', count: 2 },
   { file: 'src/app/api/vehicle-sales/[id]/route.ts', table: 'vehicleSaleDetails', count: 2 },
+  { file: 'src/app/api/vehicle-sales/route.ts', table: 'tradeInVehicles', count: 1 },
   { file: 'src/app/api/vehicle-sales/route.ts', table: 'vehicleInventory', count: 1 },
   { file: 'src/app/api/vehicle-warranties/[id]/route.ts', table: 'vehicleWarranties', count: 2 },
   { file: 'src/app/api/warehouses/[id]/route.ts', table: 'userWarehouses', count: 1 },
@@ -518,6 +531,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 4 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
   { file: 'src/lib/pos/split-issuance.ts', table: 'warehouseStock', count: 2 },
+  { file: 'src/lib/restaurant/customer-display/collection.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
   // Station 6.1 (UOM purchasing): child mutations run on tenant-filtered rows
   // under branch-authorized parents with in-file requireBranchAccess checks.
@@ -653,6 +667,7 @@ const SCOPE_CHECK_MARKERS = [
   'assertRowInScope(',
   'assertRowFoundInScope(',
   'visibleRow(',
+  'requireCompanyScreen(',
 ]
 
 const INSERT_PATTERN = /\.insert\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g
@@ -1041,6 +1056,10 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       'src/lib/pos/shift-drawer-cash.ts',
       // A later terminal collection checks all payments of the locked, branch-authorized invoice.
       'src/lib/pos/split-terminal.ts',
+      // Station 021 (plan §10.5): the read-only display evidence loader lifts
+      // branch scope to resolve effective returns recorded against the live
+      // original invoice from another branch; derived eligibility only.
+      'src/lib/restaurant/customer-display/evidence.ts',
       'src/lib/sales/invoice-collection.ts',
       'src/lib/sales/return-replay.ts',
       // Fix round 2 (HIGH-3): the read-only sale and purchase return previews
@@ -1143,6 +1162,23 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // the scope for the time of the read. It reads only.
     expect(calls).toBe(1)
     expect(content).toContain('eq(payments.posOpeningEntryId, openingEntryId)')
+  })
+
+  it('lifts the branch scope in the customer display evidence loader for cross-branch returns only', () => {
+    const content = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/lib/restaurant/customer-display/evidence.ts'),
+      'utf8',
+    )
+    const calls = content.split('withScopeElevated(').length - 1
+
+    // Station 021 (plan §10.5): a return may be recorded in another branch
+    // than the original invoice. The read-only evidence loader lifts scope
+    // once for the effective returns and their merchandise lines, then hands
+    // only derived preparation eligibility to the guest projection.
+    expect(calls).toBe(1)
+    expect(content).toContain('eq(sales.isReturn, true)')
+    expect(content).toContain("ne(sales.status, 'void')")
+    expect(content).toContain('sales.returnAgainst')
   })
 
   it('uses the shared active-return guard for both void routes', () => {

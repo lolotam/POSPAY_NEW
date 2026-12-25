@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
@@ -7,9 +8,16 @@ import { branchFilter, scopeOf } from '@/lib/branches/scope'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { sql } from 'drizzle-orm'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { salesPeriod } from '@/lib/reports/sales-period'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { subMoney, sumMoney } from '@/lib/money'
+
+const dateRangeSchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+})
 
 export async function GET(request: NextRequest) {
   try {
@@ -22,19 +30,34 @@ export async function GET(request: NextRequest) {
     if (permError) return permError
 
     const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
+    const fromDateParam = searchParams.get('fromDate')
+    const toDateParam = searchParams.get('toDate')
     const groupBy = searchParams.get('groupBy') || 'item'
 
-    if (!fromDate || !toDate) {
+    if (!fromDateParam || !toDateParam) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
+    const dates = dateRangeSchema.safeParse({ fromDate: fromDateParam, toDate: toDateParam })
+    if (!dates.success) {
+      return NextResponse.json(
+        {
+          error: 'fromDate and toDate must be real calendar dates in YYYY-MM-DD format',
+          details: dates.error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        { status: 400 }
+      )
+    }
+    const { fromDate, toDate } = dates.data
 
     return await withTenant(session, async (db) => {
       // The scope of the person decides the branches of the report
       // (station 1.9b, B2).
       const scope = scopeOf(session)
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
+      const { start, endExclusive } = salesPeriod({ fromDate, toDate, timeZone })
 
       // The sale carries the branch it was made at, so the scope of the person
       // is the filter of the rows (station 1.9b, B2). The condition is
@@ -51,13 +74,13 @@ export async function GET(request: NextRequest) {
             SUM(CAST(si.quantity AS numeric) * CAST(COALESCE(i.cost_price, '0') AS numeric)) AS "totalCost",
             SUM(CAST(si.quantity AS numeric)) AS "unitsSold"
           FROM sale_items si
-          JOIN sales ON sales.id = si.sale_id
-          LEFT JOIN items i ON i.id = si.item_id
-          LEFT JOIN categories c ON c.id = i.category_id
+          JOIN sales ON sales.id = si.sale_id AND sales.tenant_id = si.tenant_id
+          LEFT JOIN items i ON i.id = si.item_id AND i.tenant_id = si.tenant_id
+          LEFT JOIN categories c ON c.id = i.category_id AND c.tenant_id = si.tenant_id
           WHERE si.tenant_id = ${session.user.tenantId}
             AND (si.line_kind IS NULL OR si.line_kind <> 'service_charge')
-            AND sales.created_at >= ${fromDate}::date
-            AND sales.created_at < (${toDate}::date + interval '1 day')
+            AND sales.created_at >= ${start.toISOString()}::timestamp
+            AND sales.created_at < ${endExclusive.toISOString()}::timestamp
             AND sales.status != 'void'
             AND sales.is_return = false
             AND ${salesScope}
@@ -73,12 +96,12 @@ export async function GET(request: NextRequest) {
             SUM(CAST(si.quantity AS numeric) * CAST(COALESCE(i.cost_price, '0') AS numeric)) AS "totalCost",
             SUM(CAST(si.quantity AS numeric)) AS "unitsSold"
           FROM sale_items si
-          JOIN sales ON sales.id = si.sale_id
-          LEFT JOIN items i ON i.id = si.item_id
+          JOIN sales ON sales.id = si.sale_id AND sales.tenant_id = si.tenant_id
+          LEFT JOIN items i ON i.id = si.item_id AND i.tenant_id = si.tenant_id
           WHERE si.tenant_id = ${session.user.tenantId}
             AND (si.line_kind IS NULL OR si.line_kind <> 'service_charge')
-            AND sales.created_at >= ${fromDate}::date
-            AND sales.created_at < (${toDate}::date + interval '1 day')
+            AND sales.created_at >= ${start.toISOString()}::timestamp
+            AND sales.created_at < ${endExclusive.toISOString()}::timestamp
             AND sales.status != 'void'
             AND sales.is_return = false
             AND ${salesScope}

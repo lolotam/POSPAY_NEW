@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { withTenantTransaction } from '@/lib/db'
-import { employeeAdvances } from '@/lib/db/schema'
+import { employeeAdvances, tenants } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
@@ -42,6 +42,16 @@ export async function POST(
       const parsed = await validateBody(request, cancelEmployeeAdvanceSchema)
       if (!parsed.success) return parsed.response
       const { cancellationReason } = parsed.data
+
+      // Station 0189: lock tenants FOR KEY SHARE before employee_advances
+      // (FOR UPDATE) and reverseGLEntries (tenant_usage, slot 12), matching
+      // company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .for('key share')
+        .limit(1)
 
       // Lock the advance row FOR UPDATE so the cancellation serializes with a
       // payroll run applying recoveries against the same advance. Both

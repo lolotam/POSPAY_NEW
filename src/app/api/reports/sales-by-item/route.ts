@@ -5,10 +5,11 @@ import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
 import { scopeOf } from '@/lib/branches/scope'
 import { scopeForBranchParam } from '@/lib/reports/branch-scope'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { getSalesByItem } from '@/lib/reports/sales'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,6 +38,9 @@ export async function GET(request: NextRequest) {
     if (!fromDate || !toDate) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
+    if (!dateStringSchema.safeParse(fromDate).success || !dateStringSchema.safeParse(toDate).success) {
+      return NextResponse.json({ error: 'Invalid fromDate or toDate' }, { status: 400 })
+    }
 
     return await withTenant(session, async (db) => {
       // The scope of the person decides the branches of the report, and the
@@ -46,10 +50,11 @@ export async function GET(request: NextRequest) {
       if (!branch.ok) {
         return NextResponse.json({ error: branch.error, reason: branch.reason }, { status: branch.status ?? 400 })
       }
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
       const result = await getSalesByItem(db, session.user.tenantId, {
         fromDate,
         toDate,
+        timeZone,
         categoryId: categoryId || undefined,
       }, currency, scopeForBranchParam(scope, branch.branchIds))
       return NextResponse.json(result)

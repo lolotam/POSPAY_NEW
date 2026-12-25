@@ -4,8 +4,8 @@
  * Owner decision A (2026-12-14): a credit limit that is set is a rule, not a
  * figure on a screen. A sale that puts an amount on the account of a customer
  * is refused when the money the customer would owe after it is more than the
- * limit of the customer. A NULL limit keeps ordinary sales unrestricted unless
- * there is unresolved reserved exposure. New assignments need a positive limit.
+ * limit of the customer. A NULL limit keeps ordinary sales unrestricted.
+ * Outstanding grants stay reserved. New assignments need a positive limit.
  *
  * The debt of a customer is the money of every invoice of the customer that
  * is not settled yet: the product reads it with the ONE definition of the
@@ -23,8 +23,12 @@
  */
 
 import { and, eq, ne, isNull, sql, inArray } from 'drizzle-orm'
+import { salesOrders, workOrders } from '@/lib/db/schema'
+import { minorFromAmount } from '@/lib/uom/money'
+import { uomError } from '@/lib/uom/errors'
+import { checkBuyer, CustomerError } from './policy'
 import { customers, sales, paymentEntryReferences, journalEntryItems, journalEntries, posOfflineCreditAllocations as assignments } from '@/lib/db/schema'
-import { addMoney, subMoney, compareMoney, roundMoney, sumMoney } from '@/lib/money'
+import { addMoney, subMoney, compareMoney, compareMoneyExact, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
@@ -53,9 +57,12 @@ export async function customerUnpaidBalance(
   customerId: string,
   currency: string,
 ): Promise<string> {
-  const zero = roundMoney('0', currency)
+  return withScopeElevated(db as unknown as ScopeElevationClient,
+    () => postedDebt(db, tenantId, customerId, currency))
+}
 
-  return withScopeElevated(db as unknown as ScopeElevationClient, async () => {
+async function postedDebt(db: TenantDb, tenantId: string, customerId: string, currency: string) {
+    const zero = roundMoney('0', currency)
     const saleRows = await db
       .select({
         id: sales.id,
@@ -90,7 +97,6 @@ export async function customerUnpaidBalance(
         currency,
       ).outstanding
     }), currency)
-  })
 }
 
 /**
@@ -115,48 +121,116 @@ export function breaksCreditLimit(
   return compareMoney(projected, creditLimit, currency) > 0
 }
 
+function parseHoldTransition(
+  currency: string,
+  release?: string,
+  nextHold?: string,
+  sourceCurrency?: string | null,
+): { releaseAmount: string; nextHoldAmount: string } | null {
+  const rawRelease = release ?? '0'
+  const rawNextHold = nextHold ?? '0'
+  if (compareMoneyExact(rawRelease, '0') < 0 || compareMoneyExact(rawNextHold, '0') < 0) {
+    return null
+  }
+  const hasHoldTransition =
+    compareMoneyExact(rawRelease, '0') > 0 || compareMoneyExact(rawNextHold, '0') > 0
+  if (hasHoldTransition && sourceCurrency !== currency) return null
+  const releaseAmount = roundMoney(rawRelease, currency)
+  const nextHoldAmount = roundMoney(rawNextHold, currency)
+  if (compareMoneyExact(rawRelease, releaseAmount) !== 0 || compareMoneyExact(rawNextHold, nextHoldAmount) !== 0) {
+    return null
+  }
+  return { releaseAmount, nextHoldAmount }
+}
+
 type Buyer = { tenantId: string; customerId: string; currency: string }
 
 /** R3-OFFLINE-RESERVATIONS. Writers hold the customer FOR UPDATE or FOR NO KEY UPDATE
  * through commit. Read-only snapshots hold FOR SHARE while checking eligibility.
  */
 export async function creditCapacity(db: TenantDb, {
-  tenantId, customerId, currency, limit, increase, mode,
-}: Buyer & { limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved' }) {
-  const reserved = await withScopeElevated(db as unknown as ScopeElevationClient, async () => {
+  tenantId, customerId, currency, limit, increase, mode, release, nextHold, sourceCurrency,
+}: Buyer & {
+  limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved';
+  release?: string; nextHold?: string; sourceCurrency?: string | null;
+}) {
+  const { reserved, held, posted } = await withScopeElevated(db as unknown as ScopeElevationClient, async () => {
     const [row] = await db.select({
       amount: sql<string>`coalesce(sum(${assignments.assignedAmount} - ${assignments.consumedAmount}
         - ${assignments.releasedAmount}), 0)::text`,
       consumed: sql<boolean>`bool_or(${assignments.consumedAmount} > 0)`,
-      incompatible: sql<boolean>`bool_or(${assignments.currency} <> ${currency})`,
+      incompatible: sql<boolean>`bool_or(${assignments.currency} <> ${currency} or
+        ${assignments.assignedAmount} < ${assignments.consumedAmount} + ${assignments.releasedAmount})`,
     }).from(assignments).where(and(eq(assignments.tenantId, tenantId),
       eq(assignments.customerId, customerId), isNull(assignments.reconciledAt)))
-    return row
+    async function commitments(t: typeof salesOrders | typeof workOrders) {
+      const [sum] = await db.select({
+        amount: sql<string>`coalesce(sum(${t.creditHeld}),0)::text`,
+        invalid: sql<boolean>`bool_or(${t.creditCurrency} is distinct from ${currency})`,
+      }).from(t).where(and(eq(t.tenantId, tenantId), eq(t.customerId, customerId), sql`${t.creditHeld} > 0`))
+      return sum
+    }
+    const orders = await commitments(salesOrders)
+    const work = await commitments(workOrders)
+    return {
+      posted: await postedDebt(db, tenantId, customerId, currency),
+      held: addMoney(orders.amount, work.amount, currency),
+      reserved: { ...row, incompatible: row.incompatible || orders.invalid || work.invalid },
+    }
   })
   const zero = roundMoney('0', currency)
-  const open = compareMoney(reserved.amount, zero, currency) > 0
+  const hold = parseHoldTransition(currency, release, nextHold, sourceCurrency)
+  if (!hold) return null
+  const { releaseAmount, nextHoldAmount } = hold
+  if (compareMoney(releaseAmount, held, currency) > 0) return null
   // Debt already transferred to O cannot fund a fresh assignment before reconciliation.
   if (mode === 'allocation' && reserved.consumed) return null
-  if (reserved.incompatible || (!limit && (open || mode === 'allocation'))) return null
-  if (!limit || (!open && mode === 'reserved')) return { remaining: zero, reserved: zero }
-  const posted = await customerUnpaidBalance(db, tenantId, customerId, currency)
-  const exposure = addMoney(posted, reserved.amount, currency)
-  if (breaksCreditLimit(exposure, increase, limit, currency)) return null
-  return { remaining: subMoney(limit, exposure, currency), reserved: reserved.amount }
+  if (reserved.incompatible) return null
+  const exposure = sumMoney([posted, reserved.amount, held], currency)
+  const totals = { posted, held, reserved: roundMoney(reserved.amount, currency) }
+  if (limit === null) return mode === 'allocation' ? null : { ...totals, remaining: null }
+  if (mode === 'allocation' && compareMoney(limit, zero, currency) <= 0) return null
+  // Exact replacement check: E - R + H' + I <= L. A zero-increase sale probe
+  // renews an offline snapshot; never renew above the limit.
+  const baseExposure = subMoney(exposure, releaseAmount, currency)
+  const projectedIncrease = addMoney(nextHoldAmount, increase, currency)
+  const createsDebt = compareMoney(increase, zero, currency) > 0
+  const increasesHold = compareMoney(nextHoldAmount, releaseAmount, currency) > 0
+  if ((mode !== 'reserved' || createsDebt || increasesHold) &&
+      breaksCreditLimit(baseExposure, projectedIncrease, limit, currency)) return null
+  const remaining = compareMoney(limit, exposure, currency) > 0 ? subMoney(limit, exposure, currency) : zero
+  return { ...totals, remaining }
 }
 
 /** Caller holds UPDATE or NO KEY UPDATE on the customer before the invoice counter. */
 export async function guardReservedInvoice(db: TenantDb, {
-  tenantId, customerId, total, paid, currency, lockedLimit,
-}: Buyer & { total: string; paid: string; lockedLimit?: string | null }) {
-  const increase = subMoney(total, paid, currency)
-  if (compareMoney(increase, '0', currency) <= 0) return
-  const [buyer] = lockedLimit === undefined
-    ? await db.select({ limit: customers.creditLimit }).from(customers)
-      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, customerId)))
-    : [{ limit: lockedLimit }]
-  if (!buyer || !await creditCapacity(db, { tenantId, customerId, currency, limit: buyer.limit, increase, mode: 'reserved' })) {
-    throw new Error('CREDIT_LIMIT_EXCEEDED')
+  tenantId, customerId, total, paid, currency, supplied, clientTotal, release, nextHold, sourceCurrency,
+}: Omit<Buyer,'customerId'> & {
+  customerId?:string|null; total:string; paid:string; supplied?:string|null; clientTotal?:string|number;
+  release?: string; nextHold?: string; sourceCurrency?: string | null;
+}) {
+  const gross = minorFromAmount(total, currency)
+  const deferred = gross > minorFromAmount(paid, currency)
+  checkBuyer(customerId, deferred, 'source', supplied)
+  if (clientTotal !== undefined && gross !== minorFromAmount(clientTotal, currency)) throw uomError('UOM_TOTAL_MISMATCH')
+  if (!customerId) return
+  const [buyer] = await db.select({ limit: customers.creditLimit, status: customers.blockStatus }).from(customers)
+    .where(and(eq(customers.tenantId, tenantId), eq(customers.id, customerId), isNull(customers.archivedAt)))
+  if (!buyer) throw new CustomerError('CUSTOMER_REFERENCE_NOT_FOUND')
+  if (buyer.status === 'full') throw new CustomerError('CUSTOMER_FULLY_BLOCKED')
+  const zero = roundMoney('0', currency)
+  const hold = parseHoldTransition(currency, release, nextHold, sourceCurrency)
+  if (!hold) throw new CustomerError('CREDIT_LIMIT_EXCEEDED')
+  const { releaseAmount, nextHoldAmount } = hold
+  const increasesHold = compareMoney(nextHoldAmount, releaseAmount, currency) > 0
+  if (!deferred && !increasesHold) return
+  if (buyer.status === 'credit_only') throw new CustomerError('CUSTOMER_CREDIT_BLOCKED')
+  const increase = deferred ? subMoney(total, paid, currency) : zero
+  if (!await creditCapacity(db, {
+    tenantId, customerId, currency, limit: buyer.limit, increase, mode: 'reserved',
+    release, nextHold, sourceCurrency,
+  })) {
+    throw new CustomerError('CREDIT_LIMIT_EXCEEDED')
   }
 }
 
@@ -197,9 +271,13 @@ export async function lockReconciliationJournals(db: Pick<TenantDb, 'select'>, t
   const items = await db.select({ id: journalEntryItems.id, parent: journalEntryItems.journalEntryId })
     .from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), inArray(journalEntryItems.id, [...ids])))
   if (!items.length) return locked
+  // Station 0189: reconcile and unreconcile change neither the keys of the
+  // parents nor remove the parents, so NO KEY UPDATE is enough, and it stays
+  // compatible with RI_FKey_noaction_del (KEY SHARE) of DELETE
+  // fiscal-years/[id], since a journal entry names its fiscal year.
   const parents = await db.select({ id: journalEntries.id, status: journalEntries.status }).from(journalEntries)
     .where(and(eq(journalEntries.tenantId, tenantId), inArray(journalEntries.id, items.map(item => item.parent))))
-    .orderBy(journalEntries.id).for('update')
+    .orderBy(journalEntries.id).for('no key update')
   const byId = new Map(parents.map(parent => [parent.id, parent]))
   for (const item of items) {
     const parent = byId.get(item.parent)

@@ -11,6 +11,7 @@ import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { resolveTimeZone } from '@/i18n/formatting'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 
 export async function GET(request: NextRequest) {
   try {
@@ -31,6 +32,9 @@ export async function GET(request: NextRequest) {
 
     if (!fromDate || !toDate) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
+    }
+    if (!dateStringSchema.safeParse(fromDate).success || !dateStringSchema.safeParse(toDate).success) {
+      return NextResponse.json({ error: 'fromDate and toDate must be valid YYYY-MM-DD dates' }, { status: 400 })
     }
 
     return await withTenant(session, async (db) => {

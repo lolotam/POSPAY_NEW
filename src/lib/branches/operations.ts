@@ -339,6 +339,11 @@ async function resolveShiftBranch(
     )
   }
 
+  // Station 0189: lock the stock location FOR SHARE before the register
+  // (warehouses -> pos_profiles), matching DELETE warehouses/[id] and
+  // assertResourcesMovable.
+  const warehouse = await lockWarehouseRow(tx, tenantId, opening.warehouseId)
+
   // The register is locked FOR SHARE too: the decision depends on its
   // branch and its stock location, so it cannot change while the caller
   // decides and writes.
@@ -402,9 +407,6 @@ async function resolveShiftBranch(
       'This cashier is not assigned to the register of this shift.'
     )
   }
-
-  // The stock location of the shift, locked FOR SHARE.
-  const warehouse = await lockWarehouseRow(tx, tenantId, opening.warehouseId)
 
   // The branches of the shift, the register and the stock location. Every
   // one of them exists after the contract step, so they either agree or the

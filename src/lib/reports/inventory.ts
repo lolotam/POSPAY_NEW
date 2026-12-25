@@ -1,12 +1,13 @@
 // Inventory report calculation logic
 // Queries from items, warehouse_stock, stock_movements, purchases, sale_items tables
 
-import { eq, and, sql, gte, lte, desc, ne } from 'drizzle-orm'
+import { eq, and, sql, gte, lte, desc, ne, lt } from 'drizzle-orm'
 import { items, warehouseStock, warehouses, stockMovements, purchases, sales, saleItems, categories, suppliers, journalEntryItems, journalEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, currencyDecimals, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
+import { salesPeriod, type SalesDates } from './sales-period'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -266,14 +267,15 @@ export async function getPurchaseBySupplier(
 export async function getItemProfitability(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; categoryId?: string },
+  filters: SalesDates & { categoryId?: string },
   currency: string,
   scope: BranchScope
 ) {
+  const { start, endExclusive } = salesPeriod(filters)
   const conditions = [
     eq(saleItems.tenantId, tenantId),
-    gte(sales.createdAt, new Date(filters.fromDate)),
-    lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+    gte(sales.createdAt, start),
+    lt(sales.createdAt, endExclusive),
     sql`${sales.status} != 'void'`,
     eq(sales.isReturn, false),
     // The sale carries the branch it was made at, so the scope of the person

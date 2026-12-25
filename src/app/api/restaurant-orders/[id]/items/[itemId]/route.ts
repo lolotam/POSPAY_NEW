@@ -21,6 +21,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { compareMoney } from '@/lib/money'
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
+import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 
 type Context = { params: Promise<{ id: string; itemId: string }> }
 type Change = z.infer<typeof updateRestaurantOrderItemSchema>
@@ -101,6 +102,7 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
         refuse('Only the station of the restaurant may cancel an order that was sent to the kitchen',
           403,'INSUFFICIENT_PERMISSIONS')
       }
+      await ensureLegacyOrderReadiness(db, tenantId, order.branchId, id)
       const { ids, affected } = await withdraw(db,current,line,withdrawn,{
         userId,openingId:opening?.id ?? null,at,reason:data.cancellationReason,correctionId:crypto.randomUUID(),
       })
@@ -153,6 +155,7 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
         ...(empty && {status:'cancelled',cancelledAt:at,cancellationReason:data.cancellationReason ?? null,
           tipAmount:'0',discountType:null,discountValue:null,discountReason:null}),
       }).where(where).returning()
+      await syncOrderReadiness(db, tenantId, order.branchId, id)
       const result = await kitchenProjection(db, saved, false, true)
       logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]})
       for (const batch of affected) logAndBroadcast(tenantId,'kitchen-order','updated',batch,{branchIds:[order.branchId]},{restaurantOrderId:id})

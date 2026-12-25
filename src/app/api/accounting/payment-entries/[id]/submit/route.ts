@@ -2,7 +2,7 @@ import { lockInvoiceExposure } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales } from '@/lib/db/schema'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, accountingSettings, purchases, sales, tenants } from '@/lib/db/schema'
 import { purchaseOverpayment } from '@/lib/purchases/balance'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { addMoney, compareMoney, hasExcessPrecision, roundMoney } from '@/lib/money'
@@ -45,8 +45,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // The currency of the tenant decides the decimals of every amount written here.
     const currency = await getTenantCurrency(tx, tenantId)
 
+    // Station 0189: lock tenants FOR KEY SHARE before payment_entries
+    // (FOR NO KEY UPDATE) and GL posting, matching company deletion (tenants
+    // FOR UPDATE -> child tables -> tenant_usage).
+    await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('key share')
+      .limit(1)
+
     // Fetch entry
-    const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('update')
+    // Station 0189: submit writes non-key columns only, so NO KEY UPDATE still
+    // serializes with the other writers of the row, and stays compatible with
+    // the RI_FKey_noaction_del check (FOR KEY SHARE) of DELETE
+    // bank-accounts/[id], DELETE accounts/[id] and DELETE modes-of-payment/[id].
+    const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('no key update')
     if (!entry) return NextResponse.json({ error: 'Payment entry not found' }, { status: 404 })
     if (entry.status !== 'draft') {
       return NextResponse.json({ error: 'Only draft entries can be submitted' }, { status: 400 })

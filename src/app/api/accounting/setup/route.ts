@@ -1,4 +1,5 @@
 import { isKnet } from '@/lib/accounting/knet-method'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -49,6 +50,28 @@ export async function POST(_request: NextRequest) {
           alreadySetup: true,
         })
       }
+
+      // Station 0189: global accounting lock order in docs/pospay/LOCK_ORDER.md is
+      // tenants (FOR KEY SHARE) -> accounting_settings -> bank_accounts -> cost_centers ->
+      // tax_templates -> tenant_usage (slot 12) ->
+      // period_closing_vouchers / budgets / modes_of_payment ->
+      // fiscal_years / chart_of_accounts (slot 13). The locks sit before the
+      // branch: the partial re-seed (delete) and the fresh setup (insertAccounts)
+      // both write tracked tables.
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      await db
+        .select({ id: accountingSettings.id })
+        .from(accountingSettings)
+        .where(eq(accountingSettings.tenantId, tenantId))
+        .for('update')
+
+      await lockTenantUsageForGL(db, tenantId)
 
       // If partially seeded (only root groups, no children), delete and re-seed
       if (total > 0 && children === 0) {

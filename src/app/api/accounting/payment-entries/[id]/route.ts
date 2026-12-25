@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { classifyPaymentEntry } from '@/lib/accounting/payment-classification'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
-import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, chartOfAccounts, modesOfPayment, users } from '@/lib/db/schema'
-import { eq, asc } from 'drizzle-orm'
+import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, bankAccounts, chartOfAccounts, modesOfPayment, tenants, users, costCenters } from '@/lib/db/schema'
+import { and, eq, asc, inArray } from 'drizzle-orm'
 import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { readMoneyAmount } from '@/lib/accounting/gl'
+import { lockTenantUsageForGL, readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePaymentEntrySchema } from '@/lib/validation/schemas/accounting'
@@ -137,8 +138,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const denied = requirePermission(session, 'manageAccounting')
     if (denied) return denied
 
+    // Station 0189: lock tenants FOR KEY SHARE before payment_entries
+    // (FOR NO KEY UPDATE) and lockTenantUsageForGL, matching company deletion
+    // (tenants FOR UPDATE -> child tables -> tenant_usage).
+    await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, session.user.tenantId))
+      .for('key share')
+      .limit(1)
+
     // Can only update draft entries
-    const [existing] = await tx.select().from(paymentEntries).where(eq(paymentEntries.id, id))
+    // Station 0189: NO KEY UPDATE serializes PUT with submit / cancel / a
+    // concurrent PUT, and stays compatible with the RI_FKey_noaction_del check
+    // (FOR KEY SHARE) of the deletes of bank_accounts / chart_of_accounts /
+    // modes_of_payment.
+    const [existing] = await tx.select().from(paymentEntries).where(eq(paymentEntries.id, id)).for('no key update')
     if (!existing) return NextResponse.json({ error: 'Payment entry not found' }, { status: 404 })
     if (existing.status !== 'draft') {
       return NextResponse.json({ error: 'Only draft entries can be updated' }, { status: 400 })
@@ -147,6 +162,62 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const parsed = await validateBody(request, updatePaymentEntrySchema)
     if (!parsed.success) return parsed.response
     const body = parsed.data
+
+    // Station layaway-cash (R09, decisions A and E): a cash receipt is
+    // refused here as well: only a fully valid non-cash edit can convert a
+    // legacy cash draft, and a draft is never converted by itself.
+    const effectivePaymentType = body.paymentType ?? existing.paymentType
+    const effectivePartyType =
+      body.partyType !== undefined ? (body.partyType || null) : existing.partyType
+
+    if (effectivePaymentType !== 'internal_transfer' && !effectivePartyType) {
+      return NextResponse.json(
+        { error: 'Party type is required for receive/pay entries' },
+        { status: 400 },
+      )
+    }
+    if (effectivePaymentType === 'receive' && effectivePartyType !== 'customer') {
+      return NextResponse.json(
+        { error: 'Party type must be "customer" for receive payments' },
+        { status: 400 },
+      )
+    }
+    if (effectivePaymentType === 'pay' && effectivePartyType !== 'supplier') {
+      return NextResponse.json(
+        { error: 'Party type must be "supplier" for pay payments' },
+        { status: 400 },
+      )
+    }
+
+    const editClassification = await classifyPaymentEntry(tx, session.user.tenantId, {
+      paymentType: effectivePaymentType,
+      partyType: effectivePartyType,
+      modeOfPaymentId:
+        body.modeOfPaymentId !== undefined
+          ? body.modeOfPaymentId || null
+          : existing.modeOfPaymentId,
+      paidToAccountId:
+        body.paidToAccountId !== undefined
+          ? body.paidToAccountId || null
+          : existing.paidToAccountId,
+    })
+
+    if (editClassification.kind === 'invalid') {
+      return NextResponse.json(
+        { error: 'Check the payment method, party and accounts.', code: 'PAYMENT_CLASSIFICATION_INVALID' },
+        { status: 400 }
+      )
+    }
+
+    if (editClassification.kind === 'cash') {
+      return NextResponse.json(
+        {
+          error: 'Collect cash from the invoice payment screen.',
+          code: 'CASH_INVOICE_DIRECT_ONLY',
+        },
+        { status: 400 }
+      )
+    }
 
     // Optimistic locking: check for concurrent modifications
     if (body.expectedUpdatedAt) {
@@ -177,6 +248,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         updateData[field] = bodyAny[field] || null
       }
     }
+    if (editClassification.kind === 'non_cash' && !editClassification.modeUsable) {
+      updateData.modeOfPaymentId = null
+    }
 
     // The money fields are written as decimal text at the currency's decimals.
     let paidAmountText: string | null = null
@@ -198,6 +272,41 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         }, { status: 400 })
       }
       updateData.receivedAmount = toDbAmount(receivedAmountText, currency, { integerDigits: 13 })
+    }
+
+    // Station 0189: follow payment_entries (NO KEY UPDATE) -> bank_accounts
+    // (KEY SHARE) -> cost_centers (KEY SHARE) -> tenant_usage (slot 12) ->
+    // modes_of_payment / chart_of_accounts (slot 13) before
+    // references/deductions writes fire track_storage.
+    if (body.references !== undefined || body.deductions !== undefined) {
+      if (typeof updateData.bankAccountId === 'string' && updateData.bankAccountId) {
+        await tx
+          .select({ id: bankAccounts.id })
+          .from(bankAccounts)
+          .where(
+            and(
+              eq(bankAccounts.tenantId, session.user.tenantId),
+              eq(bankAccounts.id, updateData.bankAccountId),
+            ),
+          )
+          .for('key share')
+      }
+
+      // Station 0189: every cost center a deduction names is locked in the
+      // order of its ids, so a deduction with a cost center cannot race the
+      // RI_FKey_noaction_del check of DELETE cost-centers/[id].
+      const costCenterIds = [...new Set(
+        (body.deductions ?? [])
+          .map((deduction) => deduction.costCenterId)
+          .filter((costCenterId): costCenterId is string => !!costCenterId),
+      )].sort()
+      if (costCenterIds.length > 0) {
+        await tx.select({ id: costCenters.id }).from(costCenters)
+          .where(and(eq(costCenters.tenantId, session.user.tenantId), inArray(costCenters.id, costCenterIds)))
+          .orderBy(costCenters.id)
+          .for('key share')
+      }
+      await lockTenantUsageForGL(tx, session.user.tenantId)
     }
 
     // Recalculate amounts if references/deductions changed

@@ -17,6 +17,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { billCommand, refuse } from '@/lib/pos/restaurant-bill'
 import { branchOutputs } from '@/lib/print/branch-outputs'
 import { recordedWithdrawals, kitchenReadScope, kitchenTickets, lockTicket, prepareTicket } from '@/lib/pos/restaurant-kitchen'
+import { ensureLegacyOrderReadiness, syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 
 type Context = {params:Promise<{id:string}>}
 
@@ -71,6 +72,7 @@ export async function PUT(request:NextRequest,{params}:Context) {
       if(!batch.offlineDeliveryRequired||change.revision!==batch.offlineHandoffRevision)refuse('Delivery changed',409)
       const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
       const revision=change.revision+1
+      await ensureLegacyOrderReadiness(db, tenantId, branchId, order.id)
       const [saved]=await db.update(kitchenOrders).set({offlineHandoff:'resolved',offlineHandoffRevision:revision,
         offlineHandoffAt:at,offlineDeliveryRequired:false,updatedAt:at}).where(and(eq(kitchenOrders.tenantId,tenantId),
         eq(kitchenOrders.restaurantOrderId,order.id),eq(kitchenOrders.id,id),eq(kitchenOrders.offlineHandoffRevision,change.revision))).returning()
@@ -82,12 +84,13 @@ export async function PUT(request:NextRequest,{params}:Context) {
       if(original)await db.insert(posOfflineActionEvents).values({tenantId,branchId,actionId:original.id,
         actorUserId:userId,eventType:'handoff',details})
       await logActivityTx(db,{tenantId,userId,entityType:'kitchen_order',entityId:id,action:'update',metadata:details})
+      await syncOrderReadiness(db, tenantId, branchId, order.id)
       logAndBroadcast(tenantId,'kitchen-order','updated',id,{branchIds:[branchId]},{restaurantOrderId:order.id})
       return {branchId,result:{id,revision,offlineDeliveryRequired:false}}
     }
     if(command.data.action!=='bump'){
       if(!ticket?.active) refuse('Ticket inactive',409)
-      const outcomes=await prepareTicket(db,order,batch,command.data.action)
+      const outcomes=await prepareTicket(db,order,batch,command.data.action,userId)
       const [confirmed]=await kitchenTickets(db,tenantId,scope,id)
       return {branchId,result:{...confirmed,...outcomes}}
     }
@@ -95,8 +98,10 @@ export async function PUT(request:NextRequest,{params}:Context) {
     if (batch.leftScreenAt) return {branchId,result:ticket}
     if (!ticket.active) refuse('Ticket inactive',409)
     const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
+    await ensureLegacyOrderReadiness(db, tenantId, branchId, order.id)
     const [saved]=await db.update(kitchenOrders).set({leftScreenAt:at,updatedAt:at}).where(and(
       eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.id,id),eq(kitchenOrders.restaurantOrderId,order.id))).returning()
+    await syncOrderReadiness(db, tenantId, branchId, order.id)
     logAndBroadcast(tenantId,'kitchen-order','updated',id,{branchIds:[branchId]},{restaurantOrderId:order.id})
     return {branchId,result:{...ticket,leftScreenAt:saved.leftScreenAt,updatedAt:saved.updatedAt,active:false}}
   }).catch(error=>{

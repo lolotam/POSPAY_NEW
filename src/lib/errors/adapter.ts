@@ -115,6 +115,18 @@ export function useErrorDisplay() {
                 dependencies: dependencyText(dependencies),
               })
         }
+        case 'AMOUNT_OVER_OUTSTANDING': {
+          const amount = stringParam(params?.amount)
+          return amount === null
+            ? t('codes.AMOUNT_OVER_OUTSTANDING')
+            : t('codesWithParams.AMOUNT_OVER_OUTSTANDING', { amount })
+        }
+        case 'LAYAWAY_DEPOSIT_TOO_LOW': {
+          const amount = stringParam(params?.amount)
+          return amount === null
+            ? t('codes.LAYAWAY_DEPOSIT_TOO_LOW')
+            : t('codesWithParams.LAYAWAY_DEPOSIT_TOO_LOW', { amount })
+        }
         default:
           return t(ERROR_MESSAGE_KEYS[descriptor.code])
       }

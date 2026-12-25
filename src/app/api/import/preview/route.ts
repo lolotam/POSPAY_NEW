@@ -1,3 +1,4 @@
+import { CustomerError, customerRefusal, protectedPolicyFields } from '@/lib/customers/policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -165,6 +166,12 @@ export async function POST(request: NextRequest) {
       }
     } else {
       columnMapping = mapColumns(headers, entityConfig, businessType)
+    }
+
+    if (entityName === 'customers' && (protectedPolicyFields(rawRows[0], columnMapping ?? {}) ||
+        rawRows.some(row => protectedPolicyFields(row)))) {
+      const policyRefusal = customerRefusal(request, new CustomerError('CUSTOMER_CREDIT_FORBIDDEN'))
+      if (policyRefusal) return policyRefusal
     }
 
     // Validate rows

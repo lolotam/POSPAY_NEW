@@ -11,13 +11,13 @@
  * company, and every operation is one of the operations of `@/lib/money`.
  */
 
-import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import { customerCreditTransactions, payments, sales } from '@/lib/db/schema'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
-import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
-import { isValidTimeZone } from '@/lib/branches/timezone'
+import { salesPeriod } from './sales-period'
+import { resolveTimeZone } from '@/i18n/formatting'
 import {
   notLayawaySummaryRow,
   oneSummaryRowPerSale,
@@ -36,26 +36,24 @@ export interface TenderAmountFilters {
   toDate?: string
   /** The branch the tenders are filtered on, or null for every branch. */
   branchId?: string | null
-  /**
-   * The zone the days are read in. Absent: the days of the server, as before.
-   * The sales summary passes the zone of the tenant so its tenders and its
-   * totals are cut at the same instants.
-   */
+  /** Dated reports default to Kuwait. Unfiltered workspace totals keep UTC labels. */
   timeZone?: string
 }
 
 /** The instants a period covers, and the SQL that names the day of a sale in it. */
-function periodOf(filters: TenderAmountFilters) {
-  const zone = filters.timeZone && isValidTimeZone(filters.timeZone) ? filters.timeZone : null
-  const zoned = zone && filters.fromDate && filters.toDate ? zonedDayBounds(filters.fromDate, filters.toDate, zone) : null
-  const from = zoned ? zoned.start : filters.fromDate ? new Date(filters.fromDate) : null
-  const to = zoned ? zoned.end : filters.toDate ? new Date(filters.toDate + 'T23:59:59') : null
-  // The zone is a checked IANA name written into the statement, so the select
-  // list and GROUP BY carry the same text.
-  const day = zone
-    ? sql`TO_CHAR((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${sql.raw(`'${zone.replace(/'/g, "''")}'`)}, 'YYYY-MM-DD')`
-    : sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`
-  return { from, to, day }
+export function periodOf({ fromDate, toDate, timeZone }: TenderAmountFilters) {
+  const anchor = fromDate || toDate
+  if (!anchor) {
+    const zone = timeZone ? resolveTimeZone({ tenantTimeZone: timeZone }) : 'UTC'
+    // Inline the resolved zone literal so the SELECT and GROUP BY carry the same text.
+    const zoneLiteral = sql.raw(`'${zone.replace(/'/g, "''")}'`)
+    const day = sql<string>`TO_CHAR((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${zoneLiteral}, 'YYYY-MM-DD')`
+    return { from: null, until: null, day }
+  }
+  const { start, endExclusive, day } = salesPeriod({
+    fromDate: fromDate || anchor, toDate: toDate || anchor, timeZone,
+  })
+  return { from: fromDate ? start : null, until: toDate ? endExclusive : null, day }
 }
 
 /** The money of the tenders of a day, per method. */
@@ -85,7 +83,7 @@ export async function getChangeByDay(
   const salesFilter = and(
     eq(sales.tenantId, tenantId),
     period.from ? gte(sales.createdAt, period.from) : undefined,
-    period.to ? lte(sales.createdAt, period.to) : undefined,
+    period.until ? lt(sales.createdAt, period.until) : undefined,
     sql`${sales.status} != 'void'`,
     eq(sales.isReturn, false),
   )
@@ -190,7 +188,7 @@ export async function getTenderAmountsByMethod(
     .where(and(
       eq(payments.tenantId, tenantId),
       period.from ? gte(sales.createdAt, period.from) : undefined,
-      period.to ? lte(sales.createdAt, period.to) : undefined,
+      period.until ? lt(sales.createdAt, period.until) : undefined,
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),

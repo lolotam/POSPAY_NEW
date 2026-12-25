@@ -58,6 +58,8 @@ import { assertNoDeliveryAttempt } from '@/lib/pos/payment-attempts'
 import { lockDeliveryPolicy } from '@/lib/pos/delivery/locks'
 import { deliveryTermsProjection, omitInternalDeliveryEvidence } from '@/lib/pos/delivery/acceptance'
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from '@/lib/pos/delivery/commitment'
+import { syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
+import { loadStaffCollectionState } from '@/lib/restaurant/customer-display/collection'
 
 // Status workflow: open -> closed -> completed OR cancelled
 const validStatusTransitions: Record<string, string[]> = {
@@ -236,7 +238,8 @@ export async function GET(
       const termsCurrency = await getTenantCurrency(db, session.user.tenantId).catch(
         () => DEFAULT_CURRENCY_CODE,
       )
-      return NextResponse.json({ ...omitInternalDeliveryEvidence(visibleOrder), ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales"), deliveryTerms: deliveryTermsProjection(visibleOrder, termsCurrency) })
+      const { collection, paymentVerificationPending } = await loadStaffCollectionState(db, session, visibleOrder)
+      return NextResponse.json({ ...omitInternalDeliveryEvidence(visibleOrder), ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales"), deliveryTerms: deliveryTermsProjection(visibleOrder, termsCurrency), collection, paymentVerificationPending })
     })
   } catch (error) {
     if(error instanceof AbortWrite)return error.response
@@ -1345,9 +1348,9 @@ export async function PUT(
             const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,currentOrder) : null
             if (settlement) {
               if (currentOrder.status !== 'closed') refuse('Close the order before payment',409)
-              await settleKitchen(tenantDb,currentOrder)
+              await settleKitchen(tenantDb,currentOrder,false,undefined,undefined,false)
             } else {
-              await settleKitchen(tenantDb,currentOrder,true)
+              await settleKitchen(tenantDb,currentOrder,true,undefined,undefined,false)
             }
             const subtotalStr = settlement?.header.subtotal ?? currentOrder.subtotal
             const taxAmountStr = settlement?.header.taxAmount ?? currentOrder.taxAmount
@@ -1811,6 +1814,10 @@ export async function PUT(
             eq(restaurantOrders.tenantId, session.user.tenantId),
           ))
           .returning()
+
+        if (status === 'cancelled' || status === 'completed') {
+          await syncOrderReadiness(tx as unknown as TenantDb, session.user.tenantId, updated.branchId, updated.id)
+        }
 
         return { order: updated, tipReconciliation }
       })

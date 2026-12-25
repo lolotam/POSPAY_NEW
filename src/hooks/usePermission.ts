@@ -2,8 +2,91 @@
 
 import { useSession } from 'next-auth/react'
 import { hasPermission, ROLE_PERMISSIONS, type Permission } from '@/lib/auth/roles'
-import type { RestaurantOrderType } from '@/lib/pos/restaurant-order-type-policy'
+import {
+  RESTAURANT_ORDER_TYPES,
+  type RestaurantOrderType,
+} from '@/lib/pos/restaurant-order-type-policy'
 import { useEffectivePermissions } from './useEffectivePermissions'
+
+export type ResolvedPermissionState = {
+  pending: boolean
+  permissions: Record<string, boolean> | null
+  allowedOrderTypes: readonly RestaurantOrderType[]
+  canRecordRestaurantPickup: boolean
+}
+
+function isPermissionMap(value: unknown): value is Record<string, boolean> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isAllowedOrderType(value: unknown): value is RestaurantOrderType {
+  return (
+    typeof value === 'string' &&
+    (RESTAURANT_ORDER_TYPES as readonly string[]).includes(value)
+  )
+}
+
+function allowedOrderTypesOf(value: unknown): readonly RestaurantOrderType[] {
+  if (!Array.isArray(value) || !value.every(isAllowedOrderType)) return []
+  return value as readonly RestaurantOrderType[]
+}
+
+/** A permission is granted only by an own entry with the literal true. */
+export function hasResolvedPermission(
+  permissions: Record<string, boolean> | null,
+  permission: Permission,
+): boolean {
+  return (
+    permissions !== null &&
+    Object.prototype.hasOwnProperty.call(permissions, permission) &&
+    permissions[permission] === true
+  )
+}
+
+/**
+ * Existing effective state resolved against the current session only: no
+ * read of its own. Missing, invalid, loading or stale state fails closed and
+ * the capabilities stay false until the server map is valid.
+ */
+export function useResolvedPermissionState(): ResolvedPermissionState {
+  const { status, data: session } = useSession()
+  const {
+    permissions: rawPermissions,
+    allowedOrderTypes: rawAllowedOrderTypes,
+    canRecordRestaurantPickup,
+    loading,
+    stale,
+    failed,
+  } = useEffectivePermissions()
+  const tenantId = session?.user?.tenantId
+  const role = session?.user?.role
+  const userId = session?.user?.id
+  const sessionLoading = status === 'loading'
+  const pending = sessionLoading
+    ? true
+    : !tenantId
+      ? false
+      : loading || stale || failed || rawPermissions === null
+  const sessionValid =
+    status === 'authenticated' &&
+    typeof userId === 'string' &&
+    userId.trim().length > 0 &&
+    typeof tenantId === 'string' &&
+    tenantId.length > 0 &&
+    typeof role === 'string' &&
+    role.length > 0
+  const permissions =
+    sessionValid && !pending && isPermissionMap(rawPermissions)
+      ? rawPermissions
+      : null
+  const open = permissions !== null
+  return {
+    pending,
+    permissions,
+    allowedOrderTypes: open ? allowedOrderTypesOf(rawAllowedOrderTypes) : [],
+    canRecordRestaurantPickup: open && canRecordRestaurantPickup === true,
+  }
+}
 
 /**
  * Hook to check if the current user has a specific permission.
@@ -17,15 +100,7 @@ import { useEffectivePermissions } from './useEffectivePermissions'
  * for the answer of the server.
  */
 export function usePermissionsPending(): boolean {
-  const { status, data: session } = useSession()
-  const { permissions, loading, stale, failed } = useEffectivePermissions()
-  // The session is not read yet: the person of the screen is unknown.
-  if (status === 'loading') return true
-  if (!session?.user?.tenantId) return false
-  // A read in flight, a failed read with no map, a failed refresh or a stale
-  // map may not open a gate on the defaults of the role: the server answer is
-  // not known.
-  return loading || stale || failed || permissions === null
+  return useResolvedPermissionState().pending
 }
 
 /**
@@ -34,11 +109,8 @@ export function usePermissionsPending(): boolean {
  * refuse use this hook, so the system defaults of the role never open them.
  */
 export function useResolvedPermission(permission: Permission): boolean {
-  const { data: session } = useSession()
-  const { permissions, loading, stale, failed } = useEffectivePermissions()
-  if (!session?.user?.role) return false
-  if (loading || stale || failed || permissions === null) return false
-  return permissions[permission] === true
+  const state = useResolvedPermissionState()
+  return hasResolvedPermission(state.permissions, permission)
 }
 
 export function usePermission(permission: Permission): boolean {

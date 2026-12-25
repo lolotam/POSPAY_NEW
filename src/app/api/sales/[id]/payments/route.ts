@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import {terminalReferenceConflict,reviewedShift,approvedAttempt,recoveredSettlement,physical,managerResolutions,recordAppliedAttempt} from '@/lib/pos/split-terminal'
 import {lockBill,refuse,readSplit,splitSettlementResult,unsettledSplitParts} from '@/lib/pos/restaurant-bill'
 import type {TenantDb} from '@/lib/db/tenant-context'
-import { restaurantBillParts, accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
+import { restaurantBillParts, accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries, costCenters } from '@/lib/db/schema'
 import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
 import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -896,6 +896,31 @@ export async function POST(
               if (errorResponse) return errorResponse
             }
 
+            // Station 0189: lock accounting_settings FOR SHARE before INSERT payments
+            // (track_storage -> tenant_usage, slot 12) so every path follows
+            // accounting_settings -> tenant_usage (docs/pospay/LOCK_ORDER.md).
+            const [postingSettings] = cashCardAmount > 0 || (creditUsed > 0 && Boolean(sale.customerId))
+              ? await tx
+                  .select({ autoPostSales: accountingSettings.autoPostSales })
+                  .from(accountingSettings)
+                  .where(eq(accountingSettings.tenantId, session.user.tenantId))
+                  .for('share')
+              : [undefined]
+
+            // Station 0189: follow accounting_settings -> cost_centers ->
+            // tenant_usage (slot 12) before the receipt rows go. A receipt
+            // carries the cost center of the sale, so the row is locked FOR
+            // KEY SHARE in the order of every writer of this route.
+            if (sale.costCenterId) {
+              await tx.select({ id: costCenters.id }).from(costCenters)
+                .where(and(
+                  eq(costCenters.tenantId, session.user.tenantId),
+                  eq(costCenters.id, sale.costCenterId),
+                ))
+                .for('key share')
+                .limit(1)
+            }
+
             // Verify the credit balance under the lock of the row taken above.
             if (creditUsed > 0 && saleCustomerId) {
               if (!lockedCustomer || compareMoney(lockedCustomer.balance, creditUsed, currency) < 0) {
@@ -1112,12 +1137,9 @@ export async function POST(
             const cashOverpayment = moneyNumber(cashOverpaymentText, currency)
 
             // Post payment to GL (account resolved from Modes of Payment in auto-post)
+            // Station 0189: the settings were read FOR SHARE before the insert of
+            // the receipts, so `tenant_usage` is never taken before them.
             if (cashCardAmount > 0 && cashCardPaymentId) {
-              const [postingSettings] = await tx
-                .select({ autoPostSales: accountingSettings.autoPostSales })
-                .from(accountingSettings)
-                .where(eq(accountingSettings.tenantId, session.user.tenantId))
-                .for('share')
               if(reviewed?.late)reviewed.late.result={autoPostSales:postingSettings?.autoPostSales===true,adjustmentVoucherId:null}
               const paymentId = cashCardPaymentId
               await postIfEnabled(postingSettings ?? null, () => postPaymentToGL(tx, session.user.tenantId, {

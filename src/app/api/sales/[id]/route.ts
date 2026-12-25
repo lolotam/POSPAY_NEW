@@ -55,6 +55,7 @@ import { errorResponse } from '@/lib/errors/response'
 import { splitIssueCode } from '@/lib/errors/split-issue'
 import { AbortWrite } from '@/lib/idempotency'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+import { syncOrderReadiness } from '@/lib/restaurant/customer-display/readiness'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 import { planSalesOrderInvoiceVoid, type SalesOrderInvoiceVoidPlan } from '@/lib/uom/fulfilment'
 import { uomError } from '@/lib/uom/errors'
@@ -565,6 +566,7 @@ export async function GET(
           itemName: item.itemName,
           unitPrice: item.unitPrice,
           quantity: item.quantity,
+          baseQuantity: item.baseQuantity,
           total: item.total,
           discount: item.discount,
           taxAmount: item.taxAmount,
@@ -1749,6 +1751,13 @@ export async function PUT(
           }
           if (!reclaimedTableId) await reopen(tx, needsTable)
           updatedOrder = voidLinkedOrder
+        }
+
+        // Station 021 (T080): under the already-held restaurant_orders FOR UPDATE
+        // lock, sync readiness (locks restaurant_customer_display_readiness FOR
+        // UPDATE at readiness.ts:44; zero track_storage/tenant_usage trigger).
+        if (voidLinkedOrder) {
+          await syncOrderReadiness(tx as unknown as TenantDb, session.user.tenantId, voidLinkedOrder.branchId, voidLinkedOrder.id)
         }
 
         // Station 4.5 (section 1.6, item 4): the earnings of the invoice are

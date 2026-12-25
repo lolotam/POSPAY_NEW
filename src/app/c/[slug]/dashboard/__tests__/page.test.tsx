@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 
 jest.mock('next/server', () => ({
@@ -440,5 +440,48 @@ describe('DashboardPage', () => {
     expect(await screen.findByText('Daily Margin Check')).toBeInTheDocument()
 
     consoleSpy.mockRestore()
+  })
+
+  it('shows attendance access denied when leavePeriod is true but no dashboard attendance links are available', async () => {
+    const originalFetch = global.fetch
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/my/attendance/navigation')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            personal: false,
+            display: false,
+            correction: false,
+            settings: false,
+            personalRoster: false,
+            leaveAllowances: false,
+            myLeave: false,
+            leaveRequests: false,
+            leavePeriod: true,
+            management: false,
+            past: false,
+          }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [] }),
+      } as Response
+    }) as unknown as typeof fetch
+
+    try {
+      renderDashboard({ ...BASE_COMPANY, userId: 'user-period-only', businessType: 'retail' })
+      fireEvent.click(screen.getByRole('button', { name: /attendance/i }))
+      expect(await screen.findByText('Attendance access denied. Contact your manager.')).toBeInTheDocument()
+      const attendanceLinks = screen
+        .queryAllByRole('link')
+        .filter((link) => (link.getAttribute('href') ?? '').startsWith('/c/test-shop/attendance'))
+      expect(attendanceLinks).toHaveLength(0)
+    } finally {
+      global.fetch = originalFetch
+    }
   })
 })

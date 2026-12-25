@@ -1,3 +1,4 @@
+import { CustomerError, customerRefusal } from '@/lib/customers/policy'
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -87,7 +88,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: workOrderId } = paramsParsed.data
     // Execute with RLS tenant context
-    return await withTenantTransaction(session, async (db, client) => {
+    const outcome = await withTenantTransaction(session, async (db, client) => {
       // Get work order with services and parts (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: and(
@@ -148,7 +149,12 @@ export async function POST(
       // met on the two locks in the opposite order, and PostgreSQL answered
       // one of them with 40P01.
       const [lockedWorkOrderRow] = await db
-        .select({ id: workOrders.id })
+        .select({
+          id: workOrders.id,
+          customerId: workOrders.customerId,
+          creditHeld: workOrders.creditHeld,
+          creditCurrency: workOrders.creditCurrency,
+        })
         .from(workOrders)
         .where(and(
           eq(workOrders.id, workOrderId),
@@ -158,6 +164,7 @@ export async function POST(
       if (!lockedWorkOrderRow) {
         return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
       }
+      if (lockedWorkOrderRow.customerId !== workOrder.customerId) throw new CustomerError('CUSTOMER_SOURCE_STALE')
 
       const parsed = await validateBody(request, createWorkOrderInvoiceSchema)
       if (!parsed.success) return parsed.response
@@ -237,14 +244,16 @@ export async function POST(
       // customer when it uses credit or keeps an overpayment, so the customer
       // is locked FOR UPDATE at its FIRST read. A FOR SHARE followed by the
       // UPDATE of the balance deadlocks two invoices of the same customer.
-      const customerRowChanges = usesCredit || keepOverpayment || compareMoney(totalAmount, totalPaid, currency) > 0
+      if (usesCredit && !customerId) throw new CustomerError('ON_ACCOUNT_NEEDS_CUSTOMER')
+      if (compareMoney(cashCardAmount, '0', currency) > 0 && (paymentMethod === 'credit' || paymentMethod === 'gift_card'))
+        throw new CustomerError('INVALID_ORDER_COVERAGE')
 
       const consumed: TenantReference[] = []
       if (workOrder.customerId) {
         consumed.push({
           kind: 'customer',
           id: workOrder.customerId,
-          lock: customerRowChanges ? 'update' : 'share',
+          lock: 'update',
         })
       }
       if (workOrder.warehouseId) consumed.push({ kind: 'warehouse', id: workOrder.warehouseId })
@@ -662,7 +671,8 @@ export async function POST(
         }
 
         // Calculate payment amounts
-        const saleStatus = Number(totalPaid) >= Number(totalAmount) ? 'completed' : Number(totalPaid) > 0 ? 'partial' : 'pending'
+        const saleStatus = compareMoney(totalPaid,totalAmount,currency)>=0 ? 'completed'
+          : compareMoney(totalPaid,'0',currency)>0 ? 'partial' : 'pending'
 
         if (keepOverpayment) {
           const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
@@ -689,8 +699,12 @@ export async function POST(
         // The invoice number comes from the per-tenant counter. It is taken right before the
         // insert, after every check that returns an error, so a refused invoice never burns a
         // number (station 1.10, K8).
-        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, {
+        await guardReservedInvoice(tx as unknown as TenantDb, {
           tenantId: session.user.tenantId, customerId, total: totalAmount, paid: totalPaid, currency,
+          supplied: parsed.data.customerId, clientTotal: parsed.data.total,
+          release: lockedWorkOrderRow.creditHeld,
+          nextHold: '0',
+          sourceCurrency: lockedWorkOrderRow.creditCurrency,
         })
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
@@ -1040,6 +1054,8 @@ export async function POST(
           .set({
             status: 'invoiced',
             saleId: newSale.id,
+            creditHeld: '0',
+            creditCurrency: null,
             updatedAt: new Date(),
           })
           .where(and(
@@ -1114,33 +1130,22 @@ export async function POST(
         return newSale
       })
 
-      if (result instanceof NextResponse) return result
-
-      // Broadcast changes to connected clients
-      logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, {
-        branchIds: [workOrder.branchId],
-      })
-      logAndBroadcast(session.user.tenantId, 'sale', 'created', result.id, {
-        branchIds: [result.branchId],
-      })
-      logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', {
-        branchIds: [workOrder.branchId],
-      })
-
-      // Integrity audit (fire-and-forget)
-      auditWorkOrderInvoiceIntegrity(workOrderId, session.user.tenantId)
-
-      return NextResponse.json(result)
+      return result
     })
+    if (outcome instanceof NextResponse) return outcome
+    logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { branchIds: [outcome.branchId] })
+    logAndBroadcast(session.user.tenantId, 'sale', 'created', outcome.id, { branchIds: [outcome.branchId] })
+    logAndBroadcast(session.user.tenantId, 'appointment', 'updated', 'bulk', { branchIds: [outcome.branchId] })
+    auditWorkOrderInvoiceIntegrity(workOrderId, session.user.tenantId)
+    return NextResponse.json(outcome, { headers:{ 'Cache-Control':'private, no-store' } })
   } catch (error) {
     // Spec 007: an unavailable consumed reference is the generic 400 of the
     // reference contract, mapped before every other handler.
     const referenceRefusal = referenceErrorResponse(request, error)
     if (referenceRefusal) return referenceRefusal
 
-    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
-      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
-    }
+    const customerError = customerRefusal(request, error)
+    if (customerError) return customerError
 
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500. The mapping is the first statement of the catch.
@@ -1158,7 +1163,10 @@ export async function POST(
     const glRefusalAnswer = glRefusal(error)
     if (glRefusalAnswer) {
       logGLRefusal('api/work-orders/[id]/invoice', error, requestTenantId)
-      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+      return NextResponse.json(glRefusalAnswer.body, {
+        status: glRefusalAnswer.status,
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
     }
 
     const message = error instanceof Error ? error.message : ''

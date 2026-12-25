@@ -19,6 +19,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { toDbAmount } from '@/lib/money/money'
 import {
   createExactGLEntries,
+  lockTenantUsageForGL,
   type ExactGLAccountExpectation,
   type ExactGLAccountRow,
 } from './gl'
@@ -256,6 +257,12 @@ async function assertOpenPeriod(
     throw new AccountingConfigurationError('No fiscal year is configured for a commission settlement')
   }
 
+  // Station 0189: the row of the usage of the company comes BEFORE the
+  // year of the voucher (slot 12 before slot 13 of docs/pospay/LOCK_ORDER.md),
+  // so a writer of the ledger never meets a writer of a tracked table in the
+  // opposite order (40P01).
+  await lockTenantUsageForGL(db, tenantId)
+
   const [period] = await rowsOf<{
     id: string
     name: string
@@ -316,6 +323,11 @@ export async function postSalonSettlementVoucher(
   // only IDENTIFIED here: the writer of the voucher locks their rows and
   // checks their classification on the locked rows.
   const costId = commissionCostAccountId(snapshot)
+  // Station 0189: accounting_settings (:92) -> tenant_usage (slot 12) ->
+  // modes_of_payment (:186) -> fiscal_years (:278), the order of
+  // docs/pospay/LOCK_ORDER.md: the row of the usage is taken before the mapping
+  // of the bank transfer, which the next call locks FOR SHARE.
+  await lockTenantUsageForGL(db, tenantId)
   const bankId = await resolveBankAccountId(db, tenantId, snapshot.bankAccountId)
   if (costId === bankId) {
     throw new AccountingConfigurationError(

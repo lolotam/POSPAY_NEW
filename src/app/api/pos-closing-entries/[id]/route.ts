@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { posClosingEntries, posOpeningEntries, posClosingReconciliation } from '@/lib/db/schema'
+import { posClosingEntries, posOpeningEntries, posClosingReconciliation, tenants } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -184,6 +184,17 @@ export async function PUT(
         if (!cancellationReason) {
           return { error: NextResponse.json({ error: 'Cancellation reason is required' }, { status: 400 }) }
         }
+
+        // Station 0189: lock tenants FOR KEY SHARE after lockHierarchy (advisory)
+        // and before pos_opening_entries (FOR UPDATE) / reverseGLEntries
+        // (tenant_usage, slot 12), matching company deletion (tenants FOR UPDATE
+        // -> child tables -> tenant_usage).
+        await db
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, session.user.tenantId))
+          .for('key share')
+          .limit(1)
 
         // Station 1.8, K2: the shift row is locked FOR UPDATE before the
         // shift is reopened, so a checkout cannot slip in between the check

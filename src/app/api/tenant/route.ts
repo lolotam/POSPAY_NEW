@@ -126,7 +126,7 @@ export async function PUT(request: NextRequest) {
         }
         const [current] = await db.select({
           previous: tenants.salonWamdMobile, country: tenants.country, currency: tenants.currency,
-        }).from(tenants).where(eq(tenants.id, tenantId)).for('update')
+        }).from(tenants).where(eq(tenants.id, tenantId)).for('no key update')
         if (!current || (salonWamdMobile !== null && (current.country !== 'KW' || current.currency !== 'KWD'))) {
           return NextResponse.json({ code: 'SALON_WAMD_INELIGIBLE' }, { status: 422 })
         }

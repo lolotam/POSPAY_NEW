@@ -395,6 +395,8 @@ export const updateSalesOrderSchema = z.object({
 
 // POST /api/sales-orders/[id]/create-invoice
 export const createSalesInvoiceSchema = z.object({
+  customerId: optionalUuid,
+  total: z.union([z.number(),z.string()]).optional(),
   fulfilledQuantities: z.record(z.string().uuid(), z.coerce.number().min(0)).optional(),
   notes: z.string().max(2000).optional(),
   costCenterId: optionalUuid,

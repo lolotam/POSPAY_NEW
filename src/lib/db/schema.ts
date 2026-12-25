@@ -1366,6 +1366,23 @@ export const loyaltyPrograms = pgTable('loyalty_programs', {
 export const customerBusinessTypeEnum = pgEnum('customer_business_type', ['individual', 'company'])
 export const customerTypeEnum = pgEnum('customer_type', ['retail', 'wholesale', 'vip'])
 
+// PostgreSQL bigint versions travel as decimal strings, including generic JSON responses.
+const versionText = customType<{ data: string; driverData: string }>({
+  dataType: () => 'bigint',
+  fromDriver: value => String(value),
+})
+const policyCursor = () => versionText('policy_cursor').notNull().default(sql`0`)
+const sourcePolicy = () => ({
+  policyCursor: policyCursor(),
+  revision: versionText('policy_revision').notNull().default(sql`0`),
+})
+const orderPolicy = () => ({
+  policyCursor: policyCursor(),
+  creditRevision: versionText('credit_revision').notNull().default(sql`0`),
+  creditHeld: decimal('credit_held', { precision: 14, scale: 3 }).notNull().default('0'),
+  creditCurrency: text('credit_currency'),
+})
+
 export const customers = pgTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
@@ -1406,6 +1423,9 @@ export const customers = pgTable('customers', {
   // Financial
   balance: decimal('balance', { precision: 14, scale: 3 }).notNull().default('0'),
   creditLimit: decimal('credit_limit', { precision: 14, scale: 3 }),
+  blockStatus: text('block_status').$type<'active' | 'full' | 'credit_only'>().notNull().default('active'),
+  displayReason: text('display_reason').$type<'contact_management' | 'payment_review'>(),
+  policyVersion: versionText('policy_version').notNull().default(sql`0`),
   paymentTerms: varchar('payment_terms', { length: 50 }), // e.g., 'Net 30', 'COD', 'Due on Receipt' (legacy)
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   defaultPaymentMethod: varchar('default_payment_method', { length: 50 }), // e.g., 'cash', 'card', 'credit'
@@ -1441,6 +1461,9 @@ export const customers = pgTable('customers', {
   uniqueIndex('offline_customer_owner').on(table.tenantId, table.id),
   index('idx_customers_tenant').on(table.tenantId),
   index('idx_customers_tenant_id').on(table.tenantId),
+  check('customers_policy_version_nonnegative', sql`policy_version >= 0`),
+  check('customers_block_status_shape', sql`(block_status = 'active' AND display_reason IS NULL) OR (block_status IN ('full', 'credit_only') AND coalesce(display_reason, '') IN ('contact_management', 'payment_review'))`),
+  check('customer_limit_range', sql`credit_limit >= 0 AND credit_limit < 'NaN'::numeric`),
 ])
 
 // Customer credit transactions
@@ -2197,6 +2220,7 @@ export const laborGuides = pgTable('labor_guides', {
 // ==================== WORK ORDERS (Auto Service) ====================
 
 export const workOrders = pgTable('work_orders', {
+  ...orderPolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   orderNo: varchar('order_no', { length: 50 }).notNull(),
@@ -2239,6 +2263,11 @@ export const workOrders = pgTable('work_orders', {
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  uniqueIndex('policy_owner_work_orders').on(table.tenantId, table.id),
+  index('held_work_orders').on(table.tenantId, table.customerId).where(sql`credit_held > 0::numeric`),
+  check('work_orders_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('work_orders_credit_revision_valid', sql`credit_revision >= 0`),
+  check('work_orders_credit_held_valid', sql`credit_held >= 0 AND credit_held < 'NaN'::numeric AND (credit_held = 0 OR (customer_id IS NOT NULL AND credit_currency IS NOT NULL)) AND (credit_currency IS NULL OR (credit_currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR') AND (credit_currency IN ('KWD', 'BHD', 'OMR') OR credit_held = round(credit_held, 2)) AND status IN ('confirmed', 'in_progress', 'completed') AND sale_id IS NULL))`),
 ])
 
 export const workOrderServices = pgTable('work_order_services', {
@@ -2416,6 +2445,7 @@ export const inspectionPhotos = pgTable('inspection_photos', {
 // ==================== APPOINTMENTS ====================
 
 export const appointments = pgTable('appointments', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   customerId: uuid('customer_id').references(() => customers.id),
@@ -2452,6 +2482,9 @@ export const appointments = pgTable('appointments', {
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  uniqueIndex('policy_owner_appointments').on(table.tenantId, table.id),
+  check('appointments_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('appointments_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 // ==================== INSURANCE ESTIMATES (Auto Service) ====================
@@ -3097,6 +3130,7 @@ export const refunds = pgTable('refunds', {
 
 // Held/Parked Sales for POS
 export const heldSales = pgTable('held_sales', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   holdNumber: varchar('hold_number', { length: 20 }).notNull(),
@@ -3132,6 +3166,9 @@ export const heldSales = pgTable('held_sales', {
     columns: [table.tenantId, table.branchId, table.posOpeningEntryId],
     foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id],
   }),
+  uniqueIndex('policy_owner_held_sales').on(table.tenantId, table.id),
+  check('held_sales_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('held_sales_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 // ==================== RESTAURANT ====================
@@ -3331,6 +3368,7 @@ export const restaurantDeliveryCalendarExceptions = pgTable('restaurant_delivery
 ])
 
 export const restaurantOrders = pgTable('restaurant_orders', {
+  ...sourcePolicy(),
   splitMode: text('split_mode'),
   splitCurrency: varchar('split_currency', { length: 3 }),
   splitAutomaticBatchId: uuid('split_automatic_batch_id'),
@@ -3425,6 +3463,9 @@ export const restaurantOrders = pgTable('restaurant_orders', {
     columns: [table.tenantId, table.branchId],
     foreignColumns: [branches.tenantId, branches.id],
   }),
+  uniqueIndex('policy_owner_restaurant_orders').on(table.tenantId, table.id),
+  check('restaurant_orders_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('restaurant_orders_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 export const restaurantOrderItems = pgTable('restaurant_order_items', {
@@ -3614,6 +3655,7 @@ export const kitchenOrderItems = pgTable('kitchen_order_items', {
   status: kitchenOrderStatusEnum('status').notNull().default('pending'),
 }, (table) => [
   unique('kitchenOrderItems_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('cd_allocation_key').on(table.tenantId, table.kitchenOrderId, table.restaurantOrderItemId, table.id),
   foreignKey({ name: 'koi_batch_fk', columns: [table.tenantId, table.kitchenOrderId], foreignColumns: [kitchenOrders.tenantId, kitchenOrders.id] }).onDelete('cascade'),
   foreignKey({ name: 'koi_line_fk', columns: [table.tenantId, table.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }).onDelete('cascade'),
   check('koi_quantities', sql`${table.submittedQuantity} > 0 AND ${table.legacyBaselineQuantity} >= 0 AND num_nonnulls(${table.submittedQuantity}, ${table.legacyBaselineQuantity}) <= 1`),
@@ -3731,6 +3773,7 @@ export const wasteLog = pgTable('waste_log', {
 ])
 
 export const reservations = pgTable('reservations', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   customerId: uuid('customer_id').references(() => customers.id),
@@ -3761,11 +3804,15 @@ export const reservations = pgTable('reservations', {
   index('idx_reservations_confirmation').on(table.confirmationCode).where(sql`${table.confirmationCode} IS NOT NULL`),
   index('idx_reservations_date').on(table.tenantId, table.reservationDate),
   index('idx_reservations_status').on(table.tenantId, table.status),
+  uniqueIndex('policy_owner_reservations').on(table.tenantId, table.id),
+  check('reservations_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('reservations_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 // ==================== LAYAWAY ====================
 
 export const layaways = pgTable('layaways', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   layawayNo: varchar('layaway_no', { length: 50 }).notNull(),
@@ -3789,6 +3836,9 @@ export const layaways = pgTable('layaways', {
 }, (table) => [
   index('idx_layaways_status').on(table.status),
   index('idx_layaways_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  uniqueIndex('policy_owner_layaways').on(table.tenantId, table.id),
+  check('layaways_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('layaways_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 export const layawayItems = pgTable('layaway_items', {
@@ -7420,6 +7470,7 @@ export const layawayPaymentsRelations = relations(layawayPayments, ({ one }) => 
 // ==================== SALES ORDERS ====================
 
 export const salesOrders = pgTable('sales_orders', {
+  ...orderPolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   orderNo: varchar('order_no', { length: 50 }).notNull(),
@@ -7454,6 +7505,11 @@ export const salesOrders = pgTable('sales_orders', {
   index('idx_sales_orders_tenant').on(table.tenantId),
   index('idx_sales_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
   index('idx_sales_orders_warehouse').on(table.warehouseId),
+  uniqueIndex('policy_owner_sales_orders').on(table.tenantId, table.id),
+  index('held_sales_orders').on(table.tenantId, table.customerId).where(sql`credit_held > 0::numeric`),
+  check('sales_orders_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('sales_orders_credit_revision_valid', sql`credit_revision >= 0`),
+  check('sales_orders_credit_held_valid', sql`credit_held >= 0 AND credit_held < 'NaN'::numeric AND (credit_held = 0 OR (customer_id IS NOT NULL AND credit_currency IS NOT NULL)) AND (credit_currency IS NULL OR (credit_currency IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR') AND (credit_currency IN ('KWD', 'BHD', 'OMR') OR credit_held = round(credit_held, 2)) AND status IN ('confirmed', 'partially_fulfilled')))`),
 ])
 
 export const salesOrderItems = pgTable('sales_order_items', {
@@ -9559,6 +9615,7 @@ export const posOfflineCreditAllocations = pgTable('pos_offline_credit_allocatio
   index('offline_credit_generation').on(table.tenantId, table.deviceId, table.generationId),
   index('offline_credit_grant').on(table.tenantId, table.branchId, table.deviceId, table.grantId),
   index('offline_credit_customer').on(table.tenantId, table.customerId, table.deviceId),
+  uniqueIndex('policy_grant_key').on(table.tenantId, table.branchId, table.deviceId, table.generationId, table.customerId, table.grantId),
   foreignKey({ name: 'offline_credit_archiver_fk', columns: [table.tenantId, table.archivedBy], foreignColumns: [users.tenantId, users.id] }).onDelete('restrict'),
   foreignKey({ name: 'offline_credit_grant_fk', columns: [table.tenantId, table.branchId, table.deviceId, table.grantId], foreignColumns: [posOfflineGrants.tenantId, posOfflineGrants.branchId, posOfflineGrants.deviceId, posOfflineGrants.id] }).onDelete('restrict'),
   foreignKey({ name: 'offline_credit_tenant_fk', columns: [table.tenantId], foreignColumns: [tenants.id] }).onDelete('restrict'),
@@ -9766,6 +9823,7 @@ export const posOfflineActionEvents = pgTable('pos_offline_action_events', {
     OR (event_type<>'terminal_report' AND action_id IS NOT NULL AND num_nonnulls(report_reference,report_terminal_id,report_business_date,coverage_from,coverage_to,report_digest)=0)`),
   check('offline_late_evidence', sql`(event_type <> 'late_sale_reconciled' AND opening_entry_id IS NULL AND closing_entry_id IS NULL AND sale_id IS NULL AND currency IS NULL AND sale_amount IS NULL AND cash_retained IS NULL AND cash_already_counted IS NULL AND cash_received_separately IS NULL AND auto_post_sales IS NULL AND adjustment_voucher_id IS NULL) OR (event_type = 'late_sale_reconciled' AND opening_entry_id IS NOT NULL AND closing_entry_id IS NOT NULL AND sale_id IS NOT NULL AND currency IS NOT NULL AND sale_amount IS NOT NULL AND cash_retained IS NOT NULL AND cash_already_counted IS NOT NULL AND cash_received_separately IS NOT NULL AND auto_post_sales IS NOT NULL AND actor_user_id IS NOT NULL AND decision_id IS NOT NULL AND action_id IS NOT NULL AND review_id IS NOT NULL AND review_revision IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cash_already_counted>=0 AND cash_received_separately>=0 AND cash_retained=cash_already_counted+cash_received_separately AND cash_retained<=sale_amount AND (adjustment_voucher_id IS NOT NULL)=(auto_post_sales AND cash_already_counted>0))`),
   uniqueIndex('offline_late_once').on(table.tenantId, table.saleId).where(sql`event_type = 'late_sale_reconciled'`),
+  uniqueIndex('customer_alert_once').on(table.tenantId, table.actionId).where(sql`event_type = 'customer_block_sale_honored'`),
   uniqueIndex('offline_adjustment_once').on(table.tenantId, table.adjustmentVoucherId).where(sql`adjustment_voucher_id IS NOT NULL`),
   foreignKey({ name: 'offline_cash_close_fk', columns: [table.tenantId, table.branchId, table.openingEntryId, table.closingEntryId], foreignColumns: [posClosingEntries.tenantId, posClosingEntries.branchId, posClosingEntries.openingEntryId, posClosingEntries.id] }),
   foreignKey({ name: 'offline_cash_event_fk', columns: [table.tenantId, table.branchId, table.actionId, table.openingEntryId, table.saleId], foreignColumns: [posOfflineActions.tenantId, posOfflineActions.branchId, posOfflineActions.id, posOfflineActions.posOpeningEntryId, posOfflineActions.saleId] }),
@@ -10363,6 +10421,7 @@ export const serviceBookingBuffers = pgTable('service_booking_buffers', {
 // tables' RLS and ACLs are owned by the migration.
 
 export const serviceAppointments = pgTable('service_appointments', {
+  ...sourcePolicy(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   id: uuid('id').primaryKey().defaultRandom(),
   branchId: uuid('branch_id').notNull(),
@@ -10405,6 +10464,9 @@ export const serviceAppointments = pgTable('service_appointments', {
     THEN blocked_until > starts_at
       AND blocked_until - starts_at = (duration_minutes::bigint + buffer_minutes) * interval '1 minute'
     ELSE false END`),
+  uniqueIndex('policy_owner_service_appointments').on(table.tenantId, table.id),
+  check('service_appointments_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('service_appointments_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 export const serviceAppointmentLines = pgTable('service_appointment_lines', {
@@ -10460,6 +10522,7 @@ export const serviceAppointmentEvents = pgTable('service_appointment_events', {
 ])
 
 export const serviceWaitlistEntries = pgTable('service_waitlist_entries', {
+  ...sourcePolicy(),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -10497,6 +10560,9 @@ export const serviceWaitlistEntries = pgTable('service_waitlist_entries', {
   uniqueIndex('service_waitlist_active_key').on(table.tenantId, table.identityKey, table.itemId, table.preferredDate).where(sql`state = 'waiting'`),
   uniqueIndex('service_waitlist_appointment_key').on(table.tenantId, table.appointmentId).where(sql`appointment_id IS NOT NULL`),
   index('service_waitlist_waiting_idx').on(table.tenantId, table.branchId, table.preferredDate, table.joinedAt, table.id).where(sql`state = 'waiting'`),
+  uniqueIndex('policy_owner_service_waitlist_entries').on(table.tenantId, table.id),
+  check('service_waitlist_entries_policy_cursor_valid', sql`policy_cursor >= 0`),
+  check('service_waitlist_entries_policy_revision_valid', sql`policy_revision >= 0`),
 ])
 
 export const serviceDeposits = pgTable('service_deposits', {
@@ -10869,3 +10935,240 @@ export const serviceDepositWork = pgTable('service_deposit_work', {
     AND ((state = 'processing' AND locked_until IS NOT NULL AND isfinite(locked_until))
       OR (state IN ('pending', 'sent', 'failed', 'unknown', 'cancelled') AND locked_until IS NULL))`),
 ])
+
+const tenantKey = () => uuid('tenant_id').notNull()
+const operationKey = () => ({
+  tenantId: tenantKey(), actorId: uuid('actor_id').notNull(), requestKey: uuid('request_key').notNull(),
+})
+const decisionFields = () => ({
+  ...operationKey(), customerId: uuid('customer_id').notNull(), reason: text('reason').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  response: jsonb('response').notNull(),
+})
+
+// Composite ownership, generated per-source references and append-only grants are enforced in 0188.
+export const customerPolicyEvents = pgTable('customer_policy_events', {
+  ...decisionFields(), version: versionText('version').notNull(),
+  before: jsonb('before').notNull(), after: jsonb('after').notNull(),
+}, t => [
+  primaryKey({ columns: [t.tenantId, t.customerId, t.version] }),
+  unique('customer_policy_events_actor_request_key').on(t.tenantId, t.actorId, t.requestKey),
+  foreignKey({ name: 'customer_policy_events_tenant_id_tenants_id_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ name: 'customer_policy_events_customer_fk', columns: [t.tenantId, t.customerId], foreignColumns: [customers.tenantId, customers.id] }),
+  foreignKey({ name: 'customer_policy_events_actor_fk', columns: [t.tenantId, t.actorId], foreignColumns: [users.tenantId, users.id] }),
+  check('customer_policy_events_version_positive', sql`version > 0`),
+  check('customer_policy_events_reason_length', sql`length(reason) BETWEEN 1 AND 500 AND reason !~ '^[[:space:]]|[[:space:]]$'`),
+  check('customer_policy_events_valid_transition', sql`customer_policy_valid("before", version - 1) AND customer_policy_valid("after", version) AND "before" - 'policyVersion' <> "after" - 'policyVersion'`),
+  check('customer_policy_events_response_matches', sql`response = "after" OR response = ("after" || '{"warning":"CREDIT_EXPOSURE_ABOVE_LIMIT"}'::jsonb)`),
+])
+
+export const customerTags = pgTable('customer_tags', {
+  tenantId: tenantKey(), id: uuid('id').defaultRandom().notNull(),
+  name: text('name').notNull(), nameKey: text('name_key').notNull(),
+}, t => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique('customer_tags_tenant_id_name_key_key').on(t.tenantId, t.nameKey),
+  foreignKey({ name: 'customer_tags_tenant_id_tenants_id_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  check('customer_tags_name_valid', sql`length(name) BETWEEN 1 AND 64 AND name IS NFC NORMALIZED AND name = btrim(name) AND name !~ '[[:cntrl:]]|^[[:space:]]|[[:space:]]$'`),
+  check('customer_tags_name_key_matches', sql`name_key = normalize(casefold(name COLLATE "pg_unicode_fast"), NFC)`),
+])
+
+export const customerTagLinks = pgTable('customer_tag_links', {
+  tenantId: tenantKey(), customerId: uuid('customer_id').notNull(), tagId: uuid('tag_id').notNull(),
+}, t => [
+  primaryKey({ columns: [t.tenantId, t.customerId, t.tagId] }),
+  foreignKey({ name: 'customer_tag_links_tenant_id_tenants_id_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ name: 'customer_tag_links_customer_fk', columns: [t.tenantId, t.customerId], foreignColumns: [customers.tenantId, customers.id] }),
+  foreignKey({ name: 'customer_tag_links_tag_fk', columns: [t.tenantId, t.tagId], foreignColumns: [customerTags.tenantId, customerTags.id] }),
+  index('customer_tag_search').on(t.tenantId, t.tagId, t.customerId),
+])
+
+export const customerOrderOperations = pgTable('customer_order_operations', {
+  ...operationKey(), branchId: uuid('branch_id').notNull(), customerId: uuid('customer_id'),
+  kind: text('kind').notNull(), sourceId: uuid('source_id').notNull(), revision: versionText('revision').notNull(),
+  binding: jsonb('binding').notNull(), result: jsonb('result').notNull(),
+  invoiceId: uuid('invoice_id'), inverseOf: uuid('inverse_of'),
+  salesOrdersId: uuid('sales_orders_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'sales-orders' THEN source_id END`),
+  workOrdersId: uuid('work_orders_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'work-orders' THEN source_id END`),
+}, t => [
+  primaryKey({ columns: [t.tenantId, t.actorId, t.requestKey] }),
+  unique('customer_order_operations_source_revision_key').on(t.tenantId, t.kind, t.sourceId, t.revision),
+  unique('customer_order_operations_invoice_key').on(t.tenantId, t.invoiceId),
+  unique('customer_order_operations_inverse_key').on(t.tenantId, t.inverseOf),
+  unique('customer_order_operations_source_invoice_key').on(t.tenantId, t.kind, t.sourceId, t.invoiceId),
+  foreignKey({ name: 'customer_order_operations_tenant_id_tenants_id_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ name: 'customer_order_operations_inverse_fk', columns: [t.tenantId, t.kind, t.sourceId, t.inverseOf], foreignColumns: [t.tenantId, t.kind, t.sourceId, t.invoiceId] }),
+  foreignKey({ name: 'customer_order_operations_invoice_fk', columns: [t.tenantId, t.branchId, t.invoiceId], foreignColumns: [sales.tenantId, sales.branchId, sales.id] }),
+  foreignKey({ name: 'customer_order_operations_customer_fk', columns: [t.tenantId, t.customerId], foreignColumns: [customers.tenantId, customers.id] }),
+  foreignKey({ name: 'customer_order_operations_actor_fk', columns: [t.tenantId, t.actorId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'customer_order_operations_branch_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'customer_order_operations_sales_orders_fk', columns: [t.tenantId, t.salesOrdersId], foreignColumns: [salesOrders.tenantId, salesOrders.id] }),
+  foreignKey({ name: 'customer_order_operations_work_orders_fk', columns: [t.tenantId, t.workOrdersId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+  check('customer_order_operations_kind_valid', sql`kind IN ('sales-orders', 'work-orders')`),
+  check('customer_order_operations_revision_positive', sql`revision > 0`),
+  check('customer_order_operations_link_exclusive', sql`num_nonnulls(invoice_id, inverse_of) <= 1`),
+  check('customer_order_operations_binding_shape', sql`jsonb_typeof(binding) = 'object' AND binding ?& ARRAY['operation', 'expectedRevision', 'fingerprint'] AND binding @> jsonb_build_object('expectedRevision', (revision - 1)::text)`),
+  check('customer_order_operations_result_shape', sql`jsonb_typeof(result) = 'object' AND result ?& ARRAY['status', 'body', 'intervals', 'before', 'after', 'currency', 'deferred', 'stock'] AND result @> jsonb_build_object('revision', revision::text)`),
+])
+
+export const customerSourceReviews = pgTable('customer_source_reviews', {
+  ...decisionFields(), branchId: uuid('branch_id'), kind: text('kind').notNull(), sourceId: uuid('source_id').notNull(),
+  eventVersion: versionText('event_version').notNull(), expectedRevision: versionText('expected_revision').notNull(),
+  revision: versionText('revision').notNull(), decision: text('decision').notNull(), payload: jsonb('payload').notNull(),
+  salesOrdersId: uuid('sales_orders_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'sales-orders' THEN source_id END`),
+  workOrdersId: uuid('work_orders_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'work-orders' THEN source_id END`),
+  heldSalesId: uuid('held_sales_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'held-sales' THEN source_id END`),
+  restaurantOrdersId: uuid('restaurant_orders_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'restaurant-orders' THEN source_id END`),
+  appointmentsId: uuid('appointments_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'appointments' THEN source_id END`),
+  serviceAppointmentsId: uuid('service_appointments_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'service-appointments' THEN source_id END`),
+  serviceWaitlistEntriesId: uuid('service_waitlist_entries_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'waitlist' THEN source_id END`),
+  layawaysId: uuid('layaways_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'layaways' THEN source_id END`),
+  reservationsId: uuid('reservations_id').generatedAlwaysAs((): SQL => sql`CASE WHEN kind = 'reservations' THEN source_id END`),
+}, t => [
+  primaryKey({ columns: [t.tenantId, t.actorId, t.requestKey] }),
+  unique('customer_source_reviews_source_event_key').on(t.tenantId, t.kind, t.sourceId, t.customerId, t.eventVersion),
+  foreignKey({ name: 'customer_source_reviews_tenant_id_tenants_id_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ name: 'customer_source_reviews_actor_fk', columns: [t.tenantId, t.actorId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'customer_source_reviews_branch_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'customer_source_reviews_policy_event_fk', columns: [t.tenantId, t.customerId, t.eventVersion], foreignColumns: [customerPolicyEvents.tenantId, customerPolicyEvents.customerId, customerPolicyEvents.version] }),
+  foreignKey({ name: 'customer_source_reviews_sales_orders_fk', columns: [t.tenantId, t.salesOrdersId], foreignColumns: [salesOrders.tenantId, salesOrders.id] }),
+  foreignKey({ name: 'customer_source_reviews_work_orders_fk', columns: [t.tenantId, t.workOrdersId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+  foreignKey({ name: 'customer_source_reviews_held_sales_fk', columns: [t.tenantId, t.heldSalesId], foreignColumns: [heldSales.tenantId, heldSales.id] }),
+  foreignKey({ name: 'customer_source_reviews_restaurant_orders_fk', columns: [t.tenantId, t.restaurantOrdersId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }),
+  foreignKey({ name: 'customer_source_reviews_appointments_fk', columns: [t.tenantId, t.appointmentsId], foreignColumns: [appointments.tenantId, appointments.id] }),
+  foreignKey({ name: 'customer_source_reviews_service_appointments_fk', columns: [t.tenantId, t.serviceAppointmentsId], foreignColumns: [serviceAppointments.tenantId, serviceAppointments.id] }),
+  foreignKey({ name: 'customer_source_reviews_service_waitlist_entries_fk', columns: [t.tenantId, t.serviceWaitlistEntriesId], foreignColumns: [serviceWaitlistEntries.tenantId, serviceWaitlistEntries.id] }),
+  foreignKey({ name: 'customer_source_reviews_layaways_fk', columns: [t.tenantId, t.layawaysId], foreignColumns: [layaways.tenantId, layaways.id] }),
+  foreignKey({ name: 'customer_source_reviews_reservations_fk', columns: [t.tenantId, t.reservationsId], foreignColumns: [reservations.tenantId, reservations.id] }),
+  check('customer_source_reviews_kind_valid', sql`kind IN ('sales-orders', 'work-orders', 'held-sales', 'restaurant-orders', 'appointments', 'service-appointments', 'waitlist', 'layaways', 'reservations')`),
+  check('customer_source_reviews_reason_length', sql`length(reason) BETWEEN 1 AND 500 AND reason !~ '^[[:space:]]|[[:space:]]$'`),
+  check('customer_source_reviews_decision_valid', sql`decision IN ('resume', 'cancel')`),
+  check('customer_source_reviews_expected_revision_valid', sql`expected_revision >= 0`),
+  check('customer_source_reviews_revision_step', sql`revision = expected_revision + 1`),
+  check('customer_source_reviews_payload_object', sql`jsonb_typeof(payload) = 'object'`),
+  check('customer_source_reviews_response_object', sql`jsonb_typeof(response) = 'object'`),
+])
+
+export const posOfflinePolicyReceipts = pgTable('pos_offline_policy_receipts', {
+  tenantId: tenantKey(), branchId: uuid('branch_id').notNull(), deviceId: uuid('device_id').notNull(),
+  generationId: uuid('generation_id').notNull(), customerId: uuid('customer_id').notNull(), grantId: uuid('grant_id').notNull(),
+  policyVersion: versionText('policy_version').notNull(), highWater: versionText('high_water').notNull(),
+  receipt: jsonb('receipt').notNull(),
+}, t => [
+  primaryKey({ name: 'pos_offline_policy_receipts_owner_pk', columns: [t.tenantId, t.deviceId, t.generationId, t.customerId, t.policyVersion] }),
+  foreignKey({ name: 'pos_offline_policy_receipts_tenant_id_tenants_id_fk', columns: [t.tenantId], foreignColumns: [tenants.id] }),
+  foreignKey({ name: 'pos_offline_policy_receipts_allocation_fk', columns: [t.tenantId, t.branchId, t.deviceId, t.generationId, t.customerId, t.grantId], foreignColumns: [posOfflineCreditAllocations.tenantId, posOfflineCreditAllocations.branchId, posOfflineCreditAllocations.deviceId, posOfflineCreditAllocations.generationId, posOfflineCreditAllocations.customerId, posOfflineCreditAllocations.grantId] }),
+  check('pos_offline_policy_receipts_policy_version_valid', sql`policy_version >= 0`),
+  check('pos_offline_policy_receipts_high_water_valid', sql`high_water >= 0`),
+  check('pos_offline_policy_receipts_receipt_shape', sql`jsonb_typeof(receipt) = 'object' AND receipt ?& ARRAY['snapshot', 'prefixDigest', 'previous', 'acknowledgment']`),
+])
+
+const displayTime = (name: string) => timestamp(name, { withTimezone: true })
+const displayCounter = (name: string) => bigint(name, { mode: 'number' }).notNull().default(1)
+const displayKeys = () => ({ tenantId: uuid('tenant_id').notNull(), branchId: uuid('branch_id').notNull() })
+
+export const restaurantCustomerDisplayPolicies = pgTable('restaurant_customer_display_policies', {
+  ...displayKeys(),
+  enabled: boolean('enabled').notNull().default(false),
+  orderTypes: text('order_types').array().$type<(typeof RESTAURANT_ORDER_TYPES)[number][]>().notNull().default(sql`ARRAY['takeaway']::text[]`),
+  revision: displayCounter('revision'),
+  authorizationGeneration: displayCounter('authorization_generation'),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: displayTime('updated_at').notNull().defaultNow(),
+}, t => [
+  primaryKey({ name: 'cd_policy_pk', columns: [t.tenantId, t.branchId] }),
+  foreignKey({ name: 'cd_policy_branch', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'cd_policy_actor', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('cd_policy_versions', sql`revision > 0 AND authorization_generation > 0`),
+  check('cd_types', sql`CASE WHEN cardinality(order_types) = 0 THEN NOT enabled WHEN array_ndims(order_types) <> 1 THEN false ELSE cardinality(order_types) = num_nonnulls(array_position(order_types,'dine_in'),array_position(order_types,'takeaway'),array_position(order_types,'delivery'),array_position(order_types,'drive_through')) END`),
+]).enableRLS()
+
+export const restaurantCustomerDisplays = pgTable('restaurant_customer_displays', {
+  ...displayKeys(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  label: varchar('label', { length: 80 }).notNull(),
+  authorizationGeneration: bigint('authorization_generation', { mode: 'number' }).notNull(),
+  deviceRevision: displayCounter('device_revision'),
+  credentialDigest: text('credential_digest'),
+  pairingDigest: text('pairing_digest'),
+  pairingExpiresAt: displayTime('pairing_expires_at'),
+  pairedAt: displayTime('paired_at'),
+  expiresAt: displayTime('expires_at'),
+  revokedAt: displayTime('revoked_at'),
+  createdBy: uuid('created_by').notNull(),
+  revokedBy: uuid('revoked_by'),
+  createdAt: displayTime('created_at').notNull().defaultNow(),
+  updatedAt: displayTime('updated_at').notNull().defaultNow(),
+}, t => [
+  foreignKey({ name: 'cd_device_policy', columns: [t.tenantId, t.branchId], foreignColumns: [restaurantCustomerDisplayPolicies.tenantId, restaurantCustomerDisplayPolicies.branchId] }),
+  foreignKey({ name: 'cd_creator', columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'cd_revoker', columns: [t.tenantId, t.revokedBy], foreignColumns: [users.tenantId, users.id] }),
+  index('cd_devices').on(t.tenantId, t.branchId, t.revokedAt, t.id),
+  uniqueIndex('cd_credential').on(t.credentialDigest).where(sql`credential_digest IS NOT NULL`),
+  uniqueIndex('cd_pairing').on(t.pairingDigest).where(sql`pairing_digest IS NOT NULL`),
+  check('cd_device', sql`label = btrim(label) AND label <> '' AND label !~ '[[:cntrl:]]' AND authorization_generation > 0 AND device_revision > 0`),
+  check('cd_state', sql`num_nonnulls(credential_digest,pairing_digest,revoked_at) = 1 AND (revoked_at IS NULL) = (revoked_by IS NULL) AND (revoked_at IS NULL OR isfinite(revoked_at))`),
+  check('cd_pending', sql`(pairing_digest IS NULL) = (pairing_expires_at IS NULL) AND (pairing_digest IS NULL OR (pairing_digest ~ '^[0-9a-f]{64}$' AND isfinite(pairing_expires_at) AND pairing_expires_at > created_at))`),
+  check('cd_active', sql`(credential_digest IS NULL AND paired_at IS NULL AND expires_at IS NULL) OR (credential_digest IS NOT NULL AND credential_digest ~ '^[0-9a-f]{64}$' AND paired_at IS NOT NULL AND expires_at IS NOT NULL AND isfinite(paired_at) AND isfinite(expires_at) AND expires_at > paired_at)`),
+]).enableRLS()
+
+export const restaurantCustomerDisplayReadiness = pgTable('restaurant_customer_display_readiness', {
+  ...displayKeys(),
+  orderId: uuid('order_id').notNull(),
+  preparationRevision: displayCounter('preparation_revision'),
+  readyCycle: bigint('ready_cycle', { mode: 'number' }).notNull().default(0),
+  readySince: displayTime('ready_since'),
+  evaluatedAt: displayTime('evaluated_at').notNull().defaultNow(),
+  coverageDigest: text('coverage_digest').notNull(),
+}, t => [
+  primaryKey({ name: 'cd_ready_pk', columns: [t.tenantId, t.branchId, t.orderId] }),
+  foreignKey({ name: 'cd_ready_order', columns: [t.tenantId, t.branchId, t.orderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  check('cd_ready', sql`preparation_revision > 0 AND ready_cycle >= 0 AND (ready_since IS NULL OR (ready_cycle > 0 AND isfinite(ready_since))) AND coverage_digest ~ '^[0-9a-f]{64}$'`),
+]).enableRLS()
+
+export const restaurantCustomerCollections = pgTable('restaurant_customer_collections', {
+  ...displayKeys(),
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull(),
+  handedBy: uuid('handed_by').notNull(),
+  handedAt: displayTime('handed_at').notNull().defaultNow(),
+  source: text('source').$type<'cashier' | 'kds'>().notNull(),
+  coverageDigest: text('coverage_digest').notNull(),
+  preparationRevision: bigint('preparation_revision', { mode: 'number' }).notNull(),
+  paymentChecked: boolean('payment_checked'),
+  createdAt: displayTime('created_at').notNull().defaultNow(),
+  insertedXact: text('inserted_xact').notNull().default(sql`pg_current_xact_id()::text`),
+}, t => [
+  foreignKey({ name: 'cd_collection_order', columns: [t.tenantId, t.branchId, t.orderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
+  foreignKey({ name: 'cd_actor', columns: [t.tenantId, t.handedBy], foreignColumns: [users.tenantId, users.id] }),
+  unique('cd_header').on(t.tenantId, t.branchId, t.orderId, t.id),
+  unique('cd_once').on(t.tenantId, t.branchId, t.orderId, t.coverageDigest),
+  index('cd_order_time').on(t.tenantId, t.branchId, t.orderId, t.handedAt),
+  index('cd_actor_time').on(t.tenantId, t.branchId, t.handedBy, t.handedAt),
+  check('cd_collection', sql`preparation_revision > 0 AND coverage_digest ~ '^[0-9a-f]{64}$' AND isfinite(handed_at) AND (source = 'kds' OR (source = 'cashier' AND payment_checked IS TRUE))`),
+]).enableRLS()
+
+export const restaurantCustomerCollectionItems = pgTable('restaurant_customer_collection_items', {
+  ...displayKeys(),
+  orderId: uuid('order_id').notNull(),
+  collectionId: uuid('collection_id').notNull(),
+  kitchenOrderId: uuid('kitchen_order_id').notNull(),
+  kitchenOrderItemId: uuid('kitchen_order_item_id').notNull(),
+  restaurantOrderItemId: uuid('restaurant_order_item_id').notNull(),
+  coveredQuantity: integer('covered_quantity').notNull(),
+}, t => [
+  primaryKey({ name: 'cd_allocation_pk', columns: [t.tenantId, t.kitchenOrderItemId] }),
+  index('cd_by_header').on(t.tenantId, t.branchId, t.orderId, t.collectionId),
+  foreignKey({ name: 'cd_parent', columns: [t.tenantId, t.branchId, t.orderId, t.collectionId],
+    foreignColumns: [restaurantCustomerCollections.tenantId, restaurantCustomerCollections.branchId,
+      restaurantCustomerCollections.orderId, restaurantCustomerCollections.id] }),
+  foreignKey({ name: 'cd_batch', columns: [t.tenantId, t.orderId, t.kitchenOrderId],
+    foreignColumns: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId, kitchenOrders.id] }),
+  foreignKey({ name: 'cd_line', columns: [t.tenantId, t.orderId, t.restaurantOrderItemId],
+    foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.orderId, restaurantOrderItems.id] }),
+  foreignKey({ name: 'cd_allocation', columns: [t.tenantId, t.kitchenOrderId, t.restaurantOrderItemId, t.kitchenOrderItemId],
+    foreignColumns: [kitchenOrderItems.tenantId, kitchenOrderItems.kitchenOrderId, kitchenOrderItems.restaurantOrderItemId, kitchenOrderItems.id] }),
+  check('cd_quantity', sql`covered_quantity > 0`),
+]).enableRLS()

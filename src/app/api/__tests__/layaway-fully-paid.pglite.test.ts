@@ -70,7 +70,7 @@ import * as schema from '@/lib/db/schema'
 import { POST as completeLayaway } from '@/app/api/layaways/[id]/complete/route'
 import { POST as forfeitLayaway } from '@/app/api/layaways/[id]/forfeit/route'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
-import { PUT as updateLayaway } from '@/app/api/layaways/[id]/route'
+import { DELETE as deleteLayaway, PUT as updateLayaway } from '@/app/api/layaways/[id]/route'
 import { POST as createLayaway } from '@/app/api/layaways/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -125,6 +125,10 @@ function putRequest(url: string, body: unknown): NextRequest {
   })
 }
 
+function deleteRequest(url: string): NextRequest {
+  return new NextRequest(url, { method: 'DELETE' })
+}
+
 /** A layaway that is paid in full: the customer owes nothing. */
 async function seedFullyPaidLayaway(): Promise<string> {
   const layawayId = randomUUID()
@@ -150,6 +154,13 @@ async function seedFullyPaidLayaway(): Promise<string> {
     quantity: '1.000',
     unitPrice: PAID,
     total: PAID,
+  })
+  await db.insert(schema.layawayPayments).values({
+    tenantId: TENANT_ID,
+    layawayId,
+    amount: PAID,
+    paymentMethod: 'cash',
+    receivedBy: USER_ID,
   })
   return layawayId
 }
@@ -383,6 +394,7 @@ describe('the layaway that is paid in full (PGlite)', () => {
     await db.delete(schema.saleItems)
     await db.delete(schema.sales)
     await db.update(schema.customers).set({ balance: '0.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
+    await db.update(schema.tenants).set({ currency: 'KWD' }).where(eq(schema.tenants.id, TENANT_ID))
   })
 
   it('completes a layaway that is paid in full', async () => {
@@ -682,5 +694,157 @@ describe('the layaway that is paid in full (PGlite)', () => {
     // Nothing was written.
     const layaways = await db.select().from(schema.layaways)
     expect(layaways).toHaveLength(0)
+  })
+
+  it('refuses cancellation with 409 LAYAWAY_BALANCE_MISMATCH when paidAmount disagrees with layaway_payments', async () => {
+    const layawayId = randomUUID()
+    await db.insert(schema.layaways).values({
+      id: layawayId,
+      tenantId: TENANT_ID,
+      layawayNo: 'LW-MISMATCH-001',
+      customerId: CUSTOMER_ID,
+      subtotal: PAID,
+      taxAmount: '0.000',
+      total: PAID,
+      depositAmount: PAID,
+      paidAmount: PAID,
+      balanceDue: '0.000',
+      status: 'fully_paid',
+      createdBy: USER_ID,
+    })
+
+    const response = await updateLayaway(
+      putRequest(`http://localhost/api/layaways/${layawayId}`, {
+        status: 'cancelled',
+        cancellationReason: 'Mismatch test',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(409)
+    const body = await response?.json()
+    expect(body.code).toBe('LAYAWAY_BALANCE_MISMATCH')
+
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('fully_paid')
+
+    const credits = await db
+      .select()
+      .from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.referenceId, layawayId))
+    expect(credits).toHaveLength(0)
+  })
+
+  it('cancels a paid layaway cleanly for a 2-decimal currency (SAR) with numeric(14,3) trailing zeros', async () => {
+    await db.update(schema.tenants).set({ currency: 'SAR' }).where(eq(schema.tenants.id, TENANT_ID))
+    try {
+      const layawayId = await seedFullyPaidLayaway()
+
+      const response = await updateLayaway(
+        putRequest(`http://localhost/api/layaways/${layawayId}`, {
+          status: 'cancelled',
+          cancellationReason: 'SAR cancellation',
+        }),
+        { params: Promise.resolve({ id: layawayId }) },
+      )
+
+      expect(response?.status).toBe(200)
+
+      const layaway = await layawayRow(layawayId)
+      expect(layaway.status).toBe('cancelled')
+
+      const [customer] = await db
+        .select()
+        .from(schema.customers)
+        .where(eq(schema.customers.id, CUSTOMER_ID))
+      expect(customer.balance).toBe(PAID)
+    } finally {
+      await db.update(schema.tenants).set({ currency: 'KWD' }).where(eq(schema.tenants.id, TENANT_ID))
+    }
+  })
+
+  it('refuses cancellation for a 2-decimal currency (SAR) when stored paidAmount has a non-zero third decimal', async () => {
+    await db.update(schema.tenants).set({ currency: 'SAR' }).where(eq(schema.tenants.id, TENANT_ID))
+    try {
+      const layawayId = randomUUID()
+      await db.insert(schema.layaways).values({
+        id: layawayId,
+        tenantId: TENANT_ID,
+        layawayNo: 'LW-SAR-3DP-001',
+        customerId: CUSTOMER_ID,
+        subtotal: '10.005',
+        taxAmount: '0.000',
+        total: '10.005',
+        depositAmount: '10.005',
+        paidAmount: '10.005',
+        balanceDue: '0.000',
+        status: 'active',
+        createdBy: USER_ID,
+      })
+      await db.insert(schema.layawayPayments).values({
+        tenantId: TENANT_ID,
+        layawayId,
+        amount: '10.005',
+        paymentMethod: 'cash',
+        receivedBy: USER_ID,
+      })
+
+      const response = await updateLayaway(
+        putRequest(`http://localhost/api/layaways/${layawayId}`, {
+          status: 'cancelled',
+          cancellationReason: 'Sub-minor precision mismatch',
+        }),
+        { params: Promise.resolve({ id: layawayId }) },
+      )
+
+      expect(response?.status).toBe(409)
+      const body = await response?.json()
+      expect(body.code).toBe('LAYAWAY_BALANCE_MISMATCH')
+    } finally {
+      await db.update(schema.tenants).set({ currency: 'KWD' }).where(eq(schema.tenants.id, TENANT_ID))
+    }
+  })
+
+  it('DELETE refuses an active layaway with collected receipts (409 LAYAWAY_HAS_RECEIPTS) and deletes an unpaid active layaway', async () => {
+    const fundedId = await seedUnpaidLayaway()
+    await db.insert(schema.layawayPayments).values({
+      tenantId: TENANT_ID,
+      layawayId: fundedId,
+      amount: '5.000',
+      paymentMethod: 'cash',
+      receivedBy: USER_ID,
+    })
+
+    const refused = await deleteLayaway(
+      deleteRequest(`http://localhost/api/layaways/${fundedId}`),
+      { params: Promise.resolve({ id: fundedId }) },
+    )
+    expect(refused?.status).toBe(409)
+    const refusedBody = await refused?.json()
+    expect(refusedBody.code).toBe('LAYAWAY_HAS_RECEIPTS')
+    expect(await layawayRow(fundedId)).toBeDefined()
+
+    const unpaidId = randomUUID()
+    await db.insert(schema.layaways).values({
+      id: unpaidId,
+      tenantId: TENANT_ID,
+      layawayNo: 'LW-DELETE-OPEN-001',
+      customerId: CUSTOMER_ID,
+      subtotal: PAID,
+      taxAmount: '0.000',
+      total: PAID,
+      depositAmount: '0.000',
+      paidAmount: '0.000',
+      balanceDue: PAID,
+      status: 'active',
+      createdBy: USER_ID,
+    })
+
+    const deleted = await deleteLayaway(
+      deleteRequest(`http://localhost/api/layaways/${unpaidId}`),
+      { params: Promise.resolve({ id: unpaidId }) },
+    )
+    expect(deleted?.status).toBe(200)
+    expect(await layawayRow(unpaidId)).toBeUndefined()
   })
 })

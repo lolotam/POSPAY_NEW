@@ -57,6 +57,7 @@ import {
   isModuleTabVisible,
   type ModuleTab,
 } from '@/lib/navigation/module-sidebar'
+import { applyCustomerDisplayNavigationGuard } from '@/lib/navigation/customer-display'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
 import { canRequestServiceAppointmentNavigation, ServiceAppointmentNavigationEvents, useServiceAppointmentNavigation } from '@/components/appointments/navigation'
@@ -130,7 +131,7 @@ export function TenantShell({
   const search = searchParams.toString()
   const { data: session } = useSession()
   const company = useCompanyOptional()
-  const { permissions, hasPermission, stale } = useEffectivePermissions()
+  const { permissions, loading, hasPermission, stale, failed } = useEffectivePermissions()
   const hasEffectivePermission = permissions ? hasPermission : undefined
   const { theme, setTheme } = useTheme()
   const chatStore = useChatStore()
@@ -229,9 +230,17 @@ export function TenantShell({
   const showsModuleSidebar =
     Boolean(currentModule) && currentModule !== 'dashboard' && !isDetailPage(pathname)
 
+  // The customer display entry opens only from a present, resolved and fresh
+  // map of the effective permissions (021 AC-081 / FR-072).
   const rawSections =
     showsModuleSidebar && currentModule
-      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope, hasEffectivePermission)
+      ? applyCustomerDisplayNavigationGuard(
+          getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope, hasEffectivePermission),
+          permissions,
+          loading,
+          stale,
+          failed,
+        )
       : []
 
   const navSections: NavSection[] = rawSections.map((section) => ({

@@ -68,3 +68,45 @@ test('only company HR receives the balance administration link', async () => {
   expect(await visible(await a.person('hr_manager', a.branchId))).toBe(false)
   expect(await visible(a.companyUser)).toBe(false)
 })
+
+test('period review link stays visible when all scoped branches are inactive, only with approveLeaveOvertime', async () => {
+  const { a, pg } = f
+  const active = (await pg.query<{ id: string }>(
+    'SELECT id FROM branches WHERE tenant_id = $1 AND is_active = true',
+    [a.tenantId],
+  )).rows.map(r => r.id)
+  const approver = await a.person('manager', 'company')
+  const scopedApprover = await a.person('manager', a.branchId)
+  const emptyApprover = await a.person('manager', 'empty')
+  const plainManager = await a.person('manager', 'company')
+  await f.grantPerson(approver)
+  await f.grantPerson(scopedApprover)
+  await f.grantPerson(emptyApprover)
+  const linksFor = (id: string) => {
+    const session = a.session(id)
+    return withTenantTransaction(session, async tx => {
+      const scope = await loadBranchScope(tx, a.tenantId, id)
+      const attendance = await attendanceNavigation(tx, session, scope)
+      return getModuleSidebar('hr', 'retail', 'manager', undefined, { mode: scope.mode, attendance })
+        .flatMap(section => section.items).map(item => item.href)
+    })
+  }
+  await pg.query('UPDATE branches SET is_active = false WHERE tenant_id = $1 AND is_active = true', [a.tenantId])
+  try {
+    for (const id of [approver, scopedApprover]) {
+      const approverLinks = await linksFor(id)
+      expect(approverLinks).toContain('/leave/period')
+      expect(approverLinks).not.toContain('/leave/requests')
+      expect(approverLinks).not.toContain('/leave/overtime')
+    }
+    expect(await linksFor(emptyApprover)).not.toContain('/leave/period')
+    expect(await linksFor(plainManager)).not.toContain('/leave/period')
+  } finally {
+    if (active.length) {
+      await pg.query(
+        'UPDATE branches SET is_active = true WHERE tenant_id = $1 AND id = ANY($2::uuid[])',
+        [a.tenantId, active],
+      )
+    }
+  }
+})

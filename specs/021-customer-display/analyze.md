@@ -21,7 +21,7 @@ The four material changes from the earlier draft are propagated into acceptance 
 
 The remaining answers are also integrated into unpaid publication, whole-order readiness, commercial corrections and offline recovery.
 
-The specification is suitable for implementation preparation. Final collection-policy interpretation and several high-risk technical details require disposition before the affected code is considered ready for implementation.
+The PM resolved the collection-policy interpretations on 2026-12-20. High-risk technical details still require disposition before the affected implementation proceeds.
 
 This is a design assessment. It does not establish that any executable acceptance criterion has passed.
 
@@ -48,7 +48,7 @@ The station 019 and 020 reference documents were inspected in this worktree.
 
 The older local `main` reference was not treated as the current `pospay/main` baseline.
 
-The existing migration inventory inspected in this worktree ends at `0182` among the numbered SQL files. The 019 and 020 plans record their own PM assignments. Station 021 retains `0187` until the PM assigns its actual merge-order number.
+The original inventory ended at `0182`; `0187` was a planning placeholder. This branch now records `0185_restaurant_customer_display` at journal index 185 after `0184`. The PM confirms the final number in merge order.
 
 No execution, file modification or migration validation was performed.
 
@@ -68,15 +68,15 @@ No execution, file modification or migration validation was performed.
 | CD-010 | HIGH | Public data | Existing KDS responses include private information unsuitable for guests. | Addressed by a dedicated public response allow-list and separate authorization. |
 | CD-011 | HIGH | Concurrency | Different cashier and KDS commands can race to attribute the same hand-over. | Designed parent serialization, coverage uniqueness and race evidence. Verification pending. |
 | CD-012 | HIGH | Authorization | Browser execution must preserve one-branch RLS without a staff session. | Restricted context proposed. Requires implementation review. |
-| CD-013 | HIGH | Product policy | Scope of the cashier action for custom roles and supervisors is not explicitly settled by Q6. | Owner interpretation O1 below if broader delegation is required. |
-| CD-014 | HIGH | Product policy | Q4 requires checking payment but does not explicitly require a hard zero-balance block. | Owner interpretation O2 below. |
-| CD-015 | HIGH | Lifecycle | Cashier removal and kitchen completion must avoid operational double hand-over. | Owner interpretation O3 below. Technical implementation depends on it. |
+| CD-013 | HIGH | Product policy | Scope of the cashier action for custom roles and supervisors is not explicitly settled by Q6. | PM adopted O1 (08): authorized cashiers, cashier-based roles and owner/manager supervision. |
+| CD-014 | HIGH | Product policy | Q4 requires checking payment but does not explicitly require a hard zero-balance block. | PM adopted O2 (09): explicit verification, not a universal zero-balance block. |
+| CD-015 | HIGH | Lifecycle | Cashier removal and kitchen completion must avoid operational double hand-over. | PM adopted O3 (10): one shared final hand-over, preserving preparation history and the actor. |
 | CD-016 | HIGH | Transition evidence | Financial corrections can create genuine readiness without an ordinary kitchen status change. | Lock-safe maintenance strategy must be closed in T074. |
 | CD-017 | MEDIUM | Audio | Browser autoplay policies can prevent sound without operator interaction. | Activation and audio test contract added. |
 | CD-018 | MEDIUM | Presentation | Rotating overflow can starve older entries when the list changes continuously. | Deterministic capacity and rotation tests added. |
 | CD-019 | MEDIUM | Compatibility | Existing historical orders have no persisted Ready transition history. | Silent baseline and deterministic ordering fallback proposed. |
 | CD-020 | MEDIUM | Performance | Frequent full snapshots could be expensive with several displays. | Bulk projection and measured workload tasks added. |
-| CD-021 | MEDIUM | Migration | Exact migration number is unassigned. | PM ownership preserved with `0187`. |
+| CD-021 | MEDIUM | Migration | Exact migration number is unassigned. | Branch number `0185` is provisional pending PM confirmation in merge order. |
 | CD-022 | MEDIUM | Commercial integration | Neighboring station documents may precede their implementation. | Integration-point verification required before coding. |
 
 ### Severity interpretation
@@ -251,7 +251,7 @@ The existing four gates remain mandatory for the implementation phase.
 
 **Assessment** Aligned with a pending PM assignment.
 
-`0187` is an intentional migration placeholder.
+`0187` was the original placeholder. `0185` is provisional on this branch.
 
 The migration must be contiguous, transactional and additive.
 
@@ -289,13 +289,13 @@ One-time activation material must never enter ordinary audit metadata.
 
 ### VII. Spec-driven delivery
 
-**Assessment** Eight original owner answers resolved. Follow-up interpretation boundaries identified.
+**Assessment** Eight original owner answers preserved. The PM resolved O1–O3 under delegated authority on 2026-12-20.
 
 The station maintains the requested clarify, plan, tasks and analyze structure.
 
 The plan embeds data model, contracts and quickstart guidance following the existing station convention.
 
-Outstanding product interpretations should be settled before implementing the affected contracts. Technical choices remain with the PM.
+Apply the decisions in §11 to the affected contracts. Technical choices remain with the PM.
 
 The independent heavy review and delivery gates remain separate from this text analysis.
 
@@ -409,7 +409,7 @@ A cashier collection can remove the guest number while leaving an apparently unc
 
 This creates an operational risk of a second hand-over.
 
-The implementation must reflect confirmed collection to authorized staff. The remaining difference between preserving underlying kitchen statuses and completing them through the cashier action is captured in O3.
+Show confirmed collection to authorized staff without forcing kitchen work to `served` (O3).
 
 **Evidence** T052–056, T060–063.
 
@@ -679,11 +679,11 @@ The principal simplification opportunity is readiness evidence. If an implementa
 
 Such a simplification must preserve repeated Ready cycles, deterministic ordering, missed-update recovery and accurate sound suppression.
 
-## 11. Remaining owner decisions
+## 11. Delegated PM interpretations — 2026-12-20
 
 The original eight questions are answered. None should be resubmitted.
 
-Three narrower product interpretations remain relevant if the implementation must establish behavior beyond the owner's exact wording.
+The PM adopted option 1 for decisions 08–10 under delegated authority, not as new owner cards. The alternatives below are retained for traceability.
 
 ### O1 — Who may use the dedicated cashier pickup action?
 
@@ -691,7 +691,7 @@ Q3 settles display administration. Q6 names the cashier as the person pressing `
 
 The existing permission model does not separately identify collection authority. A waiter or chef can also hold `takeRestaurantOrders`.
 
-**Recommended interpretation**
+**Adopted interpretation (PM)**
 
 Permit the effective cashier role and cashier-based custom roles with effective `takeRestaurantOrders`, plus authorized owner or manager supervision. Chef and waiter retain existing KDS hand-over.
 
@@ -699,7 +699,7 @@ Permit the effective cashier role and cashier-based custom roles with effective 
 
 Permit every holder of effective `takeRestaurantOrders` for their allowed stored order types.
 
-**Why this is an owner decision**
+**Why the alternative was not selected**
 
 The alternative expands the dedicated collection action beyond the cashier workflow.
 
@@ -713,7 +713,7 @@ Q4 requires the cashier to check payment before handing over the order.
 
 The repository supports invoices with outstanding balances and authorized payment arrangements.
 
-**Recommended interpretation**
+**Adopted interpretation (PM)**
 
 Display the authoritative outstanding amount to authorized staff and require explicit verification. Preserve existing permitted credit and payment arrangements. Do not introduce a universal zero-balance rule.
 
@@ -721,7 +721,7 @@ Display the authoritative outstanding amount to authorized staff and require exp
 
 Block cashier pickup whenever a positive balance remains, with a separately defined exception for approved credit arrangements.
 
-**Why this is an owner decision**
+**Why the alternative was not selected**
 
 A hard balance gate changes commercial hand-over behavior and can prevent existing authorized credit workflows.
 
@@ -735,15 +735,15 @@ Q6 requires removal of the customer number and recording the logged-in handing u
 
 The answer does not explicitly state whether cashier pickup completes the underlying kitchen preparation records.
 
-**Recommended interpretation**
+**Adopted interpretation (PM)**
 
-Record one shared final hand-over that immediately suppresses the guest number and clearly removes or marks the corresponding work as collected for kitchen staff. Preserve existing kitchen preparation history and the authenticated handing actor.
+Record one shared final hand-over. Hide the guest number and show the work as collected on KDS. Preserve preparation history and the authenticated handing actor without forcing `served`.
 
 **Alternative**
 
 Have the cashier command additionally transition every covered Ready allocation to the existing `served` state using a narrowly authorized server-side operation.
 
-**Why this is an owner decision**
+**Why the alternative was not selected**
 
 The second option expands the cashier command into a kitchen-state mutation. The first preserves existing preparation history but requires the staff board to respect confirmed collection coverage.
 
@@ -755,7 +755,7 @@ The second option expands the cashier command into a kitchen-state mutation. The
 
 These questions do not prevent the independent implementation of branch policy, browser authorization, public response isolation, projection fixtures or freshness behavior.
 
-The lead should settle the affected business semantics before finalizing the cashier command and its authorization contract.
+Use the adopted interpretations for the cashier command and its authorization contract. Implementation and verification remain open.
 
 No additional owner decision is required about:
 
@@ -778,7 +778,7 @@ The following are engineering decisions and should not be escalated as owner pro
 
 | ID | Decision | Recommended disposition |
 |---|---|---|
-| PM-01 | Migration number | Assign `0187` in actual merge order. |
+| PM-01 | Migration number | Confirm the final number in merge order; this branch uses `0185` provisionally. |
 | PM-02 | Guest authorization implementation | Use a dedicated browser verifier and reviewed single-branch tenant context. |
 | PM-03 | Pairing and browser expiration | Start with bounded five-minute pairing and 30-day authorization, then validate operational suitability. |
 | PM-04 | Refresh transport | Start with two-second complete snapshots and measure performance. |
@@ -815,9 +815,9 @@ Setup and release tasks support the applicable constitutional obligations and do
 | Functional scope | Resolved | All eight owner answers incorporated |
 | Domain model | Resolved | Branch policy, display, preparation and collection defined |
 | Interaction and UX | Resolved | Staff activation, guest presentation, continuous blink and sound |
-| Authorization | Partial | Dedicated cashier delegation requires O1 disposition |
-| Commercial behavior | Partial | Payment-verification enforcement requires O2 disposition |
-| Kitchen lifecycle | Partial | Cashier impact on active KDS work requires O3 disposition |
+| Authorization | Policy resolved | O1 adopted; verify effective cashier and custom-role authority |
+| Commercial behavior | Policy resolved | O2 adopted; verify outstanding amount and explicit acknowledgement |
+| Kitchen lifecycle | Policy resolved | O3 adopted; verify shared hand-over and preserved history |
 | Non-functional targets | Defined | 18 measurable success criteria |
 | Integration | Defined | Explicit repository paths and neighboring station compatibility |
 | Offline recovery | Resolved | Publication matrix and 30-second freshness contract |
@@ -825,7 +825,7 @@ Setup and release tasks support the applicable constitutional obligations and do
 | Constraints | Defined | Tenant isolation, exact money, immutable audit and lock order |
 | Terminology | Resolved | Guest collection is distinct from offline kitchen handoff |
 | Completion signals | Defined | AC-to-test and success-criterion mappings |
-| Placeholder review | Intentional | Only the PM-assigned migration number remains a planned placeholder |
+| Migration numbering | Provisional | Confirm `0185` in merge order with the PM |
 
 No existing `specs/021-customer-display/checklists/requirements.md` was present in the inspected worktree.
 
@@ -844,7 +844,7 @@ No existing `specs/021-customer-display/checklists/requirements.md` was present 
 | Planned tasks | 102 |
 | Original owner-decision placeholders remaining | 0 |
 | Intentional migration placeholders | 1 |
-| Follow-up product interpretations identified | 3 |
+| Follow-up product interpretations adopted by the PM | 3 |
 | Unmapped functional requirements | 0 |
 | Unmapped acceptance criteria | 0 |
 | Tests executed during drafting | 0 |
@@ -853,7 +853,7 @@ No existing `specs/021-customer-display/checklists/requirements.md` was present 
 ## 16. Recommended next actions
 
 1. Preserve the eight dated owner answers without reopening the earlier defaults.
-2. Dispose of O1–O3 before finalizing the affected collection behavior.
+2. Verify implementation against the delegated PM interpretations O1–O3 in §11.
 3. Have the PM resolve the guest context, readiness evidence and financial correction lock strategy.
 4. Obtain the actual migration number in merge order.
 5. Begin test-first implementation with T001–T017.
@@ -862,6 +862,6 @@ No existing `specs/021-customer-display/checklists/requirements.md` was present 
 
 **Final assessment**
 
-The revised documents provide complete planned acceptance traceability and remove the contradictory draft defaults. Collection-policy interpretation, public authorization isolation, financial correction synchronization and concurrency remain the principal areas requiring disposition or executable proof.
+The eight original owner answers and the delegated PM interpretations O1–O3 are settled. Collection behavior, public authorization isolation, financial correction synchronization and concurrency still require executable proof.
 
 The deliverable is text only. No files were edited, no external implementation agents were invoked, and no Jest, TypeScript, build, database or migration commands were run.

@@ -237,8 +237,8 @@ describe('the refresh of the effective permissions', () => {
     // The refresh that follows the change of the settings fails.
     fetchMock.mockImplementation(async () => ({
       ok: false,
-      status: 503,
-      json: async () => ({ error: 'unavailable' }),
+      status: 500,
+      json: async () => ({ error: 'server error' }),
     }) as Response)
 
     act(() => {

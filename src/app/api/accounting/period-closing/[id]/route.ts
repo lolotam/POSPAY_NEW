@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { withTenant } from '@/lib/db'
-import { periodClosingVouchers, fiscalYears, chartOfAccounts } from '@/lib/db/schema'
+import { periodClosingVouchers, fiscalYears, chartOfAccounts, tenants } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -90,10 +91,26 @@ export async function DELETE(
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
 
+      // Station 0189: lock tenants FOR KEY SHARE before tenant_usage (slot 12)
+      // and period_closing_vouchers FOR UPDATE, matching company deletion
+      // (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
+      // Station 0189: lock tenant_usage (slot 12) BEFORE
+      // period_closing_vouchers FOR UPDATE so deleting a draft never deadlocks
+      // with submit, account delete, or fiscal-year delete (docs/pospay/LOCK_ORDER.md).
+      await lockTenantUsageForGL(db, tenantId)
+
       const [existing] = await db
         .select()
         .from(periodClosingVouchers)
         .where(eq(periodClosingVouchers.id, id))
+        .for('update')
         .limit(1)
 
       if (!existing) {

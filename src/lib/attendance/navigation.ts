@@ -1,6 +1,6 @@
 import { companyHR } from '@/lib/leave/access'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
-import type { BranchScope } from '@/lib/branches/scope'
+import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { activeProfile, resolveActor } from './access'
 import { eligibleBranches } from './history'
@@ -16,12 +16,18 @@ export async function attendanceNavigation(tx: TenantDb, session: TenantSessionC
   const allowed = async (permission: 'manageEmployees' | 'displayAttendanceQr' | 'correctPastAttendance' | 'approveLeaveOvertime') =>
     (await requireFreshPermission(tx, { permission, userId: actor.id, accountId: actor.accountId })).kind === 'granted'
   const manager = (inScope || scope.mode === 'company') && await allowed('manageEmployees')
+  const approveLeave = await allowed('approveLeaveOvertime')
+  // Match historicalAccess(..., 'review') in results.ts so /leave/period stays
+  // reachable in navigation when all scoped branches are inactive.
+  const leavePeriod = approveLeave
+    && (await eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, actor.id), scope, true)).length > 0
   return {
     personal, display: inScope && await allowed('displayAttendanceQr'), correction: inScope && manager,
     settings: manager, personalRoster: personal && inScope,
     leaveAllowances: scope.mode === 'company' && !!await companyHR(tx, session),
     myLeave: personal && inScope,
-    leaveRequests: inScope && await allowed('approveLeaveOvertime'),
+    leaveRequests: inScope && approveLeave,
+    leavePeriod,
     management: inScope && manager, past: inScope && await allowed('correctPastAttendance'),
   }
 }

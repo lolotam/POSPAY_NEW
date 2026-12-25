@@ -113,6 +113,8 @@ export const updateWorkOrderServiceSchema = z.object({
 
 // POST /api/work-orders/[id]/invoice
 export const createWorkOrderInvoiceSchema = z.object({
+  customerId: optionalUuid,
+  total: z.union([z.number(),z.string()]).optional(),
   expectedUpdatedAt: z.string().optional(),
   paymentMethod: recordablePaymentMethodSchema.optional(),
   paidAmount: z.coerce.number().min(0).default(0),

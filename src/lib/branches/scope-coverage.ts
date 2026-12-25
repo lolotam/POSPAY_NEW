@@ -59,6 +59,12 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'restaurantOrderItemVoids',
   'restaurantBillParts',
   'restaurantBillPartLines',
+  'customerOrderOperations', 'customerSourceReviews', 'posOfflinePolicyReceipts',
+  'restaurantCustomerDisplayPolicies',
+  'restaurantCustomerDisplays',
+  'restaurantCustomerDisplayReadiness',
+  'restaurantCustomerCollections',
+  'restaurantCustomerCollectionItems',
   'posOfflineCreditAllocations',
   'posOfflineCreditDecisions',
   'posOfflineDevices',
@@ -99,6 +105,12 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'restaurantOrderItemVoids',
   'restaurantBillParts',
   'restaurantBillPartLines',
+  'customerOrderOperations', 'customerSourceReviews', 'posOfflinePolicyReceipts',
+  'restaurantCustomerDisplayPolicies',
+  'restaurantCustomerDisplays',
+  'restaurantCustomerDisplayReadiness',
+  'restaurantCustomerCollections',
+  'restaurantCustomerCollectionItems',
   'posOfflineCreditAllocations',
   'posOfflineCreditDecisions',
   'posOfflineDevices',
@@ -401,6 +413,9 @@ export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   '@/lib/dealership/vehicle-imports-server',
   '@/lib/held-sales/references',
   '@/lib/inventory/serial-numbers',
+  // Station 021: the branchOutputs reader filters the restaurant branches of
+  // the caller's own scope (branchFilter(scope, branches.id)).
+  '@/lib/print/branch-outputs',
 ]
 
 /**
@@ -680,6 +695,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/kitchen-orders/retractions/route.ts#GET': { d: 'F' },
   'src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/confirm-delivery/route.ts#POST': { d: 'B', reason: 'Station 5.10: the handler checks the branch with requireBranchAccess and confirms one delivery draft through the scoped acceptance module.' },
+  'src/app/api/restaurant-orders/[id]/picked-up/route.ts#POST': { d: 'B', reason: 'Station 021: verifies fresh cashier pickup authority and branch scope with requireBranchAccess before locking the order and recording immutable collection coverage.' },
   'src/app/api/restaurant-orders/[id]/resume/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/send/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/split/route.ts#POST': { d: 'B' },
@@ -1173,6 +1189,14 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/custom-roles/[id]/route.ts#PUT": { d: 'C', reason: "The roles of the company are administration data with no branch: a scoped person is refused." },
   "src/app/api/custom-roles/route.ts#GET": { d: 'C', reason: "The roles of the company are administration data with no branch: a scoped person is refused." },
   "src/app/api/custom-roles/route.ts#POST": { d: 'C', reason: "The roles of the company are administration data with no branch: a scoped person is refused." },
+  // Station 021: the one-time pairing redemption of the unattended display
+  // browser. No staff session exists on this route, so there is no employee
+  // branch scope to check.
+  "src/app/api/customer-display/activate/route.ts#POST": { d: 'T', reason: "A guest exchange with no staff session (station 021, plan 7.5): the sealed pairing locator alone names the tenant, the one branch and the display, withCustomerDisplayActivation runs the redemption under the restricted display app role with that single branch in scope and forced RLS, and the atomic UPDATE re-judges the enabled policy, the authorization generation, the unconsumed digest and the open pairing window; no employee branch check applies because there is no employee session whose scope could be checked." },
+  // Station 021 (T040): the guest board poll of the unattended display browser.
+  // No staff session exists on this route either, so there is no employee
+  // branch scope to check.
+  "src/app/api/customer-display/snapshot/route.ts#GET": { d: 'T', reason: "A guest read with no staff session (station 021, plan 7.5): the sealed browser credential in the display cookie alone names the tenant, the one branch and the display, and withCustomerDisplay runs the read under the restricted display app role with that single branch in scope and forced RLS, in one read-only repeatable-read transaction that exposes only select, after displayScope has re-judged the enabled policy, the authorization generation, the revocation, the pairing state and the credential window against the server-side rows; no employee branch check applies because there is no employee session whose scope could be checked." },
   "src/app/api/customers/[id]/credit/route.ts#GET": { d: 'C', reason: "Codex final review P0 #5: the snapshots of the credit of a customer are the balance of the company, and the difference of two visible snapshots tells the net of the hidden movements." },
   "src/app/api/customers/[id]/credit/route.ts#POST": { d: 'C', reason: "The write changes the credit of a customer and posts a ledger entry for the company as a whole, so it is a company-only write." },
   "src/app/api/customers/[id]/route.ts#GET": { d: 'T', reason: "The customers are master data every branch shares; a document of a customer is filtered by the branch of the document." },
@@ -1350,6 +1374,19 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/register/route.ts#POST": { d: 'T', reason: "A public registration path with no company session: it reads the account, never branch data." },
   "src/app/api/register/send-otp/route.ts#POST": { d: 'T', reason: "A public registration path with no company session: it reads the account, never branch data." },
   "src/app/api/register/verify-otp/route.ts#POST": { d: 'T', reason: "A public registration path with no company session: it reads the account, never branch data." },
+  // Station 021: the staff management family of the customer display. The GET
+  // and the PUT name the branch check in the route itself, and the POSTs name
+  // it in the route-provided branch callbacks that their shared command flow
+  // invokes inside the tenant transaction, after the fresh effective
+  // manageRestaurantOrders check; the branches list filters through the
+  // branchOutputs reader of the caller's own scope (B5).
+  "src/app/api/restaurant-customer-displays/[id]/pair/route.ts#POST": { d: 'B', reason: "The route's branch callback names requireBranchAccess for the branch the body names; the shared command flow invokes it inside the tenant transaction, after the fresh effective manageRestaurantOrders check and before the reissue (station 021)." },
+  "src/app/api/restaurant-customer-displays/[id]/reassign/route.ts#POST": { d: 'B', reason: "The route's branch callback names requireBranchAccess for BOTH the source and the target branch (AC-024, AC-032); the shared command flow invokes it inside the tenant transaction, after the fresh effective manageRestaurantOrders check and before the move (station 021)." },
+  "src/app/api/restaurant-customer-displays/[id]/revoke/route.ts#POST": { d: 'B', reason: "The route's branch callback names requireBranchAccess for the branch of the display; the shared command flow invokes it inside the tenant transaction, after the fresh effective manageRestaurantOrders check and before the permanent revocation (AC-118, station 021)." },
+  "src/app/api/restaurant-customer-displays/branches/route.ts#GET": { d: 'F', reason: "The list is the branchOutputs reader of the caller's own scope: the library filters the active restaurant branches with branchFilter(scope, branches.id), so the route passes the scope to it (B5)." },
+  "src/app/api/restaurant-customer-displays/route.ts#GET": { d: 'B', reason: "The branch the query names is checked with requireBranchAccess(scopeOf(session), branchId) inside the tenant transaction, before the policy and the displays of that one branch are read." },
+  "src/app/api/restaurant-customer-displays/route.ts#POST": { d: 'B', reason: "The route's branch callback names requireBranchAccess for the branch the registration body carries; the shared command flow invokes it inside the tenant transaction, after the fresh effective manageRestaurantOrders check and before the write (station 021)." },
+  "src/app/api/restaurant-customer-displays/policy/route.ts#PUT": { d: 'B', reason: "The branch the body names is checked with requireBranchAccess(scopeOf(session), branchId) inside the tenant transaction, before the policy write." },
   "src/app/api/restaurant-tables/[id]/assign-server/route.ts#PUT": { d: 'C', reason: "OD-3 family with no branch link: a table carries no branch until the family gets its stamp." },
   "src/app/api/restaurant-tables/[id]/route.ts#DELETE": { d: 'C', reason: "OD-3 family with no branch link: a table carries no branch until the family gets its stamp." },
   "src/app/api/restaurant-tables/[id]/route.ts#GET": { d: 'C', reason: "OD-3 family with no branch link: a table carries no branch until the family gets its stamp." },

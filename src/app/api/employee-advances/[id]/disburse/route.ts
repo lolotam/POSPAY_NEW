@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction } from '@/lib/db'
-import { employeeAdvances, accountingSettings } from '@/lib/db/schema'
+import { employeeAdvances, accountingSettings, tenants } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
@@ -57,6 +57,16 @@ export async function POST(
         .select()
         .from(accountingSettings)
         .where(eq(accountingSettings.tenantId, tenantId))
+        .limit(1)
+
+      // Station 0189: lock tenants FOR KEY SHARE before createGLEntries takes
+      // tenant_usage (slot 12), matching company deletion (tenants FOR UPDATE
+      // -> child tables -> tenant_usage).
+      await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
         .limit(1)
 
       // Create GL entries if accounting settings are configured

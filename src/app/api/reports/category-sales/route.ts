@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
 import { scopeOf } from '@/lib/branches/scope'
 import { scopeForBranchParam } from '@/lib/reports/branch-scope'
-import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
 import { getCategorySales } from '@/lib/reports/business-specific'
+import { dateStringSchema } from '@/lib/validation/schemas/common'
 import { logError } from '@/lib/ai/error-logger'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+
+const dateRangeSchema = z.object({
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema,
+})
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,15 +32,29 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const fromDate = searchParams.get('fromDate')
-    const toDate = searchParams.get('toDate')
+    const fromDateParam = searchParams.get('fromDate')
+    const toDateParam = searchParams.get('toDate')
     // The branch filter of the report (station 1.8). An absent value, an
     // empty value and "all" mean every branch.
     const branchParam = searchParams.get('branchId')
 
-    if (!fromDate || !toDate) {
+    if (!fromDateParam || !toDateParam) {
       return NextResponse.json({ error: 'fromDate and toDate are required' }, { status: 400 })
     }
+    const dates = dateRangeSchema.safeParse({ fromDate: fromDateParam, toDate: toDateParam })
+    if (!dates.success) {
+      return NextResponse.json(
+        {
+          error: 'fromDate and toDate must be real calendar dates in YYYY-MM-DD format',
+          details: dates.error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        { status: 400 }
+      )
+    }
+    const { fromDate, toDate } = dates.data
 
     return await withTenant(session, async (db) => {
       // The scope of the person decides the branches of the report, and the
@@ -43,11 +64,11 @@ export async function GET(request: NextRequest) {
       if (!branch.ok) {
         return NextResponse.json({ error: branch.error, reason: branch.reason }, { status: branch.status ?? 400 })
       }
-      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { currency, timezone: timeZone } = await getTenantPresentationSettings(db, session.user.tenantId)
       const result = await getCategorySales(
         db,
         session.user.tenantId,
-        { fromDate, toDate },
+        { fromDate, toDate, timeZone },
         currency,
         scopeForBranchParam(scope, branch.branchIds)
       )

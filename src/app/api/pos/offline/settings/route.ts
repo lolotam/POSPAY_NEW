@@ -38,7 +38,7 @@ async function handle(incoming: Request) {
       if (!actor) return refuse(403)
       const [company] = await db.select({
         currency: tenants.currency, revision: sql<string>`${tenants.posOfflineSettingsRevision}::text`,
-      }).from(tenants).where(eq(tenants.id, tenantId)).for(request ? 'update' : 'share')
+      }).from(tenants).where(eq(tenants.id, tenantId)).for(request ? 'no key update' : 'share')
       if (!company) return refuse(403)
       const defaults = creditDefaults(company.currency)
       if (!defaults) return refuse(409)

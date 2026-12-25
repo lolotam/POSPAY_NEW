@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { lockTenantUsageForGL } from '@/lib/accounting/gl'
 import { withTenant } from '@/lib/db'
-import { bankAccounts, chartOfAccounts, accountingSettings } from '@/lib/db/schema'
+import { bankAccounts, chartOfAccounts, accountingSettings, tenants } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -118,13 +119,35 @@ export async function POST(request: NextRequest) {
       } = parsed.data
 
       return await db.transaction(async (tx) => {
-        // If isDefault is true, unset any existing default bank account
+        // Station 0189: global accounting lock order in docs/pospay/LOCK_ORDER.md is
+        // accounting_settings -> bank_accounts -> tenant_usage (slot 12) ->
+        // chart_of_accounts (slot 13). Lock tenants FOR KEY SHARE first to
+        // match company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
+        await tx
+          .select({ id: accountingSettings.id })
+          .from(accountingSettings)
+          .where(eq(accountingSettings.tenantId, tenantId))
+          .for('update')
+          .limit(1)
+
+        // If isDefault is true, unset any existing default bank account.
         if (isDefault) {
           await tx
             .update(bankAccounts)
             .set({ isDefault: false })
             .where(eq(bankAccounts.isDefault, true))
         }
+
+        // Station 0189: lock tenant_usage (slot 12) before inserting
+        // chart_of_accounts or bank_accounts.
+        await lockTenantUsageForGL(tx, tenantId)
 
         // Find the "Bank Accounts" parent group (#1120)
         const bankGroup = await tx.query.chartOfAccounts.findFirst({

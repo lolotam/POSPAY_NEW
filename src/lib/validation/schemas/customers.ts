@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { minorFromAmount, amountFromMinor } from '@/lib/uom/money'
+import { toDbAmount } from '@/lib/money'
 import {
   paginatedSearchSchema,
   phoneSchema,
@@ -49,7 +51,6 @@ export const createCustomerSchema = z.object({
   businessType: customerBusinessTypeSchema.default('individual'),
 
   // Financial
-  creditLimit: z.coerce.number().min(0).nullish(),
   paymentTerms: z.string().max(50).nullish(),
   defaultPaymentMethod: z.string().max(50).nullish(),
   paymentTermsTemplateId: optionalUuid,
@@ -72,6 +73,85 @@ export const createCustomerSchema = z.object({
 
 // PUT /api/customers/[id]
 export const updateCustomerSchema = createCustomerSchema.merge(optimisticLockSchema)
+
+export function customerPolicySchema(currency:string) {
+  const policyKeys = new Set(['expectedVersion','reason','creditLimit','blockStatus','displayReason'])
+  const blockStatuses = ['active','credit_only','full'] as const
+  const displayReasons = ['contact_management','payment_review'] as const
+  return z.unknown().transform((raw,ctx) => {
+    const input = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as Record<string,unknown> : null
+    const invalid = (field?:string) => ctx.addIssue({
+      code:'custom',message:'INVALID_CUSTOMER_POLICY',path:field ? [field] : [],params:{ code:'INVALID_CUSTOMER_POLICY' },
+    })
+    if (!input) {
+      ctx.addIssue({ code:'custom',message:'CREDIT_REASON_REQUIRED',path:['reason'],params:{ code:'CREDIT_REASON_REQUIRED' } })
+      invalid()
+      return z.NEVER
+    }
+    let valid = true
+    const trimmedReason = typeof input.reason === 'string' ? input.reason.trim() : ''
+    if (!trimmedReason) {
+      ctx.addIssue({ code:'custom',message:'CREDIT_REASON_REQUIRED',path:['reason'],params:{ code:'CREDIT_REASON_REQUIRED' } })
+      valid = false
+    } else if ([...trimmedReason].length > 500) {
+      invalid('reason')
+      valid = false
+    }
+    const version = input.expectedVersion
+    const versionValid = typeof version === 'string' &&
+      /^(0|[1-9]\d{0,18})$/.test(version) &&
+      BigInt(version) < BigInt('9223372036854775807')
+    if (!versionValid) { invalid('expectedVersion'); valid = false }
+    if (Object.keys(input).some(key => !policyKeys.has(key))) { invalid(); valid = false }
+    const creditLimit = input.creditLimit
+    let normalizedCreditLimit: string | null | undefined
+    if (creditLimit !== undefined) {
+      if (creditLimit === null) normalizedCreditLimit = null
+      else if (typeof creditLimit === 'string' || typeof creditLimit === 'number') {
+        try {
+          normalizedCreditLimit = toDbAmount(amountFromMinor(minorFromAmount(creditLimit,currency),currency),currency)
+        } catch { invalid('creditLimit'); valid = false }
+      } else { invalid('creditLimit'); valid = false }
+    }
+    const blockStatus = input.blockStatus
+    let normalizedBlockStatus: 'active' | 'credit_only' | 'full' | undefined
+    if (blockStatus !== undefined) {
+      if (typeof blockStatus === 'string' && (blockStatuses as readonly string[]).includes(blockStatus)) {
+        normalizedBlockStatus = blockStatus as 'active' | 'credit_only' | 'full'
+      } else { invalid('blockStatus'); valid = false }
+    }
+    const displayReason = input.displayReason
+    let normalizedDisplayReason: 'contact_management' | 'payment_review' | null | undefined
+    if (displayReason !== undefined) {
+      if (displayReason === null ||
+          (typeof displayReason === 'string' && (displayReasons as readonly string[]).includes(displayReason))) {
+        normalizedDisplayReason = displayReason as 'contact_management' | 'payment_review' | null
+      } else { invalid('displayReason'); valid = false }
+    }
+    const hasCreditLimit = creditLimit !== undefined
+    const hasBlockStatus = blockStatus !== undefined
+    const hasDisplayReason = displayReason !== undefined
+    const combinationValid = hasCreditLimit
+      ? !hasBlockStatus && !hasDisplayReason
+      : hasBlockStatus && hasDisplayReason &&
+        (blockStatus === 'active') === (displayReason === null)
+    if (!combinationValid) { invalid(); valid = false }
+    if (!valid) return z.NEVER
+    return {
+      expectedVersion: version as string,
+      reason: trimmedReason,
+      ...(hasCreditLimit ? { creditLimit: normalizedCreditLimit as string | null } : {}),
+      ...(hasBlockStatus ? { blockStatus: normalizedBlockStatus as 'active' | 'credit_only' | 'full' } : {}),
+      ...(hasDisplayReason ? { displayReason: normalizedDisplayReason as 'contact_management' | 'payment_review' | null } : {}),
+    }
+  })
+}
+
+export const customerTagSchema = z.object({
+  name:z.string().refine(v => !/\p{Cc}/u.test(v)).transform(v => v.normalize('NFC').trim())
+    .refine(v => [...v].length >= 1 && [...v].length <= 64),
+}).strict()
 
 // POST /api/customers/[id]/credit
 const creditTransactionTypeValues = ['add', 'refund', 'use', 'adjustment'] as const

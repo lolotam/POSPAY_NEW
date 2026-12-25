@@ -141,6 +141,8 @@ interface GLLockPlan {
   fiscalYears: Map<string, GLFiscalYearRow>
   /** The locked accounts, as they were read. */
   accounts: Map<string, GLAccountRow>
+  /** Whether the row of the usage of the company is already locked. */
+  tenantUsageLocked: boolean
 }
 
 /** A fiscal year, as the plan reads it on the locked row. */
@@ -250,6 +252,7 @@ function newGLLockPlan(): GLLockPlan {
     lockedAccountIds: new Set<string>(),
     fiscalYears: new Map<string, GLFiscalYearRow>(),
     accounts: new Map<string, GLAccountRow>(),
+    tenantUsageLocked: false,
   }
 }
 
@@ -366,6 +369,32 @@ export async function planGLReversals(
 }
 
 /**
+ * Locks the row of the usage of the company, before the accounts of the ledger.
+ *
+ * The row of `tenant_usage` is the row the storage trigger updates on every
+ * insert into a tracked table, so a writer of the ledger and a writer of a
+ * tracked table met on the two rows in the opposite order: the writer of the
+ * ledger held the accounts and asked for the row of the usage, while the writer
+ * of the tracked table held the row of the usage and asked for the accounts
+ * (40P01). The row of the usage is slot 12 and the accounts are slot 13 of
+ * docs/pospay/LOCK_ORDER.md, and this lock is taken before the accounts.
+ *
+ * The lock is taken once per transaction: the plan of the transaction
+ * remembers it, and a second write of the same transaction does not take it
+ * again. A handle that is not a transaction takes the lock on every call,
+ * because its locks do not outlive the call.
+ *
+ * @param tx - The transaction of the caller
+ * @param tenantId - The company of the caller
+ */
+export async function lockTenantUsageForGL(tx: DbOrTx, tenantId: string): Promise<void> {
+  const plan = glLockPlanOf(tx)
+  if (plan.tenantUsageLocked) return
+  await tx.execute(sql`SELECT public.lock_tenant_usage_for_gl(${tenantId}::uuid)`)
+  plan.tenantUsageLocked = true
+}
+
+/**
  * Takes the locks of the plan of the transaction: the years by identifier,
  * then the accounts by identifier.
  *
@@ -376,6 +405,10 @@ export async function planGLReversals(
  * @param plan - The plan of the transaction
  */
 async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan, tenantId: string): Promise<GLLockPlan> {
+  // The row of the usage of the company comes before the years and before the
+  // accounts (slot 12 before slot 13 of docs/pospay/LOCK_ORDER.md).
+  await lockTenantUsageForGL(tx, tenantId)
+
   const years = [...plan.fiscalYearIds]
     .filter((id) => !plan.lockedFiscalYearIds.has(id))
     .sort()
@@ -522,6 +555,23 @@ export async function createGLEntries(
   // this call, because its locks do not outlive the call.
   const plan = glLockPlanOf(tx)
   addToGLLockPlan(plan, { fiscalYearIds: [fiscalYearId], accountIds: uniqueAccountIds })
+  // Station 0189: the cost centers the lines name are taken first (KEY
+  // SHARE, by identifier): cost_centers always comes before the usage row
+  // (slot 12, tenant_usage) for a writer that reaches the ledger through
+  // this function alone, and before the fiscal years and the accounts the
+  // lines take a KEY SHARE on (slot 13).
+  const uniqueCostCenterIds = [...new Set(entries.flatMap((entry) => entry.costCenterId ? [entry.costCenterId] : []))].sort()
+  if (uniqueCostCenterIds.length > 0) {
+    await tx
+      .select({ id: costCenters.id })
+      .from(costCenters)
+      .where(and(
+        eq(costCenters.tenantId, tenantId),
+        inArray(costCenters.id, uniqueCostCenterIds),
+      ))
+      .orderBy(costCenters.id)
+      .for('key share')
+  }
   await acquireGLLocks(tx, plan, tenantId)
 
   // The state of the fiscal year is read on the locked row.
@@ -1073,6 +1123,9 @@ export async function lockGLAccounts(
 ): Promise<void> {
   const ids = [...new Set(accountIds.filter((id): id is string => Boolean(id)))].sort()
   if (ids.length === 0) return
+  // The row of the usage of the company comes before the accounts (slot 12
+  // before slot 13 of docs/pospay/LOCK_ORDER.md).
+  await lockTenantUsageForGL(tx, tenantId)
   const identifiers = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)
   await exactRowsOf<{ id: string }>(
     tx,
@@ -1127,6 +1180,10 @@ export async function createExactGLEntries(
   if (debitTotal !== creditTotal) {
     throw new Error('The exact voucher is not balanced: the debits and the credits differ')
   }
+
+  // The row of the usage of the company comes before the year and before the
+  // accounts (slot 12 before slot 13 of docs/pospay/LOCK_ORDER.md).
+  await lockTenantUsageForGL(tx, tenantId)
 
   // The fiscal period belongs to the company of the voucher, is open and covers
   // the date. The row is LOCKED until the commit of the transaction: an

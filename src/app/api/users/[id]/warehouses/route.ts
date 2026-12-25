@@ -193,12 +193,46 @@ export async function PUT(
       const toAdd = warehouseIds.filter((id: string) => !currentWarehouseIds.includes(id))
       const toRemove = currentWarehouseIds.filter(id => !warehouseIds.includes(id))
 
+      const affectedWarehouseIds = [...new Set([...toAdd, ...toRemove].map((wid: string) => wid.toLowerCase()))]
+      if (affectedWarehouseIds.length > 0) {
+        // Station 0189: lock warehouses ordered by id FOR KEY SHARE before
+        // user_warehouses so parent-then-child order matches DELETE /api/warehouses/[id].
+        const lockedWarehouses = await db
+          .select({ id: warehouses.id })
+          .from(warehouses)
+          .where(and(
+            eq(warehouses.tenantId, session!.user.tenantId),
+            inArray(warehouses.id, affectedWarehouseIds),
+          ))
+          .orderBy(warehouses.id)
+          .for('key share')
+        const lockedWarehouseIds = new Set(lockedWarehouses.map((w) => w.id.toLowerCase()))
+        if (toAdd.some((wid: string) => !lockedWarehouseIds.has(wid.toLowerCase()))) {
+          return NextResponse.json({ error: 'One or more warehouses not found' }, { status: 400 })
+        }
+      }
+
       // Remove old assignments
       if (toRemove.length > 0) {
+        // Station 0189: lock user_warehouses ordered by id before removal so
+        // row-lock order matches DELETE /api/warehouses/[id] even when multiple
+        // rows exist for the same (user_id, warehouse_id) pair.
+        await db
+          .select({ id: userWarehouses.id })
+          .from(userWarehouses)
+          .where(and(
+            eq(userWarehouses.tenantId, session!.user.tenantId),
+            eq(userWarehouses.userId, userId),
+            inArray(userWarehouses.warehouseId, toRemove),
+          ))
+          .orderBy(userWarehouses.id)
+          .for('update')
+
         await db.delete(userWarehouses)
           .where(and(
+            eq(userWarehouses.tenantId, session!.user.tenantId),
             eq(userWarehouses.userId, userId),
-            inArray(userWarehouses.warehouseId, toRemove)
+            inArray(userWarehouses.warehouseId, toRemove),
           ))
       }
 

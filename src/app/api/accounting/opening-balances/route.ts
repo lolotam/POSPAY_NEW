@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { glEntries, chartOfAccounts, customers, suppliers, items, accountingSettings, warehouseStock, fiscalYears } from '@/lib/db/schema'
+import { glEntries, chartOfAccounts, customers, suppliers, items, accountingSettings, warehouseStock, fiscalYears, tenants } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, readMoneyAmount, validateDoubleEntry, type GLEntryInput } from '@/lib/accounting/gl'
@@ -334,6 +334,16 @@ export async function POST(request: NextRequest) {
         // Get fiscal year from settings
         const fiscalYearId = settings.currentFiscalYearId || null
 
+        // Station 0189: lock tenants FOR KEY SHARE before createGLEntries takes
+        // tenant_usage (slot 12), matching company deletion (tenants FOR UPDATE
+        // -> child tables -> tenant_usage).
+        await db
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
         // Create opening GL entries
         const insertedIds = await createGLEntries(db, {
           tenantId,
@@ -417,6 +427,16 @@ export async function POST(request: NextRequest) {
         .limit(1)
 
       const fiscalYearId = settings?.currentFiscalYearId || null
+
+      // Station 0189: lock tenants FOR KEY SHARE before createGLEntries takes
+      // tenant_usage (slot 12), matching company deletion (tenants FOR UPDATE
+      // -> child tables -> tenant_usage).
+      await db
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
 
       // Create opening GL entries
       const insertedIds = await createGLEntries(db, {

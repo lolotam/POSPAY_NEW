@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
-import { budgets, budgetItems, fiscalYears, costCenters } from '@/lib/db/schema'
+import { budgets, budgetItems, fiscalYears, costCenters, tenants } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc } from 'drizzle-orm'
 import { toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { readMoneyAmount } from '@/lib/accounting/gl'
+import { lockTenantUsageForGL, readMoneyAmount } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -127,12 +127,25 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Station 0189: lock tenants FOR KEY SHARE unconditionally before
+      // cost_centers and tenant_usage (slot 12), matching company deletion
+      // (tenants FOR UPDATE -> child tables -> tenant_usage).
+      await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .for('key share')
+        .limit(1)
+
       // Validate cost center if provided
+      // Station 0189: cost_centers -> tenant_usage: the KEY SHARE on the cost
+      // center is taken before the usage row (slot 12) is.
       if (costCenterId) {
         const cc = await tx
           .select({ id: costCenters.id })
           .from(costCenters)
           .where(eq(costCenters.id, costCenterId))
+          .for('key share')
           .limit(1)
 
         if (cc.length === 0) {
@@ -142,6 +155,15 @@ export async function POST(request: NextRequest) {
           )
         }
       }
+
+      // Station 0189: the row of the usage of the company comes BEFORE the
+      // budget (slot 12 of docs/pospay/LOCK_ORDER.md). The inserts below take
+      // a KEY SHARE on `fiscal_years` and on `chart_of_accounts` through their
+      // foreign keys (slot 13) BEFORE the trigger of the storage updates
+      // `tenant_usage`, so a writer of the ledger that held the row of the
+      // usage and asked for the year met these inserts in the opposite order
+      // (40P01).
+      await lockTenantUsageForGL(tx, tenantId)
 
       // Create budget
       const [newBudget] = await tx.insert(budgets).values({

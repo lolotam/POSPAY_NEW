@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { journalEntries } from '@/lib/db/schema'
+import { journalEntries, tenants } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
@@ -42,11 +42,25 @@ export async function POST(
       const { cancellationReason } = parsed.data
 
       const result = await db.transaction(async (tx) => {
+        // Station 0189: lock tenants FOR KEY SHARE before journal_entries
+        // (FOR NO KEY UPDATE) and GL reversal, matching company deletion
+        // (tenants FOR UPDATE -> child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
+        // Station 0189: cancel writes non-key columns only, so NO KEY UPDATE
+        // still serializes with the other writers of the row, and stays
+        // compatible with the RI_FKey_noaction_del check (FOR KEY SHARE) of
+        // DELETE fiscal-years/[id].
         const [entry] = await tx
           .select()
           .from(journalEntries)
           .where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id)))
-          .for('update')
+          .for('no key update')
 
         if (!entry) throw new Error('NOT_FOUND')
         if (entry.status !== 'submitted') throw new Error('INVALID_STATUS')

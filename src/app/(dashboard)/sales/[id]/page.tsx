@@ -6,6 +6,8 @@ import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
 import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
+import { useResolvedPermission } from '@/hooks/usePermission'
+import { DocumentReturnModal } from '@/components/uom/DocumentReturnModal'
 import { compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyText, toAmountText } from '@/lib/utils/money-values'
 import {
@@ -273,6 +275,8 @@ export default function SalesInvoiceDetailPage() {
   const errorText = useTranslations('errors')
   const tCheckout = useTranslations('posCheckout')
   const splitText=useTranslations('pos.billSplit')
+  const tReturn = useTranslations('pos.returnUnitSelector')
+  const canProcessReturns = useResolvedPermission('processReturns')
   // Station 2.7d: the dates of the invoice are read through the shared
   // formatting layer.
   const formatting = useFormatting()
@@ -326,6 +330,7 @@ export default function SalesInvoiceDetailPage() {
   // Modals
   const [showVoidModal, setShowVoidModal] = useState(false)
   const [showReceiptPreview, setShowReceiptPreview] = useState(false)
+  const [showReturnSelector, setShowReturnSelector] = useState(false)
   const [showItemModal, setShowItemModal] = useState(false)
   const [showCreateConfirm, setShowCreateConfirm] = useState(false)
   const [showCustomerModal, setShowCustomerModal] = useState(false)
@@ -1292,6 +1297,18 @@ export default function SalesInvoiceDetailPage() {
           {sale.restaurantBillPartId&&!sale.isReturn&&<OrderReceipt saleId={sale.id} fresh={false}/>}
           {sale.restaurantBillPartId&&sale.isReturn&&sale.returnAgainst&&
             <Link data-testid="original-link" className="inline-flex min-h-11 min-w-11 items-center underline" href={(tenantSlug?'/c/'+tenantSlug:'')+'/sales/'+sale.returnAgainst}>{splitText('originalInvoice')}</Link>}
+          {!isVoid && !sale.isReturn && canProcessReturns && (
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="sale-open-return-selector"
+              onClick={() => setShowReturnSelector(true)}
+              className="min-h-[44px] xl:min-h-0"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              {tReturn('openSaleReturnPreview')}
+            </Button>
+          )}
           {sale.restaurantBillPartId&&!sale.isReturn&&sale.returns?.map(row=>row.invoiceNo&&
             <Link data-testid="return-link" key={row.id} className="inline-flex min-h-11 min-w-11 items-center underline" href={(tenantSlug?'/c/'+tenantSlug:'')+'/sales/'+row.id}>
               {splitText('returnInvoice')} <bdi>{row.invoiceNo}</bdi></Link>)}
@@ -1750,6 +1767,19 @@ export default function SalesInvoiceDetailPage() {
         itemName={t('salesInvoice.voidInvoiceItem', { invoiceNo: sale.invoiceNo })}
         processing={processing}
         documentType="sales_invoice"
+      />
+
+      <DocumentReturnModal
+        kind="sale"
+        documentId={sale.id}
+        documentNo={sale.invoiceNo}
+        currency={currency}
+        isOpen={showReturnSelector}
+        onClose={() => setShowReturnSelector(false)}
+        onDocumentRefreshed={async () => {
+          await fetchSale()
+          await fetchRefunds()
+        }}
       />
 
     </div>

@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { arePermissionOverridesUnavailable, getEffectivePermissions } from '@/lib/auth/roles'
-import { canRoleHandleOrderType, orderTypeAccess } from '@/lib/pos/restaurant-order-type-access'
+import {
+  arePermissionOverridesUnavailable,
+  getEffectivePermissions,
+  sessionEffectiveRole,
+} from '@/lib/auth/roles'
+import {
+  canRoleHandleOrderType,
+  canRoleRecordRestaurantPickup,
+  orderTypeAccess,
+} from '@/lib/pos/restaurant-order-type-access'
 import { deliveryCapabilities } from '@/lib/pos/delivery/access'
 import { logError } from '@/lib/ai/error-logger'
 
@@ -35,6 +43,17 @@ export async function GET() {
     // never grants a configuration or exception control the route refuses.
     const capabilities = deliveryCapabilities(session)
 
+    // O1: the pickup is a derived capability of the effective role and the
+    // effective permission, never a new configurable permission. The role is
+    // the effective one (the base role of a custom role), not the role of the
+    // membership, and the permission comes from the same effective map the
+    // screen receives, so a withdrawn takeRestaurantOrders closes the pickup
+    // while manageRestaurantOrders stays untouched.
+    const canRecordRestaurantPickup = canRoleRecordRestaurantPickup(
+      sessionEffectiveRole(session),
+      permissions.takeRestaurantOrders === true,
+    )
+
     return NextResponse.json({
       permissions,
       allowedOrderTypes: access.types,
@@ -42,6 +61,7 @@ export async function GET() {
       // allow-list of the role, not by takeRestaurantOrders: a station role
       // without the order taking still dispatches its driver.
       canDispatchDelivery: canRoleHandleOrderType(session, 'delivery'),
+      canRecordRestaurantPickup,
       canConfigureDelivery: capabilities.canConfigureDelivery,
       canOverrideDelivery: capabilities.canOverrideDelivery,
     })

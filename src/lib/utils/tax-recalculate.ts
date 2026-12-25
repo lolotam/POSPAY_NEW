@@ -68,6 +68,12 @@ export interface RecalculateOptions {
   type: 'sales' | 'purchase'
   /** Transaction-level template override ID (takes priority over item + default) */
   transactionTaxTemplateId?: string | null
+  /**
+   * Caller-supplied default template ID from an already-read or locked
+   * `accounting_settings` snapshot. When provided (including `null`), skips
+   * re-querying `accounting_settings` while preserving item-level template priority.
+   */
+  defaultTaxTemplateId?: string | null
   /** Customer or supplier tax exempt flag */
   taxExempt?: boolean
 }
@@ -131,12 +137,14 @@ export async function recalculateDocumentTax(
   // 1. Resolve transaction-level template (if specified)
   const txTemplate = await resolveTransactionTaxTemplate(db, transactionTaxTemplateId, tenantId)
 
-  // 2. Resolve default template based on document type
+  // 2. Resolve default template based on document type (or caller-supplied snapshot)
   const defaultTemplate = txTemplate
     ? null // If transaction template is set, no need for default
-    : type === 'purchase'
-      ? await getDefaultPurchaseTaxTemplate(db, tenantId)
-      : await getDefaultTaxTemplate(db, tenantId)
+    : options.defaultTaxTemplateId !== undefined
+      ? await resolveTransactionTaxTemplate(db, options.defaultTaxTemplateId, tenantId)
+      : type === 'purchase'
+        ? await getDefaultPurchaseTaxTemplate(db, tenantId)
+        : await getDefaultTaxTemplate(db, tenantId)
 
   // 3. Batch-resolve item-level templates (only if no transaction override)
   const itemIds = txTemplate

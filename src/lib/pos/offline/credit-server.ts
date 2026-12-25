@@ -50,16 +50,18 @@ export async function assign(c:Context,request:Request,deviceId:string,input:z.i
       !validCap(currency,amount)||compareMoney(amount,'0',currency)<=0))return fail(422)
     const total=sumMoney([...amounts.values()],currency)
     if(compareMoney(total,deviceCap,currency)>0)return fail(409,'DEVICE_CAP_EXCEEDED')
-    const buyers=await db.select({id:customers.id,limit:customers.creditLimit}).from(customers)
+    const buyers=await db.select({id:customers.id,limit:customers.creditLimit,status:customers.blockStatus}).from(customers)
       .where(and(eq(customers.tenantId,tenantId),inArray(customers.id,[...amounts.keys()]),isNull(customers.archivedAt)))
       .orderBy(customers.id).for('update')
     if(buyers.length!==amounts.size)return fail(409,'CUSTOMER_ARCHIVED')
     const generationId=randomUUID()
     const rows=[]
-    for(const {id,limit} of buyers){
+    for(const {id,limit,status} of buyers){
+      if(status==='full')return fail(409,'CUSTOMER_FULLY_BLOCKED')
+      if(status==='credit_only')return fail(409,'CUSTOMER_CREDIT_BLOCKED')
       const amount=amounts.get(id)!
       const room=await creditCapacity(db,{tenantId,customerId:id,currency,limit,increase:amount,mode:'allocation'})
-      if(!room||compareMoney(addMoney(room.reserved,amount,currency),customerCap,currency)>0)
+      if(!room||room.remaining===null||compareMoney(addMoney(room.reserved,amount,currency),customerCap,currency)>0)
         return fail(409,'CREDIT_LIMIT_EXCEEDED')
       const available=addMoney(room.remaining,room.reserved,currency)
       rows.push({tenantId,deviceId,branchId,generationId,grantId:grant.id,customerId:id,currency,

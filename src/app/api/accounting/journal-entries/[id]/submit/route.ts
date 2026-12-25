@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { journalEntries, journalEntryItems, accountingSettings } from '@/lib/db/schema'
+import { journalEntries, journalEntryItems, accountingSettings, tenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
@@ -42,8 +42,22 @@ export async function POST(
       const currency = await getTenantCurrency(db, tenantId)
 
       const result = await db.transaction(async (tx) => {
+        // Station 0189: lock tenants FOR KEY SHARE before journal_entries
+        // (FOR NO KEY UPDATE) and GL posting (tenant_usage -> gl_entries FK),
+        // matching company deletion (tenants FOR UPDATE -> child tables -> tenant_usage).
+        await tx
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .for('key share')
+          .limit(1)
+
         // Lock journal entry row to prevent double submit
-        const [lockedEntry] = await tx.select().from(journalEntries).where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id))).for('update')
+        // Station 0189: submit writes non-key columns only, so NO KEY UPDATE
+        // still serializes with the other writers of the row, and stays
+        // compatible with the RI_FKey_noaction_del check (FOR KEY SHARE) of
+        // DELETE fiscal-years/[id].
+        const [lockedEntry] = await tx.select().from(journalEntries).where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id))).for('no key update')
         // Get items separately
         const entryItems = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.journalEntryId, id)))
         const entry = lockedEntry ? { ...lockedEntry, items: entryItems } : null

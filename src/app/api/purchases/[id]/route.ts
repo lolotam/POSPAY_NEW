@@ -3,6 +3,7 @@ import { costCenters } from '@/lib/db/schema'
 import { postStock, prepareStock, reversePurchaseStock, reverseSupplierReturnStock, supplierCosts } from '@/lib/uom/purchase-stock'
 import { progress, sources } from '@/lib/uom/receiving'
 import { basis, check } from '@/lib/uom/cost'
+import { uomError } from '@/lib/uom/errors'
 import { commercial, totals, historical, parents, purchaseTransaction, uomErrorResponse } from '@/lib/uom/purchase'
 import { getTableColumns } from 'drizzle-orm'
 import { NextRequest, NextResponse } from 'next/server'
@@ -38,7 +39,7 @@ export async function GET(
   try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const id = paramsParsed.data.id.toLowerCase()
 
   const result = await withAuthTenant(async (session, db) => {
     const { tenantId } = session.user
@@ -128,8 +129,65 @@ export async function GET(
       .leftJoin(users, and(eq(purchasePayments.createdBy, users.id), eq(users.tenantId, tenantId)))
       .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, tenantId)))
 
+    // Supplier returns posted against this purchase, with their lines.
+    const returnHeaders = await db
+      .select({
+        id: purchases.id,
+        purchaseNo: purchases.purchaseNo,
+        status: purchases.status,
+        total: purchases.total,
+      })
+      .from(purchases)
+      .where(and(
+        eq(purchases.tenantId, tenantId),
+        eq(purchases.returnAgainst, id),
+        eq(purchases.isReturn, true),
+        ne(purchases.status, 'cancelled'),
+      ))
+      .orderBy(asc(purchases.createdAt))
+
+    const returnLines: Array<{
+      id: string
+      purchaseId: string
+      originalPurchaseItemId: string | null
+      itemId: string | null
+      quantity: string
+      baseQuantity: string | null
+      unitCode: string | null
+      total: string
+    }> = returnHeaders.length > 0
+      ? await db
+        .select({
+          id: purchaseItems.id,
+          purchaseId: purchaseItems.purchaseId,
+          originalPurchaseItemId: purchaseItems.originalPurchaseItemId,
+          itemId: purchaseItems.itemId,
+          quantity: purchaseItems.quantity,
+          baseQuantity: purchaseItems.baseQuantity,
+          unitCode: purchaseItems.unitCode,
+          total: purchaseItems.total,
+        })
+        .from(purchaseItems)
+        .where(and(
+          eq(purchaseItems.tenantId, tenantId),
+          inArray(purchaseItems.purchaseId, returnHeaders.map((row) => row.id)),
+        ))
+      : []
+
+    const linesByPurchase = new Map<string, typeof returnLines>()
+    for (const line of returnLines) {
+      const key = line.purchaseId.toLowerCase()
+      const bucket = linesByPurchase.get(key)
+      if (bucket) bucket.push(line)
+      else linesByPurchase.set(key, [line])
+    }
+    const returns = returnHeaders.map((header) => ({
+      ...header,
+      items: linesByPurchase.get(header.id.toLowerCase()) ?? [],
+    }))
+
     const currencyCode = await getTenantCurrency(db, tenantId)
-    return { data: { ...purchase, items, payments, currencyCode } }
+    return { data: { ...purchase, items, payments, returns, currencyCode } }
   })
 
   if (!result) {
@@ -158,7 +216,7 @@ export async function PUT(
   try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const id = paramsParsed.data.id.toLowerCase()
 
   const parsed = await validateBody(request, updatePurchaseSchema)
   if (!parsed.success) return parsed.response
@@ -368,7 +426,7 @@ export async function PUT(
       if (
         currentPurchase
         && ((currentPurchase.isReturn ?? false) !== (probe.isReturn ?? false)
-          || (currentPurchase.returnAgainst ?? null) !== (probe.returnAgainst ?? null))
+          || (currentPurchase.returnAgainst ?? null)?.toLowerCase() !== (probe.returnAgainst ?? null)?.toLowerCase())
       ) {
         return { error: NextResponse.json({
           error: 'This purchase was changed by another user. Please refresh and try again.',
@@ -378,6 +436,16 @@ export async function PUT(
 
       if (!currentPurchase) {
         return { error: NextResponse.json({ error: 'Purchase not found' }, { status: 404 }) }
+      }
+
+      if (
+        !currentPurchase.isReturn
+        && (currentPurchase.purchaseOrderId ?? null)?.toLowerCase() !== (probe.purchaseOrderId ?? null)?.toLowerCase()
+      ) {
+        return { error: NextResponse.json({
+          error: 'This purchase was changed by another user. Please refresh and try again.',
+          code: 'CONFLICT',
+        }, { status: 409 }) }
       }
 
       if (currentPurchase.status === 'cancelled') {
@@ -467,7 +535,7 @@ export async function PUT(
         ) {
           return conflictResponse()
         }
-        if ((currentPurchase.purchaseOrderId ?? null) !== (probe.purchaseOrderId ?? null)) {
+        if ((currentPurchase.purchaseOrderId ?? null)?.toLowerCase() !== (probe.purchaseOrderId ?? null)?.toLowerCase()) {
           return conflictResponse()
         }
         const originalItems = await tx
@@ -564,7 +632,7 @@ export async function PUT(
         || line.stockPosted !== null || line.purchaseReceiptItemId != null
       )
 
-      if (isStructured) {
+      if (!currentPurchase.isReturn) {
         const [activeReturn] = await tx
           .select({ id: purchases.id })
           .from(purchases)
@@ -573,6 +641,7 @@ export async function PUT(
             eq(purchases.returnAgainst, id),
             ne(purchases.status, 'cancelled'),
           ))
+          .orderBy(asc(purchases.id))
           .limit(1)
           .for('update')
         if (activeReturn) {
@@ -714,22 +783,38 @@ export async function PUT(
           )
         }
       } else if (isStructured) {
-        if (existingMovements.length > 0 && currentPurchase.warehouseId) {
+        const lineIds = purchaseItemsList.map((line) => line.id)
+        const linkedMovementScope = lineIds.length > 0
+          ? or(
+              and(eq(stockMovements.referenceType, 'purchase'), eq(stockMovements.referenceId, id)),
+              inArray(stockMovements.purchaseItemId, lineIds),
+            )
+          : and(eq(stockMovements.referenceType, 'purchase'), eq(stockMovements.referenceId, id))
+        if (currentPurchase.status === 'draft') {
+          const [movement] = await tx
+            .select({ id: stockMovements.id })
+            .from(stockMovements)
+            .where(and(
+              eq(stockMovements.tenantId, session.user.tenantId),
+              linkedMovementScope,
+            ))
+            .limit(1)
+          if (purchaseItemsList.some((line) => line.stockPosted === true) || movement) {
+            throw uomError('UOM_SNAPSHOT_INVALID', 'A draft purchase carries stock posting evidence')
+          }
+        } else {
           const warehouseId = currentPurchase.warehouseId
           const branchId = cancellationBranchId ?? currentPurchase.branchId
-          const stockLines = purchaseItemsList.flatMap((line) => {
-            if (line.itemId == null || line.stockPosted === false) return []
-            return [{
-              id: line.id,
-              itemId: line.itemId,
-              quantity: line.quantity,
-              baseQuantity: line.baseQuantity,
-              unitPrice: line.unitPrice,
-              total: line.total,
-              allocatedComponents: line.allocatedComponents,
-              stockPosted: line.stockPosted,
-            }]
-          })
+          const stockLines = purchaseItemsList.map((line) => ({
+            id: line.id,
+            itemId: line.itemId,
+            quantity: line.quantity,
+            baseQuantity: line.baseQuantity,
+            unitPrice: line.unitPrice,
+            total: line.total,
+            allocatedComponents: line.allocatedComponents,
+            stockPosted: line.stockPosted,
+          }))
           await reversePurchaseStock(
             tx,
             scopeOf(session),
@@ -737,7 +822,7 @@ export async function PUT(
               tenantId: session.user.tenantId,
               branchId,
               warehouseId,
-              supplierId: currentPurchase.supplierId,
+              supplierId: warehouseId == null ? null : currentPurchase.supplierId,
             },
             stockLines,
             currentPurchase.id,
@@ -1604,7 +1689,7 @@ export async function DELETE(
   try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
+    const id = paramsParsed.data.id.toLowerCase()
 
   const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'managePurchases')

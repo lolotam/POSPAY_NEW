@@ -183,6 +183,15 @@ export default function DashboardPage() {
   const nav = useTranslations('nav.labels')
   const [hrOpen, setHrOpen] = useState(false)
   const links = useAttendanceNavigation(company, !!scope && hrOpen)
+  const hasDashboardAttendanceLink = Boolean(
+    links?.personal ||
+      links?.personalRoster ||
+      links?.management ||
+      links?.display ||
+      links?.settings ||
+      links?.correction ||
+      links?.past,
+  )
   const linkClass = 'inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-lg border px-4 font-medium'
 
   useEffect(() => {
@@ -202,7 +211,7 @@ export default function DashboardPage() {
           <CollapsiblePanel>
             <div className="flex flex-wrap items-center gap-2 py-2" aria-live="polite">
               {links === undefined ? attendance('loading') : !links ? attendance('service') :
-                !Object.values(links).some(Boolean) && attendance('access')}
+                !hasDashboardAttendanceLink && attendance('access')}
               {links?.personal && <Link className={linkClass} href={`/c/${slug}/attendance`}>{attendance('title')}</Link>}
               {(links?.personalRoster || links?.management) && <>
                 <Link className={linkClass} href={`/c/${slug}/attendance/roster`}>{nav('shiftRoster')}</Link>

@@ -459,12 +459,20 @@ export const vehicleSalesListSchema = paginatedSearchSchema.extend({
 })
 
 // POST /api/vehicle-sales
+const vehicleMoney = z.union([z.number().nonnegative(),z.string().regex(/^\d{1,11}(?:\.\d{1,3})?$/)])
 export const createVehicleSaleSchema = z.object({
   vehicleInventoryId: uuidSchema,
   customerId: optionalUuid,
-  askingPrice: z.coerce.number().positive('Asking price must be greater than zero'),
-  tradeInAllowance: z.coerce.number().min(0).default(0),
-  downPayment: z.coerce.number().min(0).default(0),
+  askingPrice: vehicleMoney,
+  total: vehicleMoney.optional(),
+  tradeInVehicleId: optionalUuid,
+  tradeInAllowance: vehicleMoney.default(0),
+  downPayment: vehicleMoney.default(0),
+  addOverpaymentToCredit: z.boolean().optional(),
+  tender: z.discriminatedUnion('method', [
+    z.object({ method:z.literal('cash'), amount:vehicleMoney, posOpeningEntryId:uuidSchema }).strict(),
+    z.object({ method:z.literal('bank_transfer'), amount:vehicleMoney, settlementId:z.string().trim().min(1) }).strict(),
+  ]).optional(),
   financingOptionId: optionalUuid,
   financeAmount: z.coerce.number().min(0).nullish(),
   monthlyPayment: z.coerce.number().min(0).nullish(),
@@ -476,7 +484,7 @@ export const createVehicleSaleSchema = z.object({
   warrantyMonths: z.coerce.number().int().min(0).nullish(),
   warrantyMileage: z.coerce.number().int().min(0).nullish(),
   warrantyPrice: z.coerce.number().min(0).nullish(),
-  taxAmount: z.coerce.number().min(0).default(0),
+  taxAmount: vehicleMoney.optional(),
   notes: z.string().max(5000).nullish(),
   deliveryDate: z.string().nullish(),
   deliveryNotes: z.string().max(5000).nullish(),
