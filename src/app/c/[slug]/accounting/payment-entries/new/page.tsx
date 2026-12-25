@@ -4,8 +4,11 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { compareMoney, hasExcessPrecision, isPositiveAmount, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
+import { compareMoney, hasExcessPrecision, isPositiveAmount, subMoney } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { computePaymentEntryDraftAmounts } from '@/lib/accounting/payment-entry-amounts'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { safeReturnPath } from '@/lib/navigation/safe-return-path'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -82,6 +85,7 @@ const disabledSelectClass =
 
 function NewPaymentEntryPageInner() {
   const t = useTranslations('accountingDocs')
+  const { describe: describeError } = useErrorDisplay()
   const router = useRouter()
   const searchParams = useSearchParams()
   const { tenantSlug } = useCompany()
@@ -397,13 +401,15 @@ function NewPaymentEntryPageInner() {
   const postedDeductions = deductions.filter((d) => isPositiveAmount(d.amount, currency))
   const deductionAmounts = postedDeductions.map((d) => d.amount)
   const allocatedAmounts = postedReferences.map((ref) => ref.allocatedAmount)
-  const totalAllocated = sumAmounts(allocatedAmounts, currency)
-  const unallocated = unallocatedPaymentAmount(
-    form.paidAmount,
+  const amounts = computePaymentEntryDraftAmounts({
+    paymentType: form.paymentType,
+    paidAmount: form.paidAmount,
     allocatedAmounts,
     deductionAmounts,
     currency,
-  )
+  })
+  const totalAllocated = amounts.totalAllocated
+  const unallocated = amounts.unallocated
   const unallocatedIsPositive = compareMoney(unallocated, '0', currency) > 0
 
   async function handleSave(andSubmit = false) {
@@ -428,8 +434,10 @@ function NewPaymentEntryPageInner() {
     try {
       const body = {
         ...form,
-        paidAmount: parseFloat(form.paidAmount),
-        receivedAmount: parseFloat(form.paidAmount),
+        paidAmount: amounts.paidAmountText,
+        ...(amounts.receivedAmountPayload !== undefined
+          ? { receivedAmount: amounts.receivedAmountPayload }
+          : {}),
         references: postedReferences,
         deductions: postedDeductions,
       }
@@ -462,7 +470,8 @@ function NewPaymentEntryPageInner() {
         router.push(andSubmit ? safeReturnPath(returnUrl, detailPath) : detailPath)
       } else {
         const err = await res.json()
-        toast.error(err.error || t('newPaymentEntry.createFailed'))
+        const descriptor = resolveErrorDescriptor(err)
+        toast.error(descriptor ? describeError(descriptor) : (err.error || t('newPaymentEntry.createFailed')))
       }
     } catch {
       toast.error(t('newPaymentEntry.createError'))
