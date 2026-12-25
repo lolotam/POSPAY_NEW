@@ -53,9 +53,9 @@ test.describe('Workflow — Payment Entries & Balance Verification', () => {
       test(`PAY-${type}-002: Create customer payment entry (Receive) with full details`, async () => {
         test.skip(!request, `${type} not set up`)
 
-        const cashAccountId = company.accounts.cash
+        const bankAccountId = company.accounts.bank
         const receivableAccountId = company.accounts.receivable
-        test.skip(!cashAccountId || !receivableAccountId, 'Missing account IDs')
+        test.skip(!bankAccountId || !receivableAccountId, 'Missing account IDs')
 
         const res = await request.post('/api/accounting/payment-entries', {
           data: {
@@ -65,13 +65,13 @@ test.describe('Workflow — Payment Entries & Balance Verification', () => {
             partyId: company.customers[0].id,
             partyName: company.customers[0].name,
             paidFromAccountId: receivableAccountId!,
-            paidToAccountId: cashAccountId!,
+            paidToAccountId: bankAccountId!,
             paidAmount: 5000,
             receivedAmount: 5000,
             referenceNo: `REC-${type.toUpperCase()}-${Date.now()}`,
             referenceDate: today(),
-            bankAccountId: company.bankAccountCash,
-            remarks: `Customer payment received from ${company.customers[0].name} — cash payment against outstanding invoices, receipt issued`,
+            bankAccountId: company.bankAccountBank,
+            remarks: `Customer payment received from ${company.customers[0].name} — bank transfer against outstanding invoices, receipt issued`,
           },
         })
         expect(res.ok(), `Create payment failed: ${await res.text()}`).toBeTruthy()
@@ -96,7 +96,7 @@ test.describe('Workflow — Payment Entries & Balance Verification', () => {
         updateCompanyState(type, { paymentEntries: company.paymentEntries })
       })
 
-      test(`PAY-${type}-004: Verify GL for customer payment (Dr Cash, Cr Receivable)`, async () => {
+      test(`PAY-${type}-004: Verify GL for customer payment (Dr Bank, Cr Receivable)`, async () => {
         test.skip(!request || !customerPaymentId, `${type} not set up`)
 
         const entries = await getGLEntries(request, { voucherId: customerPaymentId })
