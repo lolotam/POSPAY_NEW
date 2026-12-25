@@ -9,11 +9,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { heldSalesListSchema, createHeldSaleSchema } from '@/lib/validation/schemas/held-sales'
-import { toDbAmount } from '@/lib/money'
-import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
-import { branchIdOf, resolveBranch } from '@/lib/branches/operations'
+import { branchIdOf, lockBoundShift, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { heldSaleInsert } from '@/lib/branches/inserts'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
@@ -21,6 +19,14 @@ import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { validatePerformerShares } from '@/lib/sales/performers'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import {
+  buildHeldSaleCartSnapshots,
+  extractUomClient,
+  handleDeferredUnversionedHoldRequest,
+  heldSaleBodyOptions,
+} from '@/lib/uom/holds'
+import { uomErrorResponse } from '@/lib/uom/http'
 
 // GET all held sales for the tenant
 // Query params:
@@ -91,9 +97,25 @@ export async function POST(request: NextRequest) {
     // Resolve valid user ID (session.user.id may be accountId for stale JWTs)
     const userId = await resolveUserIdRequired(session)
 
-    const parsed = await validateBody(request, createHeldSaleSchema)
+    const deferredRefusal = await handleDeferredUnversionedHoldRequest(request, session)
+    if (deferredRefusal) return deferredRefusal
+
+    const parsed = await validateBody(request, createHeldSaleSchema, heldSaleBodyOptions)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, posOpeningEntryId } = parsed.data
+    const {
+      uomContractVersion,
+      customerId,
+      vehicleId,
+      cartItems,
+      subtotal,
+      notes,
+      customerName,
+      vehiclePlate,
+      vehicleDescription,
+      warehouseId,
+      expirationHours,
+      posOpeningEntryId,
+    } = parsed.data
 
     // Station 4.3: the shares of the performers of the lines of the hold are
     // checked before anything is written. The rule of the branch (who may
@@ -116,11 +138,6 @@ export async function POST(request: NextRequest) {
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
-      const normalizedCartItems = cartItems.map((item) => ({
-        ...item,
-        unitPrice: moneyText(toAmountText(item.unitPrice), currency),
-        total: moneyText(toAmountText(item.total), currency),
-      }))
       // Variables for denormalized fields
       let resolvedCustomerName = customerName
       let resolvedVehiclePlate = vehiclePlate
@@ -252,14 +269,33 @@ export async function POST(request: NextRequest) {
         // before the counter is written, so a refused request consumes no number.
         requireBranchAccess(scopeOf(session), holdBranchId)
 
+        if (posOpeningEntryId) {
+          await lockBoundShift(tx as unknown as TenantDb, session.user.tenantId, posOpeningEntryId)
+        }
+
         // B8 (fix round 4): the amount of a hold is money of its branch, so
         // the hold takes the SAME branch lock the close of a shift takes: a
         // close that confirmed a list of bills can never be followed by an
         // amount change it did not see.
         await lockBranchTableBills(tx, session.user.tenantId, holdBranchId)
 
-        // Generate hold number from per-tenant counter (safe under branch RLS, B26)
+        // Generate hold number (lock position 10) before item/unit locks (11a/11b);
+        // any UomError thrown by buildHeldSaleCartSnapshots rolls back the transaction,
+        // including the HOLD counter increment, so refused requests consume zero numbers.
         const holdNumber = await nextCounterNumber(tx, session.user.tenantId, 'HOLD')
+
+        const builtCart = await buildHeldSaleCartSnapshots(
+          tx as unknown as TenantDb,
+          extractUomClient(tx as unknown as TenantDb),
+          {
+            tenantId: session.user.tenantId,
+            currency,
+            uomContractVersion,
+            rawRoot: uomContractVersion === 1 ? { uomContractVersion: 1 } : {},
+            cartItems,
+            subtotal,
+          },
+        )
 
         const [newHeldSale] = await tx.insert(heldSales).values(heldSaleInsert({
           tenantId: session.user.tenantId,
@@ -275,8 +311,8 @@ export async function POST(request: NextRequest) {
           customerName: resolvedCustomerName || null,
           vehiclePlate: resolvedVehiclePlate || null,
           vehicleDescription: resolvedVehicleDescription || null,
-          cartItems: normalizedCartItems,
-          subtotal: toDbAmount(toAmountText(subtotal || 0), currency, { integerDigits: 11 }),
+          cartItems: builtCart.cartItems,
+          subtotal: builtCart.subtotal,
           notes: notes || null,
           heldBy: userId,
           expiresAt: expiresAt,
@@ -292,6 +328,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     })
   } catch (error) {
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
+
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.
     const hierarchyResponse = hierarchyErrorResponse(error)

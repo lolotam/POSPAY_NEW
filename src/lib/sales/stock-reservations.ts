@@ -54,6 +54,8 @@ export interface SaleStockReservationSnapshot {
   heldSnapshot: Map<string, number>
   /** The exact mill values of `snapshot`, for bigint quantity checks without floats. */
   snapshotMills: Map<string, bigint>
+  /** The exact mill values of `heldSnapshot`, for bigint hold-availability splits without floats or double reads. */
+  heldSnapshotMills: Map<string, bigint>
 }
 
 /**
@@ -168,5 +170,5 @@ export async function loadSaleStockReservations(
     snapshot.set(itemId, Number(mills) / 1000)
   }
 
-  return { snapshot, heldSnapshot, snapshotMills }
+  return { snapshot, heldSnapshot, snapshotMills, heldSnapshotMills: heldMills }
 }

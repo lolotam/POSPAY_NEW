@@ -9,8 +9,6 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { createHeldSaleSchema } from '@/lib/validation/schemas/held-sales'
-import { toDbAmount } from '@/lib/money'
-import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computeHoldExpiry, resolveHeldSaleReferences } from '@/lib/held-sales/references'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
@@ -23,6 +21,14 @@ import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope
 import { checkStaffAllowedInBranch, loadBranchStaff } from '@/lib/branches/staff'
 import { validatePerformerShares } from '@/lib/sales/performers'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import {
+  buildHeldSaleCartSnapshots,
+  extractUomClient,
+  handleDeferredUnversionedHoldRequest,
+  heldSaleBodyOptions,
+  parseHeldSaleCartItems,
+} from '@/lib/uom/holds'
+import { uomErrorResponse } from '@/lib/uom/http'
 
 // GET single held sale (for recall)
 export async function GET(
@@ -62,6 +68,8 @@ export async function GET(
         return NextResponse.json({ error: 'Held sale not found' }, { status: 404 })
       }
 
+      parseHeldSaleCartItems(visible.cartItems, { allowEmpty: true, strictLegacyQuantity: false })
+
       // Station 4.3: the people of the lines of the hold are checked against
       // the staff of the branch of the hold. The hold was taken before, and a
       // person may have left the branch since. The lines whose people are not
@@ -97,6 +105,9 @@ export async function GET(
       return NextResponse.json({ ...visible, performersInvalid: invalidPerformerLines })
     })
   } catch (error) {
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
@@ -125,9 +136,26 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-    const parsed = await validateBody(request, createHeldSaleSchema)
+    const deferredRefusal = await handleDeferredUnversionedHoldRequest(request, session)
+    if (deferredRefusal) return deferredRefusal
+
+    const parsed = await validateBody(request, createHeldSaleSchema, heldSaleBodyOptions)
     if (!parsed.success) return parsed.response
-    const { customerId, vehicleId, cartItems, subtotal, notes, customerName, vehiclePlate, vehicleDescription, warehouseId, expirationHours, heldSaleRevision, posOpeningEntryId } = parsed.data
+    const {
+      uomContractVersion,
+      customerId,
+      vehicleId,
+      cartItems,
+      subtotal,
+      notes,
+      customerName,
+      vehiclePlate,
+      vehicleDescription,
+      warehouseId,
+      expirationHours,
+      heldSaleRevision,
+      posOpeningEntryId,
+    } = parsed.data
 
     // Station 4.3: the shares of the performers of the lines of the hold are
     // checked before anything is written. The rule of the branch (who may
@@ -160,11 +188,6 @@ export async function PUT(
 
     return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
-      const normalizedCartItems = cartItems.map((item) => ({
-        ...item,
-        unitPrice: moneyText(toAmountText(item.unitPrice), currency),
-        total: moneyText(toAmountText(item.total), currency),
-      }))
 
       // The hold is locked and changed in one transaction (lock order: held sale ->
       // write): a failure keeps the original hold, so the stock of the old hold is
@@ -414,6 +437,19 @@ export async function PUT(
             }
           }
         }
+        const builtCart = await buildHeldSaleCartSnapshots(
+          tx as unknown as TenantDb,
+          extractUomClient(tx as unknown as TenantDb),
+          {
+            tenantId: session.user.tenantId,
+            currency,
+            uomContractVersion,
+            rawRoot: uomContractVersion === 1 ? { uomContractVersion: 1 } : {},
+            cartItems,
+            subtotal,
+          },
+        )
+
         // The hold number is kept: the hold of the cashier stays the same hold.
         // F7: the hold is held again, so its expiry is renewed with the policy of a
         // new hold: an expired hold that is held again is listed again.
@@ -430,8 +466,8 @@ export async function PUT(
             customerName: customerName || null,
             vehiclePlate: vehiclePlate || null,
             vehicleDescription: vehicleDescription || null,
-            cartItems: normalizedCartItems,
-            subtotal: toDbAmount(toAmountText(subtotal || 0), currency, { integerDigits: 11 }),
+            cartItems: builtCart.cartItems,
+            subtotal: builtCart.subtotal,
             notes: notes || null,
             expiresAt: computeHoldExpiry(expirationHours),
           })
@@ -469,6 +505,9 @@ export async function PUT(
       return NextResponse.json(updated.row)
     })
   } catch (error) {
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
+
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.
     const hierarchyResponse = hierarchyErrorResponse(error)

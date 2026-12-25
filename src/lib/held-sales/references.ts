@@ -7,10 +7,12 @@
  * `PUT /api/held-sales/[id]`, so a new hold and a re-held sale are checked the same way.
  */
 
-import { and, eq, type SQL } from 'drizzle-orm'
-import { customers, vehicles, warehouses } from '@/lib/db/schema'
+import { and, eq, inArray, type SQL } from 'drizzle-orm'
+import { customers, items, vehicles, warehouses } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
+import { uomError } from '@/lib/uom/errors'
+import { isValidUuid } from '@/lib/uom/snapshot'
 
 /** The expiration of a hold in hours, when the request asks for nothing else. */
 export const DEFAULT_EXPIRATION_HOURS = 24
@@ -122,4 +124,72 @@ export async function resolveHeldSaleReferences(
 export function computeHoldExpiry(expirationHours?: number | null, now: Date = new Date()): Date {
   const hours = expirationHours ?? DEFAULT_EXPIRATION_HOURS
   return new Date(now.getTime() + hours * 60 * 60 * 1000)
+}
+
+/** Item attributes required when validating held-sale lines against the tenant catalogue. */
+export interface HeldSaleItemReference {
+  id: string
+  name: string
+  sellingPrice: string
+  isActive: boolean
+  isWeighable: boolean
+  requiresWholeQuantity: boolean
+  trackSerialNumbers: boolean
+  trackStock: boolean
+}
+
+/**
+ * Validates that every held-sale item belongs to the tenant (and is active by default),
+ * returning a Map keyed by lowercased item id.
+ */
+export async function validateHeldSaleItemReferences(
+  db: TenantDb,
+  tenantId: string,
+  itemIds: readonly string[],
+  options: { requireActive?: boolean } = {},
+): Promise<Map<string, HeldSaleItemReference>> {
+  const requireActive = options.requireActive ?? true
+  const result = new Map<string, HeldSaleItemReference>()
+  if (itemIds.length === 0) return result
+  if (!isValidUuid(tenantId)) throw uomError('UOM_REFERENCE_INVALID')
+
+  const uniqueIds: string[] = []
+  const seen = new Set<string>()
+  for (const id of itemIds) {
+    if (!isValidUuid(id)) throw uomError('UOM_REFERENCE_INVALID')
+    const normalized = id.toLowerCase()
+    if (!seen.has(normalized)) {
+      seen.add(normalized)
+      uniqueIds.push(normalized)
+    }
+  }
+
+  const rows = await db
+    .select({
+      id: items.id,
+      name: items.name,
+      sellingPrice: items.sellingPrice,
+      isActive: items.isActive,
+      isWeighable: items.isWeighable,
+      requiresWholeQuantity: items.requiresWholeQuantity,
+      trackSerialNumbers: items.trackSerialNumbers,
+      trackStock: items.trackStock,
+    })
+    .from(items)
+    .where(and(
+      eq(items.tenantId, tenantId),
+      inArray(items.id, uniqueIds),
+    ))
+
+  for (const row of rows) {
+    result.set(row.id.toLowerCase(), row)
+  }
+
+  for (const id of uniqueIds) {
+    const row = result.get(id)
+    if (!row) throw uomError('UOM_REFERENCE_INVALID')
+    if (requireActive && !row.isActive) throw uomError('UOM_REFERENCE_INVALID')
+  }
+
+  return result
 }
