@@ -388,23 +388,445 @@ function sanitizeSlipFilenameSegment(slipNo: string): string {
   return cleaned.length > 0 ? cleaned : 'payslip'
 }
 
-function expectPdfTitleMetadata(buffer: Buffer, expectedTitle: string, label: string): void {
+function decodePdfStringBytes(bytes: Buffer): string {
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff && (bytes.length - 2) % 2 === 0) {
+    return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le')
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return bytes.subarray(3).toString('utf8')
+  }
+  return bytes.toString('latin1')
+}
+
+function isPdfWhitespace(ch: string | undefined): boolean {
+  return (
+    ch === ' ' ||
+    ch === '\t' ||
+    ch === '\r' ||
+    ch === '\n' ||
+    ch === '\f' ||
+    ch === '\0'
+  )
+}
+
+function isPdfDelimiter(ch: string | undefined): boolean {
+  return (
+    ch === '(' ||
+    ch === ')' ||
+    ch === '<' ||
+    ch === '>' ||
+    ch === '[' ||
+    ch === ']' ||
+    ch === '{' ||
+    ch === '}' ||
+    ch === '/' ||
+    ch === '%'
+  )
+}
+
+function skipPdfWhitespaceAndComments(raw: string, start: number): number {
+  let pos = start
+  while (pos < raw.length) {
+    const ch = raw[pos]
+    if (isPdfWhitespace(ch)) {
+      pos += 1
+      continue
+    }
+    if (ch === '%') {
+      while (pos < raw.length && raw[pos] !== '\r' && raw[pos] !== '\n') {
+        pos += 1
+      }
+      continue
+    }
+    break
+  }
+  return pos
+}
+
+function parsePdfLiteralString(
+  raw: string,
+  start: number,
+): { readonly bytes: Buffer; readonly nextPos: number } | null {
+  if (raw[start] !== '(') return null
+  let i = start + 1
+  let depth = 1
+  const out: number[] = []
+  while (i < raw.length) {
+    const ch = raw[i]
+    if (ch === '\\') {
+      const next = raw[i + 1]
+      if (next === undefined) {
+        return null
+      }
+      if (next === 'n') {
+        out.push(0x0a)
+        i += 2
+      } else if (next === 'r') {
+        out.push(0x0d)
+        i += 2
+      } else if (next === 't') {
+        out.push(0x09)
+        i += 2
+      } else if (next === 'b') {
+        out.push(0x08)
+        i += 2
+      } else if (next === 'f') {
+        out.push(0x0c)
+        i += 2
+      } else if (next === '(') {
+        out.push(0x28)
+        i += 2
+      } else if (next === ')') {
+        out.push(0x29)
+        i += 2
+      } else if (next === '\\') {
+        out.push(0x5c)
+        i += 2
+      } else if (next === '\r') {
+        i += raw[i + 2] === '\n' ? 3 : 2
+      } else if (next === '\n') {
+        i += 2
+      } else if (/^[0-7]$/.test(next)) {
+        const octMatch = /^[0-7]{1,3}/.exec(raw.slice(i + 1, i + 4))
+        const oct = octMatch ? octMatch[0] : next
+        out.push(parseInt(oct, 8) & 0xff)
+        i += 1 + oct.length
+      } else {
+        out.push(next.charCodeAt(0) & 0xff)
+        i += 2
+      }
+    } else if (ch === '(') {
+      depth += 1
+      out.push(0x28)
+      i += 1
+    } else if (ch === ')') {
+      depth -= 1
+      i += 1
+      if (depth === 0) {
+        return { bytes: Buffer.from(out), nextPos: i }
+      }
+      out.push(0x29)
+    } else {
+      out.push(raw.charCodeAt(i) & 0xff)
+      i += 1
+    }
+  }
+  return null
+}
+
+function parsePdfHexString(
+  raw: string,
+  start: number,
+): { readonly bytes: Buffer; readonly nextPos: number } | null {
+  if (raw[start] !== '<' || raw[start + 1] === '<') return null
+  const closeIdx = raw.indexOf('>', start + 1)
+  if (closeIdx === -1) return null
+  let hex = raw.slice(start + 1, closeIdx).replace(/[ \t\r\n\f\0]+/g, '')
+  if (!/^[0-9A-Fa-f]*$/.test(hex)) return null
+  if (hex.length % 2 === 1) {
+    hex += '0'
+  }
+  return { bytes: Buffer.from(hex, 'hex'), nextPos: closeIdx + 1 }
+}
+
+function readPdfSimpleToken(
+  raw: string,
+  start: number,
+): { readonly token: string; readonly nextPos: number } {
+  let pos = start
+  while (pos < raw.length) {
+    const ch = raw[pos]
+    if (isPdfWhitespace(ch) || isPdfDelimiter(ch)) break
+    pos += 1
+  }
+  return { token: raw.slice(start, pos), nextPos: pos }
+}
+
+function parsePdfIndirectRef(
+  raw: string,
+  start: number,
+  end?: number,
+): { readonly objNum: number; readonly gen: number; readonly nextPos: number } | null {
+  const nStart = skipPdfWhitespaceAndComments(raw, start)
+  const nTok = readPdfSimpleToken(raw, nStart)
+  if (!/^\d+$/.test(nTok.token)) return null
+  const gStart = skipPdfWhitespaceAndComments(raw, nTok.nextPos)
+  const gTok = readPdfSimpleToken(raw, gStart)
+  if (!/^\d+$/.test(gTok.token)) return null
+  const rStart = skipPdfWhitespaceAndComments(raw, gTok.nextPos)
+  const rTok = readPdfSimpleToken(raw, rStart)
+  if (rTok.token !== 'R') return null
+  if (end !== undefined && rTok.nextPos !== end) {
+    return null
+  }
+  return {
+    objNum: Number(nTok.token),
+    gen: Number(gTok.token),
+    nextPos: rTok.nextPos,
+  }
+}
+
+function skipPdfValue(raw: string, start: number, maxDepth = 16): number {
+  const pos = skipPdfWhitespaceAndComments(raw, start)
+  if (maxDepth <= 0 || pos >= raw.length) return -1
+  if (raw[pos] === '<' && raw[pos + 1] === '<') {
+    let cur = pos + 2
+    while (cur < raw.length) {
+      cur = skipPdfWhitespaceAndComments(raw, cur)
+      if (cur >= raw.length) return -1
+      if (raw[cur] === '>' && raw[cur + 1] === '>') return cur + 2
+      if (raw[cur] !== '/') return -1
+      const keyTok = readPdfSimpleToken(raw, cur + 1)
+      const valEnd = skipPdfValue(raw, keyTok.nextPos, maxDepth - 1)
+      if (valEnd <= keyTok.nextPos) return -1
+      cur = valEnd
+    }
+    return -1
+  }
+  if (raw[pos] === '<') {
+    const parsed = parsePdfHexString(raw, pos)
+    return parsed ? parsed.nextPos : -1
+  }
+  if (raw[pos] === '(') {
+    const parsed = parsePdfLiteralString(raw, pos)
+    return parsed ? parsed.nextPos : -1
+  }
+  if (raw[pos] === '[') {
+    let cur = pos + 1
+    while (cur < raw.length) {
+      cur = skipPdfWhitespaceAndComments(raw, cur)
+      if (cur >= raw.length) return -1
+      if (raw[cur] === ']') return cur + 1
+      const elemEnd = skipPdfValue(raw, cur, maxDepth - 1)
+      if (elemEnd <= cur) return -1
+      cur = elemEnd
+    }
+    return -1
+  }
+  if (raw[pos] === '/') {
+    return readPdfSimpleToken(raw, pos + 1).nextPos
+  }
+  const first = readPdfSimpleToken(raw, pos)
+  if (first.token === '') return -1
+  if (/^\d+$/.test(first.token)) {
+    const ref = parsePdfIndirectRef(raw, pos)
+    if (ref) return ref.nextPos
+  }
+  return first.nextPos
+}
+
+function readPdfDictEntry(
+  raw: string,
+  dictStart: number,
+  targetKey: string,
+): { readonly start: number; readonly end: number; readonly text: string } | null {
+  if (raw[dictStart] !== '<' || raw[dictStart + 1] !== '<') return null
+  let pos = dictStart + 2
+  while (pos < raw.length) {
+    pos = skipPdfWhitespaceAndComments(raw, pos)
+    if (pos >= raw.length) return null
+    if (raw[pos] === '>' && raw[pos + 1] === '>') return null
+    if (raw[pos] !== '/') return null
+    const keyTok = readPdfSimpleToken(raw, pos + 1)
+    const key = `/${keyTok.token}`
+    const valStart = skipPdfWhitespaceAndComments(raw, keyTok.nextPos)
+    const valEnd = skipPdfValue(raw, valStart)
+    if (valEnd <= valStart) return null
+    if (key === targetKey) {
+      return {
+        start: valStart,
+        end: valEnd,
+        text: raw.slice(valStart, valEnd).trim(),
+      }
+    }
+    pos = valEnd
+  }
+  return null
+}
+
+function findLastStartXrefOffset(raw: string): number {
+  let pos = 0
+  let lastOffset = -1
+  while (pos < raw.length) {
+    const idx = raw.indexOf('startxref', pos)
+    if (idx === -1) break
+    pos = idx + 9
+    const prev = idx === 0 ? ' ' : raw[idx - 1]
+    const next = raw[idx + 9]
+    if (!isPdfWhitespace(prev) && !isPdfDelimiter(prev)) continue
+    if (!isPdfWhitespace(next) && next !== '%') continue
+    const numStart = skipPdfWhitespaceAndComments(raw, idx + 9)
+    const numTok = readPdfSimpleToken(raw, numStart)
+    if (/^\d+$/.test(numTok.token)) {
+      lastOffset = Number(numTok.token)
+    }
+  }
+  return lastOffset
+}
+
+function parseXrefAndTrailer(
+  raw: string,
+): {
+  readonly offsets: Map<number, { readonly offset: number; readonly gen: number } | null>
+  readonly trailerDictStart: number
+} | null {
+  const startOffset = findLastStartXrefOffset(raw)
+  if (startOffset < 0) return null
+  const offsets = new Map<number, { readonly offset: number; readonly gen: number } | null>()
+  const visited = new Set<number>()
+  let trailerDictStart = -1
+  let curOffset: number | null = startOffset
+
+  for (let hop = 0; hop < 16 && curOffset !== null; hop += 1) {
+    if (curOffset < 0 || curOffset >= raw.length || visited.has(curOffset)) break
+    visited.add(curOffset)
+    let pos = skipPdfWhitespaceAndComments(raw, curOffset)
+    if (raw.slice(pos, pos + 4) !== 'xref') return null
+    const afterXref = raw[pos + 4]
+    if (afterXref !== undefined && !isPdfWhitespace(afterXref) && afterXref !== '%') {
+      return null
+    }
+    pos = skipPdfWhitespaceAndComments(raw, pos + 4)
+    curOffset = null
+
+    while (pos < raw.length) {
+      pos = skipPdfWhitespaceAndComments(raw, pos)
+      if (raw.slice(pos, pos + 7) === 'trailer') {
+        const afterTrailer = raw[pos + 7]
+        if (
+          afterTrailer === undefined ||
+          isPdfWhitespace(afterTrailer) ||
+          isPdfDelimiter(afterTrailer)
+        ) {
+          pos = skipPdfWhitespaceAndComments(raw, pos + 7)
+          if (raw[pos] !== '<' || raw[pos + 1] !== '<') return null
+          if (trailerDictStart === -1) {
+            trailerDictStart = pos
+          }
+          const prevEntry = readPdfDictEntry(raw, pos, '/Prev')
+          if (prevEntry && /^\d+$/.test(prevEntry.text)) {
+            curOffset = Number(prevEntry.text)
+          }
+          break
+        }
+      }
+      const firstObjTok = readPdfSimpleToken(raw, pos)
+      if (!/^\d+$/.test(firstObjTok.token)) return null
+      pos = skipPdfWhitespaceAndComments(raw, firstObjTok.nextPos)
+      const countTok = readPdfSimpleToken(raw, pos)
+      if (!/^\d+$/.test(countTok.token)) return null
+      pos = countTok.nextPos
+      const firstObj = Number(firstObjTok.token)
+      const count = Number(countTok.token)
+      for (let k = 0; k < count; k += 1) {
+        pos = skipPdfWhitespaceAndComments(raw, pos)
+        const offTok = readPdfSimpleToken(raw, pos)
+        if (!/^\d+$/.test(offTok.token)) return null
+        pos = skipPdfWhitespaceAndComments(raw, offTok.nextPos)
+        const genTok = readPdfSimpleToken(raw, pos)
+        if (!/^\d+$/.test(genTok.token)) return null
+        pos = skipPdfWhitespaceAndComments(raw, genTok.nextPos)
+        const flagTok = readPdfSimpleToken(raw, pos)
+        if (flagTok.token !== 'n' && flagTok.token !== 'f') return null
+        pos = flagTok.nextPos
+        const objNum = firstObj + k
+        if (!offsets.has(objNum)) {
+          offsets.set(
+            objNum,
+            flagTok.token === 'n'
+              ? { offset: Number(offTok.token), gen: Number(genTok.token) }
+              : null,
+          )
+        }
+      }
+    }
+  }
+
+  return trailerDictStart >= 0 ? { offsets, trailerDictStart } : null
+}
+
+function resolveIndirectObjectValueStart(
+  raw: string,
+  offsets: ReadonlyMap<number, { readonly offset: number; readonly gen: number } | null>,
+  objNum: number,
+  gen: number,
+): number {
+  const entry = offsets.get(objNum)
+  if (
+    entry === undefined ||
+    entry === null ||
+    entry.gen !== gen ||
+    entry.offset < 0 ||
+    entry.offset >= raw.length
+  ) {
+    return -1
+  }
+  let pos = skipPdfWhitespaceAndComments(raw, entry.offset)
+  const nTok = readPdfSimpleToken(raw, pos)
+  if (!/^\d+$/.test(nTok.token) || Number(nTok.token) !== objNum) return -1
+  pos = skipPdfWhitespaceAndComments(raw, nTok.nextPos)
+  const gTok = readPdfSimpleToken(raw, pos)
+  if (!/^\d+$/.test(gTok.token) || Number(gTok.token) !== gen) return -1
+  pos = skipPdfWhitespaceAndComments(raw, gTok.nextPos)
+  const objTok = readPdfSimpleToken(raw, pos)
+  if (objTok.token !== 'obj') return -1
+  return skipPdfWhitespaceAndComments(raw, objTok.nextPos)
+}
+
+function extractPdfInfoTitle(buffer: Buffer): string | null {
   const raw = buffer.toString('latin1')
-  expect(raw, `${label} PDF /Title metadata key`).toContain('/Title')
-  const upperRaw = raw.toUpperCase()
-  const utf16be = Buffer.from(expectedTitle, 'utf16le').swap16()
-  const utf16beHex = utf16be.toString('hex').toUpperCase()
-  const utf16Literal = utf16be.toString('latin1')
-  const isAscii = /^[\x20-\x7E]*$/.test(expectedTitle)
-  const hexWithBom = upperRaw.includes(`<FEFF${utf16beHex}>`)
-  const hexPlain = upperRaw.includes(`<${utf16beHex}>`)
-  const literalUtf16 = raw.includes(utf16Literal)
-  const asciiLiteral = isAscii && raw.includes(`(${expectedTitle})`)
-  const asciiHex = isAscii && upperRaw.includes(`<${Buffer.from(expectedTitle, 'latin1').toString('hex').toUpperCase()}>`)
+  const parsed = parseXrefAndTrailer(raw)
+  if (!parsed) return null
+  const infoEntry = readPdfDictEntry(raw, parsed.trailerDictStart, '/Info')
+  if (!infoEntry) return null
+
+  let infoDictStart = -1
+  if (raw[infoEntry.start] === '<' && raw[infoEntry.start + 1] === '<') {
+    infoDictStart = infoEntry.start
+  } else {
+    const infoRef = parsePdfIndirectRef(raw, infoEntry.start, infoEntry.end)
+    if (!infoRef) return null
+    infoDictStart = resolveIndirectObjectValueStart(
+      raw,
+      parsed.offsets,
+      infoRef.objNum,
+      infoRef.gen,
+    )
+  }
+  if (infoDictStart < 0 || raw[infoDictStart] !== '<' || raw[infoDictStart + 1] !== '<') {
+    return null
+  }
+
+  const titleEntry = readPdfDictEntry(raw, infoDictStart, '/Title')
+  if (!titleEntry) return null
+
+  let valPos = titleEntry.start
+  for (let hop = 0; hop < 4; hop += 1) {
+    valPos = skipPdfWhitespaceAndComments(raw, valPos)
+    const ref = parsePdfIndirectRef(raw, valPos, hop === 0 ? titleEntry.end : undefined)
+    if (!ref) break
+    valPos = resolveIndirectObjectValueStart(raw, parsed.offsets, ref.objNum, ref.gen)
+    if (valPos < 0) return null
+  }
+
+  valPos = skipPdfWhitespaceAndComments(raw, valPos)
+  if (raw[valPos] === '(') {
+    const literal = parsePdfLiteralString(raw, valPos)
+    return literal ? decodePdfStringBytes(literal.bytes) : null
+  }
+  if (raw[valPos] === '<' && raw[valPos + 1] !== '<') {
+    const hex = parsePdfHexString(raw, valPos)
+    return hex ? decodePdfStringBytes(hex.bytes) : null
+  }
+  return null
+}
+
+function expectPdfTitleMetadata(buffer: Buffer, expectedTitle: string, label: string): void {
+  const actualTitle = extractPdfInfoTitle(buffer)
   expect(
-    isAscii ? asciiLiteral || asciiHex || hexWithBom || hexPlain : hexWithBom || hexPlain || literalUtf16,
-    `${label} PDF title metadata must serialize "${expectedTitle}"`,
-  ).toBe(true)
+    actualTitle,
+    `${label} PDF /Info /Title metadata must serialize "${expectedTitle}"`,
+  ).toBe(expectedTitle)
 }
 
 function glNonZeroLines(
@@ -4925,8 +5347,10 @@ test.describe.serial('Salon Phase 4 Connected Closure (Item 22 / US5 T108)', () 
           layout.locale === 'ar'
             ? `من ${dates.prevMonthStart} إلى ${dates.prevMonthEnd}`
             : `${dates.prevMonthStart} to ${dates.prevMonthEnd}`
+        // Match the full localized period range so 032 salonPosting voucher numbers
+        // (e.g. PR-YYYY-MM-01) or processingDay <bdi> values never collide with prevMonthStart.
         const hrSlipPeriodBdi = hrSlipRoot.locator('bdi').filter({
-          hasText: dates.prevMonthStart,
+          hasText: hrSlipPeriodText,
         })
         await expect(hrSlipPeriodBdi).toHaveCount(1)
         await expect(hrSlipPeriodBdi).toHaveText(hrSlipPeriodText)
