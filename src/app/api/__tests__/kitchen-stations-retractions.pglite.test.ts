@@ -497,8 +497,9 @@ describe('kitchen station retractions and acknowledgements (T062 / US5)', () => 
     )
     expect(servedPortion.departure_reason).toBe('served')
     expect(servedPortion.left_screen_at).not.toBeNull()
-    const servedLeftAt = servedPortion.left_screen_at
-    if (!(servedLeftAt instanceof Date)) throw new Error('Expected served drinks left_screen_at')
+    const servedLeftAt = servedPortion.left_screen_at?.getTime()
+    expect(typeof servedLeftAt).toBe('number')
+    expect(Number.isFinite(servedLeftAt)).toBe(true)
     const originalStationName = servedPortion.station_name
     const originalStationNameAr = servedPortion.station_name_ar
     expect(originalStationName).toBe('Drinks')
@@ -528,7 +529,7 @@ describe('kitchen station retractions and acknowledgements (T062 / US5)', () => 
       'departed drinks portion',
     )
     expect(departedDrinks.departure_reason).toBe('served')
-    expect(departedDrinks.left_screen_at?.getTime()).toBe(servedLeftAt.getTime())
+    expect(departedDrinks.left_screen_at?.getTime()).toBe(servedLeftAt)
     expect(departedDrinks.station_name).toBe(originalStationName)
     expect(departedDrinks.station_name_ar).toBe(originalStationNameAr)
     const allocationAfterWithdraw = mustFind(
@@ -633,7 +634,7 @@ describe('kitchen station retractions and acknowledgements (T062 / US5)', () => 
       'final drinks portion',
     )
     expect(finalPortion.departure_reason).toBe('served')
-    expect(finalPortion.left_screen_at?.getTime()).toBe(servedLeftAt.getTime())
+    expect(finalPortion.left_screen_at?.getTime()).toBe(servedLeftAt)
     const finalAllocation = mustFind(
       finalRows.allocations,
       row => row.id === servedAllocation.id,

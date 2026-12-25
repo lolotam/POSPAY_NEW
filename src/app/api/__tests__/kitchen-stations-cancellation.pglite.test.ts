@@ -662,12 +662,21 @@ describe('kitchen station cancellations and protected guards (T061)', () => {
       items: [{ itemId: menu.burger.id, quantity: 1, unitPrice: '2.500' }],
     })
     const lineId = bill.items[0].id
-    await pg.query(
-      `update restaurant_orders
-          set split_mode = 'equal', split_currency = 'KWD', split_allocation_digest = $1
-        where tenant_id = $2 and id = $3`,
-      ['b'.repeat(64), f.a.tenantId, bill.id],
-    )
+    await pg.transaction(async (tx) => {
+      await tx.query(
+        `update restaurant_orders
+            set split_mode = 'equal', split_currency = 'KWD', split_allocation_digest = $1
+          where tenant_id = $2 and id = $3`,
+        ['b'.repeat(64), f.a.tenantId, bill.id],
+      )
+      await tx.query(
+        `insert into restaurant_bill_parts
+           (tenant_id, branch_id, order_id, part_no, mode, subtotal, discount_amount, tax_amount,
+            tax_breakdown, tip_amount, delivery_fee, total, created_by)
+         values ($1, $2, $3, 1, 'equal', '2.500', '0.000', '0.000', '[]'::jsonb, '0.000', '0.000', '2.500', $4)`,
+        [f.a.tenantId, menu.branch.branchId, bill.id, f.cashier],
+      )
+    })
     const beforeOrder = await orderRow(bill.id)
 
     const editRes = await updateLine(bill.id, lineId, {
