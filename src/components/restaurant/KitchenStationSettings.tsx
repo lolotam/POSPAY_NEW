@@ -2,11 +2,19 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@ui-sdk/react/alert-dialog'
 import { Input } from '@ui-sdk/react/input'
 import { useLocale, useTranslations } from 'next-intl'
 import { useKitchenStationPermissions } from '@/hooks/useKitchenStationPermissions'
 import type { AppMessages } from '@/i18n/messages'
-import type { StationConfig } from '@/lib/pos/kitchen-stations'
+import type { StationBlockingSummary, StationConfig } from '@/lib/pos/kitchen-stations'
 import type { StationEdit } from '@/lib/validation/schemas/kitchen-stations'
 
 const control = 'min-h-[44px] min-w-[44px] max-w-full whitespace-normal rounded-lg border border-pp-fg-muted px-3 disabled:opacity-60'
@@ -16,6 +24,21 @@ const codes: Extract<keyof AppMessages['errors']['codes'], `KITCHEN_${string}`>[
   'KITCHEN_STATION_FORBIDDEN', 'KITCHEN_STATION_NOT_FOUND', 'KITCHEN_STATION_CHANGED',
   'KITCHEN_STATION_ACTIVATION_DISABLED',
 ]
+
+type PendingImpact =
+  | { kind: 'deactivate'; revision: number; station: StationConfig['stations'][number] }
+  | { kind: 'disable'; revision: number }
+
+function isBlockingSummary(value: unknown): value is StationBlockingSummary {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return typeof row.stationId === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.nameAr === 'string' &&
+    typeof row.active === 'number' && Number.isFinite(row.active) &&
+    typeof row.notices === 'number' && Number.isFinite(row.notices) &&
+    typeof row.deliveries === 'number' && Number.isFinite(row.deliveries)
+}
 
 export function KitchenStationSettings({ branchId }: { branchId?: string }) {
   const { configure, pending } = useKitchenStationPermissions()
@@ -69,12 +92,14 @@ function BranchPicker() {
 function Panel({ id }: { id: string }) {
   const t = useTranslations('settings.kitchenStations')
   const errors = useTranslations('errors.codes')
+  const locale = useLocale()
   const [config, show] = useState<StationConfig>()
   const [page, go] = useState(0)
   const [attempt, reload] = useState(0)
   const [busy, saving] = useState(false)
   const [message, warn] = useState('')
   const [stale, conflict] = useState(false)
+  const [blocking, setBlocking] = useState<StationBlockingSummary[]>([])
   const pending = useRef<{ key: string; body: string } | null>(null)
   const url = '/api/branches/' + id + '/kitchen-stations?page=' + page
   useEffect(() => {
@@ -96,6 +121,7 @@ function Panel({ id }: { id: string }) {
   function reset(next: number) {
     pending.current = null
     warn('')
+    setBlocking([])
     show(undefined)
     conflict(false)
     go(next)
@@ -109,6 +135,7 @@ function Panel({ id }: { id: string }) {
     pending.current = { key, body }
     saving(true)
     warn('')
+    setBlocking([])
     try {
       const response = await fetch(url, { method: 'PUT', body, cache: 'no-store',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } })
@@ -118,10 +145,14 @@ function Panel({ id }: { id: string }) {
         const code = codes.find(key => key === data.code)
         conflict(code === 'KITCHEN_STATION_CHANGED')
         warn(code ? errors(code) : t('unavailable'))
+        setBlocking(response.status === 409 && data.code === 'KITCHEN_STATION_BUSY' && Array.isArray(data.blocking)
+          ? data.blocking.filter(isBlockingSummary)
+          : [])
         return
       }
       if (data.branchId !== id) throw Error()
       pending.current = null
+      setBlocking([])
       show(data)
     } catch {
       warn(t('unavailable'))
@@ -132,33 +163,56 @@ function Panel({ id }: { id: string }) {
 
   return <>
     {message && <p className="text-pp-danger" role="alert">{message}</p>}
+    {blocking.length > 0 && <div role="region" aria-label={t('blockingHeading')}
+      className="min-w-0 space-y-1 rounded-lg border border-pp-border p-3 [overflow-wrap:anywhere]">
+      <p className="font-semibold">{t('blockingHeading')}</p>
+      <ul className="space-y-1">
+        {blocking.map(row => <li key={row.stationId}>
+          <strong><bdi>{locale === 'ar' ? row.nameAr || row.name : row.name || row.nameAr}</bdi></strong>{' '}
+          <span>{t('busy', {
+            active: String(row.active), notices: String(row.notices), deliveries: String(row.deliveries),
+          })}</span>
+        </li>)}
+      </ul>
+    </div>}
     {!config && !message && <p role="status">{t('loading')}</p>}
     {(message || config) && <Button className={control} disabled={busy} onClick={() => reset(page)}>
       {t(config ? 'reload' : 'retry')}
     </Button>}
-    {config && <fieldset disabled={busy || stale} className="min-w-0 space-y-4">
-      <Editor key={config.revision} config={config} save={save}/>
-      <div className="flex flex-wrap gap-2">
-        {page > 0 && <Button className={control} onClick={() => reset(page - 1)}>{t('previous')}</Button>}
-        {config.more && <Button className={control} onClick={() => reset(page + 1)}>{t('next')}</Button>}
-      </div>
-    </fieldset>}
+    {config && <>
+      {typeof config.legacyActive === 'number' && config.legacyActive > 0 && (
+        <p role="status" className="text-sm text-pp-fg-muted">
+          {t('legacyActive', { count: String(config.legacyActive) })}
+        </p>
+      )}
+      <fieldset disabled={busy || stale} className="min-w-0 space-y-4">
+        <Editor key={config.revision} config={config} save={save}/>
+        <div className="flex flex-wrap gap-2">
+          {page > 0 && <Button className={control} onClick={() => reset(page - 1)}>{t('previous')}</Button>}
+          {config.more && <Button className={control} onClick={() => reset(page + 1)}>{t('next')}</Button>}
+        </div>
+      </fieldset>
+    </>}
   </>
 }
 
 function Editor({ config, save }: { config: StationConfig; save: (edit: StationEdit) => Promise<void> }) {
   const t = useTranslations('settings.kitchenStations')
+  const locale = useLocale()
   const [id, edit] = useState('')
   const [name, english] = useState('')
   const [nameAr, arabic] = useState('')
   const [subject, select] = useState('')
+  const [pendingImpact, setPendingImpact] = useState<PendingImpact | null>(null)
   const { enabled, stations, catalogue } = config
   const draft = !!(id || name || nameAr)
   const label = (station: StationConfig['stations'][number]) => station.name + ' / ' + station.nameAr
+  const stationLabel = (station: StationConfig['stations'][number]) =>
+    locale === 'ar' ? station.nameAr || station.name : station.name || station.nameAr
 
   return <>
     <Button disabled={draft || !enabled} className={control} aria-pressed={enabled}
-      onClick={() => { if (enabled) void save({ enabled: false }) }}>
+      onClick={() => { if (enabled) setPendingImpact({ kind: 'disable', revision: config.revision }) }}>
       {t(enabled ? 'disable' : 'enable')}
     </Button>
     {!enabled && <p role="status" className="text-sm text-pp-fg-muted">{t('activationDisabled')}</p>}
@@ -174,9 +228,10 @@ function Editor({ config, save }: { config: StationConfig; save: (edit: StationE
           english(s.name)
           arabic(s.nameAr)
         }}>{t('rename')}</Button>
-        {!s.isGeneral && <Button className={control} disabled={draft} onClick={() => save({
-          stations: [{ op: s.isActive ? 'deactivate' : 'activate', id: s.id }],
-        })}>{t(s.isActive ? 'deactivate' : 'activate')}</Button>}
+        {!s.isGeneral && <Button className={control} disabled={draft} onClick={() => {
+          if (s.isActive) setPendingImpact({ kind: 'deactivate', revision: config.revision, station: s })
+          else void save({ stations: [{ op: 'activate', id: s.id }] })
+        }}>{t(s.isActive ? 'deactivate' : 'activate')}</Button>}
       </div>
     </div>)}
     <div className="grid min-w-0 gap-2">
@@ -217,5 +272,36 @@ function Editor({ config, save }: { config: StationConfig; save: (edit: StationE
         </div>}
       </div>
     })}
+    {pendingImpact && (
+      <AlertDialog open onOpenChange={(next, details) => {
+        if (next) return
+        const current = pendingImpact
+        setPendingImpact(null)
+        if (details.returnValue !== 'confirm' || current.revision !== config.revision) return
+        if (current.kind === 'disable') void save({ enabled: false })
+        else void save({ stations: [{ op: 'deactivate', id: current.station.id }] })
+      }}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+          <AlertDialogTitle>
+            {t(pendingImpact.kind === 'deactivate' ? 'confirmDeactivateTitle' : 'confirmDisableTitle')}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {pendingImpact.kind === 'deactivate'
+              ? t('confirmDeactivateDescription', {
+                  station: stationLabel(pendingImpact.station),
+                  count: String(pendingImpact.station.impact),
+                  revision: String(pendingImpact.revision),
+                })
+              : t('confirmDisableDescription', { revision: String(pendingImpact.revision) })}
+          </AlertDialogDescription>
+          <AlertDialogClose className={control}>{t('confirmCancel')}</AlertDialogClose>
+          <AlertDialogClose className={control} value="confirm"
+            data-agent-confirm={t(pendingImpact.kind === 'deactivate' ? 'confirmDeactivateApply' : 'confirmDisableApply')}>
+            {t(pendingImpact.kind === 'deactivate' ? 'confirmDeactivateApply' : 'confirmDisableApply')}
+          </AlertDialogClose>
+        </AlertDialogContent>
+      </AlertDialog>
+    )}
   </>
 }

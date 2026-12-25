@@ -30,7 +30,16 @@
     "assign": "Assign {name}",
     "clear": "Clear assignment",
     "previous": "Previous page",
-    "next": "Next page"
+    "next": "Next page",
+    "confirmDeactivateTitle": "Confirm station deactivation",
+    "confirmDeactivateDescription": "Deactivate {station} (revision {revision})? {count} assignments will fall back to an active category destination or General for future orders. Existing submitted work keeps its original station.",
+    "confirmDeactivateApply": "Deactivate station",
+    "confirmDisableTitle": "Confirm disabling station routing",
+    "confirmDisableDescription": "Disable station routing for this branch (revision {revision})? Future orders will use the single kitchen, while historical station records remain accessible.",
+    "confirmDisableApply": "Disable routing",
+    "confirmCancel": "Cancel",
+    "blockingHeading": "Resolve blocking work before continuing",
+    "legacyActive": "Legacy single-kitchen batches still active · {count}. They remain visible under General without creating new tickets."
   },
   "salonWamd": {
     "title": "Salon Wamd mobile",

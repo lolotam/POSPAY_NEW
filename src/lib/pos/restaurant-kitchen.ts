@@ -218,7 +218,8 @@ export async function kitchenProjection(db: TenantDb, order: Bill, freeze = fals
 }
 
 export async function legacyGeneralForOrder(db: TenantDb, tenantId: string, scope: BranchScope, id: string) {
-  const [source] = await db.select({ order: restaurantOrders, stationId: kitchenStations.id })
+  const [source] = await db.select({ order: restaurantOrders, stationId: kitchenStations.id,
+    stationName: kitchenStations.name, stationNameAr: kitchenStations.nameAr })
     .from(restaurantOrders)
     .innerJoin(branches, and(eq(branches.tenantId, tenantId), eq(branches.id, restaurantOrders.branchId),
       eq(branches.kitchenStationsEnabled, true)))
@@ -235,7 +236,8 @@ export async function legacyGeneralForOrder(db: TenantDb, tenantId: string, scop
     const header = byId.get(batch.id)
     if (!header) return []
     const ticket = ticketState(order, batch)
-    return legacyGeneral(header, source.stationId, ticket.active, ticket.items)
+    return legacyGeneral(header, source.stationId, ticket.active, ticket.items,
+      { name: source.stationName, nameAr: source.stationNameAr })
   })
 }
 

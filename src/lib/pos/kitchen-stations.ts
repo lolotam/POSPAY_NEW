@@ -1,10 +1,13 @@
-import { and, asc, count, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import { NextResponse } from 'next/server'
 import { branchFilter, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import {
-  branches, categories, items, kitchenStations as stations, kitchenStationAssignments as links,
+  branches, categories, items, kitchenOrders, kitchenStations as stations, kitchenStationAssignments as links,
   kitchenStationPortions as portions, kitchenOrderItems as allocations, restaurantOrderItemVoids as notices,
+  restaurantOrders,
 } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+import { AbortWrite } from '@/lib/idempotency'
 import { branchOutputs } from '@/lib/print/branch-outputs'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { lockReferences, type TenantReference } from '@/lib/validation/tenant-references'
@@ -58,20 +61,55 @@ export async function discoverStations(db: TenantDb, state: State) {
   return { enabled: state.enabled, revision: state.revision, stations: active }
 }
 
+export type StationBlockingSummary = {
+  stationId: string
+  name: string
+  nameAr: string
+  active: number
+  notices: number
+  deliveries: number
+}
+
 async function impact(db: TenantDb, { tenantId, branchId }: State) {
   const scope = and(eq(portions.tenantId, tenantId), eq(portions.branchId, branchId))
   const work = await db.select({
     id: portions.stationId,
-    active: sql<number>`count(*) filter (where ${portions.leftScreenAt} is null)::int`,
+    active: sql<number>`count(*) filter (where ${portions.leftScreenAt} is null and ${restaurantOrders.status} <> 'cancelled')::int`,
     deliveries: sql<number>`count(*) filter (where ${portions.deliveryRequired})::int`,
-  }).from(portions).where(and(scope, or(isNull(portions.leftScreenAt), eq(portions.deliveryRequired, true))))
+  }).from(portions)
+    .innerJoin(restaurantOrders, and(eq(restaurantOrders.tenantId, tenantId),
+      eq(restaurantOrders.branchId, branchId), eq(restaurantOrders.id, portions.restaurantOrderId)))
+    .where(and(scope, or(
+      and(isNull(portions.leftScreenAt), ne(restaurantOrders.status, 'cancelled')),
+      eq(portions.deliveryRequired, true),
+    )))
     .groupBy(portions.stationId)
   const outstanding = await db.select({ id: portions.stationId, total: count() }).from(notices)
     .innerJoin(allocations, and(eq(allocations.tenantId, tenantId), eq(allocations.id, notices.kitchenOrderItemId)))
-    .innerJoin(portions, and(scope, eq(portions.id, allocations.stationPortionId)))
+    .innerJoin(portions, and(scope, eq(allocations.kitchenOrderId, portions.kitchenOrderId),
+      eq(portions.id, allocations.stationPortionId)))
     .where(and(eq(notices.tenantId, tenantId), eq(notices.branchId, branchId), isNull(notices.acknowledgedAt)))
     .groupBy(portions.stationId)
-  return { work: new Map(work.map(row => [row.id, row])), notices: new Map(outstanding.map(row => [row.id, row.total])) }
+  const [legacyRow] = await db.select({ total: count() }).from(kitchenOrders)
+    .innerJoin(restaurantOrders, and(eq(restaurantOrders.tenantId, tenantId),
+      eq(restaurantOrders.branchId, branchId), eq(restaurantOrders.id, kitchenOrders.restaurantOrderId)))
+    .where(and(
+      eq(kitchenOrders.tenantId, tenantId),
+      eq(kitchenOrders.routingVersion, 0),
+      isNull(kitchenOrders.leftScreenAt),
+      ne(restaurantOrders.status, 'cancelled'),
+      ne(kitchenOrders.status, 'served'),
+      ne(kitchenOrders.status, 'cancelled'),
+      or(isNull(kitchenOrders.offlineHandoff), eq(kitchenOrders.offlineHandoff, 'not_handed')),
+      or(ne(restaurantOrders.status, 'completed'), isNotNull(kitchenOrders.batchNo),
+        and(ne(restaurantOrders.orderType, 'dine_in'),
+          sql`not exists (select 1 from kitchen_order_items legacy where legacy.tenant_id = ${tenantId} and legacy.kitchen_order_id = ${kitchenOrders.id} and legacy.submitted_quantity is null and legacy.legacy_baseline_quantity is null)`)),
+    ))
+  return {
+    work: new Map(work.map(row => [row.id, row])),
+    notices: new Map(outstanding.map(row => [row.id, row.total])),
+    legacyActive: Number(legacyRow?.total ?? 0),
+  }
 }
 
 async function snapshot(db: TenantDb, state: State, write = false) {
@@ -91,6 +129,7 @@ async function snapshot(db: TenantDb, state: State, write = false) {
   return {
     branchId: state.branchId, enabled: state.enabled, revision: state.revision, assignments,
     generalId: list.find(row => row.isGeneral)?.id ?? null,
+    legacyActive: busy.legacyActive,
     stations: list.map(row => ({
       ...row, impact: totals.get(row.id) ?? 0, active: busy.work.get(row.id)?.active ?? 0,
       deliveries: busy.work.get(row.id)?.deliveries ?? 0, notices: busy.notices.get(row.id) ?? 0,
@@ -140,6 +179,15 @@ function invalid(): never {
   refuse('Invalid station change', 400, 'KITCHEN_STATION_ASSIGNMENT_INVALID')
 }
 
+function refuseBusy(revision: number, blocking: StationBlockingSummary[]): never {
+  throw new AbortWrite(NextResponse.json({
+    error: 'Outstanding kitchen work',
+    code: 'KITCHEN_STATION_BUSY',
+    revision,
+    blocking,
+  }, { status: 409 }))
+}
+
 function planChanges(before: Snapshot, changes: StationChanges) {
   if (changes.enabled === true) {
     refuse('Kitchen station activation is disabled pending settlement verification', 409, 'KITCHEN_STATION_ACTIVATION_DISABLED')
@@ -153,9 +201,13 @@ function planChanges(before: Snapshot, changes: StationChanges) {
   }
   const busy = (s: Snapshot['stations'][number]) => s.active || s.notices || s.deliveries
   if (before.enabled && !enabled && before.stations.some(busy)) {
-    refuse('Outstanding kitchen work', 409, 'KITCHEN_STATION_BUSY')
+    refuseBusy(before.revision, before.stations.filter(busy).map(s => ({
+      stationId: s.id, name: s.name, nameAr: s.nameAr,
+      active: s.active, notices: s.notices, deliveries: s.deliveries,
+    })))
   }
   const updates: Snapshot['stations'] = []
+  const blockedDeactivations: StationBlockingSummary[] = []
   for (const change of changes.stations) {
     if (change.op === 'create') continue
     const row = current.get(change.id)
@@ -164,12 +216,19 @@ function planChanges(before: Snapshot, changes: StationChanges) {
       refuse('General is permanent', 409, 'KITCHEN_DEFAULT_STATION_REQUIRED')
     }
     if (change.op === 'remove') invalid()
-    if (change.op === 'deactivate' && busy(row)) refuse('Outstanding kitchen work', 409, 'KITCHEN_STATION_BUSY')
+    if (change.op === 'deactivate' && busy(row)) {
+      blockedDeactivations.push({
+        stationId: row.id, name: row.name, nameAr: row.nameAr,
+        active: row.active, notices: row.notices, deliveries: row.deliveries,
+      })
+      continue
+    }
     const next = change.op === 'rename' ? { ...row, name: change.name, nameAr: change.nameAr }
       : { ...row, isActive: change.op === 'activate' }
     current.set(row.id, next)
     updates.push(next)
   }
+  if (blockedDeactivations.length) refuseBusy(before.revision, blockedDeactivations)
   const final = [...current.values(), ...create]
   for (const names of [final.map(s => s.name.toLowerCase()), final.map(s => s.nameAr.toLowerCase())]) {
     if (new Set(names).size !== names.length) refuse('Duplicate station', 409, 'KITCHEN_STATION_NAME_EXISTS')
@@ -183,7 +242,13 @@ function planChanges(before: Snapshot, changes: StationChanges) {
 export async function saveStationConfig(db: TenantDb, session: TenantSessionContext, userId: string,
   state: State, changes: StationChanges, page: number, recheck: () => Promise<void>) {
   const { tenantId, branchId, revision } = state
-  if (revision !== changes.expectedRevision) refuse('Configuration changed', 409, 'KITCHEN_STATION_CHANGED')
+  if (revision !== changes.expectedRevision) {
+    throw new AbortWrite(NextResponse.json({
+      error: 'Configuration changed',
+      code: 'KITCHEN_STATION_CHANGED',
+      revision,
+    }, { status: 409 }))
+  }
   const refs: TenantReference[] = [{ kind: 'user', id: userId }]
   for (const change of changes.stations) {
     if (change.op !== 'create') refs.push({ kind: 'kitchenStation', branchId, id: change.id, lock: 'update' })
@@ -228,7 +293,13 @@ export async function saveStationConfig(db: TenantDb, session: TenantSessionCont
     kitchenStationRevision: revision + 1, kitchenStationsEnabled: enabled, updatedAt: new Date(),
   }).where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId),
     eq(branches.kitchenStationRevision, revision))).returning({ id: branches.id })
-  if (!saved) refuse('Configuration changed', 409, 'KITCHEN_STATION_CHANGED')
+  if (!saved) {
+    throw new AbortWrite(NextResponse.json({
+      error: 'Configuration changed',
+      code: 'KITCHEN_STATION_CHANGED',
+      revision,
+    }, { status: 409 }))
+  }
   const after = await snapshot(db, { ...state, revision: revision + 1, enabled })
   await logActivityTx(db, {
     tenantId, userId, action: 'update', entityType: 'kitchen_stations', entityId: branchId,
