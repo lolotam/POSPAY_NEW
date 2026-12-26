@@ -4,6 +4,8 @@ import { useState, useCallback } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import Link from 'next/link'
 import { button, touchTarget } from '@/components/attendance/presentation'
+import { Badge } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
 import { useRealtimeData } from '@/hooks'
 import { useTranslations } from 'next-intl'
 import {
@@ -42,13 +44,13 @@ const notificationIcons: Record<string, typeof Bell> = {
   security: Shield,
 }
 
-const notificationColors: Record<string, { bg: string; icon: string; border: string }> = {
-  info: { bg: 'bg-blue-100 dark:bg-blue-900/30', icon: 'text-blue-600 dark:text-blue-400', border: 'border-blue-200 dark:border-blue-700' },
-  warning: { bg: 'bg-amber-100 dark:bg-amber-900/30', icon: 'text-amber-600 dark:text-amber-400', border: 'border-amber-200 dark:border-amber-700' },
-  success: { bg: 'bg-green-100 dark:bg-green-900/30', icon: 'text-green-600 dark:text-green-400', border: 'border-green-200 dark:border-green-700' },
-  billing: { bg: 'bg-purple-100 dark:bg-purple-900/30', icon: 'text-purple-600 dark:text-purple-400', border: 'border-purple-200 dark:border-purple-700' },
-  team: { bg: 'bg-cyan-100 dark:bg-cyan-900/30', icon: 'text-cyan-600 dark:text-cyan-400', border: 'border-cyan-200 dark:border-cyan-700' },
-  security: { bg: 'bg-red-100 dark:bg-red-900/30', icon: 'text-red-600 dark:text-red-400', border: 'border-red-200 dark:border-red-700' },
+const notificationColors: Record<string, string> = {
+  info: 'bg-pp-info-soft text-pp-info',
+  warning: 'bg-pp-warning-soft text-pp-warning',
+  success: 'bg-pp-success-soft text-pp-success',
+  billing: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  team: 'bg-pp-info-soft text-pp-info',
+  security: 'bg-pp-danger-soft text-pp-danger',
 }
 
 export default function NotificationsPage() {
@@ -150,41 +152,41 @@ export default function NotificationsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400 dark:text-gray-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('notifications.title')}</h1>
+            <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('notifications.title')}</h1>
             {unreadCount > 0 && (
-              <span className="inline-flex items-center justify-center w-6 h-6 text-xs font-bold text-white bg-blue-500 rounded-full">
-                {unreadCount}
-              </span>
+              <Badge tone="accent" className="account-ledger-num">{unreadCount}</Badge>
             )}
           </div>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
+          <p className="mt-1 text-pp-sm text-pp-fg-muted">
             {unreadCount > 0
               ? t('notifications.list.unreadSummary', { count: unreadCount, countText: String(unreadCount) })
               : t('notifications.list.allCaughtUp')}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {unreadCount > 0 && (
             <Button
               onClick={markAllAsRead}
-              className={button + " inline-flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"}
+              data-variant="secondary"
+              pendingAnnouncement=""
+              className={button}
             >
               <CheckCheck className="w-4 h-4" />
               {t('notifications.list.markAllAsRead')}
             </Button>
           )}
-          <Button className={button + " inline-flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"}>
+          <Button className={button} data-variant="ghost">
             <Settings className="w-4 h-4" />
             {t('header.settings')}
           </Button>
@@ -195,72 +197,62 @@ export default function NotificationsPage() {
       <div className="flex flex-wrap gap-2">
         <Button
           onClick={() => setFilter('all')}
-          className={`${button} text-sm font-medium rounded-md transition-all ${
-            filter === 'all'
-              ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg'
-              : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-          }`}
+          aria-pressed={filter === 'all'}
+          data-variant={filter === 'all' ? 'primary' : 'secondary'}
+          className={button}
         >
           {t('notifications.list.filters.all')}
         </Button>
         <Button
           onClick={() => setFilter('unread')}
-          className={`${button} text-sm font-medium rounded-md transition-all ${
-            filter === 'unread'
-              ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg'
-              : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-          }`}
+          aria-pressed={filter === 'unread'}
+          data-variant={filter === 'unread' ? 'primary' : 'secondary'}
+          className={button}
         >
           {t('notifications.list.filters.unread')} {unreadCount > 0 && `(${unreadCount})`}
         </Button>
       </div>
 
       {/* Notifications List */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-md flex items-center justify-center">
-            <Bell className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-          </div>
+      <Card className="p-0">
+        <div className="account-card-header justify-start">
+          <span className="account-icon-box account-icon-box-accent"><Bell className="size-5" /></span>
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('notifications.list.allTitle')}</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <h2 className="text-pp-lg font-semibold">{t('notifications.list.allTitle')}</h2>
+            <p className="text-pp-sm text-pp-fg-muted">
               {t('notifications.list.count', { count: filteredNotifications.length, countText: String(filteredNotifications.length) })}
             </p>
           </div>
         </div>
         {filteredNotifications.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-16 h-16 bg-gradient-to-br from-gray-100 to-gray-200 dark:from-gray-700 dark:to-gray-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
-              <Sparkles className="w-8 h-8 text-gray-400 dark:text-gray-500" />
-            </div>
-            <p className="text-gray-500 dark:text-gray-400 font-medium">
+          <div className="px-4 py-10 text-center">
+            <span className="account-icon-box mb-3"><Sparkles className="size-5" /></span>
+            <p className="font-medium text-pp-fg">
               {filter === 'unread' ? t('notifications.list.emptyUnread') : t('notifications.empty')}
             </p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
+            <p className="mt-1 text-pp-sm text-pp-fg-muted">
               {filter === 'unread' ? t('notifications.list.caughtUp') : t('notifications.list.emptyHint')}
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+          <div className="account-ledger-list">
             {filteredNotifications.map((notification) => {
               const Icon = notificationIcons[notification.type] || Bell
-              const colors = notificationColors[notification.type] || { bg: 'bg-gray-100 dark:bg-gray-700', icon: 'text-gray-600 dark:text-gray-400', border: 'border-gray-200 dark:border-gray-700' }
+              const colors = notificationColors[notification.type] ?? ''
 
               return (
                 <div
                   key={notification.id}
-                  className={`px-6 py-5 flex items-start gap-4 transition-colors ${
-                    !notification.isRead ? 'bg-blue-50/50 dark:bg-blue-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-700'
-                  }`}
+                  className={`account-ledger-row flex items-start gap-3 ${!notification.isRead ? 'bg-pp-info-soft' : ''}`}
                 >
-                  <div className={`w-12 h-12 rounded-md flex items-center justify-center flex-shrink-0 ${colors.bg}`}>
-                    <Icon className={`w-6 h-6 ${colors.icon}`} />
+                  <div className={`account-icon-box ${colors}`}>
+                    <Icon className="size-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className={`font-medium ${!notification.isRead ? 'text-gray-900 dark:text-white' : 'text-gray-700 dark:text-gray-300'}`}>
+                          <p className={`min-w-0 wrap-anywhere ${!notification.isRead ? 'font-semibold text-pp-fg' : 'font-medium text-pp-fg-soft'}`}>
                             {notification.type === 'salon_leave_decision' && notification.link &&
                               /^\/c\/[a-z0-9-]+\/leave$/i.test(notification.link)
                               ? <Link className={touchTarget + ' inline-flex items-center underline'} href={notification.link}>
@@ -268,18 +260,20 @@ export default function NotificationsPage() {
                               </Link> : notification.title}
                           </p>
                           {!notification.isRead && (
-                            <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0"></span>
+                            <span className="size-2 shrink-0 rounded-full bg-pp-info" aria-hidden="true" />
                           )}
                         </div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{notification.message}</p>
+                        <p className="mt-1 text-pp-sm text-pp-fg-muted wrap-anywhere">{notification.message}</p>
                       </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className="text-sm text-gray-400 dark:text-gray-500">{formatDate(notification.createdAt)}</span>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="text-pp-xs text-pp-fg-muted account-ledger-num">{formatDate(notification.createdAt)}</span>
                         <div className="flex items-center">
                           {!notification.isRead && (
                             <Button
                               onClick={() => markAsRead(notification.id)}
-                              className={touchTarget + " p-2 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"}
+                              data-variant="ghost"
+                              pendingAnnouncement=""
+                              className={touchTarget + ' h-auto w-auto p-2'}
                               title={t('notifications.list.markAsReadTitle')}
                               aria-label={t('notifications.list.markAsReadTitle')}
                             >
@@ -288,7 +282,9 @@ export default function NotificationsPage() {
                           )}
                           <Button
                             onClick={() => deleteNotification(notification.id)}
-                            className={touchTarget + " p-2 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors"}
+                            data-variant="ghost"
+                            pendingAnnouncement=""
+                            className={touchTarget + ' h-auto w-auto p-2 text-pp-danger hover:bg-pp-danger-soft'}
                             title={tCommon('delete')}
                             aria-label={tCommon('delete')}
                           >
@@ -303,7 +299,7 @@ export default function NotificationsPage() {
             })}
           </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

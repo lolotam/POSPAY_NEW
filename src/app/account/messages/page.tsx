@@ -3,6 +3,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Badge } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
 import {
   MessageSquare,
   Plus,
@@ -35,10 +38,10 @@ const statusIcons: Record<string, typeof Clock> = {
 }
 
 const priorityColors: Record<string, string> = {
-  low: 'text-gray-500',
-  normal: 'text-blue-600',
-  high: 'text-orange-600',
-  urgent: 'text-red-600',
+  low: 'text-pp-fg-muted',
+  normal: 'text-pp-info',
+  high: 'text-pp-warning',
+  urgent: 'text-pp-danger',
 }
 
 export default function MessagesPage() {
@@ -107,89 +110,86 @@ export default function MessagesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('messages.title')}</h1>
+            <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('messages.title')}</h1>
             {unreadCount > 0 && (
-              <span className="inline-flex items-center justify-center w-6 h-6 text-xs font-bold text-white bg-blue-500 rounded-full">
-                {unreadCount}
-              </span>
+              <Badge tone="accent" className="account-ledger-num">{unreadCount}</Badge>
             )}
           </div>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
+          <p className="mt-1 text-pp-sm text-pp-fg-muted">
             {t('messages.list.subtitle')}
           </p>
         </div>
-        <button
+        <Button
           onClick={() => setShowNewModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded hover:bg-gray-800 dark:hover:bg-gray-100 font-medium text-sm"
+          data-variant="primary"
+          className="h-auto min-h-[44px] xl:min-h-[36px]"
         >
           <Plus className="w-4 h-4" />
           {t('messages.newMessage')}
-        </button>
+        </Button>
       </div>
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
         {(['all', 'open', 'closed'] as const).map((status) => (
-          <button
+          <Button
             key={status}
             onClick={() => setFilter(status)}
-            className={`px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded text-sm font-medium transition-colors ${
-              filter === status
-                ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
-                : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700'
-            }`}
+            aria-pressed={filter === status}
+            data-variant={filter === status ? 'primary' : 'secondary'}
+            className="h-auto min-h-[44px] xl:min-h-[36px]"
           >
             {filterLabels[status]}
-          </button>
+          </Button>
         ))}
       </div>
 
       {/* Conversations List */}
-      <div className="bg-white dark:bg-gray-800 rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <Card className="p-0">
         {loading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+            <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
           </div>
         ) : conversations.length === 0 ? (
-          <div className="py-12 text-center">
-            <MessageSquare className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-            <p className="text-gray-500 dark:text-gray-400 font-medium">{t('messages.list.emptyTitle')}</p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">{t('messages.list.emptyHint')}</p>
+          <div className="px-4 py-12 text-center">
+            <MessageSquare className="mx-auto mb-3 size-8 text-pp-fg-muted" />
+            <p className="font-medium text-pp-fg">{t('messages.list.emptyTitle')}</p>
+            <p className="mt-1 text-pp-sm text-pp-fg-muted">{t('messages.list.emptyHint')}</p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+          <div className="account-ledger-list">
             {conversations.map(conv => {
               const StatusIcon = statusIcons[conv.status] || AlertCircle
               return (
                 <Link
                   key={conv.id}
                   href={`/account/messages/${conv.id}`}
-                  className={`block px-6 py-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors ${
-                    conv.unreadByAccount ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''
+                  className={`account-ledger-row block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pp-ring ${
+                    conv.unreadByAccount ? 'bg-pp-info-soft' : ''
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1 min-w-0">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <p className={`text-sm truncate ${conv.unreadByAccount ? 'font-bold text-gray-900 dark:text-white' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
+                        <p className={`text-pp-sm wrap-anywhere ${conv.unreadByAccount ? 'font-semibold text-pp-fg' : 'font-medium text-pp-fg-soft'}`}>
                           {conv.subject}
                         </p>
                         {conv.unreadByAccount && (
-                          <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0" />
+                          <span className="size-2 shrink-0 rounded-full bg-pp-info" aria-hidden="true" />
                         )}
                       </div>
                       {conv.lastMessagePreview && (
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 truncate">
+                        <p className="mt-1 truncate text-pp-xs text-pp-fg-muted">
                           {conv.lastMessagePreview}
                         </p>
                       )}
-                      <div className="flex items-center gap-3 mt-2">
-                        <span className={`inline-flex items-center gap-1 text-xs ${conv.status === 'open' ? 'text-green-600' : 'text-gray-500'}`}>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <Badge tone={conv.status === 'open' ? 'success' : 'neutral'}>
                           <StatusIcon className="w-3 h-3" />
                           {statusLabels[conv.status] ?? conv.status}
-                        </span>
+                        </Badge>
                         {conv.category && (
-                          <span className="text-xs text-gray-400 capitalize">{categoryLabels[conv.category] ?? conv.category}</span>
+                          <span className="text-pp-xs text-pp-fg-muted capitalize">{categoryLabels[conv.category] ?? conv.category}</span>
                         )}
                         {conv.priority !== 'normal' && (
                           <span className={`text-xs font-medium capitalize ${priorityColors[conv.priority] || ''}`}>
@@ -198,7 +198,7 @@ export default function MessagesPage() {
                         )}
                       </div>
                     </div>
-                    <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
+                    <span className="text-pp-xs text-pp-fg-muted account-ledger-num">
                       {formatRelativeTime(conv.lastMessageAt || conv.createdAt, referenceTime)}
                     </span>
                   </div>
@@ -207,7 +207,7 @@ export default function MessagesPage() {
             })}
           </div>
         )}
-      </div>
+      </Card>
 
       <NewConversationModal
         isOpen={showNewModal}

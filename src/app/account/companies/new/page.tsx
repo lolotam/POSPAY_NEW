@@ -156,8 +156,8 @@ function AIEnabledOverlay({ onComplete }: { onComplete: () => void }) {
         <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-pp-accent-soft backdrop-blur-md border border-pp-accent flex items-center justify-center shadow-lg">
           <Sparkles className="w-8 h-8 text-pp-accent animate-pulse" aria-hidden="true" />
         </div>
-        <h2 className="text-lg font-bold text-pp-fg mb-1 whitespace-nowrap">{t('newCompany.aiEnabledTitle')}</h2>
-        <p className="text-pp-fg-muted text-sm whitespace-nowrap">{t('newCompany.aiPoweredBy')}</p>
+        <h2 className="mb-1 text-pp-lg font-semibold text-pp-fg">{t('newCompany.aiEnabledTitle')}</h2>
+        <p className="text-pp-sm text-pp-fg-muted">{t('newCompany.aiPoweredBy')}</p>
       </div>
     </div>
   )
@@ -484,17 +484,17 @@ function NewCompanyForm() {
         </Link>
       </div>
 
-      <div className="bg-pp-surface rounded-2xl border border-pp-border overflow-hidden shadow-sm">
-        <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-pp-border bg-pp-surface-2">
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
+        <div className="border-b border-pp-border px-4 py-4 sm:px-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 bg-pp-accent rounded-md flex items-center justify-center">
-              <Sparkles className="w-6 h-6 text-pp-accent-fg" aria-hidden="true" />
+            <div className="account-icon-box account-icon-box-accent">
+              <Sparkles className="size-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-pp-fg">
+              <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">
                 {hasExistingCompanies ? t('newCompany.addNewBusiness') : t('newCompany.createNewBusiness')}
               </h1>
-              <p className="text-pp-fg-muted mt-0.5">
+              <p className="mt-1 text-pp-sm text-pp-fg-muted">
                 {hasExistingCompanies
                   ? t('newCompany.addNewBusinessSubtitle')
                   : t('newCompany.createNewBusinessSubtitle')
@@ -504,9 +504,9 @@ function NewCompanyForm() {
           </div>
         </div>
 
-        <div className="p-4 sm:p-8">
+        <div className="p-4 sm:p-6">
           {/* Progress steps */}
-          <nav aria-label={t('newCompany.setupProgress')} className="flex items-center justify-center mb-10">
+          <nav aria-label={t('newCompany.setupProgress')} className="mb-6 flex flex-wrap items-center justify-center gap-y-2">
             {hasExistingCompanies && (
               <>
                 <div className="flex items-center gap-2">
@@ -540,9 +540,9 @@ function NewCompanyForm() {
                 {t('newCompany.yourPlanForNewBusiness')}
               </h3>
 
-              <div className="rounded-md border border-pp-border bg-pp-surface p-6 text-center">
+              <div className="rounded-pp-md border border-pp-border bg-pp-surface-2 p-4 text-center sm:p-6">
                 <div className="text-lg font-semibold text-pp-fg">{t('common.standardPlan')}</div>
-                <div className="mt-2 text-3xl font-bold text-pp-fg">
+                <div className="mt-2 text-pp-3xl font-semibold text-pp-fg account-ledger-num wrap-anywhere">
                   {plan
                     ? formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY, moneyLocale)
                     : ''}
@@ -572,8 +572,8 @@ function NewCompanyForm() {
           {step === 1 && (
             <div className="space-y-6" role="region" aria-label={t('newCompany.selectBusinessTypeRegion')}>
               {hasExistingCompanies && plan && (
-                <div className="flex items-center gap-3 p-4 bg-pp-info-soft rounded-md border border-pp-border">
-                  <CreditCard className="w-5 h-5 text-pp-info" aria-hidden="true" />
+                <div className="flex flex-wrap items-center gap-3 rounded-pp-md border border-pp-border bg-pp-info-soft p-3">
+                  <CreditCard className="size-5 shrink-0 text-pp-info" aria-hidden="true" />
                   <span className="text-sm font-medium text-pp-fg">
                     {t('newCompany.standardPlanWithPrice', {
                       price: formatCurrencyWithSymbol(
@@ -647,7 +647,7 @@ function NewCompanyForm() {
           {step === 2 && (
             <div className="space-y-5" role="region" aria-label={t('newCompany.businessDetailsRegion')}>
               {selectedTypeInfo && (
-                <div className="flex items-center gap-3 p-4 bg-pp-surface-2 rounded-md border border-pp-border">
+                <div className="flex flex-wrap items-center gap-3 rounded-pp-md border border-pp-border bg-pp-surface-2 p-3">
                   <div className={`w-10 h-10 rounded-md flex items-center justify-center ${selectedTypeInfo.color}`}>
                     <selectedTypeInfo.icon className="w-5 h-5" aria-hidden="true" />
                   </div>

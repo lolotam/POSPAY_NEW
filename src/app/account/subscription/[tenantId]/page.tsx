@@ -24,6 +24,8 @@ import {
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Button } from '@ui-sdk/react/button'
+import { Meter, MeterIndicator, MeterTrack } from '@ui-sdk/react/meter'
+import { Badge } from '@/components/pospay/Badge'
 
 interface Plan {
   id: string
@@ -206,21 +208,21 @@ export default function SubscriptionPage({
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400 dark:text-gray-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   if (!data) {
     return (
-      <div className="flex flex-col items-center justify-center py-24">
-        <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-2xl flex items-center justify-center mb-4">
-          <X className="w-8 h-8 text-red-500 dark:text-red-400" />
+      <div className="flex flex-col items-center justify-center py-24 text-center">
+        <div className="account-icon-box mb-3 bg-pp-danger-soft text-pp-danger">
+          <X className="size-5" />
         </div>
-        <p className="text-gray-500 dark:text-gray-400">{error || t('subscription.notFound')}</p>
+        <p className="text-pp-fg-muted wrap-anywhere">{error || t('subscription.notFound')}</p>
         <Link
           href="/account"
-          className="mt-4 inline-flex items-center min-h-[44px] xl:min-h-0 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-sm font-medium"
+          className="mt-4 inline-flex min-h-[44px] items-center text-pp-sm font-medium text-pp-accent-soft-fg xl:min-h-[36px]"
         >
           {t('subscription.backToAccount')}
         </Link>
@@ -234,12 +236,12 @@ export default function SubscriptionPage({
   const filePercent = fileLimit ? Math.min((fileUsed / fileLimit) * 100, 100) : 0
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex items-center gap-4">
         <Link
           href="/account"
-          className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+          className="inline-flex min-h-[44px] items-center gap-1 text-pp-sm text-pp-fg-soft hover:text-pp-fg xl:min-h-[36px]"
         >
           <ArrowLeft className="w-4 h-4 rtl:-scale-x-100" />
           {t('common.back')}
@@ -247,48 +249,44 @@ export default function SubscriptionPage({
       </div>
 
       {/* Hero Section */}
-      <div className="text-center">
-        <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl mb-4">
-          <CreditCard className="w-8 h-8 text-white" />
+      <div className="flex items-start gap-3">
+        <span className="account-icon-box account-icon-box-accent"><CreditCard className="size-5" /></span>
+        <div>
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('sites.manageSubscription')}</h1>
+          <p className="mt-1 text-pp-sm text-pp-fg-muted">{t('subscription.subtitle')}</p>
         </div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('sites.manageSubscription')}</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-2">{t('subscription.subtitle')}</p>
       </div>
 
       {error && (
-        <div className="p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-2xl flex items-center gap-3">
-          <div className="w-10 h-10 bg-red-100 dark:bg-red-900/50 rounded-md flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-          </div>
-          <p className="text-red-700 dark:text-red-400">{error}</p>
+        <div role="alert" className="flex items-center gap-3 rounded-pp-md bg-pp-danger-soft p-3 text-pp-danger">
+          <AlertTriangle className="size-5 shrink-0" />
+          <p className="min-w-0 wrap-anywhere">{error}</p>
         </div>
       )}
 
       {success && (
-        <div className="p-4 bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 rounded-2xl flex items-center gap-3">
-          <div className="w-10 h-10 bg-green-100 dark:bg-green-900/50 rounded-md flex items-center justify-center">
-            <CheckCircle2 className="w-5 h-5 text-green-600 dark:text-green-400" />
-          </div>
-          <p className="text-green-700 dark:text-green-400">{success}</p>
+        <div role="status" className="flex items-center gap-3 rounded-pp-md bg-pp-success-soft p-3 text-pp-success">
+          <CheckCircle2 className="size-5 shrink-0" />
+          <p className="min-w-0 wrap-anywhere">{success}</p>
         </div>
       )}
 
       {/* Wallet Balance Card */}
       {canManage && (
-        <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-900/30 dark:to-teal-900/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-emerald-100 dark:bg-emerald-900/50 rounded-md flex items-center justify-center">
-                <Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+        <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="account-icon-box account-icon-box-accent">
+                <Wallet className="size-5" />
               </div>
               <div>
-                <p className="text-sm text-emerald-700 dark:text-emerald-400">{t('overview.walletBalance')}</p>
-                <p className="text-xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrencyWithSymbol(walletBalance, walletCurrency, moneyLocale)}</p>
+                <p className="text-pp-sm text-pp-fg-muted">{t('overview.walletBalance')}</p>
+                <p className="text-pp-xl font-semibold account-ledger-num wrap-anywhere"><bdi>{formatCurrencyWithSymbol(walletBalance, walletCurrency, moneyLocale)}</bdi></p>
               </div>
             </div>
             <Link
               href="/account/wallet"
-              className="inline-flex items-center min-h-[44px] xl:min-h-0 text-sm font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+              className="inline-flex min-h-[44px] items-center text-pp-sm font-medium text-pp-accent-soft-fg xl:min-h-[36px]"
             >
               {t('subscription.viewWallet')}
             </Link>
@@ -297,94 +295,87 @@ export default function SubscriptionPage({
       )}
 
       {/* Current Plan Card with Storage Usage */}
-      <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white relative overflow-hidden">
-        <div className="absolute top-0 end-0 w-64 h-64 bg-white/5 rounded-full -translate-y-32 translate-x-32" />
-        <div className="absolute bottom-0 start-0 w-48 h-48 bg-white/5 rounded-full translate-y-24 -translate-x-24" />
-
-        <div className="relative">
-          <div className="flex items-start justify-between mb-6">
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center">
-                <Crown className="w-7 h-7 text-yellow-400" />
-              </div>
-              <div>
-                <p className="text-gray-400 text-sm">{t('subscription.currentPlan')}</p>
-                <h2 className="text-2xl font-bold">{plan?.displayName || t('common.standard')}</h2>
-              </div>
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs sm:p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="account-icon-box account-icon-box-accent">
+              <Crown className="size-5" />
             </div>
-            <span
-              className={`px-4 py-2 text-sm font-medium rounded-md ${
-                subscription.status === 'active'
-                  ? 'bg-green-500/20 text-green-400'
-                  : subscription.status === 'trial'
-                  ? 'bg-green-500/20 text-green-400'
-                  : subscription.status === 'past_due'
-                  ? 'bg-red-500/20 text-red-400'
-                  : subscription.status === 'locked'
-                  ? 'bg-red-500/20 text-red-400'
-                  : 'bg-gray-500/20 text-gray-400'
-              }`}
-            >
-              {subscription.status === 'trial'
-                ? t('overview.freePlan')
-                : subscription.status === 'locked'
-                ? t('common.subscriptionStatus.locked')
-                : subscriptionStatusLabels[subscription.status] ??
-                  subscription.status.charAt(0).toUpperCase() + subscription.status.slice(1)}
-            </span>
-          </div>
-
-          {plan && (
-            <div className="flex items-baseline gap-2 mb-4">
-              <span className="text-4xl font-bold">{formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY, moneyLocale)}</span>
-              <span className="text-gray-400">{t('common.perYearCompact')}</span>
-            </div>
-          )}
-
-          {/* File Storage Usage */}
-          <div className="bg-white/10 rounded-md p-4 mt-6">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-green-400" />
-                <span className="text-sm text-gray-300">{t('overview.fileStorage')}</span>
-              </div>
-              <span className="text-sm text-gray-400">
-                {formatBytes(fileUsed)}{fileLimit ? ` / ${formatBytes(fileLimit)}` : ''}
-              </span>
-            </div>
-            <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full ${filePercent >= 90 ? 'bg-red-500' : filePercent >= 80 ? 'bg-yellow-500' : 'bg-green-500'}`}
-                style={{ width: fileLimit ? `${filePercent}%` : '0%' }}
-              />
+            <div>
+              <p className="text-pp-sm text-pp-fg-muted">{t('subscription.currentPlan')}</p>
+              <h2 className="text-pp-xl font-semibold wrap-anywhere">{plan?.displayName || t('common.standard')}</h2>
             </div>
           </div>
+          <Badge
+            tone={
+              subscription.status === 'active' || subscription.status === 'trial'
+                ? 'success'
+                : subscription.status === 'past_due' || subscription.status === 'locked' ? 'danger' : 'neutral'
+            }
+            dot
+          >
+            {subscription.status === 'trial'
+              ? t('overview.freePlan')
+              : subscription.status === 'locked'
+              ? t('common.subscriptionStatus.locked')
+              : subscriptionStatusLabels[subscription.status] ??
+                subscription.status.charAt(0).toUpperCase() + subscription.status.slice(1)}
+          </Badge>
+        </div>
 
-          {subscription.cancelAtPeriodEnd && (
-            <div className="flex items-center gap-2 p-3 bg-red-500/20 rounded-md mt-4">
-              <AlertTriangle className="w-5 h-5 text-red-400" />
-              <p className="text-red-300 text-sm">{t('subscription.cancelAtPeriodEnd')}</p>
+        {plan && (
+          <div className="mb-4 flex flex-wrap items-baseline gap-2">
+            <bdi className="text-pp-3xl font-semibold account-ledger-num wrap-anywhere">
+              {formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY, moneyLocale)}
+            </bdi>
+            <span className="text-pp-sm text-pp-fg-muted">{t('common.perYearCompact')}</span>
+          </div>
+        )}
+
+        {/* File Storage Usage */}
+        <div className="mt-4 rounded-pp-md bg-pp-surface-2 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex items-center gap-2">
+              <HardDrive className="size-4 text-pp-info" />
+              <span className="text-pp-sm text-pp-fg-soft">{t('overview.fileStorage')}</span>
             </div>
-          )}
-
-          {subscription.currentPeriodEnd && (
-            <p className="text-gray-400 text-sm mt-4">
-              {t('subscription.currentPeriodEnds', { date: formatDate(subscription.currentPeriodEnd) })}
-            </p>
+            <bdi className="text-pp-sm text-pp-fg-soft account-ledger-num">
+              {formatBytes(fileUsed)}{fileLimit ? ` / ${formatBytes(fileLimit)}` : ''}
+            </bdi>
+          </div>
+          {fileLimit > 0 && (
+            <Meter value={filePercent} aria-label={t('overview.fileStorage')} getValueLabel={() => `${formatBytes(fileUsed)} / ${formatBytes(fileLimit)}`} className="mt-2 min-w-0">
+              <MeterTrack className="h-1.5 overflow-hidden rounded-full bg-pp-surface-3">
+                <MeterIndicator className={`h-full rounded-full ${filePercent >= 90 ? 'bg-pp-danger' : filePercent >= 80 ? 'bg-pp-warning' : 'bg-pp-success'}`} />
+              </MeterTrack>
+            </Meter>
           )}
         </div>
+
+        {subscription.cancelAtPeriodEnd && (
+          <div className="mt-4 flex items-center gap-2 rounded-pp-md bg-pp-danger-soft p-3 text-pp-danger">
+            <AlertTriangle className="size-5 shrink-0" />
+            <p className="text-pp-sm">{t('subscription.cancelAtPeriodEnd')}</p>
+          </div>
+        )}
+
+        {subscription.currentPeriodEnd && (
+          <p className="mt-4 text-pp-sm text-pp-fg-muted account-ledger-num">
+            {t('subscription.currentPeriodEnds', { date: formatDate(subscription.currentPeriodEnd) })}
+          </p>
+        )}
       </div>
 
       {/* Trial Notice */}
       {subscription.status === 'trial' && subscription.trialEndsAt && (
-        <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-900/30 dark:to-purple-900/30 border border-blue-200 dark:border-blue-800 rounded-2xl p-6">
+        <div className="rounded-pp-lg border border-pp-border bg-pp-info-soft p-4">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/50 rounded-md flex items-center justify-center">
-              <Sparkles className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+            <div className="account-icon-box">
+              <Sparkles className="size-5 text-pp-info" />
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">{t('subscription.freePlanActive')}</h3>
-              <p className="text-gray-600 dark:text-gray-400 mt-1">
+              <h3 className="font-semibold text-pp-fg">{t('subscription.freePlanActive')}</h3>
+              <p className="mt-1 text-pp-sm text-pp-fg-soft">
                 {t('subscription.freePlanBody', { date: formatDate(subscription.trialEndsAt) })}
               </p>
             </div>
@@ -393,27 +384,22 @@ export default function SubscriptionPage({
       )}
 
       {/* Unlimited Badge */}
-      <div className="flex justify-center">
-        <div className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 rounded-full">
-          <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{t('subscription.unlimitedUsers')}</span>
-          <span className="text-emerald-300 dark:text-emerald-600 mx-1">|</span>
-          <ShoppingCart className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{t('subscription.unlimitedTransactions')}</span>
-        </div>
+      <div className="flex flex-wrap gap-2">
+        <Badge tone="success"><Users className="size-3.5 shrink-0" />{t('subscription.unlimitedUsers')}</Badge>
+        <Badge tone="success"><ShoppingCart className="size-3.5 shrink-0" />{t('subscription.unlimitedTransactions')}</Badge>
       </div>
 
       {/* Subscribe / Renew */}
       {canManage && (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t('subscription.subscribe')}</h2>
+        <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs sm:p-5">
+          <h2 className="mb-2 text-pp-lg font-semibold">{t('subscription.subscribe')}</h2>
           {/*
             The yearly plan is paid per company per year and includes all the services of
             that company. Pay by card, or by bank deposit from the payments page.
             The copy now lives in account.subscription.subscribeBody. The guard phrases
             "per company" and "all services" stay in this file for the D6 source guard.
           */}
-          <p className="text-gray-500 dark:text-gray-400 mb-4">
+          <p className="mb-4 text-pp-sm text-pp-fg-muted">
             {t('subscription.subscribeBody')}
           </p>
           <div className="flex flex-wrap gap-3">
@@ -422,23 +408,24 @@ export default function SubscriptionPage({
               pendingAnnouncement={t('common.startingPayment')}
               disabled={payingByCard}
               data-variant="primary"
-              className="inline-flex min-h-[44px] xl:min-h-0 items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+              className="h-auto min-h-[44px] whitespace-normal xl:min-h-[36px]"
             >
               <CreditCard className="size-4" aria-hidden="true" />
               {payingByCard ? t('common.openingPaymentPage') : t('common.payByCard')}
             </Button>
-            <Link
-              href="/account/payments"
-              className="inline-flex min-h-[44px] xl:min-h-0 items-center justify-center gap-2 rounded-md border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+            <Button
+              render={<Link href="/account/payments" />}
+              data-variant="secondary"
+              className="h-auto min-h-[44px] whitespace-normal xl:min-h-[36px]"
             >
               <CreditCard className="size-4" aria-hidden="true" />
               {t('subscription.payByDeposit')}
-            </Link>
+            </Button>
           </div>
           {cardError && (
             <p
               role="alert"
-              className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300"
+              className="mt-3 rounded-pp-md bg-pp-danger-soft p-3 text-pp-sm text-pp-danger wrap-anywhere"
             >
               {cardError}
             </p>
@@ -448,39 +435,41 @@ export default function SubscriptionPage({
 
       {/* Cancellation */}
       {canManage && (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t('subscription.cancellation')}</h2>
-          <p className="text-gray-500 dark:text-gray-400 mb-4">
+        <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs sm:p-5">
+          <h2 className="mb-2 text-pp-lg font-semibold">{t('subscription.cancellation')}</h2>
+          <p className="mb-4 text-pp-sm text-pp-fg-muted">
             {subscription.cancelAtPeriodEnd
               ? t('subscription.cancellationActiveBody')
               : t('subscription.cancellationInactiveBody')}
           </p>
-          <button
+          <Button
             type="button"
             onClick={handleToggleCancellation}
             disabled={updating}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] xl:min-h-0 px-4 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+            data-variant="secondary"
+            pendingAnnouncement=""
+            className="h-auto min-h-[44px] whitespace-normal xl:min-h-[36px]"
           >
             {updating && <Loader2 className="w-4 h-4 animate-spin" />}
             {subscription.cancelAtPeriodEnd ? t('subscription.keepMySubscription') : t('subscription.cancelSubscription')}
-          </button>
+          </Button>
         </div>
       )}
 
       {/* What the plan includes */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">{t('subscription.planIncludes')}</h2>
+      <div className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs sm:p-5">
+        <h2 className="mb-4 text-pp-lg font-semibold">{t('subscription.planIncludes')}</h2>
         <ul className="space-y-3">
-          <li className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
-            <Check className="w-4 h-4 text-green-500" />
+          <li className="flex items-center gap-3 text-pp-sm text-pp-fg-soft">
+            <Check className="size-4 shrink-0 text-pp-success" />
             {t('subscription.allServicesIncluded')}
           </li>
-          <li className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
-            <Check className="w-4 h-4 text-green-500" />
+          <li className="flex items-center gap-3 text-pp-sm text-pp-fg-soft">
+            <Check className="size-4 shrink-0 text-pp-success" />
             {t('subscription.unlimitedUsersSales')}
           </li>
-          <li className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
-            <Calendar className="w-4 h-4 text-blue-500" />
+          <li className="flex items-center gap-3 text-pp-sm text-pp-fg-soft">
+            <Calendar className="size-4 shrink-0 text-pp-info" />
             {t('subscription.oneBillingPeriod')}
           </li>
         </ul>
