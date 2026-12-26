@@ -68,6 +68,32 @@ export function stationDisplayName(
     : station.name || station.nameAr || fallback
 }
 
+export function reconcileStationSelection(
+  stations: readonly OperationalStation[],
+  current: StationSelection | null,
+): { selection: StationSelection | null; unavailable: boolean } {
+  if (current === null) return { selection: null, unavailable: false }
+  if (current.mode === 'all') return { selection: { mode: 'all' }, unavailable: false }
+  const wanted = current.stationId.toLowerCase()
+  const matched = stations.find(station => station.id.toLowerCase() === wanted)
+  return matched
+    ? { selection: { mode: 'station', stationId: matched.id }, unavailable: false }
+    : { selection: null, unavailable: true }
+}
+
+export function historicalStationLabel(
+  portion: { stationName?: string | null; stationNameAr?: string | null } | null | undefined,
+  locale: string,
+  fallback: string,
+): string {
+  if (!portion) return fallback
+  const stationName = portion.stationName?.trim()
+  const stationNameAr = portion.stationNameAr?.trim()
+  return locale === 'ar'
+    ? stationNameAr || stationName || fallback
+    : stationName || stationNameAr || fallback
+}
+
 const choiceClass =
   'h-auto min-h-[44px] min-w-[44px] max-w-full whitespace-normal break-words px-3 rounded border border-pp-border aria-pressed:font-bold aria-pressed:border-pp-accent aria-pressed:bg-pp-info-soft'
 

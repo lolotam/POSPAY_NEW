@@ -7,11 +7,13 @@ type LegacyHeader = Pick<typeof kitchenOrders.$inferSelect,
   'offlineHandoffRevision' | 'offlineHandoffAt' | 'offlineSubmittedAt'>
 
 // The original header remains the single claim and receipt record, even after re-enabling.
-export function legacyGeneral<T>(header: LegacyHeader, stationId: string, active: boolean, items: T[]) {
+export function legacyGeneral<T>(header: LegacyHeader, stationId: string, active: boolean, items: T[],
+  label?: { name?: string | null; nameAr?: string | null }) {
   if (header.routingVersion !== 0 || (!active && !header.offlineDeliveryRequired)) return []
   return [{
     stationId, batchId: header.id, printId: header.id, claimed: header.printedAt !== null,
     automatic: false, active, items, deliveryRequired: header.offlineDeliveryRequired,
+    stationName: label?.name?.trim() || 'General', stationNameAr: label?.nameAr?.trim() || 'عام',
     handoff: header.offlineHandoff, revision: header.offlineHandoffRevision,
     reportedAt: header.offlineHandoffAt, submittedAt: header.offlineSubmittedAt,
   }]
