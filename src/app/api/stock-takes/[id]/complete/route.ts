@@ -131,21 +131,19 @@ export async function POST(
     const acctError = await requireAccountingConfig(tx, tenantId, 'stock_adjustment')
     if (acctError) return { error: acctError }
 
-    // The lines that change the stock: the counted products whose count is
-    // not what the stock holds. Their items (11a, ascending id) and their
-    // stock rows (11c, ascending item and stock location) are locked before
-    // the first write, so no stock row is ever locked after a movement.
-    const varianceLines = allItems.filter(
-      (item) => !serviceItemIds.has(item.itemId) && storedMills(item.variance) !== ZERO_MILLS
+    // Lock all counted product lines' items (11a) and stock rows (11c) before
+    // the first write so variance can use the locked stock, not the saved variance.
+    const productLines = allItems.filter(
+      (item) => !serviceItemIds.has(item.itemId) && item.countedQuantity !== null
     )
-    const varianceItemIds = Array.from(new Set(varianceLines.map((item) => item.itemId)))
+    const productItemIds = Array.from(new Set(productLines.map((item) => item.itemId)))
       .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
 
     const stockByItemId = new Map<string, LockedCountStock>()
-    if (varianceItemIds.length > 0) {
+    if (productItemIds.length > 0) {
       await tx.select({ id: items.id })
         .from(items)
-        .where(and(eq(items.tenantId, tenantId), inArray(items.id, varianceItemIds)))
+        .where(and(eq(items.tenantId, tenantId), inArray(items.id, productItemIds)))
         .orderBy(items.id)
         .for('update')
 
@@ -154,7 +152,7 @@ export async function POST(
         .where(and(
           eq(warehouseStock.tenantId, tenantId),
           eq(warehouseStock.warehouseId, stockTake.warehouseId),
-          inArray(warehouseStock.itemId, varianceItemIds),
+          inArray(warehouseStock.itemId, productItemIds),
         ))
         .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
         .for('update')
@@ -168,14 +166,18 @@ export async function POST(
     const skippedServices = allItems.filter((item) => serviceItemIds.has(item.itemId)).length
     const ledgerPostings: PendingCountPosting[] = []
 
-    for (const item of varianceLines) {
-      adjustmentCount++
+    for (const item of productLines) {
       const countedMills = storedMills(item.countedQuantity)
-      const varianceMills = storedMills(item.variance)
+      const existingStock = stockByItemId.get(item.itemId.toLowerCase())
+      const varianceMills = existingStock
+        ? countedMills - storedMills(existingStock.currentStock)
+        : storedMills(item.variance)
+      if (varianceMills === ZERO_MILLS) continue
+
+      adjustmentCount++
       const outcome = varianceMills > ZERO_MILLS ? 'surplus' : 'shortage'
 
       // Update warehouse stock (the row was locked above, 11c)
-      const existingStock = stockByItemId.get(item.itemId.toLowerCase())
       if (existingStock) {
         const currentStock = formatBaseQuantity(countedMills)
         await tx.update(warehouseStock)

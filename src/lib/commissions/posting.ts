@@ -7,8 +7,8 @@
 //
 // The order below is the order of sections 1.2 and 1.5, and it is never broken:
 //
-//   1. the shared tenant rule lock, before any mutable pricing or calendar
-//      input is read;
+//   1. the shared tenant rule lock, before reading mutable pricing or calendar
+//      input;
 //   2. the sale, its branch, its activity, the catalog kinds and the roster;
 //   3. a completed replay stops here: the same source posted again writes
 //      nothing, and contradictory immutable facts are an integrity error;
@@ -24,7 +24,7 @@
 // positive quantity, in a salon activity, on a catalog item that is not a gift
 // card, with at least one performer. The scope of the selected version decides
 // the merchandise an employee earns on, a standalone service override survives
-// the absence of an assignment, and an assigned line without any eligible
+// the absence of an assignment, and an assigned line without an eligible
 // version raises NO_PLAN before a single row is written.
 
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
@@ -78,6 +78,7 @@ export interface SalonPostingLine {
   readonly gross: string
   /** The sold quantity of the line, as decimal text at scale three. */
   readonly quantity: string
+  readonly baseQuantity?: string | null
   readonly taxFacts: BasisTaxFacts
   readonly clientTax?: ClientTaxEvidence | null
 }
@@ -167,8 +168,13 @@ interface SaleLine {
   readonly kind: 'product' | 'service' | null
   readonly isGiftCard: boolean
   readonly quantity: string
+  readonly baseQuantity: string | null
   readonly total: string
   readonly performers: readonly RosterPerformer[]
+}
+
+function effectiveQuantity(line: { readonly quantity: string; readonly baseQuantity?: string | null }): string {
+  return line.baseQuantity !== null && line.baseQuantity !== undefined ? line.baseQuantity : line.quantity
 }
 
 /** One earn that is about to be priced and appended. */
@@ -477,7 +483,7 @@ export async function postSalonCommission(
           'An earning of this sale contradicts the currency or the ordinal of its line',
         )
       }
-      if (parseMoney(row.quantityDelta) !== parseMoney(given.quantity)) {
+      if (parseMoney(row.quantityDelta) !== parseMoney(effectiveQuantity(line))) {
         throw new SalonPostingError(
           'INTEGRITY',
           'An earning of this sale contradicts the quantity of its line',
@@ -529,7 +535,8 @@ export async function postSalonCommission(
     if (saleLine === undefined) continue
     if (saleLine.itemId === null || saleLine.kind === null) continue
     if (saleLine.isGiftCard) continue
-    if (parseMoney(saleLine.quantity) <= BigInt(0)) continue
+    const quantity = effectiveQuantity(saleLine)
+    if (parseMoney(saleLine.quantity) <= BigInt(0) || parseMoney(quantity) <= BigInt(0)) continue
     if (saleLine.performers.length === 0) continue
 
     const shares = allocateLineShares(
@@ -589,7 +596,7 @@ export async function postSalonCommission(
         ordinal: line.ordinal,
         shareBps: performer.shareBps,
         netShare: shares.get(performer.userId) ?? BigInt(0),
-        quantity: saleLine.quantity,
+        quantity,
         preTaxLineNet: line.netMinor,
         allocatedDiscount: line.allocatedNetDiscountMinor,
         grossMinor: line.grossMinor,
@@ -1024,6 +1031,7 @@ async function readSaleLines(
       id: saleItems.id,
       itemId: saleItems.itemId,
       quantity: saleItems.quantity,
+      baseQuantity: saleItems.baseQuantity,
       total: saleItems.total,
     })
     .from(saleItems)
@@ -1073,6 +1081,7 @@ async function readSaleLines(
       kind: item === undefined ? null : item.kind,
       isGiftCard: item !== undefined && item.isGiftCard,
       quantity: line.quantity,
+      baseQuantity: line.baseQuantity,
       total: line.total,
       performers: performerRows
         .filter((performer) => performer.saleItemId === line.id)
@@ -1113,22 +1122,26 @@ function verifyRequest(request: SalonPostingRequest, saleLines: readonly SaleLin
         'A finalized line of the sale is missing from the request',
       )
     }
-    let gross: bigint
-    let quantity: bigint
-    let storedTotal: bigint
-    let storedQuantity: bigint
+    let matches: boolean
     try {
-      gross = parseMoney(requestLine.gross)
-      quantity = parseMoney(requestLine.quantity)
-      storedTotal = parseMoney(line.total)
-      storedQuantity = parseMoney(line.quantity)
+      const gross = parseMoney(requestLine.gross)
+      const quantity = parseMoney(requestLine.quantity)
+      const storedTotal = parseMoney(line.total)
+      const storedQuantity = parseMoney(line.quantity)
+      const matchesQuantity = quantity === storedQuantity || (
+        line.baseQuantity !== null && requestLine.baseQuantity === undefined &&
+        quantity === parseMoney(line.baseQuantity)
+      )
+      const matchesBaseQuantity = requestLine.baseQuantity == null ||
+        parseMoney(requestLine.baseQuantity) === parseMoney(effectiveQuantity(line))
+      matches = gross === storedTotal && matchesQuantity && matchesBaseQuantity
     } catch {
       throw new SalonPostingError(
         'REQUEST_MISMATCH',
         'A line of the request carries an amount or a quantity that is not a decimal at scale three',
       )
     }
-    if (gross !== storedTotal || quantity !== storedQuantity) {
+    if (!matches) {
       throw new SalonPostingError(
         'REQUEST_MISMATCH',
         'A line of the request contradicts the total or the quantity of the sale',
