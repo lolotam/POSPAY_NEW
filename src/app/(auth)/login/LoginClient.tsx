@@ -15,16 +15,14 @@ import { Label } from '@ui-sdk/react/label'
 import { Input } from '@ui-sdk/react/input'
 import { Logo } from '@/components/ui/logo'
 import { broadcastAuthEvent } from '@/lib/auth/events'
-import { MockPOS } from '@/components/landing/mockups/MockPOS'
-import { MockBrowserFrame } from '@/components/landing/mockups/MockBrowserFrame'
 
-// Every field of the screen is at least 44px tall below 1280px, and the
-// field of the password leaves that room at its end for the button that
-// shows the password.
-const inputClass =
-  'w-full h-auto min-h-[44px] xl:min-h-0 ps-10 pe-4 py-3 bg-white/5 border border-white/10 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all'
+// 16px prevents iOS/iPadOS auto-zoom; keep a 44px touch target below xl.
+// Trailing ! overrides unlayered legacy globals.css rules.
+const inputBaseClass =
+  'w-full h-auto min-h-[44px] xl:min-h-0 ps-11 py-3 rounded-xl! border! border-white/35! bg-white/10! text-[16px]! lg:text-sm! text-white! placeholder:text-slate-200/80! focus:shadow-none! focus:border-amber-300/80! focus-visible:outline-2! focus-visible:outline-offset-0! focus-visible:outline-amber-400! focus-visible:border-amber-300/80! focus-visible:bg-white/15! transition-colors'
 
-const passwordInputClass = `${inputClass} pe-16 xl:pe-11`
+const emailInputClass = `${inputBaseClass} pe-4`
+const passwordInputClass = `${inputBaseClass} pe-16 xl:pe-12`
 
 function LoginForm() {
   const t = useTranslations('auth')
@@ -86,10 +84,10 @@ function LoginForm() {
   }
 
   const features = [
-    { icon: Sparkles, label: t('accountLogin.featuresAnalytics'), desc: t('accountLogin.featuresAnalyticsBody'), color: 'text-amber-300' },
-    { icon: Zap, label: t('accountLogin.featuresSync'), desc: t('accountLogin.featuresSyncBody'), color: 'text-emerald-300' },
-    { icon: Users, label: t('accountLogin.featuresUsers'), desc: t('accountLogin.featuresUsersBody'), color: 'text-violet-300' },
-    { icon: BarChart3, label: t('accountLogin.featuresAll'), desc: t('accountLogin.featuresAllBody'), color: 'text-sky-300' },
+    { icon: Sparkles, label: t('accountLogin.featuresAnalytics'), desc: t('accountLogin.featuresAnalyticsBody') },
+    { icon: Zap, label: t('accountLogin.featuresSync'), desc: t('accountLogin.featuresSyncBody') },
+    { icon: Users, label: t('accountLogin.featuresUsers'), desc: t('accountLogin.featuresUsersBody') },
+    { icon: BarChart3, label: t('accountLogin.featuresAll'), desc: t('accountLogin.featuresAllBody') },
   ]
 
   const stats = [
@@ -99,205 +97,211 @@ function LoginForm() {
   ]
 
   return (
-    <div className="min-h-dvh flex">
-      {/* Left side — Image + gradient hero panel */}
-      <div className="hidden lg:flex lg:w-[55%] relative overflow-hidden">
-        {/* Background image */}
+    <div className="relative min-h-dvh w-full overflow-x-clip flex flex-col justify-between text-white">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <Image
-          src="https://images.unsplash.com/photo-1556742031-c6961e8560b0?w=1200"
+          src="/images/login-kuwait-twilight.jpg"
           alt=""
           fill
-          className="object-cover"
-          priority
+          preload
+          sizes="100vw"
           quality={85}
+          className="object-cover object-center"
         />
-        {/* Gradient overlay */}
-        <div className="absolute inset-0 bg-gradient-to-br from-emerald-900/90 via-emerald-800/80 to-stone-900/70" />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/80 via-slate-950/65 to-slate-950/80" />
+      </div>
 
-        {/* Floating decorative shapes */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-          <div className="absolute top-[10%] right-[15%] w-20 h-20 rounded-2xl bg-white/10 backdrop-blur-sm rotate-12 sparkle-1" />
-          <div className="absolute bottom-[20%] left-[10%] w-16 h-16 rounded-full bg-white/10 backdrop-blur-sm sparkle-2" />
-          <div className="absolute top-[45%] right-[8%] w-12 h-12 rounded-md bg-white/10 backdrop-blur-sm -rotate-12 sparkle-3" />
-          <div className="absolute top-[70%] left-[25%] w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-sm rotate-45 sparkle-1" />
-        </div>
+      {/* AuthLayout renders LanguageSwitch once at top-3 end-3. */}
+      <header className="relative z-10 flex min-w-0 items-center justify-between ps-5 pe-40 pt-4 sm:ps-8 sm:pe-44 sm:pt-6 lg:ps-12 lg:pe-44">
+        <Logo variant="full" size={40} onDark subtitle={t('common.pointOfSaleSystem')} />
+      </header>
 
-        {/* Content */}
-        <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <div>
-            <Logo variant="full" size={44} onDark subtitle={t('common.pointOfSaleSystem')} />
-          </div>
-
-          <div>
-            <h2 className="text-4xl xl:text-5xl font-extrabold leading-tight text-white mb-4 tracking-tight">
+      <div className="relative z-10 flex-1 flex items-end sm:items-center justify-center px-0 pt-6 sm:px-6 sm:py-8 lg:px-12">
+        <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,430px)] items-center gap-6 lg:gap-12">
+          <section className="px-5 sm:px-0 max-w-xl">
+            <h1 className="text-2xl sm:text-4xl xl:text-5xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm">
               {t('accountLogin.heroTitleLead')}{' '}
-              <span className="bg-gradient-to-r from-amber-300 to-emerald-300 bg-clip-text text-transparent">
+              <span className="text-amber-300">
                 {t('accountLogin.heroTitleAccent')}
               </span>
-            </h2>
-            <p className="text-lg text-emerald-200 mb-10 max-w-md">
+            </h1>
+            <p className="hidden sm:block mt-3 text-base lg:text-lg text-slate-200 leading-relaxed max-w-lg">
               {t('accountLogin.heroBody')}
             </p>
 
-            {/* App mockup preview */}
-            <div className="my-6 rounded-md overflow-hidden shadow-2xl shadow-black/30 border border-white/20">
-              <MockBrowserFrame url="app.pospay.systems/pos">
-                <div className="max-h-[250px] overflow-hidden">
-                  <MockPOS />
-                </div>
-              </MockBrowserFrame>
-            </div>
-
-            {/* Feature highlights */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="hidden md:grid grid-cols-2 gap-3 mt-7">
               {features.map((f) => (
-                <div key={f.label} className="flex items-center gap-3 p-3 rounded-md bg-white/10 backdrop-blur-sm border border-white/10">
-                  <f.icon size={20} className={`${f.color} flex-shrink-0`} />
-                  <div>
-                    <p className="font-semibold text-sm text-white">{f.label}</p>
-                    <p className="text-emerald-200 text-xs">{f.desc}</p>
+                <div
+                  key={f.label}
+                  className="flex items-start gap-3 rounded-2xl border border-white/15 bg-slate-950/55 p-3.5 backdrop-blur-md"
+                >
+                  <f.icon size={18} className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white">{f.label}</p>
+                    <p className="text-xs text-slate-200/90 mt-0.5">{f.desc}</p>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
 
-          {/* Stats bar */}
-          <div className="flex items-center gap-8 text-sm">
-            {stats.map((stat, i) => (
-              <div key={stat.label} className="flex items-center gap-3">
-                {i > 0 && <div className="w-px h-8 bg-white/20" />}
-                <div className={i > 0 ? 'ps-3' : ''}>
-                  <p className="font-extrabold text-xl text-white">{stat.value}</p>
-                  <p className="text-emerald-200 text-xs">{stat.label}</p>
+            <div className="hidden lg:flex items-center gap-6 mt-8 pt-6 border-t border-white/15">
+              {stats.map((stat, i) => (
+                <div key={stat.label} className="flex items-center gap-6">
+                  {i > 0 && <div className="h-8 w-px bg-white/20" aria-hidden="true" />}
+                  <div>
+                    <p dir="ltr" className="text-xl font-extrabold tabular-nums text-white">{stat.value}</p>
+                    <p className="text-xs text-slate-200">{stat.label}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Right side — Form panel */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-[#09090b]">
-        {/* Subtle orbs */}
-        <div className="absolute -top-24 -end-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl" />
-
-        <div className="w-full max-w-md relative z-10">
-          {/* Mobile logo */}
-          <div className="lg:hidden flex items-center justify-center mb-8">
-            <Logo variant="full" size={44} onDark subtitle={t('common.pointOfSaleSystem')} />
-          </div>
-
-          {/* Form card */}
-          <div className="glass-card-v2 rounded-2xl p-8">
-            <div className="text-center mb-8">
-              <h2 className="text-2xl font-extrabold text-white">{t('accountLogin.title')}</h2>
-              <p className="text-zinc-500 mt-1">{t('accountLogin.subtitle')}</p>
+              ))}
             </div>
+          </section>
 
-            {registered && (
-              <div role="status" className="mb-6 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-md flex items-center gap-3">
-                <CheckCircle className="text-emerald-400 flex-shrink-0" size={20} />
+          <section className="w-full sm:max-w-md sm:mx-auto lg:max-w-none">
+            <div className="rounded-t-3xl sm:rounded-3xl border-t border-x-0 border-b-0 sm:border-x sm:border-b border-white/20 bg-slate-950/65 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 shadow-2xl shadow-black/50 backdrop-blur-2xl">
+              <div className="mb-6">
+                <h2 className="text-2xl font-extrabold tracking-tight text-white">
+                  {t('accountLogin.title')}
+                </h2>
+                <p className="mt-1 text-sm text-slate-200/90">
+                  {t('accountLogin.subtitle')}
+                </p>
+              </div>
+
+              {registered && (
+                <div
+                  role="status"
+                  className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-400/35 bg-emerald-500/15 p-3.5"
+                >
+                  <CheckCircle className="mt-0.5 shrink-0 text-emerald-300" size={18} aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-semibold text-emerald-200">
+                      {t('accountLogin.registeredTitle')}
+                    </p>
+                    <p className="text-xs text-emerald-200/85 mt-0.5">
+                      {t('accountLogin.registeredBody')}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-5 rounded-xl border border-rose-400/35 bg-rose-500/15 p-3.5"
+                >
+                  <p className="text-sm font-medium text-rose-200">{error}</p>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <p className="text-emerald-300 font-semibold">{t('accountLogin.registeredTitle')}</p>
-                  <p className="text-emerald-400 text-sm">{t('accountLogin.registeredBody')}</p>
+                  <Label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-200">
+                    {t('common.emailAddress')}
+                  </Label>
+                  <div className="relative" dir="ltr">
+                    <Mail
+                      className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85"
+                      size={18}
+                      aria-hidden="true"
+                    />
+                    <Input
+                      id="email"
+                      name="email"
+                      type="email"
+                      dir="ltr"
+                      autoComplete="email"
+                      placeholder={t('accountLogin.emailPlaceholder')}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      className={emailInputClass}
+                    />
+                  </div>
                 </div>
-              </div>
-            )}
 
-            {error && (
-              <div role="alert" className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-md">
-                <p className="text-red-400 text-sm">{error}</p>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div>
-                <Label htmlFor="email" className="block text-sm font-medium text-zinc-300 mb-2">
-                  {t('common.emailAddress')}
-                </Label>
-                <div className="relative">
-                  <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-                  <Input
-                    id="email"
-                    name="email"
-                    type="email"
-                    placeholder={t('accountLogin.emailPlaceholder')}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className={inputClass}
-                  />
+                <div>
+                  <Label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-200">
+                    {t('common.password')}
+                  </Label>
+                  <div className="relative" dir="ltr">
+                    <Lock
+                      className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-200/85"
+                      size={18}
+                      aria-hidden="true"
+                    />
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      dir="ltr"
+                      autoComplete="current-password"
+                      placeholder={t('accountLogin.passwordPlaceholder')}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      className={passwordInputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
+                      className="absolute end-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 xl:p-1.5 items-center justify-center rounded-lg text-slate-200/85 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 transition-colors"
+                    >
+                      {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <Label htmlFor="password" className="block text-sm font-medium text-zinc-300 mb-2">
-                  {t('common.password')}
-                </Label>
-                <div className="relative">
-                  <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" size={18} />
-                  <Input
-                    id="password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder={t('accountLogin.passwordPlaceholder')}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className={passwordInputClass}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    aria-label={showPassword ? t('common.hidePassword') : t('common.showPassword')}
-                    className="absolute end-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
+                <div className="flex justify-end">
+                  <Link
+                    href="/forgot-password"
+                    className="inline-flex min-h-[44px] xl:min-h-0 items-center rounded-md px-1 text-sm font-semibold text-amber-300 hover:text-amber-200 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
                   >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+                    {t('accountLogin.forgotPassword')}
+                  </Link>
                 </div>
+
+                <Button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 rounded-xl border-0 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 px-4 py-3 text-base! font-bold text-slate-950 shadow-lg shadow-amber-500/25 focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-amber-300! flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                      {t('accountLogin.signingIn')}
+                    </>
+                  ) : (
+                    t('accountLogin.signIn')
+                  )}
+                </Button>
+              </form>
+
+              <div className="mt-5 text-center">
+                <p className="text-sm text-slate-200/90">
+                  {t('accountLogin.noAccount')}{' '}
+                  <Link
+                    href="/register"
+                    className="inline-flex min-h-[44px] xl:min-h-0 items-center rounded-md px-1 font-bold text-amber-300 hover:text-amber-200 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                  >
+                    {t('accountLogin.createAccount')}
+                  </Link>
+                </p>
               </div>
-
-              <div className="flex justify-end">
-                <Link href="/forgot-password" className="text-sm text-emerald-400 hover:underline inline-flex items-center min-h-[44px] xl:min-h-0">
-                  {t('accountLogin.forgotPassword')}
-                </Link>
+              <div className="mt-5 flex sm:hidden items-center justify-center gap-2 text-slate-200/90">
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span className="text-xs">{t('common.secureBadge')}</span>
               </div>
-
-              <Button
-                type="submit"
-                disabled={loading}
-                className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white font-semibold rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40 flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 size={20} className="animate-spin" />
-                    {t('accountLogin.signingIn')}
-                  </>
-                ) : (
-                  t('accountLogin.signIn')
-                )}
-              </Button>
-            </form>
-
-            <div className="mt-6 text-center">
-              <p className="text-zinc-400">
-                {t('accountLogin.noAccount')}{' '}
-                <Link href="/register" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-emerald-400 hover:underline font-semibold">
-                  {t('accountLogin.createAccount')}
-                </Link>
-              </p>
             </div>
-          </div>
-
-          {/* Security badge */}
-          <div className="mt-6 flex items-center justify-center gap-2 text-zinc-500">
-            <ShieldCheck size={14} />
-            <span className="text-xs">{t('common.secureBadge')}</span>
-          </div>
+          </section>
         </div>
       </div>
+
+      <footer className="relative z-10 hidden sm:flex items-center justify-center gap-2 pb-5 text-slate-200/90">
+        <ShieldCheck size={14} aria-hidden="true" />
+        <span className="text-xs">{t('common.secureBadge')}</span>
+      </footer>
     </div>
   )
 }
@@ -305,10 +309,10 @@ function LoginForm() {
 function LoginFallback() {
   const t = useTranslations('auth')
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-[#09090b]">
+    <div className="min-h-dvh flex items-center justify-center bg-slate-950">
       <div className="flex items-center gap-3">
-        <Loader2 size={24} className="animate-spin text-emerald-500" />
-        <span className="text-zinc-400">{t('common.loading')}</span>
+        <Loader2 size={24} className="animate-spin text-amber-400" aria-hidden="true" />
+        <span className="text-slate-300">{t('common.loading')}</span>
       </div>
     </div>
   )
