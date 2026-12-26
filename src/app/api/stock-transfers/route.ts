@@ -17,6 +17,32 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilterAny, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
 import { errorResponse } from '@/lib/errors/response'
+import { AbortWrite } from '@/lib/idempotency/server'
+import { parseBaseQuantityText } from '@/lib/uom/quantity'
+
+/**
+ * A requested quantity in thousandths: its decimal text rounded half away
+ * from zero at three decimals, the way the numeric(12,3) column stores it.
+ */
+function requestedMills(quantity: number): bigint {
+  if (!Number.isFinite(quantity)) return BigInt(0)
+  const negative = quantity < 0
+  const [wholeText, fractionText] = String(Math.abs(quantity)).split('.')
+  if (!/^\d+$/.test(wholeText) || (fractionText !== undefined && !/^\d+$/.test(fractionText))) {
+    // An exponent form (very small or very large): the float reading is exact enough there.
+    return BigInt(Math.round(quantity * 1000))
+  }
+  const fraction = (fractionText ?? '').padEnd(4, '0')
+  const thousandths = Number(fraction.slice(0, 3)) + (Number(fraction[3]) >= 5 ? 1 : 0)
+  const mills = BigInt(wholeText) * BigInt(1000) + BigInt(thousandths)
+  return negative ? -mills : mills
+}
+
+/** The distinct item ids of a request in lower case, in ascending order. */
+function sortedUniqueIds(ids: ReadonlyArray<string>): string[] {
+  const unique = new Set(ids.map((id) => id.toLowerCase()))
+  return Array.from(unique).sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+}
 
 // GET all stock transfers (with pagination)
 export async function GET(request: NextRequest) {
@@ -145,9 +171,13 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context in a transaction for atomicity
     return await withTenantTransaction(session, async (db) => {
-      // Verify warehouses exist and belong to tenant (RLS scopes the query)
+      const tenantId = session.user.tenantId
+
+      // Verify warehouses exist and belong to tenant (the tenant is named as
+      // well, so the answer never relies on the policy alone, WSR-012)
       const fromWarehouse = await db.query.warehouses.findFirst({
         where: and(
+          eq(warehouses.tenantId, tenantId),
           eq(warehouses.id, fromWarehouseId),
           eq(warehouses.isActive, true)
         ),
@@ -155,6 +185,7 @@ export async function POST(request: NextRequest) {
 
       const toWarehouse = await db.query.warehouses.findFirst({
         where: and(
+          eq(warehouses.tenantId, tenantId),
           eq(warehouses.id, toWarehouseId),
           eq(warehouses.isActive, true)
         ),
@@ -185,7 +216,7 @@ export async function POST(request: NextRequest) {
       try {
         transferEnds = await resolveBranch(
           db,
-          session.user.tenantId,
+          tenantId,
           {
             kind: 'transfer',
             fromWarehouseId,
@@ -206,14 +237,14 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Validate the items themselves (RLS scopes all queries). The service
-      // check of Salon 4.2 stays first: a service is refused with 400 whatever
-      // the branch of the person is.
+      // Validate the items themselves (the tenant is named in the query as
+      // well). The service check of Salon 4.2 stays first: a service is
+      // refused with 400 whatever the branch of the person is.
       const itemNames = new Map<string, string>()
       for (const item of transferItems) {
         // Check item exists
         const itemExists = await db.query.items.findFirst({
-          where: eq(items.id, item.itemId),
+          where: and(eq(items.tenantId, tenantId), eq(items.id, item.itemId)),
         })
 
         if (!itemExists) {
@@ -252,46 +283,85 @@ export async function POST(request: NextRequest) {
       // "Insufficient stock" answer and no number is consumed by a refusal.
       requireBranchAccess(scopeOf(session), transferEnds.fromBranchId)
 
-      // Check stock availability in source warehouse (FOR UPDATE to prevent over-commit)
+      // T029 (docs/pospay/LOCK_ORDER.md). The document number of the transfer
+      // (slot 10) comes before the items (11a) and the stock rows (11c), and
+      // the check of the stock runs under those locks. A refusal is thrown, so
+      // the transaction rolls the number and every row back: a refused
+      // transfer consumes no number and commits nothing. (It used to be
+      // returned from inside the transaction, which committed the number.)
+      const transferNo = await nextYearlyCounterNumber(db, tenantId, 'ST', new Date())
+
+      // 11a: the items of the lines, in ascending order of their id.
+      const itemIds = sortedUniqueIds(transferItems.map((item) => item.itemId))
+      const lockedItems = await db.select({ id: items.id, name: items.name }).from(items)
+        .where(and(
+          eq(items.tenantId, tenantId),
+          inArray(items.id, itemIds)
+        ))
+        .orderBy(items.id)
+        .for('update')
+      const lockedNames = new Map(lockedItems.map((item) => [item.id.toLowerCase(), item.name]))
+
+      // 11c: the stock rows of the source location, in ascending order of
+      // item and stock location.
+      const lockedStock = await db.select({ itemId: warehouseStock.itemId, currentStock: warehouseStock.currentStock }).from(warehouseStock)
+        .where(and(
+          eq(warehouseStock.tenantId, tenantId),
+          eq(warehouseStock.warehouseId, fromWarehouseId),
+          inArray(warehouseStock.itemId, itemIds)
+        ))
+        .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
+        .for('update')
+      const stockByItemId = new Map(lockedStock.map((row) => [row.itemId.toLowerCase(), row]))
+
+      // The demand of an item is the demand of all its lines together, so two
+      // lines of one item are checked against the stock once, as a whole, in
+      // exact thousandths. The first short item of the request is named, with
+      // the quantities of all its lines.
+      const demandByItemId = new Map<string, bigint>()
       for (const item of transferItems) {
-        const [stock] = await db
-          .select()
-          .from(warehouseStock)
-          .where(and(
-            eq(warehouseStock.warehouseId, fromWarehouseId),
-            eq(warehouseStock.itemId, item.itemId)
-          ))
-          .for('update')
+        const key = item.itemId.toLowerCase()
+        demandByItemId.set(key, (demandByItemId.get(key) ?? BigInt(0)) + requestedMills(item.quantity))
+      }
+      const checkedItems = new Set<string>()
+      for (const item of transferItems) {
+        const key = item.itemId.toLowerCase()
+        if (checkedItems.has(key)) continue
+        checkedItems.add(key)
 
-        const available = parseFloat(stock?.currentStock || '0')
+        const requestedMillsOfItem = demandByItemId.get(key) ?? BigInt(0)
+        const stockRow = stockByItemId.get(key)
+        const availableMills = stockRow
+          ? parseBaseQuantityText(stockRow.currentStock, { allowNegative: true }).mills
+          : BigInt(0)
 
-        if (available < item.quantity) {
-          return errorResponse(
+        if (availableMills < requestedMillsOfItem) {
+          const itemName = itemNames.get(item.itemId) ?? lockedNames.get(key) ?? ''
+          const available = Number(availableMills) / 1000
+          const requested = Number(requestedMillsOfItem) / 1000
+          throw new AbortWrite(errorResponse(
             request,
             {
-              error: `Insufficient stock for ${itemNames.get(item.itemId)}. Available: ${available}, Requested: ${item.quantity}`,
+              error: `Insufficient stock for ${itemName}. Available: ${available}, Requested: ${requested}`,
             },
             {
               status: 400,
               issue: {
                 code: 'STOCK_TRANSFER_INSUFFICIENT_STOCK',
                 params: {
-                  itemName: itemNames.get(item.itemId) ?? '',
+                  itemName,
                   available,
-                  requested: item.quantity,
+                  requested,
                 },
               },
             }
-          )
+          ))
         }
       }
 
-      // Generate transfer number from per-tenant yearly counter (safe under branch RLS, B26)
-      const transferNo = await nextYearlyCounterNumber(db, session.user.tenantId, 'ST', new Date())
-
-      // Create the transfer
+      // 12: the transfer and its lines.
       const [newTransfer] = await db.insert(stockTransfers).values(stockTransferInsert({
-        tenantId: session.user.tenantId,
+        tenantId,
         transferNo,
         fromWarehouseId,
         toWarehouseId,
@@ -306,7 +376,7 @@ export async function POST(request: NextRequest) {
       // Create transfer items
       for (const item of transferItems) {
         await db.insert(stockTransferItems).values({
-          tenantId: session.user.tenantId,
+          tenantId,
           transferId: newTransfer.id,
           itemId: item.itemId,
           quantity: item.quantity.toString(),
@@ -316,7 +386,7 @@ export async function POST(request: NextRequest) {
 
       // Fetch the complete transfer with items
       const completeTransfer = await db.query.stockTransfers.findFirst({
-        where: eq(stockTransfers.id, newTransfer.id),
+        where: and(eq(stockTransfers.tenantId, tenantId), eq(stockTransfers.id, newTransfer.id)),
         with: {
           fromWarehouse: true,
           toWarehouse: true,
@@ -330,8 +400,8 @@ export async function POST(request: NextRequest) {
       })
 
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'stock-transfer', 'created', newTransfer.id, { branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
-      logAndBroadcast(session.user.tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
+      logAndBroadcast(tenantId, 'stock-transfer', 'created', newTransfer.id, { branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
+      logAndBroadcast(tenantId, 'warehouse-stock', 'updated', '', { userId: session.user.id, branchIds: [transferEnds.fromBranchId, transferEnds.toBranchId].filter(Boolean) })
 
       return NextResponse.json(completeTransfer)
     })
@@ -340,6 +410,10 @@ export async function POST(request: NextRequest) {
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+
+    // A refusal of the stock inside the transaction: the transaction is
+    // rolled back, and the response it carries is the answer.
+    if (error instanceof AbortWrite) return error.response
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {

@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { stockTransfers, stockTransferItems, warehouseStock, stockMovements, warehouses, items as itemsTable, itemSerialNumbers } from '@/lib/db/schema'
-import { eq, and, inArray, sql } from 'drizzle-orm'
+import { eq, and, inArray, asc } from 'drizzle-orm'
 import { allocateSerials, transferSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logStatusChange } from '@/lib/utils/activity-log'
@@ -19,6 +19,7 @@ import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireAnyBranchAccess, requireBranchAccess, scopeOf, visibleRow, type BranchScope } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET single stock transfer
@@ -39,7 +40,10 @@ export async function GET(
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const transfer = await db.query.stockTransfers.findFirst({
-        where: eq(stockTransfers.id, id),
+        where: and(
+          eq(stockTransfers.tenantId, session.user.tenantId),
+          eq(stockTransfers.id, id)
+        ),
         with: {
           fromWarehouse: true,
           toWarehouse: true,
@@ -122,7 +126,10 @@ export async function PUT(
     return await withTenant(session, async (db) => {
       // Get current transfer
       const transfer = await db.query.stockTransfers.findFirst({
-        where: eq(stockTransfers.id, id),
+        where: and(
+          eq(stockTransfers.tenantId, session.user.tenantId),
+          eq(stockTransfers.id, id)
+        ),
         with: {
           items: {
             with: {
@@ -215,7 +222,7 @@ export async function PUT(
           if (notes !== undefined) {
             await db.update(stockTransfers)
               .set({ notes, updatedAt: new Date() })
-              .where(eq(stockTransfers.id, id))
+              .where(and(eq(stockTransfers.tenantId, session.user.tenantId), eq(stockTransfers.id, id)))
           }
 
           // Update items if provided (atomic delete+insert in transaction)
@@ -223,7 +230,10 @@ export async function PUT(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             await db.transaction(async (tx: any) => {
               // Delete existing items
-              await tx.delete(stockTransferItems).where(eq(stockTransferItems.transferId, id))
+              await tx.delete(stockTransferItems).where(and(
+                eq(stockTransferItems.tenantId, session.user.tenantId),
+                eq(stockTransferItems.transferId, id)
+              ))
 
               // Insert new items
               for (const item of updatedItems) {
@@ -239,7 +249,7 @@ export async function PUT(
           }
 
           const updated = await db.query.stockTransfers.findFirst({
-            where: eq(stockTransfers.id, id),
+            where: and(eq(stockTransfers.tenantId, session.user.tenantId), eq(stockTransfers.id, id)),
             with: {
               fromWarehouse: true,
               toWarehouse: true,
@@ -296,7 +306,7 @@ export async function DELETE(
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       const transfer = await db.query.stockTransfers.findFirst({
-        where: eq(stockTransfers.id, id),
+        where: and(eq(stockTransfers.tenantId, session!.user.tenantId), eq(stockTransfers.id, id)),
       })
 
       if (!transfer) {
@@ -314,10 +324,16 @@ export async function DELETE(
       requireAnyBranchAccess(scopeOf(session!), transfer.fromBranchId, transfer.toBranchId)
 
       // Delete items first
-      await db.delete(stockTransferItems).where(eq(stockTransferItems.transferId, id))
+      await db.delete(stockTransferItems).where(and(
+        eq(stockTransferItems.tenantId, session!.user.tenantId),
+        eq(stockTransferItems.transferId, id)
+      ))
 
       // Delete transfer
-      await db.delete(stockTransfers).where(eq(stockTransfers.id, id))
+      await db.delete(stockTransfers).where(and(
+        eq(stockTransfers.tenantId, session!.user.tenantId),
+        eq(stockTransfers.id, id)
+      ))
 
       logAndBroadcast(session!.user.tenantId, 'stock-transfer', 'deleted', id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
       return NextResponse.json({ success: true })
@@ -379,6 +395,167 @@ async function resolveLegBranch(
   return storedStamp
 }
 
+// ─── Deterministic readers and locks of a transfer (T029) ───────────────────
+//
+// `docs/pospay/LOCK_ORDER.md` gives the order every writer of the stock
+// keeps: the transfer itself (slot 4), the items (11a), the stock rows (11c),
+// the serial numbers (11d), and only then the writes (12) and the ledger
+// (13). Every group is locked in ONE statement in ascending order of its
+// key, so two legs of two transfers never wait on each other in opposite
+// directions, and every statement names the tenant.
+
+const ZERO_MILLS = BigInt(0)
+
+/** A line of a transfer as it is stored. */
+type TransferLineRow = typeof stockTransferItems.$inferSelect
+
+/** An item row as the legs of a transfer lock and read it (11a). */
+interface LockedTransferItem {
+  id: string
+  name: string
+  costPrice: string | null
+  trackSerialNumbers: boolean | null
+}
+
+/** A stock row as the legs of a transfer lock and read it (11c). */
+type LockedTransferStock = Pick<
+  typeof warehouseStock.$inferSelect,
+  'id' | 'itemId' | 'warehouseId' | 'currentStock' | 'reservedStock'
+>
+
+/** The locks of the inventory a leg of a transfer touches, and the rows they read. */
+interface TransferInventoryLocks {
+  /** The item rows, keyed by item id in lower case. */
+  itemsById: Map<string, LockedTransferItem>
+  /** The stock rows by item id (lower case), then by stock location. */
+  stockByItemId: Map<string, Map<string, LockedTransferStock>>
+}
+
+/** Code-unit order: the order of every deterministic reader of a transfer. */
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+/** The distinct ids of a list in lower case, in ascending order. */
+function sortedUniqueIds(ids: ReadonlyArray<string | null | undefined>): string[] {
+  const unique = new Set<string>()
+  for (const id of ids) {
+    if (typeof id === 'string' && id.length > 0) unique.add(id.toLowerCase())
+  }
+  return Array.from(unique).sort(compareText)
+}
+
+/** A stored quantity as exact thousandths. */
+function storedMills(value: string | number | null | undefined): bigint {
+  return parseBaseQuantityText(value ?? '0', { allowNegative: true }).mills
+}
+
+/** A quantity in thousandths as the float the answers of this route have always shown. */
+function quantityNumber(mills: bigint): number {
+  return Number(mills) / 1000
+}
+
+/** The demand of the lines of a transfer by item, in exact thousandths: the lines of one item are one demand. */
+function requestedMillsByItem(lines: ReadonlyArray<TransferLineRow>): Map<string, bigint> {
+  const requested = new Map<string, bigint>()
+  for (const line of lines) {
+    const key = line.itemId.toLowerCase()
+    requested.set(key, (requested.get(key) ?? ZERO_MILLS) + storedMills(line.quantity))
+  }
+  return requested
+}
+
+/** The serial numbers a line shipped, as the shipment stored them. */
+function shippedSerialIdsOf(line: TransferLineRow): string[] {
+  return Array.isArray(line.serialNumberIds)
+    ? line.serialNumberIds.filter((id): id is string => typeof id === 'string')
+    : []
+}
+
+/** The transfer itself, locked (slot 4) before anything of it is read or written. */
+async function lockTransferRow(
+  tx: TenantDb,
+  tenantId: string,
+  transferId: string,
+): Promise<typeof stockTransfers.$inferSelect | null> {
+  const [row] = await tx.select().from(stockTransfers)
+    .where(and(eq(stockTransfers.tenantId, tenantId), eq(stockTransfers.id, transferId)))
+    .for('update')
+  return row ?? null
+}
+
+/** The lines of a transfer in ascending order of their id, read on the transaction of the caller. */
+async function readTransferLines(tx: TenantDb, tenantId: string, transferId: string): Promise<TransferLineRow[]> {
+  return tx.select().from(stockTransferItems)
+    .where(and(
+      eq(stockTransferItems.tenantId, tenantId),
+      eq(stockTransferItems.transferId, transferId),
+    ))
+    .orderBy(asc(stockTransferItems.id))
+}
+
+/**
+ * Takes the locks the inventory of a transfer needs, in the order of T029,
+ * and reads the rows they lock: the items (11a) in ascending order of their
+ * id, then their stock rows (11c) in ascending order of item and stock
+ * location. Both stock locations of a transfer in transit are locked in one
+ * statement.
+ *
+ * The rows are handed back as they were read. A leg that writes a stock row
+ * keeps its entry current, so the next line of the same item reads what the
+ * previous one left.
+ */
+async function lockTransferInventory(
+  tx: TenantDb,
+  tenantId: string,
+  itemIds: readonly string[],
+  warehouseIds: readonly string[],
+): Promise<TransferInventoryLocks> {
+  const itemsById = new Map<string, LockedTransferItem>()
+  const stockByItemId = new Map<string, Map<string, LockedTransferStock>>()
+  if (itemIds.length === 0) return { itemsById, stockByItemId }
+
+  const lockedItems: LockedTransferItem[] = await tx
+    .select({
+      id: itemsTable.id,
+      name: itemsTable.name,
+      costPrice: itemsTable.costPrice,
+      trackSerialNumbers: itemsTable.trackSerialNumbers,
+    })
+    .from(itemsTable)
+    .where(and(eq(itemsTable.tenantId, tenantId), inArray(itemsTable.id, itemIds)))
+    .orderBy(itemsTable.id)
+    .for('update')
+  for (const item of lockedItems) itemsById.set(item.id.toLowerCase(), item)
+
+  const lockedStock: LockedTransferStock[] = await tx
+    .select({
+      id: warehouseStock.id,
+      itemId: warehouseStock.itemId,
+      warehouseId: warehouseStock.warehouseId,
+      currentStock: warehouseStock.currentStock,
+      reservedStock: warehouseStock.reservedStock,
+    })
+    .from(warehouseStock)
+    .where(and(
+      eq(warehouseStock.tenantId, tenantId),
+      inArray(warehouseStock.itemId, itemIds),
+      warehouseIds.length === 1
+        ? eq(warehouseStock.warehouseId, warehouseIds[0])
+        : inArray(warehouseStock.warehouseId, warehouseIds),
+    ))
+    .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
+    .for('update')
+  for (const row of lockedStock) {
+    const key = row.itemId.toLowerCase()
+    const byWarehouse = stockByItemId.get(key) ?? new Map<string, LockedTransferStock>()
+    byWarehouse.set(row.warehouseId, row)
+    stockByItemId.set(key, byWarehouse)
+  }
+
+  return { itemsById, stockByItemId }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function handleSubmitForApproval(db: any, session: any, transfer: any) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -395,45 +572,53 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
     }, { status: 400 })
   }
 
+  const tenantId: string = session.user.tenantId
+
   // Wrap in transaction with FOR UPDATE locks to prevent race conditions
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await db.transaction(async (tx: any) => {
-    // Lock transfer row first
-    const [lockedTransfer] = await tx
-      .select()
-      .from(stockTransfers)
-      .where(eq(stockTransfers.id, transfer.id))
-      .for('update')
+    const handle: TenantDb = tx
 
+    // 4: the transfer is locked first, and its status is read under that
+    // lock, then its lines again.
+    const lockedTransfer = await lockTransferRow(handle, tenantId, transfer.id)
     if (!lockedTransfer || lockedTransfer.status !== 'draft') {
       throw new Error('VALIDATION:Transfer is no longer in draft status')
     }
+    const lines = await readTransferLines(handle, tenantId, lockedTransfer.id)
 
-    // Validate stock availability with locks to ensure accurate check
-    for (const item of transfer.items) {
-      const [lockedStock] = await tx
-        .select()
-        .from(warehouseStock)
-        .where(and(
-          eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
-          eq(warehouseStock.itemId, item.itemId)
-        ))
-        .for('update')
+    // 11a, then 11c: the items, then the stock rows of the source location.
+    const { itemsById, stockByItemId } = await lockTransferInventory(
+      handle,
+      tenantId,
+      sortedUniqueIds(lines.map((line) => line.itemId)),
+      [lockedTransfer.fromWarehouseId],
+    )
 
-      const available = parseFloat(lockedStock?.currentStock || '0')
-      const reserved = parseFloat(lockedStock?.reservedStock || '0')
-      const requested = parseFloat(item.quantity)
+    // Validate stock availability with those locks: what the source has left
+    // after its reservations covers every line of the item, netted line by
+    // line in exact thousandths.
+    const availableByItemId = new Map<string, bigint>()
+    for (const line of lines) {
+      const key = line.itemId.toLowerCase()
+      const stock = stockByItemId.get(key)?.get(lockedTransfer.fromWarehouseId)
+      let available = availableByItemId.get(key)
+      if (available === undefined) {
+        available = (stock ? storedMills(stock.currentStock) : ZERO_MILLS)
+          - (stock ? storedMills(stock.reservedStock) : ZERO_MILLS)
+      }
+      const requested = storedMills(line.quantity)
 
       // Check available stock (current - already reserved)
-      if ((available - reserved) < requested) {
-        throw new Error(`VALIDATION:Insufficient stock for ${item.item.name}. Available: ${Number((available - reserved).toFixed(3))}, Requested: ${requested}`)
+      if (available < requested) {
+        throw new Error(`VALIDATION:Insufficient stock for ${itemsById.get(key)?.name || 'item'}. Available: ${Number(quantityNumber(available).toFixed(3))}, Requested: ${quantityNumber(requested)}`)
       }
+      availableByItemId.set(key, available - requested)
     }
 
     const [updated] = await tx.update(stockTransfers)
       .set({ status: 'pending_approval', updatedAt: new Date() })
-      .where(eq(stockTransfers.id, transfer.id))
+      .where(and(eq(stockTransfers.tenantId, tenantId), eq(stockTransfers.id, lockedTransfer.id)))
       .returning()
 
     return updated
@@ -462,25 +647,26 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
     }, { status: 400 })
   }
 
+  const tenantId: string = session.user.tenantId
+
   // Wrap in transaction to ensure atomicity of approval + reservation
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await db.transaction(async (tx: any) => {
-    // Lock transfer to prevent concurrent approval
-    const [lockedTransfer] = await tx
-      .select()
-      .from(stockTransfers)
-      .where(eq(stockTransfers.id, transfer.id))
-      .for('update')
+    const handle: TenantDb = tx
 
+    // 4: Lock transfer to prevent concurrent approval, and read its status
+    // under that lock, then its lines again.
+    const lockedTransfer = await lockTransferRow(handle, tenantId, transfer.id)
     if (!lockedTransfer || lockedTransfer.status !== 'pending_approval') {
       throw new Error('VALIDATION:Transfer is no longer pending approval')
     }
+    const lines = await readTransferLines(handle, tenantId, lockedTransfer.id)
 
     // Station 1.8 (K5): the approval reserves the stock at the SOURCE, so
     // the source leg is the leg that has to be checked.
     await resolveLegBranch(
       tx,
-      session.user.tenantId,
+      tenantId,
       lockedTransfer.fromWarehouseId,
       lockedTransfer.fromBranchId,
       'source stock location'
@@ -488,18 +674,35 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
 
     // STW-7: Re-validate warehouses are still active
     const fromWarehouse = await tx.query.warehouses.findFirst({
-      where: and(eq(warehouses.id, transfer.fromWarehouseId), eq(warehouses.isActive, true)),
+      where: and(
+        eq(warehouses.tenantId, tenantId),
+        eq(warehouses.id, lockedTransfer.fromWarehouseId),
+        eq(warehouses.isActive, true),
+      ),
     })
     if (!fromWarehouse) {
       throw new Error('VALIDATION:Source warehouse is no longer active')
     }
 
     const toWarehouse = await tx.query.warehouses.findFirst({
-      where: and(eq(warehouses.id, transfer.toWarehouseId), eq(warehouses.isActive, true)),
+      where: and(
+        eq(warehouses.tenantId, tenantId),
+        eq(warehouses.id, lockedTransfer.toWarehouseId),
+        eq(warehouses.isActive, true),
+      ),
     })
     if (!toWarehouse) {
       throw new Error('VALIDATION:Destination warehouse is no longer active')
     }
+
+    // 11a, then 11c: the items, then the stock rows of the source location,
+    // before the first write.
+    const { stockByItemId } = await lockTransferInventory(
+      handle,
+      tenantId,
+      sortedUniqueIds(lines.map((line) => line.itemId)),
+      [lockedTransfer.fromWarehouseId],
+    )
 
     const [approved] = await tx.update(stockTransfers)
       .set({
@@ -508,22 +711,20 @@ async function handleApprove(db: any, session: any, transfer: any, userId: strin
         approvedAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(eq(stockTransfers.id, transfer.id))
+      .where(and(eq(stockTransfers.tenantId, tenantId), eq(stockTransfers.id, lockedTransfer.id)))
       .returning()
 
-    // 8G: Increment reservedStock on source warehouse for each transfer item
-    for (const item of transfer.items) {
-      const transferQty = parseFloat(item.quantity)
+    // 8G: Increment reservedStock on source warehouse. The lines of one item
+    // are reserved together, as exact text.
+    for (const [key, requested] of requestedMillsByItem(lines)) {
+      const stock = stockByItemId.get(key)?.get(lockedTransfer.fromWarehouseId)
+      if (!stock) continue
       await tx.update(warehouseStock)
         .set({
-          reservedStock: sql`${warehouseStock.reservedStock} + ${transferQty}`,
+          reservedStock: formatBaseQuantity(storedMills(stock.reservedStock) + requested),
           updatedAt: new Date(),
         })
-        .where(and(
-          eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
-          eq(warehouseStock.itemId, item.itemId)
-        ))
+        .where(and(eq(warehouseStock.tenantId, tenantId), eq(warehouseStock.id, stock.id)))
     }
 
     return approved
@@ -572,7 +773,11 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
     })
     // The status read above is not locked: an approval that lands first
     // must win, so the rejection only applies to a transfer still pending.
-    .where(and(eq(stockTransfers.id, transfer.id), eq(stockTransfers.status, 'pending_approval')))
+    .where(and(
+      eq(stockTransfers.tenantId, session.user.tenantId),
+      eq(stockTransfers.id, transfer.id),
+      eq(stockTransfers.status, 'pending_approval')
+    ))
     .returning()
   if (!updated) {
     return NextResponse.json({ error: 'Transfer is no longer pending approval' }, { status: 409 })
@@ -598,19 +803,39 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
     }, { status: 400 })
   }
 
+  const tenantId: string = session.user.tenantId
+
   // Issue #63: Wrap ship in transaction with FOR UPDATE locks
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await db.transaction(async (tx: any) => {
+    const handle: TenantDb = tx
+
+    // 4: the transfer is locked first, and its status is read under that
+    // lock, then its lines are read again.
+    const lockedTransfer = await lockTransferRow(handle, tenantId, transfer.id)
+    if (!lockedTransfer || lockedTransfer.status !== 'approved') {
+      throw new Error('VALIDATION:Transfer is no longer approved')
+    }
+    const lines = await readTransferLines(handle, tenantId, lockedTransfer.id)
+
     // STW-7: Re-validate warehouses are still active
     const fromWarehouse = await tx.query.warehouses.findFirst({
-      where: and(eq(warehouses.id, transfer.fromWarehouseId), eq(warehouses.isActive, true)),
+      where: and(
+        eq(warehouses.tenantId, tenantId),
+        eq(warehouses.id, lockedTransfer.fromWarehouseId),
+        eq(warehouses.isActive, true),
+      ),
     })
     if (!fromWarehouse) {
       throw new Error('VALIDATION:Source warehouse is no longer active')
     }
 
     const toWarehouse = await tx.query.warehouses.findFirst({
-      where: and(eq(warehouses.id, transfer.toWarehouseId), eq(warehouses.isActive, true)),
+      where: and(
+        eq(warehouses.tenantId, tenantId),
+        eq(warehouses.id, lockedTransfer.toWarehouseId),
+        eq(warehouses.isActive, true),
+      ),
     })
     if (!toWarehouse) {
       throw new Error('VALIDATION:Destination warehouse is no longer active')
@@ -620,9 +845,9 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
     // that has to be checked and that stamps the movement.
     const sourceBranchId = await resolveLegBranch(
       tx,
-      session.user.tenantId,
-      transfer.fromWarehouseId,
-      transfer.fromBranchId,
+      tenantId,
+      lockedTransfer.fromWarehouseId,
+      lockedTransfer.fromBranchId,
       'source stock location'
     )
 
@@ -630,86 +855,131 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
     // of the source has to be inside the scope of the person.
     requireBranchAccess(scopeOf(session), sourceBranchId)
 
-    // Deduct stock from source warehouse with FOR UPDATE locks
-    for (const item of transfer.items) {
-      const [stock] = await tx
-        .select()
-        .from(warehouseStock)
-        .where(and(
-          eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
-          eq(warehouseStock.itemId, item.itemId)
-        ))
-        .for('update')
+    // 11a, then 11c: the items, then the stock rows of the source location,
+    // before the first write.
+    const itemIds = sortedUniqueIds(lines.map((line) => line.itemId))
+    const { itemsById, stockByItemId } = await lockTransferInventory(
+      handle,
+      tenantId,
+      itemIds,
+      [lockedTransfer.fromWarehouseId],
+    )
 
-      const currentStock = parseFloat(stock?.currentStock || '0')
-      const transferQty = parseFloat(item.quantity)
+    // Validate stock availability under those locks: every line of an item is
+    // netted against what the source location holds, line by line, in exact
+    // thousandths. The reading of each line is kept for its write.
+    const runningMills = (readings: Map<string, bigint>, key: string, first: () => bigint): bigint => {
+      const known = readings.get(key)
+      if (known !== undefined) return known
+      const value = first()
+      readings.set(key, value)
+      return value
+    }
+    const currentByItemId = new Map<string, bigint>()
+    const reservedByItemId = new Map<string, bigint>()
+    const shipmentByLineId = new Map<string, { requested: bigint; currentAfter: bigint; reservedAfter: bigint }>()
+    for (const line of lines) {
+      const key = line.itemId.toLowerCase()
+      const stock = stockByItemId.get(key)?.get(lockedTransfer.fromWarehouseId)
+      const current = runningMills(currentByItemId, key, () => (stock ? storedMills(stock.currentStock) : ZERO_MILLS))
+      const reserved = runningMills(reservedByItemId, key, () => (stock ? storedMills(stock.reservedStock) : ZERO_MILLS))
+      const requested = storedMills(line.quantity)
 
-      if (currentStock < transferQty) {
-        throw new Error(`VALIDATION:Insufficient stock for ${item.item.name}. Available: ${currentStock}, Requested: ${transferQty}`)
+      if (current < requested) {
+        throw new Error(`VALIDATION:Insufficient stock for ${itemsById.get(key)?.name || 'item'}. Available: ${quantityNumber(current)}, Requested: ${quantityNumber(requested)}`)
       }
 
-      // Update stock and release reservation (8G)
+      // 8G: the shipment releases the reservation of what it moves.
+      const reservedAfter = reserved - requested
+      currentByItemId.set(key, current - requested)
+      reservedByItemId.set(key, reservedAfter)
+      shipmentByLineId.set(line.id, { requested, currentAfter: current - requested, reservedAfter })
+    }
+
+    // 11d: the serial numbers the shipment moves, for every serialised item
+    // in ascending order of item: the available ones at the source, in
+    // ascending order of their id. The lines of one item take disjoint slices
+    // of that reading, so no serial number moves twice.
+    const serialsByLineId = new Map<string, string[]>()
+    for (const key of itemIds) {
+      if (!itemsById.get(key)?.trackSerialNumbers) continue
+      const itemLines = lines.filter((line) => line.itemId.toLowerCase() === key)
+      const totalNeeded = itemLines.reduce(
+        (sum, line) => sum + Math.ceil(quantityNumber(storedMills(line.quantity))),
+        0,
+      )
+      if (totalNeeded <= 0) continue
+      const availableSerials: Array<{ id: string }> = await handle.select({ id: itemSerialNumbers.id })
+        .from(itemSerialNumbers)
+        .where(and(
+          eq(itemSerialNumbers.tenantId, tenantId),
+          eq(itemSerialNumbers.itemId, key),
+          eq(itemSerialNumbers.warehouseId, lockedTransfer.fromWarehouseId),
+          eq(itemSerialNumbers.status, 'available'),
+        ))
+        .orderBy(itemSerialNumbers.id)
+        .limit(totalNeeded)
+        .for('update')
+
+      let cursor = 0
+      for (const line of itemLines) {
+        const count = Math.ceil(quantityNumber(storedMills(line.quantity)))
+        const picked = availableSerials.slice(cursor, cursor + count).map((row) => row.id)
+        cursor += count
+        if (picked.length > 0) serialsByLineId.set(line.id, picked)
+      }
+    }
+
+    // 12: the stock, the movements, the serial numbers and the lines.
+    for (const line of lines) {
+      const key = line.itemId.toLowerCase()
+      const shipment = shipmentByLineId.get(line.id)!
+      const stock = stockByItemId.get(key)?.get(lockedTransfer.fromWarehouseId)
+
+      // Update stock and release reservation (8G), as exact text
       if (stock) {
         await tx.update(warehouseStock)
           .set({
-            currentStock: (currentStock - transferQty).toString(),
-            reservedStock: sql`GREATEST(0, ${warehouseStock.reservedStock} - ${transferQty})`,
+            currentStock: formatBaseQuantity(shipment.currentAfter),
+            reservedStock: formatBaseQuantity(shipment.reservedAfter > ZERO_MILLS ? shipment.reservedAfter : ZERO_MILLS),
             updatedAt: new Date(),
           })
-          .where(eq(warehouseStock.id, stock.id))
+          .where(and(eq(warehouseStock.tenantId, tenantId), eq(warehouseStock.id, stock.id)))
       }
 
       // Record stock movement
       await tx.insert(stockMovements).values(stockMovementInsert({
-        tenantId: session.user.tenantId,
-        warehouseId: transfer.fromWarehouseId,
-        itemId: item.itemId,
+        tenantId,
+        warehouseId: lockedTransfer.fromWarehouseId,
+        itemId: line.itemId,
         type: 'out',
-        quantity: transferQty.toString(),
+        quantity: formatBaseQuantity(shipment.requested),
         // Station 1.8: the goods leave the SOURCE, so the movement carries
         // the branch of the source leg.
         branchId: sourceBranchId,
         referenceType: 'stock_transfer',
-        referenceId: transfer.id,
+        referenceId: lockedTransfer.id,
         notes: `Transfer to ${transfer.toWarehouse?.name || 'another warehouse'}`,
         createdBy: userId,
       }))
 
       // Serial number tracking: transfer serials from source to destination warehouse
-      const itemRecord = await tx.query.items.findFirst({
-        where: eq(itemsTable.id, item.itemId),
-        columns: { trackSerialNumbers: true }
-      })
+      const pickedSerialIds = serialsByLineId.get(line.id)
+      if (pickedSerialIds && pickedSerialIds.length > 0) {
+        await transferSerials(scopeOf(session), tx, {
+          tenantId,
+          serialNumberIds: pickedSerialIds,
+          toWarehouseId: lockedTransfer.toWarehouseId,
+          referenceType: 'stock_transfer',
+          referenceId: lockedTransfer.id,
+          changedBy: userId,
+          notes: `Transfer to ${transfer.toWarehouse?.name || 'destination warehouse'}`,
+        })
 
-      if (itemRecord?.trackSerialNumbers) {
-        // Find available serials for this item in source warehouse
-        const availableSerials = await tx.select()
-          .from(itemSerialNumbers)
-          .where(and(
-            eq(itemSerialNumbers.itemId, item.itemId),
-            eq(itemSerialNumbers.warehouseId, transfer.fromWarehouseId),
-            eq(itemSerialNumbers.status, 'available'),
-          ))
-          .limit(Math.ceil(transferQty))
-
-        if (availableSerials.length > 0) {
-          const serialIds = availableSerials.map((s: { id: string }) => s.id)
-          await transferSerials(scopeOf(session), tx, {
-            tenantId: session.user.tenantId,
-            serialNumberIds: serialIds,
-            toWarehouseId: transfer.toWarehouseId,
-            referenceType: 'stock_transfer',
-            referenceId: transfer.id,
-            changedBy: userId,
-            notes: `Transfer to ${transfer.toWarehouse?.name || 'destination warehouse'}`,
-          })
-
-          // Persist picked serial IDs on the transfer item
-          await tx.update(stockTransferItems)
-            .set({ serialNumberIds: serialIds })
-            .where(eq(stockTransferItems.id, item.id))
-        }
+        // Persist picked serial IDs on the transfer item
+        await tx.update(stockTransferItems)
+          .set({ serialNumberIds: pickedSerialIds })
+          .where(and(eq(stockTransferItems.tenantId, tenantId), eq(stockTransferItems.id, line.id)))
       }
     }
 
@@ -720,7 +990,7 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
         shippedBy: userId,
         updatedAt: new Date(),
       })
-      .where(eq(stockTransfers.id, transfer.id))
+      .where(and(eq(stockTransfers.tenantId, tenantId), eq(stockTransfers.id, lockedTransfer.id)))
       .returning()
 
     return updated
@@ -883,13 +1153,24 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
   const acctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_transfer', { readThroughHandle: true })
   if (acctError) return acctError
 
+  const tenantId: string = session.user.tenantId
+
   // Issue #64: Wrap receive in transaction with FOR UPDATE locks
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await db.transaction(async (tx: any) => {
+    const handle: TenantDb = tx
+
+    // 4: the transfer is locked first, and its status is read under that
+    // lock, before anything of it is read or written.
+    const lockedTransfer = await lockTransferRow(handle, tenantId, transfer.id)
+    if (!lockedTransfer || lockedTransfer.status !== 'in_transit') {
+      throw new Error('VALIDATION:Transfer is no longer in transit')
+    }
+
     // Claim the transfer first: only one receipt can move it out of
     // in_transit, so a retry, a double click or a concurrent request never
-    // credits the destination twice. The status read before the transaction
-    // is not locked; this conditional update is the check that counts.
+    // credits the destination twice. This conditional update is the check
+    // that counts.
     const [updated] = await tx.update(stockTransfers)
       .set({
         status: 'completed',
@@ -897,22 +1178,48 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         receivedBy: userId,
         updatedAt: new Date(),
       })
-      .where(and(eq(stockTransfers.id, transfer.id), eq(stockTransfers.status, 'in_transit')))
+      .where(and(
+        eq(stockTransfers.tenantId, tenantId),
+        eq(stockTransfers.id, lockedTransfer.id),
+        eq(stockTransfers.status, 'in_transit'),
+      ))
       .returning()
     if (!updated) {
       throw new Error('VALIDATION:Transfer is no longer in transit')
     }
 
+    // The lines are read again under the lock, in ascending order of their
+    // id, and the receipt is resolved once more on that reading: what was
+    // checked before the transaction is checked on what will be written.
+    const lines = await readTransferLines(handle, tenantId, lockedTransfer.id)
+    const lockedReceipt = resolveReceipt(lines, receivedItems)
+    if (typeof lockedReceipt === 'string') {
+      throw new Error(`VALIDATION:${lockedReceipt}`)
+    }
+    for (const line of lines) {
+      const readBefore = transfer.items.find((entry: { id: string }) => entry.id === line.id)
+      const refusal = missingSerialsRefusal({ ...line, item: readBefore?.item }, lockedReceipt.get(line.id)!)
+      if (refusal) throw new Error(`VALIDATION:${refusal.error}`)
+    }
+
     // STW-7: Re-validate warehouses are still active
     const fromWarehouse = await tx.query.warehouses.findFirst({
-      where: and(eq(warehouses.id, transfer.fromWarehouseId), eq(warehouses.isActive, true)),
+      where: and(
+        eq(warehouses.tenantId, tenantId),
+        eq(warehouses.id, lockedTransfer.fromWarehouseId),
+        eq(warehouses.isActive, true),
+      ),
     })
     if (!fromWarehouse) {
       throw new Error('VALIDATION:Source warehouse is no longer active')
     }
 
     const toWarehouse = await tx.query.warehouses.findFirst({
-      where: and(eq(warehouses.id, transfer.toWarehouseId), eq(warehouses.isActive, true)),
+      where: and(
+        eq(warehouses.tenantId, tenantId),
+        eq(warehouses.id, lockedTransfer.toWarehouseId),
+        eq(warehouses.isActive, true),
+      ),
     })
     if (!toWarehouse) {
       throw new Error('VALIDATION:Destination warehouse is no longer active')
@@ -922,9 +1229,9 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     // is the leg that has to be checked and that stamps the movement.
     const destinationBranchId = await resolveLegBranch(
       tx,
-      session.user.tenantId,
-      transfer.toWarehouseId,
-      transfer.toBranchId,
+      tenantId,
+      lockedTransfer.toWarehouseId,
+      lockedTransfer.toBranchId,
       'destination stock location',
       { historical: true }
     )
@@ -933,148 +1240,186 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     // branch of the destination has to be inside the scope of the person.
     requireBranchAccess(scopeOf(session), destinationBranchId)
 
+    // 11a, then 11c: the items, then the stock rows of the destination
+    // location, before the first write.
+    const itemIds = sortedUniqueIds(lines.map((line) => line.itemId))
+    const { itemsById, stockByItemId } = await lockTransferInventory(
+      handle,
+      tenantId,
+      itemIds,
+      [lockedTransfer.toWarehouseId],
+    )
+
+    // STW-2: Validate received quantity doesn't exceed transferred, for
+    // every line before the first of them is written.
+    for (const line of lines) {
+      const received = lockedReceipt.get(line.id)!
+      if (received.receivedMilli > received.shippedMilli) {
+        throw new Error(`VALIDATION:Cannot receive ${quantityNumber(BigInt(received.receivedMilli))} of ${itemsById.get(line.itemId.toLowerCase())?.name || 'item'} when only ${quantityNumber(BigInt(received.shippedMilli))} was transferred`)
+      }
+    }
+
+    // The serial numbers the short lines name as the ones that did not arrive.
+    const missingSerialsByLineId = new Map<string, string[]>()
+    for (const line of lines) {
+      const received = lockedReceipt.get(line.id)!
+      const named = received.missingSerialIds ?? []
+      if (received.receivedMilli < received.shippedMilli && named.length > 0) {
+        missingSerialsByLineId.set(line.id, named)
+      }
+    }
+
+    // 11d: every serial number named as missing, locked in ONE statement in
+    // ascending order of their id, and verified: each one is still available
+    // at the destination.
+    const missingSerialIds = sortedUniqueIds([...missingSerialsByLineId.values()].flat())
+    if (missingSerialIds.length > 0) {
+      const atDestination: Array<{ id: string }> = await handle.select({ id: itemSerialNumbers.id })
+        .from(itemSerialNumbers)
+        .where(and(
+          eq(itemSerialNumbers.tenantId, tenantId),
+          inArray(itemSerialNumbers.id, missingSerialIds),
+          eq(itemSerialNumbers.warehouseId, lockedTransfer.toWarehouseId),
+          eq(itemSerialNumbers.status, 'available'),
+        ))
+        .orderBy(itemSerialNumbers.id)
+        .for('update')
+      if (atDestination.length !== missingSerialIds.length) {
+        throw new Error('VALIDATION:A missing serial number is no longer available at the destination')
+      }
+    }
+
     // The write-offs are posted after every line has its stock and movements,
     // so two receipts never wait on each other between stock rows and GL rows.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const losses: { movementId: string; transferItem: any; shortfall: number }[] = []
+    const losses: { movementId: string; itemName: string; costPrice: number; shortfallMills: bigint }[] = []
 
-    // Process each item
-    for (const transferItem of transfer.items) {
-      const line = receipt.get(transferItem.id)!
-      const receivedQty = line.receivedMilli / 1000
-
-      // STW-2: Validate received quantity doesn't exceed transferred
-      const transferredQty = line.shippedMilli / 1000
-      if (line.receivedMilli > line.shippedMilli) {
-        throw new Error(`VALIDATION:Cannot receive ${receivedQty} of ${transferItem.item?.name || 'item'} when only ${transferredQty} was transferred`)
-      }
+    // 12: the lines, the stock, the movements and the serial numbers.
+    for (const line of lines) {
+      const key = line.itemId.toLowerCase()
+      const received = lockedReceipt.get(line.id)!
 
       // Update received quantity on transfer item
       await tx.update(stockTransferItems)
-        .set({ receivedQuantity: receivedQty.toString() })
-        .where(eq(stockTransferItems.id, transferItem.id))
+        .set({ receivedQuantity: formatBaseQuantity(BigInt(received.receivedMilli)) })
+        .where(and(eq(stockTransferItems.tenantId, tenantId), eq(stockTransferItems.id, line.id)))
 
-      // Lock and get or create stock record in destination warehouse
-      const [existingDestStock] = await tx
-        .select()
-        .from(warehouseStock)
-        .where(and(
-          eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.toWarehouseId),
-          eq(warehouseStock.itemId, transferItem.itemId)
-        ))
-        .for('update')
-
-      if (existingDestStock) {
-        // Update existing stock with SQL addition to avoid race
+      // The stock record in the destination warehouse (locked above, 11c):
+      // what arrived is added, as exact text.
+      const destStock = stockByItemId.get(key)?.get(lockedTransfer.toWarehouseId)
+      if (destStock) {
+        const currentStock = formatBaseQuantity(storedMills(destStock.currentStock) + BigInt(received.receivedMilli))
         await tx.update(warehouseStock)
-          .set({
-            currentStock: sql`${warehouseStock.currentStock} + ${receivedQty}`,
-            updatedAt: new Date(),
-          })
-          .where(eq(warehouseStock.id, existingDestStock.id))
+          .set({ currentStock, updatedAt: new Date() })
+          .where(and(eq(warehouseStock.tenantId, tenantId), eq(warehouseStock.id, destStock.id)))
+        // The reading of the lock stays current for the next line of the same item.
+        destStock.currentStock = currentStock
       } else {
-        // Create new stock record using ON CONFLICT for safety
-        await tx.insert(warehouseStock).values({
-          tenantId: session.user.tenantId,
-          warehouseId: transfer.toWarehouseId,
-          itemId: transferItem.itemId,
-          currentStock: receivedQty.toString(),
+        // Create new stock record
+        const [created] = await tx.insert(warehouseStock).values({
+          tenantId,
+          warehouseId: lockedTransfer.toWarehouseId,
+          itemId: line.itemId,
+          currentStock: formatBaseQuantity(BigInt(received.receivedMilli)),
           minStock: '0',
+        }).returning({
+          id: warehouseStock.id,
+          itemId: warehouseStock.itemId,
+          warehouseId: warehouseStock.warehouseId,
+          currentStock: warehouseStock.currentStock,
+          reservedStock: warehouseStock.reservedStock,
         })
+        // A later line of the same item adds to this record.
+        if (created) {
+          const byWarehouse = stockByItemId.get(key) ?? new Map<string, LockedTransferStock>()
+          byWarehouse.set(created.warehouseId, created)
+          stockByItemId.set(key, byWarehouse)
+        }
       }
 
       // Record stock movement
       await tx.insert(stockMovements).values(stockMovementInsert({
-        tenantId: session.user.tenantId,
-        warehouseId: transfer.toWarehouseId,
-        itemId: transferItem.itemId,
+        tenantId,
+        warehouseId: lockedTransfer.toWarehouseId,
+        itemId: line.itemId,
         type: 'in',
         // The full shipped quantity arrives at the destination on paper; a
         // shortfall leaves again below as a transit loss, so the movements of
         // the destination add up to what it actually holds.
-        quantity: transferredQty.toString(),
+        quantity: formatBaseQuantity(BigInt(received.shippedMilli)),
         // Station 1.8: the goods arrive at the DESTINATION, so the movement
         // carries the branch of the destination leg.
         branchId: destinationBranchId,
         referenceType: 'stock_transfer',
-        referenceId: transfer.id,
+        referenceId: lockedTransfer.id,
         notes: `Transfer from ${transfer.fromWarehouse?.name || 'another warehouse'}`,
         createdBy: userId,
       }))
 
-      const shortfall = (line.shippedMilli - line.receivedMilli) / 1000
-      if (shortfall > 0) {
+      const shortfallMilli = received.shippedMilli - received.receivedMilli
+      if (shortfallMilli > 0) {
         const [loss] = await tx.insert(stockMovements).values(stockMovementInsert({
-          tenantId: session.user.tenantId,
-          warehouseId: transfer.toWarehouseId,
-          itemId: transferItem.itemId,
+          tenantId,
+          warehouseId: lockedTransfer.toWarehouseId,
+          itemId: line.itemId,
           type: 'adjustment',
-          quantity: (-shortfall).toString(),
+          quantity: formatBaseQuantity(-BigInt(shortfallMilli)),
           branchId: destinationBranchId,
           referenceType: TRANSIT_LOSS_REFERENCE,
-          referenceId: transfer.id,
+          referenceId: lockedTransfer.id,
           notes: shortfallReason,
           createdBy: userId,
         })).returning()
 
-        losses.push({ movementId: loss.id, transferItem, shortfall })
+        const item = itemsById.get(key)
+        losses.push({
+          movementId: loss.id,
+          itemName: item?.name || 'Item',
+          costPrice: parseFloat(item?.costPrice || '0'),
+          shortfallMills: BigInt(shortfallMilli),
+        })
 
         // The serial numbers that did not arrive were moved to the
         // destination when the transfer shipped: they leave its stock as
         // lost, in the transaction of the loss, so none stays available.
-        const missingSerialIds = line.missingSerialIds ?? []
-        if (missingSerialIds.length > 0) {
-          const atDestination = await tx.select({ id: itemSerialNumbers.id })
-            .from(itemSerialNumbers)
-            .where(and(
-              eq(itemSerialNumbers.tenantId, session.user.tenantId),
-              inArray(itemSerialNumbers.id, missingSerialIds),
-              eq(itemSerialNumbers.warehouseId, transfer.toWarehouseId),
-              eq(itemSerialNumbers.status, 'available'),
-            ))
-            .for('update')
-          if (atDestination.length !== missingSerialIds.length) {
-            throw new Error('VALIDATION:A missing serial number is no longer available at the destination')
-          }
+        const namedMissing = missingSerialsByLineId.get(line.id)
+        if (namedMissing && namedMissing.length > 0) {
           await allocateSerials(scopeOf(session), tx, {
-            tenantId: session.user.tenantId,
-            serialNumberIds: missingSerialIds,
+            tenantId,
+            serialNumberIds: namedMissing,
             newStatus: 'lost',
             referenceType: TRANSIT_LOSS_REFERENCE,
-            referenceId: transfer.id,
+            referenceId: lockedTransfer.id,
             changedBy: userId,
             notes: shortfallReason,
           })
           // allocateSerials skips a serial its branch filter hides (the
           // destination re-parented since the transfer): the loss never
           // commits with a named serial still available.
-          const marked = await tx.select({ id: itemSerialNumbers.id })
+          const marked: Array<{ id: string }> = await handle.select({ id: itemSerialNumbers.id })
             .from(itemSerialNumbers)
             .where(and(
-              eq(itemSerialNumbers.tenantId, session.user.tenantId),
-              inArray(itemSerialNumbers.id, missingSerialIds),
+              eq(itemSerialNumbers.tenantId, tenantId),
+              inArray(itemSerialNumbers.id, namedMissing),
               eq(itemSerialNumbers.status, 'lost'),
             ))
-          if (marked.length !== missingSerialIds.length) {
+          if (marked.length !== namedMissing.length) {
             throw new Error('VALIDATION:A missing serial number is outside the branches you can change')
           }
         }
       }
     }
 
-    // Written off at the unit cost the transfer posting itself uses.
-    for (const { movementId, transferItem, shortfall } of losses) {
-      const costPrice = parseFloat(transferItem.item?.costPrice || '0')
-      if (costPrice <= 0) continue
-      await postStockAdjustmentToGL(tx, session.user.tenantId, {
-        adjustmentId: movementId,
-        tenantId: session.user.tenantId,
-        itemName: transferItem.item?.name || 'Item',
-        quantityChange: -shortfall,
-        costPrice,
+    // 13: Written off at the unit cost the transfer posting itself uses.
+    for (const loss of losses) {
+      if (loss.costPrice <= 0) continue
+      await postStockAdjustmentToGL(tx, tenantId, {
+        adjustmentId: loss.movementId,
+        tenantId,
+        itemName: loss.itemName,
+        quantityChange: -quantityNumber(loss.shortfallMills),
+        costPrice: loss.costPrice,
         costCenterId: transfer.costCenterId || null,
-        notes: `Transit loss on transfer ${transfer.transferNo}: ${shortfallReason}`,
+        notes: `Transit loss on transfer ${lockedTransfer.transferNo}: ${shortfallReason}`,
       })
     }
 
@@ -1133,20 +1478,23 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
   // so the person has to be allowed to act in one of the two ends.
   requireAnyBranchAccess(scopeOf(session), transfer.fromBranchId, transfer.toBranchId)
 
+  const tenantId: string = session.user.tenantId
+
   // Wrap all stock modifications in a transaction with FOR UPDATE locks
   const previousStatus = transfer.status
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const updated = await db.transaction(async (tx: any) => {
-    // Lock transfer row to prevent concurrent cancellation
-    const [lockedTransfer] = await tx
-      .select()
-      .from(stockTransfers)
-      .where(eq(stockTransfers.id, transfer.id))
-      .for('update')
+    const handle: TenantDb = tx
 
+    // 4: Lock transfer row to prevent concurrent cancellation, then read
+    // its lines again under that lock.
+    const lockedTransfer = await lockTransferRow(handle, tenantId, transfer.id)
     if (!lockedTransfer || !['draft', 'pending_approval', 'approved', 'in_transit'].includes(lockedTransfer.status)) {
       throw new Error('VALIDATION:Transfer can no longer be cancelled')
     }
+
+    const lines = await readTransferLines(handle, tenantId, lockedTransfer.id)
+    const itemIds = sortedUniqueIds(lines.map((line) => line.itemId))
 
     // Station 1.8 (K5): the cancellation touches the legs that actually
     // change. An approved transfer releases the reservation at the SOURCE; a
@@ -1154,148 +1502,171 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
     // restores the stock at the SOURCE. Only the legs that are posted are
     // checked, and every leg of the transfer is rolled back when one of them
     // conflicts.
+    const legSource = () => resolveLegBranch(
+      tx,
+      tenantId,
+      lockedTransfer.fromWarehouseId,
+      lockedTransfer.fromBranchId,
+      'source stock location',
+      { historical: true }
+    )
+    const legDestination = () => resolveLegBranch(
+      tx,
+      tenantId,
+      lockedTransfer.toWarehouseId,
+      lockedTransfer.toBranchId,
+      'destination stock location',
+      { historical: true }
+    )
     let sourceBranchId!: string
     let destinationBranchId!: string
     if (lockedTransfer.status === 'approved') {
-      sourceBranchId = await resolveLegBranch(
-        tx,
-        session.user.tenantId,
-        lockedTransfer.fromWarehouseId,
-        lockedTransfer.fromBranchId,
-        'source stock location',
-        { historical: true }
-      )
+      sourceBranchId = await legSource()
     }
     if (lockedTransfer.status === 'in_transit') {
-      destinationBranchId = await resolveLegBranch(
-        tx,
-        session.user.tenantId,
-        lockedTransfer.toWarehouseId,
-        lockedTransfer.toBranchId,
-        'destination stock location',
-        { historical: true }
-      )
-      sourceBranchId = await resolveLegBranch(
-        tx,
-        session.user.tenantId,
-        lockedTransfer.fromWarehouseId,
-        lockedTransfer.fromBranchId,
-        'source stock location',
-        { historical: true }
-      )
+      // The resolver locks a stock location FOR SHARE, so the two stock
+      // locations of a transfer in transit are read in ascending order of
+      // their id, like every other lock of T029.
+      const sourceFirst = lockedTransfer.fromWarehouseId < lockedTransfer.toWarehouseId
+      sourceBranchId = sourceFirst ? await legSource() : ''
+      destinationBranchId = await legDestination()
+      if (!sourceFirst) sourceBranchId = await legSource()
     }
 
-    // 8G: If approved (not yet shipped), release reservedStock
+    // 11a, then 11c: the items, then the stock rows of the legs that change,
+    // before the first write. A transfer in transit takes BOTH stock
+    // locations in one statement, in ascending order of stock location. A
+    // draft or a pending transfer moves no stock and locks none.
+    const stockWarehouses = lockedTransfer.status === 'in_transit'
+      ? [lockedTransfer.fromWarehouseId, lockedTransfer.toWarehouseId].sort(compareText)
+      : lockedTransfer.status === 'approved'
+        ? [lockedTransfer.fromWarehouseId]
+        : []
+    const stockByItemId = stockWarehouses.length > 0 && itemIds.length > 0
+      ? (await lockTransferInventory(handle, tenantId, itemIds, stockWarehouses)).stockByItemId
+      : new Map<string, Map<string, LockedTransferStock>>()
+
+    // 8G: If approved (not yet shipped), release reservedStock. The lines of
+    // one item are released together, as exact text.
     if (lockedTransfer.status === 'approved') {
-      for (const item of transfer.items) {
-        const transferQty = parseFloat(item.quantity)
+      for (const [key, requested] of requestedMillsByItem(lines)) {
+        const stock = stockByItemId.get(key)?.get(lockedTransfer.fromWarehouseId)
+        if (!stock) continue
+        const released = storedMills(stock.reservedStock) - requested
         await tx.update(warehouseStock)
           .set({
-            reservedStock: sql`GREATEST(0, ${warehouseStock.reservedStock} - ${transferQty})`,
+            reservedStock: formatBaseQuantity(released > ZERO_MILLS ? released : ZERO_MILLS),
             updatedAt: new Date(),
           })
-          .where(and(
-            eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
-            eq(warehouseStock.itemId, item.itemId)
-          ))
+          .where(and(eq(warehouseStock.tenantId, tenantId), eq(warehouseStock.id, stock.id)))
       }
     }
 
     // If in_transit, restore stock to source warehouse
     // STW-4: Also reverse any partial receipts from destination warehouse
     if (lockedTransfer.status === 'in_transit') {
-      for (const item of transfer.items) {
-        const transferQty = parseFloat(item.quantity)
-        const receivedQty = parseFloat(item.receivedQuantity || '0')
+      // 11d: every serial number the shipment moved, locked in one statement
+      // in ascending order of their id.
+      const movedSerialIds = sortedUniqueIds(lines.flatMap(shippedSerialIdsOf))
+      if (movedSerialIds.length > 0) {
+        await handle.select({ id: itemSerialNumbers.id }).from(itemSerialNumbers)
+          .where(and(
+            eq(itemSerialNumbers.tenantId, tenantId),
+            inArray(itemSerialNumbers.id, movedSerialIds),
+          ))
+          .orderBy(itemSerialNumbers.id)
+          .for('update')
+      }
+
+      // 12: the stock, the movements and the serial numbers.
+      for (const line of lines) {
+        const key = line.itemId.toLowerCase()
+        const transferMills = storedMills(line.quantity)
+        const receivedMills = storedMills(line.receivedQuantity)
 
         // STW-4: If any quantity was already received, reverse it from destination
-        if (receivedQty > 0) {
-          const [destStock] = await tx
-            .select()
-            .from(warehouseStock)
-            .where(and(
-              eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.toWarehouseId),
-              eq(warehouseStock.itemId, item.itemId)
-            ))
-            .for('update')
+        if (receivedMills > ZERO_MILLS) {
+          const destStock = stockByItemId.get(key)?.get(lockedTransfer.toWarehouseId)
 
           if (destStock) {
+            const remainingMills = storedMills(destStock.currentStock) - receivedMills
+            const currentStock = formatBaseQuantity(remainingMills > ZERO_MILLS ? remainingMills : ZERO_MILLS)
             await tx.update(warehouseStock)
-              .set({
-                currentStock: sql`GREATEST(0, ${warehouseStock.currentStock} - ${receivedQty})`,
-                updatedAt: new Date(),
-              })
-              .where(eq(warehouseStock.id, destStock.id))
+              .set({ currentStock, updatedAt: new Date() })
+              .where(and(eq(warehouseStock.tenantId, tenantId), eq(warehouseStock.id, destStock.id)))
+            // The reading of the lock stays current for the next line of the same item.
+            destStock.currentStock = currentStock
 
             // Record stock movement for destination reversal
             await tx.insert(stockMovements).values(stockMovementInsert({
-              tenantId: session.user.tenantId,
-              warehouseId: transfer.toWarehouseId,
-              itemId: item.itemId,
+              tenantId,
+              warehouseId: lockedTransfer.toWarehouseId,
+              itemId: line.itemId,
               type: 'out',
-              quantity: receivedQty.toString(),
+              quantity: formatBaseQuantity(receivedMills),
               // Station 1.8: the goods leave the DESTINATION again, so the
               // movement carries the branch of the destination leg.
               branchId: destinationBranchId,
               referenceType: 'stock_transfer_cancelled',
-              referenceId: transfer.id,
+              referenceId: lockedTransfer.id,
               notes: `Cancelled transfer - partially received stock reversed`,
               createdBy: userId,
             }))
           }
         }
 
-        // Lock and get stock record in source warehouse
-        const [sourceStock] = await tx
-          .select()
-          .from(warehouseStock)
-          .where(and(
-            eq(warehouseStock.tenantId, session.user.tenantId),
-          eq(warehouseStock.warehouseId, transfer.fromWarehouseId),
-            eq(warehouseStock.itemId, item.itemId)
-          ))
-          .for('update')
+        // The stock record in source warehouse (locked above, 11c)
+        const sourceStock = stockByItemId.get(key)?.get(lockedTransfer.fromWarehouseId)
 
         if (sourceStock) {
-          // Restore stock to source warehouse using SQL to prevent race
+          // Restore stock to source warehouse, as exact text
+          const currentStock = formatBaseQuantity(storedMills(sourceStock.currentStock) + transferMills)
           await tx.update(warehouseStock)
-            .set({
-              currentStock: sql`${warehouseStock.currentStock} + ${transferQty}`,
-              updatedAt: new Date(),
-            })
-            .where(eq(warehouseStock.id, sourceStock.id))
+            .set({ currentStock, updatedAt: new Date() })
+            .where(and(eq(warehouseStock.tenantId, tenantId), eq(warehouseStock.id, sourceStock.id)))
+          // The reading of the lock stays current for the next line of the same item.
+          sourceStock.currentStock = currentStock
         } else {
           // Create stock record if it doesn't exist
-          await tx.insert(warehouseStock).values({
-            tenantId: session.user.tenantId,
-            warehouseId: transfer.fromWarehouseId,
-            itemId: item.itemId,
-            currentStock: transferQty.toString(),
+          const [created] = await tx.insert(warehouseStock).values({
+            tenantId,
+            warehouseId: lockedTransfer.fromWarehouseId,
+            itemId: line.itemId,
+            currentStock: formatBaseQuantity(transferMills),
             minStock: '0',
+          }).returning({
+            id: warehouseStock.id,
+            itemId: warehouseStock.itemId,
+            warehouseId: warehouseStock.warehouseId,
+            currentStock: warehouseStock.currentStock,
+            reservedStock: warehouseStock.reservedStock,
           })
+          if (created) {
+            const byWarehouse = stockByItemId.get(key) ?? new Map<string, LockedTransferStock>()
+            byWarehouse.set(created.warehouseId, created)
+            stockByItemId.set(key, byWarehouse)
+          }
         }
 
         // Record stock movement (reversal)
         await tx.insert(stockMovements).values(stockMovementInsert({
-          tenantId: session.user.tenantId,
-          warehouseId: transfer.fromWarehouseId,
-          itemId: item.itemId,
+          tenantId,
+          warehouseId: lockedTransfer.fromWarehouseId,
+          itemId: line.itemId,
           type: 'in',
-          quantity: transferQty.toString(),
+          quantity: formatBaseQuantity(transferMills),
           // Station 1.8: the goods come back to the SOURCE, so the movement
           // carries the branch of the source leg.
           branchId: sourceBranchId,
           referenceType: 'stock_transfer_cancelled',
-          referenceId: transfer.id,
+          referenceId: lockedTransfer.id,
           notes: `Cancelled transfer - stock restored from ${transfer.toWarehouse?.name || 'destination'}`,
           createdBy: userId,
         }))
 
         // Serial number tracking: transfer serials back to source warehouse using stored IDs
-        const storedSerialIds = item.serialNumberIds as string[] | null
-        if (storedSerialIds?.length) {
+        const storedSerialIds = shippedSerialIdsOf(line)
+        if (storedSerialIds.length > 0) {
           // Station 1.9b, review round 1 (Carbon finding 2): the serial
           // numbers sit in the DESTINATION stock location while the person who
           // cancels may be scoped to the SOURCE branch only. The reversal is
@@ -1307,11 +1678,11 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
               ? callerScope
               : { mode: 'scoped', branchIds: [transfer.fromBranchId, transfer.toBranchId] }
           await transferSerials(reversalScope, tx, {
-            tenantId: session.user.tenantId,
+            tenantId,
             serialNumberIds: storedSerialIds,
-            toWarehouseId: transfer.fromWarehouseId,
+            toWarehouseId: lockedTransfer.fromWarehouseId,
             referenceType: 'stock_transfer_cancelled',
-            referenceId: transfer.id,
+            referenceId: lockedTransfer.id,
             changedBy: userId,
             notes: `Transfer cancelled - serials returned to source`,
           })
@@ -1326,7 +1697,7 @@ async function handleCancel(db: any, session: any, transfer: any, reason: string
         cancelledAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(eq(stockTransfers.id, transfer.id))
+      .where(and(eq(stockTransfers.tenantId, tenantId), eq(stockTransfers.id, lockedTransfer.id)))
       .returning()
 
     return cancelledTransfer
