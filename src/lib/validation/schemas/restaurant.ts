@@ -48,7 +48,13 @@ export const updateKitchenOrderSchema = z.object({
   message: 'KITCHEN_STATION_ASSIGNMENT_INVALID',
   path: ['stationId'],
 }).or(z.object({action:z.literal('resolve_delivery'),revision:z.number().int().positive(),
- reason:z.string().trim().min(1).max(500)}).strict())
+ reason:z.string().trim().min(1).max(500),
+ stationId: uuidSchema.toLowerCase().optional(),
+ outcome: z.enum(['received', 'not_received']).optional()}).strict()
+  .refine(v => (v.stationId === undefined) === (v.outcome === undefined), {
+    message: 'KITCHEN_STATION_ASSIGNMENT_INVALID',
+    path: ['stationId'],
+  }))
 
 // PUT /api/kitchen-orders/[id]/items/[itemId]
 export const updateKitchenOrderItemSchema = z.object({

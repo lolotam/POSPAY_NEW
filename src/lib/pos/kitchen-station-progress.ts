@@ -41,8 +41,14 @@ export function isPortionLive(portion: { leftScreenAt: Date | null }): boolean {
   return portion.leftScreenAt === null
 }
 
-export function isPortionActive(portion: { leftScreenAt: Date | null; handoffState: string | null }): boolean {
-  return portion.leftScreenAt === null && (!portion.handoffState || portion.handoffState === 'not_handed')
+export function isPortionActive(portion: {
+  leftScreenAt: Date | null
+  handoffState: string | null
+  dispatchedAt?: Date | null
+}): boolean {
+  if (portion.leftScreenAt !== null) return false
+  if (!portion.handoffState) return true
+  return portion.dispatchedAt != null
 }
 
 export function portionDepartureReason(status: Preparation): 'served' | 'cancelled' | null {
@@ -93,6 +99,11 @@ export type ScopedKitchenPortion = {
   dispatchSource: string | null
   handoffState: string | null
   handoffRevision: number | null
+  handoffAt: Date | null
+  resolvedAt: Date | null
+  resolutionOutcome: string | null
+  stationActive?: boolean
+  reviewReason?: 'KITCHEN_ROUTING_REVIEW_REQUIRED' | null
   printedAt: Date | null
   printOrigin: string | null
   createdAt: Date
@@ -163,6 +174,9 @@ function allowListedPortion(portion: ProjectionPortion): ScopedKitchenPortion {
     dispatchSource: portion.dispatchSource,
     handoffState: portion.handoffState,
     handoffRevision: portion.handoffRevision,
+    handoffAt: portion.handoffAt,
+    resolvedAt: portion.resolvedAt,
+    resolutionOutcome: portion.resolutionOutcome,
     printedAt: portion.printedAt,
     printOrigin: portion.printOrigin,
     createdAt: portion.createdAt,

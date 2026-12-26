@@ -304,7 +304,8 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
   if(change.stationId!==undefined||change.routingVersion===1){
    const rawBatchId=change.batchId,rawStationId=change.stationId,rawRevision=change.revision,rawDisposition=change.disposition
    if(typeof rawBatchId!=='string'||typeof rawStationId!=='string'||change.routingVersion!==1||
-      typeof rawRevision!=='number'||!Number.isSafeInteger(rawRevision)||!isHandoffState(rawDisposition))
+      typeof rawRevision!=='number'||!Number.isSafeInteger(rawRevision)||!isHandoffState(rawDisposition)||
+      typeof change.reportedAt!=='string')
      throw Error('Invalid receipt transition')
    const batchId=rawBatchId,stationId=rawStationId,revision=rawRevision
    const disposition:HandoffState=rawDisposition
@@ -345,7 +346,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    }
    const inputLast=inputPortion.history.at(-1)
    if(!inputLast||inputLast.revision!==revision||inputLast.disposition!==disposition||
-      (reportedAt!==undefined&&inputLast.reportedAt!==reportedAt))throw Error('Invalid receipt transition')
+      inputLast.reportedAt!==reportedAt)throw Error('Invalid receipt transition')
   }
  }
  const actionId=crypto.randomUUID(),sequence=prior.counters.device+1

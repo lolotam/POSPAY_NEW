@@ -6,8 +6,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requireAnyPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { branches, kitchenOrders, restaurantOrders } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { branches, kitchenOrders, kitchenStationPortions, restaurantOrders } from '@/lib/db/schema'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { scopeOf } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams, validateSearchParams } from '@/lib/validation/helpers'
@@ -75,7 +75,7 @@ export async function PUT(request:NextRequest,{params}:Context) {
   const userId=await resolveUserIdRequired(session)
   return billCommand(request,session,userId,'kitchen.'+command.data.action,{id},command.data,async(db,scope)=>{
     const requestedScope = command.data.action === 'resolve_delivery'
-      ? undefined
+      ? (command.data.stationId ? { stationId: command.data.stationId, allowInactiveStation: true } : undefined)
       : { stationId: command.data.stationId, allStations: command.data.allStations }
     const {order,batch,writeScope}=await lockTicket(db,tenantId,scope,id,requestedScope)
     const {branchId}=order
@@ -84,24 +84,79 @@ export async function PUT(request:NextRequest,{params}:Context) {
     const [ticket]=await kitchenTickets(db,tenantId,scope,id,false,false,readFilter)
     if(command.data.action==='resolve_delivery'){
       const change=command.data
-      if(!batch.offlineDeliveryRequired||change.revision!==batch.offlineHandoffRevision)refuse('Delivery changed',409)
-      const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
-      const revision=change.revision+1
-      await ensureLegacyOrderReadiness(db, tenantId, branchId, order.id)
-      const [saved]=await db.update(kitchenOrders).set({offlineHandoff:'resolved',offlineHandoffRevision:revision,
-        offlineHandoffAt:at,offlineDeliveryRequired:false,updatedAt:at}).where(and(eq(kitchenOrders.tenantId,tenantId),
-        eq(kitchenOrders.restaurantOrderId,order.id),eq(kitchenOrders.id,id),eq(kitchenOrders.offlineHandoffRevision,change.revision))).returning()
-      if(!saved)refuse('Delivery changed',409)
+      let revision: number
+      let details: Record<string, unknown>
+      let result: Record<string, unknown>
+      if (batch.routingVersion === 1) {
+        if (!writeScope.portion || !change.stationId || !change.outcome) {
+          refuse('Station context required', 409, 'KITCHEN_STATION_MISMATCH')
+        }
+        const portion = writeScope.portion
+        const outcome = change.outcome
+        if (!portion.deliveryRequired || portion.handoffState === 'resolved' || portion.handoffState === 'handed' ||
+            portion.dispatchedAt !== null || change.revision !== portion.handoffRevision) {
+          refuse('Delivery changed', 409)
+        }
+        const shouldDispatch = outcome === 'not_received'
+        if (shouldDispatch && !writeScope.stationActive) {
+          refuse('KITCHEN_ROUTING_REVIEW_REQUIRED', 409, 'KITCHEN_ROUTING_REVIEW_REQUIRED')
+        }
+        const at = new Date(Math.max(Date.now(), batch.updatedAt.getTime() + 1, portion.updatedAt.getTime() + 1))
+        revision = change.revision + 1
+        await ensureLegacyOrderReadiness(db, tenantId, branchId, order.id)
+        const [saved] = await db.update(kitchenStationPortions).set({
+          handoffState: 'resolved', handoffRevision: revision, handoffAt: at, deliveryRequired: false,
+          resolvedAt: at, resolvedBy: userId, resolutionReason: change.reason, resolutionOutcome: outcome,
+          ...(shouldDispatch ? { dispatchedAt: at, dispatchSource: 'recovery' } : {}), updatedAt: at,
+        }).where(and(
+          eq(kitchenStationPortions.tenantId, tenantId),
+          eq(kitchenStationPortions.branchId, branchId),
+          eq(kitchenStationPortions.restaurantOrderId, order.id),
+          eq(kitchenStationPortions.kitchenOrderId, id),
+          eq(kitchenStationPortions.id, portion.id),
+          eq(kitchenStationPortions.handoffRevision, change.revision),
+          eq(kitchenStationPortions.deliveryRequired, true),
+          isNull(kitchenStationPortions.resolvedAt),
+          isNull(kitchenStationPortions.dispatchedAt),
+        )).returning()
+        if (!saved) refuse('Delivery changed', 409)
+        details = {
+          batchId: id, portionId: portion.id, stationId: portion.stationId,
+          stationName: portion.stationName, stationNameAr: portion.stationNameAr,
+          routingVersion: 1, revision, reason: change.reason, disposition: 'resolved',
+          outcome, dispatched: shouldDispatch, originalHandoffBy: saved.handoffBy, resolvedBy: userId,
+        }
+        result = {
+          id, portionId: portion.id, stationId: portion.stationId, revision, outcome,
+          dispatched: shouldDispatch, deliveryRequired: false,
+          offlineDeliveryRequired: batch.portions.some(p => p.id !== portion.id && p.deliveryRequired),
+          resolvedAt: saved.resolvedAt, resolvedBy: saved.resolvedBy, resolutionReason: saved.resolutionReason,
+        }
+      } else {
+        if (batch.routingVersion === 0 && change.stationId !== undefined) {
+          refuse('Kitchen station mismatch', 409, 'KITCHEN_STATION_MISMATCH')
+        }
+        if(!batch.offlineDeliveryRequired||change.revision!==batch.offlineHandoffRevision)refuse('Delivery changed',409)
+        const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
+        revision=change.revision+1
+        await ensureLegacyOrderReadiness(db, tenantId, branchId, order.id)
+        const [saved]=await db.update(kitchenOrders).set({offlineHandoff:'resolved',offlineHandoffRevision:revision,
+          offlineHandoffAt:at,offlineDeliveryRequired:false,updatedAt:at}).where(and(eq(kitchenOrders.tenantId,tenantId),
+          eq(kitchenOrders.restaurantOrderId,order.id),eq(kitchenOrders.id,id),eq(kitchenOrders.offlineHandoffRevision,change.revision))).returning()
+        if(!saved)refuse('Delivery changed',409)
+        details={batchId:id,revision,reason:change.reason,disposition:'resolved'}
+        result={id,revision,offlineDeliveryRequired:false}
+      }
       const [original]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(
         eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.restaurantOrderId,order.id),
-        eq(posOfflineActions.kitchenOrderId,id),eq(posOfflineActions.operation,'kitchen.send')))
-      const details={batchId:id,revision,reason:change.reason,disposition:'resolved'}
+        eq(posOfflineActions.kitchenOrderId,id),inArray(posOfflineActions.operation,['kitchen.send','sale.create','payment.verify'])))
+        .orderBy(sql`case ${posOfflineActions.operation} when 'kitchen.send' then 0 when 'sale.create' then 1 else 2 end`, asc(posOfflineActions.receivedAt), asc(posOfflineActions.id)).limit(1)
       if(original)await db.insert(posOfflineActionEvents).values({tenantId,branchId,actionId:original.id,
         actorUserId:userId,eventType:'handoff',details})
       await logActivityTx(db,{tenantId,userId,entityType:'kitchen_order',entityId:id,action:'update',metadata:details})
       await syncOrderReadiness(db, tenantId, branchId, order.id)
       logAndBroadcast(tenantId,'kitchen-order','updated',id,{branchIds:[branchId]},{restaurantOrderId:order.id})
-      return {branchId,result:{id,revision,offlineDeliveryRequired:false}}
+      return {branchId,result}
     }
     if(command.data.action!=='bump'){
       if(!ticket?.active) refuse('Ticket inactive',409)
