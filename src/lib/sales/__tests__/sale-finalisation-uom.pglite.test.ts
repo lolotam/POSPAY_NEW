@@ -72,6 +72,12 @@ const UNTRACKED_ITEM = '71000000-0000-4000-8000-000000000004'
 const RETURN_ITEM = '71000000-0000-4000-8000-000000000005'
 const ITEM_B_TENANT = '72000000-0000-4000-8000-000000000001'
 
+// Test 8 only, seeded and removed by the test itself: a product that tracks
+// serial numbers but no stock, so the fixture gives it no row in
+// warehouse_stock. UNTRACKED_SERIAL_ITEM sorts after RETURN_ITEM.
+const UNTRACKED_SERIAL_ITEM = '71000000-0000-4000-8000-000000000006'
+const SERIAL_UNTRACKED = '61000000-0000-4000-8000-000000000004'
+
 const SALE_A = '81000000-0000-4000-8000-000000000001'
 const RETURN_SALE_A = '81000000-0000-4000-8000-000000000002'
 const SALE_ITEM_1 = '82000000-0000-4000-8000-000000000001'
@@ -245,6 +251,57 @@ async function insertStructuredCartonHold(params: {
       params.heldBy,
     ],
   )
+}
+
+/** The status of one serial number, as the column stores it. */
+async function getSerialStatus(tenantId: string, serialId: string): Promise<string | null> {
+  const result = await pglite.query<{ status: string }>(
+    'SELECT status::text AS status FROM item_serial_numbers WHERE tenant_id = $1 AND id = $2',
+    [tenantId, serialId],
+  )
+  return result.rows[0]?.status ?? null
+}
+
+/** How many stock rows the stock locations of a company hold for an item. */
+async function countStockRows(tenantId: string, itemId: string): Promise<number> {
+  const result = await pglite.query<{ count: number }>(
+    'SELECT count(*)::int AS count FROM warehouse_stock WHERE tenant_id = $1 AND item_id = $2',
+    [tenantId, itemId],
+  )
+  return result.rows[0].count
+}
+
+/**
+ * Seeds the item of test 8 and its serial number. The item tracks serial
+ * numbers but no stock, so no row of `warehouse_stock` is seeded for it.
+ */
+async function insertUntrackedSerialFixture(): Promise<void> {
+  await pglite.query(
+    `INSERT INTO items (id, tenant_id, name, sku, unit, kind, selling_price, cost_price, track_stock, track_serial_numbers, requires_whole_quantity, is_active)
+     VALUES ($1, $2, 'Untracked Serial Device', 'UOM-USN', 'pcs', 'product', '40.000', '25.000', false, true, true, true)`,
+    [UNTRACKED_SERIAL_ITEM, TENANT_A],
+  )
+  await pglite.query(
+    `INSERT INTO item_serial_numbers (id, tenant_id, item_id, warehouse_id, serial_number, status)
+     VALUES ($1, $2, $3, $4, 'SN-UOM-USN-01', 'available')`,
+    [SERIAL_UNTRACKED, TENANT_A, UNTRACKED_SERIAL_ITEM, WH_A1],
+  )
+}
+
+/**
+ * Removes what test 8 seeded and wrote, in the order of the foreign keys: the
+ * serial movements point at the serial number, and the serial number and the
+ * stock rows point at the item.
+ */
+async function deleteUntrackedSerialFixture(): Promise<void> {
+  await pglite.query(
+    'DELETE FROM serial_number_movements WHERE tenant_id = $1 AND serial_number_id = $2',
+    [TENANT_A, SERIAL_UNTRACKED],
+  )
+  await pglite.query('DELETE FROM item_serial_numbers WHERE tenant_id = $1 AND id = $2', [TENANT_A, SERIAL_UNTRACKED])
+  await pglite.query('DELETE FROM stock_movements WHERE tenant_id = $1 AND item_id = $2', [TENANT_A, UNTRACKED_SERIAL_ITEM])
+  await pglite.query('DELETE FROM warehouse_stock WHERE tenant_id = $1 AND item_id = $2', [TENANT_A, UNTRACKED_SERIAL_ITEM])
+  await pglite.query('DELETE FROM items WHERE tenant_id = $1 AND id = $2', [TENANT_A, UNTRACKED_SERIAL_ITEM])
 }
 
 describe('sale finalisation physical UOM, reservations and lock order (PGlite)', () => {
@@ -914,5 +971,94 @@ describe('sale finalisation physical UOM, reservations and lock order (PGlite)',
     expect(tenantBReservations.heldSnapshotMills.get(ITEM_B_TENANT)).toBe(BigInt(24000))
     expect(tenantAReservations.all.heldSnapshotMills.size).toBe(0)
     expect(tenantAReservations.fresh.heldSnapshotMills.size).toBe(0)
+  })
+
+  // 8. Serialised item that tracks no stock and has no stock row
+  it('moves the serials of a serialised item that tracks no stock to sold and returned, with no stock lock, stock row or movement', async () => {
+    try {
+      await insertUntrackedSerialFixture()
+
+      // A. The sale: the serial number is sold. The item (11a) and the serial
+      // number (11d) are locked, the stock row (11c) is not, and no stock is
+      // written.
+      sqlLog.length = 0
+      await withRecordingTenantTx(TENANT_A, '*', async (tx) => {
+        await finaliseSaleStock({
+          tx,
+          tenantId: TENANT_A,
+          userId: USER_A,
+          warehouseId: WH_A1,
+          warehouseBranchId: BRANCH_A1,
+          referenceType: 'sale',
+          referenceId: SALE_A,
+          isReturn: false,
+          scope: COMPANY_SCOPE,
+          lines: [
+            {
+              itemId: UNTRACKED_SERIAL_ITEM,
+              name: 'Untracked Serial Device',
+              quantity: 1,
+              baseMills: BigInt(1000),
+              serialNumberIds: [SERIAL_UNTRACKED],
+            },
+          ],
+        })
+      })
+
+      expect(await getSerialStatus(TENANT_A, SERIAL_UNTRACKED)).toBe('sold')
+      expect(await countStockRows(TENANT_A, UNTRACKED_SERIAL_ITEM)).toBe(0)
+      expect((await getMovements(TENANT_A)).filter((m) => m.item_id === UNTRACKED_SERIAL_ITEM)).toHaveLength(0)
+
+      const itemsLockIdx = findSqlIndex(
+        (e) =>
+          e.normalized.includes('from "items"') &&
+          /\bfor update\b/.test(e.normalized) &&
+          /order by\s+(?:"items"\.)?"id"/.test(e.normalized),
+      )
+      const serialsLockIdx = findSqlIndex(
+        (e) =>
+          e.normalized.includes('from "item_serial_numbers"') &&
+          /\bfor update\b/.test(e.normalized) &&
+          /order by\s+(?:"item_serial_numbers"\.)?"id"/.test(e.normalized),
+      )
+      const stockLockIdx = findSqlIndex(
+        (e) => e.normalized.includes('from "warehouse_stock"') && /\bfor update\b/.test(e.normalized),
+      )
+
+      expect(itemsLockIdx).toBeGreaterThanOrEqual(0)
+      expect(serialsLockIdx).toBeGreaterThan(itemsLockIdx)
+      expect(stockLockIdx).toBe(-1)
+
+      // B. The return: the serial number comes back. Still no stock row and
+      // no stock movement.
+      await withRecordingTenantTx(TENANT_A, '*', async (tx) => {
+        await finaliseSaleStock({
+          tx,
+          tenantId: TENANT_A,
+          userId: USER_A,
+          warehouseId: WH_A1,
+          warehouseBranchId: BRANCH_A1,
+          referenceType: 'return',
+          referenceId: RETURN_SALE_A,
+          isReturn: true,
+          scope: COMPANY_SCOPE,
+          lines: [
+            {
+              itemId: UNTRACKED_SERIAL_ITEM,
+              name: 'Untracked Serial Device',
+              quantity: -1,
+              baseMills: BigInt(-1000),
+              serialNumberIds: [SERIAL_UNTRACKED],
+            },
+          ],
+        })
+      })
+
+      expect(await getSerialStatus(TENANT_A, SERIAL_UNTRACKED)).toBe('returned')
+      expect(await countStockRows(TENANT_A, UNTRACKED_SERIAL_ITEM)).toBe(0)
+      expect((await getMovements(TENANT_A)).filter((m) => m.item_id === UNTRACKED_SERIAL_ITEM)).toHaveLength(0)
+    } finally {
+      await deleteUntrackedSerialFixture()
+    }
   })
 })

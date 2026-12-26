@@ -91,8 +91,8 @@ export interface SaleStockLine {
   saleItemId?: string
   /**
    * `false` for a line the caller knows to carry no stock (a service, a
-   * fee). Such a line locks nothing and writes nothing, whatever the item
-   * says.
+   * fee). It skips stock locks and writes, but can still allocate or return
+   * named serial numbers for an item that tracks them.
    */
   trackStock?: boolean
   serialNumberIds?: readonly string[] | null
@@ -219,6 +219,16 @@ function touchesStock(line: SaleStockLine, signedMills: bigint): boolean {
     && signedMills !== ZERO_MILLS
 }
 
+function hasSerials(line: SaleStockLine): boolean {
+  return typeof line.itemId === 'string'
+    && line.itemId.length > 0
+    && Boolean(line.serialNumberIds?.length)
+}
+
+function touchesInventory(line: SaleStockLine, signedMills: bigint): boolean {
+  return touchesStock(line, signedMills) || hasSerials(line)
+}
+
 /** The stock of one item one location can still hand over, in exact thousandths. */
 function availableSaleStockMills(
   item: LockedSaleItemRow,
@@ -253,8 +263,10 @@ function availableSaleStockMills(
  * so a row of another company is never locked even where a policy is
  * missing.
  *
- * A line the caller marks as carrying no stock (`trackStock: false`), and a
- * line of quantity zero, locks nothing.
+ * Untracked and zero-quantity lines skip warehouse stock locks. A line with
+ * `serialNumberIds` still locks the item (11a) and, if it tracks serial numbers,
+ * the named serials (11d). Those serials can be allocated or returned without
+ * writing warehouse stock or stock movements.
  */
 export async function prelockSaleStock(input: {
   tx: FinalisationTx
@@ -269,10 +281,10 @@ export async function prelockSaleStock(input: {
   const itemsById = new Map<string, LockedSaleItemRow>()
   const stockByItemId = new Map<string, LockedSaleStockRow>()
 
-  const stockLines = input.lines.filter((line) => touchesStock(line, saleLineBaseMills(line)))
-  if (stockLines.length === 0) return { itemsById, stockByItemId }
+  const inventoryLines = input.lines.filter((line) => touchesInventory(line, saleLineBaseMills(line)))
+  if (inventoryLines.length === 0) return { itemsById, stockByItemId }
 
-  const itemIds = sortedUniqueIds(stockLines.map((line) => line.itemId))
+  const itemIds = sortedUniqueIds(inventoryLines.map((line) => line.itemId))
 
   // 11a: the items.
   const lockedItems: LockedSaleItemRow[] = await tx.select().from(items)
@@ -296,19 +308,24 @@ export async function prelockSaleStock(input: {
   }
 
   // 11c: the stock rows of the location.
-  const lockedStock: LockedSaleStockRow[] = await tx.select().from(warehouseStock)
-    .where(and(
-      eq(warehouseStock.tenantId, tenantId),
-      eq(warehouseStock.warehouseId, input.warehouseId),
-      inArray(warehouseStock.itemId, itemIds),
-    ))
-    .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
-    .for('update')
-  for (const row of lockedStock) stockByItemId.set(row.itemId.toLowerCase(), row)
+  const stockItemIds = sortedUniqueIds(inventoryLines.filter((line) => (
+    touchesStock(line, saleLineBaseMills(line)) && itemsById.get((line.itemId as string).toLowerCase())?.trackStock
+  )).map((line) => line.itemId))
+  if (stockItemIds.length > 0) {
+    const lockedStock: LockedSaleStockRow[] = await tx.select().from(warehouseStock)
+      .where(and(
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.warehouseId, input.warehouseId),
+        inArray(warehouseStock.itemId, stockItemIds),
+      ))
+      .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
+      .for('update')
+    for (const row of lockedStock) stockByItemId.set(row.itemId.toLowerCase(), row)
+  }
 
   // 11d: the serial numbers the serialised lines name.
   const serialIds = sortedUniqueIds(
-    stockLines.flatMap((line) => (
+    inventoryLines.flatMap((line) => (
       typeof line.itemId === 'string' && itemsById.get(line.itemId.toLowerCase())?.trackSerialNumbers
         ? line.serialNumberIds ?? []
         : []
@@ -460,12 +477,11 @@ export async function finaliseSaleStock(input: {
  * and writes the movement that explains it.
  *
  * The rules are the rules of the POS sale path:
- * - the row of the item, then its stock row, then its serial numbers are
- *   locked (11a, 11c, 11d), so two sales cannot both read the same stock.
- *   With `prelock` (the locks of a whole sale, taken by `prelockSaleStock`
- *   or `finaliseSaleStock`) nothing is locked here;
- * - an item that does not track stock is left alone, and so is a line of
- *   quantity zero;
+ * - locks are taken in item, stock row, then serial number order when
+ *   applicable (11a, 11c, 11d). With `prelock` (the locks of a whole sale,
+ *   taken by `prelockSaleStock` or `finaliseSaleStock`) nothing is locked here;
+ * - untracked and zero-quantity lines do not move stock, but named serials
+ *   are still processed for items that track them;
  * - a sale is refused when the stock that is available after the reservations
  *   is less than the quantity of the line; a return is never refused, it puts
  *   the goods back;
@@ -523,18 +539,18 @@ export async function finaliseSaleLineStock(input: {
     lockUnits: input.lockUnits,
   })
 
-  // A line that carries no stock is left alone.
-  if (!touchesStock(line, signedMills)) return
+  if (!touchesInventory(line, signedMills)) return
   const key = (line.itemId as string).toLowerCase()
   const lockedItem = locks.itemsById.get(key)
-  if (!lockedItem?.trackStock) return
+  if (!lockedItem) return
+  const movesStock = touchesStock(line, signedMills) && lockedItem.trackStock
 
   // The signed quantity of the line: positive for the goods a sale takes out,
   // negative for the goods a return puts back.
   const absMills = signedMills < ZERO_MILLS ? -signedMills : signedMills
 
   // Skip stock validation for returns (we're adding stock back)
-  if (!input.isReturn && signedMills > ZERO_MILLS) {
+  if (movesStock && !input.isReturn && signedMills > ZERO_MILLS) {
     // The holds are read again under the locks of the stock rows. The hold
     // part of the reservations is the fresh one, the work order and the
     // estimate part is the snapshot of the start of the request.
@@ -590,6 +606,8 @@ export async function finaliseSaleLineStock(input: {
       })
     }
   }
+
+  if (!movesStock) return
 
   const lockedStock = locks.stockByItemId.get(key)
   if (lockedStock) {

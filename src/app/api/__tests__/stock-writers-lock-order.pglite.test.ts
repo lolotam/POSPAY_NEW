@@ -495,7 +495,7 @@ describe('stock writers deterministic T029 lock order (PGlite)', () => {
         { id: ITEM_A, tenantId: TENANT_A, name: 'Item A', sku: 'LOCK-A', kind: 'product', trackStock: true, sellingPrice: '10.000', costPrice: '4.000' },
         { id: ITEM_B, tenantId: TENANT_A, name: 'Item B', sku: 'LOCK-B', kind: 'product', trackStock: true, sellingPrice: '12.000', costPrice: '5.000' },
         { id: SERIAL_ITEM, tenantId: TENANT_A, name: 'Serialized Device', sku: 'LOCK-SN', kind: 'product', trackStock: true, trackSerialNumbers: true, sellingPrice: '50.000', costPrice: '30.000' },
-        { id: SERVICE_ITEM, tenantId: TENANT_A, name: 'Labor Service', sku: 'LOCK-SVC', kind: 'service', trackStock: false, sellingPrice: '15.000', costPrice: '0.000' },
+        { id: SERVICE_ITEM, tenantId: TENANT_A, name: 'Labor Service', sku: 'LOCK-SVC', kind: 'service', durationMinutes: 30, trackStock: false, sellingPrice: '15.000', costPrice: '0.000' },
       ])
       await tx.insert(schema.fiscalYears).values({
         id: FISCAL_YEAR_A,
