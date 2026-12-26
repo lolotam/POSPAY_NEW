@@ -901,6 +901,31 @@ login role loses superuser or `BYPASSRLS`, these routes would return empty resul
 role attribute must be checked in each deployment before or together with any wider FORCE RLS
 change. Not verified in any deployment.
 
+**WSR-004 reconciliation (2026-12-26).** The paragraph above records the old single-login
+arrangement. Production now uses distinct logins (`src/lib/db/pool.ts:4-12,29-65`):
+`DATABASE_URL` is the unprivileged tenant login (`pospay_tenant`) behind `getTenantPool()`;
+`DATABASE_PRIVILEGED_URL` is the owner/`BYPASSRLS` login behind `getSharedPool()` for raw
+`db` (`src/lib/db/index.ts:9-11`), `withoutTenant`, and privileged paths such as sys-control,
+account and cron. Missing or identical production URLs are rejected, not silently shared.
+
+`TENANT_LOGIN_CHECK` and `assertUnprivilegedLogin()` reject a tenant login that can reach a
+superuser, a `BYPASSRLS` role or a public table owner (`src/lib/db/login-checks.ts:9-15,79-87`).
+`verifyDatabaseLogins()` checks the tenant's real transaction setup with `SET LOCAL ROLE`, then
+uses `PRIVILEGED_LOGIN_CHECK` to verify that the privileged connection runs as its login, that
+it has `rolsuper OR rolbypassrls`, and that the server reports distinct logins
+(`src/lib/db/login-checks.ts:20-22,106-156`). It also checks `EXECUTE` on
+`public.update_tenant_storage(uuid)`; a missing grant disables the storage recount and logs an
+error without stopping the server (`src/lib/db/login-checks.ts:157-168`). `server.ts:389` awaits
+verification before listening and fails closed on production login failures. In tenant transactions,
+`switchToAppRole()` rejects a superuser or `BYPASSRLS` `DATABASE_APP_ROLE` and calls
+`assertUnprivilegedLogin(client)`; successful checks alone are cached for five minutes in production
+(`src/lib/db/tenant-context.ts:70-75,89-114`).
+
+Regression coverage is in `src/lib/db/__tests__/login-checks.test.ts`,
+`src/lib/db/__tests__/login-checks.pglite.test.ts`, `src/lib/db/__tests__/tenant-login.pglite.test.ts`
+and `src/lib/db/__tests__/pool.test.ts`. The actual URLs, roles and grants in each live production
+deployment were not verified in this static review; that remains an Ops/G8 check.
+
 ## Third pass: `tenant-session-no-db` routes (11 routes)
 
 Static review only, 2026-12-01: no database, no requests sent. Every route file and the helpers it
@@ -1055,6 +1080,172 @@ No other tenant table is read or written through the raw `db` in these routes. `
   import code, or in the grants on those two tables. TS1 was fixed in the import code; the grants
   are unchanged.
 
+## Fourth pass (2026-12-26): 21 unreviewed rawDbModules and 184 post-2026-12-06 API routes
+
+Static source and inventory review only, on base `aaab90f3b35fd2dcbb10cad5f53ebf27cc02b353`.
+No database or HTTP requests were used for this pass.
+
+### A. All 21 previously unreviewed rawDbModules (39/39 now reviewed)
+
+| Module | Raw-db line(s) | Tables / Scope Gate | Verdict |
+| --- | --- | --- | --- |
+| `src/app/(dashboard)/dashboard/page.tsx` | 294 | Reads only tenants.currency by the tenant id from authWithCompany(); operational reads use withTenant(session), with branch and warehouse filters where applicable. | Session-bound metadata |
+| `src/app/(dashboard)/layout.tsx` | 22–30 | Legacy redirect after auth(); reads active account_tenants by session account id and joins tenants for the destination slug. | Account-bound redirect |
+| `src/app/account/layout.tsx` | 27–30 | Reads only accounts.isSuperAdmin for the accountAuth() session account id to redirect super admins. | Account-bound metadata |
+| `src/lib/company/require-company-session.ts` | 32–35 | Reads only accounts.isSuperAdmin for the signed-in account; checks session user, tenant slug and tenant id and loads the company through withTenant. | Account-bound metadata |
+| `src/app/c/[slug]/locked/page.tsx` | 32, 45, 58, 62 | Reads tenants by slug and checks active account_tenants membership for the session account and tenant before reading that tenant's subscriptions and tenant_usage; CompanyLayout requires a company session. | Membership-bound billing |
+| `src/app/c/[slug]/setup/page.tsx` | 19–25 | Reads only tenants.id and setupCompletedAt by slug; CompanyLayout requires a matching company session and active company user. | Company setup metadata |
+| `src/app/sys-control/(protected)/page.tsx` | 102–113, 129–206, 221–234 | Sys-control dashboard reads platform accounts, tenants, billing, settings and usage after requireAdminPage(). | Super-admin only |
+| `src/lib/admin/audit.ts` | 31 | Writes admin_audit_logs for sys-control (platform table, no tenant column). | Platform audit |
+| `src/lib/admin/rate-limit.ts` | 83–84, 165–166 | Reads and writes admin_rate_limits under a transaction advisory lock; prunes expired platform buckets (no tenant column). | Platform rate limits |
+| `src/lib/admin/session.ts` | 44–331 | Manages admin_sessions with SHA-256 token hashes and validates super_admins for sys-control (platform tables, no tenant column). | Platform sessions |
+| `src/lib/auth/account-auth.ts` | 79, 109, 257 | Reads and updates global accounts for credentials sign-in and JWT account status and password-change checks; no tenant rows. | Account authentication |
+| `src/lib/auth/index.ts` | 91, 137, 267, 278, 286, 306–385, 389, 543 | Company sign-in uses global tenants, accounts and account_tenants; users operations use withTenant(systemTenant) except transfer sign-in, which locks the account and membership, sets tenant/branch context and binds users to both account and tenant. | Scoped authentication |
+| `src/lib/auth/permission-cache.ts` | 80–81 | Reads role_permission_overrides and custom_roles by tenant id; cache is keyed per tenant and permissions fail closed without usable data. | Tenant-filtered permission cache |
+| `src/lib/auth/rate-limit.ts` | 30, 95, 158, 213, 228 | Reads, updates and prunes global rate_limit_attempts buckets (no tenant column). | Platform rate limits |
+| `src/lib/auth/session-manager.ts` | 31, 51, 83, 103, 130, 144, 178 | Manages RLS-exempt account_sessions; the sole revokeSession caller checks the target id against the signed-in account before revoking. | Account sessions; caller-side revoke guard |
+| `src/lib/billing/activate-company.ts` | 97–110, 154–247, 253, 270 | Platform provisioning locks the account and pending_companies row, sets tenant/branch context for the new tenant id, initializes that tenant and writes account_notifications. | Platform provisioning |
+| `src/lib/billing/delete-tenant.ts` | 221, 228–269, 276–528 | Platform cascade for one tenant; locks billing rows, sets tenant context, checks unsettled payments and foreign file dependencies, and scopes deletes by tenant id or a tenant-filtered parent. | Single-tenant platform teardown |
+| `src/lib/billing/settings.ts` | 17–19 | Cached reads of global system_settings keys for volume discounts, contact details and seasonal offers (no tenant column). | Platform settings |
+| `src/lib/setup/transaction-safety.ts` | 59–64, 78–94 | Raw transaction helper is used only for slug availability checks in global tenants and pending_companies; no operational tenant rows. | Platform slug lookup |
+| `src/lib/utils/activity-log.ts` | 185 (type only) | Global db is used only as a type; logActivity uses withTenant(systemTenant) and the other writers receive the caller's scoped database. | No raw runtime call |
+| `src/lib/utils/file-cleanup.ts` | 172–177, 190–203 | DeleteFilesByDocument finds files by tenant and document type/id, deletes by file and tenant id, and delegates object removal to the tenant-scoped reference check. | Tenant-filtered cleanup; caller timing caveat |
+
+- The two reviewed legacy dashboard modules and the company `locked` and `setup` pages depend
+  on `DATABASE_PRIVILEGED_URL` in production for their raw reads, even where the table is
+  RLS-exempt. The legacy dashboard's operational queries use `withTenant` (line 301).
+  `CompanyLayout` calls `requireCompanySession(slug)` (line 65) and checks the active tenant
+  user for setup (line 106). Locked skips that latter layout check and verifies its own active
+  account membership (lines 45–55); its `subscription` result at line 58 is unused.
+- The sys-control dashboard calls `requireAdminPage()` at line 80, before the first raw query
+  at line 102. Company activation locks the account and pending company at lines 97–110; line
+  253 selects the caller's transaction or opens one. The admin payment caller and gateway webhook
+  are at `src/app/api/sys-control/payments/[id]/route.ts:180` and
+  `src/lib/payments/gateways/webhook.ts:1084`.
+- Defence in depth: `src/lib/auth/session-manager.ts:99` updates by session id; its only caller
+  constrains the lookup by both session id and authenticated account id before revoking
+  (`src/app/api/account/sessions/[id]/route.ts:30-55`). Applying the account predicate in the
+  helper as well would remove the caller-only assumption.
+- Defence in depth: `src/app/api/items/[id]/route.ts:796` passes the session-derived `tenantId`
+  to fire-and-forget `deleteFilesByDocument`. Both raw row operations include that tenant id;
+  object removal checks key ownership and remaining references
+  (`src/lib/files/storage-lifecycle.ts:469-489`). The caller starts cleanup inside the item's
+  `withTenant` callback (lines 655–803), before its commit is guaranteed, despite the helper's
+  post-commit contract. Moving it after a successful commit is a separate consistency follow-up.
+
+### B. Accounting for all 184 API routes added since 2026-12-06
+
+Cutoff: `git log --diff-filter=A --since="2026-12-06T00:00:00Z" -- "src/app/api"`. The count
+uses distinct added route files still present on the audited base, not individual HTTP methods.
+Classification checks route sources, the allowlist and inventory rules; it is not an end-to-end
+authorization test of all 184 handlers.
+
+| Classification | Routes |
+| --- | ---: |
+| Direct `withTenant` / `withAuthTenant` (including transaction variants) | 127 |
+| Allowlisted: 1 account, 2 cron, 3 payment-callback, 4 sys-control | 10 |
+| Deposit routes in `DELEGATED_ROUTE_FACTORIES` | 7 |
+| Routes covered by the AST checks for `CUSTOMER_DISPLAY_ROUTES` | 5 |
+| Other delegating routes: 3 `billCommand`, 29 offline `authenticated`, 3 offline `intake` | 35 |
+| **Total** | **184** |
+
+**All 35 other delegating routes.** Paths are relative to `src/app/api/`; the call line is in
+that route's `route.ts`.
+
+| Route | Method(s) | Call line(s) | Delegate |
+| --- | --- | --- | --- |
+| `kitchen-orders/retractions/[id]/acknowledge` | `POST` | 76 | `billCommand` |
+| `restaurant-orders/[id]/resume` | `POST` | 33 | `billCommand` |
+| `restaurant-orders/[id]/send` | `POST` | 35 | `billCommand`; prepared commands use `direct` (line 30) |
+| `pos/offline/actions` | `GET` | 11 | `authenticated` |
+| `pos/offline/audit` | `GET` | 5 | `authenticated` |
+| `pos/offline/challenges` | `POST` | 17 | `authenticated` |
+| `pos/offline/credentials/[credentialId]/verify` | `POST` | 9 | `authenticated` |
+| `pos/offline/credentials` | `POST` | 9 | `authenticated` |
+| `pos/offline/delivery-drafts/confirm` | `POST` | 10 | `authenticated` |
+| `pos/offline/devices/[deviceId]/access` | `GET` | 11 | `authenticated` |
+| `pos/offline/devices/[deviceId]/credit/reconcile` | `POST` | 9 | `authenticated` + company-scope preflight |
+| `pos/offline/devices/[deviceId]/credit` | `PUT` | 9 | `authenticated` + company-scope preflight |
+| `pos/offline/devices/[deviceId]/reset` | `POST` | 16 | `authenticated` |
+| `pos/offline/devices/[deviceId]/resolve-gap` | `POST` | 8 | `authenticated` |
+| `pos/offline/devices/[deviceId]/revoke` | `POST` | 8 | `authenticated` |
+| `pos/offline/devices/[deviceId]/transition` | `POST` | 8 | `authenticated` |
+| `pos/offline/devices` | `POST`, `GET` | 8, 16 | `authenticated` |
+| `pos/offline/grants` | `POST` | 8 | `authenticated` |
+| `pos/offline/ready` | `POST` | 8 | `authenticated` |
+| `pos/offline/reauthorize` | `POST` | 16 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/approve` | `POST` | 5 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/money-disposition` | `POST` | 5 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/reconcile-late-sale` | `POST` | 8 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/reject` | `POST` | 5 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/resolve-preparation` | `POST` | 5 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/resolve` | `POST` | 5 | `authenticated` |
+| `pos/offline/reviews/[reviewId]` | `GET` | 5 | `authenticated` |
+| `pos/offline/reviews/[reviewId]/verify-payment` | `POST` | 6 | `authenticated` |
+| `pos/offline/reviews` | `GET` | 5 | `authenticated` |
+| `pos/offline/snapshot` | `POST` | 8 | `authenticated` |
+| `pos/offline/sync` | `POST` | 19 | `authenticated` |
+| `pos/offline/terminal-reports` | `POST` | 6 | `authenticated` |
+| `pos/offline/quarantine/challenges` | `POST` | 4 | `intake` (issue) |
+| `pos/offline/quarantine` | `POST` | 4 | `intake` (upload) |
+| `pos/offline/quarantine/status` | `POST` | 4 | `intake` (ack) |
+
+- `billCommand` opens `withTenant(session)`, rechecks active user and membership, and controls
+  branch access for writes and replays (`src/lib/pos/restaurant-bill.ts:245-282`). Prepared sends
+  enter `direct()` → `authenticated()` (`src/lib/pos/offline/replay.ts:492-510`).
+- `authenticated()` opens `withAuthTenantTransaction` and checks the active user and tenant,
+  account binding, session version, origin and active account membership where applicable. It
+  passes the scoped client and `requireBranchAccess` to the handler; the credit routes also
+  pass a `requireCompanyScreen` preflight. There is no raw `db` or `withoutTenant` in these
+  29 route files or in the wrapper (`src/lib/pos/offline/device.ts:34-67`).
+- `intake()` checks origin, applies IP and grant limits, verifies the signed `offline-pos`
+  grant for the origin, and enters `withTenantTransaction(systemTenant(tenantId, ...))` using
+  the verified grant tenant. Inside it checks the tenant slug/origin, device and grant binding,
+  and calls the branch guard with just the grant branch (`src/lib/pos/offline/intake.ts:79-109`).
+
+**Deposits, customer displays and allowlisted routes.** Paths below are relative to `src/app/api/`.
+
+| Class | Count | Routes | Scope / inventory gate |
+| --- | ---: | --- | --- |
+| Deposit exception | 2 | `service-appointments/[id]/deposit/adjust`, `service-appointments/[id]/deposit/approval` | `src/lib/appointments/deposits/exception-http.ts:13-18`: `authWithCompany()` then `withTenant(session)`. |
+| Deposit link | 3 | `service-appointments/[id]/deposit/payment-link/[attemptId]/cancel`, `service-appointments/[id]/deposit/payment-link/[attemptId]/send`, `service-appointments/[id]/deposit/payment-link` | `src/lib/appointments/deposits/link-http.ts:14-39`: same tenant boundary for each operation. |
+| Deposit refund | 2 | `service-appointments/[id]/deposit/refunds/[refundId]/confirm`, `service-appointments/[id]/deposit/refunds/[refundId]/reconcile` | `src/lib/appointments/deposits/refund-http.ts:13-20`: `authWithCompany()` then `withTenant(session)`. |
+| Staff display commands | 3 | `restaurant-customer-displays/[id]/pair`, `restaurant-customer-displays/[id]/reassign`, `restaurant-customer-displays/[id]/revoke` | `authWithCompany()`; `src/lib/restaurant/customer-display/device-command.ts:107` opens `withTenant(session)`. |
+| Display credentials | 2 | `customer-display/activate`, `customer-display/snapshot` | Activation delegates through `src/lib/restaurant/customer-display/pairing.ts:607` to `withCustomerDisplayActivation`; snapshot calls `withCustomerDisplay` at line 64. Both require the app role and a single-branch scope, without a staff session (`src/lib/db/tenant-context.ts:290-318,354-370`). |
+| Account | 1 | `billing/checkout` | Existing `account` allowlist category. |
+| Cron | 2 | `cron/cleanup-idempotency-keys`, `cron/staff-document-expiry` | Existing `cron` allowlist category. |
+| Payment callback | 3 | `billing/return`, `billing/webhook/[provider]`, `payments/webhook/[provider]/[connectionId]` | Existing `payment-callback` allowlist category. |
+| Sys-control | 4 | `sys-control/gateway-transactions`, `sys-control/payment-connectors/mode`, `sys-control/payment-connectors/primary`, `sys-control/payment-connectors` | Existing `sys-control` allowlist category. |
+
+The mixed `service-appointments/[id]/deposit/refunds/[refundId]/select` route is counted once
+under direct wrappers: GET calls `withTenant` (line 19), whereas POST delegates to
+`refundMutationRoute` (line 9). The five display routes and their delegated boundaries are
+covered by AST checks in `src/__tests__/tenant-isolation-inventory.test.ts`; that test was not
+executed in this pass.
+
+### C. Two-tenant PGlite regression suite and status
+
+PR C includes the independent two-tenant regression suite
+`src/app/api/__tests__/f8b-tenant-isolation-audit.pglite.test.ts`. It defines four groups:
+
+1. `tenant-isolation-allowlist.json` closure invariants: `>= 39` `rawDbModules`, zero `unreviewed`
+   entries, listed files present on disk, and no swept attendance or leave tokens.
+2. Audited `rawDbModules` helpers: `permission-cache` and `deleteFilesByDocument` use the raw
+   `db` client (`getSharedPool().query`) on the owner session, mirroring production's privileged
+   pool and relying on explicit `tenant_id` predicates for isolation, while `logActivityTx`,
+   `loadCompanyTenant`, and `loadCompanyMembership` run inside `withTenant` under forced `app_user` RLS.
+3. Post-`2026-12-06` delegating routes under forced `app_user` RLS:
+   `POST /api/restaurant-orders/[id]/resume`, `GET /api/pos/offline/devices`,
+   `GET /api/pos/offline/reviews`, `GET /api/pos/offline/reviews/[reviewId]`,
+   `GET /api/service-appointments/[id]/deposit/payment-link`, and
+   `POST /api/restaurant-customer-displays/[id]/revoke`. This group also checks table-level RLS
+   and grant isolation on `pos_offline_devices` and `restaurant_customer_displays`.
+4. `WSR-004` login checks: `assertUnprivilegedLogin`, `PRIVILEGED_LOGIN_CHECK`, and `RESET ROLE`
+   under `pospay_tenant`.
+
+Execution of heavy Jest and TypeScript checks is reserved for GitHub CI and
+`T3-QA-Test-Runner`; neither ran locally under the A1 RAM guard. No CI or QA pass is claimed.
+
 ## Next
 
 1. ~~Fix A2 and A1, each with a regression test (owner decision).~~ Done 2026-12-01, together with
@@ -1069,5 +1260,9 @@ No other tenant table is read or written through the raw `db` in these routes. `
    SC3, SC4, SC5, SC6, SC8) are dated on each finding; PB9 stays as is (owner decision 2026-12-02); no other AC, SC or PB finding is open.
 4. ~~Audit the 11 `tenant-session-no-db` routes.~~ Third pass done 2026-12-01 (see "Third pass").
    TS1 is fixed (2026-12-01); TS2, TS3, TS4 and TS5 are fixed (2026-12-02).
-5. Check the role attribute (superuser or `BYPASSRLS`) of the login behind `DATABASE_URL` in each
-   deployment; the second-pass routes depend on it.
+5. Ops/G8: verify the WSR-004 login split in each live deployment. `DATABASE_URL` must be
+   unprivileged; `DATABASE_PRIVILEGED_URL` must be a distinct superuser or `BYPASSRLS` login,
+   with `EXECUTE` on `public.update_tenant_storage(uuid)` for the storage recount. Not verified here.
+6. ~~Review the 21 rawDbModules and account for the 184 post-cutoff routes.~~ PR C includes the
+   fourth-pass static review (completed 2026-12-26) and the independent PGlite regression suite
+   file. Execution remains pending verification on GitHub CI and `T3-QA-Test-Runner`.
