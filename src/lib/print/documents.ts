@@ -37,7 +37,7 @@ interface KitchenSource {
   stationId?: string | null
   stationName?: string | null
   stationNameAr?: string | null
-  portions?: { id: string; stationId: string; stationName: string; stationNameAr: string; leftScreenAt?: string | null }[]
+  portions?: { id: string; stationId: string; stationName: string; stationNameAr: string; leftScreenAt?: string | Date | null }[]
   printItems:{id:string,itemName:string,notes?:string|null,modifiers?:{name:string}[]|null,remainingQuantity:number,voidedQuantity:number,
     stationPortionId?:string|null}[]
   withdrawals:{id:string,kitchenOrderItemId:string,quantity:number,reason:string,voidedAt:string,

@@ -359,6 +359,11 @@ function expectNoPrivateKitchenData(ticket: Ticket): void {
   expect(JSON.stringify(ticket)).not.toContain('KWD')
 }
 
+function expectDate(value: Date | null): void {
+  expect(Object.prototype.toString.call(value)).toBe('[object Date]')
+  expect(value !== null && Number.isFinite(value.getTime())).toBe(true)
+}
+
 test('AC-091: only the screen of the branch output may claim a station ticket, and a station is claimed once', async () => {
   const originals: string[] = []
   for (const output of kitchenOutputs) {
@@ -565,7 +570,8 @@ test('AC-095: a claim names its station, stamps only that station, and is one or
 
   expect(await claim(await print(placed.batchId, grill))).toEqual({ copy: false, stationId: w.stations.grill, portionId: grillPortion.id })
   const first = await stamps(placed.batchId)
-  expect(rowOf(first, w.stations.grill)).toEqual({ station_id: w.stations.grill, printed_at: expect.any(Date), printed_by: f.cashier, print_origin: 'online' })
+  expect(rowOf(first, w.stations.grill)).toEqual({ station_id: w.stations.grill, printed_at: expect.anything(), printed_by: f.cashier, print_origin: 'online' })
+  expectDate(rowOf(first, w.stations.grill).printed_at)
   expect(rowOf(first, w.stations.drinks)).toEqual(blank(w.stations.drinks))
   expect(rowOf(first, w.stations.general)).toEqual(blank(w.stations.general))
   // The header of the batch is the carrier of the single kitchen: a routed claim leaves it alone.
@@ -588,7 +594,8 @@ test('AC-095: a claim names its station, stamps only that station, and is one or
   expect(await claim(await print(placed.batchId, drinks))).toEqual({ copy: false, stationId: w.stations.drinks, portionId: drinksPortion.id })
   const second = await stamps(placed.batchId)
   expect(rowOf(second, w.stations.grill)).toEqual(rowOf(first, w.stations.grill))
-  expect(rowOf(second, w.stations.drinks)).toEqual({ station_id: w.stations.drinks, printed_at: expect.any(Date), printed_by: f.cashier, print_origin: 'online' })
+  expect(rowOf(second, w.stations.drinks)).toEqual({ station_id: w.stations.drinks, printed_at: expect.anything(), printed_by: f.cashier, print_origin: 'online' })
+  expectDate(rowOf(second, w.stations.drinks).printed_at)
   expect(rowOf(second, w.stations.general)).toEqual(blank(w.stations.general))
   expect(await batchRow(placed.batchId)).toMatchObject({ printed_at: null, printed_by: null })
 }, 60000)
@@ -636,7 +643,8 @@ test('AC-094: an automatic print claims only the ticket the screen is still show
     .toEqual({ copy: false, stationId: w.stations.drinks, portionId: drinksPortion.id })
   const after = await stamps(placed.batchId)
   expect(rowOf(after, w.stations.grill)).toEqual({ station_id: w.stations.grill, printed_at: stamped.printed_at, printed_by: f.cashier, print_origin: 'online' })
-  expect(rowOf(after, w.stations.drinks)).toEqual({ station_id: w.stations.drinks, printed_at: expect.any(Date), printed_by: f.cashier, print_origin: 'online' })
+  expect(rowOf(after, w.stations.drinks)).toEqual({ station_id: w.stations.drinks, printed_at: expect.anything(), printed_by: f.cashier, print_origin: 'online' })
+  expectDate(rowOf(after, w.stations.drinks).printed_at)
   // An automatic repeat of the printed station is a copy and keeps the first stamp.
   const shownDrinks = await scopedTicket(placed.batchId, drinks.branchId, drinks.stationId)
   expect(await claim(await print(placed.batchId, { ...drinks, automatic: true, expectedUpdatedAt: shownDrinks.updatedAt })))
@@ -742,7 +750,7 @@ test('AC-120: a ticket of the single kitchen is claimed once, unscoped or throug
   })
   const stamped = await batchRow(first.batchId)
   expect(stamped.printed_by).toBe(f.cashier)
-  expect(stamped.printed_at).toEqual(expect.any(Date))
+  expectDate(stamped.printed_at)
 
   // Routing is switched on afterwards: the legacy ticket is reached through the active General station and nowhere else.
   const stations = await seedStationBranch(pg, w.branch)
