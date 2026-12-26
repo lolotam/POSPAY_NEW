@@ -1,23 +1,30 @@
 import {
   isSplitAttempt,
   attemptMatchesCheckout,
+  attemptUnitIdentityChanged,
   beginIntent,
   CHECKOUT_ATTEMPT_TTL_MS,
   checkoutStorageKey,
   classifyResponse,
   clearIntent,
   getPendingAttempt,
+  hasUnitCheckoutIdentity,
   IDEMPOTENCY_KEY_HEADER,
   IDEMPOTENT_REPLAY_HEADER,
+  kitchenOutcome,
   markAttemptUnknown,
   persistAttempt,
   recordOutcome,
   resolveSubmitAttempt,
+  sameUnitCheckoutBinding,
   submitCheckout,
+  unitCheckoutBinding,
+  unitCheckoutBindingKey,
   type CheckoutAttempt,
   type CheckoutClock,
   type CheckoutScope,
   type CheckoutStorage,
+  type UnitCheckoutBinding,
 } from '../checkout-intent'
 
 function createMemoryStorage(): CheckoutStorage & { dump: () => Record<string, string> } {
@@ -946,4 +953,425 @@ it.each(['POST','PUT'] as const)('keeps ten interrupted %s commands tied to thei
     recordOutcome(scope,'done',{storage})
     expect(getPendingAttempt(scope,{storage})).toBeNull()
   }
+})
+
+describe('unit checkout binding and identity (018 Slice 2P)', () => {
+  const WAREHOUSE_ID = '11111111-1111-4111-8111-111111111111'
+  const ITEM_ID = '22222222-2222-4222-8222-222222222222'
+  const ITEM_UNIT_ID = '33333333-3333-4333-8333-333333333333'
+  const OTHER_ITEM_UNIT_ID = '44444444-4444-4444-8444-444444444444'
+  const TAX_TEMPLATE_ID = '55555555-5555-4555-8555-555555555555'
+  const HELD_SALE_ID = '66666666-6666-4666-8666-666666666666'
+  const SERIAL_A = '77777777-7777-4777-8777-777777777777'
+  const SERIAL_B = '88888888-8888-4888-8888-888888888888'
+  const MOD_A = '99999999-9999-4999-8999-999999999999'
+  const MOD_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const PERF_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const PERF_B = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+
+  function makeV1CartonBody() {
+    return {
+      uomContractVersion: 1,
+      isReturn: false,
+      warehouseId: WAREHOUSE_ID,
+      heldSaleId: HELD_SALE_ID,
+      heldSaleRevision: '1',
+      subtotal: '8.400',
+      total: '8.400',
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          itemUnitId: ITEM_UNIT_ID,
+          unitVersion: 1,
+          conversionFactor: '24',
+          baseQuantity: '24',
+          quantity: '1',
+          unitPrice: '8.400',
+          total: '8.400',
+          discount: '0',
+          discountType: 'fixed',
+          taxTemplateId: TAX_TEMPLATE_ID,
+          taxRate: '0',
+          taxInclusive: false,
+          serialNumberIds: [SERIAL_A, SERIAL_B],
+          modifiers: [
+            { id: MOD_A, name: 'Wrap', price: '0.200' },
+            { id: MOD_B, name: 'Label', price: '0.100' },
+          ],
+          performers: [
+            { userId: PERF_A, shareBps: 6000 },
+            { userId: PERF_B, shareBps: 4000 },
+          ],
+        },
+      ],
+    }
+  }
+
+  function makeV1MeasuredBody() {
+    return {
+      uomContractVersion: 1,
+      isReturn: false,
+      warehouseId: WAREHOUSE_ID,
+      subtotal: '0.840',
+      total: '0.840',
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          itemUnitId: ITEM_UNIT_ID,
+          unitVersion: 1,
+          conversionFactor: '1',
+          baseQuantity: '0.350',
+          measuredQuantity: '350',
+          measurementUnitCode: 'g',
+          quantity: '1',
+          unitPrice: '0.840',
+          total: '0.840',
+        },
+      ],
+    }
+  }
+
+  function makeLegacyBody() {
+    return {
+      warehouseId: WAREHOUSE_ID,
+      subtotal: '8.400',
+      total: '8.400',
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          quantity: 1,
+          unitPrice: '8.400',
+          total: '8.400',
+        },
+      ],
+    }
+  }
+
+  function makeAttempt(body: unknown, key = 'key-unit-1'): CheckoutAttempt {
+    return {
+      key,
+      checkoutId: 'checkout-unit-1',
+      tenantId: SCOPE_USER_A.tenantId,
+      userId: SCOPE_USER_A.userId,
+      kind: 'sale',
+      endpoint: '/api/sales',
+      body,
+      startedAt: 1_000_000,
+      state: 'unknown',
+    }
+  }
+
+  it('treats legacy bodies as having no unit checkout identity and compares them cleanly', () => {
+    const legacyA = makeLegacyBody()
+    const legacyB = { ...makeLegacyBody(), total: '12.000' }
+    const v1 = makeV1CartonBody()
+
+    expect(hasUnitCheckoutIdentity(legacyA)).toBe(false)
+    expect(hasUnitCheckoutIdentity(makeAttempt(legacyA))).toBe(false)
+    expect(unitCheckoutBinding(legacyA)).toBeNull()
+    expect(sameUnitCheckoutBinding(legacyA, legacyB)).toBe(true)
+    expect(sameUnitCheckoutBinding(legacyA, v1)).toBe(false)
+    expect(attemptUnitIdentityChanged(makeAttempt(legacyA), legacyB)).toBe(false)
+    expect(attemptUnitIdentityChanged(makeAttempt(legacyA), v1)).toBe(true)
+  })
+
+  it('preserves verbatim v1 carton and v1 measured 350 g fields across persist, reload, and submitCheckout', async () => {
+    const cases = [
+      { label: 'v1 carton', body: makeV1CartonBody() },
+      { label: 'v1 measured 350 g', body: makeV1MeasuredBody() },
+    ]
+
+    for (const testCase of cases) {
+      const storage = createMemoryStorage()
+      const clock = createClock(1_000_000)
+      const intent = beginIntent(SCOPE_USER_A, { storage, clock })
+
+      expect(hasUnitCheckoutIdentity(testCase.body)).toBe(true)
+      const binding: UnitCheckoutBinding | null = unitCheckoutBinding(testCase.body)
+      expect(binding).not.toBeNull()
+      expect(binding?.uomContractVersion).toBe(1)
+      expect(binding?.isReturn).toBe(false)
+      expect(binding?.warehouseId).toBe(WAREHOUSE_ID)
+      expect(binding?.lines).toHaveLength(1)
+
+      expect(
+        persistAttempt(
+          intent,
+          { endpoint: '/api/sales', body: testCase.body },
+          { storage, clock },
+        ),
+      ).toBe(true)
+
+      const reloaded = getPendingAttempt(SCOPE_USER_A, { storage, clock })
+      expect(reloaded).not.toBeNull()
+      expect(hasUnitCheckoutIdentity(reloaded)).toBe(true)
+      expect(reloaded?.body).toEqual(testCase.body)
+
+      let capturedBody = ''
+      const fetchImpl = jest.fn(async (_url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
+        capturedBody = init.body
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ id: 'sale-uom-1' }),
+        }
+      })
+
+      const result = await submitCheckout({ fetchImpl, attempt: reloaded! })
+      expect(result.status).toBe(200)
+      expect(JSON.parse(capturedBody)).toEqual(testCase.body)
+    }
+  })
+
+  test.each<{
+    label: string
+    base?: () => Record<string, unknown>
+    mutate: (body: Record<string, unknown>) => unknown
+  }>([
+    {
+      label: 'itemUnitId',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], itemUnitId: OTHER_ITEM_UNIT_ID }],
+      }),
+    },
+    {
+      label: 'unitVersion',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], unitVersion: 2 }],
+      }),
+    },
+    {
+      label: 'conversionFactor',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], conversionFactor: '12' }],
+      }),
+    },
+    {
+      label: 'baseQuantity',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], baseQuantity: '12' }],
+      }),
+    },
+    {
+      label: 'measuredQuantity',
+      base: makeV1MeasuredBody,
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], measuredQuantity: '400' }],
+      }),
+    },
+    {
+      label: 'measurementUnitCode',
+      base: makeV1MeasuredBody,
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], measurementUnitCode: 'kg' }],
+      }),
+    },
+    {
+      label: 'dropping uomContractVersion',
+      mutate: (body) => {
+        const { uomContractVersion: _dropped, ...rest } = body
+        void _dropped
+        return rest
+      },
+    },
+    {
+      label: 'unitPrice',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], unitPrice: '7.800' }],
+      }),
+    },
+    {
+      label: 'serialNumberIds',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], serialNumberIds: [SERIAL_A] }],
+      }),
+    },
+    {
+      label: 'modifiers',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], modifiers: [{ id: MOD_A, name: 'Wrap', price: '0.250' }] }],
+      }),
+    },
+    {
+      label: 'performers',
+      mutate: (body) => ({
+        ...body,
+        cartItems: [{ ...(body.cartItems as Record<string, unknown>[])[0], performers: [{ userId: PERF_A, shareBps: 10000 }] }],
+      }),
+    },
+  ])('detects unit identity change when $label changes and keeps the stored attempt', ({ base, mutate }) => {
+    const storage = createMemoryStorage()
+    const clock = createClock(1_000_000)
+    const buildBase = base ?? makeV1CartonBody
+    const originalBody = buildBase()
+    const mutatedBody = mutate(buildBase())
+    const intent = beginIntent(SCOPE_USER_A, { storage, clock })
+
+    const first = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: originalBody,
+        intentKey: intent.key,
+        checkoutId: intent.checkoutId,
+      },
+      { storage, clock },
+    )
+    expect(first.stored).toBe(true)
+
+    expect(sameUnitCheckoutBinding(originalBody, mutatedBody)).toBe(false)
+    expect(attemptUnitIdentityChanged(first.attempt, mutatedBody)).toBe(true)
+
+    const retry = resolveSubmitAttempt(
+      {
+        ...SCOPE_USER_A,
+        endpoint: '/api/sales',
+        body: mutatedBody,
+        intentKey: intent.key,
+        checkoutId: intent.checkoutId,
+      },
+      { storage, clock },
+    )
+    expect(retry.cartChanged).toBe(true)
+    expect(retry.reusedKey).toBe(true)
+    expect(retry.attempt.key).toBe(intent.key)
+    expect(retry.attempt.body).toEqual(originalBody)
+  })
+
+  it('normalizes equivalent decimal strings, UUID casing, and shuffled collections to the same binding key', () => {
+    const baseBody = makeV1CartonBody()
+    const equivalentBody = {
+      ...makeV1CartonBody(),
+      warehouseId: WAREHOUSE_ID.toUpperCase(),
+      heldSaleId: HELD_SALE_ID.toUpperCase(),
+      subtotal: '7.8',
+      total: '7.8',
+      cartItems: [
+        {
+          ...baseBody.cartItems[0],
+          itemId: ITEM_ID.toUpperCase(),
+          itemUnitId: ITEM_UNIT_ID.toUpperCase(),
+          taxTemplateId: TAX_TEMPLATE_ID.toUpperCase(),
+          conversionFactor: '24.000000000',
+          baseQuantity: '24.000000000',
+          unitPrice: '7.8',
+          total: '7.8',
+          serialNumberIds: [SERIAL_B.toUpperCase(), SERIAL_A.toUpperCase()],
+          modifiers: [
+            { id: MOD_B.toUpperCase(), name: 'Label', price: '0.1' },
+            { id: MOD_A.toUpperCase(), name: 'Wrap', price: '0.2' },
+          ],
+          performers: [
+            { userId: PERF_B.toUpperCase(), shareBps: 4000 },
+            { userId: PERF_A.toUpperCase(), shareBps: 6000 },
+          ],
+        },
+      ],
+    }
+
+    const normalizedBase = {
+      ...baseBody,
+      subtotal: '7.800',
+      total: '7.800',
+      cartItems: [
+        {
+          ...baseBody.cartItems[0],
+          unitPrice: '7.800',
+          total: '7.800',
+        },
+      ],
+    }
+
+    const bindingA = unitCheckoutBinding(normalizedBase)
+    const bindingB = unitCheckoutBinding(equivalentBody)
+    expect(bindingA).not.toBeNull()
+    expect(bindingB).not.toBeNull()
+    expect(unitCheckoutBindingKey(bindingA!)).toBe(unitCheckoutBindingKey(bindingB!))
+    expect(sameUnitCheckoutBinding(normalizedBase, equivalentBody)).toBe(true)
+    expect(attemptUnitIdentityChanged(makeAttempt(normalizedBase), equivalentBody)).toBe(false)
+  })
+
+  it('keeps kitchenOutcome intact across complete, partial, failed, skipped, and unknown results', () => {
+    const orderId = 'order-kitchen-1'
+
+    expect(
+      kitchenOutcome(
+        {
+          id: orderId,
+          outcome: 'complete',
+          items: [{ id: 'l1', quantity: 1, status: 'ready' }],
+          results: [{ id: 'l1', itemId: 'l1', quantity: 1, status: 'ready', outcome: 'updated' }],
+        },
+        orderId,
+        'all_ready',
+      ),
+    ).toBe('complete')
+
+    expect(
+      kitchenOutcome(
+        {
+          id: orderId,
+          outcome: 'partial',
+          items: [
+            { id: 'l1', quantity: 1, status: 'ready' },
+            { id: 'l2', quantity: 1, status: 'pending' },
+          ],
+          results: [
+            { id: 'l1', itemId: 'l1', quantity: 1, status: 'ready', outcome: 'updated' },
+            { id: 'l2', itemId: 'l2', quantity: 1, status: 'pending', outcome: 'failed', code: 'BUSY' },
+          ],
+        },
+        orderId,
+        'all_ready',
+      ),
+    ).toBe('partial')
+
+    expect(
+      kitchenOutcome(
+        {
+          id: orderId,
+          outcome: 'failed',
+          items: [{ id: 'l1', quantity: 1, status: 'pending' }],
+          results: [{ id: 'l1', itemId: 'l1', quantity: 1, status: 'pending', outcome: 'failed', code: 'ERR' }],
+        },
+        orderId,
+        'all_ready',
+      ),
+    ).toBe('failed')
+
+    expect(
+      kitchenOutcome(
+        {
+          id: orderId,
+          outcome: 'skipped',
+          items: [{ id: 'l1', quantity: 1, status: 'ready' }],
+          results: [{ id: 'l1', itemId: 'l1', quantity: 1, status: 'ready', outcome: 'skipped' }],
+        },
+        orderId,
+        'all_ready',
+      ),
+    ).toBe('skipped')
+
+    expect(
+      kitchenOutcome(
+        {
+          id: orderId,
+          outcome: 'complete',
+          items: [{ id: 'l1', quantity: 1, status: 'pending' }],
+          results: [{ id: 'l1', itemId: 'l1', quantity: 1, status: 'pending', outcome: 'failed', code: 'ERR' }],
+        },
+        orderId,
+        'all_ready',
+      ),
+    ).toBe('unknown')
+  })
 })
