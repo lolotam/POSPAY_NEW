@@ -303,7 +303,7 @@ describe('Account overview dashboard', () => {
       expect(planLink).toHaveAttribute('href', `/account/subscription/${ALPHA_ID}`)
 
       // The keyboard focus entered the menu list, so the items are reachable.
-      expect(menu).toContainElement(document.activeElement)
+      expect(menu.contains(document.activeElement)).toBe(true)
 
       await user.keyboard('{Enter}')
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
