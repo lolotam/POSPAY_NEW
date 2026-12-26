@@ -18,31 +18,41 @@
  * Every amount is an exact decimal text at the decimals of the currency of the
  * company, and every operation is one of the operations of `@/lib/money`. No
  * amount is ever carried as a JS float.
+ *
+ * The stock is taken in the order of T029 (`docs/pospay/LOCK_ORDER.md`,
+ * station 018 T090): the locks of all the lines are taken before the first
+ * write, the demand of an item is the demand of all its lines together, and
+ * every quantity is exact, in thousandths of the base unit of its item.
  */
 
 import crypto from 'crypto'
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import {
   giftCards,
-  heldSales,
+  itemSerialNumbers,
   items,
+  itemUnits,
   payments,
   posOpeningEntries,
   posProfiles,
   stockMovements,
+  unitsOfMeasure,
   warehouseStock,
   warehouses,
   type PaymentMethod,
 } from '@/lib/db/schema'
 import { paymentInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { allocateSerials, validateSerialAvailability } from '@/lib/inventory/serial-numbers'
-import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { compareMoney, subMoney, toDbAmount, type MoneyInput } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { postSaleToGL,postLateSaleToGL } from '@/lib/accounting/auto-post'
+import { computeEffectiveReservedMills, loadFreshHeldStockReservationsMills } from '@/lib/sales/stock-reservations'
+import { uomError } from '@/lib/uom/errors'
+import { assertResultingBalance, formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+import { isValidUuid } from '@/lib/uom/snapshot'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import type { TenderPlan } from '@/lib/sales/tenders'
 
@@ -59,13 +69,32 @@ export type FinalisationTx = any
 
 // ─── Stock ───────────────────────────────────────────────────────────────────
 
+const ZERO_MILLS = BigInt(0)
+const THOUSAND_MILLS = BigInt(1000)
+
 /** One line of a sale, as far as the stock is concerned. */
 export interface SaleStockLine {
   itemId: string | null
   /** The name the refusal of an insufficient stock names. */
   name: string
-  /** The quantity of the line. It is negative on a return. */
+  /**
+   * The quantity of the line. It is negative on a return. It is the float of
+   * a caller that has no exact quantity: `baseMills` and `baseQuantity` are
+   * read first.
+   */
   quantity: number
+  /** The exact quantity of the line in thousandths of the base unit of the item. It is negative on a return. */
+  baseMills?: bigint
+  /** The exact quantity of the line as decimal text of the base unit; it is read when `baseMills` is absent. */
+  baseQuantity?: string
+  /** The line of the sale this stock comes from (`sale_items.id`): the movement points at it. */
+  saleItemId?: string
+  /**
+   * `false` for a line the caller knows to carry no stock (a service, a
+   * fee). It skips stock locks and writes, but can still allocate or return
+   * named serial numbers for an item that tracks them.
+   */
+  trackStock?: boolean
   serialNumberIds?: readonly string[] | null
 }
 
@@ -76,22 +105,371 @@ export interface SaleStockLine {
  * holds). The hold part of that snapshot (`heldSnapshot`) is replaced inside
  * the transaction by a fresh read, so a hold that was consumed meanwhile is
  * never subtracted twice.
+ *
+ * The exact maps (`snapshotMills`, `heldSnapshotMills`) are read first. A
+ * caller that has the float maps only is served from them, at exact
+ * thousandths.
  */
 export interface SaleStockReservations {
   snapshot?: ReadonlyMap<string, number> | null
   heldSnapshot?: ReadonlyMap<string, number> | null
+  /** The exact mill values of `snapshot`. */
+  snapshotMills?: ReadonlyMap<string, bigint> | null
+  /** The exact mill values of `heldSnapshot`. */
+  heldSnapshotMills?: ReadonlyMap<string, bigint> | null
   /** The hold this sale consumes: it is not a reservation against itself. */
   excludeHeldSaleId?: string | null
 }
 
-/** The fresh hold reservations of a sale, read once and kept for the lines. */
+/**
+ * The fresh hold reservations of a sale, read once and kept for the lines.
+ *
+ * A cache belongs to one sale: it is created by `createFreshHoldCache()` and
+ * shared between the lines of that sale only.
+ */
 export interface FreshHoldCache {
   current: Map<string, number> | null
+  /** The exact mills of the same reading. */
+  currentMills: Map<string, bigint> | null
 }
 
 /** A new, empty cache of the fresh hold reservations. */
 export function createFreshHoldCache(): FreshHoldCache {
-  return { current: null }
+  return { current: null, currentMills: null }
+}
+
+/** An item row as the stock of a sale locks and reads it (11a). */
+export type LockedSaleItemRow = Pick<
+  typeof items.$inferSelect,
+  'id' | 'name' | 'trackStock' | 'trackSerialNumbers'
+>
+
+/** A stock row as the stock of a sale locks and reads it (11c). */
+export type LockedSaleStockRow = Pick<
+  typeof warehouseStock.$inferSelect,
+  'id' | 'itemId' | 'warehouseId' | 'currentStock' | 'reservedStock'
+>
+
+/**
+ * The locks of T029 the stock of a sale holds, and the rows they read.
+ *
+ * Both maps are keyed by the identifier of the database (lower case). The
+ * stock rows are kept current: a line that writes stock replaces its entry,
+ * so the next line of the same item reads what the previous one left.
+ */
+export interface SaleStockPrelock {
+  itemsById: Map<string, LockedSaleItemRow>
+  stockByItemId: Map<string, LockedSaleStockRow>
+}
+
+/** Code-unit order: the order of the deterministic readers of a sale. */
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+/**
+ * The distinct ids of a list in lower case, in ascending order. An id that
+ * is not a uuid is left out when `uuidOnly` is set: the lock of the serial
+ * numbers names uuids only, and a name that is not one is refused later by
+ * the validation of the serial numbers, as it always was.
+ */
+function sortedUniqueIds(
+  ids: ReadonlyArray<string | null | undefined>,
+  options: { uuidOnly?: boolean } = {},
+): string[] {
+  const unique = new Set<string>()
+  for (const id of ids) {
+    if (typeof id !== 'string' || id.length === 0) continue
+    if (options.uuidOnly && !isValidUuid(id)) continue
+    unique.add(id.toLowerCase())
+  }
+  return Array.from(unique).sort(compareText)
+}
+
+/** A float quantity in exact thousandths, the way the stock columns store it (half away from zero). */
+function floatMills(value: number): bigint {
+  if (!Number.isFinite(value)) return ZERO_MILLS
+  const thousandths = Math.round(Math.abs(value) * 1000)
+  return BigInt(value < 0 ? -thousandths : thousandths)
+}
+
+/** A quantity in thousandths as the float the answers of a sale have always shown. */
+function quantityNumber(mills: bigint): number {
+  return Number(mills) / 1000
+}
+
+/**
+ * The exact quantity of one line in thousandths of the base unit, negative
+ * on a return: `baseMills` first, then `baseQuantity`, then the float
+ * `quantity` of a caller that has no exact quantity.
+ */
+function saleLineBaseMills(line: SaleStockLine): bigint {
+  if (line.baseMills !== undefined) return line.baseMills
+  if (line.baseQuantity !== undefined) {
+    return parseBaseQuantityText(line.baseQuantity, { allowNegative: true }).mills
+  }
+  return floatMills(line.quantity)
+}
+
+/** True when the line can touch the stock at all: an item, a quantity that is not zero, and no word of the caller that it carries no stock. */
+function touchesStock(line: SaleStockLine, signedMills: bigint): boolean {
+  return typeof line.itemId === 'string'
+    && line.itemId.length > 0
+    && line.trackStock !== false
+    && signedMills !== ZERO_MILLS
+}
+
+function hasSerials(line: SaleStockLine): boolean {
+  return typeof line.itemId === 'string'
+    && line.itemId.length > 0
+    && Boolean(line.serialNumberIds?.length)
+}
+
+function touchesInventory(line: SaleStockLine, signedMills: bigint): boolean {
+  return touchesStock(line, signedMills) || hasSerials(line)
+}
+
+/** The stock of one item one location can still hand over, in exact thousandths. */
+function availableSaleStockMills(
+  item: LockedSaleItemRow,
+  stock: LockedSaleStockRow | undefined,
+  reservedMills: bigint,
+): bigint {
+  const currentMills = stock ? parseBaseQuantityText(stock.currentStock, { allowNegative: true }).mills : ZERO_MILLS
+  // The reservations of the stock location (the reservations of the
+  // transfers) count against a serialised item only: it is the rule of the
+  // POS sale, and the other items never see them.
+  const locationReservedMills = item.trackSerialNumbers && stock
+    ? parseBaseQuantityText(stock.reservedStock, { allowNegative: true }).mills
+    : ZERO_MILLS
+  return currentMills - locationReservedMills - reservedMills
+}
+
+/**
+ * Takes the locks the stock of the lines of a sale needs, in the order of
+ * T029 (`docs/pospay/LOCK_ORDER.md`), and reads the rows they lock. Nothing
+ * is written.
+ *
+ * - 11a: the items, in ascending order of their id;
+ * - 11b: with `lockUnits`, the units of measure the mappings of these items
+ *   use, then the mappings themselves, each in ascending order of their id;
+ * - 11c: the stock rows of the stock location, in ascending order of item
+ *   and stock location;
+ * - 11d: the serial numbers the lines name, in ascending order of their id.
+ *
+ * A caller that serves several lines in one transaction takes the locks of
+ * all of them here first, and hands the result to `finaliseSaleStock` (or to
+ * `finaliseSaleLineStock` line by line). Every statement names the tenant,
+ * so a row of another company is never locked even where a policy is
+ * missing.
+ *
+ * Untracked and zero-quantity lines skip warehouse stock locks. A line with
+ * `serialNumberIds` still locks the item (11a) and, if it tracks serial numbers,
+ * the named serials (11d). Those serials can be allocated or returned without
+ * writing warehouse stock or stock movements.
+ */
+export async function prelockSaleStock(input: {
+  tx: FinalisationTx
+  tenantId: string
+  warehouseId: string
+  lines: readonly SaleStockLine[]
+  /** Lock the unit configuration of the items as well (11b): the lines depend on it. */
+  lockUnits?: boolean
+}): Promise<SaleStockPrelock> {
+  const tx: TenantDb = input.tx
+  const { tenantId } = input
+  const itemsById = new Map<string, LockedSaleItemRow>()
+  const stockByItemId = new Map<string, LockedSaleStockRow>()
+
+  const inventoryLines = input.lines.filter((line) => touchesInventory(line, saleLineBaseMills(line)))
+  if (inventoryLines.length === 0) return { itemsById, stockByItemId }
+
+  const itemIds = sortedUniqueIds(inventoryLines.map((line) => line.itemId))
+
+  // 11a: the items.
+  const lockedItems: LockedSaleItemRow[] = await tx.select().from(items)
+    .where(and(eq(items.tenantId, tenantId), inArray(items.id, itemIds)))
+    .orderBy(items.id)
+    .for('update')
+  for (const item of lockedItems) itemsById.set(item.id.toLowerCase(), item)
+
+  // 11b: the units of measure of the mappings of these items, then the mappings.
+  if (input.lockUnits) {
+    const mappingsOfItems = tx.select({ unitId: itemUnits.unitId }).from(itemUnits)
+      .where(and(eq(itemUnits.tenantId, tenantId), inArray(itemUnits.itemId, itemIds)))
+    await tx.select({ id: unitsOfMeasure.id }).from(unitsOfMeasure)
+      .where(and(eq(unitsOfMeasure.tenantId, tenantId), inArray(unitsOfMeasure.id, mappingsOfItems)))
+      .orderBy(unitsOfMeasure.id)
+      .for('update')
+    await tx.select({ id: itemUnits.id }).from(itemUnits)
+      .where(and(eq(itemUnits.tenantId, tenantId), inArray(itemUnits.itemId, itemIds)))
+      .orderBy(itemUnits.id)
+      .for('update')
+  }
+
+  // 11c: the stock rows of the location.
+  const stockItemIds = sortedUniqueIds(inventoryLines.filter((line) => (
+    touchesStock(line, saleLineBaseMills(line)) && itemsById.get((line.itemId as string).toLowerCase())?.trackStock
+  )).map((line) => line.itemId))
+  if (stockItemIds.length > 0) {
+    const lockedStock: LockedSaleStockRow[] = await tx.select().from(warehouseStock)
+      .where(and(
+        eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.warehouseId, input.warehouseId),
+        inArray(warehouseStock.itemId, stockItemIds),
+      ))
+      .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
+      .for('update')
+    for (const row of lockedStock) stockByItemId.set(row.itemId.toLowerCase(), row)
+  }
+
+  // 11d: the serial numbers the serialised lines name.
+  const serialIds = sortedUniqueIds(
+    inventoryLines.flatMap((line) => (
+      typeof line.itemId === 'string' && itemsById.get(line.itemId.toLowerCase())?.trackSerialNumbers
+        ? line.serialNumberIds ?? []
+        : []
+    )),
+    { uuidOnly: true },
+  )
+  if (serialIds.length > 0) {
+    await tx.select({ id: itemSerialNumbers.id }).from(itemSerialNumbers)
+      .where(and(eq(itemSerialNumbers.tenantId, tenantId), inArray(itemSerialNumbers.id, serialIds)))
+      .orderBy(itemSerialNumbers.id)
+      .for('update')
+  }
+
+  return { itemsById, stockByItemId }
+}
+
+/** The reservations of one item that count against a sale, in exact thousandths. */
+function reservedOfLine(
+  input: { reservations?: SaleStockReservations | null },
+  item: LockedSaleItemRow,
+  freshHeldMills: ReadonlyMap<string, bigint>,
+): bigint {
+  const reservations = input.reservations
+  return computeEffectiveReservedMills({
+    itemId: item.id,
+    snapshotMills: reservations?.snapshotMills ?? null,
+    heldSnapshotMills: reservations?.heldSnapshotMills ?? null,
+    freshHeldMills,
+    snapshot: reservations?.snapshot ?? null,
+    heldSnapshot: reservations?.heldSnapshot ?? null,
+  })
+}
+
+/**
+ * The finalisation of the stock of a whole sale.
+ *
+ * The lines of one sale are one operation, so they are treated as one:
+ * - the stock location of the person is checked against the scope of the
+ *   person before a single row is locked;
+ * - every reference and every exact quantity of the lines is read first;
+ * - a serial number is used once in the whole sale;
+ * - the locks of T029 are all taken before the first write (11a, 11c, 11d,
+ *   through `prelockSaleStock`), unless the caller hands the locks it
+ *   already holds;
+ * - the demand of an item is the demand of all its lines together, checked
+ *   against what the location can hand over before the first row is written,
+ *   so a sale is refused as a whole and never after its first movement.
+ *
+ * Then every line is finalised by `finaliseSaleLineStock`, with the locks
+ * held here. The locks are returned, with their readings kept current.
+ */
+export async function finaliseSaleStock(input: {
+  tx: FinalisationTx
+  tenantId: string
+  userId: string | null
+  /** The stock location of the sale. */
+  warehouseId: string
+  /** The branch of that stock location. */
+  warehouseBranchId: string
+  referenceType: 'sale' | 'return'
+  referenceId: string
+  isReturn: boolean
+  /** The branch scope of the person, for the serial numbers. */
+  scope?: BranchScope
+  /** Who the movements are written by. The POS sale path writes none today. */
+  movementCreatedBy?: string | null
+  reservations?: SaleStockReservations | null
+  /** Shared between the lines of one sale, so the holds are read once. */
+  freshHolds?: FreshHoldCache
+  notes?: string | null
+  /** The lines of the sale, in the order they were sold. */
+  lines: readonly SaleStockLine[]
+  /** The locks of T029 the caller already holds for these lines (`prelockSaleStock`). */
+  prelock?: SaleStockPrelock | null
+  /** Lock the unit configuration of the items as well (11b), when the locks are taken here. */
+  lockUnits?: boolean
+}): Promise<SaleStockPrelock> {
+  // Station 1.9, K6: the movement of the stock carries the branch of the
+  // stock location it moved, so that branch is checked against the scope of
+  // the person before a single row is locked.
+  if (input.scope) {
+    requireBranchAccess(input.scope, input.warehouseBranchId)
+  }
+
+  // Every reference and every exact quantity is read before the first lock.
+  const seenSerials = new Set<string>()
+  for (const line of input.lines) {
+    saleLineBaseMills(line)
+    if (line.saleItemId != null && !isValidUuid(line.saleItemId)) {
+      throw uomError('UOM_REFERENCE_INVALID', 'The line of the sale a stock movement points at is not a valid identifier')
+    }
+    for (const serialId of line.serialNumberIds ?? []) {
+      const key = serialId.toLowerCase()
+      if (seenSerials.has(key)) throw uomError('UOM_SERIAL_INVALID', 'A serial is duplicated')
+      seenSerials.add(key)
+    }
+  }
+
+  const prelock = input.prelock ?? await prelockSaleStock({
+    tx: input.tx,
+    tenantId: input.tenantId,
+    warehouseId: input.warehouseId,
+    lines: input.lines,
+    lockUnits: input.lockUnits,
+  })
+
+  // The demand of an item is the demand of all its lines together. A return
+  // is never refused: it puts the goods back.
+  const demandByItemId = new Map<string, { name: string; mills: bigint }>()
+  if (!input.isReturn) {
+    for (const line of input.lines) {
+      const signedMills = saleLineBaseMills(line)
+      if (typeof line.itemId !== 'string' || signedMills <= ZERO_MILLS || line.trackStock === false) continue
+      const item = prelock.itemsById.get(line.itemId.toLowerCase())
+      if (!item?.trackStock) continue
+      const key = item.id.toLowerCase()
+      const demand = demandByItemId.get(key)
+      demandByItemId.set(key, {
+        name: demand ? demand.name : line.name,
+        mills: (demand ? demand.mills : ZERO_MILLS) + signedMills,
+      })
+    }
+  }
+  if (demandByItemId.size > 0) {
+    const freshHeldMills = await readFreshHolds(input)
+    for (const [key, demand] of demandByItemId) {
+      const item = prelock.itemsById.get(key)
+      if (!item) continue
+      const availableMills = availableSaleStockMills(
+        item,
+        prelock.stockByItemId.get(key),
+        reservedOfLine(input, item, freshHeldMills),
+      )
+      if (availableMills < demand.mills) {
+        throw new Error(`INSUFFICIENT_STOCK:${demand.name} (need: ${quantityNumber(demand.mills)}, have: ${quantityNumber(availableMills)})`)
+      }
+    }
+  }
+
+  for (const line of input.lines) {
+    await finaliseSaleLineStock({ ...input, line, prelock })
+  }
+
+  return prelock
 }
 
 /**
@@ -99,13 +477,17 @@ export function createFreshHoldCache(): FreshHoldCache {
  * and writes the movement that explains it.
  *
  * The rules are the rules of the POS sale path:
- * - the row of the item is locked FOR UPDATE, so two sales cannot both read
- *   the same stock;
- * - an item that does not track stock is left alone;
+ * - locks are taken in item, stock row, then serial number order when
+ *   applicable (11a, 11c, 11d). With `prelock` (the locks of a whole sale,
+ *   taken by `prelockSaleStock` or `finaliseSaleStock`) nothing is locked here;
+ * - untracked and zero-quantity lines do not move stock, but named serials
+ *   are still processed for items that track them;
  * - a sale is refused when the stock that is available after the reservations
  *   is less than the quantity of the line; a return is never refused, it puts
  *   the goods back;
- * - the movement carries the branch of the stock location it moved.
+ * - every quantity is exact, in thousandths of the base unit of the item;
+ * - the movement carries the branch of the stock location it moved, and the
+ *   line of the sale it comes from when the caller names it.
  */
 export async function finaliseSaleLineStock(input: {
   tx: FinalisationTx
@@ -128,65 +510,73 @@ export async function finaliseSaleLineStock(input: {
   /** Shared between the lines of one sale, so the holds are read once. */
   freshHolds?: FreshHoldCache
   notes?: string | null
+  /** The locks of T029 the caller already holds for the line. Without them the line takes its own. */
+  prelock?: SaleStockPrelock | null
+  /** Lock the unit configuration of the item as well (11b), when the locks are taken here. */
+  lockUnits?: boolean
 }): Promise<void> {
   const { tx, line } = input
 
-  // Station 1.9, K6: the movement of the stock carries the branch of the stock
-  // location it moved, so that branch is checked against the scope of the
-  // person before a single row is written. The screens that finalise a sale
-  // hand their scope here; the branch of the sale itself was checked by the
-  // route, and the two branches are the same one.
+  // Station 1.9, K6: the branch of the stock location is checked against the
+  // scope of the person before a single row is locked. The screens that
+  // finalise a sale hand their scope here; the branch of the sale itself was
+  // checked by the route, and the two branches are the same one.
   if (input.scope) {
     requireBranchAccess(input.scope, input.warehouseBranchId)
   }
 
-  // Keep both locks scoped even when a reconciliation runs with elevated branch access.
-  const [lockedItem] = line.itemId
-    ? await tx.select().from(items).where(and(eq(items.tenantId, input.tenantId), eq(items.id, line.itemId))).for('update')
-    : [undefined]
+  const signedMills = saleLineBaseMills(line)
+  if (line.saleItemId != null && !isValidUuid(line.saleItemId)) {
+    throw uomError('UOM_REFERENCE_INVALID', 'The line of the sale a stock movement points at is not a valid identifier')
+  }
 
-  let lockedStock: Pick<typeof warehouseStock.$inferSelect, 'id' | 'currentStock' | 'reservedStock'> | undefined
-  if (lockedItem?.trackStock) {
-    const [row] = await tx
-      .select()
-      .from(warehouseStock)
-      .where(and(
-        eq(warehouseStock.tenantId, input.tenantId),
-        eq(warehouseStock.itemId, line.itemId as string),
-        eq(warehouseStock.warehouseId, input.warehouseId),
-      ))
-      .for('update')
-    lockedStock = row
+  // The locks: the ones of the whole sale, or the ones this line takes for itself.
+  const locks: SaleStockPrelock = input.prelock ?? await prelockSaleStock({
+    tx,
+    tenantId: input.tenantId,
+    warehouseId: input.warehouseId,
+    lines: [line],
+    lockUnits: input.lockUnits,
+  })
 
-    // For returns: quantity is negative, so subtracting negative = adding back
-    // For sales: quantity is positive, so subtracting = reducing stock
+  if (!touchesInventory(line, signedMills)) return
+  const key = (line.itemId as string).toLowerCase()
+  const lockedItem = locks.itemsById.get(key)
+  if (!lockedItem) return
+  const movesStock = touchesStock(line, signedMills) && lockedItem.trackStock
 
-    // Skip stock validation for returns (we're adding stock back)
-    if (!input.isReturn && line.quantity > 0) {
-      const freshHeldReservations = await readFreshHoldReservations(input)
-      const currentStock = lockedStock ? parseFloat(lockedStock.currentStock) : 0
-      // The hold part of the reservations is the fresh one, the work order and the
-      // estimate part is the snapshot of the start of the request.
-      const reserved =
-        (input.reservations?.snapshot?.get(lockedItem.id) || 0) -
-        (input.reservations?.heldSnapshot?.get(lockedItem.id) || 0) +
-        (freshHeldReservations.get(lockedItem.id) || 0)
-      const availableStock = lockedItem.trackSerialNumbers
-        ? availableSerialStock(currentStock, Number(lockedStock?.reservedStock ?? 0), reserved)
-        : currentStock - reserved
-      if (availableStock < line.quantity) {
-        throw new Error(`INSUFFICIENT_STOCK:${line.name} (need: ${line.quantity}, have: ${availableStock})`)
-      }
+  // The signed quantity of the line: positive for the goods a sale takes out,
+  // negative for the goods a return puts back.
+  const absMills = signedMills < ZERO_MILLS ? -signedMills : signedMills
+
+  // Skip stock validation for returns (we're adding stock back)
+  if (movesStock && !input.isReturn && signedMills > ZERO_MILLS) {
+    // The holds are read again under the locks of the stock rows. The hold
+    // part of the reservations is the fresh one, the work order and the
+    // estimate part is the snapshot of the start of the request.
+    const freshHeldMills = await readFreshHolds(input)
+    const availableMills = availableSaleStockMills(
+      lockedItem,
+      locks.stockByItemId.get(key),
+      reservedOfLine(input, lockedItem, freshHeldMills),
+    )
+    if (availableMills < signedMills) {
+      throw new Error(`INSUFFICIENT_STOCK:${line.name} (need: ${quantityNumber(signedMills)}, have: ${quantityNumber(availableMills)})`)
     }
   }
 
   // Serial number tracking
-  if (lockedItem?.trackSerialNumbers && line.serialNumberIds?.length) {
+  if (lockedItem.trackSerialNumbers && line.serialNumberIds?.length) {
     const serialNumberIds = [...line.serialNumberIds]
     if (!input.isReturn) {
+      // One serial number for every whole physical unit: a fraction of a unit
+      // carries none.
+      if (absMills % THOUSAND_MILLS !== ZERO_MILLS) {
+        throw uomError('UOM_QTY_NOT_DIVISIBLE', 'The converted quantity is not a whole physical unit')
+      }
       // Validate serial count matches quantity
-      if (serialNumberIds.length !== line.quantity) {
-        throw new Error(`SERIAL_MISMATCH:${line.name} requires ${line.quantity} serial number(s), but ${serialNumberIds.length} provided`)
+      if (serialNumberIds.length !== Number(absMills / THOUSAND_MILLS)) {
+        throw new Error(`SERIAL_MISMATCH:${line.name} requires ${quantityNumber(absMills)} serial number(s), but ${serialNumberIds.length} provided`)
       }
       // Validate availability + allocate as 'sold'
       await validateSerialAvailability(
@@ -217,25 +607,45 @@ export async function finaliseSaleLineStock(input: {
     }
   }
 
-  if (!lockedItem?.trackStock) return
+  if (!movesStock) return
 
+  const lockedStock = locks.stockByItemId.get(key)
   if (lockedStock) {
-    // Update existing warehouse stock
+    // Update existing warehouse stock, at the exact resulting quantity: a sale
+    // takes the line out of the stock and a return (a negative signed
+    // quantity) puts it back, as the database did with `current_stock - quantity`.
+    const resultingMills = assertResultingBalance(
+      parseBaseQuantityText(lockedStock.currentStock, { allowNegative: true }).mills,
+      ZERO_MILLS - signedMills,
+    ).mills
+    const currentStock = formatBaseQuantity(resultingMills)
     await tx.update(warehouseStock)
       .set({
-        currentStock: sql`${warehouseStock.currentStock} - ${line.quantity}`,
+        currentStock,
         updatedAt: new Date(),
       })
       .where(and(eq(warehouseStock.tenantId, input.tenantId), eq(warehouseStock.id, lockedStock.id)))
+    // The reading of the lock stays current for the next line of the same item.
+    locks.stockByItemId.set(key, { ...lockedStock, currentStock })
   } else {
     // Create warehouse stock record (for returns adding new stock)
-    await tx.insert(warehouseStock).values({
-      tenantId: input.tenantId,
-      warehouseId: input.warehouseId,
-      itemId: line.itemId as string,
-      currentStock: String(-line.quantity), // Negative of negative = positive for returns
-      minStock: '0',
-    })
+    // Negative of negative = positive for returns
+    const [created] = await tx.insert(warehouseStock)
+      .values({
+        tenantId: input.tenantId,
+        warehouseId: input.warehouseId,
+        itemId: line.itemId as string,
+        currentStock: formatBaseQuantity(ZERO_MILLS - signedMills),
+        minStock: '0',
+      })
+      .returning({
+        id: warehouseStock.id,
+        itemId: warehouseStock.itemId,
+        warehouseId: warehouseStock.warehouseId,
+        currentStock: warehouseStock.currentStock,
+        reservedStock: warehouseStock.reservedStock,
+      })
+    if (created) locks.stockByItemId.set(key, created)
   }
 
   // Create stock movement
@@ -248,53 +658,55 @@ export async function finaliseSaleLineStock(input: {
     branchId: input.warehouseBranchId,
     itemId: line.itemId as string,
     type: input.isReturn ? 'in' : 'out',
-    quantity: String(Math.abs(line.quantity)), // Always positive in stock movement
+    quantity: formatBaseQuantity(absMills), // Always positive in stock movement
     referenceType: input.referenceType,
     referenceId: input.referenceId,
+    ...(line.saleItemId ? { saleItemId: line.saleItemId } : {}),
     notes: input.notes ?? null,
     createdBy: input.movementCreatedBy ?? null,
   }))
 }
 
-/** The holds that are still alive on the stock location of the sale. */
-async function readFreshHoldReservations(input: {
+/**
+ * The holds that are still alive on the stock location of the sale, in exact
+ * base mills, read once and kept for the lines.
+ *
+ * The reading is the one every sale shares
+ * (`loadFreshHeldStockReservationsMills`), so a bill settled in the drawer and
+ * the same bill paid at the POS subtract the same holds, counted at their
+ * base quantity. The hold this sale consumes is not a reservation against
+ * itself (K4).
+ */
+async function readFreshHolds(input: {
   tx: FinalisationTx
   tenantId: string
   warehouseId: string
   reservations?: SaleStockReservations | null
   freshHolds?: FreshHoldCache
-}): Promise<Map<string, number>> {
+}): Promise<Map<string, bigint>> {
   const cache = input.freshHolds
-  if (cache?.current) return cache.current
+  if (cache?.currentMills) return cache.currentMills
 
-  const freshHeldConditions = [
-    eq(heldSales.tenantId, input.tenantId),
-    eq(heldSales.warehouseId, input.warehouseId),
-    sql`${heldSales.expiresAt} > NOW()`,
-  ]
-  // K4: the hold this sale consumes is not a reservation against itself.
-  const heldSaleId = input.reservations?.excludeHeldSaleId
-  if (heldSaleId) freshHeldConditions.push(ne(heldSales.id, heldSaleId))
-
-  const freshHolds = await input.tx.query.heldSales.findMany({
-    where: and(...freshHeldConditions),
-  })
-
-  const freshHeldReservations = new Map<string, number>()
-  for (const held of freshHolds) {
-    const heldItems = held.cartItems as Array<{ itemId: string; quantity: number }>
-    if (!Array.isArray(heldItems)) continue
-    for (const heldItem of heldItems) {
-      if (!heldItem.itemId) continue
-      freshHeldReservations.set(
-        heldItem.itemId,
-        (freshHeldReservations.get(heldItem.itemId) || 0) + (heldItem.quantity || 0),
-      )
+  // A reading an older caller kept in floats: read at exact thousandths.
+  if (cache?.current) {
+    const mills = new Map<string, bigint>()
+    for (const [itemId, quantity] of cache.current) {
+      mills.set(itemId.toLowerCase(), floatMills(quantity))
     }
+    cache.currentMills = mills
+    return mills
   }
 
-  if (cache) cache.current = freshHeldReservations
-  return freshHeldReservations
+  const fresh = await loadFreshHeldStockReservationsMills(input.tx, {
+    tenantId: input.tenantId,
+    warehouseId: input.warehouseId,
+    excludeHeldSaleId: input.reservations?.excludeHeldSaleId ?? null,
+  })
+  if (cache) {
+    cache.currentMills = fresh.heldSnapshotMills
+    cache.current = fresh.heldSnapshot
+  }
+  return fresh.heldSnapshotMills
 }
 
 /**

@@ -11,12 +11,62 @@ import { postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
 import { branchOfWarehouse } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { BranchScopeError } from '@/lib/branches/errors'
+import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { requireBranchAccess, scopeOf } from '@/lib/branches/scope'
-import { findServiceItems, SERVICE_ITEM_ERROR_CODE } from '@/lib/items/item-kind'
+import { SERVICE_ITEM_ERROR_CODE } from '@/lib/items/item-kind'
+import { formatBaseQuantity, parseBaseQuantityText } from '@/lib/uom/quantity'
+
+const ZERO_MILLS = BigInt(0)
+
+/**
+ * A requested quantity in thousandths: its decimal text rounded half away
+ * from zero at three decimals, the way the numeric(12,3) column stores it.
+ */
+function requestedMills(quantity: number): bigint {
+  if (!Number.isFinite(quantity)) return ZERO_MILLS
+  const negative = quantity < 0
+  const [wholeText, fractionText] = String(Math.abs(quantity)).split('.')
+  if (!/^\d+$/.test(wholeText) || (fractionText !== undefined && !/^\d+$/.test(fractionText))) {
+    // An exponent form (very small or very large): the float reading is exact enough there.
+    return BigInt(Math.round(quantity * 1000))
+  }
+  const fraction = (fractionText ?? '').padEnd(4, '0')
+  const thousandths = Number(fraction.slice(0, 3)) + (Number(fraction[3]) >= 5 ? 1 : 0)
+  const mills = BigInt(wholeText) * BigInt(1000) + BigInt(thousandths)
+  return negative ? -mills : mills
+}
+
+/** A stored quantity as exact thousandths. */
+function storedMills(value: string | number | null | undefined): bigint {
+  return parseBaseQuantityText(value ?? '0', { allowNegative: true }).mills
+}
+
+/** A quantity in thousandths as the float the answers of this route have always shown. */
+function quantityNumber(mills: bigint): number {
+  return Number(mills) / 1000
+}
+
+/** The item row as this route locks and reads it (11a). */
+interface LockedAdjustmentItem {
+  id: string
+  name: string
+  costPrice: string | null
+  kind: 'product' | 'service'
+}
+
+/** A movement of this adjustment whose posting to the ledger is still owed. */
+interface PendingLedgerPosting {
+  movementId: string
+  itemId: string
+  itemName: string
+  costPrice: number
+  /** Positive when the stock grew, negative when it shrank. */
+  varianceMills: bigint
+  notes: string
+}
 
 // POST - Apply bulk stock adjustments
-export async function POST(request: NextRequest) {
+export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
   const parsed = await validateBody(request, bulkStockAdjustmentSchema)
   if (!parsed.success) return parsed.response
@@ -41,6 +91,11 @@ export async function POST(request: NextRequest) {
         body.warehouseId
       )
     } catch (error) {
+      // A stock location of another company does not exist for this one: it
+      // is answered like a row that is not there (404), never as a conflict.
+      if (error instanceof HierarchyConflictError && error.reason === 'WAREHOUSE_NOT_FOUND') {
+        return { error: NextResponse.json({ error: 'Warehouse not found' }, { status: 404 }) }
+      }
       const conflict = hierarchyErrorResponse(error)
       if (conflict) return { error: conflict }
       throw error
@@ -53,27 +108,37 @@ export async function POST(request: NextRequest) {
     // by the error list of the items (station 1.9, fix round 2, item 4).
     requireBranchAccess(scopeOf(session), adjustmentBranchId)
 
-    // Station 0189: follow warehouses (FOR SHARE via branchOfWarehouse) ->
-    // accounting_settings (FOR SHARE) -> items (ORDER BY id FOR KEY SHARE) ->
-    // warehouse_stock (ORDER BY item_id, id FOR UPDATE) -> tenant_usage (slot 12),
-    // matching POST /api/warehouses/[id]/stock and POST /api/sales so neither
-    // items nor warehouse_stock is ever locked after the first movement.
+    // T029 (docs/pospay/LOCK_ORDER.md): warehouses (FOR SHARE via
+    // branchOfWarehouse) -> accounting_settings (FOR SHARE) -> items (ORDER
+    // BY id FOR UPDATE) -> warehouse_stock (ORDER BY item_id, warehouse_id
+    // FOR UPDATE) -> every stock_movements (slot 12) -> every posting of the
+    // ledger (slot 13). Neither items nor warehouse_stock is ever locked
+    // after the first movement, and no row of the ledger is written before
+    // the last movement.
     await tx.select({ id: accountingSettings.id }).from(accountingSettings)
       .where(eq(accountingSettings.tenantId, session.user.tenantId))
       .for('share')
       .limit(1)
 
     const uniqueItemIds = [...new Set(body.adjustments.map((adj) => adj.itemId.toLowerCase()))]
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+
+    const lockedItemById = new Map<string, LockedAdjustmentItem>()
     if (uniqueItemIds.length > 0) {
-      await tx.select({ id: items.id })
+      // 11a: the items, in ascending order of their id.
+      const lockedItems: LockedAdjustmentItem[] = await tx
+        .select({ id: items.id, name: items.name, costPrice: items.costPrice, kind: items.kind })
         .from(items)
         .where(and(
           eq(items.tenantId, session.user.tenantId),
           inArray(items.id, uniqueItemIds),
         ))
         .orderBy(items.id)
-        .for('key share')
+        .for('update')
+      for (const item of lockedItems) lockedItemById.set(item.id.toLowerCase(), item)
     }
+
+    // 11c: the stock rows, in ascending order of item and stock location.
     const prelockedStocks = uniqueItemIds.length > 0
       ? await tx.select()
           .from(warehouseStock)
@@ -82,47 +147,53 @@ export async function POST(request: NextRequest) {
             eq(warehouseStock.warehouseId, body.warehouseId),
             inArray(warehouseStock.itemId, uniqueItemIds),
           ))
-          .orderBy(warehouseStock.itemId, warehouseStock.id)
+          .orderBy(warehouseStock.itemId, warehouseStock.warehouseId)
           .for('update')
       : []
     const lockedStockByItemId = new Map(prelockedStocks.map((row) => [row.itemId.toLowerCase(), { ...row }]))
 
     let adjusted = 0
     const errors: string[] = []
+    // The postings of the ledger, written after every movement of the batch.
+    const ledgerPostings: PendingLedgerPosting[] = []
 
     for (const adj of body.adjustments) {
       try {
+        const key = adj.itemId.toLowerCase()
+
         // Salon 4.2: services carry no stock. The row is skipped and
-        // reported with the other errors of this route.
-        const serviceItems = await findServiceItems(tx, session.user.tenantId, [adj.itemId])
-        if (serviceItems.length > 0) {
+        // reported with the other errors of this route. The kind is the one
+        // of the locked item row.
+        if (lockedItemById.get(key)?.kind === 'service') {
           errors.push(`Item ${adj.itemId}: is a service and cannot be given a stock (${SERVICE_ITEM_ERROR_CODE})`)
           continue
         }
 
-        // Read the pre-locked warehouse stock row (locked above in item_id, id order).
-        const existingStock = lockedStockByItemId.get(adj.itemId.toLowerCase())
+        // Read the pre-locked warehouse stock row (locked above in item_id, warehouse_id order).
+        const existingStock = lockedStockByItemId.get(key)
 
         if (!existingStock) {
           errors.push(`Item ${adj.itemId}: no stock record in this warehouse`)
           continue
         }
 
-        const currentQty = parseFloat(existingStock.currentStock)
-        const variance = adj.newQuantity - currentQty
+        const newMills = requestedMills(adj.newQuantity)
+        const varianceMills = newMills - storedMills(existingStock.currentStock)
 
-        if (variance === 0) continue // No change needed
+        if (varianceMills === ZERO_MILLS) continue // No change needed
 
         const [updatedStock] = await tx.update(warehouseStock)
           .set({
-            currentStock: adj.newQuantity.toString(),
+            currentStock: formatBaseQuantity(newMills),
             updatedAt: new Date(),
           })
-          .where(eq(warehouseStock.id, existingStock.id))
+          .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
           .returning({ currentStock: warehouseStock.currentStock })
         if (updatedStock) {
           existingStock.currentStock = updatedStock.currentStock
         }
+
+        const notes = adj.reason || `Bulk adjustment: ${varianceMills > ZERO_MILLS ? '+' : ''}${quantityNumber(varianceMills)} units`
 
         // Create stock movement record
         const [movement] = await tx.insert(stockMovements).values(stockMovementInsert({
@@ -130,35 +201,28 @@ export async function POST(request: NextRequest) {
           warehouseId: body.warehouseId,
           itemId: adj.itemId,
           type: 'adjustment',
-          quantity: Math.abs(variance).toString(),
+          quantity: formatBaseQuantity(varianceMills < ZERO_MILLS ? -varianceMills : varianceMills),
           // Station 1.8: the movement carries the branch of its own stock
           // location.
           branchId: adjustmentBranchId,
           referenceType: 'bulk_adjustment',
-          notes: adj.reason || `Bulk adjustment: ${variance > 0 ? '+' : ''}${variance} units`,
+          notes,
           createdBy: session.user.id,
         })).returning()
 
-        // Post stock adjustment to GL (only if item has a cost price)
-        const [item] = await tx.select({ name: items.name, costPrice: items.costPrice })
-          .from(items).where(eq(items.id, adj.itemId)).limit(1)
-
-        if (item) {
-          const costPrice = parseFloat(item.costPrice || '0')
-          if (costPrice > 0 && variance !== 0) {
-            try {
-              await postStockAdjustmentToGL(tx, session.user.tenantId, {
-                adjustmentId: movement.id,
-                tenantId: session.user.tenantId,
-                itemName: item.name,
-                quantityChange: variance,
-                costPrice,
-                notes: adj.reason || `Bulk adjustment: ${variance > 0 ? '+' : ''}${variance} units`,
-              })
-            } catch (glErr) {
-              console.warn(`[GL] Failed to post stock adjustment for item ${adj.itemId}:`, glErr)
-            }
-          }
+        // The posting to the GL is queued (only if the item has a cost
+        // price): it is written once every movement of the batch is written.
+        const item = lockedItemById.get(key)
+        const costPrice = parseFloat(item?.costPrice || '0')
+        if (costPrice > 0) {
+          ledgerPostings.push({
+            movementId: movement.id,
+            itemId: adj.itemId,
+            itemName: item?.name ?? 'Item',
+            costPrice,
+            varianceMills,
+            notes,
+          })
         }
 
         adjusted++
@@ -177,6 +241,22 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // 13: the ledger, after the last movement of the batch.
+    for (const posting of ledgerPostings) {
+      try {
+        await postStockAdjustmentToGL(tx, session.user.tenantId, {
+          adjustmentId: posting.movementId,
+          tenantId: session.user.tenantId,
+          itemName: posting.itemName,
+          quantityChange: quantityNumber(posting.varianceMills),
+          costPrice: posting.costPrice,
+          notes: posting.notes,
+        })
+      } catch (glErr) {
+        console.warn(`[GL] Failed to post stock adjustment for item ${posting.itemId}:`, glErr)
+      }
+    }
+
     if (adjustmentBranchId) {
       logAndBroadcast(session.user.tenantId, 'stock-movement', 'created', 'bulk', { branchIds: [adjustmentBranchId] })
     }
@@ -185,7 +265,9 @@ export async function POST(request: NextRequest) {
   })
 
   if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if ('error' in result) return result.error
+  // The refusal of the callback, when it carries one: the answer of this route
+  // is always a response.
+  if (result.error) return result.error
   return NextResponse.json(result.data)
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
