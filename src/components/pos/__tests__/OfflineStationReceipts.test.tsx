@@ -687,7 +687,7 @@ describe.each(LOCALES)('OfflineBills with station routing in %s', locale => {
     expect(control(DRINKS_ID, kitchen.handed)).toBeEnabled()
 
     // A desktop register prints from a reservation that is saved first. jsdom is a desktop.
-    expect(navigator.maxTouchPoints).toBeLessThanOrEqual(1)
+    expect(navigator.maxTouchPoints ?? 0).toBeLessThanOrEqual(1)
     const printed = printWindow()
     try {
       const drinksPrint = () => control(DRINKS_ID, `${kitchen.printStation} · ${kitchen.printOriginal}`)
