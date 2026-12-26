@@ -26,6 +26,10 @@ const inter = Inter({
   display: "swap",
 })
 // Arabic text uses the "PosPay Arabic" face declared in pospay-theme.css.
+const ARABIC_FONT_PRELOAD_HREFS = [
+  '/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-400.woff2',
+  '/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-600.woff2',
+] as const
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pospay.systems'),
@@ -116,10 +120,22 @@ export default async function RootLayout({
       ? landingLocale
       : await readRequestLocale(isGuestDisplay ? { accountId: null } : undefined)
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
+  const preloadArabicFont = dataTheme === 'pospay' && locale === 'ar'
 
   return (
     <html lang={locale} dir={dirOf(locale)} className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>
       <head>
+        {preloadArabicFont &&
+          ARABIC_FONT_PRELOAD_HREFS.map((href) => (
+            <link
+              key={href}
+              rel="preload"
+              href={href}
+              as="font"
+              type="font/woff2"
+              crossOrigin="anonymous"
+            />
+          ))}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body suppressHydrationWarning>

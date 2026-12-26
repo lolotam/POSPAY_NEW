@@ -14,8 +14,9 @@ import { priceRedemption } from '@/lib/sales/loyalty-redemption'
 import { planTenders } from '@/lib/sales/tenders'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateSearchParams } from '@/lib/validation'
-import { assertProtectedDeliveryPaymentAllowed, attemptWhere, OPEN_PAYMENT_ATTEMPT_STATES, openPaymentAttempt, posSaleProtection, paymentAttemptView, refuseAttempt, type AttemptResults } from '@/lib/pos/payment-attempts'
+import { assertProtectedDeliveryPaymentAllowed, attemptWhere, OPEN_PAYMENT_ATTEMPT_STATES, openPaymentAttempt, paymentAttemptBodyOptions, posSaleProtection, paymentAttemptView, refuseAttempt, validateProtectedSaleUomSnapshot, type AttemptResults } from '@/lib/pos/payment-attempts'
 import { applyTerminalCommand, physical, recordEvidence, resolvePayment } from '@/lib/pos/terminal-attempt-core'
+import { hasUnitCheckoutIdentity } from '@/lib/pos/checkout-intent'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { acceptedSettlement, assertUnpaid } from '@/lib/pos/restaurant-bill'
 import { hasServiceSnapshot } from '@/lib/pos/restaurant-service-charge'
@@ -44,7 +45,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const parsed = await validateBody(request, command)
+  // The unit keys of the snapshot of a protected sale are kept as they were sent and its
+  // unit contract is checked before anything is coerced (station 6.1, 018 T091).
+  const parsed = await validateBody(request, command, paymentAttemptBodyOptions)
   if (!parsed.success) return parsed.response
   const input = parsed.data
   // The key of an attempt whose sale has to be created once the transaction of
@@ -143,6 +146,30 @@ export async function POST(request: Request) {
         if (input.restaurantOrderId !== undefined && snapshotOrderId !== undefined &&
             input.restaurantOrderId !== snapshotOrderId) {
           refuseAttempt('POS_ATTEMPT_TERMS', 400)
+        }
+        // Station 6.1 (018 T091): a snapshot that carries units is read before the attempt
+        // row is written and before the terminal is charged:
+        // - the unit contract of the snapshot is validated again (the raw body was already
+        //   checked before anything was stripped). The sale of an attempt the manager
+        //   verifies as approved is created from this snapshot, so the terminal is never
+        //   charged for a sale the sale route refuses afterwards;
+        // - a snapshot that carries units and says it is a return is refused: a return is
+        //   not protected with its units here. A legacy return snapshot carries none and
+        //   is not read;
+        // - the invoice total of the snapshot is the money that is due after the deposit of
+        //   the appointment, which is the total the attempt protects.
+        validateProtectedSaleUomSnapshot(input.sale)
+        if (snapshotSale && hasUnitCheckoutIdentity(snapshotSale)) {
+          if (snapshotSale.isReturn !== undefined && snapshotSale.isReturn !== false) refuseAttempt('POS_ATTEMPT_TERMS', 400)
+          if (snapshotSale.total === undefined) refuseAttempt('POS_ATTEMPT_TERMS', 400)
+          const snapshotTotalText = String(snapshotSale.total).trim()
+          const snapshotTotal = parseMoneyInput(snapshotTotalText, currency)
+          if (!snapshotTotal.ok || !isExactMoneyText(snapshotTotal.value, snapshotTotalText)) {
+            refuseAttempt('POS_ATTEMPT_TERMS', 400)
+          }
+          if (compareMoneyExact(subMoney(snapshotTotal.value, input.depositApplied, currency), input.total) !== 0) {
+            refuseAttempt('POS_ATTEMPT_TERMS', 409)
+          }
         }
         const associatedOrderId = input.restaurantOrderId ?? snapshotOrderId
         if (associatedOrderId) {
@@ -399,6 +426,18 @@ async function attemptActor(db: TenantDb, session: CompanySession) {
   )).orderBy(sql`${users.id} = ${id} desc`).limit(1)
   if (!actor) refuseAttempt('Forbidden', 403)
   return actor.id
+}
+
+/**
+ * True when the amount the parser read is exactly the text it was given. The parser also
+ * reads grouping commas and other digits; such a text is not an exact amount of the snapshot.
+ */
+function isExactMoneyText(value: string, text: string): boolean {
+  try {
+    return compareMoneyExact(value, text) === 0
+  } catch {
+    return false
+  }
 }
 
 function attemptError(error: unknown) {

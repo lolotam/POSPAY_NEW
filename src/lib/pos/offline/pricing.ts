@@ -9,22 +9,47 @@ import {keyRing} from './signing'
 import {signedPayload} from './credential'
 import {refuse} from '../restaurant-bill'
 import {buildOfflineServicePolicy,parseOfflineServicePolicy} from './service-evidence'
+import {parseOfflineKitchenRouting,type OfflineKitchenRoutingSnapshot} from './station-receipts'
 
 type Price={id:string,price:string,taxTemplateId:string|null,taxInclusive:boolean|null}
 type Link={id:string,price:string,itemId:string}
+type RoutingProof={snapshotId:string,grantId:string,tenantId:string,posProfileId:string,currency:string,
+  prices:Price[],kitchenRouting?:unknown}
+function routingFromProof(proof:Pick<RoutingProof,'prices'|'kitchenRouting'>,branchId:string):OfflineKitchenRoutingSnapshot|undefined{
+  if(proof.kitchenRouting===undefined)return undefined
+  const parsed=parseOfflineKitchenRouting(proof.kitchenRouting)
+  const unproven=()=>refuse('KITCHEN_ROUTING_UNPROVEN',409,'KITCHEN_ROUTING_UNPROVEN')
+  if(!parsed||parsed.branchId!==branchId)return unproven()
+  if(parsed.enabled){
+    if(!Array.isArray(proof.prices))return unproven()
+    if(!proof.prices.every(item=>parsed.routes.some(route=>route.itemId===item.id)))return unproven()
+  }
+  return parsed
+}
+export async function verifyRoutingProvenance(c:Context,cmd:PreparedCommand):Promise<OfflineKitchenRoutingSnapshot|undefined>{
+  const {publicKeys}=keyRing()
+  const invalid=()=>refuse('PRICE_UNPROVEN',409)
+  const manifest=await signedPayload<{grantId:string,snapshotId:string,deviceId:string,openingId:string,currency:string}>(
+    cmd.evidence.manifest,publicKeys,'pos-snapshot',c.origin).catch(invalid)
+  const proof=await signedPayload<RoutingProof>(cmd.evidence.prices,publicKeys,'pos-prices',c.origin).catch(invalid)
+  if(manifest.snapshotId!==cmd.snapshotId||manifest.deviceId!==cmd.deviceId||manifest.grantId!==cmd.grantId||
+    manifest.openingId!==cmd.scope.openingId||proof.snapshotId!==cmd.snapshotId||proof.grantId!==cmd.grantId||
+    proof.tenantId!==c.tenantId||proof.posProfileId!==cmd.scope.posProfileId||proof.currency!==manifest.currency)invalid()
+  return routingFromProof(proof,cmd.scope.branchId)
+}
 export async function historical(c:Context,cmd:PreparedCommand){
  const {publicKeys}=keyRing()
  const invalid=()=>refuse('PRICE_UNPROVEN',409)
  const manifest=await signedPayload<{grantId:string,snapshotId:string,deviceId:string,openingId:string,currency:string}>(
    cmd.evidence.manifest,publicKeys,'pos-snapshot',c.origin).catch(invalid)
- const proof=await signedPayload<{snapshotId:string,grantId:string,tenantId:string,posProfileId:string,currency:string,
-   prices:Price[],links:Link[],service?:unknown}>(cmd.evidence.prices,publicKeys,'pos-prices',c.origin).catch(invalid)
+ const proof=await signedPayload<RoutingProof & {links:Link[],service?:unknown}>(cmd.evidence.prices,publicKeys,'pos-prices',c.origin).catch(invalid)
  const service=proof.service===undefined?undefined:parseOfflineServicePolicy(proof.service)
  if(service===null || service && service.currency!==proof.currency)
    refuse('SERVICE_CHARGE_OFFLINE_UNAVAILABLE',409,'SERVICE_CHARGE_OFFLINE_UNAVAILABLE')
  if(manifest.snapshotId!==cmd.snapshotId||manifest.deviceId!==cmd.deviceId||manifest.grantId!==cmd.grantId||
   manifest.openingId!==cmd.scope.openingId||proof.snapshotId!==cmd.snapshotId||proof.grantId!==cmd.grantId||
   proof.tenantId!==c.tenantId||proof.posProfileId!==cmd.scope.posProfileId||proof.currency!==manifest.currency)invalid()
+ const kitchenRouting=routingFromProof(proof,cmd.scope.branchId)
  const parsed=preparedBody.parse(cmd)
  const lines=parsed.operation==='order.create'?parsed.body.items:parsed.operation==='line.add'?[parsed.body]:[]
  // The signed snapshot fixes the price. Current catalog values are point-in-time
@@ -61,5 +86,5 @@ export async function historical(c:Context,cmd:PreparedCommand){
        details:{captured:service,current:current??tenant,snapshotId:cmd.snapshotId}})
    }
  }
- return {changes,links:proof.links,service}
+ return {changes,links:proof.links,service,kitchenRouting}
 }

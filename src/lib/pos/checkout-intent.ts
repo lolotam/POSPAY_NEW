@@ -17,7 +17,18 @@
  *
  * The module is pure logic: no React, no globals except `window.sessionStorage` (injectable) and
  * the clock (injectable), so it can be unit tested.
+ *
+ * Client components import this module, so it imports nothing of the server: the unit
+ * identity of a checkout (station 6.1, 018 T091) is read with the pure decimal helpers only.
  */
+
+import {
+  exactDecimalToString,
+  formatConversionFactor,
+  parseConversionFactor,
+  parseExactDecimal,
+} from '@/lib/uom/decimal'
+import { hasOwnKey, UOM_METADATA_KEYS } from '@/lib/uom/snapshot'
 
 export type CheckoutIntentKind = 'sale' | 'return'
 
@@ -900,4 +911,277 @@ export function sameRestaurantServiceBinding(left: CheckoutAttempt, right: Check
     a.serviceRateBps === b.serviceRateBps &&
     a.servicePolicyRevision === b.servicePolicyRevision &&
     a.serviceRemovalId === b.serviceRemovalId
+}
+
+// ==================== Unit-aware checkout identity (station 6.1, 018 T091) ====================
+
+/**
+ * One line of a checkout as far as its units go: the complete commercial identity of the
+ * line (station 6.1, section 5.2).
+ *
+ * A line that is sold in a carton and a line that is sold in pieces are two checkouts even
+ * when their amounts are the same. The unit of the line, the assertions it carries and the
+ * reading of the scale are therefore part of the identity, together with everything the
+ * customer is charged for.
+ *
+ * The values are normalised, so the same line always gives the same identity whatever way
+ * the caller spelled it: identifiers are trimmed and lower case, amounts are their shortest
+ * exact decimal ('7.800' and '7.8'), the conversion factor is written at nine decimals
+ * ('24' and '24.000000000'), and the modifiers, the performers and the serial numbers are
+ * sorted, so their order in the line changes nothing.
+ */
+export interface UnitCheckoutLineBinding {
+  itemId: string | null
+  itemUnitId: string | null
+  unitVersion: number | null
+  conversionFactor: string | null
+  baseQuantity: string | null
+  measuredQuantity: string | null
+  measurementUnitCode: string | null
+  quantity: string | null
+  unitPrice: string | null
+  total: string | null
+  discount: string | null
+  discountType: string | null
+  taxTemplateId: string | null
+  taxRate: string | null
+  taxInclusive: boolean
+  serialNumberIds: string[]
+  modifiers: string[]
+  performers: string[]
+  originalSaleItemId: string | null
+}
+
+/**
+ * The identity of a checkout that carries units: the marker of the contract, the direction
+ * of the checkout, the location, the hold it consumes, and its lines in the order of the
+ * cart.
+ *
+ * A request without the marker of the contract and without the metadata of a unit has no
+ * binding (`null`): two such requests are the same checkout as far as their units go. The
+ * body of the request still tells them apart (see {@link sameRequestBody}).
+ */
+export interface UnitCheckoutBinding {
+  uomContractVersion: 1 | null
+  isReturn: boolean
+  warehouseId: string | null
+  heldSaleId: string | null
+  heldSaleRevision: string | null
+  lines: UnitCheckoutLineBinding[]
+}
+
+/** True when the value is an object that is not an array. */
+function unitRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+/** True when the object carries the key with a defined value: an explicit null is carried, an omitted key is not. */
+function hasDefinedUnitKey(record: Record<string, unknown>, key: string): boolean {
+  return hasOwnKey(record, key) && record[key] !== undefined
+}
+
+/** An identifier or a code of a binding: trimmed and lower case; null when it is absent or says nothing. */
+function unitIdentityText(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length === 0 ? null : trimmed.toLowerCase()
+}
+
+/**
+ * An amount or a quantity of a binding: its shortest exact text, so '7.800' and '7.8' are
+ * one value. A value that is not an exact decimal keeps its own text: it is never read as
+ * another value.
+ */
+function unitIdentityDecimal(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' && typeof value !== 'number') return fallback
+  const text = typeof value === 'string' ? value.trim() : String(value)
+  if (text.length === 0) return fallback
+  try {
+    return exactDecimalToString(
+      parseExactDecimal(text, { allowNegative: true, allowZero: true, maxIntegerDigits: 18, maxScale: 12 }),
+    )
+  } catch {
+    return text
+  }
+}
+
+/** An amount or a quantity of a line: null when the line carries none. */
+function unitNullableDecimal(value: unknown): string | null {
+  return value === undefined || value === null ? null : unitIdentityDecimal(value, '')
+}
+
+/**
+ * A conversion factor of a binding: its exact text at nine decimals, so '24' and
+ * '24.000000000' are one factor. A factor that cannot be read exactly keeps its own text: it
+ * never equals a readable one.
+ */
+function unitIdentityFactor(value: unknown): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = typeof value === 'string' ? value.trim() : String(value)
+  if (text.length === 0) return text
+  try {
+    return formatConversionFactor(parseConversionFactor(text))
+  } catch {
+    return text
+  }
+}
+
+/**
+ * The identity of a modifier of a line: its option, its name, the price of the server when
+ * the line knows it (the price of the line otherwise) and how many one commercial unit
+ * carries. One text per modifier, so the modifiers of a line can be sorted.
+ */
+function unitModifierIdentity(value: unknown): string {
+  if (!unitRecord(value)) return `||${String(value ?? '')}|0|1`
+  return [
+    unitIdentityText(value.id) ?? '',
+    unitIdentityText(value.optionId) ?? '',
+    typeof value.name === 'string' ? value.name.trim() : '',
+    unitIdentityDecimal(value.serverPrice ?? value.price, '0'),
+    unitIdentityDecimal(value.quantity, '1'),
+  ].join('|')
+}
+
+/** The identity of a performer of a line: who served, and the share of the line in basis points. */
+function unitPerformerIdentity(value: unknown): string {
+  if (!unitRecord(value)) return `:${String(value ?? '')}`
+  return `${typeof value.userId === 'string' ? value.userId.trim().toLowerCase() : ''}:${String(value.shareBps ?? '')}`
+}
+
+/** The unit identity of one cart line. Nothing here throws: a value that cannot be read keeps its own text. */
+function unitLineBinding(line: Record<string, unknown>): UnitCheckoutLineBinding {
+  const serialNumberIds = Array.from(new Set(
+    (Array.isArray(line.serialNumberIds) ? line.serialNumberIds : [])
+      .filter((id): id is string => typeof id === 'string')
+      .map((id) => id.trim().toLowerCase())
+      .filter((id) => id.length > 0),
+  )).sort(compareText)
+  const modifiers = (Array.isArray(line.modifiers) ? line.modifiers : []).map(unitModifierIdentity).sort(compareText)
+  const performers = (Array.isArray(line.performers) ? line.performers : []).map(unitPerformerIdentity).sort(compareText)
+  return {
+    itemId: unitIdentityText(line.itemId),
+    itemUnitId: unitIdentityText(line.itemUnitId),
+    unitVersion: typeof line.unitVersion === 'number' ? line.unitVersion : null,
+    conversionFactor: unitIdentityFactor(line.conversionFactor),
+    baseQuantity: unitNullableDecimal(line.baseQuantity),
+    measuredQuantity: unitNullableDecimal(line.measuredQuantity),
+    measurementUnitCode: unitIdentityText(line.measurementUnitCode),
+    quantity: unitNullableDecimal(line.quantity),
+    unitPrice: unitNullableDecimal(line.unitPrice),
+    total: unitNullableDecimal(line.total),
+    discount: unitNullableDecimal(line.discount),
+    discountType: unitIdentityText(line.discountType),
+    taxTemplateId: unitIdentityText(line.taxTemplateId),
+    taxRate: unitNullableDecimal(line.taxRate),
+    taxInclusive: line.taxInclusive === true,
+    serialNumberIds,
+    modifiers,
+    performers,
+    originalSaleItemId: unitIdentityText(line.originalSaleItemId),
+  }
+}
+
+/**
+ * True when the request carries units: the marker of the contract at its root, or the
+ * metadata of a unit on a cart line.
+ */
+function carriesUnitIdentity(body: Record<string, unknown>): boolean {
+  if (hasDefinedUnitKey(body, 'uomContractVersion')) return true
+  if (UOM_METADATA_KEYS.some((key) => hasDefinedUnitKey(body, key))) return true
+  return Array.isArray(body.cartItems) && body.cartItems.some(
+    (line) => unitRecord(line) && UOM_METADATA_KEYS.some((key) => hasDefinedUnitKey(line, key)),
+  )
+}
+
+/** The request of a stored attempt, or the value itself when it is not an attempt. */
+function checkoutBodyOf(attemptOrBody: unknown): unknown {
+  if (!unitRecord(attemptOrBody)) return attemptOrBody
+  const candidate = attemptOrBody as { key?: unknown; endpoint?: unknown; state?: unknown; body?: unknown }
+  const isAttempt = typeof candidate.key === 'string' && typeof candidate.endpoint === 'string' &&
+    typeof candidate.state === 'string' && 'body' in candidate
+  return isAttempt ? candidate.body : attemptOrBody
+}
+
+/** True when the value is a binding that was already read, and not the request of a sale. */
+function isUnitCheckoutBinding(value: unknown): value is UnitCheckoutBinding {
+  return unitRecord(value) && Array.isArray(value.lines) && 'uomContractVersion' in value &&
+    'isReturn' in value && !('cartItems' in value)
+}
+
+/**
+ * True when the checkout carries units: the marker of the unit contract
+ * (`uomContractVersion`) at its root, or the metadata of a unit on a cart line. A legacy
+ * request carries none.
+ *
+ * `attemptOrBody` is the request of the sale, or the stored attempt that carries it.
+ */
+export function hasUnitCheckoutIdentity(attemptOrBody: CheckoutAttempt | unknown): boolean {
+  return unitCheckoutBinding(attemptOrBody) !== null
+}
+
+/**
+ * The unit identity of a checkout, or `null` when the checkout carries no units.
+ *
+ * The identity is read from the request as it was sent: the browser never recomputes it and
+ * the server never re-derives it. `attemptOrBody` is the request of the sale, the stored
+ * attempt that carries it, or a binding that was already read. The order of the lines is
+ * kept: it is part of the identity.
+ */
+export function unitCheckoutBinding(attemptOrBody: CheckoutAttempt | unknown): UnitCheckoutBinding | null {
+  const body = checkoutBodyOf(attemptOrBody)
+  if (isUnitCheckoutBinding(body)) return body
+  if (!unitRecord(body) || !carriesUnitIdentity(body)) return null
+  const rawLines: unknown[] = Array.isArray(body.cartItems) ? body.cartItems : []
+  return {
+    // Only the integer 1 is the marker of the contract; a request that carries it and a
+    // request that does not are two checkouts.
+    uomContractVersion: hasDefinedUnitKey(body, 'uomContractVersion') && body.uomContractVersion === 1 ? 1 : null,
+    isReturn: body.isReturn === true,
+    warehouseId: unitIdentityText(body.warehouseId),
+    heldSaleId: unitIdentityText(body.heldSaleId),
+    heldSaleRevision: unitIdentityText(body.heldSaleRevision),
+    lines: rawLines.filter(unitRecord).map((line) => unitLineBinding(line)),
+  }
+}
+
+/** The identity of a checkout as one deterministic text: the keys of the objects are sorted, the order of the lines is kept. */
+export function unitCheckoutBindingKey(binding: UnitCheckoutBinding): string {
+  return stableStringify(binding)
+}
+
+/** The binding of one side of a comparison: the attempt is unwrapped, a binding that was already read is used as it is. */
+function unitBindingOf(value: CheckoutAttempt | UnitCheckoutBinding | unknown): UnitCheckoutBinding | null {
+  const body = checkoutBodyOf(value)
+  return isUnitCheckoutBinding(body) ? body : unitCheckoutBinding(body)
+}
+
+/**
+ * True when two checkouts are the same checkout as far as their units go.
+ *
+ * Each side is the request of the sale, the stored attempt that carries it, or a binding
+ * that was already read. Two checkouts without units are the same; one with units and one
+ * without are not; otherwise their identities must be equal.
+ */
+export function sameUnitCheckoutBinding(
+  left: CheckoutAttempt | UnitCheckoutBinding | unknown,
+  right: CheckoutAttempt | UnitCheckoutBinding | unknown,
+): boolean {
+  const a = unitBindingOf(left)
+  const b = unitBindingOf(right)
+  if (a === null || b === null) return a === b
+  return unitCheckoutBindingKey(a) === unitCheckoutBindingKey(b)
+}
+
+/**
+ * True when the units of the checkout that is on screen are not the units of the stored
+ * attempt: a unit was swapped, a version was bumped, a reading or an amount changed, or the
+ * marker of the contract was dropped. The stored attempt is never replaced then: the very
+ * same request goes out again, or the cashier reviews it (station 1.10).
+ */
+export function attemptUnitIdentityChanged(attempt: CheckoutAttempt, currentBody: unknown): boolean {
+  return !sameUnitCheckoutBinding(attempt, currentBody)
 }

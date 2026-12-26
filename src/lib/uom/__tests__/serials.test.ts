@@ -5,6 +5,11 @@ import {
   type PhysicalSerial,
 } from '../serials'
 import { isUomError } from '../errors'
+import {
+  assertSerialPhysicalAvailability,
+  availableSerialStock,
+  computeSerialPhysicalAvailability,
+} from '@/lib/inventory/available-serial-stock'
 
 function expectCode(fn: () => unknown, code: string) {
   try { fn(); throw new Error('Expected refusal ' + code) }
@@ -94,5 +99,67 @@ describe('physical serial validation', () => {
       serials: [{ ...SERIALS[0], status: 'sold' }],
       requireAvailable: false,
     }).count).toBe(1)
+  })
+})
+
+describe('physical serial availability', () => {
+  it('keeps thousandth boundaries stable and preserves negative or non-finite results', () => {
+    expect(availableSerialStock(1.5, 0.2, 0.1 + 0.1 + 0.1)).toBe(1)
+    expect(availableSerialStock(1, 0.5, 0.5)).toBe(0)
+    expect(availableSerialStock(1, 0.8, 0.5)).toBe(-0.3)
+    expect(Number.isNaN(availableSerialStock(Number.NaN, 0, 0))).toBe(true)
+    expect(Number.isNaN(availableSerialStock(1, Number.POSITIVE_INFINITY, 0))).toBe(true)
+    expect(Number.isNaN(availableSerialStock(1, 0, Number.NEGATIVE_INFINITY))).toBe(true)
+  })
+
+  it('combines reservations once and excludes an own hold without double subtraction', () => {
+    const availability = computeSerialPhysicalAvailability({
+      itemId: 'item-1', warehouseId: 'warehouse-1', baseUnitCode: 'pcs', baseUnitId: 'unit-1',
+      physicalStockMills: BigInt(12000), persistentReservedMills: BigInt(2000),
+      dynamicHeldMills: BigInt(3000), ownHoldMills: BigInt(3000), eligibleSerialCount: 12,
+    })
+    expect(availability).toMatchObject({
+      baseUnitCode: 'pcs', baseUnitId: 'unit-1', physicalStock: '12.000',
+      effectiveReserved: '2.000', availableQuantity: '10.000', availableWholeSerialUnits: 10,
+      availableSerialMills: BigInt(10000),
+    })
+  })
+
+  it('caps whole units by eligible serials and clamps negative availability', () => {
+    const capped = computeSerialPhysicalAvailability({
+      itemId: 'item-1', warehouseId: 'warehouse-1', baseUnitCode: 'pcs', physicalStockMills: BigInt(12000),
+      persistentReservedMills: BigInt(0), dynamicHeldMills: BigInt(0), eligibleSerialCount: 11,
+    })
+    expect(capped.availableWholeSerialUnits).toBe(11)
+    expect(capped.availableSerialMills).toBe(BigInt(11000))
+
+    const empty = computeSerialPhysicalAvailability({
+      itemId: 'item-1', warehouseId: 'warehouse-1', baseUnitCode: 'pcs', physicalStockMills: BigInt(1000),
+      persistentReservedMills: BigInt(2000), dynamicHeldMills: BigInt(0),
+    })
+    expect(empty.availableWholeSerialUnits).toBe(0)
+    expect(empty.availableSerialMills).toBe(BigInt(0))
+  })
+
+  it.each([-1, 1.5])('rejects invalid eligible serial count %s', (eligibleSerialCount) => {
+    expectCode(() => computeSerialPhysicalAvailability({
+      itemId: 'item-1', warehouseId: 'warehouse-1', baseUnitCode: 'pcs', physicalStockMills: BigInt(1000),
+      persistentReservedMills: BigInt(0), dynamicHeldMills: BigInt(0), eligibleSerialCount,
+    }), 'UOM_SERIAL_INVALID')
+  })
+
+  it('asserts divisible demand against whole available serial units', () => {
+    const availability = computeSerialPhysicalAvailability({
+      itemId: 'item-1', warehouseId: 'warehouse-1', baseUnitCode: 'pcs', physicalStockMills: BigInt(12000),
+      persistentReservedMills: BigInt(0), dynamicHeldMills: BigInt(0), eligibleSerialCount: 12,
+    })
+    expect(assertSerialPhysicalAvailability(availability, BigInt(12000))).toBe(12)
+    expectCode(() => assertSerialPhysicalAvailability(availability, BigInt(1200)), 'UOM_QTY_NOT_DIVISIBLE')
+    expectCode(() => assertSerialPhysicalAvailability(availability, BigInt(-1000)), 'UOM_QTY_INVALID')
+    const capped = computeSerialPhysicalAvailability({
+      itemId: 'item-1', warehouseId: 'warehouse-1', baseUnitCode: 'pcs', physicalStockMills: BigInt(12000),
+      persistentReservedMills: BigInt(0), dynamicHeldMills: BigInt(0), eligibleSerialCount: 11,
+    })
+    expectCode(() => assertSerialPhysicalAvailability(capped, BigInt(12000)), 'INSUFFICIENT_STOCK')
   })
 })
