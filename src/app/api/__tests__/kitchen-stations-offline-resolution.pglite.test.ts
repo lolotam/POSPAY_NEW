@@ -1,11 +1,11 @@
 /** @jest-environment node */
 // Keep fire-and-forget logging off the fixture's single transaction connection.
 jest.mock('@/lib/ai/error-logger', () => ({ ...jest.requireActual('@/lib/ai/error-logger'), logError: jest.fn() }))
+import { login, origin, setup } from '@/lib/db/test-support/offline-fixture'
 import { NextRequest } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { attempt } from '@/lib/db/test-support/offline-cash'
 import { commandsFor, submit } from '@/lib/db/test-support/offline-commands'
-import { login, origin, setup } from '@/lib/db/test-support/offline-fixture'
 import { seedStationBranch } from '@/lib/db/test-support/restaurant-fixture'
 import {
   disposition,
@@ -162,7 +162,7 @@ async function readActiveBoard(branchId: string, stationId?: string) {
   return (await res.json()) as Array<{ id: string }>
 }
 
-async function loadPortions(f: Awaited<ReturnType<typeof commandsFor>>, batchId: string) {
+async function loadPortions(f: Awaited<ReturnType<typeof setupRoutedResolutionFixture>>['f'], batchId: string) {
   return (
     await f.pg.query<PortionRow>(
       `select id, station_id, handoff_state, handoff_revision, handoff_by,

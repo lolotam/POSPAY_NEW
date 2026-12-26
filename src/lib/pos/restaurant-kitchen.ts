@@ -814,7 +814,7 @@ export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion 
   }
   if (submitted.batch) {
     const created = !automatic || (
-      'routingVersion' in automatic && automatic.routingVersion === 1
+      'routingVersion' in automatic
         ? automatic.portions.some(portion => portion.dispatchedAt !== null)
         : automatic.offlineHandoff === 'not_handed'
     )

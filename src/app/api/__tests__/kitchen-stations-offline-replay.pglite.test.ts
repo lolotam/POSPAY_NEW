@@ -205,7 +205,7 @@ async function syncCommands(f: Awaited<ReturnType<typeof commandsFor>>, actions:
   })
 }
 
-async function loadBatchAndPortions(f: Awaited<ReturnType<typeof commandsFor>>, batchId: string) {
+async function loadBatchAndPortions(f: Awaited<ReturnType<typeof commands>>, batchId: string) {
   const batchRes = await f.pg.query<KitchenOrderRow>(
     `select id, routing_version, batch_no, offline_submitted_at, offline_delivery_required,
             printed_at, printed_by, offline_handoff, offline_handoff_revision,

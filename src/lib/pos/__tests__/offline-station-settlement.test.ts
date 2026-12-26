@@ -189,13 +189,16 @@ function routingFlipContext(
   after: OfflineKitchenRoutingSnapshot | undefined,
 ): QueueContext {
   let reads = 0
-  return {
-    ...q,
-    get kitchenRouting() {
+  const clone: QueueContext = { ...q }
+  Object.defineProperty(clone, 'kitchenRouting', {
+    configurable: true,
+    enumerable: true,
+    get() {
       reads += 1
       return reads === 1 ? initial : after
     },
-  }
+  })
+  return clone
 }
 
 describe('offline station settlement (T089 client/unit)', () => {

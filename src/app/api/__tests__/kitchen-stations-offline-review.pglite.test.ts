@@ -453,6 +453,12 @@ describe('kitchen stations offline review, quarantine & disposal (T088)', () => 
         [f.scope.tenantId, f.grantId],
       )
       expect((await submit(heldSend)).status).toBe(409)
+      await f.pg.query(
+        `update pos_offline_grants
+         set issued_at = now(), expires_at = now() + interval '24 hours'
+         where tenant_id = $1 and id = $2`,
+        [f.scope.tenantId, f.grantId],
+      )
       const blockedChild = await submit(childHandoff)
       expect([blockedChild.status, await blockedChild.json()]).toEqual([
         409,
