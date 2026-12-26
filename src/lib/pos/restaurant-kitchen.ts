@@ -290,10 +290,11 @@ export async function submitHeld(db: TenantDb, order: Bill, offline?:Pick<typeof
       (order.deliveryPolicyState === 'draft' || order.deliveryPolicyState === 'unclassified')) {
     refuse('Delivery not confirmed', 409, 'DELIVERY_NOT_CONFIRMED')
   }
-  // A routed order freezes nothing: the freeze pass refuses existing station
-  // batches and writes legacy baselines, while the routed submission derives
-  // everything from the recorded submitted quantities.
-  const current = await kitchenProjection(db, order, !routing, true)
+  // Locks existing kitchen children in ascending id order under the already-held
+  // parent order lock, freezes any unfrozen pre-batching v0 baselines without
+  // touching v1 allocations, and allows orders with existing v1 batches even
+  // when routing is later disabled.
+  const current = await kitchenProjection(db, order, true, true, true)
   const sentQuantity = current.unsentQuantity
   if (!sentQuantity) return { order: current, batch: null, sentQuantity,
     ...(routing ? { stationSummaries: [], fallbackWarnings: [] } : {}) }
@@ -673,28 +674,57 @@ export async function refreshTicket(db: TenantDb, order: Projection, batch: Proj
 
 // Called only inside the transaction recording payment. Earlier dine-in
 // work leaves the screen without manufacturing a served timestamp.
-export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false, automatic?:Parameters<typeof submitHeld>[2], split?:{last:boolean;keep:string|null}, syncReadiness = true) {
+export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion = false, automatic?: Parameters<typeof submitHeld>[2], split?: { last: boolean; keep: string | null }, syncReadiness = true, routing?: KitchenRoutingState) {
   // A linked sale has already sent any new batch. Only legacy allocations
   // still need their baseline and departure established during recovery.
-  const submitted=linkedCompletion
-    ? {order:await kitchenProjection(db,order,true),batch:null}
-    : await submitHeld(db,order,automatic,false)
-  if(automatic&&!submitted.batch)refuse('Portions changed',409)
-  const {tenantId,branchId,id}=order
+  const submitted = linkedCompletion
+    ? { order: await kitchenProjection(db, order, true, true, true), batch: null }
+    : await submitHeld(db, order, automatic, false, automatic ? undefined : routing)
+  if (automatic && !submitted.batch) refuse('Portions changed', 409)
+  const { tenantId, branchId, id } = order
   for (const batch of submitted.order.kitchenOrders) {
-    if ((split && (!split.last || batch.id===split.keep)) || batch.leftScreenAt || batch.id===submitted.batch?.id || (linkedCompletion && batch.batchNo!==null)) continue
-    const now=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
-    if (order.orderType==='dine_in') {
-      await db.update(kitchenOrderItems).set({status:'cancelled'}).where(and(eq(kitchenOrderItems.tenantId,tenantId),
-        eq(kitchenOrderItems.kitchenOrderId,batch.id),eq(kitchenOrderItems.status,'pending')))
-      for (const item of batch.items) if (item.status === 'pending') item.status = 'cancelled'
+    if ((split && (!split.last || (order.orderType === 'dine_in' && batch.id === split.keep))) || batch.leftScreenAt || batch.id === submitted.batch?.id || (linkedCompletion && batch.batchNo !== null)) continue
+    const now = new Date(Math.max(Date.now(), batch.updatedAt.getTime() + 1, ...batch.portions.map(portion => portion.updatedAt.getTime() + 1)))
+    const livePortions = batch.routingVersion === 1 ? batch.portions.filter(portion => portion.leftScreenAt === null) : []
+    const livePortionIds = livePortions.map(portion => portion.id)
+    const liveSet = new Set(livePortionIds)
+    if (order.orderType === 'dine_in' && (batch.routingVersion === 0 || livePortionIds.length > 0)) {
+      await db.update(kitchenOrderItems).set({ status: 'cancelled' }).where(and(
+        eq(kitchenOrderItems.tenantId, tenantId),
+        eq(kitchenOrderItems.kitchenOrderId, batch.id),
+        batch.routingVersion === 1 ? inArray(kitchenOrderItems.stationPortionId, livePortionIds) : undefined,
+        eq(kitchenOrderItems.status, 'pending'),
+      ))
+      for (const item of batch.items) {
+        if (item.status === 'pending' && (batch.routingVersion === 0 || (item.stationPortionId !== null && liveSet.has(item.stationPortionId)))) item.status = 'cancelled'
+      }
     }
-    await db.update(kitchenOrders).set({updatedAt:now,...(order.orderType==='dine_in' && {leftScreenAt:now,status:aggregatePreparation(batch.items)})})
-      .where(and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,id),eq(kitchenOrders.id,batch.id)))
-    logAndBroadcast(tenantId,'kitchen-order','updated',batch.id,{branchIds:[branchId]},{restaurantOrderId:id})
+    if (batch.routingVersion === 1 && livePortionIds.length > 0) {
+      await db.update(kitchenStationPortions).set({
+        updatedAt: now,
+        ...(order.orderType === 'dine_in' ? { leftScreenAt: now, departureReason: 'settled' } : {}),
+      }).where(and(
+        eq(kitchenStationPortions.tenantId, tenantId),
+        eq(kitchenStationPortions.branchId, branchId),
+        eq(kitchenStationPortions.restaurantOrderId, id),
+        eq(kitchenStationPortions.kitchenOrderId, batch.id),
+        isNull(kitchenStationPortions.leftScreenAt),
+      ))
+      for (const portion of livePortions) {
+        portion.updatedAt = now
+        if (order.orderType === 'dine_in') {
+          portion.leftScreenAt = now
+          portion.departureReason = 'settled'
+        }
+      }
+    }
+    const nextStatus = batch.routingVersion === 1 ? aggregateBatchPreparation(batch) : aggregatePreparation(batch.items)
+    await db.update(kitchenOrders).set({ updatedAt: now, ...(order.orderType === 'dine_in' && { leftScreenAt: now, status: nextStatus }) })
+      .where(and(eq(kitchenOrders.tenantId, tenantId), eq(kitchenOrders.restaurantOrderId, id), eq(kitchenOrders.id, batch.id)))
+    logAndBroadcast(tenantId, 'kitchen-order', 'updated', batch.id, { branchIds: [branchId] }, { restaurantOrderId: id })
   }
-  if (submitted.batch) logAndBroadcast(tenantId,'kitchen-order','created',submitted.batch.id,
-    {branchIds:[branchId]},{restaurantOrderId:id})
+  if (submitted.batch) logAndBroadcast(tenantId, 'kitchen-order', 'created', submitted.batch.id,
+    { branchIds: [branchId] }, { restaurantOrderId: id })
   if (syncReadiness) await syncOrderReadiness(db, tenantId, branchId, id)
   return submitted.batch
 }

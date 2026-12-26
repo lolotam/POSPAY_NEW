@@ -30,6 +30,8 @@ import { addDeliveryChargeToTotal, calculateEligibleMerchandise, calculateLineTo
 import { commitDeliveryGuard, deliveryDecisionPolicyFromLock } from './delivery/commitment'
 import { assertNoDeliveryAttempt } from './payment-attempts'
 import { lockDeliveryPolicy } from './delivery/locks'
+import { lockKitchenRouting } from './kitchen-stations'
+import type { KitchenRoutingState } from './restaurant-kitchen'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
@@ -363,7 +365,7 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
   return { ...priced, order, snapshot, accepted, deliveryFee, settlementTotal }
 }
 
-export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
+export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution, options?:{acquireRouting?:boolean}) {
   const evidence=sale.restaurant
   if(!evidence) refuse('Confirmed bill required')
   // Station 5.10 (slot 2b): the delivery policy lock is taken after the shift
@@ -378,7 +380,18 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
     deliveryPolicyLock = await lockDeliveryPolicy(db, tenantId, preview.branchId, 'share')
     if (!deliveryPolicyLock.branchFound) refuse('Restaurant order not found', 404)
   }
+  let routingState: { enabled: boolean; revision: number } | undefined
+  if (options?.acquireRouting && preview && visibleRow(scope, preview)) {
+    const routingStates = await lockKitchenRouting(db, tenantId, scope, [preview.branchId], 'shared')
+    routingState = routingStates.get(preview.branchId.toLowerCase())
+  }
   let order=await lockBill(db,tenantId,scope,evidence.restaurantOrderId,evidence.expectedUpdatedAt,true)
+  if (options?.acquireRouting && (!routingState || !preview || order.branchId.toLowerCase() !== preview.branchId.toLowerCase())) {
+    refuse('Order changed', 409)
+  }
+  const kitchenRouting: KitchenRoutingState | undefined = routingState?.enabled
+    ? { branchId: order.branchId, revision: routingState.revision }
+    : undefined
   await assertNoDeliveryAttempt(db, order, sale.attemptKey)
   if (!evidence.restaurantBillPartId) await assertUnpaid(db,order)
   if (!['open','closed'].includes(order.status) || order.orderType!==evidence.orderType ||
@@ -465,7 +478,7 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
     return {...bill,ordered,tax:{...bill.tax,exclusiveTax},part:{...selected,terminal,count:split.parts.length,
       last:split.parts.filter(p=>!p.saleId).length===1,first:split.parts.every(p=>!p.saleId),
       tip,addedTip:subMoney(tip,selected.tipAmount,bill.currency),
-      remaining:unsettledSplitParts(split.parts,selected.id).map(p=>p.total)}}
+      remaining:unsettledSplitParts(split.parts,selected.id).map(p=>p.total)},kitchenRouting}
   }
   const {header,lines}=bill
   const same=(a:string|undefined,b:string)=>compareMoneyExact(a ?? '0',b)===0
@@ -509,7 +522,7 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
       : bill.accepted[lineIndex],
       taxable:subMoney(bill.totals[lineIndex],bill.shares[lineIndex],bill.currency) }
   })
-  return {...bill,ordered,part:null}
+  return {...bill,ordered,part:null,kitchenRouting}
 }
 
 export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId'|'id'|'splitMode'|'splitCurrency'|'splitAllocationDigest'>,scope?:BranchScope){
