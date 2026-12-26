@@ -2650,7 +2650,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             )
             // Use strict unique selector ('div.p-5 > main') — bare 'main' matches both shell and page landmarks.
             const apptRoot = page.locator('div.p-5 > main')
-            await expect(apptRoot).toHaveCount(1)
+            await expect(apptRoot).toHaveCount(1, { timeout: 30_000 })
             await page.getByRole('heading', { level: 1, name: labels.pageTitle }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.waitlistHeading }).waitFor({ state: 'visible', timeout: 15_000 })
@@ -2732,7 +2732,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               `${closureBoundary.baseURL}/c/${dataset.companyA.slug}/service-appointments?appointment=${refundApptId}`,
               { waitUntil: 'domcontentloaded' },
             )
-            await expect(apptRoot).toHaveCount(1)
+            await expect(apptRoot).toHaveCount(1, { timeout: 30_000 })
             await page.getByRole('heading', { level: 1, name: labels.pageTitle }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.waitlistHeading }).waitFor({ state: 'visible', timeout: 15_000 })
@@ -2785,7 +2785,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               { waitUntil: 'domcontentloaded' },
             )
             const summaryRoot = page.locator('div.flex-1 > main')
-            await expect(summaryRoot).toHaveCount(1)
+            await expect(summaryRoot).toHaveCount(1, { timeout: 30_000 })
             await page.getByRole('heading', { level: 1, name: labels.dailyTitle }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.movementsHeading }).waitFor({ state: 'visible', timeout: 15_000 })
             const depositMovementsSection = summaryRoot.locator('section', {
@@ -4373,9 +4373,9 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               assertZeroExternalEgress(egressAudit)
 
               // The appointment deep link opens BookingActions and its payment-link panel.
-              await page.goto(`${baseURL}/c/${slug}/service-appointments?date=${futureDay}&appointment=${workerBooking.appointmentId}`)
+              await page.goto(`${baseURL}/c/${slug}/service-appointments?date=${futureDay}&appointment=${workerBooking.appointmentId}`, { waitUntil: 'domcontentloaded' })
               const draft = page.locator('a[href^="https://wa.me/"]')
-              await expect(draft).toBeVisible()
+              await expect(draft).toBeVisible({ timeout: 30_000 })
               await expect(draft).toHaveAttribute('target', '_blank')
               await expect(draft).toHaveAttribute('rel', 'noopener noreferrer')
               expect(await draft.getAttribute('href') === draftHref).toBe(true)

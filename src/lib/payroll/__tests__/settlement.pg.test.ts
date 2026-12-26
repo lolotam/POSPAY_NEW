@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Client, Pool } from 'pg'
 import type { PoolClient } from 'pg'
@@ -276,32 +277,24 @@ async function withAppRoleTx<R>(
   fn: (tx: TenantDb, client: PoolClient, pid: number) => Promise<R>,
 ): Promise<R> {
   const client = await pool.connect()
-  let open = false
   try {
-    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
-    open = true
-    await client.query("SET LOCAL TIME ZONE 'UTC'")
-    await client.query('SET LOCAL ROLE app_user')
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId])
-    await client.query("SELECT set_config('app.branch_ids', '*', true)")
-    const ctx = await client.query<{ usr: string; tid: string | null }>(
-      "SELECT current_user AS usr, current_setting('app.tenant_id', true) AS tid",
+    return await drizzle(client, { schema }).transaction(
+      async (tx) => {
+        await tx.execute(sql`SET LOCAL TIME ZONE 'UTC'`)
+        await tx.execute(sql`SET LOCAL ROLE app_user`)
+        await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`)
+        await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
+        const ctx = await client.query<{ usr: string; tid: string | null }>(
+          "SELECT current_user AS usr, current_setting('app.tenant_id', true) AS tid",
+        )
+        const ctxRow = ctx.rows[0]
+        expect(ctxRow?.usr).toBe(APP_ROLE)
+        expect(ctxRow?.tid).toBe(tenantId)
+        const pid = await getPid(client)
+        return fn(tx as unknown as TenantDb, client, pid)
+      },
+      { isolationLevel: 'read committed' },
     )
-    const ctxRow = ctx.rows[0]
-    expect(ctxRow?.usr).toBe(APP_ROLE)
-    expect(ctxRow?.tid).toBe(tenantId)
-    const pid = await getPid(client)
-    const tx = drizzle(client, { schema }) as unknown as TenantDb
-    const result = await fn(tx, client, pid)
-    await client.query('COMMIT')
-    open = false
-    return result
-  } catch (err) {
-    if (open) {
-      await track(client.query('ROLLBACK'))
-      open = false
-    }
-    throw err
   } finally {
     client.release()
   }
