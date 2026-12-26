@@ -280,7 +280,7 @@ describe('Account overview dashboard', () => {
       renderWithIntl(<AccountOverview />)
 
       expect(await screen.findByText(ACCESS_LOCKED)).toBeInTheDocument()
-      const settle = screen.getByRole('link', { name: SETTLE_PAYMENT })
+      const settle = screen.getByRole('link', { name: `${SETTLE_PAYMENT} ${ALPHA.name}` })
       expect(settle).toHaveAttribute('href', `/account/subscription/${ALPHA_ID}`)
       expect(screen.getByRole('button', { name: nameRe(OPEN_DASHBOARD) })).toBeInTheDocument()
     })
