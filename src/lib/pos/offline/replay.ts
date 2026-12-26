@@ -9,14 +9,14 @@ import {cashBody,terminalBody} from '@/lib/validation/schemas/offline-pos'
 import {bindCashGuard,lockCashIdentity} from './cash-guard'
 import {createSaleSchema} from '@/lib/validation/schemas/sales'
 import {saleFingerprint} from './sale-fingerprint'
-import {kitchenOrders} from '@/lib/db/schema'
+import {kitchenOrders,kitchenStationPortions,kitchenStations} from '@/lib/db/schema'
 import {assertUnpaid,lockBill,priceBill,refuse} from '../restaurant-bill'
 import {canActOnStoredOrderType} from '../restaurant-order-type-access'
 import {allowedOrderTypesFor,ORDER_TYPE_NOT_ALLOWED,type RestaurantOrderType} from '../restaurant-order-type-policy'
-import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
+import {submitHeld,kitchenProjection,type OfflineRoutedSubmission,type OfflineRoutedPortionSubmission} from '../restaurant-kitchen'
 import {z} from 'zod'
 import {createPublicKey,verify} from 'node:crypto'
-import {and,desc,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
+import {and,asc,desc,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
 import {posOfflineActions,posOfflineActionEvents,posOfflineReviews,posOfflineGrants as grants,posOfflineDevices as devices,restaurantOrders as serviceOrders,users} from '@/lib/db/schema'
 import {AbortWrite,hashRequest,runIdempotentWrite} from '@/lib/idempotency'
@@ -27,7 +27,7 @@ import {withDeferredEffects,deferIfCollecting,flushEffects} from '@/lib/effects/
 import {broadcastChange,logAndBroadcast} from '@/lib/websocket/broadcast'
 import {canonical} from './queue'
 import {authenticated,deviceWhere,fail,locked,digest,orderingAccess,profile,sellingAccess,type Context,type Device} from './device'
-import {historical} from './pricing'
+import {historical,verifyRoutingProvenance} from './pricing'
 import {resolveOfflineShift,writeOrder} from './orders'
 import {requireFreshPermission} from '@/lib/auth/require-fresh-permission'
 import {removeServiceCharge,type LateRemovalLocks} from '../restaurant-service-removal'
@@ -35,6 +35,8 @@ import {parseOfflineServiceRemoveBody} from '@/lib/validation/schemas/service-ch
 import type {OfflineRemovalEvidence} from './service-evidence'
 import {acceptedPublicOrderNumber} from '@/lib/restaurant/customer-display/contracts'
 import {ensureLegacyOrderReadiness,syncOrderReadiness} from '@/lib/restaurant/customer-display/readiness'
+import {lockKitchenRouting} from '../kitchen-stations'
+import {canTransitionReceipt,deriveBatchAggregateDisposition,immutableBatchEnvelope,validateReceiptHistory,validateStationPartition,type OfflineKitchenRoutingSnapshot,type StationBatchLike} from './station-receipts'
 
 /**
  * The operations of the register that take the money of a sale. They ask the
@@ -412,8 +414,11 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
          for(const change of proof.changes)await event(c,row,'price',change)
          if(command.operation==='service.remove')return serviceRemovalWrite(c,command,row,d,restaurantOrderId,version,removalAuthority)
          if(command.operation==='kitchen.send'||command.operation==='kitchen.handoff'){
-           const result=await kitchenWrite(c,command,row,restaurantOrderId,version)
-           const action=command.operation==='kitchen.send'&&command.frozen?.disposition==='not_handed'?'created':'updated'
+           const result=await kitchenWrite(c,command,row,restaurantOrderId,version,undefined,proof.kitchenRouting)
+           const stations='stations' in result?result.stations:undefined
+           const action=command.operation==='kitchen.send'&&(Array.isArray(stations)
+             ?stations.some((station:{dispatched?:boolean})=>station.dispatched)
+             :command.frozen?.disposition==='not_handed')?'created':'updated'
            deferIfCollecting(()=>logAndBroadcast(tenantId,'kitchen-order',action,result.batchId,
              {branchIds:[d.branchId]},{restaurantOrderId:result.id}))
            return NextResponse.json(result)
@@ -428,8 +433,8 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
      const [saved]=await db.update(posOfflineActions).set({state:'confirmed',confirmedAt:new Date(),updatedAt:new Date(),
        result,saleId:row.operation==='sale.create'?result.id:row.operation==='order.complete'?parent?.saleId:null,
        restaurantOrderId:row.operation==='sale.create'||row.operation==='service.remove'?restaurantOrderId:result.id,kitchenOrderId:result.batchId??command.frozen?.batchId??null,reasonCode:null}).where(actionWhere(c,row.id)).returning()
-     if(row.operation==='sale.create'&&command.frozen)for(const entry of command.frozen.history)
-       await event(c,saved,'handoff',{batchId:command.frozen.batchId,...entry})
+     if(row.operation==='sale.create'&&command.frozen)
+       await recordFrozenHandoffEvents({db,tenantId,userId:row.userId},saved,command.frozen)
      await event(c,saved,'confirmed',{restaurantOrderId:saved.restaurantOrderId})
      return saved
    })
@@ -525,7 +530,34 @@ function frozenEvidence(command:PreparedCommand){
  const parsed=preparedBody.parse(command.operation==='sale.create'||command.operation==='payment.verify'?{operation:'kitchen.send',body:command.body.automatic}:command)
  const proof=command.frozen
  if(parsed.operation!=='kitchen.send'||!proof)return fail(409,'HANDOFF_REQUIRED')
- const {history,...original}=parsed.body
+ const body=parsed.body
+ if(body.routingVersion===1||proof.routingVersion===1){
+  const bodyPortions=body.portions,frozenPortions=proof.portions
+  if(body.routingVersion!==1||proof.routingVersion!==1||body.routingRevision!==proof.routingRevision||
+     proof.batchId!==body.batchId||body.clientOrderId!==command.clientOrderId||
+     !Array.isArray(bodyPortions)||!Array.isArray(frozenPortions))return fail(409,'HANDOFF_CHANGED')
+  const batchLike:StationBatchLike={...body,tableName:body.tableName as string|undefined,serverName:body.serverName as string|undefined}
+  if(!validateStationPartition(batchLike).ok||canonical(body.history)!==canonical(proof.history))return fail(409,'HANDOFF_CHANGED')
+  const sortedBodyPortions=[...bodyPortions].sort((a,b)=>(a.stationId<b.stationId?-1:a.stationId>b.stationId?1:0))
+  if(frozenPortions.length!==sortedBodyPortions.length)return fail(409,'HANDOFF_CHANGED')
+  for(let i=0;i<sortedBodyPortions.length;i++){
+   const bp=sortedBodyPortions[i],fp=frozenPortions[i]
+   if(fp.stationId!==bp.stationId||fp.stationName!==bp.stationName||fp.stationNameAr!==bp.stationNameAr||
+      fp.isGeneral!==bp.isGeneral||fp.routingSourceVersion!==1||fp.routingRevision!==body.routingRevision||
+      canonical(fp.itemIds)!==canonical(bp.items.map(item=>item.restaurantOrderItemId))||
+      !validateReceiptHistory(fp.history,body.submittedAt))return fail(409,'HANDOFF_CHANGED')
+   const lastEntry=fp.history.at(-1)!
+   if(fp.frozenRevision!==lastEntry.revision||fp.disposition!==lastEntry.disposition||
+      digest(canonical(fp.history))!==fp.historyDigest)return fail(409,'HANDOFF_CHANGED')
+  }
+  if(proof.frozenRevision!==Math.max(...frozenPortions.map(portion=>portion.frozenRevision))||
+     proof.disposition!==deriveBatchAggregateDisposition(frozenPortions)||
+     proof.historyDigest!==digest(canonical(frozenPortions.map(portion=>({stationId:portion.stationId,historyDigest:portion.historyDigest,print:portion.print}))))||
+     proof.evidenceDigest!==digest(canonical({original:immutableBatchEnvelope(batchLike),historyDigest:proof.historyDigest})))
+    return fail(409,'HANDOFF_CHANGED')
+  return proof
+ }
+ const {history,...original}=body
  const last=proof.history.at(-1)!
  if(history.length!==1||history[0].disposition!=='unspecified'||history[0].reportedAt!==original.submittedAt||
     canonical(history[0])!==canonical(proof.history[0])||proof.batchId!==original.batchId||original.clientOrderId!==command.clientOrderId||
@@ -535,7 +567,37 @@ function frozenEvidence(command:PreparedCommand){
     digest(canonical({original,historyDigest:proof.historyDigest}))!==proof.evidenceDigest)return fail(409,'HANDOFF_CHANGED')
  return proof
 }
-export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string,reviewed?:{historicalCashier:string}){
+export async function recordFrozenHandoffEvents(c:EvidenceContext,row:Row,frozen:NonNullable<PreparedCommand['frozen']>,
+ reviewId?:string,portionByStation?:ReadonlyMap<string,string>,reviewReasonsByStation?:ReadonlyMap<string,string>){
+ if(frozen.routingVersion===1&&frozen.portions){
+  let portions=portionByStation
+  let reviewReasons=reviewReasonsByStation
+  if(!portions||!reviewReasons){
+   const rows=await c.db.select({id:kitchenStationPortions.id,stationId:kitchenStationPortions.stationId,
+     deliveryRequired:kitchenStationPortions.deliveryRequired,isActive:kitchenStations.isActive}).from(kitchenStationPortions)
+     .innerJoin(kitchenStations,and(eq(kitchenStations.id,kitchenStationPortions.stationId),
+       eq(kitchenStations.tenantId,c.tenantId),eq(kitchenStations.branchId,row.branchId)))
+     .where(and(eq(kitchenStationPortions.tenantId,c.tenantId),eq(kitchenStationPortions.branchId,row.branchId),
+       eq(kitchenStationPortions.kitchenOrderId,frozen.batchId)))
+   portions??=new Map(rows.map(portion=>[portion.stationId.toLowerCase(),portion.id]))
+   reviewReasons??=new Map(rows.filter(portion=>portion.deliveryRequired&&!portion.isActive)
+     .map(portion=>[portion.stationId.toLowerCase(),'KITCHEN_ROUTING_REVIEW_REQUIRED']))
+  }
+  for(const portion of frozen.portions){
+   const portionId=portions.get(portion.stationId.toLowerCase())
+   const reasonCode=reviewReasons.get(portion.stationId.toLowerCase())
+   for(let i=0;i<portion.history.length;i++){
+    const entry=portion.history[i]
+    await event(c,row,'handoff',{batchId:frozen.batchId,stationId:portion.stationId,
+      ...(portionId?{portionId}:{}),routingVersion:1,...entry,
+      ...(i===portion.history.length-1&&reasonCode?{reasonCode}:{})},reviewId)
+   }
+  }
+  return
+ }
+ for(const entry of frozen.history)await event(c,row,'handoff',{batchId:frozen.batchId,...entry},reviewId)
+}
+export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string,reviewed?:{historicalCashier:string},routingProof?:OfflineKitchenRoutingSnapshot){
  const {db,tenantId}=c
  const userId=reviewed?.historicalCashier??c.userId
  const {branchId,openingId,posProfileId,warehouseId}=command.scope
@@ -546,6 +608,7 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==warehouseId)refuse('Register mismatch',409)
  }
  await lockBranchTableBills(db,tenantId,branchId)
+ await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
  const order=await lockBill(db,tenantId,scopeOf(c.session),id,version)
  if(order.branchId!==branchId||(order.clientOrderId??order.id)!==command.clientOrderId)refuse('Order conflict',409)
  // The type of the STORED order is the one that counts: the kitchen of the
@@ -556,11 +619,86 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
    const change=parsed.body
    const where=and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,id),eq(kitchenOrders.id,change.batchId))
    const [batch]=await db.select().from(kitchenOrders).where(where).for('update')
+   if(batch?.routingVersion===1){
+     if(change.routingVersion!==1||typeof change.stationId!=='string')
+       refuse('Station context required',409,'KITCHEN_STATION_MISMATCH')
+     const portions=await db.select().from(kitchenStationPortions).where(and(
+       eq(kitchenStationPortions.tenantId,tenantId),eq(kitchenStationPortions.branchId,branchId),
+       eq(kitchenStationPortions.restaurantOrderId,id),eq(kitchenStationPortions.kitchenOrderId,batch.id)))
+       .orderBy(asc(kitchenStationPortions.id)).for('update')
+     const portion=portions.find(candidate=>candidate.stationId.toLowerCase()===change.stationId!.toLowerCase())
+     if(!portion||!portion.handoffRevision||portion.handoffBy!==userId||change.disposition==='unspecified')
+       refuse('Invalid disposition',409)
+     if(change.revision<=portion.handoffRevision){
+       const [source]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
+         eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.deviceId,row.deviceId),
+         eq(posOfflineActions.kitchenOrderId,change.batchId),inArray(posOfflineActions.operation,['kitchen.send','sale.create','payment.verify'])))
+         .orderBy(sql`case ${posOfflineActions.operation} when 'kitchen.send' then 0 when 'sale.create' then 1 else 2 end`, asc(posOfflineActions.receivedAt), asc(posOfflineActions.id)).limit(1)
+       const frozen=(source?.requestBody as PreparedCommand|undefined)?.frozen
+       const frozenPortion=frozen&&frozen.routingVersion===1&&frozen.batchId===change.batchId
+         ?frozen.portions?.find(candidate=>candidate.stationId.toLowerCase()===portion.stationId.toLowerCase())
+         :undefined
+       if(!source||!frozenPortion)refuse('Revision changed',409)
+       const entry=frozenPortion.history[change.revision-1]
+       if(entry){
+         if(canonical({...entry,batchId:change.batchId,stationId:portion.stationId,routingVersion:1})!==
+            canonical({...change,stationId:portion.stationId}))refuse('Revision changed',409)
+       }else{
+         const logs=await db.select({details:posOfflineActionEvents.details}).from(posOfflineActionEvents).where(and(
+           eq(posOfflineActionEvents.tenantId,tenantId),eq(posOfflineActionEvents.branchId,branchId),
+           eq(posOfflineActionEvents.eventType,'handoff'),
+           sql`${posOfflineActionEvents.details}->>'batchId' = ${change.batchId}`,
+           sql`lower(${posOfflineActionEvents.details}->>'stationId') = ${portion.stationId.toLowerCase()}`))
+         const recorded=logs.some(log=>{
+           const details=log.details as {batchId?:unknown,stationId?:unknown,revision?:unknown,disposition?:unknown,reportedAt?:unknown}|null
+           return !!details&&details.batchId===change.batchId&&
+             typeof details.stationId==='string'&&details.stationId.toLowerCase()===portion.stationId.toLowerCase()&&
+             details.revision===change.revision&&details.disposition===change.disposition&&
+             details.reportedAt===change.reportedAt
+         })
+         if(!recorded)refuse('Revision changed',409)
+       }
+       return {id,batchId:batch.id,stationId:portion.stationId,portionId:portion.id,orderNo:order.orderNo,
+         updatedAt:order.updatedAt,revision:change.revision,disposition:portion.handoffState,
+         dispatched:portion.dispatchedAt!==null,deliveryRequired:portion.deliveryRequired}
+     }
+     if(change.revision!==portion.handoffRevision+1||portion.handoffState===null||
+        portion.handoffState==='resolved'||portion.handoffState==='handed'||portion.dispatchedAt!==null||
+        !canTransitionReceipt(portion.handoffState as 'unspecified'|'handed'|'not_handed'|'uncertain',change.disposition))
+       refuse('Manager verification required',409)
+     const [stationRow]=await db.select({isActive:kitchenStations.isActive}).from(kitchenStations).where(and(
+       eq(kitchenStations.tenantId,tenantId),eq(kitchenStations.branchId,branchId),
+       eq(kitchenStations.id,portion.stationId)))
+     const stationActive=!!stationRow?.isActive
+     const shouldDispatch=change.disposition==='not_handed'&&stationActive
+     const deliveryRequired=change.disposition==='uncertain'||(change.disposition==='not_handed'&&!shouldDispatch)
+     const reviewRequired=!stationActive&&(change.disposition==='not_handed'||change.disposition==='uncertain')
+     const now=new Date()
+     await ensureLegacyOrderReadiness(db,tenantId,branchId,order.id)
+     const [saved]=await db.update(kitchenStationPortions).set({
+       handoffState:change.disposition,handoffRevision:change.revision,handoffDigest:command.commandDigest,
+       handoffAt:new Date(change.reportedAt),deliveryRequired,
+       ...(shouldDispatch?{dispatchedAt:now,dispatchSource:'recovery'}:{}),updatedAt:now,
+     }).where(and(eq(kitchenStationPortions.tenantId,tenantId),eq(kitchenStationPortions.branchId,branchId),
+       eq(kitchenStationPortions.restaurantOrderId,id),eq(kitchenStationPortions.kitchenOrderId,batch.id),
+       eq(kitchenStationPortions.id,portion.id),eq(kitchenStationPortions.handoffRevision,portion.handoffRevision),
+       isNull(kitchenStationPortions.dispatchedAt))).returning()
+     if(!saved)refuse('Delivery changed',409)
+     await syncOrderReadiness(db,tenantId,branchId,order.id)
+     await event(c,row,'handoff',{...change,stationId:portion.stationId,portionId:portion.id,routingVersion:1,
+       ...(reviewRequired?{reasonCode:'KITCHEN_ROUTING_REVIEW_REQUIRED'}:{})})
+     return {id,batchId:batch.id,stationId:portion.stationId,portionId:portion.id,orderNo:order.orderNo,
+       updatedAt:order.updatedAt,revision:change.revision,disposition:change.disposition,
+       dispatched:shouldDispatch,deliveryRequired,stationActive,
+       ...(reviewRequired?{reviewRequired:true,reasonCode:'KITCHEN_ROUTING_REVIEW_REQUIRED'}:{})}
+   }
+   if(change.routingVersion===1||change.stationId!==undefined)refuse('Kitchen station mismatch',409,'KITCHEN_STATION_MISMATCH')
    if(!batch?.offlineHandoffRevision||batch.offlineHandoffBy!==userId||change.disposition==='unspecified')refuse('Invalid disposition',409)
    if(change.revision<=batch.offlineHandoffRevision){
      const [source]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
        eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.deviceId,row.deviceId),
        eq(posOfflineActions.kitchenOrderId,change.batchId),inArray(posOfflineActions.operation,['kitchen.send','sale.create','payment.verify'])))
+       .orderBy(sql`case ${posOfflineActions.operation} when 'kitchen.send' then 0 when 'sale.create' then 1 else 2 end`, asc(posOfflineActions.receivedAt), asc(posOfflineActions.id)).limit(1)
      const entry=(source?.requestBody as PreparedCommand)?.frozen?.history[change.revision-1]
      if(!entry||canonical({...entry,batchId:change.batchId})!==canonical(change))refuse('Revision changed',409)
    }else{
@@ -579,6 +717,20 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  await assertUnpaid(db,order)
  const body=parsed.body,proof=command.frozen
  if(order.status!=='open'||order.saleId||order.orderType!==body.orderType||order.orderType==='dine_in'&&!order.tableId)refuse('Order conflict',409)
+ if(body.routingVersion===1||proof.routingVersion===1){
+   const routingSnapshot=routingProof??await verifyRoutingProvenance(c,command)
+   const built=await buildRoutedOfflineSubmission(db,tenantId,branchId,order,body,proof,routingSnapshot,userId)
+   const result=await submitHeld(db,order,built.submission)
+   if(!result.batch)refuse('Empty batch',409)
+   const portionByStation=new Map(result.batch.portions.map(portion=>[portion.stationId.toLowerCase(),portion.id]))
+   const reviewReasonsByStation=new Map(built.stationOutcomes.filter(outcome=>outcome.reasonCode).map(outcome=>[outcome.stationId.toLowerCase(),outcome.reasonCode!]))
+   await recordFrozenHandoffEvents({db,tenantId,userId},row,proof,undefined,portionByStation,reviewReasonsByStation)
+   return {id,batchId:body.batchId,batchNo:result.batch.batchNo,sentQuantity:result.sentQuantity,
+     orderNo:result.order.orderNo,updatedAt:result.order.updatedAt,routingVersion:1,
+     routingRevision:body.routingRevision,frozenRevision:proof.frozenRevision,disposition:proof.disposition,
+     deliveryRequired:built.submission.offlineDeliveryRequired,
+     stations:built.stationOutcomes.map(outcome=>({...outcome,portionId:portionByStation.get(outcome.stationId.toLowerCase())}))}
+ }
  await validatePortions(db,order,body)
  const deliveryRequired=proof.disposition!=='handed'
  const result=await submitHeld(db,order,{id:body.batchId,offlineSubmittedAt:new Date(body.submittedAt),offlineHandoffBy:userId,
@@ -592,7 +744,7 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
 
 export async function validatePortions(db:Context['db'],order:import('../restaurant-bill').Bill,body:Pick<import('./queue').LocalBatch,'orderType'|'items'>){
  if(order.orderType!==body.orderType)refuse('Service changed',409)
- const current=await kitchenProjection(db,order,true)
+ const current=await kitchenProjection(db,order,true,true,true)
  const held=current.items.filter(i=>i.unsentQuantity>0)
  if(held.length!==body.items.length||!held.length)refuse('Portions changed',409)
  for(const line of held){
@@ -601,4 +753,97 @@ export async function validatePortions(db:Context['db'],order:import('../restaur
    if(!item||line.unsentQuantity!==item.quantity||line.itemName!==item.itemName||(line.notes??null)!==(item.notes??null)||
      canonical(mods.map(m=>m.id).sort())!==canonical(item.modifiers.map(m=>m.id).sort()))refuse('Portions changed',409)
  }
+ return held
+}
+
+export async function buildRoutedOfflineSubmission(
+ db:Context['db'],
+ tenantId:string,
+ branchId:string,
+ order:import('../restaurant-bill').Bill,
+ body:Extract<ReturnType<typeof preparedBody.parse>,{operation:'kitchen.send'}>['body'],
+ proof:NonNullable<PreparedCommand['frozen']>,
+ routingSnapshot:OfflineKitchenRoutingSnapshot|undefined,
+ userId:string,
+){
+ const frozenPortions=proof.portions
+ if(body.routingVersion!==1||proof.routingVersion!==1||!frozenPortions||!frozenPortions.length||
+    !routingSnapshot||!routingSnapshot.enabled||routingSnapshot.branchId.toLowerCase()!==branchId.toLowerCase())
+  refuse('KITCHEN_ROUTING_UNPROVEN',409,'KITCHEN_ROUTING_UNPROVEN')
+ const held=await validatePortions(db,order,body)
+ const itemIdByOrderItemId=new Map<string,string>(held.flatMap(line=>line.itemId?[[line.id,line.itemId] as [string,string]]:[]))
+ if(!validateStationPartition({...body,tableName:body.tableName as string|undefined,serverName:body.serverName as string|undefined},
+   routingSnapshot,itemIdByOrderItemId).ok)
+  refuse('KITCHEN_ROUTING_UNPROVEN',409,'KITCHEN_ROUTING_UNPROVEN')
+ const stationRows=await db.select({id:kitchenStations.id,isActive:kitchenStations.isActive}).from(kitchenStations)
+  .where(and(eq(kitchenStations.tenantId,tenantId),eq(kitchenStations.branchId,branchId),
+    inArray(kitchenStations.id,frozenPortions.map(portion=>portion.stationId))))
+ const stationById=new Map(stationRows.map(station=>[station.id.toLowerCase(),station]))
+ for(const portion of frozenPortions)
+  if(!stationById.has(portion.stationId.toLowerCase()))
+   refuse('KITCHEN_ROUTING_UNPROVEN',409,'KITCHEN_ROUTING_UNPROVEN')
+ const now=new Date()
+ const portions:OfflineRoutedPortionSubmission[]=[]
+ const stationOutcomes:{
+  stationId:string
+  stationName:string
+  stationNameAr:string
+  disposition:'unspecified'|'handed'|'not_handed'|'uncertain'
+  revision:number
+  dispatched:boolean
+  deliveryRequired:boolean
+  stationActive:boolean
+  reviewRequired?:true
+  reasonCode?:'KITCHEN_ROUTING_REVIEW_REQUIRED'
+ }[]=[]
+ for(const fp of frozenPortions){
+  const stationRow=stationById.get(fp.stationId.toLowerCase())!
+  const isActive=stationRow.isActive
+  const lastEntry=fp.history.at(-1)!
+  const shouldDispatch=fp.disposition==='not_handed'&&isActive
+  const deliveryRequired=fp.disposition==='unspecified'||fp.disposition==='uncertain'||(fp.disposition==='not_handed'&&!shouldDispatch)
+  const reviewRequired=!isActive&&(fp.disposition==='not_handed'||fp.disposition==='uncertain'||fp.disposition==='unspecified')
+  const offlinePrinted=fp.print.status==='claimed'||fp.print.status==='reserved'
+  const printedAt=offlinePrinted?new Date(fp.print.updatedAt??lastEntry.reportedAt):null
+  const printedBy=offlinePrinted?userId:null
+  const printOrigin=offlinePrinted?'offline':null
+  portions.push({
+   stationId:stationRow.id,
+   stationName:fp.stationName,
+   stationNameAr:fp.stationNameAr,
+   routingRevision:fp.routingRevision,
+   routingSourceVersion:1,
+   handoffState:fp.disposition,
+   handoffRevision:fp.frozenRevision,
+   handoffAt:new Date(lastEntry.reportedAt),
+   handoffBy:userId,
+   handoffDigest:fp.historyDigest,
+   deliveryRequired,
+   dispatchedAt:shouldDispatch?now:null,
+   dispatchSource:shouldDispatch?'recovery':null,
+   printedAt,
+   printedBy,
+   printOrigin,
+   itemIds:fp.itemIds,
+  })
+  stationOutcomes.push({
+   stationId:stationRow.id,
+   stationName:fp.stationName,
+   stationNameAr:fp.stationNameAr,
+   disposition:fp.disposition,
+   revision:fp.frozenRevision,
+   dispatched:shouldDispatch,
+   deliveryRequired,
+   stationActive:isActive,
+   ...(reviewRequired?{reviewRequired:true as const,reasonCode:'KITCHEN_ROUTING_REVIEW_REQUIRED' as const}:{}),
+  })
+ }
+ const submission:OfflineRoutedSubmission={
+  routingVersion:1,
+  id:body.batchId,
+  offlineSubmittedAt:new Date(body.submittedAt),
+  offlineDeliveryRequired:portions.some(portion=>portion.deliveryRequired),
+  portions,
+ }
+ return {submission,stationOutcomes}
 }

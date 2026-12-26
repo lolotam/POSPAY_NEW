@@ -1,4 +1,6 @@
 import {lockBranchTableBills} from '../open-table-bills'
+import {lockKitchenRouting} from '../kitchen-stations'
+import {lockDeliveryPolicy} from '../delivery/locks'
 import {items,modifiers,restaurantTables,customers} from '@/lib/db/schema'
 import {sales,refunds,posClosingEntries,posOfflineCreditAllocations as allocations,posOfflineCreditDecisions} from '@/lib/db/schema'
 import {lockReviewIdentity} from './cash-guard'
@@ -15,7 +17,7 @@ import {validateBody,validateParams,validateSearchParams} from '@/lib/validation
 import {terminalDecision,reviewParams,reviewQuery,decision,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {canonical} from './queue'
 import {validCap} from './credit'
-import {actionWhere,resolveDependent,kitchenWrite,archivedCommand,event} from './replay'
+import {actionWhere,resolveDependent,kitchenWrite,archivedCommand,recordFrozenHandoffEvents} from './replay'
 import {audit,digest,fail,profile,type Context} from './device'
 import {historical} from './pricing'
 import {applyOrder} from './orders'
@@ -58,7 +60,7 @@ async function reconcile(authenticatedReviewer:Context,row:Action,approvedDecisi
  const proof=await historical(c,cmd)
  const version=approvedDecision.expectedUpdatedAt??parent.version
  if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff'){
-   return kitchenWrite(c,cmd,row,parent.id,version,{historicalCashier})
+   return kitchenWrite(c,cmd,row,parent.id,version,{historicalCashier},proof.kitchenRouting)
  }
  return applyOrder(c,{...cmd.scope,openingId:approvedDecision.targetOpeningId??opening.id,
    operation:cmd.operation,clientOrderId:cmd.clientOrderId,restaurantOrderId:parent.id,
@@ -103,7 +105,7 @@ function catalogRefs(data:unknown){
    add(refs.links,section==='modifiers'?row.id??row.modifierId:row.modifierId)
    add(refs.tables,row.tableId)
    add(refs.customers,row.customerId)
-   for(const key of ['request','automatic','items','cartItems','modifiers','details'])visit(row[key],key)
+   for(const key of ['request','automatic','items','cartItems','modifiers','details','portions'])visit(row[key],key)
  }
  visit(data)
  return refs
@@ -183,13 +185,13 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      inArray(allocations.id,allocationIds),isNull(allocations.reconciledAt))):[]
  const results=[]
  for(const {action,review} of visible){
+   const cmd=action.requestBody as PreparedCommand
    const compared=await comparison(c,action)
    const decisions=['reject']
    const [closing]=['sale.create','payment.verify'].includes(action.operation)?await db.select({id:posClosingEntries.id}).from(posClosingEntries).where(and(
      eq(posClosingEntries.tenantId,tenantId),eq(posClosingEntries.branchId,branch),eq(posClosingEntries.status,'submitted'),
      eq(posClosingEntries.openingEntryId,action.posOpeningEntryId))).limit(1):[]
    if(action.operation==='sale.create'){
-     const cmd=action.requestBody as PreparedCommand
      const uncertain=cmd.body.status==='prepared_uncertain'&&!cmd.collection&&!(review?.confirmedSnapshot as {cashReceived?:boolean})?.cashReceived
      if(review?.state!=='open')decisions.length=0
      if(action.allocationId){
@@ -226,6 +228,16 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      decisions.push('accept_valid_action')
      if(['order.create','order.update'].includes(action.operation)&&!requirePermission(c.session,'manageRestaurantOrders'))decisions.push('correct_association')
    }
+   const frozen=cmd.frozen
+   const stationReceipts=frozen&&frozen.routingVersion===1&&frozen.portions?{
+     batchId:frozen.batchId,routingVersion:1,routingRevision:frozen.routingRevision,
+     portions:frozen.portions.map(portion=>({stationId:portion.stationId,stationName:portion.stationName,
+       stationNameAr:portion.stationNameAr,isGeneral:portion.isGeneral,frozenRevision:portion.frozenRevision,
+       disposition:portion.disposition,itemIds:portion.itemIds,print:portion.print})),
+   }:cmd.operation==='kitchen.handoff'&&cmd.body.routingVersion===1?{
+     batchId:cmd.body.batchId,routingVersion:1,stationId:cmd.body.stationId,revision:cmd.body.revision,
+     disposition:cmd.body.disposition,
+   }:undefined
    results.push({...review,actionId:action.id,deviceId:action.deviceId,userId:action.userId,openingId:action.posOpeningEntryId,
      clientOrderId:action.clientOrderId,restaurantOrderId:action.restaurantOrderId,operation:action.operation,outcome:action.state,
      allocationId:action.allocationId,closingEntryId:closing?.id,offlineReceiptNo:action.offlineReceiptNo,invoiceNo:(action.result as {invoiceNo?:string})?.invoiceNo,
@@ -236,7 +248,8 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      confirmedAmount:['sale.create','payment.verify'].includes(action.operation)&&action.saleId?action.amount:null,
      unresolvedAmount:review?.unresolvedAmount??(action.operation==='sale.create'?(action.saleId?'0.000':action.amount):null),
      receivedAt:action.receivedAt,capturedAt:action.capturedAt,original:(action.requestBody as PreparedCommand).body,
-     confirmed:compared?.details??null,events:logs.filter(e=>e.actionId===action.id),decisions:review&&review.state!=='resolved'?decisions:[]})
+     confirmed:compared?.details??null,events:logs.filter(e=>e.actionId===action.id),decisions:review&&review.state!=='resolved'?decisions:[],
+     ...(stationReceipts?{stationReceipts}:{})})
  }
  const catalogs=await reviewCatalog(c,results)
  const named=results.map((row,index)=>({...row,catalog:catalogs[index]}))
@@ -320,13 +333,14 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
      if(!parent||original.userId!==row.userId)return fail(409)
      if(parent.id){
        await lockBranchTableBills(db,tenantId,branchId)
+       await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
        const [order]=await db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),
          eq(restaurantOrders.branchId,branchId),eq(restaurantOrders.id,parent.id))).for('update')
        if(!order||order.status!=='open'||order.updatedAt.toISOString()!==parent.version)return fail(409)
        await assertUnpaid(db,order)
        if(choice==='cancel'){
-         const kitchen=await kitchenProjection(db,order,true)
-         if(kitchen.hasSent||kitchen.kitchenOrders.some(batch=>batch.offlineDeliveryRequired))return fail(409)
+         const kitchen=await kitchenProjection(db,order,true,true,true)
+         if(kitchen.hasSent||kitchen.kitchenOrders.some(batch=>batch.offlineDeliveryRequired||batch.portions.some(portion=>portion.deliveryRequired)))return fail(409)
          await releaseTable(db,order)
          await db.update(restaurantOrders).set({status:'cancelled',cancellationReason:input.reason,cancelledAt:new Date(),updatedAt:nextBillVersion})
            .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,order.id)))
@@ -390,6 +404,10 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
  await lockBranchTableBills(db,tenantId,branchId)
  const where=and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),
    parent?.id?eq(restaurantOrders.id,parent.id):eq(restaurantOrders.clientOrderId,row.clientOrderId))
+ const [before]=await db.select({type:restaurantOrders.orderType}).from(restaurantOrders).where(where)
+ if(before?.type==='delivery'||(cmd.body as {request?:{orderType?:string}}).request?.orderType==='delivery')
+   await lockDeliveryPolicy(db,tenantId,branchId,'share')
+ await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
  const [order]=await db.select().from(restaurantOrders).where(where).for('update')
  if(order&&(order.clientOrderId??order.id)!==row.clientOrderId)return fail(409)
  const uncertain=cmd.body.status==='prepared_uncertain'&&!cmd.collection&&
@@ -459,6 +477,7 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
    await db.update(posOfflineActions).set({state:result?'confirmed':'resolved',updatedAt:now,confirmedAt:result?now:null,
      reasonCode:null,saleId:result?.id as string|undefined,restaurantOrderId:order?.id,kitchenOrderId:result?cmd.frozen?.batchId:undefined,
      result:result??output}).where(actionWhere(c,row.id))
+   if(result&&cmd.frozen)await recordFrozenHandoffEvents({db,tenantId,userId:row.userId},row,cmd.frozen,reviewId)
    if(order?.pendingOfflineActionId===row.id&&!result){
      const [next]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),
        eq(actions.clientOrderId,row.clientOrderId),inArray(actions.operation,['sale.create','payment.verify']),
@@ -526,6 +545,10 @@ export async function verifyTerminal(c:Context,request:Request,params:Record<str
   await lockBranchTableBills(db,tenantId,branchId)
   const billWhere=and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),
     action.restaurantOrderId?eq(restaurantOrders.id,action.restaurantOrderId):eq(restaurantOrders.clientOrderId,action.clientOrderId))
+  const [before]=await db.select({type:restaurantOrders.orderType}).from(restaurantOrders).where(billWhere)
+  if(before?.type==='delivery'||(cmd.body as {request?:{orderType?:string}}).request?.orderType==='delivery')
+    await lockDeliveryPolicy(db,tenantId,branchId,'share')
+  await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
   const [order]=await db.select().from(restaurantOrders).where(billWhere).for('update')
   if(order&&(order.clientOrderId??order.id)!==action.clientOrderId)return fail(409)
   const revision=review.revision+1
@@ -551,9 +574,7 @@ export async function verifyTerminal(c:Context,request:Request,params:Record<str
     confirmedAt:approved?now:null,kitchenOrderId:approved?cmd.frozen?.batchId:undefined,reasonCode:null,updatedAt:now,result}).where(actionWhere(c,actionId))
   if(approved&&cmd.frozen){
     // The cashier attested the frozen history. The manager signs the separate approval below.
-    for(const entry of cmd.frozen.history){
-      await event({db,tenantId,userId:action.userId},action,'handoff',{batchId:cmd.frozen.batchId,...entry},reviewId)
-    }
+    await recordFrozenHandoffEvents({db,tenantId,userId:action.userId},action,cmd.frozen,reviewId)
   }
   if(!approved&&order?.pendingOfflineActionId===actionId){
     const [next]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),

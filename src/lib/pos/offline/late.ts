@@ -1,5 +1,7 @@
 import {priorLateCash} from './late-report'
 import {lockBranchTableBills} from '../open-table-bills'
+import {lockKitchenRouting} from '../kitchen-stations'
+import {lockDeliveryPolicy} from '../delivery/locks'
 import {NextResponse} from 'next/server'
 import {and,eq,sql} from 'drizzle-orm'
 import {requirePermission} from '@/lib/auth/roles'
@@ -13,7 +15,7 @@ import {exactCash} from './cash'
 import {canonical} from './queue'
 import {type Context,profile,digest,fail,audit} from './device'
 import {AbortWrite} from '@/lib/idempotency'
-import {archivedCommand,actionWhere,kitchenWrite,event,offlineRemoval} from './replay'
+import {archivedCommand,actionWhere,kitchenWrite,event,offlineRemoval,recordFrozenHandoffEvents} from './replay'
 import {historical} from './pricing'
 import {applyOrder} from './orders'
 import {settlement} from './settlement'
@@ -93,6 +95,13 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  let id:string|undefined,version:string|undefined
  const now=new Date()
  await lockBranchTableBills(db,tenantId,branchId)
+ const knownOrderId=row.restaurantOrderId??command.restaurantOrderId??chain.rows.find(item=>item.restaurantOrderId)?.restaurantOrderId
+ const [existingOrder]=await db.select({type:restaurantOrders.orderType}).from(restaurantOrders).where(and(
+   eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),
+   knownOrderId?eq(restaurantOrders.id,knownOrderId):eq(restaurantOrders.clientOrderId,row.clientOrderId)))
+ if(existingOrder?.type==='delivery'||(command.body as {request?:{orderType?:string}}).request?.orderType==='delivery')
+   await lockDeliveryPolicy(db,tenantId,branchId,'share')
+ await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
  for(const item of chain.rows){
    const cmd=archivedCommand(item)
    if(cmd.commandDigest!==item.commandDigest||cmd.scope.userId!==row.userId||cmd.scope.membershipId!==row.membershipId||
@@ -115,7 +124,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
    const proof=await historical(c,cmd)
    let result:{id:string;updatedAt:string|Date;batchId?:string;serviceCharge?:unknown;total?:unknown;removal?:unknown}
    if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff'){
-     result=await kitchenWrite(c,cmd,item,id,version,{historicalCashier:row.userId})
+     result=await kitchenWrite(c,cmd,item,id,version,{historicalCashier:row.userId},proof.kitchenRouting)
    }else if(cmd.operation==='service.remove'){
      if(!id)return fail(409)
      const removed=await offlineRemoval(c,cmd,item.id,item.deviceId,id,version,{
@@ -149,6 +158,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
    cashAlreadyCounted,cashReceivedSeparately,currency,...posting.result}
  await db.update(posOfflineActions).set({state:'confirmed',saleId,restaurantOrderId:id,kitchenOrderId:command.frozen?.batchId,
    result,reasonCode:null,updatedAt:now,confirmedAt:now}).where(actionWhere(c,actionId))
+ if(command.frozen)await recordFrozenHandoffEvents({db,tenantId,userId:row.userId},row,command.frozen,reviewId)
  await db.update(posOfflineReviews).set({state:'resolved',revision,updatedAt:now,resolvedBy:userId,resolvedAt:now,
    resolution:'late_sale',resolutionReason:input.reason,unresolvedAmount:'0.000',resultSaleId:saleId,
    reconciliationReference:input.evidenceReference}).where(where)

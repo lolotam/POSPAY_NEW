@@ -77,10 +77,16 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    shared slot `3a` -> slot `4` `restaurant_orders FOR UPDATE` (with branch
    revalidation) -> `kitchen_orders` -> `kitchen_station_portions` sorted by `id` ->
    `restaurant_order_item_voids FOR UPDATE`; idempotent replays re-authorize current
-   station scope under shared slot `3a` without taking write locks. Offline replay
-   and bound offline settlement (`binding`) still defer slot `3a` acquisition to
-   `US8`. Revalidate a previewed branch under the original order lock. Lock
-   kitchen children in batch, portion, allocation order. Never acquire routing
+   station scope under shared slot `3a` without taking write locks. Slice `4B`
+   (`US8`) takes shared slot `3a` in offline replay (`kitchenWrite` in `replay.ts`),
+   bound offline settlement (`settlement.ts` -> `POST /api/sales`), offline review
+   (`review.ts` `decide`/`financial`/`verifyTerminal`), late reconciliation
+   (`late.ts` `reconcileLate`) and station-specific `resolve_delivery`
+   (`PUT /api/kitchen-orders/[id]` via `lockTicket`), after the applicable
+   shift/branch-bills/delivery-policy locks and before slot `4` (`restaurant_orders`),
+   locking kitchen children in `kitchen_orders` -> `kitchen_station_portions` ->
+   `kitchen_order_items` order. Revalidate a previewed branch under the original
+   order lock. Lock kitchen children in batch, portion, allocation order. Never acquire routing
    inside `submitHeld`, `settleKitchen`, `withdraw` or a print claim after locking the
    order.
 3b. *(Phase 5 planned, Station 024 §9.2)* QR advisory keys — keyed solely by

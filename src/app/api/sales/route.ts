@@ -4297,10 +4297,10 @@ export async function POST(request: NextRequest) {
             }
 
             if (linkedRestaurantOrderId && restaurant && !part) {
-              await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic, undefined, true, restaurant.kitchenRouting)
+              await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic, undefined, true, restaurant.kitchenRouting ?? binding?.kitchenRouting)
             } else if (restaurant && part && (part.first || part.last)) {
               const batch = await settleKitchen(tx as unknown as TenantDb, restaurant.order, false, binding?.automatic,
-                { last: part.last, keep: automaticBatchId ?? null }, true, restaurant.kitchenRouting)
+                { last: part.last, keep: automaticBatchId ?? null }, true, restaurant.kitchenRouting ?? binding?.kitchenRouting)
               automaticBatchId = batch?.id ?? automaticBatchId
             }
             // Create sale

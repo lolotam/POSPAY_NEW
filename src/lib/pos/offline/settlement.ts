@@ -1,6 +1,7 @@
 import {lockDeliveryPolicy} from '../delivery/locks'
 import {assertTerminalDelivery} from './terminal'
 import {lockBranchTableBills} from '../open-table-bills'
+import {lockKitchenRouting} from '../kitchen-stations'
 import {getTenantCurrency} from '@/lib/utils/tenant-currency'
 import {signedPayload} from './credential'
 import {keyRing} from './signing'
@@ -16,14 +17,15 @@ import {priceBill,refuse} from '../restaurant-bill'
 import {canActOnStoredOrderType} from '../restaurant-order-type-access'
 import {ORDER_TYPE_NOT_ALLOWED} from '../restaurant-order-type-policy'
 import type {Context} from './device'
+import type {KitchenRoutingState,OfflineSubmission} from '../restaurant-kitchen'
+import {verifyRoutingProvenance} from './pricing'
 
 // Only in-process requests can inherit this tenant transaction. Never read a binding from headers.
 export type LatePosting={tender?:string|null,amount?:string,closingEntryId:string,cashAlreadyCounted:string,previouslyCounted:string,decisionId:string,
  result?:{autoPostSales:boolean,adjustmentVoucherId:string|null}}
-type Automatic=Parameters<typeof import('../restaurant-kitchen').submitHeld>[2]
 export type ReservedCredit={allocationId:string,generationId:string,actionId:string,deviceId:string,branchId:string,
   customerId:string,amount:string,currency:string}
-const transactions=new WeakMap<Request,Context & {credit?:ReservedCredit,automatic?:Automatic,reviewerId?:string,approvedShift?:{kind:"shift",branchId:string,warehouseId:string},late?:LatePosting}>()
+const transactions=new WeakMap<Request,Context & {credit?:ReservedCredit,automatic?:OfflineSubmission,kitchenRouting?:KitchenRoutingState,reviewerId?:string,approvedShift?:{kind:"shift",branchId:string,warehouseId:string},late?:LatePosting}>()
 export const settlementContext=(request:Request)=>transactions.get(request)
 type Row=typeof posOfflineActions.$inferSelect
 export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefined,version:string|undefined,parent?:Row,approval?:{decisionId:string,historicalCashier:string,late?:LatePosting,verifiedTerminal?:Row}){
@@ -39,6 +41,11 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  const [before]=await db.select({type:orders.orderType}).from(orders).where(and(
    eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id)))
  if(before?.type==='delivery')await lockDeliveryPolicy(db,tenantId,branchId,'share')
+ const routingStates=await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
+ const routingState=routingStates.get(branchId.toLowerCase())
+ const kitchenRouting:KitchenRoutingState|undefined=routingState?.enabled
+  ?{branchId,revision:routingState.revision}
+  :undefined
  const [order]=await db.select().from(orders).where(and(eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id))).for('update')
  if(!order||(order.clientOrderId??order.id)!==cmd.clientOrderId)refuse('ORDER_CONFLICT',409)
  // The type of the STORED order is the one that counts: the waiter never
@@ -57,7 +64,7 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
      checkout.expectedUpdatedAt!==version)refuse('DELIVERY_SETTLEMENT_REQUIRES_ONLINE',409)
  }
  let credit:ReservedCredit|undefined
- let automatic:Automatic
+ let automatic:OfflineSubmission|undefined
  let body:object
  if(terminal){
    const verified=approval?.verifiedTerminal
@@ -135,21 +142,28 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  if(pay){
    const batch=payment?.automatic??terminal?.automatic
    if(batch){
-     const {validatePortions}=await import('./replay')
-     await validatePortions(db,order,batch)
+     const {buildRoutedOfflineSubmission,validatePortions}=await import('./replay')
      const proof=cmd.frozen
-     if(!proof)refuse('HANDOFF_REQUIRED',409)
-     automatic={id:batch.batchId,offlineSubmittedAt:new Date(batch.submittedAt),offlineHandoffBy:userId,
-       offlineHandoff:proof.disposition,offlineHandoffRevision:proof.frozenRevision,offlineHandoffDigest:proof.evidenceDigest,
-       offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:proof.disposition!=='handed'}
+     if(batch.routingVersion===1||proof?.routingVersion===1){
+       if(!proof)refuse('HANDOFF_REQUIRED',409)
+       const routingProof=await verifyRoutingProvenance(c,cmd)
+       const built=await buildRoutedOfflineSubmission(db,tenantId,branchId,order,batch,proof,routingProof,userId)
+       automatic=built.submission
+     }else{
+       await validatePortions(db,order,batch)
+       if(!proof)refuse('HANDOFF_REQUIRED',409)
+       automatic={id:batch.batchId,offlineSubmittedAt:new Date(batch.submittedAt),offlineHandoffBy:userId,
+         offlineHandoff:proof.disposition,offlineHandoffRevision:proof.frozenRevision,offlineHandoffDigest:proof.evidenceDigest,
+         offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:proof.disposition!=='handed'}
+     }
    }else if(cmd.origin==='offline'){
      const {kitchenProjection}=await import('../restaurant-kitchen')
-     if((await kitchenProjection(db,order,true)).unsentQuantity)refuse('HANDOFF_REQUIRED',409)
+     if((await kitchenProjection(db,order,true,true,true)).unsentQuantity)refuse('HANDOFF_REQUIRED',409)
    }
  }
  const request=new NextRequest(c.origin+(pay?'/api/sales':'/api/restaurant-orders/'+id),{method:pay?'POST':'PUT',
    headers:{'Content-Type':'application/json','Idempotency-Key':approval?.decisionId??cmd.idempotencyKey},body:JSON.stringify(body)})
- transactions.set(request,{...c,credit,userId,reviewerId:approval?c.userId:undefined,automatic,
+ transactions.set(request,{...c,credit,userId,reviewerId:approval?c.userId:undefined,automatic,kitchenRouting,
    approvedShift:approval?{kind:'shift',branchId,warehouseId}:undefined,late:approval?.late})
  try{
    const result=pay?await (await import('@/app/api/sales/route')).POST(request):

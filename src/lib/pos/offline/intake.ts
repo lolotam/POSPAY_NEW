@@ -170,7 +170,22 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
            eq(events.actionId,row.id),eq(events.eventType,'intake')))
          const token=previous?(previous.details as {receipt:string}).receipt:signed(origin,'offline-receipt',
            {ref:digest(canonical([tenantId,deviceId,row.id,row.commandDigest]))}).token
-         if(!previous)await event(ctx,row,'intake',{receipt:token})
+         if(!previous){
+           const frozen=commands.get(item)?.frozen
+           const stationSummary=frozen&&frozen.routingVersion===1&&frozen.portions?{
+             routingVersion:1 as const,
+             batchId:frozen.batchId,
+             stations:frozen.portions.map(portion=>({
+               stationId:portion.stationId,
+               stationName:portion.stationName,
+               stationNameAr:portion.stationNameAr,
+               frozenRevision:portion.frozenRevision,
+               disposition:portion.disposition,
+               printStatus:portion.print.status,
+             })),
+           }:undefined
+           await event(ctx,row,'intake',{receipt:token,...(stationSummary?stationSummary:{})})
+         }
          results.push({receipt:token,actionId:row.id,received:true})
        }
      }
