@@ -217,6 +217,7 @@ export interface SaleLinePricingInput {
   factor: ConversionFactor
   commercialQuantity: ExactDecimal
   pricingQuantity?: ExactDecimal
+  measuredQuantityOne?: boolean
   allowPriceChange?: boolean
   allowProjectedDisplayRateMatch?: boolean
   allowDiscount?: boolean
@@ -346,6 +347,7 @@ export interface PreparedSaleUnitsInput {
   client?: UomQueryable
   allowPriceChange?: boolean
   allowDiscount?: boolean
+  allowProjectedDisplayRateMatch?: boolean
   splitValidationMode?: 'issue' | 'create'
 }
 
@@ -384,6 +386,7 @@ export interface LockAndValidateSaleUnitsInput {
   allowNegativeStock?: boolean
   allowPriceChange?: boolean
   allowDiscount?: boolean
+  allowProjectedDisplayRateMatch?: boolean
   splitValidationMode?: 'issue' | 'create'
 }
 
@@ -487,6 +490,19 @@ export const saleBodyOptions = {
       return null
     }
 
+    const isReturn = raw.isReturn === true
+    const cartLines = new Set(Array.isArray(raw.cartItems) ? raw.cartItems : [])
+    const validMoney = (value: unknown, allowNegative = false): boolean => {
+      try {
+        const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
+        if (!/^-?\d+(?:\.\d{1,12})?$/.test(text)) return false
+        parseExactDecimal(text, { allowNegative, allowZero: true, maxScale: 12 })
+        return true
+      } catch {
+        return false
+      }
+    }
+
     for (const line of lineObjects) {
       if (SALE_SERVER_OWNED_FIELDS.some((key) => hasDefinedOwnKey(line, key))) {
         return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID'))
@@ -500,28 +516,38 @@ export const saleBodyOptions = {
           return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID', 'unitVersion must be a positive integer'))
         }
       }
-      if (
-        hasDefinedOwnKey(line, 'conversionFactor')
-        && (typeof line.conversionFactor !== 'string' || line.conversionFactor.trim() === '')
-      ) {
-        return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID', 'conversionFactor must be decimal text'))
+      if (hasDefinedOwnKey(line, 'itemUnitId') && !hasDefinedOwnKey(line, 'unitVersion')
+          && !(isReturn && isValidUuid(line.originalSaleItemId))) {
+        return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID', 'unitVersion is required for selected unit'))
       }
-      if (
-        hasDefinedOwnKey(line, 'baseQuantity')
-        && (typeof line.baseQuantity !== 'string' || line.baseQuantity.trim() === '')
-      ) {
-        return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID', 'baseQuantity must be decimal text'))
+      if (hasDefinedOwnKey(line, 'conversionFactor')) {
+        try {
+          if (typeof line.conversionFactor !== 'string') throw uomError('UOM_SNAPSHOT_INVALID')
+          parseConversionFactor(line.conversionFactor)
+        } catch {
+          return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID', 'conversionFactor must be a positive exact decimal'))
+        }
+      }
+      if (hasDefinedOwnKey(line, 'baseQuantity')) {
+        try {
+          if (typeof line.baseQuantity !== 'string') throw uomError('UOM_SNAPSHOT_INVALID')
+          parseExactDecimal(line.baseQuantity, { allowNegative: isReturn, allowZero: false, maxIntegerDigits: 12, maxScale: 6 })
+        } catch {
+          return uomErrorResponse(uomError('UOM_SNAPSHOT_INVALID', 'baseQuantity must be exact decimal text'))
+        }
       }
       const hasMeasured = hasDefinedOwnKey(line, 'measuredQuantity')
       const hasMeasCode = hasDefinedOwnKey(line, 'measurementUnitCode')
       if (hasMeasured !== hasMeasCode) {
         return uomErrorResponse(uomError('UOM_MEASUREMENT_INVALID'))
       }
-      if (
-        hasMeasured
-        && (typeof line.measuredQuantity !== 'string' || line.measuredQuantity.trim() === '')
-      ) {
-        return uomErrorResponse(uomError('UOM_MEASUREMENT_INVALID'))
+      if (hasMeasured) {
+        if (typeof line.measuredQuantity !== 'string') return uomErrorResponse(uomError('UOM_MEASUREMENT_INVALID'))
+        try {
+          parseQuantity(line.measuredQuantity.trim(), { allowNegative: false, allowZero: false })
+        } catch {
+          return uomErrorResponse(uomError('UOM_MEASUREMENT_INVALID'))
+        }
       }
       if (
         hasMeasCode
@@ -533,8 +559,39 @@ export const saleBodyOptions = {
       ) {
         return uomErrorResponse(uomError('UOM_MEASUREMENT_INVALID'))
       }
+      const requiresPrice = cartLines.has(line) || hasDefinedOwnKey(line, 'quantity')
+      if (requiresPrice) {
+        let quantity: ExactDecimal
+        try {
+          const text = typeof line.quantity === 'number' || typeof line.quantity === 'string' ? String(line.quantity).trim() : ''
+          if (!/^-?\d+(?:\.\d{1,4})?$/.test(text)) return uomErrorResponse(uomError('UOM_QTY_INVALID'))
+          quantity = parseQuantity(text, { allowNegative: isReturn, allowZero: false })
+        } catch {
+          return uomErrorResponse(uomError('UOM_QTY_INVALID'))
+        }
+        if ((quantity.coefficient < ZERO) !== isReturn) {
+          return uomErrorResponse(uomError('UOM_QTY_INVALID'))
+        }
+        if (hasMeasured && exactDecimalToString(quantity) !== (isReturn ? '-1' : '1')) {
+          return uomErrorResponse(uomError('UOM_MEASUREMENT_INVALID', 'Measured sales must use commercial quantity 1'))
+        }
+      }
+      if (((requiresPrice || hasDefinedOwnKey(line, 'unitPrice')) && !validMoney(line.unitPrice, isReturn))
+          || (hasDefinedOwnKey(line, 'discount') && !validMoney(line.discount))) {
+        return uomErrorResponse(uomError('UOM_PRICE_INVALID'))
+      }
+      if ((hasDefinedOwnKey(line, 'total') && !validMoney(line.total, isReturn))
+          || (hasDefinedOwnKey(line, 'taxAmount') && !validMoney(line.taxAmount))) {
+        return uomErrorResponse(uomError('UOM_TOTAL_MISMATCH'))
+      }
     }
 
+    for (const key of ['subtotal', 'total', 'discount', 'tax', 'amountPaid', 'creditAmount', 'refundAmount']) {
+      const required = (key === 'subtotal' || key === 'total') && cartLines.size > 0
+      if ((required || hasDefinedOwnKey(raw, key)) && !validMoney(raw[key], isReturn && (key === 'subtotal' || key === 'total'))) {
+        return uomErrorResponse(uomError('UOM_TOTAL_MISMATCH'))
+      }
+    }
     return null
   },
 }
@@ -739,7 +796,10 @@ export function calculateSaleLinePricing(input: SaleLinePricingInput): SaleLineP
     factor: input.factor,
   })
 
+  const pricingQty = input.pricingQuantity ?? input.commercialQuantity
+  const catalogueCharge = lineTotalFromRate(cataloguePrice.rate, pricingQty, input.currency)
   let appliedPrice = cataloguePrice
+  let lineCharge = catalogueCharge
   if (input.submittedUnitPrice !== undefined && input.submittedUnitPrice !== null) {
     let parsedSubmitted: ExactDecimal
     try {
@@ -770,7 +830,9 @@ export function calculateSaleLinePricing(input: SaleLinePricingInput): SaleLineP
           submittedDisplayMinor === minorFromAmount(cataloguePrice.unitPrice, input.currency)
       }
     }
-    const matchesCatalogueRate = matchesExactCatalogueRate || matchesProjectedSnapshotRate
+    const matchesMeasuredCharge = input.measuredQuantityOne === true
+      && submittedRate.numerator === catalogueCharge.minor * submittedRate.denominator
+    const matchesCatalogueRate = matchesExactCatalogueRate || matchesProjectedSnapshotRate || matchesMeasuredCharge
     if (!matchesCatalogueRate) {
       if (input.allowPriceChange === false) {
         throw uomError('RATE_CHANGE_NOT_ALLOWED')
@@ -781,6 +843,11 @@ export function calculateSaleLinePricing(input: SaleLinePricingInput): SaleLineP
         currency: input.currency,
         factor: input.factor,
       })
+      lineCharge = lineTotalFromRate(
+        appliedPrice.rate,
+        input.measuredQuantityOne ? input.commercialQuantity : pricingQty,
+        input.currency,
+      )
     }
   }
 
@@ -789,8 +856,6 @@ export function calculateSaleLinePricing(input: SaleLinePricingInput): SaleLineP
     ? amountFromMinor(minorFromAmount(input.baseUnitPrice, input.currency), input.currency)
     : null
 
-  const pricingQty = input.pricingQuantity ?? input.commercialQuantity
-  const lineCharge = lineTotalFromRate(appliedPrice.rate, pricingQty, input.currency)
   const subtotalMinor = lineCharge.minor
   const subtotal = lineCharge.amount
 
@@ -798,7 +863,7 @@ export function calculateSaleLinePricing(input: SaleLinePricingInput): SaleLineP
   if (modifiersList.length > 0 && input.modifiersValid !== true) {
     throw uomError('MODIFIER_SELECTION_INVALID')
   }
-  let modifiersMinor = ZERO
+  let modifiersCharge: ExactRatio = { numerator: ZERO, denominator: ONE }
   for (const mod of modifiersList) {
     const modKey = mod.id ? mod.id.trim().toLowerCase() : ''
     const authoritativePrice = mod.serverPrice !== undefined && mod.serverPrice !== null
@@ -808,9 +873,13 @@ export function calculateSaleLinePricing(input: SaleLinePricingInput): SaleLineP
       throw uomError('MODIFIER_SELECTION_INVALID', 'Modifier requires server-verified price')
     }
     const modPriceMinor = minorFromAmount(authoritativePrice, input.currency)
-    const modQty = parsePositiveModifierQuantity(mod.quantity)
-    modifiersMinor += lineTotalFromRate({ numerator: modPriceMinor, denominator: ONE }, modQty, input.currency).minor
+    const modQty = exactRatioOfDecimal(parsePositiveModifierQuantity(mod.quantity))
+    modifiersCharge = reduceRatio(
+      modifiersCharge.numerator * modQty.denominator + modPriceMinor * modQty.numerator * modifiersCharge.denominator,
+      modifiersCharge.denominator * modQty.denominator,
+    )
   }
+  const modifiersMinor = roundHalfUpRatio(modifiersCharge.numerator, modifiersCharge.denominator)
   const modifiersTotal = amountFromMinor(modifiersMinor, input.currency)
   const grossMinor = subtotalMinor + modifiersMinor
 
@@ -1974,6 +2043,7 @@ export async function prepareSaleUnits(
         factor: validated.factor,
         commercialQuantity: absQty,
         pricingQuantity,
+        measuredQuantityOne: hasMeasQty && !hasParent && !isReturn,
         allowPriceChange: false,
         allowProjectedDisplayRateMatch: true,
         allowDiscount: input.allowDiscount,
@@ -2224,7 +2294,9 @@ export async function prepareSaleUnits(
       factor: lineFactor,
       commercialQuantity: absQty,
       pricingQuantity,
+      measuredQuantityOne: isMeasuredPath && !isReturn,
       allowPriceChange: input.allowPriceChange,
+      allowProjectedDisplayRateMatch: input.allowProjectedDisplayRateMatch,
       allowDiscount: input.allowDiscount,
       modifiers,
       modifiersValid: line.modifiersValid,
@@ -2598,7 +2670,7 @@ async function loadLockedWarehouseReservations(
   return { snapshotMills, heldSnapshotMills }
 }
 
-function extractUomClient(tx: TenantDb): UomQueryable {
+export function extractUomClient(tx: TenantDb): UomQueryable {
   const raw = (tx as unknown as { _?: { session?: { client?: UomQueryable } } })._?.session?.client
   if (!raw || typeof raw.query !== 'function') {
     throw new Error('Missing UOM transaction client')
@@ -2803,6 +2875,7 @@ export async function lockAndValidateSaleUnits(
     lines: sanitizedLines,
     catalogue: lockedCatalogue,
     allowPriceChange: input.allowPriceChange,
+    allowProjectedDisplayRateMatch: input.allowProjectedDisplayRateMatch,
     allowDiscount: input.allowDiscount,
     splitValidationMode: input.splitValidationMode,
   })

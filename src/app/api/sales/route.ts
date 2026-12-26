@@ -27,7 +27,7 @@ import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, costCenters, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, users, serviceDeposits, costCenters, itemUnits, unitsOfMeasure, modifiers, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -44,6 +44,21 @@ import { lockAppointmentDeposit } from '@/lib/appointments/deposits/transaction'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
+import { computePhysicalAvailability } from '@/lib/pos/hold-stock'
+import { checkAvailability } from '@/lib/uom/availability'
+import { exactDecimalToString, normalizeExactDecimal, parseConversionFactor, parseExactDecimal, pow10 } from '@/lib/uom/decimal'
+import { uomError } from '@/lib/uom/errors'
+import { validateLockedHeldSaleForResume, type ValidatedResumedHold } from '@/lib/uom/holds'
+import { uomErrorResponse } from '@/lib/uom/http'
+import { prelockInventory } from '@/lib/uom/locks'
+import { minorFromAmount } from '@/lib/uom/money'
+import { formatBaseQuantity, parseBaseQuantityText, parseQuantity } from '@/lib/uom/quantity'
+import { parseCommercialUomRequestWithClient } from '@/lib/uom/resolve'
+import {
+  extractUomClient, lockAndValidateSaleUnits, prepareSaleUnits, saleBodyOptions, saleLineCost,
+  saleStockLine, saleUnitSnapshot, type AcceptedSaleSnapshotInput, type LockedSalePlan, type SaleLineInput,
+} from '@/lib/uom/sale'
+import { assertBaseQuantityAssertion, assertFactorAssertion, hasOwnKey, isValidUuid } from '@/lib/uom/snapshot'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 import { postSaleToGL, postGiftCardSaleToGL, resolveServiceChargeReturnPosting } from '@/lib/accounting/auto-post'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
@@ -56,7 +71,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-recalculate'
 import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
-import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
+import { salesListSchema, createSaleSchema, type UomSaleEvidence } from '@/lib/validation/schemas/sales'
 import { isRefundMethod } from '@/lib/sales/refund-methods'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
@@ -86,7 +101,7 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { normalizePerformers, publicPerformers, validatePerformerShares, type PerformerShare } from '@/lib/sales/performers'
 import { cashOfTenders, checkOpenShiftForCash } from '@/lib/pos/open-shift'
-import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter } from '@/lib/sales/sale-finalisation'
+import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, type SaleStockPrelock } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { checkPosProfileRules, resolveCartLinePrices, resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
@@ -887,6 +902,80 @@ async function pageReturns(
   return { bySaleId, moneyRows, refundMethodsByReturnId }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function matchResumedHoldSnapshots(
+  cartItems: readonly { itemId?: string | null; quantity: number }[],
+  uomEvidence: UomSaleEvidence | null,
+  resumedHold: ValidatedResumedHold | null,
+): Map<number, AcceptedSaleSnapshotInput> {
+  const matches = new Map<number, AcceptedSaleSnapshotInput>()
+  if (resumedHold?.mode !== 'structured') return matches
+  if (!uomEvidence) {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'Resuming a structured held sale requires uomContractVersion: 1')
+  }
+  const remaining = resumedHold.lines.slice()
+  for (const [index, item] of cartItems.entries()) {
+    const evidence = uomEvidence.lines[index]
+    if (!evidence?.itemUnitId || evidence.unitVersion === undefined) continue
+    const matchIndex = remaining.findIndex((held) => {
+      if (held.mode !== 'structured' || held.itemId.toLowerCase() !== item.itemId?.toLowerCase()
+          || held.snapshot.itemUnitId.toLowerCase() !== evidence.itemUnitId?.toLowerCase()
+          || held.snapshot.unitVersion !== evidence.unitVersion) return false
+      const { quantity, measuredQuantity, measurementUnitCode } = held.line
+      return exactDecimalToString(parseQuantity(quantity)) === evidence.quantity
+        && (measuredQuantity === undefined ? undefined : exactDecimalToString(parseQuantity(measuredQuantity)))
+          === (evidence.measuredQuantity === undefined ? undefined : exactDecimalToString(parseQuantity(evidence.measuredQuantity)))
+        && (typeof measurementUnitCode === 'string' ? measurementUnitCode.trim().toLowerCase() : undefined)
+          === evidence.measurementUnitCode?.toLowerCase()
+    })
+    if (matchIndex === -1) continue
+    const [held] = remaining.splice(matchIndex, 1)
+    if (held.mode !== 'structured') continue
+    if (evidence.conversionFactor !== undefined) assertFactorAssertion(parseConversionFactor(evidence.conversionFactor), held.factor)
+    if (evidence.baseQuantity !== undefined) assertBaseQuantityAssertion(parseExactDecimal(evidence.baseQuantity), held.baseMills)
+    const { pricingBaseAmount, unitPrice, measuredQuantity, measurementUnitCode } = held.line
+    if (pricingBaseAmount !== null && typeof pricingBaseAmount !== 'string') {
+      throw uomError('UOM_SNAPSHOT_INVALID', 'Stored hold has no valid pricing basis')
+    }
+    matches.set(index, {
+      ...held.snapshot,
+      itemId: held.itemId,
+      pricingBaseAmount,
+      unitPrice: typeof unitPrice === 'string' ? unitPrice : undefined,
+      measuredQuantity: typeof measuredQuantity === 'string' ? measuredQuantity : undefined,
+      measurementUnitCode: typeof measurementUnitCode === 'string' ? measurementUnitCode : undefined,
+    })
+  }
+  if (remaining.length > 0) {
+    throw uomError('UOM_SNAPSHOT_INVALID', 'Resumed structured hold lines must match the locked held snapshot')
+  }
+  return matches
+}
+
+function unitPriceWithoutModifiers(unitPrice: string, modifiersPerUnit: string): string {
+  const price = parseExactDecimal(unitPrice)
+  const modifiersPrice = parseExactDecimal(modifiersPerUnit)
+  const scale = Math.max(price.scale, modifiersPrice.scale)
+  return exactDecimalToString({
+    scale,
+    coefficient: price.coefficient * pow10(scale - price.scale)
+      - modifiersPrice.coefficient * pow10(scale - modifiersPrice.scale),
+  })
+}
+
+function assertUomSaleTotal(submitted: string, calculated: string, currency: string): void {
+  let matches: boolean
+  try {
+    matches = minorFromAmount(submitted, currency) === minorFromAmount(calculated, currency)
+  } catch {
+    throw uomError('UOM_TOTAL_MISMATCH')
+  }
+  if (!matches) throw uomError('UOM_TOTAL_MISMATCH')
+}
+
 // POST create new sale
 export async function POST(request: NextRequest) {
   // The company of the request, for the log of a refused posting (R36): the
@@ -906,11 +995,34 @@ export async function POST(request: NextRequest) {
     const parsedKey = parseIdempotencyKey(request)
     if ('error' in parsedKey) return parsedKey.error
 
-    // An explicit null means the appointment had no deposit when the draft was read.
+    if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json') {
+      const raw: unknown = await request.clone().json().catch(() => undefined)
+      if (isPlainObject(raw) && !hasOwnKey(raw, 'uomContractVersion') && !hasOwnKey(raw, 'itemUnitId')
+          && Array.isArray(raw.cartItems) && raw.cartItems.some((line: unknown) =>
+            isPlainObject(line) && hasOwnKey(line, 'itemUnitId') && isValidUuid(line.itemUnitId))) {
+        const permError = requirePermission(session, raw.isReturn === true ? 'processReturns' : 'createSales')
+        if (permError) return permError
+        const rawRefusal = saleBodyOptions.checkRaw(raw)
+        if (rawRefusal) return rawRefusal
+        const envelope = { items: raw.cartItems }
+        const checkReferences = (db: TenantDb) =>
+          parseCommercialUomRequestWithClient(extractUomClient(db), session.user.tenantId, envelope)
+        if (binding) await checkReferences(binding.db)
+        else await withTenant(session, checkReferences)
+      }
+    }
+
+    let capturedRawBody: unknown
     const parsed = await validateBody(request, createSaleSchema, {
       preserveNullFields: ['depositVersion'],
+      preserveIdentifierFields: saleBodyOptions.preserveIdentifierFields,
+      checkRaw(raw) {
+        capturedRawBody = raw
+        return saleBodyOptions.checkRaw(raw)
+      },
     })
     if (!parsed.success) return parsed.response
+    const uomEvidence = parsed.data.uom ?? null
     const { attemptKey } = parsed.data
     const idempotencyKey = parsedKey.key ?? attemptKey
     if (attemptKey && (parsed.data.isReturn || binding)) refuseAttempt('POS_ATTEMPT_TERMS')
@@ -1432,6 +1544,7 @@ export async function POST(request: NextRequest) {
                 branchId: heldSales.branchId,
                 posOpeningEntryId: heldSales.posOpeningEntryId,
                 warehouseId: heldSales.warehouseId,
+                cartItems: heldSales.cartItems,
               })
               .from(heldSales)
               .where(and(eq(heldSales.id, id), eq(heldSales.tenantId, session.user.tenantId)))
@@ -1472,6 +1585,7 @@ export async function POST(request: NextRequest) {
           if (acctError) return acctError
 
           // A money amount must fit the decimals of the currency of the tenant.
+          const hasUomSelection = uomEvidence !== null && !isReturn && !restaurantOrderId
           const moneyInputs: Array<[string, number | string]> = [
             ['discount', discount],
             ['tax', tax],
@@ -1484,7 +1598,10 @@ export async function POST(request: NextRequest) {
           if (tipAmount !== undefined) moneyInputs.push(['tipAmount', tipAmount])
           for (const [name, value] of moneyInputs) {
             const error = moneyError(name, value, currency)
-            if (error) return NextResponse.json({ error }, { status: 400 })
+            if (error) {
+              if (hasUomSelection && name !== 'tipAmount') throw uomError('UOM_TOTAL_MISMATCH', error)
+              return NextResponse.json({ error }, { status: 400 })
+            }
           }
           // Station 3.4: the amount of a tender and the amount of a share of
           // a refund are money too: they have to fit the decimals of the
@@ -1504,10 +1621,13 @@ export async function POST(request: NextRequest) {
             }
           }
           for (const [index, cartItem] of cartItems.entries()) {
-            const priceError = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
-            if (priceError) return NextResponse.json({ error: priceError }, { status: 400 })
-            const discountError = moneyError(`Cart item ${index + 1} discount`, cartItem.discount, currency)
-            if (discountError) return NextResponse.json({ error: discountError }, { status: 400 })
+            // The UOM adapter validates exact rates and percentage discounts before rounding money.
+            if (!hasUomSelection) {
+              const priceError = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
+              if (priceError) return NextResponse.json({ error: priceError }, { status: 400 })
+              const discountError = moneyError(`Cart item ${index + 1} discount`, cartItem.discount, currency)
+              if (discountError) return NextResponse.json({ error: discountError }, { status: 400 })
+            }
             if (cartItem.taxBreakdown) {
               for (const [tbIndex, tb] of cartItem.taxBreakdown.entries()) {
                 const tbError = moneyError(`Cart item ${index + 1} tax breakdown ${tbIndex + 1} amount`, tb.amount, currency)
@@ -1817,6 +1937,7 @@ export async function POST(request: NextRequest) {
 
           // Recheck the hold under its lock before writing, including any changes
           // since its branch and stock location were used to resolve the shift.
+          let resumedHold: ValidatedResumedHold | null = null
           if (heldSaleId) {
             const [lockedHold] = await readHold(heldSaleId, true)
             if (!lockedHold || lockedHold.isExpired) {
@@ -1830,11 +1951,9 @@ export async function POST(request: NextRequest) {
             ) {
               return NextResponse.json({ error: 'Held sale was changed by another cashier' }, { status: 409 })
             }
-          }
 
-          // The consumed hold has to agree with this sale: its branch, its
-          // shift and its stock location (K7).
-          if (heldSaleId) {
+            // The consumed hold has to agree with this sale: its branch, its
+            // shift and its stock location (K7).
             if ((holdBranchId ?? null) !== resolvedBranchId) {
               return NextResponse.json(
                 {
@@ -1864,6 +1983,14 @@ export async function POST(request: NextRequest) {
                 },
                 { status: 409 }
               )
+            }
+            if (!isReturn && !restaurantOrderId && !validateHoldFirst) {
+              resumedHold = await validateLockedHeldSaleForResume(db, {
+                tenantId: session.user.tenantId,
+                heldSaleId,
+                warehouseId: lockedHold.warehouseId,
+                cartItems: lockedHold.cartItems,
+              })
             }
           }
 
@@ -1905,6 +2032,7 @@ export async function POST(request: NextRequest) {
           const restaurant = restaurantOrderId && !isReturn
             ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision, { acquireRouting: !binding }) : null
           const part=restaurant?.part
+          const isUomSale = !isReturn && !part && !restaurant && (uomEvidence !== null || resumedHold?.mode === 'structured')
           if (paymentAttempt) {
             const rawProtectedOrder = paymentAttempt.restaurantOrderId ?? paymentAttemptView(paymentAttempt, false).terms.sale?.restaurantOrderId
             if (rawProtectedOrder != null && typeof rawProtectedOrder !== 'string') refuseAttempt('POS_ATTEMPT_TERMS', 409)
@@ -2000,6 +2128,7 @@ export async function POST(request: NextRequest) {
         // of the request has to be an item of the company. An invoice-backed
         // return may name a deleted item of the original sale.
         if ((!isReturn || !returnAgainst) && tenantItems.length !== uniqueItemIds.length) {
+          if (isUomSale) throw uomError('UOM_REFERENCE_INVALID')
           return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
         }
 
@@ -2036,10 +2165,106 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // Build cart items for processing
-        const expandedCartItems: ExpandedCartItem[] = []
+        const loadProfileRules = () => resolveSalePosProfileRules(db, {
+          tenantId: session.user.tenantId,
+          userId,
+          posOpeningEntryId: effectiveShiftId,
+          branchId: resolvedBranchId,
+          scope: scopeOf(session),
+        })
+        const uomProfileRules = isUomSale ? await loadProfileRules() : null
+        const allowPriceChange = uomProfileRules?.allowRateChange ?? true
+        const allowDiscount = uomProfileRules?.allowDiscountChange ?? true
+        const loadCataloguePrices = () => new Map(tenantItems.map((item) => [item.id, moneyText(item.sellingPrice, currency)]))
+        const uomCataloguePrices = isUomSale ? loadCataloguePrices() : null
+        const resumedSnapshots = matchResumedHoldSnapshots(cartItems, uomEvidence, resumedHold)
+        const uomLinePrices = uomCataloguePrices ? await resolveCartLinePrices({
+          db,
+          tenantId: session.user.tenantId,
+          currency,
+          cataloguePrices: uomCataloguePrices,
+          lines: cartItems.map((line, cartIndex) => ({
+            cartIndex, itemId: line.itemId || null, name: line.name, modifiers: line.modifiers,
+          })),
+        }) : null
+        const modifierIds = isUomSale ? [...new Set(cartItems.flatMap((line) => (line.modifiers ?? []).map(({ id }) => id)))] : []
+        for (const line of uomLinePrices?.values() ?? []) {
+          if (line.error) throw uomError('MODIFIER_SELECTION_INVALID', line.error)
+        }
+        const modifierRows = modifierIds.length ? await db.select({ id: modifiers.id, name: modifiers.name, price: modifiers.price })
+          .from(modifiers)
+          .where(and(eq(modifiers.tenantId, session.user.tenantId), eq(modifiers.isActive, true), inArray(modifiers.id, modifierIds))) : []
+        const modifiersById = new Map(modifierRows.map((modifier) => [modifier.id, modifier]))
+        const modifiersPerUnit = (index: number) => uomLinePrices?.get(index)?.modifiersTotal ?? '0'
+        const uomSaleLines: SaleLineInput[] = isUomSale ? cartItems.map((item, index) => {
+          const evidence = uomEvidence?.lines[index]
+          const quantity = evidence?.quantity ?? item.quantity
+          const submittedUnitPrice = evidence?.unitPrice ?? String(item.unitPrice)
+          const verifiedModifiers = [...new Set((item.modifiers ?? []).map(({ id }) => id))].map((id) => {
+            const modifier = modifiersById.get(id)
+            if (!modifier || !uomLinePrices?.has(index)) throw uomError('MODIFIER_SELECTION_INVALID')
+            return { id, name: modifier.name, serverPrice: modifier.price, quantity }
+          })
+          if (verifiedModifiers.length > 0 && compareMoney(
+            sumMoney(verifiedModifiers.map((modifier) => modifier.serverPrice), currency), modifiersPerUnit(index), currency,
+          ) !== 0) {
+            throw uomError('MODIFIER_SELECTION_INVALID', 'Modifier prices changed during checkout')
+          }
+          return {
+            ...evidence,
+            itemId: item.itemId,
+            name: item.name,
+            quantity,
+            unitPrice: unitPriceWithoutModifiers(submittedUnitPrice, modifiersPerUnit(index)),
+            total: evidence?.total,
+            discountType: item.discountType ?? 'fixed',
+            discount: evidence?.discount ?? moneyText(item.discount || 0, currency),
+            taxRate: '0',
+            serialNumberIds: item.serialNumberIds,
+            modifiers: verifiedModifiers,
+            modifiersValid: true,
+            acceptedSnapshot: resumedSnapshots.get(index),
+          }
+        }) : []
+        const uomInput = {
+          tenantId: session.user.tenantId,
+          currency,
+          uomContractVersion: uomEvidence?.uomContractVersion,
+          rawRoot: capturedRawBody,
+          lines: uomSaleLines,
+          allowPriceChange,
+          allowDiscount,
+          allowProjectedDisplayRateMatch: true,
+        }
+        const preparedUomSale = isUomSale ? await prepareSaleUnits({ ...uomInput, client: extractUomClient(db) }) : null
+        const expandedCartItems: ExpandedCartItem[] = preparedUomSale?.lines.map((line, index) => {
+          const pricing = line.pricing!
+          // Reject quantities that the current numeric columns would silently round.
+          try {
+            parseBaseQuantityText(line.commercialQuantity)
+            if (line.measuredQuantity !== null) {
+              const reading = normalizeExactDecimal(parseQuantity(line.measuredQuantity))
+              parseExactDecimal(exactDecimalToString(reading), { maxIntegerDigits: 8, maxScale: 4 })
+            }
+          } catch {
+            throw uomError('UOM_QTY_NOT_REPRESENTABLE', 'Sale quantity cannot be stored exactly')
+          }
+          return {
+            cartIndex: index,
+            expandedIndex: index,
+            itemId: line.itemId ?? '',
+            name: line.name,
+            quantity: Number(line.commercialQuantity),
+            unitPrice: moneyNumber(addMoney(line.measuredQuantity === null ? pricing.unitPrice : pricing.subtotal, modifiersPerUnit(index), currency), currency),
+            discount: moneyNumber(pricing.discountAmount, currency),
+            total: moneyNumber(pricing.total, currency),
+            costPrice: moneyNumber(tenantItems.find((item) => item.id === line.itemId)?.costPrice, currency),
+            serialNumberIds: [...line.serialNumberIds],
+            performers: normalizePerformers(cartItems[index].performers),
+          }
+        }) ?? []
 
-        for (const [cartIndex, cartItem] of cartItems.entries()) {
+        for (const [cartIndex, cartItem] of (isUomSale ? [] : cartItems).entries()) {
           const item = tenantItems.find(i => i.id === cartItem.itemId)
           // Issue #3: For returns, allow items with no matching item record (deleted items)
           if (!item && !isReturn) continue
@@ -2104,9 +2329,12 @@ export async function POST(request: NextRequest) {
 
         // Issue #4: Server-side total validation
         if (!isReturn) {
-          const calculatedSubtotal = moneyNumber(sumMoney(expandedCartItems.map(item => item.total), currency), currency)
+          const subtotalText = preparedUomSale?.total ?? sumMoney(expandedCartItems.map(item => item.total), currency)
+          const calculatedSubtotal = moneyNumber(subtotalText, currency)
+          if (isUomSale && uomEvidence) assertUomSaleTotal(uomEvidence.subtotal, subtotalText, currency)
           // The subtotal must equal the stored line totals at currency precision.
           if (compareMoney(calculatedSubtotal, finalSubtotal, currency) !== 0) {
+            if (isUomSale) throw uomError('UOM_TOTAL_MISMATCH')
             return NextResponse.json({
               error: 'Cart total mismatch. Please refresh and try again.',
               code: 'SALE_TOTAL_MISMATCH',
@@ -2124,6 +2352,7 @@ export async function POST(request: NextRequest) {
           // the tax of that line even when the screen sent only the tax of
           // the document (review round 2, P1-2).
           if (customer?.taxExempt === true && compareMoney(finalTax, '0', currency) !== 0) {
+            if (isUomSale) throw uomError('UOM_TOTAL_MISMATCH')
             return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.', code: 'TAX_TOTAL_MISMATCH' }, { status: 400 })
           }
           const netLineTotals = expandedCartItems.map((line) => line.total)
@@ -2142,7 +2371,7 @@ export async function POST(request: NextRequest) {
           storedBreakdown = part ? part.taxBreakdown as TaxBreakdownItem[] : serverTaxResult.taxBreakdown
           // Older checkouts can declare taxes for a sale with no resolved templates.
           // Recompute those taxes on the same discounted bases as template taxes.
-          if (!restaurant && customer?.taxExempt !== true && bodyTaxBreakdown?.length &&
+          if (!isUomSale && !restaurant && customer?.taxExempt !== true && bodyTaxBreakdown?.length &&
               perItemTax?.every((line) => line.taxTemplateId === null) &&
               !bodyTaxBreakdown.some((component) => component.taxComponentId) &&
               !cartItems.some((line) => line.taxTemplateId || line.taxBreakdown?.some((component) => component.taxComponentId))) {
@@ -2156,7 +2385,9 @@ export async function POST(request: NextRequest) {
             perItemTax = legacy.perItemTax
             storedBreakdown = legacy.taxBreakdown
           }
-          finalTax = moneyNumber(sumMoney((storedBreakdown ?? []).map((part) => part.amount), currency), currency)
+          const serverTax = sumMoney((storedBreakdown ?? []).map((part) => part.amount), currency)
+          if (isUomSale) assertUomSaleTotal(uomEvidence?.tax ?? moneyText(finalTax, currency), serverTax, currency)
+          finalTax = moneyNumber(serverTax, currency)
           const exclusiveTax = restaurant?.tax.exclusiveTax ?? computePosExclusiveTax(storedBreakdown ?? [], currency)
           const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
           const preTipPayable = part
@@ -2188,7 +2419,9 @@ export async function POST(request: NextRequest) {
             if(compareMoney(addMoney(serverTotal,salonLoyaltyRedeemed,currency),payable,currency)!==0)
               refuse('SPLIT_TOTAL_CHANGED',409)
           }
+          if (isUomSale && uomEvidence) assertUomSaleTotal(uomEvidence.total, serverTotal, currency)
           if (compareMoney(serverTotal, finalTotal, currency) !== 0) {
+            if (isUomSale) throw uomError('UOM_TOTAL_MISMATCH')
             // Preserve the salon tax-conflict response when contradictory line
             // evidence also changed the amount the checkout expected to collect.
             const lineEvidence = expandedCartItems.map((line) => clientTaxEvidence(cartItems[line.cartIndex]))
@@ -2224,26 +2457,14 @@ export async function POST(request: NextRequest) {
         // allows it, and a discount never goes over the maximum of the
         // register.
         if (!isReturn) {
-          const profileRules = await resolveSalePosProfileRules(db, {
-            tenantId: session.user.tenantId,
-            userId,
-            posOpeningEntryId: effectiveShiftId,
-            // QA-014, station 1.9b (B2): the register of the sale is the
-            // register of the branch of the operation, and only a register
-            // inside the scope of the person may rule the sale.
-            branchId: resolvedBranchId,
-            scope: scopeOf(session),
-          })
+          const profileRules = isUomSale ? uomProfileRules : await loadProfileRules()
           if (profileRules) {
-            const cataloguePrices = new Map<string, string>()
-            for (const item of tenantItems) {
-              cataloguePrices.set(item.id, moneyText(item.sellingPrice, currency))
-            }
+            const cataloguePrices = uomCataloguePrices ?? loadCataloguePrices()
             // QA-014: a line that carries modifiers is worth the price of
             // the item plus the price of its modifiers, and the price of a
             // modifier is the price of the database, never the price the
             // client sent.
-            const linePrices = restaurant ? new Map<number, {price:string;error?:string}>(
+            const linePrices = uomLinePrices ?? (restaurant ? new Map<number, {price:string;error?:string}>(
               restaurant.ordered.map((entry,index)=>[index,{price:entry.fields.unitPrice}])
             ) : await resolveCartLinePrices({
               db,
@@ -2256,7 +2477,7 @@ export async function POST(request: NextRequest) {
                 name: item.name,
                 modifiers: cartItems[item.cartIndex]?.modifiers,
               })),
-            })
+            }))
             for (const line of linePrices.values()) {
               if (!line.error) continue
               return NextResponse.json(
@@ -2286,7 +2507,28 @@ export async function POST(request: NextRequest) {
                 discount: line.discount,
                 quantity: Number(line.quantity),
                 cataloguePrice: line.unitPrice,
-              })) : expandedCartItems.map((item) => ({
+              })) : preparedUomSale ? preparedUomSale.lines.map((line, index) => {
+                const pricing = line.pricing!
+                const accepted = resumedSnapshots.get(index)
+                const measured = line.measuredQuantity !== null
+                return {
+                  itemId: line.itemId,
+                  name: line.name,
+                  unitPrice: moneyText(expandedCartItems[index].unitPrice, currency),
+                  quantity: line.commercialQuantity,
+                  discount: pricing.discountAmount,
+                  selectedUnitPrice: pricing.priceSource === 'explicit' ? pricing.unitPrice : null,
+                  baseUnitPrice: pricing.pricingBaseAmount,
+                  conversionFactor: line.conversionFactor,
+                  measuredQuantity: line.measuredQuantity,
+                  measurementUnitCode: line.measurementUnitCode,
+                  modifiersPrice: modifiersPerUnit(index),
+                  lineTotal: addMoney(pricing.subtotal, pricing.modifiersTotal, currency),
+                  // The adapter already validated measured prices in the selected unit,
+                  // which can differ from the unit reported by the scale.
+                  authorisedUnitPrice: measured ? pricing.subtotal : accepted?.pricingBaseAmount === null ? accepted.unitPrice : null,
+                }
+              }) : expandedCartItems.map((item) => ({
                 itemId: item.itemId || null,
                 name: item.name,
                 unitPrice: moneyText(item.unitPrice, currency),
@@ -2325,18 +2567,46 @@ export async function POST(request: NextRequest) {
           // again inside the transaction, after the stock rows are locked, so a
           // hold that was consumed meanwhile is not subtracted twice
           // (station 1.10, F5).
-          const { snapshot: reservedMap, heldSnapshot: heldReservedMap } = !isReturn
+          const {
+            snapshot: reservedMap, heldSnapshot: heldReservedMap,
+            snapshotMills: reservedSnapshotMills, heldSnapshotMills: heldReservedSnapshotMills,
+          } = !isReturn
             ? await loadSaleStockReservations(db, {
                 tenantId: session.user.tenantId,
                 warehouseId: warehouseId!,
                 excludeHeldSaleId: heldSaleId ?? null,
               })
-            : { snapshot: new Map<string, number>(), heldSnapshot: new Map<string, number>() }
+            : {
+                snapshot: new Map<string, number>(), heldSnapshot: new Map<string, number>(),
+                snapshotMills: new Map<string, bigint>(), heldSnapshotMills: new Map<string, bigint>(),
+              }
 
           // B9: the pre-check of the stock runs for a sale only: a return adds
           // stock back, so a reservation may never refuse it (the reservations
           // themselves are read above for a sale only).
-          if (!isReturn) {
+          if (preparedUomSale) {
+            const zero = BigInt(0)
+            const demand = preparedUomSale.groupedDemandByItem
+            const stockRows = demand.size === 0 ? [] : await db.select({
+              itemId: warehouseStock.itemId, currentStock: warehouseStock.currentStock, reservedStock: warehouseStock.reservedStock,
+            }).from(warehouseStock).where(and(
+              eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
+              inArray(warehouseStock.itemId, [...demand.keys()]),
+            ))
+            const stockByItemId = new Map(stockRows.map((row) => [row.itemId.toLowerCase(), row]))
+            for (const [itemId, demandMills] of demand) {
+              const stock = stockByItemId.get(itemId)
+              const held = heldReservedSnapshotMills.get(itemId) ?? zero
+              const reserved = (reservedSnapshotMills.get(itemId) ?? zero) - held
+              const locationReserved = stock ? parseBaseQuantityText(stock.reservedStock, { allowNegative: true }).mills : zero
+              const available = computePhysicalAvailability({
+                physicalStockMills: stock ? parseBaseQuantityText(stock.currentStock, { allowNegative: true }).mills : zero,
+                persistentReservedMills: (locationReserved > zero ? locationReserved : zero) + (reserved > zero ? reserved : zero),
+                dynamicHeldMills: held,
+              })
+              checkAvailability(available.availableMills, demandMills)
+            }
+          } else if (!isReturn) {
           const insufficientStockItems: string[] = []
           const serialDemand = new Map<string, number>()
           for (const cartItem of expandedCartItems) {
@@ -2481,6 +2751,7 @@ export async function POST(request: NextRequest) {
             total: moneyText(totalAmount, currency), depositApplied: moneyText(appliedDeposit, currency),
             credit: moneyText(creditUsed, currency), currency,
             points: loyaltyPointsRedeemed ?? 0,
+            saleSnapshot: capturedRawBody,
             orderId: restaurant?.order.id ?? restaurantOrderId ?? undefined,
             ...(restaurant && !part && restaurant.service.available ? {
               serviceAmount: restaurant.service.amount,
@@ -4288,11 +4559,82 @@ export async function POST(request: NextRequest) {
             // Follow docs/pospay/LOCK_ORDER.md: reserve the document number before locking inventory.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
             const lockedItemIds = [...new Set(txCartItems.flatMap(line => line.itemId ? [line.itemId] : []))].sort()
-            if (lockedItemIds.length) {
-              await tx.select({ id: items.id }).from(items).where(and(eq(items.tenantId, session.user.tenantId),
+            const saleTenantId = session.user.tenantId
+            let lockedUomPlan: LockedSalePlan | null = null
+            let uomSalePrelock: SaleStockPrelock | undefined
+            const legacyBaseMappings = new Map<string, {
+              itemUnitId: string; unitCode: string; quantityIncrement: string; unitVersion: number
+            }>()
+            const legacyLockedCosts = new Map<string, Pick<typeof items.$inferSelect, 'costPrice' | 'trackStock' | 'isGiftCard'>>()
+            if (preparedUomSale) {
+              lockedUomPlan = await lockAndValidateSaleUnits(tx as unknown as TenantDb, {
+                ...uomInput,
+                branchId: operationBranchId,
+                warehouseId: saleWarehouse.warehouseId,
+                scope: scopeOf(session),
+                excludeHeldSaleId: heldSaleId ?? null,
+                allowNegativeStock: false,
+              })
+              // The invoice subtotal adds modifiers and already subtracts line discounts.
+              if (compareMoney(lockedUomPlan.total, txSubtotal, currency) !== 0
+                  || compareMoney(lockedUomPlan.subtotal, preparedUomSale.subtotal, currency) !== 0) {
+                throw uomError('UOM_TOTAL_MISMATCH')
+              }
+              for (const [index, lockedLine] of lockedUomPlan.lines.entries()) {
+                const prior = preparedUomSale.lines[index]
+                const before = prior.pricing!
+                const after = lockedLine.pricing!
+                if (before.unitPriceMinor !== after.unitPriceMinor || before.subtotalMinor !== after.subtotalMinor
+                    || before.modifiersMinor !== after.modifiersMinor || before.discountMinor !== after.discountMinor
+                    || before.totalMinor !== after.totalMinor) {
+                  throw uomError('UOM_TOTAL_MISMATCH')
+                }
+              }
+              const itemRows = lockedItemIds.length ? await tx.select({
+                id: items.id, name: items.name, trackStock: items.trackStock, trackSerialNumbers: items.trackSerialNumbers,
+              }).from(items).where(and(eq(items.tenantId, saleTenantId), inArray(items.id, lockedItemIds))) : []
+              const stockRows = lockedItemIds.length ? await tx.select({
+                id: warehouseStock.id, itemId: warehouseStock.itemId, warehouseId: warehouseStock.warehouseId,
+                currentStock: warehouseStock.currentStock, reservedStock: warehouseStock.reservedStock,
+              }).from(warehouseStock).where(and(
+                eq(warehouseStock.tenantId, saleTenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
+                inArray(warehouseStock.itemId, lockedItemIds),
+              )) : []
+              uomSalePrelock = {
+                itemsById: new Map(itemRows.map((row) => [row.id.toLowerCase(), row])),
+                stockByItemId: new Map(stockRows.map((row) => [row.itemId.toLowerCase(), row])),
+              }
+            } else if (lockedItemIds.length) {
+              const lockedItems = await tx.select({
+                id: items.id, costPrice: items.costPrice, trackStock: items.trackStock, isGiftCard: items.isGiftCard,
+              }).from(items).where(and(eq(items.tenantId, saleTenantId),
                 inArray(items.id, lockedItemIds))).orderBy(items.id).for('update')
+              if (!isReturn && !part && !restaurant) {
+                for (const item of lockedItems) legacyLockedCosts.set(item.id, item)
+                const readBaseMappings = () => tx.select({
+                  itemId: itemUnits.itemId, itemUnitId: itemUnits.id, unitId: itemUnits.unitId,
+                  unitCode: unitsOfMeasure.code, unitVersion: itemUnits.version, quantityIncrement: itemUnits.quantityIncrement,
+                }).from(itemUnits).innerJoin(unitsOfMeasure, and(
+                  eq(itemUnits.unitId, unitsOfMeasure.id), eq(unitsOfMeasure.tenantId, saleTenantId),
+                )).where(and(eq(itemUnits.tenantId, saleTenantId), inArray(itemUnits.itemId, lockedItemIds),
+                  eq(itemUnits.isBase, true), eq(itemUnits.isActive, true), eq(unitsOfMeasure.isActive, true)))
+                const baseMappings = await readBaseMappings()
+                if (baseMappings.length) {
+                  await prelockInventory(extractUomClient(tx as unknown as TenantDb), {
+                    tenantId: saleTenantId,
+                    itemIds: [],
+                    unitIds: baseMappings.map((row) => row.unitId),
+                    itemUnitIds: baseMappings.map((row) => row.itemUnitId),
+                  })
+                  const lockedMappingIds = new Set(baseMappings.map((row) => row.itemUnitId))
+                  for (const mapping of await readBaseMappings()) {
+                    if (!lockedMappingIds.has(mapping.itemUnitId)) throw uomError('UOM_CONFIG_STALE')
+                    legacyBaseMappings.set(mapping.itemId, mapping)
+                  }
+                }
+              }
               await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(
-                eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
+                eq(warehouseStock.tenantId, saleTenantId), eq(warehouseStock.warehouseId, saleWarehouse.warehouseId),
                 inArray(warehouseStock.itemId, lockedItemIds))).orderBy(warehouseStock.itemId).for('update')
             }
 
@@ -4574,6 +4916,8 @@ export async function POST(request: NextRequest) {
             }[] = []
 
             const freshHolds = createFreshHoldCache()
+            const giftCardItemIds = new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
+            const persistedLineCogs: string[] = []
             for (const cartItem of txCartItems) {
 
             // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
@@ -4607,7 +4951,7 @@ export async function POST(request: NextRequest) {
             // for FOR UPDATE afterwards: a lock that is upgraded after the
             // insert can deadlock with a concurrent sale or return of the same
             // item. The finalisation re-reads the row it already owns.
-            if (cartItem.itemId) {
+            if (cartItem.itemId && !uomSalePrelock) {
               await tx
                 .select({ id: items.id })
                 .from(items)
@@ -4620,14 +4964,48 @@ export async function POST(request: NextRequest) {
               cartItem.serialNumberIds=await reserveSerialShare(request,tx as unknown as TenantDb,scopeOf(session),source,
                 saleWarehouse,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
             }
+            const lockedLine = lockedUomPlan?.lines[cartItem.cartIndex]
+            const legacyMapping = legacyBaseMappings.get(cartItem.itemId)
+            const legacyItem = legacyLockedCosts.get(cartItem.itemId)
+            const legacyBaseMills = legacyMapping ? parseBaseQuantityText(String(cartItem.quantity)).mills : null
+            const legacySnapshot = legacyMapping && legacyBaseMills !== null ? {
+              itemUnitId: legacyMapping.itemUnitId,
+              unitCode: legacyMapping.unitCode,
+              baseUnitCode: legacyMapping.unitCode,
+              conversionFactor: '1.000000000',
+              quantityIncrement: legacyMapping.quantityIncrement,
+              unitVersion: legacyMapping.unitVersion,
+              baseQuantity: formatBaseQuantity(legacyBaseMills),
+              pricingBaseAmount: null,
+            } : null
+            let lineCogs: string | null = null
+            if (lockedLine) {
+              lineCogs = giftCardItemIds.has(cartItem.itemId) ? toDbAmount('0', currency, { integerDigits: 13 }) : lockedLine.cost.lineCogs
+            } else if (legacyBaseMills !== null && legacyItem) {
+              lineCogs = saleLineCost({
+                mode: 'issue', currency, baseMills: legacyBaseMills,
+                baseCost: moneyText(legacyItem.costPrice, currency),
+                trackStock: legacyItem.trackStock && !legacyItem.isGiftCard,
+                hasUnitSnapshot: true,
+              }).lineCogs
+            } else if (legacyBaseMappings.size > 0) {
+              // A mixed legacy invoice still accounts for the lines with no base mapping.
+              lineCogs = giftCardItemIds.has(cartItem.itemId) ? '0' : mulMoney(cartItem.costPrice, Math.abs(cartItem.quantity), currency)
+            }
+            if (lineCogs !== null) persistedLineCogs.push(lineCogs)
+
             // Create sale item
             const [insertedSaleItem] = await tx.insert(saleItems).values({
               tenantId: session.user.tenantId,
               saleId: newSale.id,
               itemId: cartItem.itemId || null,
               itemName: cartItem.name,
-              quantity: String(cartItem.quantity), // Negative for returns; a quantity is not money
-              unitPrice: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
+              quantity: lockedLine?.commercialQuantity ?? String(cartItem.quantity), // Negative for returns; a quantity is not money
+              unitPrice: toDbAmount(lockedLine?.measuredQuantity != null
+                ? addMoney(lockedLine.pricing!.subtotal, modifiersPerUnit(cartItem.cartIndex), currency)
+                : cartItem.unitPrice, currency, { integerDigits: 11 }),
+              ...(lockedLine ? saleUnitSnapshot(lockedLine) : legacySnapshot),
+              ...(lineCogs !== null ? { lineCogs } : {}),
               discount: toDbAmount(cartItem.discount || 0, currency, { integerDigits: 11 }),
               taxRate: String(itemTaxRate), // A tax rate is a percentage, not money
               taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
@@ -4695,12 +5073,23 @@ export async function POST(request: NextRequest) {
                 userId,
                 warehouseId: warehouseId as string,
                 warehouseBranchId,
-                line: {
+                line: lockedLine ? {
+                  ...saleStockLine(lockedLine),
+                  saleItemId: insertedSaleItem.id,
+                  // Serial allocation still counts physical units on non-stock items.
+                  ...(!lockedLine.trackStock && lockedLine.serialNumberIds.length > 0 ? {
+                    baseMills: lockedLine.baseMills,
+                    baseQuantity: lockedLine.baseQuantity,
+                    serialNumberIds: [...lockedLine.serialNumberIds],
+                  } : {}),
+                } : {
                   itemId: cartItem.itemId,
                   name: cartItem.name,
                   quantity: cartItem.quantity,
                   serialNumberIds: cartItem.serialNumberIds ?? null,
+                  ...(!isReturn && !part && !restaurant ? { saleItemId: insertedSaleItem.id } : {}),
                 },
+                prelock: uomSalePrelock,
                 referenceType: isReturn ? 'return' : 'sale',
                 referenceId: newSale.id,
                 isReturn,
@@ -4708,6 +5097,7 @@ export async function POST(request: NextRequest) {
                 reservations: {
                   snapshot: reservedMap,
                   heldSnapshot: heldReservedMap,
+                  ...(lockedLine ? { snapshotMills: reservedSnapshotMills, heldSnapshotMills: heldReservedSnapshotMills } : {}),
                   excludeHeldSaleId: heldSaleId ?? null,
                 },
                 freshHolds,
@@ -5603,7 +5993,6 @@ export async function POST(request: NextRequest) {
             // Auto-post to General Ledger
             {
               // Separate gift card items from regular items for GL posting
-              const giftCardItemIds = new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
               const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
               const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
               const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
@@ -5617,12 +6006,14 @@ export async function POST(request: NextRequest) {
               // money module to the voucher of the sale. It is never carried
               // as a float: a third decimal of a Kuwaiti dinar would be lost
               // on the way (fix round 3, item 9).
-              const totalCOGS = sumMoney(txCartItems.map((ci) => {
-                if (giftCardItemIds.has(ci.itemId)) return '0'
-                if(returnPart)return restored.get(ci.originalSaleItemId!)?.cost??'0'
-                if(part)return part.lines.find(l=>l.restaurantOrderItemId===restaurant!.ordered[ci.cartIndex].fields.restaurantOrderItemId)?.allocatedCost??'0'
-                return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
-              }), currency)
+              const totalCOGS = lockedUomPlan || persistedLineCogs.length > 0
+                ? sumMoney(persistedLineCogs, currency)
+                : sumMoney(txCartItems.map((ci) => {
+                    if (giftCardItemIds.has(ci.itemId)) return '0'
+                    if(returnPart)return restored.get(ci.originalSaleItemId!)?.cost??'0'
+                    if(part)return part.lines.find(l=>l.restaurantOrderItemId===restaurant!.ordered[ci.cartIndex].fields.restaurantOrderItemId)?.allocatedCost??'0'
+                    return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
+                  }), currency)
 
               // Station 3.4: a sale that is paid with several tenders is one
               // voucher. The tenders are debited on the account of their own
@@ -6103,6 +6494,8 @@ export async function POST(request: NextRequest) {
     // reason, and an access refusal of the resolver is a 403.
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+    const uomRefusal = uomErrorResponse(error)
+    if (uomRefusal) return uomRefusal
 
     // Station R36: the ledger refused the posting of the money (a KNET amount
     // needs a bank account of the company, and a mode of payment that points
