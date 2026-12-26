@@ -773,6 +773,11 @@ describePg('structured checkout PostgreSQL concurrency suite (018 T082, plan sec
     return sessionStore.run({ session }, work)
   }
 
+  function mustRespond(response: Response | undefined, label: string): Response {
+    if (!response) throw new Error('The route returned no response: ' + label)
+    return response
+  }
+
   function postCheckout(body: Record<string, unknown>): Promise<Response> {
     return createSale(jsonRequest(API + '/sales', 'POST', body))
   }
@@ -1151,8 +1156,8 @@ describePg('structured checkout PostgreSQL concurrency suite (018 T082, plan sec
     test(`race 5 (${leader} first): a checkout of [W, W12] against the completion of a stock take counted in [W12, W] applies the count and the sale once each`, async () => {
       const f = await seedRaceFixture()
       try {
-        const created = await asActor(() => createStockTake(
-          jsonRequest(API + '/stock-takes', 'POST', { warehouseId: f.tenant.warehouseId })))
+        const created = mustRespond(await asActor(() => createStockTake(
+          jsonRequest(API + '/stock-takes', 'POST', { warehouseId: f.tenant.warehouseId }))), 'create stock take')
         expect(created.status).toBe(201)
         const take = (await created.json()) as StockTakeBody
         const context = contextOf(take.id)
@@ -1170,14 +1175,14 @@ describePg('structured checkout PostgreSQL concurrency suite (018 T082, plan sec
         // 30 of the 48 pieces of W and 18 of the 24 pieces of W12 are counted, in the order opposite to the cart.
         // The count records a shortage of 18 and 6 pieces against the stock of that moment; the completion
         // reads its variance again on the stock it locks, whatever a sale did to the stock meanwhile.
-        const counted = await asActor(() => countStockTakeItems(jsonRequest(resource + '/items', 'PUT', {
+        const counted = mustRespond(await asActor(() => countStockTakeItems(jsonRequest(resource + '/items', 'PUT', {
           items: [
             { itemId: lineOf(f.w12.itemId), countedQuantity: 18 },
             { itemId: lineOf(f.w.itemId), countedQuantity: 30 },
           ],
-        }), context))
-        const started = await asActor(() =>
-          changeStockTake(jsonRequest(resource, 'PUT', { status: 'in_progress' }), context))
+        }), context)), 'count stock take')
+        const started = mustRespond(await asActor(() =>
+          changeStockTake(jsonRequest(resource, 'PUT', { status: 'in_progress' }), context)), 'start stock take')
         expect([counted.status, started.status]).toEqual([200, 200])
 
         const checkout = () =>
