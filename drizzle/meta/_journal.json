@@ -1345,6 +1345,13 @@
       "when": 1798155720000,
       "tag": "0191_kitchen_stations",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1798155780000,
+      "tag": "0192_restaurant_delivery_platforms",
+      "breakpoints": true
     }
   ]
 }
