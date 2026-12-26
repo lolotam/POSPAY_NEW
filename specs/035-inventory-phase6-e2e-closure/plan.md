@@ -2,9 +2,9 @@
 
 **Branch**: `docs/inventory-phase6-e2e-specs` | **Date**: 2026-12-23 | **Spec**: [035](spec.md)  
 **Input**: `specs/035-inventory-phase6-e2e-closure/spec.md` and the eight upstream station packages  
-**Status: Draft — Pending Owner Decision Cards & Approval**
+**Status: Owner decisions recorded (2026-12-26); analysis refresh and external execution gates remain open.**
 
-Constitution Principle VII keeps this draft open until the owner signs off on eight decisions. These are 031 D1–D3 (vehicle deposits, interrupted commitments, public reasons), 029 Q7 shortage, Q8 partial refund and salon interruption, and 030 C12 and C14 (mapping edits and exchange corrections). Interim PM options confer no owner approval. Record dated owner cards and recheck affected requirements before plan approval or execution.
+Walid approved all eight Phase 6 cards on 2026-12-26. The non-default choices are 031 D2 Option 2, 029 Q7 Shortage Option 2, and 029 Salon Interruption Option 3. Rerun `/speckit-analyze` before 031 T011–T034 for D2 Option 2. Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` before implementing 029’s two non-default choices. 018 T067 remains frozen at owner gate G3; dependency, review and QA gates still apply.
 
 ## Summary
 
@@ -50,7 +50,7 @@ For each pairwise K2 race use two independent writer sessions and one observer, 
 | IV Migration discipline | Last verified tail 0184. PM numbers only, no edits to applied history. | [Sequence](contracts/merge-and-migration-sequence.md) retires provisional 0185, requires contiguous chain, single transaction compatibility, idempotent data work and explicit Data change disclosure. |
 | V Arabic-first responsive UI | Arabic RTL and English LTR, tenant formatting, eight cases per screen. | 018 T156, contained phone tables, 44 px thresholds, translation keys, Gregorian dates and ui-sdk transition checks included. |
 | VI Production and secret safety | No production writes, secrets or private notes in deliverables. | Only pospay remote for authorized later delivery. Exclude .env files and graphify-out. Ops checks are read-only. Separate owner approval for production changes. |
-| VII Spec-driven delivery | Scope is coordination of existing specs. Product decisions require dated owner cards. No substitute decisions. | Conditional hold on affected execution. Require /speckit-analyze, resolved cards, independent K3 review and PM merge. No waivers or task status inferred from this plan. |
+| VII Spec-driven delivery | Eight Phase 6 decisions approved by Walid on 2026-12-26. | Refresh analysis for the three non-default decisions; downstream prerequisites, independent K3 review and PM merge still apply. No waiver or execution approval is inferred. |
 
 ## Project Structure
 
@@ -104,7 +104,7 @@ Phase 0 reconciles evidence. Phase 1 supplies the model, three contracts and [qu
 | US4 / 6.3 | Activate lot positions with fallback and trace every signed share through receipts, serials, transfers, returns and counts. |
 | US5 / 6.4 | Add durable commands, kitchen portion evidence and 5500 classifications. Verify prior consumption and report visibility. |
 | US6 / 6.5 | Deliver audit preflight first. Fence incompatible writers, validate and create boundaries without retroactive movement. Reconcile cost adjustments, original shares and close races. |
-| US7 / 6.6 | Bind production and service occurrences only after 019 and owner decisions. Share stock, cost, waste and reservation evidence. |
+| US7 / 6.6 | Bind production and service occurrences only after actual 019 and the required plan, tasks and analysis refresh. Share stock, cost, waste and reservation evidence. |
 | US8 / 6.7 | Design independently of 029. Merge after 6.6. Verify 019 and 006, exact pricing, publication and linked exchange funding. |
 | US9 / Track 9 | Run integrated journey, permission and reversal probes at final head. Compare reports, handoffs, every changed screen and all 11 Arabic walkthroughs under `docs/pospay/user-journeys/<activity>/stations/<number>-<name>.md` and their links in `docs/pospay/user-journeys/README.md` before final status. |
 
@@ -124,9 +124,9 @@ The lead prepares briefs and owns gates, diff acceptance, commits and PRs. The P
 | 018 T067 | Frozen denial | Owner decision only. No retry or bypass. |
 | 018 T051 / PM70 | Missing isolated proof or original posting | Owner approves isolated scope. Accounting/payments prove both receivables states. |
 | 025 F01 | Historical analysis conflicts with amended contract | Lead documents textual resolution and independent integrated review before 025 T002. |
-| 031 T001 | D1 deposits, D2 interruption and D3 public reason codes are PM interim option 1 | Owner confirms provenance or replaces choices. Lead refreshes analysis and rechecks parity and review. |
-| 029 C1 CRITICAL / U1 HIGH | Q7 shortage refusal (409 MATERIAL_RESERVATION_SHORTAGE), Q8 whole disposition on first partial refund and salon completion then eligible refund remain PM interim option 1 | Require three dated owner cards. Reconcile AC-049 and AC-090 before implementation. |
-| 030 C12 / C14 CRITICAL | Finding 12 invalidation versus blocking mapping edits and Finding 14 replacement returns versus linked undo remain PM interim | Require two owner cards, revised contracts and analysis. |
+| 031 T001 | Walid, 2026-12-26. **031 — D1 (Vehicle deposits): Option 1.** Accept verified cash/bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account; require verified cash with an open shift or confirmed bank collection. Financing terms alone never settle debt. **031 — D2 (Interrupted online commitments after full block lift): Option 2 (NON-DEFAULT).** Resume interrupted online commitments automatically after fresh credit/eligibility checks without separate manual review. Offline `6.8-Q7` review remains mandatory. **031 — D3 (Public/display block reasons on cashier screen): Option 1.** Allow only `contact_management` and `payment_review`. Never reveal private notes or overdue amounts. | Rerun `/speckit-analyze` before 031 T011–T034 for D2 Option 2. |
+| 029 C1 CRITICAL / U1 HIGH | Walid, 2026-12-26. **029 — Q7 Shortage (Material shortage at appointment confirmation): Option 2 (NON-DEFAULT).** Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing). **029 — Q8 Partial Refund (Unrecovered cost reclassification 5100 to 5500): Option 1.** Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate reclassification on subsequent refunds. **029 — Salon Interruption (Service stopped after `arrived`): Option 3 (NON-DEFAULT).** Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027. | Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` before implementing 029’s two non-default choices. |
+| 030 C12 / C14 CRITICAL | Walid, 2026-12-26. **030 — Finding C12 (Mapping edit while price list published): Option 1.** Allow unit/factor edits, automatically invalidate affected published price-list rows, and fall back to Q5 pricing for new sales until republication. Preserve already accepted invoices and offline snapshots. **030 — Finding C14 (Exchange correction): Option 1.** Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal. | Confirm with a final `/speckit-analyze` pass before implementation and retain 006 alignment. |
 | 019 and numbering | Assumed discriminator, provisional number or stale snapshot | PM verifies actual service_charge/lineKind, 006 alignment, queue and predecessor. |
 | False closure | Overlapping runs, missing reviews, stale checks or draft journeys | Lead ties every claim to revision, reviewer and proof. Ops verifies deployment read-only. |
 
@@ -138,4 +138,4 @@ The lead prepares briefs and owns gates, diff acceptance, commits and PRs. The P
 | Separate 031 standalone and combined checkpoints | Protect independent remediation while stock and service contracts land. | A single early pass cannot test future dependencies. |
 | Manual template resolution for this documentation package | Explicit brief directs use of repository templates on Windows without WSL setup. No presets or extension hooks exist. | Script-driven setup could cross the assigned write boundary. |
 
-No constitutional exception is requested. Pending owner cards block affected final plan approval and execution under VII.
+No constitutional exception is requested. The required analysis refresh and remaining external gates block affected execution under VII.

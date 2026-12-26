@@ -30,7 +30,7 @@ Route each fulfilment to its saved source. Production exchanges raw inventory fo
 | IV. Migrations | PM assigns NNNN | Pass by design. Additive schema, monotonic journal, automatic transaction, no manual data work |
 | V. UI | Arabic RTL and English LTR | Pass by design. Both languages, four widths, translation catalogues, ui-sdk and independent field grants |
 | VI. Safety | No production access needed | Pass by design. No secrets, production operations or live database tests |
-| VII. Delivery | Eight original owner answers preserved | Blocked by the [follow-up cards](spec.md#decision-boundary). Review the conditional design after recorded decisions and repeat analysis before implementation. Keep independent heavy review. |
+| VII. Delivery | Eight original owner answers preserved; Walid approved Q7 Shortage Option 2 (NON-DEFAULT), Q8 Partial Refund Option 1, and Salon Interruption Option 3 (NON-DEFAULT) on 2026-12-26 | Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` for Q7 Shortage Option 2 and Salon Interruption Option 3 before implementation. Keep independent heavy review. |
 
 ## Project Structure
 
@@ -94,5 +94,7 @@ Guard recipe and item writes as well as method changes, pin demand revisions and
 - Run [tasks](tasks.md) and the four constitution gates before heavy review. Follow [PIPELINE](../../docs/pospay/PIPELINE.md) for plan critique, separate code and test authors, independent reviewer, debate and bot review. Implementers never commit. Lead commits only to the pospay workflow. PM coordinates migration number and merge. No production writes or deployment authority. Ops owns the read-only post-merge check.
 
 ## Complexity Tracking
+
+Walid’s [2026-12-26 decisions](spec.md#decision-boundary) approve partial reservation with shortage alerts (Q7 Shortage Option 2), one disposition at the first linked quantity refund (Q8 Partial Refund Option 1), and direct salon cancellation after arrival with full hold release and later manual waste logging (Salon Interruption Option 3). Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` for Q7 Shortage Option 2 and Salon Interruption Option 3 before implementation.
 
 No exception requested. The design remains a draft while Constitution VII is open.

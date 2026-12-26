@@ -2,10 +2,10 @@
 
 **Feature Branch**: `docs/inventory-phase6-e2e-specs`  
 **Created**: 2026-12-23  
-**Status: Draft — Pending Owner Decision Cards & Approval**  
+**Status: Owner decisions recorded (2026-12-26); analysis refresh and external execution gates remain open.**
 **Input**: Recover unit and customer work, complete stations 6.1–6.8, then reconcile shared operations, bilingual journeys and handoff in Track 9.
 
-Constitution Principle VII keeps this draft open until the owner signs off on eight decisions. These are 031 D1–D3 (vehicle deposits, interrupted commitments, public reasons), 029 Q7 shortage, Q8 partial refund and salon interruption, and 030 C12 and C14 (mapping edits and exchange corrections). Interim PM options confer no owner approval. Record dated owner cards and recheck affected requirements before plan approval or execution.
+Walid approved all eight Phase 6 cards on 2026-12-26. The non-default choices are 031 D2 Option 2, 029 Q7 Shortage Option 2, and 029 Salon Interruption Option 3. Rerun `/speckit-analyze` before 031 T011–T034 for D2 Option 2. Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` before implementing 029’s two non-default choices. 018 T067 remains frozen at owner gate G3; dependency, review and QA gates still apply.
 
 The business needs one answer to three questions at every counter. What can I promise, what did it cost, and what does this customer owe? The eight existing specifications retain their detailed acceptance rules. This specification connects them and defines the evidence needed to claim closure.
 
@@ -108,7 +108,7 @@ As a production manager or technician, I need actual use distinguished from rese
 **Acceptance Scenarios**:
 
 1. **Given** one warehouse and a ready-stock item, **When** a run is approved, **Then** issue all inputs and receive good output together. Allocate actual material cost over good yield. Selling it issues finished goods only. Refuse reversal after any output is unavailable.
-2. **Given** a confirmed appointment, **When** cancelled before use, **Then** release holds. On completion issue actual use once with reasons for changes and no automatic extra charge. On eligible disposition restore recovered goods only and reclassify unrecovered cost from 5100 to 5500.
+2. **Given** an appointment with insufficient eligible materials, **When** confirmed, **Then** reserve only available stock and record a pending shortage deficit alert for manager replenishment before execution (Q7 Shortage Option 2). Authorised direct salon cancellation through `arrived` releases 100% of the hold by default; log actual waste later via 027 (Salon Interruption Option 3). Completion requires eligible physical supply and issues actual use once, with reasons for changes and no automatic extra charge. The first eligible linked quantity refund resolves disposition once: restore only recovered material and reclassify unrecovered cost from 5100 to 5500 (Q8 Partial Refund Option 1).
 
 ### User Story 8 - US8 Sell and exchange priced variants in 6.7 (Priority: P2)
 
@@ -184,7 +184,7 @@ As a branch trainer, I need to reproduce the same sale, balances and refusals in
 - **FR-019** Accountants MUST trace warehouse and item costs from activation through issue, deficit, settlement and return without repricing history.
 - **FR-020** Monetary corrections MUST remain separate from physical rounding. Supplier returns MUST respect remaining original layers.
 - **FR-021** Production MUST use one consumption method per item and one atomic warehouse run with full eligible reversal only.
-- **FR-022** Service teams MUST reserve on confirmation, release unused holds, consume once at completion and account for recovery without double deduction.
+- **FR-022** Service teams MUST reserve only eligible available stock on confirmation, alert managers to any pending deficit before execution, release all held materials by default on direct salon cancellation through `arrived` (manual waste later via 027), consume once at completion subject to physical availability, and resolve recovery once without double deduction.
 - **FR-023** Retailers MUST group existing products without pooling stock and resolve member and general scans unambiguously.
 - **FR-024** Only authorized publishers MUST release scoped prices with recorded below-cost clearance. Existing accepted prices MUST survive publication.
 - **FR-025** Exchanges MUST preserve original and replacement terms, tax and commission and settle only the difference.
@@ -212,13 +212,28 @@ As a branch trainer, I need to reproduce the same sale, balances and refusals in
 | 026 | Q1 A earliest expiry with permissioned override, Q2 A mandatory date and next-day refusal, Q3 owner legacy fallback. |
 | 027 | 2026-12-19 Q1–Q7 include 5500, full correction, kitchen choice and retained expense, shift then branch default warehouse, original warehouse for deficit returns and restricted cost. |
 | 028 | 2026-12-19 Q1–Q4 preserve current-period true-up, front restock, remaining original supplier entitlement and separate monetary settlement. |
-| 029 | 2026-12-19 6.6-Q1–Q8 preserve item method, one approval, actual yield, single warehouse, full recovery, reasoned defaults, confirmation hold and recovery-only returns. |
-| 030 | 2026-12-19 Q1–Q8 preserve independent products, existing identities, scan choice, specificity then channel/branch/order type, exact unit then general unit then base conversion, accepted price, publication authority and exchange difference. |
-| 031 | Owner R3 on 2026-12-14 and 6.8-Q1–Q8 on 2026-12-19 govern exposure, changes, blocks, disclosure, settlement, offline and tags. Retain PM P1–P4 of 2026-12-19 for permissions, notice proof, full remaining commitments and online paid trade. |
+| 029 | 2026-12-19 6.6-Q1–Q8 preserve item method, one approval, actual yield, single warehouse, full recovery, reasoned defaults, confirmation hold and recovery-only returns. Follow-up cards approved by Walid on 2026-12-26 (Q7 Shortage Option 2, Q8 Partial Refund Option 1, Salon Interruption Option 3). |
+| 030 | 2026-12-19 Q1–Q8 preserve independent products, existing identities, scan choice, specificity then channel/branch/order type, exact unit then general unit then base conversion, accepted price, publication authority and exchange difference. Findings C12 and C14 approved by Walid on 2026-12-26 (Option 1 for each). |
+| 031 | Owner R3 on 2026-12-14 and 6.8-Q1–Q8 on 2026-12-19 govern exposure, changes, blocks, disclosure, settlement, offline and tags. Retain PM P1–P4 of 2026-12-19 for permissions, notice proof, full remaining commitments and online paid trade. D1/D3 Option 1 and D2 Option 2 (NON-DEFAULT) approved by Walid on 2026-12-26. |
+
+### Session 2026-12-26 — Owner Decisions (8 Phase 6 Cards)
+
+Owner: Walid.
+
+| Card | Approved choice | Binding outcome |
+| --- | --- | --- |
+| 031 — D1 (Vehicle deposits) | **Option 1** | Accept verified cash/bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account; require verified cash with an open shift or confirmed bank collection. Financing terms alone never settle debt. |
+| 031 — D2 (Interrupted online commitments after full block lift) | **Option 2 (NON-DEFAULT)** | Resume interrupted online commitments automatically after fresh credit/eligibility checks without separate manual review. Offline `6.8-Q7` review remains mandatory. |
+| 031 — D3 (Public/display block reasons on cashier screen) | **Option 1** | Allow only `contact_management` and `payment_review`. Never reveal private notes or overdue amounts. |
+| 029 — Q7 Shortage (Material shortage at appointment confirmation) | **Option 2 (NON-DEFAULT)** | Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing). |
+| 029 — Q8 Partial Refund (Unrecovered cost reclassification 5100 to 5500) | **Option 1** | Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate reclassification on subsequent refunds. |
+| 029 — Salon Interruption (Service stopped after `arrived`) | **Option 3 (NON-DEFAULT)** | Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027. |
+| 030 — Finding C12 (Mapping edit while price list published) | **Option 1** | Allow unit/factor edits, automatically invalidate affected published price-list rows, and fall back to Q5 pricing for new sales until republication. Preserve already accepted invoices and offline snapshots. |
+| 030 — Finding C14 (Exchange correction) | **Option 1** | Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal. |
 
 ### Owner Decision Gates & External Blockers
 
-These are pre-execution conditions. Interim proposals confer no authority. Record dated decisions and recheck affected acceptance rules before work proceeds.
+The eight owner cards are closed. These are the remaining pre-execution conditions.
 
 | Gate | Required release evidence |
 | --- | --- |
@@ -226,9 +241,9 @@ These are pre-execution conditions. Interim proposals confer no authority. Recor
 | PM70 | Accounting and payments must prove original posting and reversal independently of physical void. |
 | 018 T051 | Owner authorization to prove competing receipts and invoices are handled safely on an isolated throwaway local database before accepting the correction. |
 | Layaway cash and outstanding supplier balances | Leads must reconcile outstanding changes with landed protections before altering shared behavior. |
-| 031 T001 | Owner provenance and confirmation for D1 vehicle deposits, D2 interrupted commitments and D3 display reasons. Reassess before standalone approval. |
-| 029 | Owner cards for Q7 shortage, Q8 partial refund and salon interruption remain open. |
-| 030 | Owner confirmation for findings 12 and 14 on mapping changes and exchange correction remains open. Align offline terms with 006. |
+| 031 T001 | Owner-approved by Walid on 2026-12-26. Rerun `/speckit-analyze` before 031 T011–T034 for D2 Option 2. |
+| 029 | Owner-approved by Walid on 2026-12-26 (Q7 Shortage Option 2, Q8 Partial Refund Option 1, Salon Interruption Option 3). Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` before implementing 029’s two non-default choices. |
+| 030 | Owner-approved by Walid on 2026-12-26 (Findings C12 and C14 Option 1). Confirm with a final `/speckit-analyze` pass before implementation and align offline terms with 006. |
 | 019 | Verify actual service-charge separation before affected 029, 030 and full 031 integration. |
 | Change order | The PM assigns final sequential schema-change numbers in merge order. Retire the provisional customer number. Respect conditional priority for 019 then 032. |
 
@@ -239,7 +254,7 @@ These are pre-execution conditions. Interim proposals confer no authority. Recor
 - **SC-001** Both competing purchase cases yield one winner each and exactly 240 pcs and 60.000 KWD overall.
 - **SC-002** All US1 availability, layaway, conversion, reversal and statement examples reconcile to the piece and fils with zero duplicate issues.
 - **SC-003** Every tested over-limit, unauthorized, duplicate and blocked transaction leaves zero unintended charges, disclosures or stock changes.
-- **SC-004** Each eligible offline completion posts once with one required alert. All interrupted cases reach the authorized review outcome.
+- **SC-004** Each eligible offline completion posts once with one required alert. Interrupted online commitments resume automatically after fresh credit/eligibility checks once the full block lifts without separate manual review (D2 Option 2), while all unfinished disconnected offline 6.8-Q7 cases reach their authorized manual review outcome.
 - **SC-005** Every authoritative movement reconciles in sequence with zero unexplained difference, including exactly 0.008 KWD on the carton example.
 - **SC-006** No expired known lot is issued after its local cutoff. All unknown fallback picks show the warning.
 - **SC-007** All tested waste, return, production and service cases reconcile to original quantities and costs with zero duplicate deductions.

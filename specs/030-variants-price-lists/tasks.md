@@ -2,7 +2,7 @@
 
 **Input**: [spec](spec.md), [plan](plan.md), [data model](data-model.md), [catalogue](contracts/catalogue.md) and [checkout](contracts/checkout.md).
 
-**Prerequisites**: Findings 12 and 14 each use **PM interim pick, PENDING OWNER CONFIRMATION**. Resolve both before implementation. PM-coordinated integration with 018, 025–028 and restaurant 019. Every checkbox below is future work. The documentation pass runs no product tests.
+**Prerequisites**: Findings C12 and C14: **Owner-approved (Walid), 2026-12-26 — Option 1** for each. Confirm both in a final `/speckit-analyze` pass before implementation. PM-coordinated integration with 018, 025–028 and restaurant 019. Every checkbox below is future work. The documentation pass runs no product tests.
 
 ## Format and paths
 
@@ -10,7 +10,7 @@ Use repository-root paths. [P] means work in separate files after preceding depe
 
 ## Phase 1 — Setup
 
-- [ ] T001 Confirm the 018, 025–028 integration heads and 019 migration 0184 with the PM in `specs/030-variants-price-lists/plan.md`. Agree the restaurant lead's sole ownership of `src/app/api/sales/route.ts` and secure the heavy plan critique. Read relevant installed Next.js guides and ui-sdk instructions before implementation. Record the owner answers for 12 and 14 separately from Q1–Q8, reconcile all drafts, rerun analysis and verify upstream 5910 availability.
+- [ ] T001 Confirm the 018, 025–028 integration heads and 019 migration 0184 with the PM in `specs/030-variants-price-lists/plan.md`. Agree the restaurant lead's sole ownership of `src/app/api/sales/route.ts` and secure the heavy plan critique. Read relevant installed Next.js guides and ui-sdk instructions before implementation. Verify the dated C12/C14 approvals separately from Q1–Q8, reconcile all artifacts, run final `/speckit-analyze` confirmation and verify upstream 5910 availability.
 - [ ] T002 Create two-tenant, two-branch fixtures in `src/lib/pricing/__tests__/fixtures.ts` for actual stock, units, expiring lots, FIFO layers, sales profiles, permissions, shifts, postings and source documents. Seed both ordinary and restricted actors.
 
 ## Phase 2 — Foundational work

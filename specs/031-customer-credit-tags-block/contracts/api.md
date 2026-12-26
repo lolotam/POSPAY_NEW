@@ -1,6 +1,6 @@
 # Station 6.8 HTTP and POS contracts
 
-All paths start at `/api`. Apply [P1–P4 and provisional D1–D3](../spec.md#decision-record--2026-12-19). Existing successes, authorization, tender, idempotency and stock error envelopes remain in force unless a customer decision below applies. Validate the session, action permission and scoped references before revealing policy. Use the existing localized catalogue and preserve stable `code` (including `issue.code` where used), offline allocation `error` and sync result `reason`. All financial responses are private, no-store.
+All paths start at `/api`. Apply [P1–P4 and owner-approved D1–D3 (2026-12-26)](../spec.md#decision-record--2026-12-19). Existing successes, authorization, tender, idempotency and stock error envelopes remain in force unless a customer decision below applies. Validate the session, action permission and scoped references before revealing policy. Use the existing localized catalogue and preserve stable `code` (including `issue.code` where used), offline allocation `error` and sync result `reason`. All financial responses are private, no-store.
 
 ## Customer maintenance and quote
 
@@ -78,17 +78,17 @@ For every mutation of an existing sales/work source, including direct POS billin
 
 ## Review matrix
 
-Check named creation, attachment, edits, promotion, conversion, resume and fulfillment at the actual writer. This includes zero-price creation. D2 covers an existing source that crossed a full block. A new full-block attempt gets CUSTOMER_FULLY_BLOCKED. Online credit-only alone never creates a review. Q7 independently covers unfinished disconnected activity under either block.
+Check creation, attachment, edits, promotion, conversion, resume and fulfillment at the actual writer, including zero-price creation. An active full block refuses creation and progression of online sources (`409 CUSTOMER_FULLY_BLOCKED`); preserve authorized settlement, cancellation, forfeiture and due refunds. Once the block lifts, interrupted online sources resume automatically after fresh credit/eligibility checks without separate manual review (D2 Option 2). Online credit-only alone does not prevent eligible fully paid fulfillment.
 
-| Source kind for review | Writers and terminal alternative |
+| Online source kind | Writers and terminal alternative |
 |---|---|
 | sales-orders, work-orders | Order routes above, invoice adapters and appointment conversion. Cancel through authorized order workflow. |
-| restaurant-orders, held-sales | Creation, edit, resume, split and checkout. Use authorized cancel or discard and preserve decision before removal. |
+| restaurant-orders, held-sales | Creation, edit, resume, split and checkout. Use authorized cancel or discard and preserve terminal evidence before removal. |
 | appointments, service-appointments, reservations | Booking, reschedule, conversion, service checkout and restaurant seating. Cancel through scoped booking flow. |
-| waitlist | `/service-appointments/waitlist` and `/[entryId]/promote` beneath it. Existing withdrawal ends review. |
-| layaways | Creation and completion above. Authorized cancellation or forfeiture ends review. |
+| waitlist | `/service-appointments/waitlist` and `/[entryId]/promote` beneath it. Use existing authorized withdrawal. |
+| layaways | Creation and completion above. Use authorized cancellation or forfeiture. |
 
-Expose pending event version, source revision and allowed actions only on scoped source detail. POST `/customer-credit-reviews/[kind]/[id]` for every listed kind takes expectedSourceRevision, expectedPolicyVersion, eventVersion, reason, UUID Idempotency-Key and decision resume. Require fresh manageCustomerCredit plus scoped source authority. Use [decision lifecycle](transactions.md#review-lifecycle). Return 200 with resulting revision and cursor. A cancel decision goes through the existing authorized terminal operation and records its reason, event and identity there. Keep offline reviews under `/pos/offline/reviews` with their additional evidence and reviewer checks.
+The interim online `POST /customer-credit-reviews/[kind]/[id]` is superseded and is not required for online sources. Unfinished disconnected work still requires mandatory Q7 review (`CUSTOMER_BLOCK_REVIEW`) via `/pos/offline/reviews`, with existing evidence and reviewer checks.
 
 ## Offline boundary
 
@@ -98,7 +98,7 @@ Expose pending event version, source revision and allowed actions only on scoped
 
 ## Stable refusal matrix
 
-For valid authenticated requests, check scope and action permission first, then authorized replay, state/version, pending review, full block, credit-only block, then arithmetic. Validation happens before writes. Adapter-specific precedence above governs allocation, admission and missing buyers. Continue to honor existing stronger route failures.
+For valid authenticated requests, check scope and action permission first, then authorized replay, state/version, pending offline Q7 review where applicable, full block, credit-only block, then arithmetic. Validation happens before writes. Adapter-specific precedence above governs allocation, admission and missing buyers. Continue to honor existing stronger route failures.
 
 | HTTP | Code | Condition |
 |---|---|---|
@@ -111,9 +111,9 @@ For valid authenticated requests, check scope and action permission first, then 
 | 404 | `CUSTOMER_REFERENCE_NOT_FOUND` | Missing, foreign or inaccessible customer, source or tag on station interfaces |
 | 409 | `CUSTOMER_POLICY_STALE` | Version conflict on a new policy request |
 | 409 | `CUSTOMER_REQUEST_CONFLICT` | Reused station request key with different content |
-| 409 | `CUSTOMER_FULLY_BLOCKED` | New trade under full block |
+| 409 | `CUSTOMER_FULLY_BLOCKED` | New trade or online source progression/completion under active full block |
 | 409 | `CUSTOMER_CREDIT_BLOCKED` | New receivable, new or increased hold or new allowance under credit-only block |
-| 409 | `CUSTOMER_BLOCK_REVIEW` | Attempt to progress unfinished work affected by a block |
+| 409 | `CUSTOMER_BLOCK_REVIEW` | Attempt to progress unfinished disconnected work requiring Q7 review |
 | 409 | `CREDIT_LIMIT_EXCEEDED` | Insufficient capacity, including incompatible reserved currency or ineligible unlimited offline assignment |
 | 409 | `CUSTOMER_TAG_EXISTS` | Duplicate normalized company tag |
 | 409 | `CREDIT_MISMATCH` | Invalid allocation admission only. Admitted settlement failures use the offline admission and application rules |

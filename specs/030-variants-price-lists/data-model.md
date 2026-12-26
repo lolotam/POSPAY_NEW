@@ -56,7 +56,7 @@ Use restrictive references for historical evidence. Archive referenced records t
 
 A draft is immutable in content. Save corrections as another draft. Under the scope lock, compare both predecessor and generation including the empty state, retire any predecessor and activate the draft together. Withdrawal checks the current generation and named active revision. Update the permanent scope and append the event atomically. An absent scope reads as generation zero under the same advisory key until first insert.
 
-**Finding 12 — PM interim pick, PENDING OWNER CONFIRMATION.** A mapping mismatch excludes that row from future ranking without editing the revision or its generation. An old draft cannot be approved. Require fresh mapping validation, cost review and new publication for reinstatement. Other rows remain eligible. Retired rows stay readable through historical links. A partial unique index for active scopes uses tenant plus all three dimensions with nulls equal, including the all-wildcard case. Enforce one row per revision/item/mapping and a composite item/mapping FK. Index tenant/item/mapping/revision for batched reads. A changing price requires a new revision. No start-date scheduler.
+**Finding 12 — Owner-approved (Walid), 2026-12-26 — Option 1.** A mapping mismatch excludes that row from future ranking without editing the revision or its generation. An old draft cannot be approved. Require fresh mapping validation, cost review and new publication for reinstatement. Other rows remain eligible. Retired rows stay readable through historical links. A partial unique index for active scopes uses tenant plus all three dimensions with nulls equal, including the all-wildcard case. Enforce one row per revision/item/mapping and a composite item/mapping FK. Index tenant/item/mapping/revision for batched reads. A changing price requires a new revision. No start-date scheduler.
 
 ## Accepted lines and fulfillment
 
@@ -103,7 +103,7 @@ Transfer ownership to a hold/order atomically, retaining provenance. On resume o
 
 Serialize by root across ordinary returns, exchange chains and competing payment reversals. Append immutable slices only. At first use account for prior refunds against original applied rights once. At every depth unspent grants plus terminal consumption equal the root ceiling. A transfer never creates new money. Enforce totals per document and per method at commit. Keep external receipt rows separate from transferred grants to prevent double counting. Never infer inherited rights from the difference or sale header.
 
-**Finding 14 — PM interim pick, PENDING OWNER CONFIRMATION.** Both linked documents and their settlement are permanent. No standalone void, payment cancellation that breaks the funding chain or pair undo. Subsequent returns consume replacement grants and replacement historical issue evidence.
+**Finding 14 — Owner-approved (Walid), 2026-12-26 — Option 1.** Both linked documents and their settlement are permanent. No standalone void, payment cancellation that breaks the funding chain or pair undo. Subsequent returns consume replacement grants and replacement historical issue evidence.
 
 Only committed pairs are visible. Reserve the command key under transaction lock, then insert the link with both documents. Preserve internal application of credit and original tender attribution in existing settlement records. Keep two tax, commission, stock and cost histories. Replays project the same pair without consuming more entitlement. No new stock key, account, service discriminator or money engine.
 

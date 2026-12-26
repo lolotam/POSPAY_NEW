@@ -240,7 +240,7 @@ The following existing choices are correct and should be retained:
 
 ## Resolution
 
-Rework of 2026-12-19. Original critique and numbering above are preserved. Locations below use the revised task IDs. “Resolved” describes the specification only. Findings 12 and 14 have complete draft behavior and remain open for owner confirmation under Constitution VII.
+Rework of 2026-12-19. Original critique and numbering above are preserved. Locations below use the revised task IDs. “Resolved” describes the specification only. Findings 12 and 14: Owner-approved (Walid), 2026-12-26 — Option 1 for each. A final `/speckit-analyze` confirmation remains required under Constitution VII before implementation.
 
 | Finding | Disposition | Fix location | Test and implementation tasks |
 | --- | --- | --- | --- |
@@ -255,9 +255,9 @@ Rework of 2026-12-19. Original critique and numbering above are preserved. Locat
 | 9 · High · Retry statuses | Resolved | [Replay table](contracts/checkout.md#command-identity-and-replay), AC-FR-013.4 and AC-FR-019.1/6 separate HTTP 422, stock 409 and pending 503. | T029, T040, T034, T041 |
 | 10 · High · Durable commands | Resolved | [Command fields](data-model.md#accepted-lines-and-fulfillment), replay table, AC-FR-013.4 cover cleanup and revocation. | T029, T007, T034–T035 |
 | 11 · High · Offline client | Resolved | [Offline](contracts/checkout.md#offline), AC-FR-015.3 cover picker, ordered 409 and restart. | T031, T037 |
-| 12 · High · Mapping edits | PM interim pick, PENDING OWNER CONFIRMATION | [Transition guards](contracts/catalogue.md#transition-guards), Mapping.saleRevision, Price.mappingEvidence, AC-FR-006.4 exclude changed rows until republication. | T017, T044, T006, T020, T022, T026 |
+| 12 · High · Mapping edits | Owner-approved (Walid), 2026-12-26 — Option 1 | [Transition guards](contracts/catalogue.md#transition-guards), Mapping.saleRevision, Price.mappingEvidence, AC-FR-006.4 exclude changed rows until republication. | T017, T044, T006, T020, T022, T026 |
 | 13 · High · Cost basis | Resolved | [Below-cost sale](contracts/catalogue.md#below-cost-sale), Event.evidence, AC-FR-007.4–5 cover tax, FIFO coverage, zero and corrections. | T018, T021, T036 |
-| 14 · High · Exchange reversal | PM interim pick, PENDING OWNER CONFIRMATION | [Exchange corrections](contracts/checkout.md#exchange-corrections), AC-FR-018.4 protect both documents and permit subsequent returns. | T039, T041–T042 |
+| 14 · High · Exchange reversal | Owner-approved (Walid), 2026-12-26 — Option 1 | [Exchange corrections](contracts/checkout.md#exchange-corrections), AC-FR-018.4 protect both documents and permit subsequent returns. | T039, T041–T042 |
 | 15 · High · Return waste | Resolved | [Return accounting](contracts/checkout.md#returns-and-linked-exchange), AC-FR-017.3–4 separate measured loss, ordinary legs and 5910. | T038, T041 |
 | 16 · Medium · Product eligibility | Resolved | [Products](data-model.md#products-and-selling-contexts), AC-FR-001.2 cover gift cards and both sides of recipe association. | T012, T014–T015, T020, T041–T042 |
 | 17 · Medium · Opening fields | Resolved | [Strict sibling input](contracts/catalogue.md#operations), AC-FR-002.3 reject nested stock evidence atomically. | T012, T014 |

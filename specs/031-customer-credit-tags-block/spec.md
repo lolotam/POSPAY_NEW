@@ -1,6 +1,6 @@
 # Feature Specification: Station 6.8 — Customer credit limits, tags and blocks
 
-**Feature Branch** `inv/6.8-customers-spec` · **Created** 2026-12-19 · **Status** Provisional pending D1–D3
+**Feature Branch** `inv/6.8-customers-spec` · **Created** 2026-12-19 · **Status** Owner-Decided (D1–D3 approved 2026-12-26; D2 Option 2 requires /speckit-analyze re-check before 031 T011–T034)
 **Input** Company-wide customer controls for all six business types. Source: `F:/Dev/Temp/pospay-handoffs/owner-questions/inventory-pack.md`, section 6.8, including the examples. This station extends [R3](../014-payments-r1-r3/spec.md) and the existing offline reservations.
 
 ## Clarifications
@@ -22,9 +22,15 @@
 | 6.8-Q7 | 1 | Honor a completed sale covered by a valid allowance before the device received the block. Post once, alert management and hold unfinished orders for review at sync. |
 | 6.8-Q8 | 1 | Management creates tags. Authorized staff link multiple tags for classification and search only. Start existing customers untagged. Preserve type, loyalty, permissions and pricing. |
 
+### Session 2026-12-26 — Owner Approval (D1–D3)
+
+- **D1 — Option 1:** Accept verified cash (open shift) or confirmed bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account. Financing terms alone never settle debt.
+- **D2 — Option 2 (NON-DEFAULT):** Resume interrupted online commitments automatically after fresh credit/eligibility checks once the full block lifts, without separate manual review. Unfinished disconnected work still requires mandatory `6.8-Q7` review.
+- **D3 — Option 1:** Allow only `contact_management` and `payment_review` on the cashier screen. Never reveal private notes or overdue amounts.
+
 ## Decision record — 2026-12-19
 
-The Clarifications above remain authoritative. These drafting decisions govern every artifact below. The plan stays provisional under constitution VII until the owner answers the pending cards. No interim rule grants implementation approval.
+The clarification history is preserved above. P1–P4 remain in force; the dated owner decisions below supersede the interim D1–D3 draft. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.
 
 | ID | Authority and date | Rule and basis |
 |---|---|---|
@@ -32,9 +38,9 @@ The Clarifications above remain authoritative. These drafting decisions govern e
 | P2 | PM, 2026-12-19 | Record signed receipt boundaries outside action numbering and authenticate the complete dependency chain. Preserve reconciliation counts and Q7 receipt timing. |
 | P3 | PM, 2026-12-19 | Neither order type has payment allocation at confirmation. Reserve the entire remaining price. Use 018 cumulative shares and durable operation evidence at billing. R3 permits ordinary null-limit debt even with outstanding reservations. |
 | P4 | PM, 2026-12-19 | Apply Q4 directly to online credit-only trade, including fully paid open orders. Only disconnected unfinished work requires Q7 review under that block. |
-| D1 | PM interim pick option 1, pending owner card 2026-12-19 | Allow vehicle deposits through validated cash or verified bank collection and retain the unpaid balance on the named buyer until allocated settlement. Financing terms alone never settle debt. |
-| D2 | PM interim pick option 1, pending owner card 2026-12-19 | Require explicit review before resuming online commitments interrupted by a full block even after it lifts. Preserve settlement and cancellation throughout. |
-| D3 | PM interim pick option 1, pending owner card 2026-12-19 | Approve only `contact_management` and `payment_review` as manager-selected public reason codes under Q5. |
+| D1 | Owner (Walid), 2026-12-26 — Option 1 | Accept verified cash (open shift) or confirmed bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account. Financing terms alone never settle debt. |
+| D2 | Owner (Walid), 2026-12-26 — Option 2 (NON-DEFAULT) | Resume interrupted online commitments automatically after fresh credit/eligibility checks once the full block lifts, without separate manual review. Unfinished disconnected work still requires mandatory `6.8-Q7` review. |
+| D3 | Owner (Walid), 2026-12-26 — Option 1 | Allow only `contact_management` and `payment_review` on the cashier screen. Never reveal private notes or overdue amounts. |
 
 ## Requirements
 
@@ -55,7 +61,7 @@ Each rule has independent acceptance criteria under its story. [HTTP](contracts/
 - **FR-011** The system MUST warn on cuts below exposure, preserve allocated balances and reversals, and stop additional debt until eligible.
 - **FR-012** The system MUST apply both block levels company-wide to every new trade and booking path. Keep eligible online paid trade available under credit-only.
 - **FR-013** The system MUST show cashiers safe current company totals, a separate wallet balance, approved reason and additional amount to collect. Recheck on submission.
-- **FR-014** The system MUST require an explicit authorized transition to change or release a block. Track intervening restrictions and resolve interrupted online sources once per applicable event (D2).
+- **FR-014** The system MUST require an explicit authorized transition to change or release a block. Once a full block lifts, interrupted online commitments resume automatically after fresh credit/eligibility checks without separate manual review (D2 Option 2). Unfinished disconnected offline Q7 work still requires mandatory manual review (FR-021).
 - **FR-015** The system MUST bind every reference to tenant and scope. Limit cross-branch access to a bounded aggregate with guaranteed restoration.
 - **FR-016** The system MUST preserve authorized collections and refunds under either block with shift, allocation, tender, advance and posting controls intact.
 - **FR-017** The system MUST restore linked return quantities and original cost once, retaining batch restrictions and remaining entitlement.
@@ -70,7 +76,7 @@ Each rule has independent acceptance criteria under its story. [HTTP](contracts/
 
 ### Key Entities
 
-The customer owns policy and immutable events. Sales and work orders carry holds. Operation receipts preserve fulfillment and void evidence. Source reviews track decisions against policy versions. Invoice allocations, device reservations, notices and finalized actions determine exposure and replay. Company tags link many-to-many.
+The customer owns policy and immutable events. Sales and work orders carry holds. Operation receipts preserve fulfillment and void evidence. Offline Q7 reviews track decisions against policy versions. Invoice allocations, device reservations, notices and finalized actions determine exposure and replay. Company tags link many-to-many.
 
 ## User Scenarios & Testing
 
@@ -116,7 +122,7 @@ As an order clerk I need a confirmed commitment to count before billing.
 | FR-007 | AC-07a | Limit 90.000, debt 60.000, sales hold 30.000 for three equal pieces, stock 8, cost 3.000 each | Invoice one then two unpaid | Debt 70.000 then 90.000, hold 20.000 then 0.000, stock 7 then 5. Each fifo_fulfilment debits COGS and credits Inventory 3.000 then 6.000. Collection adds no cost. |
 | FR-007 | AC-07b | Three 0.500 kg portions on one sales line total 10.000 KWD | Invoice singly and replay first operation immediately and after eight days with transient keys purged | Shares 3.333, 3.334, 3.333. Both retries return first invoice without another portion. Changed payload 409 CUSTOMER_REQUEST_CONFLICT, fresh key with old revision 409 CUSTOMER_SOURCE_STALE. |
 | FR-007 | AC-07c | Work hold 30.000, debt 60.000, limit 90.000, stock 8 | Bill three pieces unpaid through POS omitting buyer or dedicated route, including simultaneous attempts | One invoice on locked buyer, debt 90.000, hold 0.000, stock 5, competing new key 409 CUSTOMER_SOURCE_STALE. Conflicting POS buyer fails 409 CUSTOMER_SOURCE_MISMATCH before billing. |
-| FR-007 | AC-07d | First partial invoice in AC-07a before collection, debt 70.000, remaining hold 20.000 | Cut limit to 50.000, fully block, void invoice twice | Debt 60.000, hold 30.000, three reserved pieces, stock 8, available 0.000. Dr Inventory and Cr COGS 3.000 once. Block remains and resumed work needs review. |
+| FR-007 | AC-07d | First partial invoice in AC-07a before collection, debt 70.000, remaining hold 20.000 | Cut limit to 50.000, fully block, void invoice twice | Debt 60.000, hold 30.000, three reserved pieces, stock 8, available 0.000. Dr Inventory and Cr COGS 3.000 once. Block remains while full block is active; once lifted, resumed online work proceeds automatically after fresh credit/eligibility checks without separate manual review (D2 Option 2). |
 | FR-007 | AC-07e | AC-07a partial with remainder cancelled, or final live fulfillment with both unpaid invoices | Void the first 10.000 invoice | Cancelled source stays closed with hold 0.000 and no reservation. Live source reopens one piece, holds 10.000, debt 80.000. Each restores one physical piece once. |
 | FR-008 | AC-08a | Work hold 30.000 for three unissued pieces, debt 60.000, stock 8, limit just cut to 89.999 | Invoice 30.000 unpaid then resubmit under a new key with verified 0.001 cash | 409 CREDIT_LIMIT_EXCEEDED preserves hold, corrected submit consumes once, debt 89.999 and stock 5. |
 | FR-008 | AC-08b | Eligible three-piece invoice 30.000, hold 30.000, stock 8 | Fail stock persistence | 500 STOCK_POSTING_FAILED, hold 30.000, stock 8. |
@@ -142,13 +148,13 @@ As a credit manager I need accountable company controls. As a cashier I need the
 | FR-011 | AC-11a | Invoice 80.000, limit 100.000, unrelated advance 7.000 and standalone AR journal 4.000 | Cut to 50.000, allocate 30.000, reverse payment, attempt 0.001 debt, then settle 80.000 | Cut warns CREDIT_EXPOSURE_ABOVE_LIMIT. D moves 80.000 to 50.000 to 80.000. 409 CREDIT_LIMIT_EXCEEDED. D ends 0.000 and available 50.000. Neither unrelated entry affects D. |
 | FR-011 | AC-11b | Debt 80.000 above limit 50.000, active buyer, stock 6 | Sell two fully paid for 10.000 | Stock 4, debt 80.000, available 0.000. |
 | FR-012 | AC-12a | Named buyer in another branch, basket 12.000, stock 4 | Try cash, deferred trade and zero-priced booking or waitlist promotion under each block | Credit-only permits cash and 0.000 booking, refuses debt with 409 CUSTOMER_CREDIT_BLOCKED. Full refuses all new paths with 409 CUSTOMER_FULLY_BLOCKED. Only paid issue removes two. |
-| FR-012 | AC-12b | Online open order or layaway 12.000 fully prepaid where supported | Complete under credit-only, or create and complete under full using separate fixtures | Credit-only permits paid fulfillment once. Full refuses new creation with 409 CUSTOMER_FULLY_BLOCKED and holds existing completion with 409 CUSTOMER_BLOCK_REVIEW. Authorized existing installments, cancellation, forfeiture and due refunds remain available without issue. |
+| FR-012 | AC-12b | Online open order or layaway 12.000 fully prepaid where supported | Complete under credit-only, or attempt creation and completion while full, then explicitly lift the block using separate fixtures | Credit-only permits paid fulfillment once. While full, creation and progression/completion return 409 CUSTOMER_FULLY_BLOCKED. Authorized existing installments, cancellation, forfeiture and due refunds remain available without issue. Once lifted, existing online commitments resume automatically after fresh credit/eligibility checks without separate manual review (D2 Option 2). |
 | FR-013 | AC-13a | Debt 44.000, limit 50.000, wallet 9.000, work hold 2.000, offline 1.000 | Preview 15.000 then enter 5.000 cash | Cashier JSON and UI distinguish invoice debt 44.000, wallet 9.000 on separate wallet surface and available 3.000. Required total 12.000, additional 12.000 then 7.000. No writes. |
 | FR-013 | AC-13b | Same basket 15.000 and availability 3.000 | Preview validated redemption 9.000, applied deposit 4.000 or replacement of own 2.000 hold separately | Additional 3.000, 8.000 or 10.000 respectively. General availability remains 3.000. No double application. |
 | FR-013 | AC-13c | Debt 44.000, limit 50.000, no holds, basket 15.000, cash entered 5.000 | Preview active, credit-only with contact_management, active unlimited and full independently | Total/additional 9.000/4.000, 15.000/10.000, 0.000/0.000 or null/null. Show translated reason, active neutral, unlimited label or disabled checkout respectively. |
 | FR-013 | AC-13d | Active quote permits 6.000 credit on 15.000 | Another branch consumes 0.001, submit 9.000 cash | 409 CREDIT_LIMIT_EXCEEDED, refresh shows 0.001 additional. Older quote cannot replace it. |
 | FR-014 | AC-14a | Full block, debt 0.000 | Switch to credit-only, repeat identical status and code with new key, then explicitly release and sell for 5.000 cash | Two linked transitions, repeat 400 INVALID_CUSTOMER_POLICY, stale new edit 409 CUSTOMER_POLICY_STALE. Active clears reason, sale succeeds. |
-| FR-014 | AC-14b | Each open online source in review matrix worth 5.000 or booking 0.000 | Full block then release, attempt progress, review, edit and retry, then impose a second full block | 409 CUSTOMER_BLOCK_REVIEW until authorized resume. First version resolved once, edit cannot reopen it. Later version freezes again. Cancellation terminates review. |
+| FR-014 | AC-14b | Each open online source in the review matrix worth 5.000 or booking 0.000 | Attempt progression and cancellation while full in separate fixtures; explicitly lift to `active`, retry with sufficient or insufficient capacity, and test a second full block | While full, progression returns 409 CUSTOMER_FULLY_BLOCKED; authorized cancellation remains available. After lift, progression resumes automatically after fresh credit/eligibility checks without 409 CUSTOMER_BLOCK_REVIEW or separate manual review. A second full block returns 409 CUSTOMER_FULLY_BLOCKED; insufficient fresh capacity returns 409 CREDIT_LIMIT_EXCEEDED. Offline Q7 review remains distinct (AC-21a–c). |
 | FR-015 | AC-15a | Tenants A and B owe 44.000 and 8.000 | Use foreign customer, hidden source or tag on a station interface | 404 CUSTOMER_REFERENCE_NOT_FOUND, no metadata. Cashier summary, cache, logs, errors, exports and DOM contain no private reasons or branch detail. |
 | FR-015 | AC-15b | Limit 50.000, hidden sales hold 2.000, hidden work hold 3.000, combined debt 44.000, hidden allocation 1.000, foreign hold 8.000 | Restricted cashier previews, tries 0.001 deferred, then repeat with injected aggregate failure | Available 0.000, 409 CREDIT_LIMIT_EXCEEDED. Foreign 8.000 excluded. Subsequent scoped read sees no hidden documents after success or caught failure. Restoration failure aborts. |
 
@@ -210,7 +216,7 @@ As authorized staff I can classify and find customers without changing their com
 
 ### Edge Cases
 
-Never infer identity from names or eligibility from device time, a stale preview or a claimed payment. Hold accounting cannot itself issue goods. Reviews cannot override policy or payment controls. Apply D2 to full-block interruptions and Q7 to unfinished disconnected work. Preserve legitimate settlement and inverses independently.
+Never infer identity from names or eligibility from device time, a stale preview or a claimed payment. Hold accounting cannot itself issue goods. Reviews cannot override policy or payment controls. Resume interrupted online commitments automatically after fresh credit/eligibility checks once the full block lifts, without separate manual review. Unfinished disconnected work still requires mandatory `6.8-Q7` review. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034. Preserve legitimate settlement and inverses independently.
 
 ## Success Criteria
 
@@ -223,4 +229,4 @@ Never infer identity from names or eligibility from device time, a stale preview
 
 ## Constitution Check
 
-Apply principles I–VII of [constitution v1.1.1](../../.specify/memory/constitution.md). See the [provisional plan](plan.md) for implementation gates. Record dated owner answers to D1–D3 and repeat analysis before baselining the plan.
+Apply principles I–VII of [constitution v1.1.1](../../.specify/memory/constitution.md). See the [plan](plan.md) for implementation gates. Walid approved D1–D3 on 2026-12-26. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.

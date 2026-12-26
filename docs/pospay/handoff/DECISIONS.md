@@ -26,6 +26,23 @@ Use the [payroll owner record](../../../specs/032-salon-payroll/owner-questions.
 - Inventory: creation records physical demand without deducting or reserving it. Reconcile later completion with shared availability. Preserve the separate layaway payment changes. Resolve missing original accounting independently of quantity fixes.
 - Release: migration numbers are provisional until assigned in actual merge order. The PM coordinates shared files and makes a separate merge decision per candidate. Local-only experiments do not authorize deployment, production changes, deletion or a retry of a denied action.
 
+## Owner decisions · 2026-12-26 (Phase 6 — 031, 029, 030)
+
+Owner: Walid.
+
+| Card | Approved choice | Binding outcome |
+| --- | --- | --- |
+| 031 — D1 (Vehicle deposits) | **Option 1** | Accept verified cash/bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account; require verified cash with an open shift or confirmed bank collection. Financing terms alone never settle debt. |
+| 031 — D2 (Interrupted online commitments after full block lift) | **Option 2 (NON-DEFAULT)** | Resume interrupted online commitments automatically after fresh credit/eligibility checks without separate manual review. Offline `6.8-Q7` review remains mandatory. |
+| 031 — D3 (Public/display block reasons on cashier screen) | **Option 1** | Allow only `contact_management` and `payment_review`. Never reveal private notes or overdue amounts. |
+| 029 — Q7 Shortage (Material shortage at appointment confirmation) | **Option 2 (NON-DEFAULT)** | Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing). |
+| 029 — Q8 Partial Refund (Unrecovered cost reclassification 5100 to 5500) | **Option 1** | Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate reclassification on subsequent refunds. |
+| 029 — Salon Interruption (Service stopped after `arrived`) | **Option 3 (NON-DEFAULT)** | Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027. |
+| 030 — Finding C12 (Mapping edit while price list published) | **Option 1** | Allow unit/factor edits, automatically invalidate affected published price-list rows, and fall back to Q5 pricing for new sales until republication. Preserve already accepted invoices and offline snapshots. |
+| 030 — Finding C14 (Exchange correction) | **Option 1** | Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal. |
+
+Rerun `/speckit-analyze` before 031 T011–T034 for D2 Option 2. Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` before implementing 029’s two non-default choices. Confirm 030 with a final `/speckit-analyze` pass before implementation and retain 006 alignment.
+
 ## Continue recording decisions
 
 For each new decision keep the following fields in the appropriate station record. Publish only project-safe content. Use a private record for operational details and sensitive evidence.

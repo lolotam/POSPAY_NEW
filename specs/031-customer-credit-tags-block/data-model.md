@@ -11,7 +11,7 @@ Proposed changes for PM-assigned `NNNN`. Names below are the canonical applicati
 | `Customer.displayReason` | Nullable approved code. Null exactly for active. Blocked values are `contact_management` or `payment_review`. Translate by code. No free text. |
 | `Customer.policyVersion` | Required bigint starting at 0, increment by one per committed policy change. Transport as a decimal string. |
 
-D3 governs the two display codes. Only a user authorized to change policy can select one. Do not derive it from the private reason. The current row has no private text. Reject unsupported policy combinations at validation and with database checks.
+D3 (Owner-approved 2026-12-26, Option 1) governs the two display codes. Only a user authorized to change policy can select one. Do not derive it from the private reason. The current row has no private text. Reject unsupported policy combinations at validation and with database checks.
 
 ## Policy history
 
@@ -36,7 +36,7 @@ The tenant-scoped transaction owns event insertion. Reject application updates/d
 |---|---|
 | `SalesOrder.creditHeld`, `WorkOrder.creditHeld` | Required numeric(14,3), nonnegative, default 0.000. Current remaining deferred amount on the source header. Positive only for a named customer and a live confirmed commitment. |
 | `SalesOrder.creditCurrency`, `WorkOrder.creditCurrency` | Nullable tenant GCC currency. Required whenever a commitment is assessed, including zero deferred. Null with zero held for drafts, legacy unassessed and closed orders. Never convert a stale currency implicitly. |
-| `SalesOrder.creditRevision`, `WorkOrder.creditRevision` | Nonnegative bigint, default 0. Advance exactly once per effective source mutation including lines, fulfillment, review, cancellation and void. Return as decimal string. |
+| `SalesOrder.creditRevision`, `WorkOrder.creditRevision` | Nonnegative bigint, default 0. Advance exactly once per effective source mutation including lines, fulfillment, offline Q7 review, cancellation and void. Return as decimal string. |
 | `OrderOperation.requestKey` | Required UUID, unique per tenant and actor across order adapters. |
 | `OrderOperation.binding` | Required immutable tenant, branch, actor, source kind/ID, buyer, operation, expected revision and canonical request fingerprint. |
 | `OrderOperation.result` | Required resulting revision and replayable status/body, invoice ID where billed, exact line intervals, pre/post holds, currency, deferred share and stock reservation deltas. Void references original fulfillment uniquely. |
@@ -47,18 +47,13 @@ Index positive holds by tenant and buyer. Eligible states are sales `confirmed` 
 
 ## Source decisions and archival
 
-Persist the following on each existing online source in the [review matrix](contracts/api.md#review-matrix), using its own tenant, branch, ID and customer. This common layout replaces per-kind pending flags. Reuse order credit revisions for sales/work and add a monotone revision on other sources. Increment on every relevant mutation. Retain original offline action decisions and link materialized parents to them.
+**2026-12-26 Owner Decision D2 Option 2 (NON-DEFAULT).** `customer_source_reviews` and per-source `policy_cursor` columns landed in immutable migration `0188_customer_credit_tags_block.sql` (PR #413) under interim D2 Option 1. Under Constitution IV they remain inert and forward-compatible, without destructive alteration; D2 Option 2 does not use them for online progression. `CUSTOMER_BLOCK_REVIEW` applies only to unfinished disconnected Q7 chains; retain original offline action decisions and link them to materialized parents.
 
 | Field | Constraint and meaning |
 |---|---|
-| `Source.policyCursor` | Required nonnegative bigint per bound customer. Initialize at policy version on creation or permitted attachment under lock. Legacy default 0 predates new events. Advance on authorized resume or cancellation. Never reset past an unresolved event on edit, reassignment or reopening. |
-| `Source.revision` | Required nonnegative bigint starting at 0, logical alias of the order credit revision where present. |
-| `ReviewDecision.target` | Required tenant-qualified source kind, ID, customer and applicable event version. Unique together. Use source-specific FKs to retained sources and enforce the event FK. |
-| `ReviewDecision.record` | Required immutable actor, server time, reason (trimmed 1–500 code points), resume or cancel, expected and resulting revisions, UUID request key, normalized payload and response. Unique key per tenant and actor. |
+| `Source.revision` | Required nonnegative bigint starting at 0, logical alias of the order credit revision where present. Increment on every relevant scoped source mutation. |
 
-Store decisions in append-only `customer_source_reviews` for online sources. Apply branch policies to reviews and operation evidence like their parent, retain through closure, index policy history by tenant/customer/version. Derive pending state from the latest applicable transition above the cursor, including a subsequently lifted block. An aborted progression writes nothing. An online source cannot be reassigned to evade review. For an offline-only parent the action review and event version serve as the cursor until materialization.
-
-Retain a scoped terminal source row for discarded or withdrawn documents when a review references it. Normal DELETE checks dependencies company-wide under the customer lock, including active sales/work commitments in every open state, unsettled balances, unresolved reviews, active device exposure and existing dependency rules. Refuse blocked customers even at zero debt. Archive via existing archivedAt/archivedBy for retained history including events, operations, reviews and offline allocations. Remove tag links atomically. Preserve identity, policy and all evidence, exclude archives from trade, and never cascade-delete decisions. Physical deletion is limited to dependency-free customers with no retained history. Tenant erasure deletes children before sources and policy events before customers.
+Retain a scoped terminal source row for discarded or withdrawn documents when retained evidence references it. Normal DELETE checks dependencies company-wide under the customer lock, including active sales/work commitments in every open state, unsettled balances, unresolved offline Q7 reviews, active device exposure and existing dependency rules. Refuse blocked customers even at zero debt. Archive via existing archivedAt/archivedBy for retained history including events, operations, reviews and offline allocations. Remove tag links atomically. Preserve identity, policy and all evidence, exclude archives from trade, and never cascade-delete decisions. Physical deletion is limited to dependency-free customers with no retained history. Tenant erasure deletes children before sources and policy events before customers.
 
 ## Existing financial and offline evidence
 

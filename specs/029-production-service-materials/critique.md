@@ -177,14 +177,14 @@ This review was read-only. I did not edit files, run application tests or run mi
 
 | Finding | Severity | Issue | Fix location and status |
 |---|---|---|---|
-| 1 | Critical | Owner decisions | **Open**. [Decision boundary](spec.md#decision-boundary), FR-013, AC-049, plan Constitution VII and T001. Q7 shortage and Q8 partial disposition await confirmation. |
+| 1 | Critical | Owner decisions | Walid approved Q7 Shortage Option 2 (NON-DEFAULT) and Q8 Partial Refund Option 1 on 2026-12-26. See [Decision boundary](spec.md#decision-boundary), FR-013, AC-049, plan Constitution VII and T001. Design refresh remains required. |
 | 2 | Critical | Branch warehouse | [Confirmation](contracts/services.md#confirmation-and-release), AC-036, AC-078, T022/T026. Oldest active site per branch with ID tie-break. |
 | 3 | Critical | Lock inversions | [Transaction design](plan.md#phase-1--transaction-design), AC-084, T003/T007. Staff, waitlist and deposit keys precede jobs, sales, users, appointments and deposit rows. Both race orders. |
 | 4 | Critical | Replay identity | [Shared rules](contracts/production.md#shared-rules-for-both-contracts), model Replay, AC-085, T005/T008/T016. Constant scope and durable actor-bound outcome. |
 | 5 | High | Service billing identity | [Line identity](contracts/services.md#line-identity-and-mutation), model Billing, AC-082/083, T006/T030/T032/T042. Carry exact positions and labour IDs through original and return lines. |
 | 6 | High | Workshop mutations | Service contract Interfaces and Line identity, AC-081/084, T003/T023/T026/T027/T031. Refit embedded and independent service and part writes. |
 | 7 | High | Parent deletion | Service contract Line identity, model Retention, AC-080, T006/T023/T027. Atomic release or handback and tombstones. |
-| 8 | High | Interruption after arrival | **Open** for owner confirmation of salon alternative. [Cancellation](contracts/services.md#cancellation-and-refund-after-use), AC-047/048/069/090, T038/T042. Workshop interruption and salon transition refusal are explicit. |
+| 8 | High | Interruption after arrival | Walid approved Salon Interruption Option 3 (NON-DEFAULT) on 2026-12-26: direct `arrived` cancellation releases all holds by default, with later manual waste logging. Workshop interruption is unchanged. See [Cancellation](contracts/services.md#cancellation-and-refund-after-use), AC-047/048/069/090, T038/T042. |
 | 9 | High | Early invoice | [Invoice matrix](contracts/services.md#completion-and-billing), AC-083/084, T003/T030/T032. Both routes and four states. |
 | 10 | High | Partial compensation | [Linked compensation](data-model.md#linked-compensation), AC-086, T038/T041. Movement-level cumulative allocation, original priority on true void. |
 | 11 | High | Output deficit | [Output settlement](contracts/production.md#output-settlement), AC-072 through AC-075, T015/T019/T035/T036. Separate price, settlement, physical rounding and reversal tests. |

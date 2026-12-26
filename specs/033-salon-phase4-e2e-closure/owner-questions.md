@@ -136,3 +136,17 @@ These govern scheduling, custody, operator disposition, numbering, writer locks 
 
 - **A — Recommended.** Reserve iPhone Safari and Android camera/location access on the same approved build. Record separate eligible in/out denominators and timings for 011 SC-001, plus build and native/fallback observations for 011 SC-013.
 - **B.** Defer physical sign-off. Emulation and bundle analysis alone cannot establish the timing result.
+
+## Operational Execution & Reconciliation Record (2026-12-26)
+
+The published results below do not replace missing original-operator receipts or grant a waiver.
+
+| Gate | Verified execution and remaining evidence |
+| --- | --- |
+| `OQ-01` | Supervisor receipts: PG 18.7 deposit races (JOB #1, #4), PG 18.4 payroll races (JOB #23, #27, #30, #32), and final closure JOB #37c (`TEARDOWN_OK=True`). |
+| `OQ-02 / OQ-05` | The sole 032 writer, `feat/032-payroll-foundation-v2`, merged via PR #425 (`81c2eb2cb`) at PM-assigned `0186_salon_payroll`, after `0185_restaurant_service_charge` (PR #429, `ca49aa6b`). |
+| `OQ-03` | 032 landed without resubmitting `biom5z5ca`; no original-operator terminal-status or saved-artefact receipt for that pre-transfer request is recorded on `pospay/main`. T006 remains open. |
+| `OQ-04` | The [27-path comparison and five active deltas](research.md) are recorded. Independent review and PM-merged PR #448 (`652633434`) released the FR-012 legacy credit cap and the `money-sales`/`service-deposit-carbon-r5` assertions while preserving all decision 179 return keys. PR #449 (`b2b3e8ab9`) released the FR-013 mixed gift-card `overpaymentCredit` predicate at `src/app/api/sales/route.ts:5763–5766` at that commit, removing `giftCardItems.length === 0`. No original-operator terminal-outcome receipt for timed-out pre-transfer `credit-lines` / `credit-gift` is recorded on `pospay/main`; T009 remains partial. |
+| `OQ-06` | Sole-writer lock #3 on `src/app/api/sales/route.ts` ran PR #448 then PR #449 and was released after PR #449 merged. Neither PR changed `r36-knet-bank-only.pglite.test.ts`. |
+| `OQ-09` | T026 (`service-waitlist.pglite.test.ts`, PR #426) and T030 (`e2e/tests/salon/deposits.spec.ts`, PRs #426–#440) implemented CASE-01..CASE-18, the 01/03/02 waitlist order, separate STEP-07 (KWD 14.000 collected; drawer KWD 20.000 to 34.000), separate CASE-18 (24/24 viewports), and all nine `run-order.json` conflict resolutions (`SALON_411_CONFLICT_RESOLUTIONS`). QA JOB #28 (`c6ad6885`) live-verified the browser matrix. The external pre-transfer receipts `boundaryCheck03` and `waitlistSequence03` were not committed to `pospay/main` and were not redispatched. T013/T014 remain open pending those receipts or a recorded PM/owner supersession waiver. |
+| `OQ-10` | The [handoff archive record](../../docs/pospay/handoff/04-SALON.md#oq-10-real-device-archive) identifies `oq10-evidence-final-a20fbef.json` at build `a20fbefc7`: 85 functional punches, camera/location refusals and deferred chunk `011-SC-013` verified. The archive itself is not tracked in `pospay/main`. `timerMode: "server_only_unarmed"` leaves armed client-side SLA timing unverified; T100 remains partial. |

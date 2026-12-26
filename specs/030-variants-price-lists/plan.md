@@ -22,7 +22,7 @@ Group existing product rows under a non-sellable family. Use the existing item k
 
 ## Constitution Check
 
-This is a provisional design. Review against the [model](data-model.md), [catalogue](contracts/catalogue.md), [checkout](contracts/checkout.md) and [tasks](tasks.md) after owner confirmation. Evidence below is required before delivery.
+C12 and C14 are owner-approved. Confirm cross-artifact consistency with a final `/speckit-analyze` pass before implementation; the evidence below remains required before delivery.
 
 | Principle | Design status | Verification | Required evidence |
 | --- | --- | --- | --- |
@@ -32,11 +32,11 @@ This is a provisional design. Review against the [model](data-model.md), [catalo
 | IV Migration discipline | Specified | Pending | PM assigns NNNN. Journal in order. No embedded transaction, no automatic conversion or historical rewrite. |
 | V Arabic-first UI | Specified | Pending | Arabic/English messages, ui-sdk on touched controls with compatible exports, directions and four viewport widths. |
 | VI Production safety | Specified | Pending | No production changes, credentials or deploy steps. Only lead may push to `pospay`. Ops owns read-only checks after merge. |
-| VII Spec delivery | Blocked | Findings 12 and 14 | Preserve Q1–Q8. Obtain dated owner decisions, reconcile all artifacts and rerun analysis before implementation. Lead owns coordination and commits. PM owns numbering and merge. |
+| VII Spec delivery | Owner decisions closed; analysis pending | C12 and C14: Owner-approved (Walid), 2026-12-26 — Option 1 | Preserve Q1–Q8. Confirm all affected artifacts with a final `/speckit-analyze` pass before implementation. Lead owns coordination and commits. PM owns numbering and merge. |
 
-**Finding 12 — PM interim pick, PENDING OWNER CONFIRMATION.** Invalidate affected rows on commercial mapping changes, apply Q5 for eligible new selections and require explicit republication. Historical snapshots survive.
+**Finding 12 — Owner-approved (Walid), 2026-12-26 — Option 1.** Allow a unit or factor edit, automatically invalidate affected published price-list rows, and apply Q5 pricing to new sales until republication. Preserve accepted invoices and offline snapshots.
 
-**Finding 14 — PM interim pick, PENDING OWNER CONFIRMATION.** Refuse independent or paired undo. Permit ordinary returns of replacement goods with their own historical stock and payment rights.
+**Finding 14 — Owner-approved (Walid), 2026-12-26 — Option 1.** Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal; the original return stays closed.
 
 ## Project Structure
 
@@ -111,4 +111,4 @@ Run the five independent story fixtures from [spec.md](spec.md), then the full [
 
 ## Complexity Tracking
 
-No exception requested. Constitution VII blocks final approval until both interim rules are confirmed or replaced. Shared family metadata, named channels, immutable revisions, quantity-bound line evidence and an exchange link each have a direct caller. Existing unit, ledger, lot and cost structures remain authoritative.
+No exception requested. Constitution VII still requires final `/speckit-analyze` confirmation before implementation; Walid approved both options on 2026-12-26. Shared family metadata, named channels, immutable revisions, quantity-bound line evidence and an exchange link each have a direct caller. Existing unit, ledger, lot and cost structures remain authoritative.
