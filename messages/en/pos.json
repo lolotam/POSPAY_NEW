@@ -116,6 +116,10 @@
   },
   "openQueue": "Open register queue",
   "offlineLabels": {
+    "kitchenRoutingUnproven": "Kitchen station routing evidence could not be verified",
+    "kitchenRoutingReviewRequired": "Kitchen station is inactive; manual review required",
+    "kitchenStationMismatch": "Kitchen station does not match this ticket",
+    "kitchenStationInactive": "Kitchen station is inactive",
     "terminalApproved": "Terminal payment approved",
     "terminalDeclined": "Terminal payment declined",
     "reauthorized": "Register action reauthorized",
@@ -214,6 +218,8 @@
     "tip": "Tip"
   },
   "offlineQueue": {
+    "stationReceiptCount": "{count} stations",
+    "stationScope": "Station",
     "dismiss": "Dismiss",
     "bill": "Bill",
     "time": "Captured",

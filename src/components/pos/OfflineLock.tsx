@@ -11,6 +11,7 @@ import {resolveTimeZone} from '@/i18n/formatting'
 import {RegisterQueue} from './OfflineQueue'
 import {OfflineBills} from './OfflineBills'
 import type {Unlocked} from '@/lib/pos/offline/local'
+import type {Presentations,StationPresentations} from '@/lib/pos/offline/sync'
 interface View {
   entryNumber?:string
   register?:Unlocked
@@ -33,7 +34,8 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
   const t=(locale==='ar'?ar:en).offlineRegister
   const [drafts,setDrafts]=useState<import('@/lib/pos/offline/delivery-drafts').Draft[]>([])
   const [liveBills,publish]=useState<import('@/lib/pos/offline/queue').LocalBill[]>([])
-  const [states,update]=useState<import('@/lib/pos/offline/sync').Presentations>({})
+  const [states,update]=useState<Presentations>({})
+  const [stationStates,setStationStates]=useState<StationPresentations>({})
   const [view,setView]=useState<View|null>(null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState(false)
@@ -48,6 +50,7 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     setDrafts([])
     publish([])
     update({})
+    setStationStates({})
     setBusy(false)
     setRemaining(undefined)
   }
@@ -102,8 +105,8 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     {view && remaining!==undefined && <p>{remaining<=60 && t.warning} {t.remaining} {remaining}</p>}
     <Button className="min-h-[44px] min-w-[44px] rounded px-4" disabled={busy} onClick={view?lock:resume}>{view?t.lock:t.unlock}</Button>
     {view?.register && <NextIntlClientProvider locale={locale} timeZone={resolveTimeZone({tenantTimeZone:view.register.data.timeZone})}>
-      <RegisterQueue onDrafts={setDrafts} onBills={publish} onBatches={update} register={view.register} locale={locale}/>
-      <OfflineBills drafts={drafts} liveBills={liveBills} register={view.register} states={states} data={view.register.data} save={view.register.save} locale={locale}/>
+      <RegisterQueue onDrafts={setDrafts} onBills={publish} onBatches={update} onStationBatches={setStationStates} register={view.register} locale={locale}/>
+      <OfflineBills drafts={drafts} liveBills={liveBills} register={view.register} states={states} stationStates={stationStates} data={view.register.data} save={view.register.save} locale={locale}/>
     </NextIntlClientProvider>}
     {error && <p role="alert">{t.failed}</p>}
     {!view && <a className="block min-h-[44px]" href="/login">{t.recover}</a>}

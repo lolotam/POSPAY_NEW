@@ -9,9 +9,13 @@ import en from '../../../messages/en/restaurant.json'
 import ar from '../../../messages/ar/restaurant.json'
 import pe from '../../../messages/en/print.json'
 import pa from '../../../messages/ar/print.json'
+import {OfflineStationReceipts,type StationSyncState} from './OfflineStationReceipts'
 
-export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed=false,inFlight=false}:{
- batch:DisplayBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
+export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed=false,inFlight=false,pending=false,stationStates,reportStation,reserveStation}:{
+ batch:DisplayBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean,pending?:boolean
+ stationStates?:Record<string,StationSyncState>
+ reportStation?:(stationId:string,choice:Handoff)=>Promise<void>
+ reserveStation?:(stationId:string)=>Promise<void>
 }){
  const t=(locale==='ar'?ar:en).offlineKitchen
  const dateTime=useOfflineDateTime()
@@ -20,9 +24,14 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
  const labels=(locale==='ar'?pa:pe).offlineKitchen
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState(false)
+ if(batch.routingVersion===1&&batch.portions?.length&&reportStation){
+   return <OfflineStationReceipts batch={batch} locale={locale} reportStation={reportStation} reserveStation={reserveStation}
+     stationStates={stationStates} tablet={tablet} confirmed={confirmed} inFlight={inFlight} pending={pending} frozen={frozen}/>
+ }
  const state=batch.history.at(-1)!.disposition
  const screenOnly=tablet??(/iPad|iPhone|Android/.test(navigator.userAgent)||navigator.maxTouchPoints>1)
- const original=canPresent(batch,inFlight||confirmed||frozen)
+ const locked=inFlight||pending
+ const original=canPresent(batch,locked||confirmed||frozen)
  async function print(){
    const target=window.open('','_blank')
    if(!target){setError(true);return}
@@ -40,9 +49,9 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
    {ticketRows(displayBatch,locale).map(({text,title},i)=><p key={i}><bdi title={title}>{text}</bdi></p>)}
    {error&&<p role="alert">{labels.failed}</p>}
    <div className="flex flex-wrap gap-2">
-     {!screenOnly&&<Button disabled={busy||inFlight} className={control} onClick={print}>{labels.print}</Button>}
+     {!screenOnly&&<Button disabled={busy||locked} className={control} onClick={print}>{labels.print}</Button>}
      {(['handed','not_handed','uncertain'] as const).map(choice=><Button className={control} key={choice}
-       disabled={busy||inFlight||state===choice||state==='handed'||(state==='uncertain'&&choice==='not_handed')} onClick={()=>void Promise.resolve(report(choice)).catch(()=>setError(true))}>{t[choice]}</Button>)}
+       disabled={busy||locked||state===choice||state==='handed'||(state==='uncertain'&&choice==='not_handed')} onClick={()=>void Promise.resolve(report(choice)).catch(()=>setError(true))}>{t[choice]}</Button>)}
    </div>
  </section>
 }

@@ -77,6 +77,10 @@ function labels(locale: 'ar' | 'en') {
       case 'HANDOFF_SUPERSEDED': return t('handoffSuperseded')
       case 'INSUFFICIENT_STOCK': return t('stock')
       case 'PAYMENT_VERIFICATION_PENDING': return t('payment')
+      case 'KITCHEN_ROUTING_UNPROVEN': return t('kitchenRoutingUnproven')
+      case 'KITCHEN_ROUTING_REVIEW_REQUIRED': return t('kitchenRoutingReviewRequired')
+      case 'KITCHEN_STATION_MISMATCH': return t('kitchenStationMismatch')
+      case 'KITCHEN_STATION_INACTIVE': return t('kitchenStationInactive')
       default: return /^Insufficient stock\b/i.test(value) ? t('stock') : (creditError(value) ?? t('review'))
     }
   }
@@ -119,9 +123,10 @@ function labels(locale: 'ar' | 'en') {
   }
 }
 
-const translations = { ar: labels('ar'), en: labels('en') }
+const translations: Partial<Record<'ar' | 'en', ReturnType<typeof labels>>> = {}
 export function offlineLabels(locale: string) {
-  return locale === 'ar' ? translations.ar : translations.en
+  const key = locale === 'ar' ? 'ar' : 'en'
+  return (translations[key] ??= labels(key))
 }
 
 export function shortRef(id?: string) {
