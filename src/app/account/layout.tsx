@@ -9,6 +9,7 @@ import { SystemAnnouncement } from '@/components/layout/SystemAnnouncement'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import './account-executive.css'
 
 export default async function AccountLayout({
   children,
@@ -55,7 +56,7 @@ export default async function AccountLayout({
           validateUrl="/api/account-auth/validate"
           scope="account"
         />
-        <div className="bg-pp-bg">
+        <div className="account-executive bg-pp-bg">
           <AccountShell announcement={<SystemAnnouncement />}>
             {children}
           </AccountShell>

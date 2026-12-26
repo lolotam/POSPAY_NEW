@@ -48,29 +48,31 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
 
   return (
     <div>
-      <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-        <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
-          <User className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-        </div>
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('common.profileInformation')}</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t('settings.profile.subtitle')}</p>
+      <div className="account-card-header">
+        <div className="flex items-center gap-3">
+          <span className="account-icon-box account-icon-box-accent">
+            <User className="w-4 h-4" />
+          </span>
+          <div>
+            <h2 className="text-pp-lg font-semibold text-pp-fg">{t('common.profileInformation')}</h2>
+            <p className="text-pp-xs text-pp-fg-muted">{t('settings.profile.subtitle')}</p>
+          </div>
         </div>
       </div>
       <div className="p-6 space-y-5 max-w-lg">
         <div>
-          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
             {t('common.fullName')}
           </Label>
           <Input
             type="text"
             value={profile.fullName}
             onChange={(e) => onProfileChange({ ...profile, fullName: e.target.value })}
-            className="w-full h-auto px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+            className="account-input h-auto"
           />
         </div>
         <div>
-          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
             {t('common.emailAddress')}
           </Label>
           <Input
@@ -78,12 +80,12 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
             value={profile.email}
             disabled
             dir="ltr"
-            className="w-full h-auto px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-500 cursor-not-allowed disabled:opacity-100"
+            className="account-input h-auto disabled:opacity-100"
           />
-          <p className="text-xs text-gray-500 mt-2">{t('common.emailCannotBeChanged')}</p>
+          <p className="text-pp-xs text-pp-fg-muted mt-1.5">{t('common.emailCannotBeChanged')}</p>
         </div>
         <div>
-          <Label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <Label className="block text-pp-sm font-medium text-pp-fg mb-1.5">
             {t('common.phoneNumber')}
           </Label>
           <Input
@@ -92,14 +94,16 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
             onChange={(e) => onProfileChange({ ...profile, phone: e.target.value })}
             placeholder="+1 234 567 8900"
             dir="ltr"
-            className="w-full h-auto px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+            className="account-input h-auto"
           />
         </div>
         <Button
+          type="button"
+          data-variant="primary"
           onClick={handleSave}
           disabled={saving}
           pendingAnnouncement=""
-          className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors min-h-[44px] xl:min-h-0"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />

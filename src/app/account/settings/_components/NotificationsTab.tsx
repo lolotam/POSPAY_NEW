@@ -45,26 +45,28 @@ export function NotificationsTab({ notifications, onNotificationsChange }: Notif
 
   return (
     <div>
-      <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-        <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-md flex items-center justify-center">
-          <Bell className="w-5 h-5 text-green-600 dark:text-green-400" />
-        </div>
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('settings.notifications.title')}</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t('settings.notifications.subtitle')}</p>
+      <div className="account-card-header">
+        <div className="flex items-center gap-3">
+          <span className="account-icon-box bg-pp-success-soft text-pp-success">
+            <Bell className="w-4 h-4" />
+          </span>
+          <div>
+            <h2 className="text-pp-lg font-semibold text-pp-fg">{t('settings.notifications.title')}</h2>
+            <p className="text-pp-xs text-pp-fg-muted">{t('settings.notifications.subtitle')}</p>
+          </div>
         </div>
       </div>
       <div className="p-6 space-y-4 max-w-lg">
         {NOTIFICATION_ITEMS.map((item) => (
           <div
             key={item}
-            className="flex items-center justify-between gap-3 p-4 bg-gray-50 dark:bg-gray-700 rounded-md"
+            className="flex items-center justify-between gap-3 p-4 bg-pp-surface-2 border border-pp-border rounded-pp-md"
           >
             <div>
-              <p className="font-medium text-gray-900 dark:text-white">
+              <p className="font-medium text-pp-fg">
                 {t(`settings.notifications.items.${item}.label`)}
               </p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <p className="text-pp-sm text-pp-fg-muted">
                 {t(`settings.notifications.items.${item}.description`)}
               </p>
             </div>
@@ -77,17 +79,19 @@ export function NotificationsTab({ notifications, onNotificationsChange }: Notif
                 })
               }
               aria-label={t(`settings.notifications.items.${item}.label`)}
-              className="h-7 w-12 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded-full border-0 p-0.5 bg-gray-300 dark:bg-gray-600 data-[checked]:bg-gray-900 dark:data-[checked]:bg-blue-600"
+              className="h-7 w-12 shrink-0 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 rounded-full border-0 p-0.5 bg-pp-surface-3 data-[checked]:bg-pp-primary"
             >
-              <SwitchThumb className="h-5 w-5 rounded-full bg-white shadow data-[checked]:bg-white" />
+              <SwitchThumb className="h-5 w-5 rounded-full bg-pp-surface shadow data-[checked]:bg-pp-surface" />
             </Switch>
           </div>
         ))}
         <Button
+          type="button"
+          data-variant="primary"
           onClick={handleSave}
           disabled={saving}
           pendingAnnouncement=""
-          className="inline-flex h-auto items-center gap-2 border-0 px-6 py-3 bg-gray-900 dark:bg-gray-700 text-white rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 disabled:opacity-50 font-medium transition-colors mt-4 min-h-[44px] xl:min-h-0"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-5 mt-2"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />

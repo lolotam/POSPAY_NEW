@@ -9,6 +9,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
+import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -353,13 +354,13 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
           />
         </div>
 
-        {hasSidebar ? (
-          <div className="sticky top-0 z-20 hidden h-dvh shrink-0 xl:block">
+        {hasSidebar && isXlUp ? (
+          <div className="sticky top-0 z-20 hidden h-dvh shrink-0 xl:block" aria-hidden={sidebarCollapsed || undefined}>
             <AppSidebar
               id="account-sidebar"
               title={tNav('account')}
               sections={activeSections}
-              isActive={isSidebarHrefActive}
+              isActive={sidebarCollapsed ? () => false : isSidebarHrefActive}
               collapsed={sidebarCollapsed}
               onCollapsedChange={(next) => {
                 setCollapsed(next)
@@ -402,8 +403,30 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
 
         <div className="flex min-w-0 flex-1 flex-col" inert={backgroundInert}>
           {topBar}
+          {isTablet || (isXlUp && sidebarCollapsed) ? (
+            <nav
+              aria-label={groupTitle(activeGroup)}
+              className="account-executive-topnav flex items-center gap-1 overflow-x-auto px-5"
+            >
+              {activeGroup.items.map((item) => {
+                const active = isAccountHrefActive(item, pathname)
+                const Icon = item.icon
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active && !backgroundInert ? 'page' : undefined}
+                    className="account-executive-tab min-h-[44px] no-underline"
+                  >
+                    <Icon aria-hidden="true" className="size-[15px] shrink-0" />
+                    <span>{itemLabel(item.labelKey)}</span>
+                  </Link>
+                )
+              })}
+            </nav>
+          ) : null}
           <main id="account-main" tabIndex={-1} className="flex-1 outline-none">
-            <div className="p-5">{children}</div>
+            <div className="p-4 sm:p-5 lg:p-6">{children}</div>
           </main>
         </div>
       </div>
