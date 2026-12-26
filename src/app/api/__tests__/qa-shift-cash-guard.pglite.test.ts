@@ -444,6 +444,7 @@ describe('The cash of a sale needs the open shift of the cashier (PGlite)', () =
     await db.delete(schema.customerCreditTransactions)
     await db.delete(schema.payments)
     await db.delete(schema.refunds)
+    await db.delete(schema.stockMovements)
     await db.delete(schema.saleItems)
     await db.delete(schema.sales)
     await db.delete(schema.posOpeningBalances)

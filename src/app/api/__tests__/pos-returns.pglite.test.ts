@@ -623,9 +623,9 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     await testDb.delete(schema.refunds)
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.payments)
+    await testDb.delete(schema.stockMovements)
     await testDb.delete(schema.saleItems)
     await testDb.delete(schema.sales)
-    await testDb.delete(schema.stockMovements)
     await testDb
       .update(schema.customers)
       .set({ balance: '5.000' })
