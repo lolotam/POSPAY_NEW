@@ -4,6 +4,13 @@ import { partitionKey, read, seal, type Envelope, type Partition } from './crypt
 const MiB = 1024 * 1024
 const stores = ['installation', 'authority', 'snapshots', 'bills', 'actions', 'receipts', 'allowances', 'deliveryDrafts']
 
+export function matchesInstallationWriteGuard(current:{revision?:number;writerLease?:{until:number}}|undefined,expectedRevision:number,now=Date.now()):boolean{
+  return !!current&&current.revision===expectedRevision&&!(current.writerLease&&current.writerLease.until>now)
+}
+export function matchesBillWriteGuard(current:{revision?:number;tail?:string}|undefined,
+  expected:{revision:number;tail?:string}|undefined):boolean{
+  return expected?!!current&&current.revision===expected.revision&&current.tail===expected.tail:current===undefined
+}
 export function checkBudget(snapshot: number, evidence: number, action: number, available: number, count = 0) {
   if (![snapshot, evidence, action, available, count].every(n => Number.isSafeInteger(n) && n >= 0)
     || snapshot > 25 * MiB || evidence > 50 * MiB || action > 256 * 1024 || count > 10000

@@ -4,9 +4,13 @@ import {sumMoney,roundMoney,compareMoney,subMoney} from '@/lib/money'
 import {cashOnly} from './authority'
 import {partitionKey,read,seal,type Partition,type Envelope} from './crypto'
 import {encode} from './credential'
-import {creditScope,openingMarker,checkBudget,requestValue,completed} from './store'
+import {creditScope,openingMarker,checkBudget,requestValue,completed,matchesInstallationWriteGuard,matchesBillWriteGuard} from './store'
 import {billEvidenceDigest,billEvidenceFromBill,type OfflineServicePolicy,type OfflineRemovalEvidence} from './service-evidence'
 import {parseOfflineServiceRemoveBody} from '@/lib/validation/schemas/service-charge'
+import {canonicalValue,canPresentStation,canTransitionReceipt,computeStationFreezeDigests,immutableBatchEnvelope,partitionBatchForRouting,
+  reserveStationPrint,transitionStationReceipt,validateStationPartition,type FrozenStationPortion,type Handoff,type HandoffState,type History,
+  type LocalStationItem,type LocalStationPortion,type OfflineKitchenRoutingSnapshot} from './station-receipts'
+export type {Handoff,History} from './station-receipts'
 
 import {guardCollection} from './cash'
 export type LocalLine={itemName?:string,id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string,name?:string}[],sentQuantity?:number}
@@ -35,15 +39,10 @@ export interface QueueContext {
  membershipId:string|null,grant:string,key:CryptoKey,signingKey:CryptoKey,recovery:JsonWebKey,recoveryId:string,
  snapshotBills?:ReadonlyMap<string,LocalBill>
  evidence:object,check:()=>Promise<number>,allowedActions:string[],service?:OfflineServicePolicy|null
+ kitchenRouting?:OfflineKitchenRoutingSnapshot|null
 }
 export function canonical(input:unknown):string{
- if(Array.isArray(input))return '['+input.map(canonical).join(',')+']'
- if(input && typeof input==='object'){
-   const row=input as Record<string,unknown>
-   return '{'+Object.keys(row).sort().filter(k=>row[k]!==undefined).map(k=>JSON.stringify(k)+':'+canonical(row[k])).join(',')+'}'
- }
- if(input===undefined || typeof input==='number'&&!Number.isSafeInteger(input))throw Error('Invalid immutable field')
- return JSON.stringify(input)
+ return canonicalValue(input)
 }
 const bytes=(v:string)=>new TextEncoder().encode(v)
 export async function hashRecord(data:unknown){
@@ -121,7 +120,7 @@ export async function chargeAccount(db:IDBDatabase,q:QueueContext,input:LocalBil
     payments:[{method:'credit',amount:quote.amount}]}
  return accept(db,q,input,'sale.create',{currency:quote.currency,amount:quote.amount,request,
    allocationId:assignment.allocationId,generationId:q.credit.generationId,
-   cashRetained:zero,cashTendered:zero,change:zero,automatic:automaticBatch(input),status:'received',method:'POST',
+   cashRetained:zero,cashTendered:zero,change:zero,automatic:automaticBatch(input,q.kitchenRouting),status:'received',method:'POST',
    endpoint:'/api/sales',startedAt:Date.now(),checkoutId:crypto.randomUUID()},undefined,reservation)
 }
 // The immutable offline removal command, its recovery envelope and the
@@ -300,6 +299,55 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    if(stored.protectedAttempt&&(!input.protectedAttempt||stored.paymentId!==input.paymentId||
       (linked?stored.paymentId!==confirmation:operation!=='kitchen.handoff')))throw Error('Unavailable')
  }
+ if(operation==='kitchen.handoff'){
+  const change=body as {batchId?:unknown,stationId?:unknown,routingVersion?:unknown,revision?:unknown,disposition?:unknown,reportedAt?:unknown}
+  if(change.stationId!==undefined||change.routingVersion===1){
+   const rawBatchId=change.batchId,rawStationId=change.stationId,rawRevision=change.revision,rawDisposition=change.disposition
+   if(typeof rawBatchId!=='string'||typeof rawStationId!=='string'||change.routingVersion!==1||
+      typeof rawRevision!=='number'||!Number.isSafeInteger(rawRevision)||!isHandoffState(rawDisposition))
+     throw Error('Invalid receipt transition')
+   const batchId=rawBatchId,stationId=rawStationId,revision=rawRevision
+   const disposition:HandoffState=rawDisposition
+   const reportedAt=change.reportedAt
+   const inputBatch=input.batches?.find(candidate=>candidate.batchId===batchId)
+   if(!inputBatch||inputBatch.routingVersion!==1)throw Error('Invalid receipt transition')
+   if(!validateStationPartition(inputBatch).ok)throw Error('Invalid station partition')
+   const inputPortion=inputBatch.portions?.find(portion=>portion.stationId===stationId)
+   if(!inputPortion)throw Error('Invalid receipt transition')
+   if(bill){
+    const persistedBill:LocalBill=JSON.parse(await read(q.scope,'bill:'+input.clientOrderId,q.key,bill.record))
+    const storedBatch=persistedBill.batches?.find(candidate=>candidate.batchId===batchId)
+    if(!storedBatch||storedBatch.routingVersion!==1)throw Error('Invalid receipt transition')
+    if(!validateStationPartition(storedBatch).ok)throw Error('Invalid station partition')
+    const storedPortion=storedBatch.portions?.find(portion=>portion.stationId===stationId)
+    const storedLast=storedPortion?.history.at(-1)
+    if(!storedPortion||!storedLast)throw Error('Invalid receipt transition')
+    if(revision!==storedLast.revision+1)throw Error('Delivery changed')
+    if(!canTransitionReceipt(storedLast.disposition,disposition))throw Error('Invalid receipt transition')
+    if(canonicalValue(immutableBatchEnvelope(inputBatch))!==canonicalValue(immutableBatchEnvelope(storedBatch)))
+      throw Error('Invalid receipt transition')
+    if(canonicalValue(inputPortion.history.slice(0,-1))!==canonicalValue(storedPortion.history))
+      throw Error('Invalid receipt transition')
+    const printUnchanged=canonicalValue(inputPortion.print)===canonicalValue(storedPortion.print)
+    const printReserved=storedPortion.print.status==='unclaimed'&&inputPortion.print.status==='reserved'&&
+      storedLast.disposition==='unspecified'&&disposition==='uncertain'&&inputPortion.print.updatedAt===reportedAt
+    if(!printUnchanged&&!printReserved)throw Error('Invalid receipt transition')
+    if(inputBatch.portions?.length!==storedBatch.portions?.length)throw Error('Invalid receipt transition')
+    for(const portion of inputBatch.portions??[]){
+      if(portion.stationId===stationId)continue
+      const storedSibling=storedBatch.portions?.find(candidate=>candidate.stationId===portion.stationId)
+      if(!storedSibling||canonicalValue(portion)!==canonicalValue(storedSibling))throw Error('Invalid receipt transition')
+    }
+   }else{
+    const previous=inputPortion.history.at(-2)
+    if(!previous||previous.revision+1!==revision||!canTransitionReceipt(previous.disposition,disposition))
+      throw Error('Invalid receipt transition')
+   }
+   const inputLast=inputPortion.history.at(-1)
+   if(!inputLast||inputLast.revision!==revision||inputLast.disposition!==disposition||
+      (reportedAt!==undefined&&inputLast.reportedAt!==reportedAt))throw Error('Invalid receipt transition')
+  }
+ }
  const actionId=crypto.randomUUID(),sequence=prior.counters.device+1
  const receipt=cash?prior.counters.receipt+1:prior.counters.receipt
  if(cash)body={...body,offlineReceiptNo:receiptReference(q.receiptPrefix!,receipt)}
@@ -310,6 +358,11 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    dependsOn:input.tail?[confirmation??input.tail]:[],capturedAt:new Date().toISOString(),body,evidence:q.evidence}
  const commandDigest=await hashRecord(draft)
  const batch=operation==='kitchen.send'?body as LocalBatch:protectedPayment?(body as CashPreparation).automatic:undefined
+ if(batch?.routingVersion===1&&(operation==='kitchen.send'||protectedPayment)){
+   const itemIdByOrderItemId=new Map(input.items.map(item=>[item.id,item.itemId]))
+   if(q.kitchenRouting?.enabled!==true||!validateStationPartition(batch,q.kitchenRouting,itemIdByOrderItemId).ok)
+     throw Error('Invalid station partition')
+ }
  const command={...draft,...(batch?{frozen:await freezeBatch(batch,q.signingKey)}:{}),commandDigest,deviceProof:await signRecord(q.signingKey,commandDigest)}
  const credit=cash&&'allocationId' in body?await allowance(db,q):undefined
  const ref=credit?(body as CashPreparation).offlineReceiptNo:undefined
@@ -348,9 +401,11 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  const drafts=write.objectStore('deliveryDrafts')
  const draftRecord=drafts.get([...partition,convert?.id??input.clientOrderId])
  const authority=write.objectStore('authority').get(partition)
- authority.onsuccess=()=>{
+ const billGuard=write.objectStore('bills').get(billId)
+ billGuard.onsuccess=()=>{
    const row=current.result
-   if(row?.revision!==prior.revision || row.writerLease?.until>Date.now() || authority.result?.snapshotId!==q.snapshotId || authority.result.suspended)return write.abort()
+   if(!matchesInstallationWriteGuard(row,prior.revision) || authority.result?.snapshotId!==q.snapshotId || authority.result.suspended)return write.abort()
+   if(!matchesBillWriteGuard(billGuard.result,bill?{revision:bill.revision,tail:bill.tail}:undefined))return write.abort()
    try{
      const saved=draftRecord.result
      if(convert){
@@ -390,12 +445,6 @@ export function mergeBills(confirmed:LocalBill[],local:LocalBill[],actions:BillO
  return [...merged.values()].filter(bill=>!bill.splitMode)
 }
 
-export type Handoff='handed'|'not_handed'|'uncertain'
-export interface History {
- revision:number
- disposition:Handoff|'unspecified'
- reportedAt:string
-}
 export interface LocalBatch {
  batchId:string
  clientOrderId:string
@@ -404,31 +453,66 @@ export interface LocalBatch {
  tableName?:string
  serverName?:string
  history:History[]
- items:{restaurantOrderItemId:string,itemName:string,quantity:number,notes?:string|null,modifiers:{id:string,name?:string}[]}[]
+ items:LocalStationItem[]
+ routingVersion?:1
+ routingRevision?:number
+ portions?:LocalStationPortion[]
 }
-export function submitPortions(bill:LocalBill){
+export function submitPortions(bill:LocalBill,routing?:OfflineKitchenRoutingSnapshot|null){
  guardCollection(bill)
- const items=bill.items.filter(i=>i.quantity>(i.sentQuantity??0)).map(i=>({
+ const items:LocalStationItem[]=bill.items.filter(i=>i.quantity>(i.sentQuantity??0)).map(i=>({
    restaurantOrderItemId:i.id,itemName:i.itemName??i.itemId,quantity:i.quantity-(i.sentQuantity??0),
    notes:i.notes??null,modifiers:(i.modifiers??[]).map(({id,name})=>({id,name}))
  }))
  if(!items.length||bill.protectedAttempt||bill.orderType==='dine_in'&&!bill.tableId)throw Error('No eligible portions')
  const submittedAt=new Date().toISOString()
- const batch:LocalBatch={batchId:crypto.randomUUID(),clientOrderId:bill.clientOrderId,orderType:bill.orderType,submittedAt,
-   tableName:bill.tableName,serverName:bill.serverName,items,history:[{revision:1,disposition:'unspecified',reportedAt:submittedAt}]}
+ const batchId=crypto.randomUUID()
+ const history:History[]=[{revision:1,disposition:'unspecified',reportedAt:submittedAt}]
+ const base={batchId,clientOrderId:bill.clientOrderId,orderType:bill.orderType,submittedAt,
+   tableName:bill.tableName,serverName:bill.serverName,items}
+ const batch:LocalBatch=routing?.enabled
+   ?{...base,...partitionBatchForRouting(base,bill.items.map(i=>({id:i.id,itemId:i.itemId})),routing),history}
+   :{...base,history}
  return {batch,bill:withBatch(bill,batch)}
 }
 function withBatch(bill:LocalBill,batch:LocalBatch):LocalBill{
  return {...bill,items:bill.items.map(i=>({...i,sentQuantity:i.quantity})),batches:[...bill.batches??[],batch]}
 }
-export function disposition(batch:LocalBatch,state:Handoff):LocalBatch{
+function isHandoffState(value:unknown):value is HandoffState{
+ return value==='unspecified'||value==='handed'||value==='not_handed'||value==='uncertain'
+}
+export function disposition(batch:LocalBatch,state:Handoff,stationId?:string):LocalBatch{
+ if(batch.routingVersion===1){
+   if(!stationId)throw Error('Station required')
+   return transitionStationReceipt(batch,stationId,state)
+ }
  return {...batch,history:[...batch.history,{revision:batch.history.length+1,reportedAt:new Date().toISOString(),disposition:state}]}
 }
-export function canPresent(batch:LocalBatch,inFlight:boolean){
+export function canPresent(batch:LocalBatch,inFlight:boolean,stationId?:string){
+ if(batch.routingVersion===1){
+   if(!stationId)return false
+   return canPresentStation(batch,stationId,inFlight)
+ }
  return !inFlight&&batch.history.at(-1)?.disposition==='unspecified'
 }
-export type FrozenBatch=Awaited<ReturnType<typeof freezeBatch>>
-export async function freezeBatch(batch:LocalBatch,key:CryptoKey){
+export interface FrozenBatch {
+ batchId:string
+ frozenRevision:number
+ disposition:HandoffState
+ history:History[]
+ historyDigest:string
+ evidenceDigest:string
+ deviceSignature:string
+ routingVersion?:1
+ routingRevision?:number
+ portions?:FrozenStationPortion[]
+}
+export async function freezeBatch(batch:LocalBatch,key:CryptoKey):Promise<FrozenBatch>{
+ if(batch.routingVersion===1){
+   const {historyDigest,evidenceDigest,frozenRevision,disposition,portions}=await computeStationFreezeDigests(batch)
+   return {batchId:batch.batchId,routingVersion:1 as const,routingRevision:batch.routingRevision!,frozenRevision,disposition,
+     history:batch.history,historyDigest,evidenceDigest,portions,deviceSignature:await signRecord(key,evidenceDigest)}
+ }
  const {history,...original}=batch
  const last=history.at(-1)
  if(!last||history[0].disposition!=='unspecified'||history.some((h,i)=>h.revision!==i+1))throw Error('Incomplete handoff history')
@@ -436,6 +520,28 @@ export async function freezeBatch(batch:LocalBatch,key:CryptoKey){
  const evidenceDigest=await hashRecord({original,historyDigest})
  return {batchId:batch.batchId,frozenRevision:last.revision,disposition:last.disposition,history,historyDigest,evidenceDigest,
    deviceSignature:await signRecord(key,evidenceDigest)}
+}
+export async function recordStationHandoff(db:IDBDatabase,q:QueueContext,input:LocalBill,batchId:string,stationId:string,
+ state:Handoff,expectedRevision?:number):Promise<LocalBill>{
+ const batches=input.batches
+ const batch=batches?.find(candidate=>candidate.batchId===batchId)
+ if(!batches||!batch||batch.routingVersion!==1)throw Error('Invalid receipt transition')
+ const next=transitionStationReceipt(batch,stationId,state,{expectedRevision})
+ const newEntry=next.portions?.find(portion=>portion.stationId===stationId)?.history.at(-1)
+ if(!newEntry)throw Error('Invalid receipt transition')
+ const updatedBill:LocalBill={...input,batches:batches.map(candidate=>candidate.batchId===batchId?next:candidate)}
+ return accept(db,q,updatedBill,'kitchen.handoff',{batchId,stationId,routingVersion:1,...newEntry})
+}
+export async function reserveStationOriginal(db:IDBDatabase,q:QueueContext,input:LocalBill,batchId:string,
+ stationId:string):Promise<LocalBill>{
+ const batches=input.batches
+ const batch=batches?.find(candidate=>candidate.batchId===batchId)
+ if(!batches||!batch||batch.routingVersion!==1)throw Error('Invalid receipt transition')
+ const next=reserveStationPrint(batch,stationId)
+ const newEntry=next.portions?.find(portion=>portion.stationId===stationId)?.history.at(-1)
+ if(!newEntry)throw Error('Invalid receipt transition')
+ const updatedBill:LocalBill={...input,batches:batches.map(candidate=>candidate.batchId===batchId?next:candidate)}
+ return accept(db,q,updatedBill,'kitchen.handoff',{batchId,stationId,routingVersion:1,...newEntry})
 }
 
 export function checkoutRecovery(attempt:import('../checkout-intent').CheckoutAttempt,value:unknown){
@@ -465,8 +571,8 @@ export interface Receipt extends CashQuote{
 const collecting=new WeakMap<QueueContext,Set<string>>()
 export function activePreparation(q:QueueContext,id:string){return collecting.get(q)?.has(id)}
 export function interruptCash(q:QueueContext,id:string){collecting.get(q)?.delete(id)}
-export function automaticBatch(bill:LocalBill){
- if(bill.items.some(i=>i.quantity>(i.sentQuantity??0)))return submitPortions(bill).batch
+export function automaticBatch(bill:LocalBill,routing?:OfflineKitchenRoutingSnapshot|null){
+ if(bill.items.some(i=>i.quantity>(i.sentQuantity??0)))return submitPortions(bill,routing).batch
 }
 export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalBill,facts:TerminalPreparation,
  checkout?:ReturnType<typeof import('./cash').quoteBill>['request']){
@@ -476,7 +582,7 @@ export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalB
  if(!input.items.length||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
     !q.allowedActions.includes('order.complete')||!await q.check())throw Error('Unavailable')
  const request=checkout?{...checkout,customerId:input.customerId??undefined,payments:[],warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}:undefined
- const body=terminalBody.parse({...prepared,request,automatic:automaticBatch(input)})
+ const body=terminalBody.parse({...prepared,request,automatic:automaticBatch(input,q.kitchenRouting)})
  if(request&&request.total!==prepared.amount)throw Error('Invalid terminal total')
  const bill=await accept(db,q,input,'payment.verify',body,undefined,reservation)
  const active=collecting.get(q)??new Set<string>()
@@ -509,7 +615,7 @@ export async function prepareCash(db:IDBDatabase,q:QueueContext,input:LocalBill,
  if(!q.allowedActions.includes('order.complete')||!cashOnly(quote.request)||!q.receiptPrefix||!q.cashEnabled||!input.items.length||input.protectedAttempt||!await q.check())throw Error('Unavailable')
  const request={...quote.request,customerId:input.customerId??undefined,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}
  const body={currency:quote.currency,amount:quote.amount,cashTendered:quote.cashTendered,cashRetained:quote.cashRetained,
-   change:quote.change,request,automatic:automaticBatch(input),status:'prepared_uncertain',method:'POST',endpoint:'/api/sales',
+   change:quote.change,request,automatic:automaticBatch(input,q.kitchenRouting),status:'prepared_uncertain',method:'POST',endpoint:'/api/sales',
    startedAt:Date.now(),checkoutId:crypto.randomUUID()}
  const bill=await accept(db,q,input,'sale.create',body,undefined,reservation)
  const active=collecting.get(q)??new Set<string>()
@@ -571,7 +677,7 @@ async function commitPayment(db:IDBDatabase,q:QueueContext,prior:{revision:numbe
  const authority=write.objectStore('authority').get(partition)
  authority.onsuccess=()=>{
    const row=current.result
-   if(row?.revision!==prior.revision||row.writerLease?.until>Date.now()||action.result?.state!=='prepared_uncertain'||action.result.manifest||exists?.result||
+   if(!matchesInstallationWriteGuard(row,prior.revision)||action.result?.state!=='prepared_uncertain'||action.result.manifest||exists?.result||
       guard.result?.revision!==saved.revision||authority.result?.snapshotId!==q.snapshotId||authority.result.suspended)return write.abort()
    try{
      write.objectStore('actions').put({...action.result,id,state:'queued',record,recoveryEnvelope},actionKey)

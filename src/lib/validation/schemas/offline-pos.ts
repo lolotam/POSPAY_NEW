@@ -3,6 +3,7 @@ import { discountTypeSchema } from './common'
 import { validCap } from '@/lib/pos/offline/credit'
 import { orderTypeValues } from './common'
 import { withScheduledServiceGuard } from '@/lib/pos/delivery/scheduling'
+import { validateStationPartition } from '@/lib/pos/offline/station-receipts'
 
 export const idleSettings = z.object({
   expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
@@ -47,16 +48,49 @@ const header=z.object({orderType:z.enum(orderTypeValues),customerId:uuid.nullish
 const handoffState=z.enum(['unspecified','handed','not_handed','uncertain'])
 const handoffEntry=z.object({revision:z.number().int().positive(),reportedAt:z.string().datetime(),disposition:handoffState}).strict()
 const handoffHistory=z.array(handoffEntry).min(1).max(500)
+const stationPrintEvidence=z.object({status:z.enum(['unclaimed','reserved','claimed']),updatedAt:z.string().datetime().optional()}).strict()
+const stationLabel=z.string().min(1).refine(value=>value.trim().length>0)
+const stationItem=z.object({restaurantOrderItemId:uuid,itemName:z.string(),quantity:z.number().int().positive(),
+  notes:z.string().nullish(),modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()
+const stationPortion=z.object({stationId:uuid,stationName:stationLabel,stationNameAr:stationLabel,isGeneral:z.boolean(),
+  routingSourceVersion:z.literal(1),routingRevision:z.number().int().nonnegative(),items:z.array(stationItem).min(1).max(500),
+  history:handoffHistory,print:stationPrintEvidence}).strict()
+const frozenStationPortion=z.object({stationId:uuid,stationName:stationLabel,stationNameAr:stationLabel,isGeneral:z.boolean(),
+  routingSourceVersion:z.literal(1),routingRevision:z.number().int().nonnegative(),itemIds:z.array(uuid).min(1).max(500),
+  frozenRevision:z.number().int().positive(),disposition:handoffState,history:handoffHistory,
+  historyDigest:z.string().regex(/^[a-f0-9]{64}$/),print:stationPrintEvidence}).strict()
 const frozenBatch=z.object({batchId:uuid,frozenRevision:z.number().int().positive(),disposition:handoffState,
  history:handoffHistory,historyDigest:z.string().regex(/^[a-f0-9]{64}$/),evidenceDigest:z.string().regex(/^[a-f0-9]{64}$/),
- deviceSignature:encoded.length(86)}).strict()
+ routingVersion:z.literal(1).optional(),routingRevision:z.number().int().nonnegative().optional(),
+ portions:z.array(frozenStationPortion).min(1).max(100).optional(),
+ deviceSignature:encoded.length(86)}).strict().refine(value=>{
+  const present=[value.routingVersion!==undefined,value.routingRevision!==undefined,value.portions!==undefined]
+  if(!present.some(Boolean))return true
+  if(!present.every(Boolean))return false
+  const portions=value.portions!
+  if(new Set(portions.map(portion=>portion.stationId.toLowerCase())).size!==portions.length)return false
+  return portions.every(portion=>{
+    const last=portion.history[portion.history.length-1]
+    return !!last&&portion.frozenRevision===last.revision&&portion.disposition===last.disposition&&
+      portion.routingRevision===value.routingRevision
+  })
+})
 const submission=z.object({batchId:uuid,clientOrderId:uuid,submittedAt:z.string().datetime(),orderType:header.shape.orderType,
  tableName:z.string().nullish(),serverName:z.string().nullish(),history:handoffHistory,
+ routingVersion:z.literal(1).optional(),routingRevision:z.number().int().nonnegative().optional(),
+ portions:z.array(stationPortion).min(1).max(100).optional(),
  items:z.array(z.object({restaurantOrderItemId:uuid,itemName:z.string(),notes:z.string().nullish(),quantity:z.number().int().positive(),
- modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()).min(1).max(500)}).strict()
+ modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()).min(1).max(500)}).strict().refine(value=>{
+  const present=[value.routingVersion!==undefined,value.routingRevision!==undefined,value.portions!==undefined]
+  if(!present.some(Boolean))return true
+  if(!present.every(Boolean))return false
+  return validateStationPartition({...value,tableName:value.tableName??undefined,
+    serverName:value.serverName??undefined}).ok
+})
 const preparedBodyBase=z.discriminatedUnion('operation',[
  z.object({operation:z.literal('kitchen.send'),body:submission}),
- z.object({operation:z.literal('kitchen.handoff'),body:handoffEntry.extend({batchId:uuid})}),
+ z.object({operation:z.literal('kitchen.handoff'),body:handoffEntry.extend({batchId:uuid,stationId:uuid.optional(),
+   routingVersion:z.literal(1).optional()}).strict().refine(value=>(value.stationId===undefined)===(value.routingVersion===undefined))}),
  z.object({operation:z.literal('order.create'),body:header.extend({items:z.array(preparedLine).min(1).max(500)})}),
  z.object({operation:z.literal('order.update'),body:header.partial()}),
  z.object({operation:z.literal('line.add'),body:preparedLine}),

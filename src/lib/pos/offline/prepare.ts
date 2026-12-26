@@ -2,6 +2,7 @@ import { installationKey, personalKey, createVault, rewrap, type Envelope, unloc
 import { decode, encode, signedPayload, type Descriptor } from './credential'
 import { assertion, clock, type Prepared } from './local'
 import { commitSnapshot, openStore, loadSnapshot } from './store'
+import { canonicalValue, OFFLINE_KITCHEN_ROUTING_VERSION, parseOfflineKitchenRouting } from './station-receipts'
 
 export async function post(path:string,body:unknown,key=crypto.randomUUID()){
   const response=await fetch('/api/pos/offline/'+path,{method:'POST',cache:'no-store',redirect:'error',
@@ -161,6 +162,16 @@ export async function prepare(tenantId:string,userId:string,openingId:string,loc
   const data=await post('snapshot',{...base,...(await ceremony(privateKey,{deviceId,purpose:'prepare'})).proof})
   const manifest=await signedPayload<{contentDigest:string,snapshotId:string}>(data.manifest,result.publicKeys,'pos-snapshot',location.origin)
   if(manifest.snapshotId!==data.snapshotId || manifest.contentDigest!==await hash(JSON.stringify(data.content)))throw Error('Snapshot invalid')
+  if(data.content.kitchenRoutingVersion!==undefined || data.content.kitchenRouting!==undefined){
+    if(data.content.kitchenRoutingVersion!==OFFLINE_KITCHEN_ROUTING_VERSION)throw Error('Snapshot invalid')
+    const parsedRouting=parseOfflineKitchenRouting(data.content.kitchenRouting)
+    if(!parsedRouting || parsedRouting.branchId!==scope.branchId)throw Error('Snapshot invalid')
+    const priceProof=await signedPayload<{snapshotId:string,grantId:string,tenantId:string,posProfileId:string,kitchenRouting?:unknown}>(
+      data.content.prices,result.publicKeys,'pos-prices',location.origin).catch(()=>{throw Error('Snapshot invalid')})
+    if(priceProof.snapshotId!==data.snapshotId || priceProof.grantId!==result.grantId || priceProof.tenantId!==tenantId ||
+      priceProof.posProfileId!==scope.posProfileId ||
+      canonicalValue(priceProof.kitchenRouting??null)!==canonicalValue(parsedRouting))throw Error('Snapshot invalid')
+  }
   const installationId=grant.installationId
   const old=await readRecord<Installation>('installation',[tenantId,installationId])
   const counters=old?.counters ?? {device:0,receipt:0}

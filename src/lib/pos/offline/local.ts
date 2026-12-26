@@ -8,6 +8,7 @@ import { decode, encode, verifyLocal, signedPayload, type Descriptor } from './c
 import { personalKey, unlock, partitionKey, type Envelope, type Partition } from './crypto'
 import { checkpointAuthority, loadSnapshot, openStore } from './store'
 import { parseOfflineServicePolicy, OFFLINE_SERVICE_EVIDENCE_VERSION, type OfflineServicePolicy } from './service-evidence'
+import { OFFLINE_KITCHEN_ROUTING_VERSION, parseOfflineKitchenRouting, type OfflineKitchenRoutingSnapshot } from './station-receipts'
 
 export interface Prepared extends Partition {
   grantId:string
@@ -102,13 +103,20 @@ export async function unlockPrepared(row:Prepared){
         data.content.serviceEvidenceVersion===OFFLINE_SERVICE_EVIDENCE_VERSION
           ? parseOfflineServicePolicy(data.content.servicePolicy)??null
           : data.content.servicePolicy?parseOfflineServicePolicy(data.content.servicePolicy)??null:undefined
+      let kitchenRouting:OfflineKitchenRoutingSnapshot|null|undefined
+      if(data.content.kitchenRoutingVersion!==undefined || data.content.kitchenRouting!==undefined){
+        if(data.content.kitchenRoutingVersion!==OFFLINE_KITCHEN_ROUTING_VERSION)throw Error('Snapshot invalid')
+        const parsed=parseOfflineKitchenRouting(data.content.kitchenRouting)
+        if(!parsed || parsed.branchId!==branchId)throw Error('Snapshot invalid')
+        kitchenRouting=parsed
+      }
       const q:QueueContext={customerIds:data.content.customers?.map((c:{id:string})=>c.id),credit:data.content.credit,terminalMethods:data.content.payments?.map((p:{method:string})=>p.method),
         receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
         deliveryAllowed:data.content.allowedOrderTypes?.includes('delivery')===true&&grant.allowedActions.includes('kitchen.send'),
         takeawayAllowed:data.content.allowedOrderTypes?.includes('takeaway')===true,
         grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
         evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
-        allowedActions:grant.allowedActions,membershipId:grant.membershipId,service}
+        allowedActions:grant.allowedActions,membershipId:grant.membershipId,service,kitchenRouting}
       const local=await restore(db,q)
       const all=new Map<string,LocalBill>()
       for(const bill of bills){
