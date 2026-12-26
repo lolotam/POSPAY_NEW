@@ -877,7 +877,28 @@
     "updateFailed": "Failed to update item",
     "allServedDone": "All items marked as served",
     "someFailed": "Failed to update some items",
-    "fetchFailed": "Failed to fetch orders"
+    "fetchFailed": "Failed to fetch orders",
+    "accessDenied": "You do not have permission to view the kitchen display.",
+    "offline": "Offline — kitchen actions are paused until connectivity returns.",
+    "permissionsUnavailable": "Permissions are temporarily unavailable. Kitchen actions are paused.",
+    "stations": {
+      "selectorLabel": "Kitchen station selector",
+      "branchLabel": "Branch selector",
+      "allStations": "All stations",
+      "general": "General",
+      "loading": "Loading kitchen stations...",
+      "unavailable": "Kitchen stations are temporarily unavailable.",
+      "retry": "Retry",
+      "choosePrompt": "Select a kitchen station or All stations to view active work.",
+      "selectionUnavailable": "The selected station is no longer available. Choose an active station or All stations.",
+      "emptyForStation": "No active orders for {station}",
+      "departed": "Left kitchen screen",
+      "mismatch": "Station scope changed. The board has been refreshed.",
+      "confirmAllTitle": "Confirm whole-batch action",
+      "confirmAllDescription": "Apply {action} to order {orderNo} ({stations})?",
+      "confirmCancel": "Cancel",
+      "confirmApply": "Confirm"
+    }
   },
   "drawer": {
     "title": "Order Details",
@@ -911,6 +932,8 @@
     "withdraw": "Withdraw kitchen items",
     "acknowledge": "Acknowledge",
     "noticeError": "Could not confirm withdrawals",
+    "noticeMismatch": "This notice belongs to another station. Refreshing notices.",
+    "noticeStation": "Station: {station}",
     "preparationConflict": "Kitchen work changed. Refresh the ticket.",
     "quantities": "{sent} sent · {unsent} unsent · {voided} voided",
     "increase": "Increase {item}",

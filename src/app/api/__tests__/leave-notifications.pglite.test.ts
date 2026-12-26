@@ -35,7 +35,12 @@ test('generic private recipient copy, routed company destination and no client f
     expect(notifications).toHaveLength(1)
     expect(notifications[0]).toMatchObject({ link: '/c/salon-a/leave', type: body.type, metadata: { tenantId: a.tenantId } })
     expect(notifications[0].title).toMatch(locale === 'ar' ? /إجازة/ : /leave/i)
-    expect(JSON.stringify(notifications)).not.toMatch(/private|rejected|staff\.leave|2026-12-26/)
+    expect(notifications[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
+    expect(notifications[0].readAt).toBeNull()
+    const withoutTimestamps = (notifications as Record<string, unknown>[]).map((n) =>
+      Object.fromEntries(Object.entries(n).filter(([key]) => key !== 'createdAt' && key !== 'readAt')),
+    )
+    expect(JSON.stringify(withoutTimestamps)).not.toMatch(/private|rejected|staff\.leave|2026-12-26/)
   }
   await pg.query('delete from account_notifications where account_id=$1', [a.member.accountId])
   expect((await decide(id, 'reject', key)).headers.get('Idempotent-Replay')).toBe('true')

@@ -33,8 +33,8 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    deposit funded and a payout of a deposit take it in the same order.
 3a. Kitchen routing advisory keys, ordered by branch UUID within the tenant, after
    applicable branch-bills, delivery-policy (2b) and service locks. Acquire the full
-   set without upgrades. Callers that acquire slot 3a in Slice 1, Slice 2A and
-   Slice 2B: configuration (`PUT /api/branches/[id]/kitchen-stations`) first locks
+   set without upgrades. Callers that acquire slot 3a in Slice 1, Slice 2A,
+   Slice 2B and Slice 3B (US7): configuration (`PUT /api/branches/[id]/kitchen-stations`) first locks
    the target `branches` rows `FOR NO KEY UPDATE` in sorted branch-UUID order, then
    takes the exclusive `kitchen-routing` advisory keys, serializing against a slot 2b
    fallback that locks a parent `branches` row `FOR SHARE` / `FOR UPDATE` while
@@ -62,14 +62,24 @@ Verified against the code on 2026-12-25. The comment beside `loadSimpleKinds`
    -> slot `1`/`2` -> slot `2b` (when delivery) -> shared slot `3a` -> slot `4`
    `restaurant_orders FOR UPDATE` -> `kitchenProjection(freeze=true)` ascending child
    locks (`kitchen_orders` -> `kitchen_station_portions` -> `kitchen_order_items`,
-   taken before any legacy baseline update) -> `withdraw` writes; and
+   taken before any legacy baseline update) -> `withdraw` writes;
+   `PUT /api/restaurant-orders/[id]` (`status === 'completed'`, when `!binding`):
+   slot `1` -> slot `2` (`lockTableBillWrites`) -> slot `2b` (`lockDeliveryPolicy`
+   when delivery) -> shared slot `3a` (`lockKitchenRouting`) -> slot `4`
+   (`restaurant_orders FOR UPDATE` with branch revalidation) -> `settleKitchen`
+   (ascending kitchen children) -> `syncOrderReadiness`; and
+   `POST /api/sales` (via `verifyCheckout(..., { acquireRouting: !binding })`):
+   slot `1` -> slot `2` (`lockBranchTableBills`) -> slot `2b` (`lockDeliveryPolicy`
+   when delivery) -> shared slot `3a` (`lockKitchenRouting`, skipped when `binding`
+   already holds slot 4) -> slot `4` (`lockBill` with branch revalidation) ->
+   counter/items/stock -> `settleKitchen` (ascending kitchen children); and
    `POST /api/kitchen-orders/retractions/[id]/acknowledge`: non-locking preview ->
    shared slot `3a` -> slot `4` `restaurant_orders FOR UPDATE` (with branch
    revalidation) -> `kitchen_orders` -> `kitchen_station_portions` sorted by `id` ->
    `restaurant_order_item_voids FOR UPDATE`; idempotent replays re-authorize current
    station scope under shared slot `3a` without taking write locks. Offline replay
-   and settlement do not acquire slot 3a yet; those are planned for later Station
-   022 slices. Revalidate a previewed branch under the original order lock. Lock
+   and bound offline settlement (`binding`) still defer slot `3a` acquisition to
+   `US8`. Revalidate a previewed branch under the original order lock. Lock
    kitchen children in batch, portion, allocation order. Never acquire routing
    inside `submitHeld`, `settleKitchen`, `withdraw` or a print claim after locking the
    order.

@@ -17,6 +17,10 @@ import { items, tenants, warehouses, posOpeningEntries, posProfiles, posProfileP
   modifierGroups, modifiers, modifierGroupItems, taxTemplates, taxTemplateItems, restaurantOrders, restaurantTables,
   posOfflineGrants as grants, posOfflineCredentials as credentials, posOfflineDevices as devices } from '@/lib/db/schema'
 import { projectOrders } from '../restaurant-kitchen'
+import { lockKitchenRouting } from '../kitchen-stations'
+import { KitchenRoutingError, loadRoutingContext } from '../kitchen-routing'
+import { OFFLINE_KITCHEN_ROUTING_VERSION, buildDisabledOfflineKitchenRouting, buildOfflineKitchenRouting,
+  type OfflineKitchenRoutingSnapshot } from './station-receipts'
 import type { downloadRequest, readyRequest, gapRequest } from '@/lib/validation/schemas/offline-pos'
 import { audit, consume, type Context, deviceWhere, digest, fail, locked, orderingAccess, profile, retry } from './device'
 import { signedPayload } from './credential'
@@ -71,6 +75,9 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   const {d,grant,shift,company}=await facts(c,input)
   await consume(c,input,'prepare',d)
   const {branchId,posProfileId}=d
+  const routingStates=await lockKitchenRouting(db,tenantId,scopeOf(c.session),[branchId],'shared')
+  const routingState=routingStates.get(branchId.toLowerCase())
+  if(!routingState)return fail(409,'SNAPSHOT_INCOMPLETE')
   const [rules]=await db.select().from(posProfiles).where(and(eq(posProfiles.tenantId,tenantId),eq(posProfiles.branchId,branchId),eq(posProfiles.id,posProfileId)))
   const payments=await db.select({method:posProfilePaymentMethods.paymentMethod}).from(posProfilePaymentMethods)
     .where(and(eq(posProfilePaymentMethods.tenantId,tenantId),eq(posProfilePaymentMethods.posProfileId,posProfileId)))
@@ -81,6 +88,18 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     .where(and(eq(items.tenantId,tenantId),eq(items.isActive,true),eq(items.isGiftCard,false),
       groups.length?inArray(items.categoryId,groups.map(g=>g.id)):undefined))
   if(!payments.length || !menu.length)return fail(409,'SNAPSHOT_INCOMPLETE')
+  let kitchenRouting: OfflineKitchenRoutingSnapshot | null
+  if(company.businessType==='restaurant' && routingState.enabled){
+    const routing=await loadRoutingContext(db,tenantId,branchId,menu.map(item=>item.id)).catch(error=>{
+      if(error instanceof KitchenRoutingError)return fail(409,'SNAPSHOT_INCOMPLETE')
+      throw error
+    })
+    kitchenRouting=buildOfflineKitchenRouting({branchId,enabled:true,revision:routingState.revision,
+      stations:routing.stations,routes:routing.routes,itemIds:menu.map(item=>item.id)})
+  }else{
+    kitchenRouting=buildDisabledOfflineKitchenRouting(branchId,routingState.revision)
+  }
+  if(!kitchenRouting)return fail(409,'SNAPSHOT_INCOMPLETE')
   const taxes=await db.select({id:taxTemplates.id,name:taxTemplateItems.taxName,rate:taxTemplateItems.rate,included:taxTemplateItems.includedInPrice})
     .from(taxTemplates).innerJoin(taxTemplateItems,and(eq(taxTemplateItems.taxTemplateId,taxTemplates.id),eq(taxTemplateItems.tenantId,tenantId)))
     .where(and(eq(taxTemplates.tenantId,tenantId),eq(taxTemplates.isActive,true)))
@@ -158,7 +177,8 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
     // register works without a connection, so it cannot ask the server.
     allowedOrderTypes:allowedTypes,delivery,
     serviceEvidenceVersion:OFFLINE_SERVICE_EVIDENCE_VERSION,servicePolicy:service,
-    prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links,service}).token}
+    kitchenRoutingVersion:OFFLINE_KITCHEN_ROUTING_VERSION,kitchenRouting,
+    prices:signed(c.origin,'pos-prices',{credit,snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links,service,kitchenRouting}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,
     revision:company.revision,currency:company.currency,contentDigest:digest(JSON.stringify(content))}).token
   return NextResponse.json({snapshotId,content,manifest,serverTime:new Date()})
