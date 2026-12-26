@@ -6,6 +6,7 @@ import {Button} from '@ui-sdk/react/button'
 import {Input} from '@ui-sdk/react/input'
 import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {handoffRecord} from '@/lib/pos/offline/documents'
+import {OfflineStationReviewSummary,localizedStationName,type StationReceiptReviewPayload} from './OfflineStationReceipts'
 import english from '../../../messages/en/restaurant.json'
 import arabic from '../../../messages/ar/restaurant.json'
 import posEN from '../../../messages/en/pos.json'
@@ -21,6 +22,7 @@ import ar from '../../../messages/ar/sales.json'
 type Decision=keyof typeof en.offlineReview.options
 type Totals={currency:string,confirmedAmount:string,unresolvedAmount:string}
 interface Row {
+ stationReceipts?:StationReceiptReviewPayload
  catalog?:Catalog
  userId?:string,capturedAt?:string,terminalMatchedAt?:string,terminalMatchedBy?:string,
  receivedAt:string,coverage?:{reference:string,from:string,to:string},
@@ -30,7 +32,7 @@ interface Row {
  openingId?:string,closingEntryId?:string,originalAmount?:string,unresolvedAmount?:string,currency?:string,category?:string,
  operation?:string,clientOrderId?:string,
  id:string,actionId:string,reasonCode:string,original:object,confirmed?:{updatedAt?:string},revision:number,
- decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,actorUserId?:string,recordedAt?:string,autoPostSales?:boolean,saleId?:string,details:{tender?:string,batchId?:string,revision?:number,reportedAt?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain',captured:string,current:string,quantity:number}}[]
+ decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,actorUserId?:string,recordedAt?:string,autoPostSales?:boolean,saleId?:string,details:{tender?:string,batchId?:string,revision?:number,reportedAt?:string,routingVersion?:number,stationId?:string,stationName?:string,stationNameAr?:string,outcome?:'received'|'not_received',reasonCode?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain'|'resolved',captured:string,current:string,quantity:number}}[]
 }
 type CatalogEntry={id:string,name:string}
 type Catalog=Partial<Record<'menu'|'tables'|'customers'|'links',readonly CatalogEntry[]>>
@@ -232,8 +234,17 @@ export function OfflineReview({branchId,locale,timeZone,catalog={}}:{
        <small><bdi>{row.terminalId}</bdi></small><bdi>{businessDate(row.terminalBusinessDate)}</bdi>{row.terminalMethod&&<bdi>{labels.tender(row.terminalMethod)}</bdi>}
        {row.terminalReference&&<bdi>{row.terminalReference}</bdi>}
      </div>}
-     {row.events?.filter(e=>e.eventType==='handoff').map(({details},i)=>
-       <p key={i}><bdi title={details.batchId}>{handoffRecord({...details,reportedAt:dateTime(details.reportedAt)})}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
+     {row.stationReceipts&&<OfflineStationReviewSummary receipts={row.stationReceipts} locale={locale}/>}
+     {row.events?.filter(e=>e.eventType==='handoff').map(({details,recordedAt})=>{
+       const kitchen=(locale==='ar'?arabic:english).offlineKitchen
+       const stationLabel=details.stationId||details.stationName||details.stationNameAr?localizedStationName(details,locale):undefined
+       const outcome=details.outcome==='received'?kitchen.resolvedReceived:details.outcome==='not_received'?kitchen.resolvedNotReceived:undefined
+       const reason=details.reasonCode&&offlineReason(locale,details.reasonCode)
+       return <p key={`${details.batchId}:${details.stationId}:${details.revision}:${recordedAt??details.reportedAt}`}>
+         <bdi title={details.batchId}>{handoffRecord({...details,stationLabel,reportedAt:dateTime(details.reportedAt??recordedAt)})}</bdi> {details.disposition&&kitchen[details.disposition]}
+         {outcome&&` · ${outcome}`}{reason&&` · ${reason}`}
+       </p>
+     })}
      {row.events?.filter(e=>e.eventType==='price').map(({details},index)=>
        <div key={index} className="flex flex-wrap gap-2 text-sm">
          <span>{t.quantity} <bdi>{details.quantity}</bdi></span>

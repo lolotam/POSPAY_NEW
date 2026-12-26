@@ -116,6 +116,10 @@
   },
   "openQueue": "فتح سجل العمليات",
   "offlineLabels": {
+    "kitchenRoutingUnproven": "تعذر التحقق من دليل توجيه محطات المطبخ",
+    "kitchenRoutingReviewRequired": "محطة المطبخ غير نشطة؛ يلزم التحقق اليدوي",
+    "kitchenStationMismatch": "محطة المطبخ لا تطابق هذه التذكرة",
+    "kitchenStationInactive": "محطة المطبخ غير نشطة",
     "terminalApproved": "تم قبول الدفع على الجهاز",
     "terminalDeclined": "تم رفض الدفع على الجهاز",
     "reauthorized": "تم تجديد التفويض للعملية",
@@ -214,6 +218,8 @@
     "tip": "الإكرامية"
   },
   "offlineQueue": {
+    "stationReceiptCount": "{count} محطات",
+    "stationScope": "المحطة",
     "dismiss": "إخفاء",
     "bill": "فاتورة",
     "time": "وقت التسجيل",

@@ -11,6 +11,9 @@ import {billDiscount,quoteBill} from '@/lib/pos/offline/cash'
 import {billEvidenceDigest,billEvidenceFromBill} from '@/lib/pos/offline/service-evidence'
 import {OfflinePayment} from './OfflinePayment'
 import {OfflineTicket} from './OfflineTicket'
+import {OfflineUnavailableNotice} from './OfflineStationReceipts'
+import {reserveStationPrint,type OfflineKitchenRoutingSnapshot} from '@/lib/pos/offline/station-receipts'
+import type {Presentations,StationPresentations} from '@/lib/pos/offline/sync'
 import type {DisplayBatch} from '@/lib/pos/offline/documents'
 import re from '../../../messages/en/restaurant.json'
 import ra from '../../../messages/ar/restaurant.json'
@@ -32,6 +35,7 @@ export interface RegisterMenu {
  // register was prepared. A type outside this list is closed: the register
  // works without a connection, so it cannot ask the server again.
  allowedOrderTypes?:readonly RestaurantOrderType[]
+ kitchenRouting?:OfflineKitchenRoutingSnapshot|null
  service?:import('@/lib/pos/offline/service-evidence').OfflineServicePolicy|null
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
@@ -48,7 +52,7 @@ function displayTicket(batch:LocalBatch,bill:LocalBill,data:RegisterMenu,locale:
    })}
 }
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2'
-export function OfflineBills({drafts=[],data,locale,save,states,register,liveBills}:{drafts?:Draft[],liveBills?:LocalBill[],register?:import('@/lib/pos/offline/local').Unlocked,states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
+export function OfflineBills({drafts=[],data,locale,save,states,stationStates,register,liveBills}:{drafts?:Draft[],liveBills?:LocalBill[],register?:import('@/lib/pos/offline/local').Unlocked,states?:Presentations,stationStates?:StationPresentations,data:RegisterMenu,locale:string,save:SaveBill}){
  const t=(locale==='ar'?ar:en).offlineBills
  const [bills,setBills]=useState(data.bills)
  const [editing,edit]=useState<Draft>()
@@ -75,6 +79,7 @@ export function OfflineBills({drafts=[],data,locale,save,states,register,liveBil
  // Report subsequent kitchen handoffs against that version.
  const latest=liveBills?.find(b=>b.clientOrderId===current)
  const bill=latest&&selectedBill&&latest.localRevision>selectedBill.localRevision?latest:selectedBill
+ const routing=register?.q.kitchenRouting??data.kitchenRouting
  const lines=bill?.items??[]
  const currency=data.currency
  const subtotal=(items:LocalBill['items'])=>sumMoney(items.map(i=>mulMoney(i.unitPrice,String(i.quantity),currency)),currency)
@@ -202,9 +207,17 @@ export function OfflineBills({drafts=[],data,locale,save,states,register,liveBil
      window.dispatchEvent(new Event('offline-saved'))
    }catch{report(row.id)}finally{work(false)}
  }
+ async function saveStationHandoff(bill:LocalBill,next:LocalBatch,stationId:string){
+   const entry=next.portions?.find(p=>p.stationId===stationId)?.history.at(-1)
+   if(!entry)throw Error('Not saved')
+   const batches=bill.batches!.map(b=>b.batchId===next.batchId?next:b)
+   const done=await commit({...bill,batches},'kitchen.handoff',{batchId:next.batchId,stationId,routingVersion:1,...entry})
+   if(!done)throw Error('Not saved')
+ }
  if(register&&permitted&&!bill&&type==='delivery')return <DraftEditor register={register} locale={locale}
    prior={editing} customerId={customerId} close={()=>{edit(undefined);setType('dine_in');setCustomerId(undefined)}}/>
  return <section data-testid="offline-bills" className="space-y-2 text-start">
+   {(routing?.enabled||bill?.batches?.some(b=>b.routingVersion===1))&&<OfflineUnavailableNotice locale={locale}/>}
    {permitted&&drafts.map(row=><DeliveryDraftStatus key={row.id+':'+row.revision} row={row} locale={locale}
      action={(op,exception)=>void act(row,op,exception)} busy={busy} failed={draftFailure===row.id}
      takeaway={allowed?.includes('takeaway')}/>)}
@@ -243,10 +256,15 @@ export function OfflineBills({drafts=[],data,locale,save,states,register,liveBil
    {bill&&data.kitchen&&<>
      <RegisterChoice className={control} disabled={bill.orderType==='delivery'||!!bill.protectedAttempt||busy||!lines.some(i=>i.quantity>(i.sentQuantity??0))||bill.orderType==='dine_in'&&!bill.tableId}
        onClick={()=>{
-         const next=submitPortions(bill)
-         void commit(next.bill,'kitchen.send',next.batch)
+         try{
+           const next=submitPortions(bill,routing)
+           void commit(next.bill,'kitchen.send',next.batch)
+         }catch{fail(true)}
        }}>{(locale==='ar'?ra:re).offlineKitchen.send}</RegisterChoice>
-     {bill.batches?.map(batch=><OfflineTicket key={batch.batchId} batch={displayTicket(batch,bill,data,locale)} locale={locale} inFlight={busy||!!states&&(!states[batch.batchId]||states[batch.batchId]==='uploading')}
+     {bill.batches?.map(batch=><OfflineTicket key={batch.batchId} batch={displayTicket(batch,bill,data,locale)} locale={locale} inFlight={states?.[batch.batchId]==='uploading'} pending={busy||!!states&&!states[batch.batchId]}
+       stationStates={stationStates?.[batch.batchId]}
+       reportStation={async (stationId,state)=>saveStationHandoff(bill,disposition(batch,state,stationId),stationId)}
+       reserveStation={async stationId=>saveStationHandoff(bill,reserveStationPrint(batch,stationId),stationId)}
        confirmed={states?.[batch.batchId]==='confirmed'} frozen={states?.[batch.batchId]==='copy'} report={async state=>{
        const next=disposition(batch,state)
        const batches=bill.batches!.map(b=>b.batchId===batch.batchId?next:b)

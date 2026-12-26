@@ -26,9 +26,9 @@ export function ticketRows(batch:DisplayBatch,locale:string){
 export function ticketLines(batch:LocalBatch,locale:string){
  return ticketRows(batch,locale).map(row=>row.text)
 }
-export function ticketHtml(batch:LocalBatch,locale:string,copy:boolean){
+export function ticketHtml(batch:LocalBatch,locale:string,copy:boolean,stationLabel?:string){
  const t=(locale==='ar'?ar:en).offlineKitchen
- const title=(copy?t.copy+' · ':'')+t.title
+ const title=[copy?t.copy:'',t.title,stationLabel?escape(stationLabel):''].filter(Boolean).join(' · ')
  const {t:label}=offlineLabels(locale)
  const reference=label('order')+' '+shortRef(batch.clientOrderId)+' · '+label('batch')+' '+shortRef(batch.batchId)
  const body='<small><bdi>'+escape(reference)+'</bdi></small>'+ticketLines(batch,locale).map(text=>'<p><bdi>'+escape(text)+'</bdi></p>').join('')
@@ -46,8 +46,8 @@ export async function printTicket(target:Window,html:string){
  target.print()
 }
 
-export function handoffRecord(entry:{batchId?:string,revision?:number,reportedAt?:string}){
- return [shortRef(entry.batchId),entry.revision,entry.reportedAt].filter(Boolean).join(' · ')
+export function handoffRecord(entry:{batchId?:string,revision?:number,reportedAt?:string,stationLabel?:string}){
+ return [entry.stationLabel,shortRef(entry.batchId),entry.revision,entry.reportedAt].filter(Boolean).join(' · ')
 }
 export {receiptReference} from './queue'
 export type PrintedReceipt={allocationId?:string,receiptReference:string,clientOrderId:string,capturedAt:string,currency:string,amount:string,change:string,cashTendered:string,
