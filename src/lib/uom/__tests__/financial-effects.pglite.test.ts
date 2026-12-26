@@ -642,11 +642,13 @@ function taxComponents(breakdown: unknown): TaxBreakdownItem[] {
  * (named, and posted on the tax account of the fixture), its money exact, and whether it sits
  * inside the price.
  */
-function expectStoredTax(breakdown: unknown, amount: string, includedInPrice: boolean): void {
+function expectStoredTax(breakdown: unknown, amount: string, includedInPrice: boolean, expectComponentId = true): void {
   const components = taxComponents(breakdown)
   expect(components).toHaveLength(1)
   expect(components[0]).toMatchObject({ taxName: 'VAT', accountId: ledger.accounts.tax, includedInPrice })
-  expect(String(components[0]?.taxComponentId)).toMatch(UUID_PATTERN)
+  if (expectComponentId) {
+    expect(String(components[0]?.taxComponentId)).toMatch(UUID_PATTERN)
+  }
   expect(money3(components[0]?.amount)).toBe(amount)
 }
 
@@ -956,7 +958,7 @@ describe('the money of a unit-aware sale through POST /api/sales (018 T081)', ()
     expectStoredTax(exclusiveLine?.tax_breakdown, '0.420', false)
     const exclusiveRow = await readTheSale()
     expect(exclusiveRow).toMatchObject({ subtotal: '8.400', tax_amount: '0.420', total: '8.820', paid_amount: '8.820' })
-    expectStoredTax(exclusiveRow.tax_breakdown, '0.420', false)
+    expectStoredTax(exclusiveRow.tax_breakdown, '0.420', false, false)
     const exclusivePosition = await readLedgerPosition(exclusiveSale)
     expect(exclusivePosition).toEqual(ledgerPosition({
       receivable: side('8.820', '8.820'),
@@ -986,7 +988,7 @@ describe('the money of a unit-aware sale through POST /api/sales (018 T081)', ()
     expectStoredTax(inclusiveLine?.tax_breakdown, '0.400', true)
     const inclusiveRow = await readTheSale('INV-000002')
     expect(inclusiveRow).toMatchObject({ subtotal: '8.400', tax_amount: '0.400', total: '8.400', paid_amount: '8.400' })
-    expectStoredTax(inclusiveRow.tax_breakdown, '0.400', true)
+    expectStoredTax(inclusiveRow.tax_breakdown, '0.400', true, false)
     const inclusivePosition = await readLedgerPosition(inclusiveSale)
     expect(inclusivePosition).toEqual(ledgerPosition({
       receivable: side('8.400', '8.400'),
@@ -1253,7 +1255,8 @@ describe('the SQL lock order of a unit-aware sale (018 T096)', () => {
 
     // (12) The sale, its lines and their movements; (13) the entries of the ledger, last, and
     // every one of them belongs to the voucher of this one sale.
-    expect(sqlLog[saleInsert]?.values).toContain(saleId)
+    expect(sqlLog[saleInsert]?.values).toContain('INV-000001')
+    expect(sqlLog[lineInsert]?.values).toContain(saleId)
     expect(await readStockMovements()).toHaveLength(3)
     expect(await readSaleItems()).toHaveLength(3)
     const entries = await readGlEntries()

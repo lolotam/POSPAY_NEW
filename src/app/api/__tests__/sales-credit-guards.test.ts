@@ -17,6 +17,7 @@ import {
   posProfiles,
   posProfileUsers,
   salonCommissionActivations,
+  itemUnits,
 } from '@/lib/db/schema'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -555,6 +556,7 @@ describe('Sales and payment store-credit guards', () => {
                   // the non-salon path on purpose and not because the read
                   // answered a bogus row.
                   else if (table === branches) resolve([{ businessType: 'retail' }])
+                  else if (table === itemUnits) resolve([])
                   else resolve([{ maxNo: null }])
                   return chain
                 }

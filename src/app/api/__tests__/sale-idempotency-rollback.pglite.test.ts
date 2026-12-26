@@ -305,8 +305,8 @@ describe('POST /api/sales rollback and deferred effects (PGlite)', () => {
     await db.delete(schema.chartOfAccounts)
     await db.delete(schema.fiscalYears)
     await db.delete(schema.payments)
-    await db.delete(schema.saleItems)
     await db.delete(schema.stockMovements)
+    await db.delete(schema.saleItems)
     await db.delete(schema.activityLogs)
     await db.delete(schema.sales)
     await db

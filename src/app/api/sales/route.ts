@@ -1984,7 +1984,8 @@ export async function POST(request: NextRequest) {
                 { status: 409 }
               )
             }
-            if (!isReturn && !restaurantOrderId && !validateHoldFirst) {
+            const isLegacyEmptyHold = Array.isArray(lockedHold.cartItems) && lockedHold.cartItems.length === 0 && uomEvidence === null
+            if (!isReturn && !restaurantOrderId && !validateHoldFirst && !isLegacyEmptyHold) {
               resumedHold = await validateLockedHeldSaleForResume(db, {
                 tenantId: session.user.tenantId,
                 heldSaleId,
@@ -2258,7 +2259,7 @@ export async function POST(request: NextRequest) {
             unitPrice: moneyNumber(addMoney(line.measuredQuantity === null ? pricing.unitPrice : pricing.subtotal, modifiersPerUnit(index), currency), currency),
             discount: moneyNumber(pricing.discountAmount, currency),
             total: moneyNumber(pricing.total, currency),
-            costPrice: moneyNumber(tenantItems.find((item) => item.id === line.itemId)?.costPrice, currency),
+            costPrice: moneyNumber(tenantItems.find((item) => item.id === line.itemId)?.costPrice ?? '0', currency),
             serialNumberIds: [...line.serialNumberIds],
             performers: normalizePerformers(cartItems[index].performers),
           }

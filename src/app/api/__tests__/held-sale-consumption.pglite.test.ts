@@ -354,8 +354,8 @@ describe('POST /api/sales held-sale consumption (K4, PGlite)', () => {
     await db.delete(schema.fiscalYears)
     await db.delete(schema.heldSales)
     await db.delete(schema.payments)
-    await db.delete(schema.saleItems)
     await db.delete(schema.stockMovements)
+    await db.delete(schema.saleItems)
     await db.delete(schema.activityLogs)
     await db.delete(schema.sales)
     await db
