@@ -585,4 +585,93 @@ describePg('runPayrollWrite PostgreSQL 18 lock ordering', () => {
       expect(cutoverReleased.rows[0]?.locked).toBe(true);
     }));
   }, TIMEOUT_MS);
+
+  const cutoverLock = "SELECT pg_advisory_xact_lock(hashtext('salon_legacy_cutover_'::text || $1))";
+
+  async function assertNoReviewEffects(fix: Fixture): Promise<void> {
+    const r = ready();
+    const result = await r.admin.query(`SELECT review_version,
+      (SELECT count(*)::int FROM idempotency_keys WHERE tenant_id = $1 AND key = $3) AS reservations,
+      (SELECT count(*)::int FROM activity_logs WHERE tenant_id = $1 AND entity_id = $2) AS audits
+      FROM payroll_runs WHERE tenant_id = $1 AND id = $2`, [fix.tenantId, fix.runId, fix.key]);
+    expect(result.rows).toEqual([{ review_version: 1, reservations: 0, audits: 0 }]);
+    await assertLocksReleased(r.cfg, fix);
+    await withAdmin(r.cfg, 'cutover_probe', (probe) => withTx(probe, async () => {
+      const out = await probe.query<{ locked: boolean }>(
+        "SELECT pg_try_advisory_xact_lock(hashtext('salon_legacy_cutover_'::text || $1)) AS locked",
+        [fix.tenantId],
+      );
+      expect(out.rows).toEqual([{ locked: true }]);
+    }));
+  }
+
+  async function revokeWhileBlocked(
+    fix: Fixture, lock: string, params: string[], label: string,
+  ): Promise<void> {
+    const r = ready();
+    const out = await withWriterBlocked(r.cfg, fix, writerPid, lock, params, label, async (observer) => {
+      const revoked = await observer.query(
+        "UPDATE users SET role = 'cashier' WHERE tenant_id = $1 AND id = $2 AND role = 'hr_manager' RETURNING role",
+        [fix.tenantId, fix.actorId],
+      );
+      expect(revoked.rows).toEqual([{ role: 'cashier' }]);
+    });
+    if (!out.settled.ok) throw out.settled.error;
+    expect(out.entered).toBe(0);
+    expect(out.settled.value.status).toBe(403);
+    expect(await out.settled.value.json()).toEqual({ error: 'Forbidden' });
+    await assertNoReviewEffects(fix);
+  }
+
+  it('rejects a review when authority is revoked at the period barrier', async () => {
+    const fix = await seedFixture(ready().admin);
+    await revokeWhileBlocked(fix, PERIOD_LOCK_SQL, [fix.periodKey], 'period barrier before revoke');
+  }, TIMEOUT_MS);
+
+  it('rejects a review when authority is revoked while waiting on the higher slip', async () => {
+    const fix = await seedFixture(ready().admin);
+    await revokeWhileBlocked(fix, SLIP_LOCK_SQL, [fix.tenantId, fix.slipHigh], 'higher slip before revoke');
+  }, TIMEOUT_MS);
+
+  it('rejects a review when authority is revoked at the legacy cutover lock', async () => {
+    const fix = await seedFixture(ready().admin);
+    await revokeWhileBlocked(fix, cutoverLock, [fix.tenantId], 'cutover before revoke');
+  }, TIMEOUT_MS);
+
+  it('rolls back the review, audit and key when the callback throws after locking both slips', async () => {
+    const r = ready();
+    const fix = await seedFixture(r.admin);
+    const abort = new Error('Fixture abort after review mutation');
+    await withAdmin(r.cfg, 'abort_contender', (contender) => withTx(contender, async () => {
+      const contenderPid = await getPid(contender);
+      let pendingLock: Promise<Settled<unknown>> | undefined;
+      try {
+        const request = new Request(`https://example.test/api/payroll-runs/${fix.runId}/review`, {
+          method: 'POST', headers: { 'Idempotency-Key': fix.key },
+        });
+        const review = runPayrollWrite(
+          { user: { tenantId: fix.tenantId, id: fix.actorId } }, request,
+          { operation: 'payroll.review', resourceId: fix.runId, payload: {} },
+          async ({ tx, audit }) => {
+            const updated = await tx.execute<{ review_version: number }>(sql`
+              UPDATE payroll_runs SET review_version = 2
+              WHERE tenant_id = ${fix.tenantId} AND id = ${fix.runId} RETURNING review_version
+            `);
+            expect(updated.rows).toEqual([{ review_version: 2 }]);
+            await audit({ version: 2, reason: 'fixture abort' });
+            pendingLock = track(contender.query(SLIP_LOCK_SQL, [fix.tenantId, fix.slipHigh]));
+            await waitBlockedBy(r.admin, contenderPid, writerPid, 'higher slip held inside callback');
+            throw abort;
+          },
+        );
+        await expect(review).rejects.toBe(abort);
+        const acquired = await pendingLock;
+        if (!acquired) throw new Error('Contender lock was not started');
+        if (!acquired.ok) throw acquired.error;
+      } finally {
+        await pendingLock;
+      }
+    }));
+    await assertNoReviewEffects(fix);
+  }, TIMEOUT_MS);
 });

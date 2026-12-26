@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { login, pg, request } from '../booking/test-support/service-booking'
 import { seedCollectedDeposit, seedDepositCompany } from '../test-support/service-deposit'
-import { reserveFixture } from '../booking/test-support/fixtures'
+import { reserveFixture, seedBookingEvidence } from '../booking/test-support/fixtures'
 import { POST as approve } from '@/app/api/service-appointments/[id]/deposit/approval/route'
 import { POST as adjust } from '@/app/api/service-appointments/[id]/deposit/adjust/route'
 import { POST as status } from '@/app/api/service-appointments/[id]/status/route'
@@ -11,6 +11,10 @@ import { GET as attention } from '@/app/api/service-appointments/attention/route
 import { POST as selectRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/select/route'
 import { POST as confirmRefund } from '@/app/api/service-appointments/[id]/deposit/refunds/[refundId]/confirm/route'
 import { bookingActions } from '../booking/read'
+import { PUT as agree } from '@/app/api/service-appointments/[id]/deposit/route'
+import { POST as collect } from '@/app/api/service-appointments/[id]/deposit/collect/route'
+import { withTenant } from '@/lib/db'
+import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 import type { serviceAppointments } from '@/lib/db/schema'
 
 it('only permits absence strictly after start, and never after arrival or closure', () => {
@@ -296,3 +300,66 @@ it.each(['credit', 'refund'] as const)('keeps the remainder of a missed visit fo
       .toEqual([{ state: 'settled' }])
   }
 })
+
+const manualReceipts = ['cash', 'knet', 'card', 'wamd', 'bank_transfer'] as const
+const manualPayouts = ['cash', 'wamd', 'bank_transfer'] as const
+
+it.each(manualReceipts.flatMap(source => manualPayouts.map(method => [source, method] as const)))(
+  'pays a Q5 refund once for a %s receipt by %s', async (source, method) => {
+    const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: true })
+    const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-01-02' })
+    await seedBookingEvidence(pg.query.bind(pg), a, id)
+    await pg.query('UPDATE items SET selling_price=8 WHERE id=$1', [a.item])
+    await pg.query("UPDATE tenants SET salon_wamd_mobile='+96512345678' WHERE id=$1", [a.tenantId])
+    await pg.query("UPDATE customers SET mobile_phone='+96550000001' WHERE id=$1", [a.customer])
+    await pg.query(`INSERT INTO modes_of_payment (tenant_id,name,type,method_key,default_account_id)
+      VALUES ($1,'Card','bank','card',$2),($1,'KNET','bank','knet',$2)`, [a.tenantId, a.bank])
+    login(a)
+    const params = Promise.resolve({ id })
+    const register = { openingId: a.register.openingId, profileId: a.register.profileId }
+    expect((await agree(request('PUT', { amount: '2', expectedAppointmentVersion: 1 }, randomUUID()), { params })).status)
+      .toBe(201)
+    expect((await collect(request('POST', {
+      method: source, amount: '2', branchId: a.east, expectedAppointmentVersion: 1, expectedDepositVersion: 1,
+      ...(source === 'wamd' || source === 'bank_transfer'
+        ? { reference: 'q5-receipt', confirmed: true, ...(source === 'wamd' && { salonMobile: '+96512345678' }) }
+        : register),
+    }, randomUUID()), { params })).status).toBe(200)
+    const deposits = () => pg.query<{ id: string; version: number; state: string }>(
+      'SELECT id,version,state FROM service_deposits WHERE appointment_id=$1', [id])
+    const ledger = () => pg.query('SELECT account_id,debit,credit FROM gl_entries WHERE tenant_id=$1 ORDER BY id', [a.tenantId])
+    // Collect while the booking is open, then backdate it for the no-show decision.
+    await pg.query(`UPDATE service_appointments SET scheduled_date='2020-01-01',
+      starts_at='2020-01-01 09:00:00+00', blocked_until='2020-01-01 09:40:00+00' WHERE id=$1`, [id])
+    const collectedLedger = (await ledger()).rows
+    expect(collectedLedger).toHaveLength(2)
+    expect((await status(request('POST', { action: 'no_show', expectedVersion: 1 }, randomUUID()), { params })).status).toBe(200)
+    const [deposit] = (await deposits()).rows
+    expect(deposit.state).toBe('decision_due')
+    expect((await ledger()).rows).toEqual(collectedLedger)
+    expect((await disposition(request('POST', { method: 'refund', expectedAppointmentVersion: 2,
+      expectedDepositVersion: deposit.version, amount: '2' }, randomUUID()), { params })).status).toBe(200)
+    expect((await deposits()).rows).toEqual([expect.objectContaining({ state: 'refund_due' })])
+    const [refund] = (await pg.query<{ id: string }>(
+      "SELECT id FROM service_deposit_refunds WHERE deposit_id=$1 AND purpose='no_show'", [deposit.id])).rows
+    const payout = Promise.resolve({ id, refundId: refund.id })
+    const destination = method === 'wamd' ? { destination: '+96550000001' }
+      : method === 'bank_transfer' ? { destination: 'GB82WEST12345698765432' } : {}
+    expect((await selectRefund(request('POST', { method, amount: '2', version: 1, ...destination }, randomUUID()),
+      { params: payout })).status).toBe(200)
+    const confirm = (key: string) => confirmRefund(request('POST', { version: 2, reference: 'q5-payout', confirmed: true,
+      ...(method === 'cash' ? register : {}) }, key), { params: payout })
+    const key = randomUUID()
+    expect((await confirm(key)).status).toBe(200)
+    expect((await confirm(key)).status).toBe(200)
+    expect((await confirm(randomUUID())).status).toBe(409)
+    expect((await deposits()).rows).toEqual([expect.objectContaining({ state: 'settled' })])
+    expect((await pg.query("SELECT amount,method FROM service_deposit_events WHERE deposit_id=$1 AND kind='refund'",
+      [deposit.id])).rows).toEqual([{ amount: '2.000', method }])
+    await withTenant({ user: { tenantId: a.tenantId, id: a.actor } }, async tx => {
+      const entry = await loadShiftDrawerEntry(tx, a.tenantId, a.register.openingId)
+      const drawer = await computeShiftDrawerSummary({ db: tx, tenantId: a.tenantId, entry: entry!, currency: 'KWD' })
+      expect(drawer.expectedCash).toBe(`${20 + (source === 'cash' ? 2 : 0) - (method === 'cash' ? 2 : 0)}.000`)
+    })
+  }, 60000,
+)

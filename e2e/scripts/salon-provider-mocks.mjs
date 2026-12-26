@@ -4,7 +4,7 @@ import http from 'node:http'
 const HARNESS = 'salon-closure-provider-mocks'
 const MOCK_PREFIX = '/__mock/'
 const MAX_BODY_BYTES = 1024 * 1024
-const MOCK_KEY_KINDS = ['status', 'refund', 'checkout']
+const MOCK_KEY_KINDS = ['status', 'refund', 'checkout', 'sms']
 
 const PROVIDERS = [
   {
@@ -101,7 +101,7 @@ function sendJson(res, statusCode, payload) {
   return statusCode
 }
 
-function readJsonBody(req) {
+function readTextBody(req) {
   return new Promise((resolve) => {
     const chunks = []
     let total = 0
@@ -127,15 +127,20 @@ function readJsonBody(req) {
         finish({ ok: false, statusCode: 400 })
         return
       }
-      try {
-        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        finish({ ok: true, value })
-      } catch {
-        finish({ ok: false, statusCode: 400 })
-      }
+      finish({ ok: true, value: Buffer.concat(chunks).toString('utf8') })
     })
     req.on('error', () => finish({ ok: false, statusCode: 400 }))
   })
+}
+
+async function readJsonBody(req) {
+  const body = await readTextBody(req)
+  if (!body.ok) return body
+  try {
+    return { ok: true, value: JSON.parse(body.value) }
+  } catch {
+    return { ok: false, statusCode: 400 }
+  }
 }
 
 function safeDecode(segment) {
@@ -246,6 +251,7 @@ function createProviderState(name) {
     name,
     scenarios: new Map(),
     traffic: [],
+    smsTraffic: [],
   }
 }
 
@@ -284,6 +290,7 @@ async function handleControl(req, res, state, method, pathname) {
       if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
       state.scenarios.clear()
       state.traffic.length = 0
+      state.smsTraffic.length = 0
       return sendJson(res, 200, { ok: true, provider: state.name })
     }
     if (pathname === '/__mock/configure') {
@@ -303,6 +310,25 @@ async function handleControl(req, res, state, method, pathname) {
         state.scenarios.set(item.mapKey, item.scenario)
       }
       return sendJson(res, 200, { ok: true, provider: state.name, count: prepared.length })
+    }
+    if (pathname === '/__mock/sms') {
+      if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+      const body = await readTextBody(req)
+      if (!body.ok) return sendJson(res, body.statusCode, { ok: false, error: 'invalid_form_body' })
+      const params = new URLSearchParams(body.value)
+      const scenario = takeScenario(state, 'sms', 'default') ?? {
+        statusCode: 200, body: { status: '1701', id: 'sms-mock-default' },
+      }
+      state.smsTraffic.push({
+        method: 'POST', path: '/__mock/sms', status: scenario.statusCode, at: new Date().toISOString(),
+        hasRecipient: Boolean((params.get('to') || '').trim()),
+        hasPaymentUrl: (params.get('text') || '').includes('https://'),
+      })
+      return sendJson(res, scenario.statusCode, scenario.body)
+    }
+    if (pathname === '/__mock/sms-traffic') {
+      if (method !== 'GET') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+      return sendJson(res, 200, { provider: state.name, count: state.smsTraffic.length, entries: state.smsTraffic.slice() })
     }
     if (pathname === '/__mock/traffic') {
       if (method !== 'GET') return sendJson(res, 405, { ok: false, error: 'method_not_allowed' })

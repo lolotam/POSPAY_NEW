@@ -13,7 +13,12 @@ import { POST as reconcile } from '@/app/api/service-appointments/[id]/deposit/r
 import { withTenant } from '@/lib/db'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 
-async function refundFixture(source: 'cash' | 'card' | 'knet' | 'wamd' | 'bank_transfer' | 'online' = 'cash') {
+const onlineProviders = { online_myfatoorah: 'myfatoorah', online_tap: 'tap', online_upayments: 'upayments' } as const
+const receiptSources = ['cash', 'knet', 'card', 'wamd', 'bank_transfer',
+  'online_myfatoorah', 'online_tap', 'online_upayments'] as const
+const payoutMethods = ['cash', 'wamd', 'bank_transfer'] as const
+
+async function refundFixture(source: typeof receiptSources[number] = 'cash') {
   const { eligible: a } = await seedDepositTenants(pg.query.bind(pg))
   const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-01-02' })
   await seedBookingEvidence(pg.query.bind(pg), a, id)
@@ -25,16 +30,16 @@ async function refundFixture(source: 'cash' | 'card' | 'knet' | 'wamd' | 'bank_t
   login(a)
   const params = Promise.resolve({ id })
   expect((await agree(request('PUT', { amount: '2', expectedAppointmentVersion: 1 }, randomUUID()), { params })).status).toBe(201)
-  if (source === 'online') {
+  if (source === 'online_myfatoorah' || source === 'online_tap' || source === 'online_upayments') {
     await pg.transaction(async tx => {
       const gateway = randomUUID()
       const [deposit] = (await tx.query<{ id: string }>('SELECT id FROM service_deposits WHERE appointment_id=$1', [id])).rows
       await tx.query(`INSERT INTO gateway_transactions (id, tenant_id, owner_scope, provider, connection_id, order_ref,
         amount, currency, status, period_months, deposit_id, deposit_branch_id, deposit_expires_at,
         provider_transaction_id, succeeded_at)
-        VALUES ($1::uuid,$2,'tenant','tap','fixture',$1::uuid::text,2,'KWD','success',NULL,$3,$4,
+        VALUES ($1::uuid,$2,'tenant',$5,'fixture',$1::uuid::text,2,'KWD','success',NULL,$3,$4,
           now()+interval '15 minutes',$1::uuid::text,now())`,
-      [gateway, a.tenantId, deposit.id, a.east])
+      [gateway, a.tenantId, deposit.id, a.east, onlineProviders[source]])
       await tx.query(`INSERT INTO service_deposit_events (tenant_id, deposit_id, sequence, operation_id, kind, amount,
         currency, branch_id, actor_kind, method, gateway_transaction_id, advance_account_id, tender_account_id,
         posting_state, occurred_at)
@@ -61,8 +66,7 @@ async function refundFixture(source: 'cash' | 'card' | 'knet' | 'wamd' | 'bank_t
   return { a, id, refundId: list[0].id as string }
 }
 
-it.each([['cash', 'cash'], ['knet', 'wamd'], ['card', 'bank_transfer'], ['wamd', 'cash'],
-  ['bank_transfer', 'bank_transfer'], ['online', 'bank_transfer']] as const)('pays the full %s liability once by %s', async (source, method) => {
+it.each(receiptSources.flatMap(source => payoutMethods.map(method => [source, method] as const)))('pays the full %s liability once by %s', async (source, method) => {
   const { a, id, refundId } = await refundFixture(source)
   const params = Promise.resolve({ id, refundId })
   await pg.query("UPDATE users SET role = 'cashier' WHERE id = $1", [a.actor])
@@ -73,6 +77,7 @@ it.each([['cash', 'cash'], ['knet', 'wamd'], ['card', 'bank_transfer'], ['wamd',
   const response = JSON.stringify(await claim.json())
   expect(response).not.toContain('12345678')
   expect(response).not.toContain('50000001')
+  if (destination.destination) expect(response).not.toContain(destination.destination)
   const key = randomUUID()
   const payout = { version: 2, reference: 'payout-voucher', confirmed: true,
     ...(method === 'cash' ? { openingId: a.register.openingId, profileId: a.register.profileId } : {}) }
@@ -88,8 +93,20 @@ it.each([['cash', 'cash'], ['knet', 'wamd'], ['card', 'bank_transfer'], ['wamd',
   await withTenant({ user: { tenantId: a.tenantId, id: a.actor } }, async tx => {
     const entry = await loadShiftDrawerEntry(tx, a.tenantId, a.register.openingId)
     const drawer = await computeShiftDrawerSummary({ db: tx, tenantId: a.tenantId, entry: entry!, currency: 'KWD' })
-    expect(drawer.expectedCash).toBe(source === 'cash' ? '20.000' : method === 'cash' ? '18.000' : '20.000')
+    expect(drawer.expectedCash).toBe(`${20 + (source === 'cash' ? 2 : 0) - (method === 'cash' ? 2 : 0)}.000`)
   })
+})
+
+it('rejects provider payout methods without creating an instruction', async () => {
+  const { id, refundId } = await refundFixture('online_tap')
+  const params = Promise.resolve({ id, refundId })
+  for (const method of ['provider', 'online', 'myfatoorah', 'tap', 'upayments']) {
+    const response = await select(request('POST', { method, amount: '2', version: 1 }, randomUUID()), { params })
+    const { code } = await response.json()
+    expect({ method, status: response.status, code }).toEqual({ method, status: 400, code: 'INVALID_INPUT' })
+  }
+  expect((await pg.query('SELECT id FROM service_deposit_refund_instructions WHERE refund_id=$1', [refundId])).rows)
+    .toEqual([])
 })
 
 it('shows the combined open refund total of the deposit on every request of the queue', async () => {

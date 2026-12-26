@@ -38,7 +38,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import type { CommissionPlanWire } from '@/lib/commissions/engine/plan-wire'
 import { __setOperationClockSourceForTests } from '@/lib/commissions/posting-rules'
-import { postSalonCommission } from '@/lib/commissions/posting'
+import { postSalonCommission, SalonPostingError } from '@/lib/commissions/posting'
 import type { SalonPostedEntry, SalonPostingResult } from '@/lib/commissions/posting'
 import { PUT as updateEmployeeProfileRoute } from '@/app/api/employee-profiles/[id]/route'
 
@@ -876,6 +876,223 @@ describePg('slice 4B salary-multiple concurrency (032 T032 / 033 T061)', () => {
       if (testPassed && cleanupErrors.length > 0) {
         throw cleanupErrors[0]
       }
+    }
+  }, TIMEOUT_MS)
+
+  function updateSalary(fix: SalaryFixture, baseSalary: string) {
+    jest.mocked(authWithCompany).mockResolvedValue(ownerSessionOf(fix) as Awaited<ReturnType<typeof authWithCompany>>)
+    jest.mocked(resolveUserIdRequired).mockResolvedValue(fix.actorId)
+    return updateEmployeeProfileRoute(
+      makePutReq(`https://example.test/api/employee-profiles/${fix.profileId}`, { baseSalary }),
+      { params: Promise.resolve({ id: fix.profileId }) },
+    )
+  }
+
+  async function readSalaryPeriod(fix: SalaryFixture) {
+    return (await ready().admin.query<{
+      salary_basis: string | null; qualifying_amount: string; last_seq: string
+    }>(`SELECT salary_basis::text, qualifying_amount::text, last_seq::text
+        FROM public.salon_commission_periods
+        WHERE tenant_id = $1 AND user_id = $2 AND tier_month = '2026-10-01'`,
+    [fix.tenantId, fix.userId])).rows
+  }
+
+  function fulfilled<T>(outcome: Settled<T>): T {
+    if (!outcome.ok) throw outcome.error
+    return outcome.value
+  }
+
+  async function racePausedSalaryUpdate(fix: SalaryFixture, salary: string, rollBack: boolean) {
+    const r = ready()
+    const name = `test_salary_gate_${fix.profileId.replace(/-/g, '').slice(0, 12)}`
+    const key = `test:${fix.profileId}`
+    await r.admin.query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql
+      SET search_path = pg_catalog, public AS $$
+      BEGIN
+        IF NEW.id = '${fix.profileId}'::uuid THEN
+          PERFORM pg_advisory_xact_lock(hashtextextended('${key}', 0));
+          ${rollBack ? "RAISE EXCEPTION 'Fixture salary update rollback';" : ''}
+        END IF;
+        RETURN NEW;
+      END;
+      $$`)
+    try {
+      await r.admin.query(`CREATE TRIGGER ${name} BEFORE UPDATE ON public.employee_profiles
+        FOR EACH ROW EXECUTE FUNCTION public.${name}()`)
+      return await withAdmin(r.cfg, 'salary_gate', async (gate) => {
+        let put: Promise<Settled<Response>> | undefined
+        let sale: Promise<Settled<SalonPostingResult>> | undefined
+        await gate.query('BEGIN')
+        try {
+          const gatePid = await getPid(gate)
+          await gate.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+          const putConnection = nextConnectedPid()
+          put = track(updateSalary(fix, salary))
+          const putPid = await awaitWaiterPid(putConnection, put, 'paused salary PUT')
+          await waitBlockedBy(r.admin, putPid, gatePid, 'salary PUT in BEFORE UPDATE trigger')
+
+          const saleConnection = nextConnectedPid()
+          sale = track(postSalonSale(fix, '590.000', FIXED_INSTANT))
+          const salePid = await awaitWaiterPid(saleConnection, sale, 'first sale behind salary PUT')
+          await waitBlockedBy(r.admin, salePid, putPid, 'salary snapshot FOR SHARE')
+
+          await gate.query('ROLLBACK')
+          return { put: fulfilled(await put), sale: fulfilled(await sale) }
+        } finally {
+          try { await gate.query('ROLLBACK') } finally { await Promise.all([put, sale]) }
+        }
+      })
+    } finally {
+      try {
+        await r.admin.query(`DROP TRIGGER IF EXISTS ${name} ON public.employee_profiles`)
+      } finally {
+        await r.admin.query(`DROP FUNCTION public.${name}()`)
+      }
+    }
+  }
+
+  it('freezes an explicit zero from a committed PUT and commissions all qualifying sales', async () => {
+    const fix = await seedSalaryFixture(ready().admin)
+    const out = await racePausedSalaryUpdate(fix, '0.000', false)
+    expect(out.put.status).toBe(200)
+    expect(out.sale.entries.map((entry) => entry.commissionMinor)).toEqual([BigInt(59000)])
+    expect(await readSalaryPeriod(fix)).toEqual([{ salary_basis: '0.000', qualifying_amount: '590.000', last_seq: '1' }])
+  }, TIMEOUT_MS)
+
+  it('retains a frozen zero across a blocked PUT that raises salary', async () => {
+    const r = ready()
+    const fix = await seedSalaryFixture(r.admin)
+    await r.admin.query("UPDATE public.employee_profiles SET base_salary = '0.000' WHERE id = $1", [fix.profileId])
+    const sampled = deferred()
+    const release = deferred()
+    let clockCalls = 0
+    __setOperationClockSourceForTests(async (tx) => {
+      await assertAppUserTenant(tx, fix.tenantId)
+      clockCalls += 1
+      sampled.resolve()
+      await release.promise
+      return FIXED_INSTANT
+    })
+    const saleConnection = nextConnectedPid()
+    const sale = track(postSalonSale(fix, '590.000', FIXED_INSTANT))
+    let put: Promise<Settled<Response>> | undefined
+    try {
+      await awaitLockOrHolderExit(sampled.promise, sale, 'zero salary sampled under profile lock')
+      const salePid = await awaitWaiterPid(saleConnection, sale, 'zero salary holder')
+      const putConnection = nextConnectedPid()
+      put = track(updateSalary(fix, '300.000'))
+      const putPid = await awaitWaiterPid(putConnection, put, 'salary raise waiter')
+      await waitBlockedBy(r.admin, putPid, salePid, 'raise waits on zero salary FOR SHARE')
+      release.resolve()
+      expect(fulfilled(await sale).entries.map((entry) => entry.commissionMinor)).toEqual([BigInt(59000)])
+      expect(fulfilled(await put).status).toBe(200)
+      const followUp = await postSalonSale(fix, '30.000', FIXED_INSTANT)
+      expect(followUp.entries.map((entry) => entry.commissionMinor)).toEqual([BigInt(3000)])
+      expect(clockCalls).toBe(1)
+      expect(await readSalaryPeriod(fix)).toEqual([{ salary_basis: '0.000', qualifying_amount: '620.000', last_seq: '2' }])
+    } finally {
+      release.resolve()
+      await Promise.all([put, sale])
+      __setOperationClockSourceForTests(null)
+    }
+  }, TIMEOUT_MS)
+
+  it('rejects the first sale when its blocked salary read sees a committed non-monthly salary frequency', async () => {
+    const r = ready()
+    const fix = await seedSalaryFixture(r.admin)
+    await withAdmin(r.cfg, 'non_monthly_salary_holder', async (holder) => {
+      let sale: Promise<Settled<SalonPostingResult>> | undefined
+      await holder.query('BEGIN')
+      try {
+        const holderPid = await getPid(holder)
+        await holder.query('SET LOCAL ROLE app_user')
+        await holder.query("SELECT set_config('app.tenant_id', $1, true)", [fix.tenantId])
+        const locked = await holder.query('SELECT id FROM public.employee_profiles WHERE id = $1 FOR UPDATE', [fix.profileId])
+        expect(locked.rows).toEqual([{ id: fix.profileId }])
+        const saleConnection = nextConnectedPid()
+        sale = track(postSalonSale(fix, '590.000', FIXED_INSTANT))
+        const salePid = await awaitWaiterPid(saleConnection, sale, 'sale waiting on non-monthly salary')
+        await waitBlockedBy(r.admin, salePid, holderPid, 'salary frequency write holds profile row')
+        await holder.query("UPDATE public.employee_profiles SET salary_frequency = 'weekly' WHERE id = $1", [fix.profileId])
+        await holder.query('COMMIT')
+        const result = await sale
+        if (result.ok) throw new Error('Sale unexpectedly posted without a monthly salary')
+        expect(result.error).toBeInstanceOf(SalonPostingError)
+        expect(result.error).toMatchObject({ code: 'NO_SALARY' })
+      } finally {
+        try { await holder.query('ROLLBACK') } finally { await sale }
+      }
+    })
+    expect(await readSalaryPeriod(fix)).toEqual([])
+    expect((await r.admin.query('SELECT id FROM public.salon_commission_entries WHERE tenant_id = $1', [fix.tenantId])).rows).toEqual([])
+  }, TIMEOUT_MS)
+
+  it('freezes the original salary after a blocked PUT rolls back', async () => {
+    const fix = await seedSalaryFixture(ready().admin)
+    const out = await racePausedSalaryUpdate(fix, '0.000', true)
+    expect(out.put.status).toBe(500)
+    expect(out.sale.entries.map((entry) => entry.commissionMinor)).toEqual([BigInt(0)])
+    expect(await readSalaryPeriod(fix)).toEqual([{ salary_basis: '300.000', qualifying_amount: '590.000', last_seq: '1' }])
+  }, TIMEOUT_MS)
+
+  it('freezes salary once when the first sale crosses the threshold before the second sale', async () => {
+    const r = ready()
+    const fix = await seedSalaryFixture(r.admin)
+    await r.admin.query(`INSERT INTO public.salon_commission_periods (tenant_id, user_id, currency, tier_month)
+      VALUES ($1, $2, 'KWD', '2026-10-01')`, [fix.tenantId, fix.userId])
+    const triggers = await r.admin.query<{ tbl: string; trg: string; mode: string }>(`
+      SELECT c.relname AS tbl, t.tgname AS trg, t.tgenabled AS mode FROM pg_trigger t
+      JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_proc p ON p.oid = t.tgfoid
+      WHERE n.nspname = 'public' AND c.relname IN ('sales', 'sale_items', 'sale_item_performers')
+        AND NOT t.tgisinternal AND p.proname IN ('update_tenant_usage_count', 'track_storage_bytes') AND t.tgenabled <> 'D'`)
+    expect(triggers.rows.length).toBeGreaterThan(0)
+    const disabled: typeof triggers.rows = []
+    const sampled = deferred()
+    const release = deferred()
+    const sampledAt = '2026-10-15T10:00:05.000Z'
+    let clockCalls = 0
+    let first: Promise<Settled<SalonPostingResult>> | undefined
+    let second: Promise<Settled<SalonPostingResult>> | undefined
+    try {
+      for (const row of triggers.rows) {
+        if (!/^[a-z_][a-z0-9_]*$/.test(row.tbl) || !/^[a-z_][a-z0-9_]*$/.test(row.trg)) {
+          throw new Error(`Unexpected trigger identifier: ${row.tbl}.${row.trg}`)
+        }
+        await r.admin.query(`ALTER TABLE public."${row.tbl}" DISABLE TRIGGER "${row.trg}"`)
+        disabled.push(row)
+      }
+      __setOperationClockSourceForTests(async (tx) => {
+        await assertAppUserTenant(tx, fix.tenantId)
+        clockCalls += 1
+        sampled.resolve()
+        await release.promise
+        return sampledAt
+      })
+      const firstConnection = nextConnectedPid()
+      first = track(postSalonSale(fix, '620.000', FIXED_INSTANT))
+      await awaitLockOrHolderExit(sampled.promise, first, 'threshold-crossing sale holds period')
+      const firstPid = await awaitWaiterPid(firstConnection, first, 'threshold-crossing sale')
+      const secondConnection = nextConnectedPid()
+      second = track(postSalonSale(fix, '590.000', FIXED_INSTANT))
+      const secondPid = await awaitWaiterPid(secondConnection, second, 'marginal sale')
+      await waitBlockedBy(r.admin, secondPid, firstPid, 'marginal sale waits for frozen period')
+      const activity = await r.admin.query<{ query: string }>('SELECT query FROM pg_stat_activity WHERE pid = $1', [secondPid])
+      expect(activity.rows[0]?.query).toMatch(/salon_commission_periods[\s\S]*for no key update/i)
+      release.resolve()
+      expect(fulfilled(await first).entries.map((entry) => entry.commissionMinor)).toEqual([BigInt(2000)])
+      expect(fulfilled(await second).entries.map((entry) => entry.commissionMinor)).toEqual([BigInt(59000)])
+      expect(clockCalls).toBe(1)
+      expect(await readSalaryPeriod(fix)).toEqual([{ salary_basis: '300.000', qualifying_amount: '1210.000', last_seq: '2' }])
+    } finally {
+      release.resolve()
+      await Promise.all([first, second])
+      __setOperationClockSourceForTests(null)
+      const restores = await Promise.all(disabled.reverse().map(({ tbl, trg, mode }) => {
+        const enable = mode === 'A' ? 'ENABLE ALWAYS' : mode === 'R' ? 'ENABLE REPLICA' : 'ENABLE'
+        return track(r.admin.query(`ALTER TABLE public."${tbl}" ${enable} TRIGGER "${trg}"`))
+      }))
+      restores.forEach(fulfilled)
     }
   }, TIMEOUT_MS)
 })

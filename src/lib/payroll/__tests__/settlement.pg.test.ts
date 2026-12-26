@@ -450,6 +450,7 @@ async function seedSalonStatement(
   edition: number,
   totalAmount: string,
   status: 'draft' | 'approved',
+  window = ['2026-10-01', '2026-10-31'],
 ): Promise<{ id: string; payoutNo: string }> {
   const id = randomUUID()
   const payoutNo = `PAY-${id.slice(0, 8)}`
@@ -461,11 +462,11 @@ async function seedSalonStatement(
          total_amount, commissions_count, status, origin, employee_name,
          currency, edition, created_by, created_at
        ) VALUES (
-         $1, $2, $3, $4, '2026-10-01'::date, '2026-10-31'::date,
+         $1, $2, $3, $4, $8::date, $9::date,
          $5::numeric(14,3), 1, 'draft', 'salon', 'Fixture Stylist',
          'KWD', $6, $7, CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
        )`,
-      [id, fix.tenantId, payoutNo, fix.userId, totalAmount, edition, fix.actorId],
+      [id, fix.tenantId, payoutNo, fix.userId, totalAmount, edition, fix.actorId, ...window],
     )
     if (status === 'approved') {
       await admin.query(
@@ -534,6 +535,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
     const releaseBank = deferred()
     const bankPidHolder: { pid: number } = { pid: 0 }
     const allocPidHolder: { pid: number } = { pid: 0 }
+    const allocConnected = deferred()
 
     const bankPromise = track(
       withAppRoleTx(r.pool, fix.tenantId, async (tx, client, pid) => {
@@ -556,6 +558,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
       allocPromise = track(
         withAppRoleTx(r.pool, fix.tenantId, async (tx, _client, pid) => {
           allocPidHolder.pid = pid
+          allocConnected.resolve()
           return allocateSalonCommissionStatements(tx, {
             tenantId: fix.tenantId,
             actorId: fix.actorId,
@@ -580,11 +583,9 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
         }),
       )
 
+      const activeAllocPromise = allocPromise
       await withAdmin(r.cfg, 'observer', async (observer) => {
-        const deadline = Date.now() + OBSERVER_DEADLINE_MS
-        while (allocPidHolder.pid === 0 && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 10))
-        }
+        await awaitLockOrHolderExit(allocConnected.promise, activeAllocPromise, 'allocate blocked on bank FOR UPDATE: waiter checkout')
         await waitBlockedBy(observer, allocPidHolder.pid, bankPidHolder.pid, 'allocate blocked on bank FOR UPDATE')
       })
 
@@ -617,6 +618,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
     const releaseAlloc = deferred()
     const allocPidHolder: { pid: number } = { pid: 0 }
     const bankPidHolder: { pid: number } = { pid: 0 }
+    const bankConnected = deferred()
 
     const allocPromise = track(
       withAppRoleTx(r.pool, fix.tenantId, async (tx, _client, pid) => {
@@ -654,6 +656,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
       bankPromise = track(
         withAppRoleTx(r.pool, fix.tenantId, async (tx, _client, pid) => {
           bankPidHolder.pid = pid
+          bankConnected.resolve()
           return paySalonStatement(tx, {
             tenantId: fix.tenantId,
             actorId: fix.actorId,
@@ -663,11 +666,9 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
         }),
       )
 
+      const activeBankPromise = bankPromise
       await withAdmin(r.cfg, 'observer', async (observer) => {
-        const deadline = Date.now() + OBSERVER_DEADLINE_MS
-        while (bankPidHolder.pid === 0 && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 10))
-        }
+        await awaitLockOrHolderExit(bankConnected.promise, activeBankPromise, 'bank blocked on payroll FOR UPDATE: waiter checkout')
         await waitBlockedBy(observer, bankPidHolder.pid, allocPidHolder.pid, 'bank blocked on payroll FOR UPDATE')
       })
 
@@ -707,6 +708,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
     const releaseFirst = deferred()
     const firstPidHolder: { pid: number } = { pid: 0 }
     const secondPidHolder: { pid: number } = { pid: 0 }
+    const secondConnected = deferred()
 
     const expected = [
       {
@@ -746,6 +748,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
       secondPromise = track(
         withAppRoleTx(r.pool, fix.tenantId, async (tx, _client, pid) => {
           secondPidHolder.pid = pid
+          secondConnected.resolve()
           return allocateSalonCommissionStatements(tx, {
             tenantId: fix.tenantId,
             actorId: fix.actorId,
@@ -763,11 +766,9 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
         }),
       )
 
+      const activeSecondPromise = secondPromise
       await withAdmin(r.cfg, 'observer', async (observer) => {
-        const deadline = Date.now() + OBSERVER_DEADLINE_MS
-        while (secondPidHolder.pid === 0 && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 10))
-        }
+        await awaitLockOrHolderExit(secondConnected.promise, activeSecondPromise, 'second allocate blocked on stream/payout lock: waiter checkout')
         await waitBlockedBy(observer, secondPidHolder.pid, firstPidHolder.pid, 'second allocate blocked on stream/payout lock')
       })
 
@@ -887,6 +888,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
     const releaseAlloc = deferred()
     const allocPidHolder: { pid: number } = { pid: 0 }
     const approvePidHolder: { pid: number } = { pid: 0 }
+    const approveConnected = deferred()
 
     const allocPromise = track(
       withAppRoleTx(r.pool, fix.tenantId, async (tx, _client, pid) => {
@@ -924,6 +926,7 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
       approvePromise = track(
         withAppRoleTx(r.pool, fix.tenantId, async (tx, _client, pid) => {
           approvePidHolder.pid = pid
+          approveConnected.resolve()
           return approveSalonStatement(tx, {
             tenantId: fix.tenantId,
             actorId: fix.actorId,
@@ -933,11 +936,9 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
         }),
       )
 
+      const activeApprovePromise = approvePromise
       await withAdmin(r.cfg, 'observer', async (observer) => {
-        const deadline = Date.now() + OBSERVER_DEADLINE_MS
-        while (approvePidHolder.pid === 0 && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 10))
-        }
+        await awaitLockOrHolderExit(approveConnected.promise, activeApprovePromise, 'approve blocked on stream advisory lock: waiter checkout')
         await waitBlockedBy(observer, approvePidHolder.pid, allocPidHolder.pid, 'approve blocked on stream advisory lock')
       })
 
@@ -966,5 +967,288 @@ describePg('slice 3 payroll settlement concurrency (032 T018 / 033 T051)', () =>
       }),
     )
     expect(queue.items.map((item) => item.id)).toEqual([ed2.id])
+  }, TIMEOUT_MS)
+
+  type Operation<T> = (tx: TenantDb, client: PoolClient) => Promise<T>
+
+  function unwrap<T>(result: Settled<T>): T {
+    if (!result.ok) throw result.error
+    return result.value
+  }
+
+  async function raceSettlement<H, W>(
+    holderTenant: string,
+    holderOp: Operation<H>,
+    waiterTenant: string,
+    waiterOp: Operation<W>,
+    label: string,
+    options: { rollback?: boolean; independent?: boolean } = {},
+  ) {
+    const r = ready()
+    const held = deferred()
+    const release = deferred()
+    const rolledBack = new Error('Fixture rollback after locks acquired')
+    let holderPid = 0
+    let waiterPid = 0
+    let holderValue: H | undefined
+    const holder = track(withAppRoleTx(r.pool, holderTenant, async (tx, client, pid) => {
+      holderPid = pid
+      const value = await holderOp(tx, client)
+      holderValue = value
+      held.resolve()
+      await release.promise
+      if (options.rollback) throw rolledBack
+      return value
+    }))
+    let waiter: Promise<Settled<W>> | undefined
+    try {
+      await awaitLockOrHolderExit(held.promise, holder, label)
+      const connected = deferred()
+      waiter = track(withAppRoleTx(r.pool, waiterTenant, (tx, client, pid) => {
+        waiterPid = pid
+        connected.resolve()
+        return waiterOp(tx, client)
+      }))
+      await awaitLockOrHolderExit(connected.promise, waiter, `${label}: waiter checkout`)
+      if (options.independent) {
+        // The waiter must finish before the holder gate opens, not just show an idle PID.
+        unwrap(await waiter)
+        const result = await r.admin.query<{ pids: number[] }>('SELECT pg_blocking_pids($1) AS pids', [waiterPid])
+        expect(result.rows).toEqual([{ pids: [] }])
+      } else {
+        await waitBlockedBy(r.admin, waiterPid, holderPid, label)
+      }
+      release.resolve()
+      const outcome = await holder
+      if (options.rollback) expect(outcome).toEqual({ ok: false, error: rolledBack })
+      else unwrap(outcome)
+      return { holder: holderValue, waiter: await waiter }
+    } finally {
+      release.resolve()
+      await Promise.all([holder, waiter])
+    }
+  }
+
+  function allocate(fix: BaseFixture, payoutIds: string[], slipId = fix.slipId, window = ['2026-10-01', '2026-10-31']) {
+    return (tx: TenantDb) => allocateSalonCommissionStatements(tx, {
+      tenantId: fix.tenantId, actorId: fix.actorId, currency: 'KWD',
+      slips: [{ slipId, userId: fix.userId, startDate: window[0], endDate: window[1],
+        expectedEditions: payoutIds.map((payoutId) => ({ payoutId, approvedDue: '20.000', payableDb: '20.000', difference: '0.000' })),
+      }],
+    })
+  }
+
+  function pay(fix: BaseFixture, statementId: string, paymentReference = 'BANK-PG') {
+    return (tx: TenantDb) => paySalonStatement(tx, { tenantId: fix.tenantId, actorId: fix.actorId, statementId, paymentReference })
+  }
+
+  async function allocations(fix: BaseFixture) {
+    return (await ready().admin.query(`SELECT payout_id, slip_id, released_at IS NOT NULL AS released
+      FROM salon_payroll_allocations WHERE tenant_id = $1 ORDER BY released, payout_id`, [fix.tenantId])).rows
+  }
+
+  async function assertBankVouchers(fix: BaseFixture, payoutId: string, rows: number) {
+    const result = await ready().admin.query(`SELECT count(*)::int AS legs, count(DISTINCT voucher_id)::int AS vouchers
+      FROM gl_entries WHERE tenant_id = $1 AND voucher_id = $2`, [fix.tenantId, payoutId])
+    expect(result.rows).toEqual([{ legs: rows, vouchers: rows === 0 ? 0 : 1 }])
+  }
+
+  async function seedDraftEditionTwo(fix: BaseFixture) {
+    const r = ready()
+    const saleId = randomUUID()
+    const lineId = randomUUID()
+    await withAppRoleTx(r.pool, fix.tenantId, async (tx, client) => {
+      await client.query(`INSERT INTO sales (id, tenant_id, invoice_no, branch_id, subtotal, discount_amount,
+        tax_amount, total, paid_amount, status, is_return, salon_posting_epoch, salon_posting_writer, salon_commission_owner)
+        VALUES ($1, $2, $3, $4, '100.000', '0.000', '0.000', '100.000', '100.000', 'completed', false, 1, 'pos', 'salon_v1')`,
+      [saleId, fix.tenantId, `INV-${saleId.slice(0, 8)}`, fix.branchId])
+      await client.query(`INSERT INTO sale_items (id, tenant_id, sale_id, item_id, item_name, quantity, unit_price, total)
+        VALUES ($1, $2, $3, $4, 'Haircut', '1.000', '100.000', '100.000')`, [lineId, fix.tenantId, saleId, fix.itemId])
+      await client.query(`INSERT INTO sale_item_performers (tenant_id, sale_item_id, user_id, share_bps)
+        VALUES ($1, $2, $3, 10000)`, [fix.tenantId, lineId, fix.userId])
+      await postSalonCommission(tx, {
+        tenantId: fix.tenantId, saleId, currency: 'KWD', invoiceDiscount: '0.000', loyaltyRedeemed: '0.000',
+        operationInstant: '2026-10-15T09:00:00.000Z',
+        lines: [{ lineId, ordinal: 0, gross: '100.000', quantity: '1.000', taxFacts: { kind: 'none' }, clientTax: null }],
+      })
+      await client.query(`UPDATE sale_items SET salon_commission_expected_count = 1, salon_commission_expected_staff = $1::jsonb
+        WHERE tenant_id = $2 AND id = $3`, [JSON.stringify([{ userId: fix.userId, shareBps: 10000 }]), fix.tenantId, lineId])
+    })
+    const { rows: [event] } = await r.admin.query<{ id: string; amount: string; posting_zone: string }>(
+      'SELECT id, commission_amount::text AS amount, posting_zone FROM salon_commission_entries WHERE tenant_id = $1 AND user_id = $2',
+      [fix.tenantId, fix.userId],
+    )
+    if (!event) throw new Error('Expected a commission earn event')
+    const ed2 = await seedSalonStatement(r.admin, fix, 2, event.amount, 'draft')
+    await r.admin.query(`INSERT INTO salon_statement_lines (tenant_id, payout_id, event_id, carry_from_id, claimed)
+      VALUES ($1, $2, $3, NULL, false)`, [fix.tenantId, ed2.id, event.id])
+    const reviewDigest = salonStatementReviewDigest({
+      tenantId: fix.tenantId, statementId: ed2.id, employeeId: fix.userId, employeeName: 'Fixture Stylist',
+      currency: 'KWD', periodStart: '2026-10-01', periodEnd: '2026-10-31', edition: 2,
+      events: [{ id: event.id, amount: event.amount, postingZone: event.posting_zone }], carrySources: [],
+      totals: statementTotalsOf([{ kind: 'earn', amount: event.amount }], []),
+    })
+    return {
+      id: ed2.id, eventId: event.id,
+      approve: (tx: TenantDb, actorId = fix.actorId) => approveSalonStatement(tx, { tenantId: fix.tenantId, actorId, statementId: ed2.id, reviewDigest }),
+    }
+  }
+
+  async function enableBankPosting(fix: BaseFixture) {
+    const { admin: db } = ready()
+    const cost = randomUUID(), bank = randomUUID(), year = randomUUID()
+    await db.query(`INSERT INTO chart_of_accounts (id, tenant_id, name, account_number, root_type, account_type,
+      is_group, currency, balance, is_active) VALUES
+      ($1, $3, 'Commission cost', '5101', 'expense', 'expense_account', false, 'KWD', '0.000', true),
+      ($2, $3, 'Bank', '1102', 'asset', 'bank', false, 'KWD', '0.000', true)`, [cost, bank, fix.tenantId])
+    await db.query(`INSERT INTO fiscal_years (id, tenant_id, name, start_date, end_date, is_closed)
+      VALUES ($1, $2, 'Fixture year', '2020-01-01', '2035-12-31', false)`, [year, fix.tenantId])
+    await db.query(`UPDATE accounting_settings SET auto_post_sales = true, current_fiscal_year_id = $2,
+      default_cogs_account_id = $3, default_bank_account_id = $4 WHERE tenant_id = $1`, [fix.tenantId, year, cost, bank])
+    await db.query(`INSERT INTO modes_of_payment (id, tenant_id, name, type, method_key, default_account_id, is_enabled)
+      VALUES ($1, $2, 'Bank transfer', 'bank', 'bank_transfer', $3, true)`, [randomUUID(), fix.tenantId, bank])
+  }
+
+  it('allocates Ed1 after Ed2 approval releases the shared stream across payroll windows', async () => {
+    const r = ready()
+    const fix = await seedBaseFixture(r.admin)
+    // The stream spans months; sharing a payout window would correctly make an Ed1-only review stale.
+    const window = ['2026-11-01', '2026-11-30']
+    const ed1 = await seedSalonStatement(r.admin, fix, 1, '20.000', 'approved', window)
+    const ed2 = await seedDraftEditionTwo(fix)
+    const result = await raceSettlement(fix.tenantId, (tx) => ed2.approve(tx), fix.tenantId,
+      allocate(fix, [ed1.id], fix.secondSlipId, window), 'allocation waits on approval stream')
+    expect(result.holder).toMatchObject({ kind: 'approved', body: { disposition: 'payable' } })
+    expect(unwrap(result.waiter).allocatedCount).toBe(1)
+    expect(await allocations(fix)).toEqual([{ payout_id: ed1.id, slip_id: fix.secondSlipId, released: false }])
+    const queue = await withAppRoleTx(r.pool, fix.tenantId, (tx) =>
+      listPayableSalonStatements(tx, fix.tenantId, { page: 1, pageSize: 100 }))
+    expect(queue.items.map((item) => item.id)).toEqual([ed2.id])
+  }, TIMEOUT_MS)
+
+  it('allocates after an uncommitted bank payment rolls back', async () => {
+    const fix = await seedBaseFixture(ready().admin)
+    const stmt = await seedSalonStatement(ready().admin, fix, 1, '20.000', 'approved')
+    const result = await raceSettlement(fix.tenantId, pay(fix, stmt.id), fix.tenantId,
+      allocate(fix, [stmt.id]), 'allocation waits for bank rollback', { rollback: true })
+    expect(result.holder?.kind).toBe('paid')
+    expect(unwrap(result.waiter).allocatedCount).toBe(1)
+    expect(await allocations(fix)).toEqual([{ payout_id: stmt.id, slip_id: fix.slipId, released: false }])
+  }, TIMEOUT_MS)
+
+  it('pays through bank after a competing payroll allocation rolls back', async () => {
+    const fix = await seedBaseFixture(ready().admin)
+    const stmt = await seedSalonStatement(ready().admin, fix, 1, '20.000', 'approved')
+    const result = await raceSettlement(fix.tenantId, allocate(fix, [stmt.id]), fix.tenantId,
+      pay(fix, stmt.id), 'bank waits for payroll rollback', { rollback: true })
+    expect(result.holder?.allocatedCount).toBe(1)
+    expect(unwrap(result.waiter).kind).toBe('paid')
+    expect(await allocations(fix)).toEqual([])
+  }, TIMEOUT_MS)
+
+  it('rejects the entire two-edition allocation after bank settles Ed2', async () => {
+    const { admin: db } = ready()
+    const fix = await seedBaseFixture(db)
+    const ed1 = await seedSalonStatement(db, fix, 1, '20.000', 'approved')
+    const ed2 = await seedSalonStatement(db, fix, 2, '20.000', 'approved')
+    const result = await raceSettlement(fix.tenantId, pay(fix, ed2.id), fix.tenantId,
+      allocate(fix, [ed1.id, ed2.id]), 'two-edition allocation waits on Ed2')
+    expect(result.holder?.kind).toBe('paid')
+    await expectAbort409(result.waiter, 'PAYROLL_REVIEW_CHANGED')
+    expect(await allocations(fix)).toEqual([])
+    expect((await db.query('SELECT status FROM commission_payouts WHERE tenant_id = $1 ORDER BY edition', [fix.tenantId])).rows)
+      .toEqual([{ status: 'approved' }, { status: 'paid' }])
+  }, TIMEOUT_MS)
+
+  it('denies bank payment of Ed2 after payroll allocates both editions', async () => {
+    const { admin: db } = ready()
+    const fix = await seedBaseFixture(db)
+    const ed1 = await seedSalonStatement(db, fix, 1, '20.000', 'approved')
+    const ed2 = await seedSalonStatement(db, fix, 2, '20.000', 'approved')
+    await enableBankPosting(fix)
+    const result = await raceSettlement(fix.tenantId, allocate(fix, [ed1.id, ed2.id]), fix.tenantId,
+      pay(fix, ed2.id), 'bank waits on allocated Ed2')
+    expect(result.holder?.allocatedCount).toBe(2)
+    expect(unwrap(result.waiter).kind).toBe('allocated_to_payroll')
+    expect(await allocations(fix)).toEqual([ed1.id, ed2.id].sort().map((payout_id) => ({ payout_id, slip_id: fix.slipId, released: false })))
+    await assertBankVouchers(fix, ed2.id, 0)
+  }, TIMEOUT_MS)
+
+  it('posts one bank voucher when two payments contend on the same statement', async () => {
+    const fix = await seedBaseFixture(ready().admin)
+    const stmt = await seedSalonStatement(ready().admin, fix, 1, '20.000', 'approved')
+    await enableBankPosting(fix)
+    const result = await raceSettlement(fix.tenantId, pay(fix, stmt.id, 'FIRST'), fix.tenantId,
+      pay(fix, stmt.id, 'SECOND'), 'second bank payment waits on statement')
+    expect(result.holder).toMatchObject({ kind: 'paid', body: { autoPosted: true } })
+    expect(unwrap(result.waiter)).toEqual({ kind: 'invalid_transition' })
+    await assertBankVouchers(fix, stmt.id, 2)
+  }, TIMEOUT_MS)
+
+  it('claims the Ed2 earn event only once when two approvers compete', async () => {
+    const { admin: db } = ready()
+    const fix = await seedBaseFixture(db)
+    await seedSalonStatement(db, fix, 1, '20.000', 'approved')
+    const ed2 = await seedDraftEditionTwo(fix)
+    const otherActor = randomUUID()
+    await db.query(`INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, access_mode, is_active)
+      VALUES ($1, $2, $3, $4, 'Second Approver', 'owner', 'company', true)`, [otherActor, fix.tenantId, `${otherActor}@example.test`, randomUUID()])
+    const result = await raceSettlement(fix.tenantId, (tx) => ed2.approve(tx), fix.tenantId, (tx) => {
+      // Actor is not part of the review digest; reuse the reviewed evidence for both approvers.
+      return ed2.approve(tx, otherActor)
+    }, 'second approver waits on Ed2 stream')
+    expect(result.holder?.kind).toBe('approved')
+    expect(unwrap(result.waiter)).toEqual({ kind: 'invalid_transition' })
+    expect((await db.query('SELECT payout_id, claimed FROM salon_statement_lines WHERE tenant_id = $1 AND event_id = $2', [fix.tenantId, ed2.eventId])).rows)
+      .toEqual([{ payout_id: ed2.id, claimed: true }])
+  }, TIMEOUT_MS)
+
+  it('preserves the second slip as the only allocation when its transaction wins first', async () => {
+    const fix = await seedBaseFixture(ready().admin)
+    const stmt = await seedSalonStatement(ready().admin, fix, 1, '20.000', 'approved')
+    const result = await raceSettlement(fix.tenantId, allocate(fix, [stmt.id], fix.secondSlipId), fix.tenantId,
+      allocate(fix, [stmt.id]), 'first slip waits on second slip allocation')
+    expect(result.holder?.allocatedCount).toBe(1)
+    await expectAbort409(result.waiter, 'PAYROLL_REVIEW_CHANGED')
+    expect(await allocations(fix)).toEqual([{ payout_id: stmt.id, slip_id: fix.secondSlipId, released: false }])
+  }, TIMEOUT_MS)
+
+  it('commits tenant A allocation independently while tenant B holds its payout row', async () => {
+    const { admin: db } = ready()
+    const a = await seedBaseFixture(db)
+    const b = await seedBaseFixture(db)
+    const edA = await seedSalonStatement(db, a, 1, '20.000', 'approved')
+    const edB = await seedSalonStatement(db, b, 1, '20.000', 'approved')
+    const visibleIds = async (client: PoolClient) => (await client.query('SELECT id FROM commission_payouts')).rows
+    const result = await raceSettlement(b.tenantId, async (tx, client) => {
+      expect(await visibleIds(client)).toEqual([{ id: edB.id }])
+      return pay(b, edB.id)(tx)
+    }, a.tenantId, async (tx, client) => {
+      expect(await visibleIds(client)).toEqual([{ id: edA.id }])
+      return allocate(a, [edA.id])(tx)
+    }, 'independent tenant allocation', { independent: true })
+    expect(result.holder?.kind).toBe('paid')
+    expect(unwrap(result.waiter).allocatedCount).toBe(1)
+    expect(await allocations(a)).toEqual([{ payout_id: edA.id, slip_id: a.slipId, released: false }])
+    expect(await allocations(b)).toEqual([])
+  }, TIMEOUT_MS)
+
+  it('retains released history and blocks bank settlement on the new allocation', async () => {
+    const { admin: db, pool } = ready()
+    const fix = await seedBaseFixture(db)
+    const stmt = await seedSalonStatement(db, fix, 1, '20.000', 'approved')
+    await enableBankPosting(fix)
+    await withAppRoleTx(pool, fix.tenantId, allocate(fix, [stmt.id]))
+    await db.query(`UPDATE salon_payroll_allocations SET released_at = now(), released_by = $3
+      WHERE tenant_id = $1 AND payout_id = $2`, [fix.tenantId, stmt.id, fix.actorId])
+    const result = await raceSettlement(fix.tenantId, allocate(fix, [stmt.id], fix.secondSlipId), fix.tenantId,
+      pay(fix, stmt.id), 'bank waits on re-allocation')
+    expect(result.holder?.allocatedCount).toBe(1)
+    expect(unwrap(result.waiter).kind).toBe('allocated_to_payroll')
+    expect(await allocations(fix)).toEqual([
+      { payout_id: stmt.id, slip_id: fix.secondSlipId, released: false },
+      { payout_id: stmt.id, slip_id: fix.slipId, released: true },
+    ])
+    await assertBankVouchers(fix, stmt.id, 0)
   }, TIMEOUT_MS)
 })
