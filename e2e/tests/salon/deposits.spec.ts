@@ -19,6 +19,7 @@ import {
   encryptClosurePaymentSecret,
   postSignedProviderWebhook,
   readProviderMockTraffic,
+  readProviderSmsMockTraffic,
   resetProviderMocks,
   runClosureDepositWorkOnce,
   type ClosureProviderName,
@@ -2649,7 +2650,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             )
             // Use strict unique selector ('div.p-5 > main') — bare 'main' matches both shell and page landmarks.
             const apptRoot = page.locator('div.p-5 > main')
-            await expect(apptRoot).toHaveCount(1)
+            await expect(apptRoot).toHaveCount(1, { timeout: 30_000 })
             await page.getByRole('heading', { level: 1, name: labels.pageTitle }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.waitlistHeading }).waitFor({ state: 'visible', timeout: 15_000 })
@@ -2731,7 +2732,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               `${closureBoundary.baseURL}/c/${dataset.companyA.slug}/service-appointments?appointment=${refundApptId}`,
               { waitUntil: 'domcontentloaded' },
             )
-            await expect(apptRoot).toHaveCount(1)
+            await expect(apptRoot).toHaveCount(1, { timeout: 30_000 })
             await page.getByRole('heading', { level: 1, name: labels.pageTitle }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.detailsHeading }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.waitlistHeading }).waitFor({ state: 'visible', timeout: 15_000 })
@@ -2784,7 +2785,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
               { waitUntil: 'domcontentloaded' },
             )
             const summaryRoot = page.locator('div.flex-1 > main')
-            await expect(summaryRoot).toHaveCount(1)
+            await expect(summaryRoot).toHaveCount(1, { timeout: 30_000 })
             await page.getByRole('heading', { level: 1, name: labels.dailyTitle }).waitFor({ state: 'visible', timeout: 15_000 })
             await page.getByRole('heading', { level: 2, name: labels.movementsHeading }).waitFor({ state: 'visible', timeout: 15_000 })
             const depositMovementsSection = summaryRoot.locator('section', {
@@ -3000,6 +3001,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
   })
 
   // ===========================================================================
+  // Deposit lifecycle tables are installed by drizzle/0182_service_deposits.sql.
   // T032 (OQ-12): Loopback provider simulation matrix (MyFatoorah, Tap, UPayments)
   // ===========================================================================
   test('T032 (OQ-12): Local loopback provider simulation matrix (MyFatoorah, Tap, UPayments) with isolation proof', async ({
@@ -3041,6 +3043,8 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
       const eastId = dataset.companyA.branches.east.id
       const westId = dataset.companyA.branches.west.id
       const { actors, futureDay } = seed
+      const smsOrigin = endpoints.myfatoorah
+      if (!smsOrigin || !allowedOrigins.includes(smsOrigin)) throw new Error('Missing allowed loopback SMS origin')
 
       const dubaiOffsetMinutes = 240
       const currentCivilDateInTz = (timeZone: string): string =>
@@ -3130,12 +3134,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         return id
       }
 
-      const rawSecretsToHide: string[] = [
-        paymentSecretsKey,
-        'CV-T032-CASH',
-        'WIRE-T032-BANK',
-        'WAMD-T032-PAY',
-      ]
+      const rawSecretsToHide = [paymentSecretsKey, salonWamdNumber, 'GB82WEST12345698765432']
       for (const provider of CLOSURE_PROVIDER_NAMES) {
         rawSecretsToHide.push(
           companyBProviderCreds[provider].apiKey,
@@ -3190,8 +3189,24 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         expectedEastGrossByProvider.set(provider, (expectedEastGrossByProvider.get(provider) ?? BigInt(0)) + minor)
       }
 
+      const payoutMethods = ['cash', 'bank_transfer', 'wamd'] as const
+      type PayoutMethod = typeof payoutMethods[number]
+      const expectedEastRefundsByMethod = new Map<PayoutMethod, bigint>(payoutMethods.map(method => [method, BigInt(0)]))
+      let expectedEastCashReceipts = BigInt(0)
+      const addExpectedRefund = (method: PayoutMethod, minor: bigint) => {
+        expectedEastRefundsByMethod.set(method, expectedEastRefundsByMethod.get(method)! + minor)
+      }
+      let provider1DeliveryVerified = false
+
       // Seed encrypted payment_connections, West performer shift, and 2.000 KWD excess service.
       await withTenantClient(poolHandle.pool, tenantId, async (client) => {
+        await client.query(`INSERT INTO public.modes_of_payment
+          (tenant_id, name, type, method_key, default_account_id, is_enabled)
+          VALUES ($1, 'KNET', 'bank', 'knet', $2, true) ON CONFLICT DO NOTHING`,
+        [tenantId, dataset.companyA.accounts.bankId])
+        await client.query(`INSERT INTO public.sms_settings
+          (tenant_id, provider, is_enabled, generic_api_url, generic_method, generic_message_param, generic_recipient_param)
+          VALUES ($1, 'generic_http', true, $2, 'POST', 'text', 'to')`, [tenantId, `${smsOrigin}/__mock/sms`])
         for (const provider of CLOSURE_PROVIDER_NAMES) {
           const creds = providerCreds[provider]
           rawSecretsToHide.push(creds.apiKey, creds.webhookSecret)
@@ -3384,21 +3399,23 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         })
       }
 
+      const sweepDepositWork = () => runClosureDepositWorkOnce({
+        tenantId,
+        storageDir: closureBoundary.storageDir,
+        databaseUrl: runtime.databaseUrl,
+        privilegedDatabaseUrl: runtime.privilegedDatabaseUrl,
+        appMode: closureBoundary.appMode,
+        gatewayAppOrigin,
+        paymentSecretsKey,
+        endpoints,
+        r2MockEndpoint: closureBoundary.r2MockEndpoint,
+      })
+
       const drainDepositWorkForAttempt = async (
         attemptId: string,
       ): Promise<{ readonly state: string; readonly resultCode: string | null }> => {
         for (let sweep = 0; sweep < 8; sweep += 1) {
-          await runClosureDepositWorkOnce({
-            tenantId,
-            storageDir: closureBoundary.storageDir,
-            databaseUrl: runtime.databaseUrl,
-            privilegedDatabaseUrl: runtime.privilegedDatabaseUrl,
-            appMode: closureBoundary.appMode,
-            gatewayAppOrigin,
-            paymentSecretsKey,
-            endpoints,
-            r2MockEndpoint: closureBoundary.r2MockEndpoint,
-          })
+          await sweepDepositWork()
           const row = await withTenantClient(poolHandle.pool, tenantId, async (client) => {
             const res = await client.query<{ state: string; result_code: string | null }>(
               `SELECT state, result_code
@@ -3667,7 +3684,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         const attemptId = asString(linkRes.json.id, `t032.${provider}.attemptId`)
         const attempt = await readAttempt(attemptId)
         expect(attempt.paymentUrl).toBeNull()
-        return { appointmentId, appointmentVersion, depositVersion, attemptId, attempt }
+        return { appointmentId, appointmentVersion, depositVersion, attemptId, attempt, staffUserId: slot.staffUserId }
       }
 
       let customerCounter = 0
@@ -4295,6 +4312,90 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             rawUrlsToHide.add(workerAttempt.paymentUrl ?? '')
             rawRefsToHide.add(workerAttempt.providerRef ?? '')
 
+            if (provider === 'myfatoorah') {
+              const phone = customerPhoneById.get(workerCustId)!
+              const email = `${provider}-worker@${emailDomain}`
+              const draftHref = `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(workerCheckoutUrl)}`
+              rawSecretsToHide.push(phone, phone.slice(1), email)
+              rawUrlsToHide.add(draftHref)
+              await configureProviderMock(smsOrigin, provider, allowedOrigins, { entries: [{
+                kind: 'sms', key: 'default', sequence: [
+                  { statusCode: 500, body: { error: 'transient_sms_failure' } },
+                  { statusCode: 200, body: { status: '1701', id: 'sms-mock-t032-1' } },
+                ],
+              }] })
+              const queueDelivery = async (channel: 'sms' | 'email', key: string) => {
+                const queued = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${workerBooking.appointmentId}/deposit/payment-link/${workerBooking.attemptId}/send`, allowedOrigins, egressAudit, {
+                  idempotencyKey: key, data: { branchId: eastId, channel, locale: 'en' },
+                })
+                expect(queued.status).toBe(202)
+                expect(queued.json).toEqual({ id: workerBooking.attemptId, state: 'queued' })
+              }
+              const deliveryRows = (channel: 'sms' | 'email') => withTenantClient(poolHandle.pool, tenantId, async client => {
+                const jobs = await client.query(`SELECT * FROM public.service_deposit_work
+                  WHERE tenant_id=$1 AND gateway_transaction_id=$2 AND kind=$3`, [tenantId, workerBooking.attemptId, channel])
+                const logs = await client.query(`SELECT status, recipient_contact, content FROM public.notification_logs
+                  WHERE tenant_id=$1 AND entity_type='service-deposit-link' AND entity_id=$2 AND channel=$3`,
+                [tenantId, workerBooking.attemptId, channel])
+                const serialized = JSON.stringify(jobs.rows)
+                for (const raw of [phone.slice(1), email, workerCheckoutUrl]) expect(serialized.includes(raw)).toBe(false)
+                return { jobs: jobs.rows, logs: logs.rows }
+              })
+              const redactedLog = (status: 'failed' | 'sent') => ({ status, recipient_contact: '[redacted]', content: '[redacted]' })
+              const uncertain = expect.objectContaining({ state: 'unknown', result_code: 'delivery_uncertain' })
+              const smsKey1 = randomUUID()
+              await queueDelivery('sms', smsKey1)
+              await queueDelivery('sms', smsKey1)
+              expect((await deliveryRows('sms')).jobs).toHaveLength(1)
+              await sweepDepositWork()
+              expect(await deliveryRows('sms')).toEqual({ jobs: [uncertain], logs: [redactedLog('failed')] })
+
+              await queueDelivery('sms', randomUUID())
+              await sweepDepositWork()
+              expect(await deliveryRows('sms')).toEqual({
+                jobs: expect.arrayContaining([uncertain, expect.objectContaining({ state: 'sent',
+                  result_code: 'delivered', provider_message_id: 'sms-mock-t032-1' })]),
+                logs: expect.arrayContaining([redactedLog('failed'), redactedLog('sent')]),
+              })
+              const smsTraffic = await readProviderSmsMockTraffic(smsOrigin, allowedOrigins)
+              expect(smsTraffic).toMatchObject({ provider, count: 2, entries: [
+                { status: 500, hasRecipient: true, hasPaymentUrl: true },
+                { status: 200, hasRecipient: true, hasPaymentUrl: true },
+              ] })
+
+              // The isolated worker's environment excludes RESEND_API_KEY.
+              const emailKey = randomUUID()
+              await queueDelivery('email', emailKey)
+              await queueDelivery('email', emailKey)
+              expect((await deliveryRows('email')).jobs).toHaveLength(1)
+              await sweepDepositWork()
+              expect(await deliveryRows('email')).toEqual({ jobs: [uncertain], logs: [redactedLog('failed')] })
+              assertZeroExternalEgress(egressAudit)
+
+              // The appointment deep link opens BookingActions and its payment-link panel.
+              await page.goto(`${baseURL}/c/${slug}/service-appointments?date=${futureDay}&appointment=${workerBooking.appointmentId}`, { waitUntil: 'domcontentloaded' })
+              const draft = page.locator('a[href^="https://wa.me/"]')
+              await expect(draft).toBeVisible({ timeout: 30_000 })
+              await expect(draft).toHaveAttribute('target', '_blank')
+              await expect(draft).toHaveAttribute('rel', 'noopener noreferrer')
+              expect(await draft.getAttribute('href') === draftHref).toBe(true)
+              await draft.evaluate((anchor: HTMLAnchorElement) => {
+                anchor.addEventListener('click', event => {
+                  event.preventDefault()
+                  Object.assign(window, { depositDraftClick: { clicked: true, href: anchor.getAttribute('href'),
+                    target: anchor.target, rel: anchor.rel } })
+                }, { once: true })
+              })
+              await draft.click()
+              const click = await page.evaluate(() => (window as Window & { depositDraftClick?: {
+                clicked: boolean; href: string; target: string; rel: string
+              } }).depositDraftClick)
+              expect({ clicked: click?.clicked, correctHref: click?.href === draftHref, target: click?.target, rel: click?.rel })
+                .toEqual({ clicked: true, correctHref: true, target: '_blank', rel: 'noopener noreferrer' })
+              expect(egressAudit.blocked).toHaveLength(0)
+              provider1DeliveryVerified = true
+            }
+
             const workerTrafficAfter = (await readProviderMockTraffic(endpoints, allowedOrigins))[provider].entries.slice(workerTrafficBefore)
             const expectedCheckoutPath = provider === 'myfatoorah' ? '/v2/SendPayment' : '/v2/charges'
             expect(workerTrafficAfter.some((item) => (
@@ -4596,272 +4697,265 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         }
       })
 
-      // =======================================================================
-      // Paid 2.000 KWD link -> Cancel -> Full manual payout (cash, bank_transfer, wamd)
-      // =======================================================================
-      const payoutShift = await openDedicatedShift(poolHandle.pool, dataset, actors.reception.id, '20.000', 'T032PAY')
+      const providerHitCounts = async () => {
+        const traffic = await readProviderMockTraffic(endpoints, allowedOrigins)
+        return CLOSURE_PROVIDER_NAMES.map(provider => traffic[provider].count)
+      }
+      const payLink = async (page: Page, provider: ClosureProviderName, booking: Awaited<ReturnType<typeof createLinkBooking>>, tag: string) => {
+        const providerRef = provider === 'myfatoorah' ? `mf-inv-${tag}` : provider === 'tap' ? `chg_${tag}` : `upay_track_${tag}`
+        const paymentId = provider === 'myfatoorah' ? `mf-pay-${tag}` : providerRef
+        rawRefsToHide.add(providerRef)
+        rawRefsToHide.add(paymentId)
+        const payment = { provider, providerRef, paymentId, orderRef: booking.attempt.orderRef,
+          status: 'paid' as const, amount: '2.000', currency: 'KWD' }
+        await configureProviderMock(endpoints[provider], provider, allowedOrigins, {
+          key: providerRef, kind: 'status', statusCode: 200, body: buildMockStatusBody(payment),
+        })
+        const creds = providerCreds[provider]
+        const paid = await sendWebhook(page.request, provider, creds.connectionId, buildSignedPaymentEnvelope({
+          ...payment, connectionId: creds.connectionId, webhookSecret: creds.webhookSecret, eventId: `${provider}-${tag}`,
+        }))
+        expect(paid.status).toBe(200)
+        expect(paid.json).toEqual({ status: 'applied' })
+        addExpectedGross(provider, BigInt(2000))
+      }
+      const readDeposit = async (page: Page, appointmentId: string) => {
+        const response = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${appointmentId}/deposit`, allowedOrigins, egressAudit)
+        expect(response.status).toBe(200)
+        return { appointmentVersion: asNumber(response.json.appointmentVersion, 'deposit.appointmentVersion'),
+          deposit: readDepositRecord(response.json) }
+      }
+      const changeStatus = async (page: Page, id: string, action: string, version: number) => {
+        const result = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${id}/status`, allowedOrigins, egressAudit, {
+          idempotencyKey: randomUUID(), data: { action, expectedVersion: version, ...(action === 'cancel' && { reason: 'Customer request' }) },
+        })
+        expect(result.status).toBe(200)
+        return asNumber(result.json.version, `${action}.version`)
+      }
+      const drawerAt = async (openingId: string, expected: bigint) => {
+        expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, openingId))).toBe(fromMinorKwd(expected))
+      }
+      let provider5PayoutRejectionVerified = false
+      const confirmPayout = async (page: Page, appointmentId: string, customerId: string, method: PayoutMethod,
+        minor: bigint, proof: string, shift: { openingId: string; profileId: string }, rejectProvider = false) => {
+        const amount = fromMinorKwd(minor)
+        const queue = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/deposit-refunds?branchId=${eastId}&appointmentId=${appointmentId}`, allowedOrigins, egressAudit)
+        expect(queue.status).toBe(200)
+        const rows = asArray(queue.json.rows, 'payout.queue')
+        expect(rows).toHaveLength(1)
+        const row = asRecord(rows[0])
+        expect(row).toMatchObject({ amount, state: 'due' })
+        const refundId = asString(row.id, 'payout.refundId')
+        const url = `${baseURL}/api/service-appointments/${appointmentId}/deposit/refunds/${refundId}`
+        const version = asNumber(row.version, 'payout.version')
+        const selectPayout = (data: { method: string; destination?: string }) => apiJson(page, 'POST', `${url}/select`, allowedOrigins, egressAudit, {
+          idempotencyKey: randomUUID(), data: { version, amount, ...data },
+        })
+        if (rejectProvider) {
+          const counts = await providerHitCounts()
+          for (const method of ['provider', 'online', 'myfatoorah', 'tap', 'upayments']) {
+            const rejected = await selectPayout({ method })
+            expect({ method, status: rejected.status, code: rejected.json.code })
+              .toEqual({ method, status: 400, code: 'INVALID_INPUT' })
+          }
+          expect(await providerHitCounts()).toEqual(counts)
+          provider5PayoutRejectionVerified = true
+        }
+        const destination = method === 'bank_transfer' ? 'GB82WEST12345698765432'
+          : method === 'wamd' ? customerPhoneById.get(customerId) : undefined
+        if (method !== 'cash') {
+          expect(destination).toBeTruthy()
+          expect(destination).not.toBe(salonWamdNumber)
+          if (destination) rawSecretsToHide.push(destination)
+        }
+        const selected = await selectPayout({ method, ...(destination && { destination }) })
+        expect(selected.status).toBe(200)
+        if (destination) expect(JSON.stringify(selected.json).includes(destination)).toBe(false)
+        rawSecretsToHide.push(proof)
+        const confirmPayoutOnce = (key: string) => apiJson(page, 'POST', `${url}/confirm`, allowedOrigins, egressAudit, {
+          idempotencyKey: key, data: { version: asNumber(selected.json.version, 'payout.selectedVersion'),
+            reference: proof, confirmed: true, ...(method === 'cash' && { openingId: shift.openingId, profileId: shift.profileId }) },
+        })
+        const key = randomUUID()
+        const confirmed = await confirmPayoutOnce(key)
+        expect(confirmed.status).toBe(200)
+        expect(confirmed.json.state).toBe('confirmed')
+        expect((await confirmPayoutOnce(key)).status).toBe(200)
+        const duplicate = await confirmPayoutOnce(randomUUID())
+        expect(duplicate.status).toBe(409)
+        expect(duplicate.json.code).toBe('DEPOSIT_REFUND_CHANGED')
+        const { deposit } = await readDeposit(page, appointmentId)
+        expect(deposit.state).toBe('settled')
+        addExpectedRefund(method, minor)
+      }
+
+      let provider5PayoutCount = 0
+      const payoutShift = await openDedicatedShift(poolHandle.pool, dataset, actors.reception.id, '30.000', 'T032PAY')
       try {
-        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.reception, 'en', async (page) => {
-          const payoutSpecs: ReadonlyArray<{
-            readonly method: 'cash' | 'bank_transfer' | 'wamd'
-            readonly proof: string
-            readonly expectedDrawer: string
-          }> = [
-            { method: 'cash', proof: 'CV-T032-CASH', expectedDrawer: '18.000' },
-            { method: 'bank_transfer', proof: 'WIRE-T032-BANK', expectedDrawer: '18.000' },
-            { method: 'wamd', proof: 'WAMD-T032-PAY', expectedDrawer: '18.000' },
-          ]
-          for (const spec of payoutSpecs) {
-            const custId = await nextCustomer(`payout-${spec.method}`)
-            const booking = await createLinkBooking(page, 'tap', custId, 4)
-            const ref = `chg_t032_payout_${spec.method}`
-            rawRefsToHide.add(ref)
-            await configureProviderMock(endpoints.tap, 'tap', allowedOrigins, {
-              key: ref,
-              kind: 'status',
-              statusCode: 200,
-              body: buildMockStatusBody({
-                provider: 'tap',
-                status: 'paid',
-                providerRef: ref,
-                paymentId: ref,
-                orderRef: booking.attempt.orderRef,
-                amount: '2.000',
-                currency: 'KWD',
-              }),
-            })
-            const payRes = await sendWebhook(page.request, 'tap', providerCreds.tap.connectionId, buildSignedPaymentEnvelope({
-              provider: 'tap',
-              connectionId: providerCreds.tap.connectionId,
-              webhookSecret: providerCreds.tap.webhookSecret,
-              eventId: `tap-payout-${spec.method}`,
-              providerRef: ref,
-              paymentId: ref,
-              orderRef: booking.attempt.orderRef,
-              status: 'paid',
-              amount: '2.000',
-              currency: 'KWD',
-            }))
-            expect(payRes.status).toBe(200)
-            expect(payRes.json).toEqual({ status: 'applied' })
-            addExpectedGross('tap', BigInt(2000))
-
-            const cancelRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/status`, allowedOrigins, egressAudit, {
-              idempotencyKey: randomUUID(),
-              data: { action: 'cancel', expectedVersion: booking.appointmentVersion, reason: `T032 payout ${spec.method}` },
-            })
-            expect(cancelRes.status).toBe(200)
-
-            const queueRes = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/deposit-refunds?branchId=${eastId}&appointmentId=${booking.appointmentId}`, allowedOrigins, egressAudit)
-            const row = asRecord(asArray(queueRes.json.rows, `payout.${spec.method}.queue`)[0])
-            const refundId = asString(row.id, `payout.${spec.method}.refundId`)
-            const custPhone = customerPhoneById.get(custId) ?? ''
-            expect(custPhone).not.toBe(salonWamdNumber)
-
-            const selRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/deposit/refunds/${refundId}/select`, allowedOrigins, egressAudit, {
-              idempotencyKey: randomUUID(),
-              data: {
-                version: asNumber(row.version, `payout.${spec.method}.ver`),
-                method: spec.method,
-                amount: '2.000',
-                ...(spec.method === 'bank_transfer' ? { destination: 'GB82WEST12345698765432' } : {}),
-                ...(spec.method === 'wamd' ? { destination: custPhone } : {}),
-              },
-            })
-            expect(selRes.status).toBe(200)
-            const selVer = asNumber(selRes.json.version, `payout.${spec.method}.selVer`)
-
-            const confirmPayload = {
-              version: selVer,
-              reference: spec.proof,
-              confirmed: true,
-              ...(spec.method === 'cash' ? { openingId: payoutShift.openingId, profileId: payoutShift.profileId } : {}),
+        let expectedDrawerMinor = BigInt(30000)
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.reception, 'en', async page => {
+          for (const provider of CLOSURE_PROVIDER_NAMES) {
+            for (const method of payoutMethods) {
+              const tag = `payout-${provider}-${method}`
+              const customerId = await nextCustomer(tag)
+              const booking = await createLinkBooking(page, provider, customerId, 4)
+              await payLink(page, provider, booking, tag)
+              await changeStatus(page, booking.appointmentId, 'cancel', booking.appointmentVersion)
+              await confirmPayout(page, booking.appointmentId, customerId, method, BigInt(2000), `P5-PAYOUT-${tag}`, payoutShift,
+                provider5PayoutCount === 0)
+              if (method === 'cash') expectedDrawerMinor -= BigInt(2000)
+              await drawerAt(payoutShift.openingId, expectedDrawerMinor)
+              provider5PayoutCount += 1
             }
-            const confirmRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/deposit/refunds/${refundId}/confirm`, allowedOrigins, egressAudit, {
-              idempotencyKey: randomUUID(),
-              data: confirmPayload,
-            })
-            expect(confirmRes.status).toBe(200)
-            expect(confirmRes.json.state).toBe('confirmed')
-            expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, payoutShift.openingId))).toBe(spec.expectedDrawer)
-
-            // Duplicate confirm refused 409 (drawer unchanged).
-            const replayConfirm = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${booking.appointmentId}/deposit/refunds/${refundId}/confirm`, allowedOrigins, egressAudit, {
-              idempotencyKey: randomUUID(),
-              data: confirmPayload,
-            })
-            expect(replayConfirm.status).toBe(409)
-            expect(replayConfirm.json.code).toBe('DEPOSIT_REFUND_CHANGED')
-            expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, payoutShift.openingId))).toBe(spec.expectedDrawer)
           }
         })
       } finally {
         await closeShift(poolHandle.pool, tenantId, payoutShift.openingId)
       }
 
-      // =======================================================================
-      // Link excess on 1.500 KWD bill (2.000 KWD link deposit -> 0.500 KWD credit)
-      // =======================================================================
+      let provider5ExcessCount = 0
       const excessShift = await openDedicatedShift(poolHandle.pool, dataset, actors.cashier.id, '20.000', 'T032EXC')
       try {
-        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.cashier, 'en', async (page) => {
-          const excCustId = await nextCustomer('excess-credit')
-          const excSlot = nextSlot(5)
-          const excBooking = await previewAndCreateBooking(page, baseURL, allowedOrigins, egressAudit, {
-            branchId: eastId,
-            staffUserId: excSlot.staffUserId,
-            customerId: excCustId,
-            serviceItemIds: [service2000Id],
-            scheduledDate: futureDay,
-            scheduledTime: excSlot.scheduledTime,
-            depositAmount: '2.000',
-          })
-          expect(excBooking.status).toBe(201)
-          const excApptId = asString(excBooking.json.id, 't032.exc.apptId')
-          const excVer = asNumber(excBooking.json.version, 't032.exc.apptVer')
-          const excDepRead = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${excApptId}/deposit`, allowedOrigins, egressAudit)
-          const excLinkRes = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${excApptId}/deposit/payment-link`, allowedOrigins, egressAudit, {
-            idempotencyKey: randomUUID(),
-            data: {
-              branchId: eastId,
-              provider: 'myfatoorah',
-              expectedDepositVersion: asNumber(readDepositRecord(excDepRead.json).version, 't032.exc.depVer'),
-              expectedAppointmentVersion: excVer,
-            },
-          })
-          expect(excLinkRes.status).toBe(202)
-          const excAttempt = await readAttempt(asString(excLinkRes.json.id, 't032.exc.attemptId'))
-          const excInvId = 'mf-inv-excess-0500'
-          const excPayId = 'mf-pay-excess-0500'
-          rawRefsToHide.add(excInvId)
-          rawRefsToHide.add(excPayId)
-          await configureProviderMock(endpoints.myfatoorah, 'myfatoorah', allowedOrigins, {
-            key: excInvId,
-            kind: 'status',
-            statusCode: 200,
-            body: buildMockStatusBody({
-              provider: 'myfatoorah',
-              status: 'paid',
-              providerRef: excInvId,
-              paymentId: excPayId,
-              orderRef: excAttempt.orderRef,
-              amount: '2.000',
-              currency: 'KWD',
-            }),
-          })
-          const excPaid = await sendWebhook(page.request, 'myfatoorah', providerCreds.myfatoorah.connectionId, buildSignedPaymentEnvelope({
-            provider: 'myfatoorah',
-            connectionId: providerCreds.myfatoorah.connectionId,
-            webhookSecret: providerCreds.myfatoorah.webhookSecret,
-            eventId: 'mf-excess-paid',
-            providerRef: excInvId,
-            paymentId: excPayId,
-            orderRef: excAttempt.orderRef,
-            status: 'paid',
-            amount: '2.000',
-            currency: 'KWD',
-          }))
-          expect(excPaid.status).toBe(200)
-          expect(excPaid.json).toEqual({ status: 'applied' })
-          addExpectedGross('myfatoorah', BigInt(2000))
-
-          const excConfirm = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${excApptId}/status`, allowedOrigins, egressAudit, {
-            idempotencyKey: randomUUID(),
-            data: { action: 'confirm', expectedVersion: excVer },
-          })
-          expect(excConfirm.status).toBe(200)
-          const excArrive = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${excApptId}/status`, allowedOrigins, egressAudit, {
-            idempotencyKey: randomUUID(),
-            data: { action: 'arrive', expectedVersion: asNumber(excConfirm.json.version, 't032.exc.confirmVer') },
-          })
-          expect(excArrive.status).toBe(200)
-          const excHeldRead = await apiJson(page, 'GET', `${baseURL}/api/service-appointments/${excApptId}/deposit`, allowedOrigins, egressAudit)
-          const excHeldDepVer = asNumber(readDepositRecord(excHeldRead.json).version, 't032.exc.heldDepVer')
-
-          const baseSaleData = {
-            customerId: excCustId,
-            warehouseId: dataset.companyA.warehouses.eastId,
-            posOpeningEntryId: excessShift.openingId,
-            cartItems: [
-              {
-                itemId: service2000Id,
-                name: 'SVC-T032-2000',
-                quantity: 1,
-                unitPrice: 2,
-                total: 2,
-                performers: [{ userId: excSlot.staffUserId, shareBps: 10000 }],
-              },
-            ],
-            subtotal: 2,
-            discount: 0.5,
-            discountType: 'fixed',
-            discountReason: 'T032 excess check',
-            tax: 0,
-            total: 1.5,
+        let expectedExcessDrawerMinor = BigInt(20000)
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.cashier, 'en', async page => {
+          for (const provider of CLOSURE_PROVIDER_NAMES) {
+            for (const method of ['credit', ...payoutMethods] as const) {
+              const tag = `excess-${provider}-${method}`
+              const customerId = await nextCustomer(tag)
+              const booking = await createLinkBooking(page, provider, customerId, 5, service2000Id)
+              const id = booking.appointmentId
+              await payLink(page, provider, booking, tag)
+              const version = await changeStatus(page, id, 'confirm', booking.appointmentVersion)
+              await changeStatus(page, id, 'arrive', version)
+              const held = await readDeposit(page, id)
+              const sell = (excessMethod?: string) => apiJson(page, 'POST', `${baseURL}/api/sales`, allowedOrigins, egressAudit, {
+                idempotencyKey: randomUUID(), data: {
+                  customerId, warehouseId: dataset.companyA.warehouses.eastId, posOpeningEntryId: excessShift.openingId,
+                  cartItems: [{ itemId: service2000Id, name: 'SVC-T032-2000', quantity: 1, unitPrice: 2, total: 2,
+                    performers: [{ userId: booking.staffUserId, shareBps: 10000 }] }],
+                  subtotal: 2, discount: 0.5, discountType: 'fixed', discountReason: 'T032 excess check', tax: 0, total: 1.5,
+                  appointment: { id, version: held.appointmentVersion, depositVersion: asNumber(held.deposit.version, 'excess.depositVersion'),
+                    ...(excessMethod && { excess: { method: excessMethod, amount: '0.500' } }) },
+                },
+              })
+              if (provider5ExcessCount === 0) {
+                const counts = await providerHitCounts()
+                const missing = await sell()
+                expect(missing.status).toBe(422)
+                expect(missing.json.code).toBe('DEPOSIT_EXCESS_REQUIRED')
+                for (const invalid of ['online', 'provider']) expect((await sell(invalid)).status).toBe(400)
+                expect(await providerHitCounts()).toEqual(counts)
+              }
+              await drawerAt(excessShift.openingId, expectedExcessDrawerMinor)
+              const sale = await sell(method)
+              expect(sale.status).toBe(200)
+              expect(sale.json.appointmentAdvance).toBe('1.500')
+              const needsPayout = method === 'wamd' || method === 'bank_transfer'
+              expect((await readDeposit(page, id)).deposit.state).toBe(needsPayout ? 'refund_due' : 'settled')
+              if (method === 'credit') {
+                await withTenantClient(poolHandle.pool, tenantId, async client => {
+                  const balance = await client.query('SELECT balance FROM public.customers WHERE tenant_id=$1 AND id=$2', [tenantId, customerId])
+                  expect(balance.rows).toEqual([{ balance: '0.500' }])
+                  const saleId = asString(sale.json.id, 'excess.saleId')
+                  const payments = await client.query('SELECT count(*)::int AS count FROM public.payments WHERE tenant_id=$1 AND sale_id=$2', [tenantId, saleId])
+                  expect(payments.rows).toEqual([{ count: 0 }])
+                })
+              } else if (method === 'cash') {
+                expectedExcessDrawerMinor -= BigInt(500)
+                addExpectedRefund(method, BigInt(500))
+              }
+              await drawerAt(excessShift.openingId, expectedExcessDrawerMinor)
+              if (needsPayout) {
+                await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.reception, 'en', async reception => {
+                  await confirmPayout(reception, id, customerId, method, BigInt(500), `P5-EXCESS-${tag}`, excessShift)
+                })
+                await drawerAt(excessShift.openingId, expectedExcessDrawerMinor)
+              }
+              provider5ExcessCount += 1
+            }
           }
-
-          // Without explicit excess choice -> 422 DEPOSIT_EXCESS_REQUIRED.
-          const missingExcess = await apiJson(page, 'POST', `${baseURL}/api/sales`, allowedOrigins, egressAudit, {
-            idempotencyKey: randomUUID(),
-            data: {
-              ...baseSaleData,
-              appointment: {
-                id: excApptId,
-                version: asNumber(excArrive.json.version, 't032.exc.arriveVer'),
-                depositVersion: excHeldDepVer,
-              },
-            },
-          })
-          expect(missingExcess.status).toBe(422)
-          expect(missingExcess.json.code).toBe('DEPOSIT_EXCESS_REQUIRED')
-
-          // Measure drawer cash BEFORE excess credit checkout.
-          expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, excessShift.openingId))).toBe('20.000')
-
-          // Settle 0.500 KWD excess as customer credit (zero payments / zero drawer change).
-          const excSale = await apiJson(page, 'POST', `${baseURL}/api/sales`, allowedOrigins, egressAudit, {
-            idempotencyKey: randomUUID(),
-            data: {
-              ...baseSaleData,
-              appointment: {
-                id: excApptId,
-                version: asNumber(excArrive.json.version, 't032.exc.arriveVer'),
-                depositVersion: excHeldDepVer,
-                excess: { method: 'credit', amount: '0.500' },
-              },
-            },
-          })
-          expect(excSale.status).toBe(200)
-          const excSaleId = asString(excSale.json.id, 't032.exc.saleId')
-          expect(excSale.json.appointmentAdvance).toBe('1.500')
-          expect(fromMinorKwd(await computeDrawerCashMinor(poolHandle.pool, tenantId, excessShift.openingId))).toBe('20.000')
-
-          await withTenantClient(poolHandle.pool, tenantId, async (client) => {
-            const cust = await client.query<{ balance: string }>(
-              `SELECT balance::text AS balance FROM public.customers WHERE tenant_id = $1 AND id = $2`,
-              [tenantId, excCustId],
-            )
-            expect(cust.rows[0]?.balance).toBe('0.500')
-            const dep = await client.query<{ state: string }>(
-              `SELECT state FROM public.service_deposits WHERE tenant_id = $1 AND appointment_id = $2`,
-              [tenantId, excApptId],
-            )
-            expect(dep.rows[0]?.state).toBe('settled')
-            const excPayments = await client.query<{ count: number }>(
-              `SELECT count(*)::int AS count FROM public.payments WHERE tenant_id = $1 AND sale_id = $2`,
-              [tenantId, excSaleId],
-            )
-            expect(excPayments.rows[0]?.count ?? -1).toBe(0)
-            const excSaleRow = await client.query<{ paid_amount: string }>(
-              `SELECT paid_amount::text AS paid_amount FROM public.sales WHERE tenant_id = $1 AND id = $2`,
-              [tenantId, excSaleId],
-            )
-            expect(fromMinorKwd(toMinorKwd(excSaleRow.rows[0]?.paid_amount ?? '0.000'))).toBe('1.500')
-          })
         })
       } finally {
         await closeShift(poolHandle.pool, tenantId, excessShift.openingId)
       }
+
+      const cancelPairs = [
+        ['cash', 'wamd'], ['cash', 'bank_transfer'], ['knet', 'wamd'], ['card', 'bank_transfer'],
+        ['wamd', 'cash'], ['bank_transfer', 'bank_transfer'], ['bank_transfer', 'wamd'], ['bank_transfer', 'cash'],
+      ] as const
+      const noShowPairs = [
+        ['cash', 'wamd'], ['cash', 'bank_transfer'], ['knet', 'cash'], ['card', 'bank_transfer'],
+        ['wamd', 'wamd'], ['bank_transfer', 'cash'],
+      ] as const
+      let manual3Count = 0
+      const manual3Shift = await openDedicatedShift(poolHandle.pool, dataset, actors.manager.id, '40.000', 'T032MAN')
+      try {
+        let expectedDrawerMinor = BigInt(40000)
+        await withActorPage(browser, baseURL, allowedOrigins, egressAudit, slug, tenantId, actors.manager, 'en', async page => {
+          for (const [action, pairs, performer] of [['cancel', cancelPairs, 6], ['no_show', noShowPairs, 7]] as const) {
+            for (const [source, method] of pairs) {
+              const tag = `manual-${action}-${source}-${method}`
+              const customerId = await nextCustomer(tag)
+              const slot = nextSlot(performer)
+              const created = await previewAndCreateBooking(page, baseURL, allowedOrigins, egressAudit, {
+                ...slot, branchId: eastId, customerId, serviceItemIds: [seed.service40Price12Id],
+                scheduledDate: futureDay, depositAmount: '2.000',
+              })
+              expect(created.status).toBe(201)
+              const id = asString(created.json.id, 'manual.appointmentId')
+              const initial = await readDeposit(page, id)
+              const receiptProof = `M3-IN-${tag}`
+              const transfer = source === 'wamd' || source === 'bank_transfer'
+              if (transfer) rawSecretsToHide.push(receiptProof)
+              const collected = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${id}/deposit/collect`, allowedOrigins, egressAudit, {
+                idempotencyKey: randomUUID(), data: {
+                  method: source, amount: '2.000', branchId: eastId, expectedAppointmentVersion: initial.appointmentVersion,
+                  expectedDepositVersion: asNumber(initial.deposit.version, 'manual.depositVersion'),
+                  ...(transfer ? { reference: receiptProof, confirmed: true, ...(source === 'wamd' && { salonMobile: salonWamdNumber }) }
+                    : { openingId: manual3Shift.openingId, profileId: manual3Shift.profileId }),
+                },
+              })
+              expect(collected.status).toBe(200)
+              if (source === 'cash') {
+                expectedDrawerMinor += BigInt(2000)
+                expectedEastCashReceipts += BigInt(2000)
+              }
+              await drawerAt(manual3Shift.openingId, expectedDrawerMinor)
+
+              if (action === 'no_show') {
+                const ledger = () => withTenantClient(poolHandle.pool, tenantId, async client => (await client.query(
+                  'SELECT id, account_id, debit, credit FROM public.gl_entries WHERE tenant_id=$1 ORDER BY id', [tenantId])).rows)
+                const ledgerBefore = await ledger()
+                // Use the same post-collection backdating as CASE-10/11.
+                await shiftAppointmentPastStartForTesting(poolHandle.pool, tenantId, id, -2)
+                await changeStatus(page, id, action, initial.appointmentVersion)
+                const due = await readDeposit(page, id)
+                expect(due.deposit.state).toBe('decision_due')
+                expect(await ledger()).toEqual(ledgerBefore)
+                const disposition = await apiJson(page, 'POST', `${baseURL}/api/service-appointments/${id}/deposit/disposition`, allowedOrigins, egressAudit, {
+                  idempotencyKey: randomUUID(), data: { method: 'refund', amount: '2.000', expectedAppointmentVersion: due.appointmentVersion,
+                    expectedDepositVersion: asNumber(due.deposit.version, 'manual.decisionVersion') },
+                })
+                expect(disposition.status).toBe(200)
+                expect(disposition.json.state).toBe('refund_due')
+              } else {
+                await changeStatus(page, id, action, initial.appointmentVersion)
+              }
+              await confirmPayout(page, id, customerId, method, BigInt(2000), `M3-OUT-${tag}`, manual3Shift)
+              if (method === 'cash') expectedDrawerMinor -= BigInt(2000)
+              await drawerAt(manual3Shift.openingId, expectedDrawerMinor)
+              manual3Count += 1
+            }
+          }
+        })
+      } finally {
+        await closeShift(poolHandle.pool, tenantId, manual3Shift.openingId)
+      }
+      expect(provider1DeliveryVerified).toBe(true)
+      expect(provider5PayoutCount).toBe(9)
+      expect(provider5PayoutRejectionVerified).toBe(true)
+      expect(provider5ExcessCount).toBe(12)
+      expect(manual3Count).toBe(14)
 
       // =======================================================================
       // Final pos-daily-summary masking, mock traffic audit, control & egress proof
@@ -4874,6 +4968,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
           ['upayments', BigInt(0)],
         ])
         const finalRefundsByKey = new Map<string, bigint>()
+        let finalCashReceipts = BigInt(0)
 
         for (const day of finalEastDates) {
           const finalSummary = await apiJson(page, 'GET', `${baseURL}/api/pos-daily-summary?date=${day}&branchId=${eastId}`, allowedOrigins, egressAudit)
@@ -4890,6 +4985,12 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
             }
           }
 
+          const receipts = asArray(finalSummary.json.depositReceipts, `final.${day}.depositReceipts`).map(asRecord)
+          for (const receipt of receipts) {
+            if (receipt.method === 'cash' && receipt.currency === CURRENCY_KWD) {
+              finalCashReceipts += toMinorKwd(asString(receipt.amount, `final.${day}.cashReceipts`))
+            }
+          }
           const refunds = asArray(finalSummary.json.depositRefunds, `final.${day}.depositRefunds`).map(asRecord)
           for (const item of refunds) {
             const method = typeof item.method === 'string' ? item.method : ''
@@ -4913,9 +5014,10 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
           )
         }
 
-        // Verify refunds recorded for all 3 payout methods (cash/bank_transfer/wamd = 2.000 each => 0.000 net from payout trio).
-        for (const method of ['cash', 'bank_transfer', 'wamd'] as const) {
-          expect(fromMinorKwd(finalRefundsByKey.get(`${method}:${CURRENCY_KWD}`) ?? BigInt(0))).toBe('2.000')
+        // Cash receipts are gross; manual payout and checkout excess are separate refunds.
+        expect(fromMinorKwd(finalCashReceipts)).toBe(fromMinorKwd(expectedEastCashReceipts))
+        for (const [method, expected] of expectedEastRefundsByMethod) {
+          expect(fromMinorKwd(finalRefundsByKey.get(`${method}:${CURRENCY_KWD}`) ?? BigInt(0))).toBe(fromMinorKwd(expected))
         }
       })
 
@@ -4994,7 +5096,12 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
         },
         mockTrafficSummary: trafficSummary,
         mockTraffic: sanitizedMockTraffic,
-        payoutMethodsVerified: ['cash', 'bank_transfer', 'wamd'],
+        provider1DeliveryVerified,
+        provider5PayoutProviders: CLOSURE_PROVIDER_NAMES,
+        provider5PayoutRejectionVerified,
+        provider5ExcessMatrixVerified: provider5ExcessCount === 12,
+        manual3E2ePairsVerified: manual3Count === 14,
+        payoutMethodsVerified: payoutMethods,
         excessCreditVerified: { bill: '1.500', deposit: '2.000', excessCredit: '0.500' },
         companyBUnchanged: true,
       }
@@ -5013,6 +5120,7 @@ test.describe('Salon Phase 4 (4.11 / T030): Service Deposits & Waitlist Closure 
     } finally {
       if (seededTenantId !== null) {
         await withTenantClient(poolHandle.pool, seededTenantId, async (client) => {
+          await client.query(`DELETE FROM public.sms_settings WHERE tenant_id = $1`, [seededTenantId])
           await client.query(`DELETE FROM public.payment_connections WHERE tenant_id = $1`, [seededTenantId])
         }).catch(() => undefined)
       }

@@ -40,7 +40,7 @@ export interface ClosureProviderMockTraffic {
 
 export interface ProviderMockConfigureEntry {
   readonly key: string
-  readonly kind?: 'status' | 'refund' | 'checkout'
+  readonly kind?: 'status' | 'refund' | 'checkout' | 'sms'
   readonly statusCode?: number
   readonly body?: unknown
   readonly sequence?: ReadonlyArray<{ readonly statusCode?: number; readonly body: unknown }>
@@ -798,4 +798,35 @@ export async function runClosureDepositWorkOnce(params: RunClosureDepositWorkOnc
       `runClosureDepositWorkOnce failed (${exitInfo}): ${redactedStderr || redactedMessage}`,
     )
   }
+}
+
+interface ProviderSmsMockTrafficEntry {
+  readonly method: 'POST'
+  readonly path: '/__mock/sms'
+  readonly status: number
+  readonly at: string
+  readonly hasRecipient: boolean
+  readonly hasPaymentUrl: boolean
+}
+
+export async function readProviderSmsMockTraffic(origin: string, allowedOrigins: readonly string[]): Promise<{
+  readonly provider: ClosureProviderName
+  readonly count: number
+  readonly entries: readonly ProviderSmsMockTrafficEntry[]
+}> {
+  const { status, json } = await fetchMockJson(origin, '/__mock/sms-traffic', allowedOrigins, { method: 'GET' })
+  const provider = CLOSURE_PROVIDER_NAMES.find(name => name === json.provider)
+  if (status !== 200 || !provider || !Array.isArray(json.entries) || json.count !== json.entries.length) {
+    throw new Error(`Invalid loopback SMS mock traffic response (status=${status}).`)
+  }
+  const entries = json.entries.map((item, idx): ProviderSmsMockTrafficEntry => {
+    const entry = asObject(item, `sms.traffic.entries[${idx}]`)
+    const { method, path, status, at, hasRecipient, hasPaymentUrl } = entry
+    if (Object.keys(entry).length !== 6 || method !== 'POST' || path !== '/__mock/sms' || typeof status !== 'number'
+      || typeof at !== 'string' || typeof hasRecipient !== 'boolean' || typeof hasPaymentUrl !== 'boolean') {
+      throw new Error(`Invalid or unredacted loopback SMS mock traffic entry at index ${idx}.`)
+    }
+    return { method, path, status, at, hasRecipient, hasPaymentUrl }
+  })
+  return { provider, count: entries.length, entries }
 }

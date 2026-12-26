@@ -46,6 +46,11 @@ import {
 } from '@/lib/payroll/process'
 import { POST as createSlipRoute } from '@/app/api/salary-slips/route'
 import { POST as cancelAdvanceRoute } from '@/app/api/employee-advances/[id]/cancel/route'
+import { POST as reviewRoute } from '@/app/api/payroll-runs/[id]/review/route'
+import { POST as submitSlipRoute } from '@/app/api/salary-slips/[id]/submit/route'
+import { withTenantTransaction } from '@/lib/db/tenant-context'
+import { paySalonStatement } from '@/lib/commissions/statements/pay'
+import * as activityLog from '@/lib/utils/activity-log'
 
 const HOST = '127.0.0.1'
 const APP_ROLE = 'app_user'
@@ -1147,5 +1152,374 @@ describePg('slice 4A salon payroll process concurrency (032 T025 / 033 T055)', (
       [fix.tenantId, fix.userId],
     )
     expect(attRows.rows[0]?.cnt).toBe(0)
+  }, TIMEOUT_MS)
+
+  type Gate = (tx: TenantDb) => Promise<void>
+  type WaiterPidSource = (capture: Gate) => () => void
+
+  function unwrap<T>(result: Settled<T>): T {
+    if (!result.ok) throw result.error
+    return result.value
+  }
+
+  async function backendPid(tx: TenantDb) {
+    const { rows: [row] } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`)
+    if (!row || row.pid <= 0) throw new Error('Expected a transaction backend PID')
+    return row.pid
+  }
+
+  async function raceProcess<H, W>(
+    fix: ProcessFixture,
+    label: string,
+    holderOp: (pause: Gate) => Promise<H>,
+    waiterOp: () => Promise<W>,
+    findWaiterPid?: WaiterPidSource,
+  ) {
+    const { admin: db } = ready()
+    const held = deferred()
+    const release = deferred()
+    let holderPid = 0
+    const holder = track(holderOp(async (tx) => {
+      await assertAppUserTenant(tx, fix.tenantId)
+      holderPid = await backendPid(tx)
+      held.resolve()
+      await release.promise
+    }))
+    let waiter: Promise<Settled<W>> | undefined
+    let restoreWaiter: (() => void) | undefined
+    try {
+      await awaitLockOrHolderExit(held.promise, holder, label)
+      const waiterPidPromise = findWaiterPid
+        ? new Promise<number>((resolve) => {
+          restoreWaiter = findWaiterPid(async (tx) => resolve(await backendPid(tx)))
+        })
+        : nextConnectedPid()
+      waiter = track(waiterOp())
+      const waiterPid = await awaitWaiterPid(waiterPidPromise, waiter, label)
+      await waitBlockedBy(db, waiterPid, holderPid, label)
+      release.resolve()
+      return [unwrap(await holder), unwrap(await waiter)] as const
+    } finally {
+      release.resolve()
+      await Promise.all([holder, waiter])
+      restoreWaiter?.()
+    }
+  }
+
+  function processRun(fix: ProcessFixture, key = randomUUID()) {
+    const body = { reviewVersion: 1 }
+    return processSalonPayrollRun(ownerSessionOf(fix), makePostReq(
+      `https://example.test/api/payroll-runs/${fix.runId}/process`, body, key,
+    ), fix.runId, body).then((result) => result.response)
+  }
+
+  function cancelRun(fix: ProcessFixture, key = randomUUID()) {
+    const body = { reviewVersion: 1, cancellationReason: 'Fixture payroll cancellation' }
+    return cancelSalonPayrollRun(ownerSessionOf(fix), makePostReq(
+      `https://example.test/api/payroll-runs/${fix.runId}/cancel`, body, key,
+    ), fix.runId, body).then((result) => result.response)
+  }
+
+  function reviewRun(fix: ProcessFixture) {
+    return reviewRoute(makePostReq(`https://example.test/api/payroll-runs/${fix.runId}/review`, {
+      reviewVersion: 1, confirmations: [],
+    }, randomUUID()), { params: Promise.resolve({ id: fix.runId }) })
+  }
+
+  function cancelAdvance(fix: ProcessFixture) {
+    return cancelAdvanceRoute(makePostReq(`https://example.test/api/employee-advances/${fix.advanceId}/cancel`, {
+      cancellationReason: 'Fixture advance cancellation',
+    }), { params: Promise.resolve({ id: fix.advanceId }) })
+  }
+
+  async function pauseAtClock<T>(pause: Gate, action: () => Promise<T>) {
+    let firstSample = true
+    __setOperationClockSourceForTests(async (tx) => {
+      if (firstSample) {
+        firstSample = false
+        await pause(tx)
+      }
+      const { rows: [row] } = await tx.execute<{ instant: string }>(sql`SELECT clock_timestamp()::text AS instant`)
+      if (!row) throw new Error('Missing database clock sample')
+      return row.instant
+    })
+    try { return await action() } finally { __setOperationClockSourceForTests(null) }
+  }
+
+  const expectConflict = async (response: Response, code: string) => {
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code })
+  }
+
+  async function readEffects(fix: ProcessFixture) {
+    const result = await ready().admin.query(`SELECT r.status::text AS run_status, r.review_version,
+      s.status::text AS slip_status, a.balance_amount::text AS balance, a.status::text AS advance_status,
+      (SELECT count(*)::int FROM salon_payroll_allocations WHERE tenant_id = $1 AND slip_id = s.id) AS allocations,
+      (SELECT count(*)::int FROM salon_payroll_allocations WHERE tenant_id = $1 AND slip_id = s.id AND released_at IS NULL) AS live_allocations,
+      (SELECT count(*)::int FROM advance_recovery_records WHERE tenant_id = $1 AND advance_id = a.id) AS recoveries,
+      (SELECT count(*)::int FROM advance_recovery_records WHERE tenant_id = $1 AND advance_id = a.id AND reversed_at IS NULL) AS live_recoveries,
+      (SELECT count(*)::int FROM gl_entries WHERE tenant_id = $1 AND voucher_type = 'payroll_run' AND voucher_id = r.id) AS gl,
+      (SELECT count(*)::int FROM gl_entries WHERE tenant_id = $1 AND voucher_id = $5) AS bank_gl
+      FROM payroll_runs r JOIN salary_slips s ON s.tenant_id = r.tenant_id AND s.payroll_run_id = r.id
+      JOIN employee_advances a ON a.id = $4 AND a.tenant_id = r.tenant_id
+      WHERE r.tenant_id = $1 AND r.id = $2 AND s.id = $3`, [fix.tenantId, fix.runId, fix.slipId, fix.advanceId, fix.payoutId])
+    expect(result.rows).toHaveLength(1)
+    return result.rows[0]
+  }
+
+  const noEffects = { allocations: 0, live_allocations: 0, recoveries: 0, live_recoveries: 0, gl: 0, balance: '40.000' }
+  const processed = { run_status: 'completed', slip_status: 'submitted', allocations: 1, live_allocations: 1,
+    recoveries: 1, live_recoveries: 1, gl: 3, balance: '25.000' }
+  const reversed = { run_status: 'cancelled', slip_status: 'cancelled', allocations: 1, live_allocations: 0,
+    recoveries: 1, live_recoveries: 0, gl: 6, balance: '40.000' }
+
+  async function currentKuwaitFixture() {
+    const { admin: db } = ready()
+    const { rows: [period] } = await db.query<{ payrollYear: number; payrollMonth: number }>(`
+      SELECT EXTRACT(YEAR FROM clock_timestamp() AT TIME ZONE 'Asia/Kuwait')::int AS "payrollYear",
+             EXTRACT(MONTH FROM clock_timestamp() AT TIME ZONE 'Asia/Kuwait')::int AS "payrollMonth"`)
+    if (!period) throw new Error('Missing current Kuwait payroll period')
+    return seedProcessFixture(db, period)
+  }
+
+  async function raceAttendanceCorrection(fix: ProcessFixture, rollback: boolean) {
+    const originalLock = periodProtection.lockAttendancePeriods
+    const originalAudit = activityLog.logActivityTx
+    return raceProcess(fix, 'payroll waits on manager correction period barrier', async (pause) => {
+      const lockSpy = jest.spyOn(periodProtection, 'lockAttendancePeriods').mockImplementation(async (tx, tenantId) => {
+        await originalLock(tx, tenantId)
+        await pause(tx)
+      })
+      const auditSpy = rollback ? jest.spyOn(activityLog, 'logActivityTx').mockImplementationOnce(async (tx, input) => {
+        await originalAudit(tx, input)
+        throw new Error('Fixture rollback after recording correction')
+      }) : undefined
+      try {
+        const response = await managerCorrectionRoute(makePostReq('https://example.test/api/attendance/manager-correction', {
+          employeeUserId: fix.userId, branchId: fix.branchId, action: 'clock_in', reason: 'Fixture correction',
+        }, randomUUID()))
+        if (auditSpy) expect(auditSpy).toHaveBeenCalledTimes(1)
+        return response
+      } finally {
+        lockSpy.mockRestore()
+        auditSpy?.mockRestore()
+      }
+    }, () => processRun(fix))
+  }
+
+  async function attendanceRows(fix: ProcessFixture) {
+    return (await ready().admin.query('SELECT user_id FROM attendance_records WHERE tenant_id = $1', [fix.tenantId])).rows
+  }
+
+  it('rejects processing after a manager clock-in commits ahead of the payroll period lock', async () => {
+    const fix = await currentKuwaitFixture()
+    const [correction, process] = await raceAttendanceCorrection(fix, false)
+    expect(correction.status).toBe(200)
+    expect(await correction.json()).toMatchObject({ status: 'clocked_in' })
+    await expectConflict(process, 'PAYROLL_REVIEW_CHANGED')
+    expect(await attendanceRows(fix)).toEqual([{ user_id: fix.userId }])
+    expect(await readEffects(fix)).toMatchObject({ ...noEffects, run_status: 'draft', slip_status: 'draft' })
+  }, TIMEOUT_MS)
+
+  it('processes the reviewed run after a competing manager correction rolls back', async () => {
+    const fix = await currentKuwaitFixture()
+    const [correction, process] = await raceAttendanceCorrection(fix, true)
+    expect(correction.status).toBe(503)
+    expect(await correction.json()).toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    expect(process.status).toBe(200)
+    expect(await attendanceRows(fix)).toEqual([])
+    expect(await readEffects(fix)).toMatchObject(processed)
+  }, TIMEOUT_MS)
+
+  it('cancels a draft once when a second cancellation waits on the first', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    const [first, second] = await raceProcess(fix, 'draft cancellation waits',
+      (pause) => pauseAtClock(pause, () => cancelRun(fix)), () => cancelRun(fix))
+    expect(first.status).toBe(200)
+    await expectConflict(second, 'PAYROLL_RUN_ALREADY_CANCELLED')
+    expect(await readEffects(fix)).toMatchObject({ ...noEffects, run_status: 'cancelled', slip_status: 'cancelled' })
+  }, TIMEOUT_MS)
+
+  it('reverses a completed run only once when two cancellations contend', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    expect((await processRun(fix)).status).toBe(200)
+    const [first, second] = await raceProcess(fix, 'completed cancellation waits',
+      (pause) => pauseAtClock(pause, () => cancelRun(fix)), () => cancelRun(fix))
+    expect(first.status).toBe(200)
+    await expectConflict(second, 'PAYROLL_RUN_ALREADY_CANCELLED')
+    expect(await readEffects(fix)).toMatchObject(reversed)
+  }, TIMEOUT_MS)
+
+  async function expectReplay(first: Response, replay: Response) {
+    expect(first.status).toBe(200)
+    expect(first.headers.get('Idempotent-Replay')).toBeNull()
+    expect(replay.status).toBe(200)
+    expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+    expect(await replay.json()).toEqual(await first.json())
+  }
+
+  it('replays a concurrent process submission with the same idempotency key', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    const key = randomUUID()
+    const [first, second] = await raceProcess(fix, 'process replay waits',
+      (pause) => pauseAtClock(pause, () => processRun(fix, key)), () => processRun(fix, key))
+    await expectReplay(first, second)
+    expect(await readEffects(fix)).toMatchObject(processed)
+  }, TIMEOUT_MS)
+
+  it('replays a concurrent completed-run cancellation without duplicating the reversal', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    expect((await processRun(fix)).status).toBe(200)
+    const key = randomUUID()
+    const [first, second] = await raceProcess(fix, 'cancel replay waits',
+      (pause) => pauseAtClock(pause, () => cancelRun(fix, key)), () => cancelRun(fix, key))
+    await expectReplay(first, second)
+    expect(await readEffects(fix)).toMatchObject(reversed)
+  }, TIMEOUT_MS)
+
+  it('cancels a newly processed auto-post-off run without any GL effects', async () => {
+    const { admin: db } = ready()
+    const fix = await seedProcessFixture(db)
+    await db.query('UPDATE accounting_settings SET auto_post_sales = false WHERE tenant_id = $1', [fix.tenantId])
+    const [process, cancel] = await raceProcess(fix, 'cancel waits for skipped posting',
+      (pause) => pauseAtClock(pause, () => processRun(fix)), () => cancelRun(fix))
+    expect(process.status).toBe(200)
+    expect(await process.json()).toMatchObject({ posting: { outcome: 'skipped_auto_post_off',
+      reason: 'posting skipped: auto-post off', voucher: null, entryIds: [] } })
+    expect(cancel.status).toBe(200)
+    expect(await cancel.json()).toMatchObject({ posting: { outcome: 'skipped_auto_post_off', reversal: null } })
+    expect(await readEffects(fix)).toMatchObject({ ...reversed, gl: 0 })
+  }, TIMEOUT_MS)
+
+  async function pauseBeforePosting<T>(pause: Gate, action: () => Promise<T>) {
+    const original = salonPayrollAccounting.postSalonPayrollRun
+    const spy = jest.spyOn(salonPayrollAccounting, 'postSalonPayrollRun').mockImplementationOnce(async (tx, input, deps) => {
+      await pause(tx)
+      return original(tx, input, deps)
+    })
+    try { return await action() } finally { spy.mockRestore() }
+  }
+
+  it('lets both competing processes fail atomically when the fiscal year is closed', async () => {
+    const { admin: db } = ready()
+    const fix = await seedProcessFixture(db)
+    await db.query('UPDATE fiscal_years SET is_closed = true WHERE tenant_id = $1 AND id = $2', [fix.tenantId, fix.fiscalYearId])
+    const [first, second] = await raceProcess(fix, 'second process waits for failed posting rollback',
+      (pause) => pauseBeforePosting(pause, () => processRun(fix)), () => processRun(fix))
+    await expectConflict(first, 'ACCOUNTING_PERIOD_CLOSED')
+    await expectConflict(second, 'ACCOUNTING_PERIOD_CLOSED')
+    expect(await readEffects(fix)).toMatchObject({ ...noEffects, run_status: 'draft', slip_status: 'draft' })
+  }, TIMEOUT_MS)
+
+  function discoverReviewWaiter(capture: Gate) {
+    const original = periodProtection.lockPayrollPeriods
+    const spy = jest.spyOn(periodProtection, 'lockPayrollPeriods').mockImplementationOnce(async (tx, tenantId) => {
+      await capture(tx)
+      await original(tx, tenantId)
+    })
+    return () => spy.mockRestore()
+  }
+
+  it('refuses review after the previously draft run finishes processing', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    const [process, review] = await raceProcess(fix, 'review waits for process',
+      (pause) => pauseAtClock(pause, () => processRun(fix)), () => reviewRun(fix), discoverReviewWaiter)
+    expect(process.status).toBe(200)
+    await expectConflict(review, 'PAYROLL_RUN_NOT_DRAFT')
+    expect(await readEffects(fix)).toMatchObject({ ...processed, review_version: 1 })
+  }, TIMEOUT_MS)
+
+  it('rejects processing with stale version 1 after a competing review commits version 2', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    const [review, process] = await raceProcess(fix, 'process waits while the review refreshes', async (pause) => {
+      const original = periodProtection.lockPayrollPeriods
+      const spy = jest.spyOn(periodProtection, 'lockPayrollPeriods').mockImplementationOnce(async (tx, tenantId) => {
+        await original(tx, tenantId)
+        await pause(tx)
+      })
+      try { return await reviewRun(fix) } finally { spy.mockRestore() }
+    }, () => processRun(fix))
+    expect(review.status).toBe(200)
+    expect(await review.json()).toMatchObject({ id: fix.runId, reviewVersion: 2, slipChanges: [{ slipId: fix.slipId, changed: expect.any(Boolean) }] })
+    await expectConflict(process, 'PAYROLL_REVIEW_VERSION_MISMATCH')
+    expect(await readEffects(fix)).toMatchObject({ ...noEffects, run_status: 'draft', slip_status: 'draft', review_version: 2 })
+  }, TIMEOUT_MS)
+
+  function payStatement(fix: ProcessFixture, beforePay?: Gate) {
+    return withTenantTransaction(ownerSessionOf(fix), async (tx) => {
+      if (beforePay) {
+        const locked = await tx.execute<{ id: string }>(sql`SELECT id FROM commission_payouts
+          WHERE tenant_id = ${fix.tenantId} AND id = ${fix.payoutId} FOR UPDATE`)
+        expect(locked.rows).toEqual([{ id: fix.payoutId }])
+        await beforePay(tx)
+      }
+      return paySalonStatement(tx, {
+        tenantId: fix.tenantId, actorId: fix.actorId, statementId: fix.payoutId, paymentReference: 'FIXTURE BANK',
+      })
+    })
+  }
+
+  it('rejects payroll processing when bank settles its reviewed commission during the payout row wait', async () => {
+    const { admin: db } = ready()
+    const fix = await seedProcessFixture(db)
+    await db.query('UPDATE accounting_settings SET auto_post_sales = false WHERE tenant_id = $1', [fix.tenantId])
+    const [bank, process] = await raceProcess(fix, 'process waits on bank payout row',
+      (pause) => payStatement(fix, pause), () => processRun(fix))
+    expect(bank).toMatchObject({ kind: 'paid', body: { autoPosted: false } })
+    await expectConflict(process, 'PAYROLL_REVIEW_CHANGED')
+    expect(await readEffects(fix)).toMatchObject({ ...noEffects, run_status: 'draft', slip_status: 'draft', bank_gl: 0 })
+  }, TIMEOUT_MS)
+
+  it('refuses bank settlement after the blocked payout row is allocated by payroll processing', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    const [process, bank] = await raceProcess(fix, 'bank waits on process payout row',
+      (pause) => pauseBeforePosting(pause, () => processRun(fix)), () => payStatement(fix))
+    expect(process.status).toBe(200)
+    expect(bank.kind).toBe('allocated_to_payroll')
+    expect(await readEffects(fix)).toMatchObject({ ...processed, bank_gl: 0 })
+  }, TIMEOUT_MS)
+
+  it('allows advance cancellation to proceed after payroll cancellation reverses the live recovery', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    expect((await processRun(fix)).status).toBe(200)
+    const [run, advance] = await raceProcess(fix, 'advance cancel waits for run reversal', async (pause) => {
+      const original = salonPayrollAccounting.reverseSalonPayrollRunPosting
+      const spy = jest.spyOn(salonPayrollAccounting, 'reverseSalonPayrollRunPosting').mockImplementationOnce(async (tx, input) => {
+        await pause(tx)
+        return original(tx, input)
+      })
+      try { return await cancelRun(fix) } finally { spy.mockRestore() }
+    }, () => cancelAdvance(fix))
+    expect(run.status).toBe(200)
+    expect(advance.status).toBe(200)
+    expect(await readEffects(fix)).toMatchObject({ ...reversed, advance_status: 'cancelled' })
+  }, TIMEOUT_MS)
+
+  it('refuses advance cancellation with a live recovery before the waiting run cancellation reverses it', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    expect((await processRun(fix)).status).toBe(200)
+    const [advance, run] = await raceProcess(fix, 'run cancel waits on advance row', async (pause) => {
+      const original = recovery.hasLiveAdvanceRecoveries
+      const spy = jest.spyOn(recovery, 'hasLiveAdvanceRecoveries').mockImplementationOnce(async (tx, tenantId, advanceId) => {
+        await pause(tx)
+        return original(tx, tenantId, advanceId)
+      })
+      try { return await cancelAdvance(fix) } finally { spy.mockRestore() }
+    }, () => cancelRun(fix))
+    await expectConflict(advance, 'ADVANCE_HAS_LIVE_RECOVERIES')
+    expect(run.status).toBe(200)
+    expect(await readEffects(fix)).toMatchObject({ ...reversed, advance_status: 'disbursed' })
+  }, TIMEOUT_MS)
+
+  it('submits a single-member slip once when the run process competes with its submit route', async () => {
+    const fix = await seedProcessFixture(ready().admin)
+    const [submission, process] = await raceProcess(fix, 'run process waits on single-slip submit', (pause) =>
+      pauseAtClock(pause, () => submitSlipRoute(makePostReq(`https://example.test/api/salary-slips/${fix.slipId}/submit`, {
+        reviewVersion: 1,
+      }, randomUUID()), { params: Promise.resolve({ id: fix.slipId }) })), () => processRun(fix))
+    expect(submission.status).toBe(200)
+    expect(await submission.json()).toMatchObject({ id: fix.runId, submittedSlips: 1, slipIds: [fix.slipId] })
+    await expectConflict(process, 'PAYROLL_RUN_NOT_DRAFT')
+    expect(await readEffects(fix)).toMatchObject(processed)
   }, TIMEOUT_MS)
 })

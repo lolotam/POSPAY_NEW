@@ -12,6 +12,7 @@ import { runDepositWork } from '../deposits/work'
 import { dbConnectionSource } from '@/lib/payments/gateways/db-connection-source'
 import { createGateway } from '@/lib/payments/gateways'
 import { sendEmailWithLogging } from '@/lib/notifications/email/send'
+import { sendSmsWithLogging } from '@/lib/notifications/sms/send'
 import { tenantConnectionId } from '@/lib/payments/gateways/tenant-connections'
 import { scopeOf } from '@/lib/branches/scope'
 import { controlDepositLink } from '../deposits/payment-link'
@@ -21,12 +22,14 @@ jest.mock('@/lib/payments/gateways', () => ({ createGateway: jest.fn() }))
 jest.mock('@/lib/payments/gateways/db-connection-source', () => ({ dbConnectionSource: { getConnection: jest.fn() } }))
 jest.mock('@/lib/notifications/email/send', () => ({ sendEmailWithLogging: jest.fn() }))
 
+jest.mock('@/lib/notifications/sms/send', () => ({ sendSmsWithLogging: jest.fn() }))
+
 async function fixture() {
   const a = await seedDepositCompany(pg.query.bind(pg), { country: 'KW', currency: 'KWD', autoPost: true })
   const id = await reserveFixture(pg.query.bind(pg), a, { day: '2099-01-02' })
   await seedBookingEvidence(pg.query.bind(pg), a, id)
   await pg.query('UPDATE items SET selling_price=8 WHERE id=$1', [a.item])
-  await pg.query("UPDATE customers SET email='initial@example.test' WHERE id=$1", [a.customer])
+  await pg.query("UPDATE customers SET email='initial@example.test', mobile_phone='+96550000001' WHERE id=$1", [a.customer])
   const connectionId = randomUUID()
   await pg.query(`INSERT INTO payment_connections (id, tenant_id, provider, base_currency, sandbox_secret_enc)
     VALUES ($1,$2,'tap','KWD','fixture')`,
@@ -176,4 +179,53 @@ it('retains an ambiguous provider failure and never blindly recreates the checko
   await runDepositWork(f.a.tenantId)
   expect(checkout).toHaveBeenCalledTimes(1)
   expect((await f.jobs()).rows[0]).toMatchObject({ state: 'unknown', result_code: 'delivery_uncertain' })
+})
+
+it.each(['sms', 'email'] as const)('retries %s quota failures with redaction and stops after three attempts', async channel => {
+  const f = await fixture()
+  const url = 'https://example.test/private-delivery-link'
+  const checkout = jest.fn().mockResolvedValue({ redirectUrl: url, providerRef: 'charge', currency: 'KWD' })
+  jest.mocked(createGateway).mockReturnValue({ createCheckout: checkout } as unknown as ReturnType<typeof createGateway>)
+  await runDepositWork(f.a.tenantId)
+  const params = Promise.resolve({ id: f.id, attemptId: f.attemptId })
+  const deliver = channel === 'sms' ? jest.mocked(sendSmsWithLogging) : jest.mocked(sendEmailWithLogging)
+  const quota = { success: false, issue: { code: 'DELIVERY_RATE_LIMITED' as const } }
+  const enqueue = async (key: string) => {
+    const response = await send(request('POST', { branchId: f.a.east, channel, locale: 'en' }, key), { params })
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ id: f.attemptId, state: 'queued' })
+  }
+  const jobs = () => pg.query<{ id: string; state: string; attempts: number }>(`SELECT *,
+    available_at > clock_timestamp() AS deferred FROM service_deposit_work
+    WHERE gateway_transaction_id=$1 AND kind=$2`, [f.attemptId, channel])
+  const release = () => pg.query(`UPDATE service_deposit_work SET available_at=clock_timestamp()
+    WHERE gateway_transaction_id=$1 AND kind=$2 AND state='pending'`, [f.attemptId, channel])
+  const sweep = () => runDepositWork(f.a.tenantId)
+
+  const key = randomUUID()
+  await enqueue(key)
+  await enqueue(key)
+  expect((await jobs()).rows).toHaveLength(1)
+  deliver.mockResolvedValueOnce(quota).mockResolvedValueOnce({ success: true, messageId: 'msg-ok-1' })
+  await sweep()
+  expect((await jobs()).rows).toEqual([expect.objectContaining({ state: 'pending', result_code: 'quota', attempts: 1, deferred: true })])
+  await release()
+  await sweep()
+  expect((await jobs()).rows).toEqual([expect.objectContaining({ state: 'sent', result_code: 'delivered',
+    attempts: 2, provider_message_id: 'msg-ok-1' })])
+
+  await enqueue(randomUUID())
+  deliver.mockResolvedValue(quota)
+  for (const attempts of [1, 2, 3]) {
+    await release()
+    await sweep()
+    const rows = (await jobs()).rows.filter(row => row.state !== 'sent')
+    expect(rows).toEqual([expect.objectContaining({ attempts, state: attempts === 3 ? 'failed' : 'pending', result_code: 'quota' })])
+  }
+  await sweep()
+  expect(deliver).toHaveBeenCalledTimes(5)
+  for (const [, , options] of deliver.mock.calls) expect(options).toEqual({ redact: true })
+  const stored = JSON.stringify((await pg.query('SELECT * FROM service_deposit_work WHERE gateway_transaction_id=$1',
+    [f.attemptId])).rows)
+  for (const raw of ['50000001', 'initial@example.test', url]) expect(stored).not.toContain(raw)
 })
