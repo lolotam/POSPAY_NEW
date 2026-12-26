@@ -18,7 +18,9 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
-import { Badge } from '@/components/pospay/Badge'
+import { Badge, type BadgeTone } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
+import { Button } from '@ui-sdk/react/button'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface BillingData {
@@ -70,6 +72,20 @@ function formatDate(date: string): string {
 }
 
 
+function getInvoiceStatusTone(status: string): BadgeTone {
+  switch (status) {
+    case 'paid':
+      return 'success'
+    case 'pending':
+      return 'warning'
+    case 'failed':
+    case 'overdue':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}
+
 export default function BillingPage() {
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
@@ -106,7 +122,7 @@ export default function BillingPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 dark:border-white"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-fg"></div>
       </div>
     )
   }
@@ -114,8 +130,8 @@ export default function BillingPage() {
   if (!billing) {
     return (
       <div className="flex flex-col items-center justify-center py-24">
-        <AlertCircle className="w-12 h-12 text-gray-300 dark:text-gray-600 mb-4" />
-        <p className="text-gray-500 dark:text-gray-400">{t('billing.loadFailed')}</p>
+        <AlertCircle className="w-12 h-12 text-pp-fg-muted mb-4" />
+        <p className="text-pp-fg-muted">{t('billing.loadFailed')}</p>
       </div>
     )
   }
@@ -130,19 +146,20 @@ export default function BillingPage() {
             {t('billing.subtitle')}
           </p>
         </div>
-        <Link
-          href="/account/companies/new"
-          className="account-btn-primary"
+        <Button
+          data-variant="primary"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-4 no-underline"
+          render={(props) => <Link {...props} type={undefined} href="/account/companies/new" />}
         >
           <Sparkles className="w-4 h-4" />
           {t('billing.addCompany')}
-        </Link>
+        </Button>
       </div>
 
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-3">
         {/* Yearly Subtotal */}
-        <div className="account-card p-5">
+        <Card className="p-5">
           <div className="flex items-center justify-between gap-3 mb-3">
             <span className="text-pp-sm font-medium text-pp-fg-muted">{t('billing.yearlySubtotal')}</span>
             <span className="account-icon-box">
@@ -158,10 +175,10 @@ export default function BillingPage() {
               countText: billing.summary.companyCount,
             })}
           </p>
-        </div>
+        </Card>
 
         {/* Volume Discount */}
-        <div className={`account-card p-5 ${
+        <Card className={`p-5 ${
           billing.summary.discountPercent > 0 ? 'border-pp-success/40 bg-pp-success-soft/30' : ''
         }`}>
           <div className="flex items-center justify-between gap-3 mb-3">
@@ -182,13 +199,13 @@ export default function BillingPage() {
                 })
               : t('billing.unlockDiscounts')}
           </p>
-        </div>
+        </Card>
 
         {/* Yearly Total */}
         <div className="account-hero-card p-5">
           <div className="flex items-center justify-between gap-3 mb-3">
             <span className="account-hero-label account-hero-muted text-pp-sm font-medium">{t('billing.yearlyTotal')}</span>
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-pp-md bg-white/10">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-pp-md bg-current/10">
               <Receipt className="w-4 h-4" />
             </span>
           </div>
@@ -205,7 +222,7 @@ export default function BillingPage() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] items-start">
         <div className="space-y-5 min-w-0">
           {/* Active Subscriptions — Ledger Pro compact rows */}
-          <div className="account-card overflow-hidden">
+          <Card className="p-0 overflow-hidden">
             <div className="account-card-header">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="account-icon-box account-icon-box-accent">
@@ -280,7 +297,7 @@ export default function BillingPage() {
                 )
               })}
             </div>
-          </div>
+          </Card>
 
           {/* Next Payment Due Card */}
           <div className="rounded-pp-lg border border-pp-info/25 bg-pp-info-soft p-4">
@@ -303,7 +320,7 @@ export default function BillingPage() {
         </div>
 
         {/* Volume Discount Tiers — Context Column */}
-        <div className="account-card overflow-hidden">
+        <Card className="p-0 overflow-hidden">
           <div className="account-card-header">
             <div className="flex items-center gap-3">
               <span className="account-icon-box">
@@ -345,11 +362,11 @@ export default function BillingPage() {
               )
             })}
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* Recent Invoices — Ledger Pro compact table */}
-      <div className="account-card overflow-hidden">
+      <Card className="p-0 overflow-hidden">
         <div className="account-card-header">
           <div className="flex items-center gap-3">
             <span className="account-icon-box">
@@ -399,23 +416,15 @@ export default function BillingPage() {
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-pp-sm whitespace-nowrap">
-                      <Badge
-                        tone={
-                          invoice.status === 'paid'
-                            ? 'success'
-                            : invoice.status === 'pending'
-                            ? 'warning'
-                            : 'neutral'
-                        }
-                      >
+                      <Badge tone={getInvoiceStatusTone(invoice.status)}>
                         {invoiceStatusLabels[invoice.status] ?? invoice.status}
                       </Badge>
                     </td>
                     <td className="px-4 py-2.5 text-end text-pp-sm whitespace-nowrap">
-                      <button className="inline-flex items-center justify-center gap-1 min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 text-pp-xs font-medium text-pp-fg-soft hover:text-pp-fg transition-colors">
+                      <Button type="button" data-variant="ghost" className="h-auto min-h-[44px] min-w-[44px] xl:min-h-[32px] xl:min-w-0 px-2.5 text-pp-xs font-medium">
                         <Download className="w-3.5 h-3.5" />
                         {t('common.download')}
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -423,7 +432,7 @@ export default function BillingPage() {
             </table>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

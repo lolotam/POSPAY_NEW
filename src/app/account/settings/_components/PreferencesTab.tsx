@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { Palette, Sun, Moon, Monitor, Globe, Calendar, Loader2, Check } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Label } from '@ui-sdk/react/label'
+import { Radio, RadioGroup } from '@ui-sdk/react/radio'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { toast } from '@/components/ui/toast'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
@@ -148,27 +149,35 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
           <Label className="block text-pp-sm font-medium text-pp-fg mb-2.5">
             {t('settings.preferences.theme')}
           </Label>
-          <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label={t('settings.preferences.theme')}>
+          <RadioGroup
+            aria-label={t('settings.preferences.theme')}
+            value={theme}
+            onValueChange={(next) => {
+              if (next === 'light' || next === 'dark' || next === 'system') setTheme(next)
+            }}
+            className="grid grid-cols-3 gap-3"
+          >
             {themeOptions.map((opt) => (
-              <Button
+              <Radio
                 key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={theme === opt.id}
-                onClick={() => setTheme(opt.id)}
-                className={`flex h-auto min-h-[44px] flex-col items-center justify-center gap-2 border p-3.5 rounded-pp-md transition-colors ${
-                  theme === opt.id
-                    ? 'border-pp-accent bg-pp-accent-soft hover:bg-pp-accent-soft'
-                    : 'border-pp-border bg-pp-surface hover:bg-pp-surface-2 hover:border-pp-border-strong'
-                }`}
-              >
-                <opt.icon className={`w-5 h-5 ${theme === opt.id ? 'text-pp-accent-soft-fg' : 'text-pp-fg-muted'}`} />
-                <span className={`text-pp-sm font-medium ${theme === opt.id ? 'text-pp-accent-soft-fg' : 'text-pp-fg-soft'}`}>
-                  {opt.label}
-                </span>
-              </Button>
+                value={opt.id}
+                render={(props, state) => (
+                  <button
+                    {...props}
+                    type="button"
+                    className={`w-full h-auto min-h-[44px] flex flex-col items-center justify-center gap-2 border p-3.5 rounded-pp-md transition-colors ${
+                      state.checked
+                        ? 'border-pp-accent bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft'
+                        : 'border-pp-border bg-pp-surface text-pp-fg-soft hover:bg-pp-surface-2 hover:border-pp-border-strong'
+                    }`}
+                  >
+                    <opt.icon aria-hidden="true" className={`w-5 h-5 ${state.checked ? '' : 'text-pp-fg-muted'}`} />
+                    <span className="text-pp-sm font-medium">{opt.label}</span>
+                  </button>
+                )}
+              />
             ))}
-          </div>
+          </RadioGroup>
         </div>
 
         {selectFields.map((field) => (
@@ -199,10 +208,12 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
         ))}
 
         <Button
+          type="button"
+          data-variant="primary"
           onClick={handleSave}
           disabled={saving}
           pendingAnnouncement=""
-          className="account-btn-primary h-auto border-0 px-5"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />

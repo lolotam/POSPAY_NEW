@@ -14,6 +14,7 @@ import {
   TrendingUp,
   Sparkles
 } from 'lucide-react'
+import { Card } from '@/components/pospay/Card'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface Transaction {
@@ -70,7 +71,7 @@ export default function WalletPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400 dark:text-gray-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
@@ -100,18 +101,18 @@ export default function WalletPage() {
                 {t('wallet.balanceHint')}
               </p>
             </div>
-            <div className="w-11 h-11 bg-white/10 rounded-pp-lg flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 bg-current/10 rounded-pp-lg flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
           </div>
 
           {/* Quick Stats */}
-          <div className="grid grid-cols-2 gap-4 mt-6 pt-5 border-t border-white/15">
+          <div className="grid grid-cols-2 gap-4 mt-6 pt-5 border-t border-current/15">
             <div>
               <div className="account-hero-muted text-pp-xs">{t('wallet.thisMonth')}</div>
               <div className="text-pp-lg font-semibold flex items-center gap-1.5 mt-1 account-ledger-num">
                 {formatCurrencyWithSymbol(0, currency, moneyLocale)}
-                <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
+                <TrendingUp className="w-4 h-4 account-hero-positive shrink-0" />
               </div>
             </div>
             <div>
@@ -122,7 +123,7 @@ export default function WalletPage() {
         </div>
 
         {/* Transaction History — Ledger Pro compact rows */}
-        <div className="account-card overflow-hidden">
+        <Card className="p-0 overflow-hidden">
           <div className="account-card-header">
             <div className="flex items-center gap-3">
               <span className="account-icon-box account-icon-box-accent">
@@ -192,7 +193,7 @@ export default function WalletPage() {
               ))}
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   )

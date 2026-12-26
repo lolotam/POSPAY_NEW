@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks'
 // useSession removed — company switching now uses transfer tokens
@@ -19,7 +19,13 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react'
-import { Badge } from '@/components/pospay/Badge'
+import { Button } from '@ui-sdk/react/button'
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@ui-sdk/react/dialog'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
+import { Menu, MenuTrigger, MenuContent, MenuItem } from '@ui-sdk/react/menu'
+import { Badge, type BadgeTone } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
 import { toast } from '@/components/ui/toast'
 import { getBusinessTypeLabel, getBusinessTypeIcon } from '@/lib/constants/business-types'
 import { filterSites, type SiteFilter } from '@/lib/account/site-filter'
@@ -42,9 +48,21 @@ interface Site {
   } | null
 }
 
-// getBusinessTypeLabel and getBusinessTypeIcon imported from @/lib/constants/business-types
+function getSubscriptionStatusTone(status: string): BadgeTone {
+  switch (status) {
+    case 'active':
+    case 'trial':
+      return 'success'
+    case 'past_due':
+      return 'warning'
+    case 'locked':
+    case 'expired':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}
 
-/** The filter codes of the site list. The captions are translated. */
 const FILTERS = ['all', 'active', 'free', 'owned'] as const
 
 export default function SitesPage() {
@@ -83,10 +101,10 @@ export default function SitesPage() {
   const [switching, setSwitching] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<SiteFilter>('all')
-  const [menuOpen, setMenuOpen] = useState<string | null>(null)
   const [deleteModal, setDeleteModal] = useState<{ open: boolean; site: Site | null }>({ open: false, site: null })
   const [deletePassword, setDeletePassword] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const deleteTriggerId = useRef('')
 
   const fetchSites = useCallback(async () => {
     try {
@@ -138,6 +156,11 @@ export default function SitesPage() {
     }
   }
 
+  const closeDeleteModal = () => {
+    setDeleteModal({ open: false, site: null })
+    setDeletePassword('')
+  }
+
   const handleDeleteSite = async () => {
     if (!deleteModal.site || !deletePassword) return
 
@@ -165,9 +188,7 @@ export default function SitesPage() {
 
       if (res.ok) {
         toast.success(t('common.toast.siteDeleted'))
-        setDeleteModal({ open: false, site: null })
-        setDeletePassword('')
-    
+        closeDeleteModal()
         fetchSites()
       } else {
         const message = data.error || t('common.toast.deleteSiteFailed')
@@ -186,7 +207,7 @@ export default function SitesPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
@@ -199,44 +220,49 @@ export default function SitesPage() {
           <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('sites.title')}</h1>
           <p className="text-pp-sm text-pp-fg-muted mt-1">{t('sites.subtitle')}</p>
         </div>
-        <Link
-          href="/account/sites/new"
-          className="account-btn-primary"
+        <Button
+          data-variant="primary"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-4 no-underline"
+          render={(props) => <Link {...props} type={undefined} href="/account/sites/new" />}
         >
           <Plus className="w-4 h-4" />
           {t('sites.newSite')}
-        </Link>
+        </Button>
       </div>
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
-          <input
+          <Search className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
+          <Input
+            id="sites-search"
             type="text"
+            aria-label={t('sites.searchPlaceholder')}
             placeholder={t('sites.searchPlaceholder')}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onValueChange={setSearch}
             className="account-input ps-10"
           />
         </div>
         <div className="flex flex-wrap gap-2">
           {FILTERS.map((f) => (
-            <button
+            <Button
               key={f}
+              type="button"
               onClick={() => setFilter(f)}
-              data-active={filter === f ? 'true' : 'false'}
-              className="account-filter-pill capitalize"
+              aria-pressed={filter === f}
+              data-variant={filter === f ? 'primary' : 'secondary'}
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-[34px] xl:min-w-0 px-3.5 capitalize"
             >
               {filterLabels[f]}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       {/* Sites Grid */}
       {filteredSites.length === 0 ? (
-        <div className="account-card p-10 text-center">
+        <Card className="p-10 text-center">
           <div className="w-14 h-14 bg-pp-surface-2 rounded-pp-lg flex items-center justify-center mx-auto mb-3 text-pp-fg-muted">
             <Building2 className="w-7 h-7" />
           </div>
@@ -249,30 +275,27 @@ export default function SitesPage() {
               : t('sites.emptySearchDescription')}
           </p>
           {sites.length === 0 && (
-            <Link
-              href="/account/sites/new"
-              className="account-btn-primary"
+            <Button
+              data-variant="primary"
+              className="h-auto min-h-[44px] xl:min-h-[36px] px-4 no-underline"
+              render={(props) => <Link {...props} type={undefined} href="/account/sites/new" />}
             >
               <Plus className="w-4 h-4" />
               {t('sites.createSite')}
-            </Link>
+            </Button>
           )}
-        </div>
+        </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredSites.map((site) => {
             const BusinessIcon = getBusinessTypeIcon(site.businessType) || Building2
-            const statusTone =
-              site.subscription?.status === 'suspended'
-                ? 'danger'
-                : site.subscription?.status === 'past_due'
-                ? 'warning'
-                : 'success'
+            const statusTone = site.subscription ? getSubscriptionStatusTone(site.subscription.status) : 'neutral'
+            const triggerId = `site-menu-${site.id}`
 
             return (
-              <div
+              <Card
                 key={site.id}
-                className="account-card hover:border-pp-border-strong transition-colors overflow-hidden group"
+                className="p-0 hover:border-pp-border-strong transition-colors overflow-hidden group"
               >
                 <div className="p-5">
                   <div className="flex items-start justify-between mb-4">
@@ -297,57 +320,53 @@ export default function SitesPage() {
                         <p className="text-pp-xs text-pp-fg-muted truncate"><bdi dir="ltr">{site.slug}</bdi></p>
                       </div>
                     </div>
-                    <div className="relative">
-                      <button
-                        onClick={() => setMenuOpen(menuOpen === site.id ? null : site.id)}
-                        className="flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-md transition-colors"
+                    <Menu>
+                      <MenuTrigger
+                        id={triggerId}
+                        render={<Button type="button" />}
+                        aria-label={t('team.moreOptions')}
+                        data-variant="ghost"
+                        className="h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[32px] xl:min-w-[32px] p-2 text-pp-fg-muted hover:text-pp-fg"
                       >
                         <MoreHorizontal className="w-4 h-4" />
-                      </button>
-                      {menuOpen === site.id && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-10"
-                            onClick={() => setMenuOpen(null)}
-                          />
-                          <div className="absolute end-0 mt-1 w-48 bg-pp-surface rounded-pp-md shadow-pp-md border border-pp-border py-1 z-20">
-                            <button
-                              onClick={() => {
-                                handleOpen(site.id)
-                                setMenuOpen(null)
-                              }}
-                              className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                              {t('sites.openDashboard')}
-                            </button>
-                            {site.isOwner && (
-                              <>
+                      </MenuTrigger>
+                      <MenuContent align="end" className="w-48 bg-pp-surface rounded-pp-md shadow-pp-md border border-pp-border py-1">
+                        <MenuItem
+                          disabled={switching === site.id}
+                          onSelect={() => { void handleOpen(site.id) }}
+                          className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-fg-soft data-[highlighted]:bg-pp-surface-2 data-[highlighted]:text-pp-fg"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          {t('sites.openDashboard')}
+                        </MenuItem>
+                        {site.isOwner && (
+                          <>
+                            <MenuItem
+                              render={(props) => (
                                 <Link
+                                  {...props}
                                   href={`/account/subscription/${site.id}`}
-                                  onClick={() => setMenuOpen(null)}
-                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
-                                >
-                                  <Settings className="w-4 h-4" />
-                                  {t('sites.manageSubscription')}
-                                </Link>
-                                <button
-                                  onClick={() => {
-                                    setDeleteModal({ open: true, site })
-                                
-                                    setMenuOpen(null)
-                                  }}
-                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-danger hover:bg-pp-danger-soft"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                  {t('common.deleteSite.title')}
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
+                                  className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg data-[highlighted]:bg-pp-surface-2 data-[highlighted]:text-pp-fg no-underline"
+                                />
+                              )}
+                            >
+                              <Settings className="w-4 h-4" />
+                              {t('sites.manageSubscription')}
+                            </MenuItem>
+                            <MenuItem
+                              onSelect={() => {
+                                deleteTriggerId.current = triggerId
+                                setDeleteModal({ open: true, site })
+                              }}
+                              className="flex items-center gap-2 w-full min-h-[44px] xl:min-h-0 px-3.5 py-2 text-pp-sm text-pp-danger data-[highlighted]:bg-pp-danger-soft"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              {t('common.deleteSite.title')}
+                            </MenuItem>
+                          </>
+                        )}
+                      </MenuContent>
+                    </Menu>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 mb-3.5">
@@ -368,70 +387,87 @@ export default function SitesPage() {
                     <span>{t('sites.createdOn', { date: new Date(site.createdAt).toLocaleDateString() })}</span>
                   </div>
 
-                  <button
+                  <Button
+                    type="button"
+                    data-variant="primary"
+                    pendingAnnouncement=""
                     onClick={() => handleOpen(site.id)}
                     disabled={switching === site.id}
-                    className="account-btn-primary w-full"
+                    className="w-full h-auto min-h-[44px] xl:min-h-[36px]"
                   >
                     {switching === site.id ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <>
+                        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
+                        <span className="sr-only">{t('sites.openDashboard')}</span>
+                      </>
                     ) : (
                       <>
                         {t('sites.openDashboard')}
                         <ArrowUpRight className="w-4 h-4 rtl:-scale-x-100" />
                       </>
                     )}
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             )
           })}
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteModal.open && deleteModal.site && (
-        <div className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-md shadow-2xl">
-            <div className="p-6">
-              <div className="flex items-center gap-4 mb-6">
-                <div className="w-14 h-14 bg-red-100 rounded-md flex items-center justify-center">
-                  <AlertTriangle className="w-7 h-7 text-red-600" />
+      <Dialog
+        open={deleteModal.open}
+        onOpenChange={(open, details) => {
+          if (open) return
+          if (deleting) {
+            details.cancel()
+            return
+          }
+          closeDeleteModal()
+        }}
+      >
+        <DialogBackdrop className="bg-[color:var(--pp-overlay)]" />
+        <DialogContent
+          initialFocus="#site-delete-password"
+          finalFocus={() => document.getElementById(deleteTriggerId.current) ?? document.getElementById('sites-search')}
+          className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-pp-surface border border-pp-border text-pp-fg rounded-pp-xl shadow-pp-lg p-6"
+        >
+          {deleteModal.site && (
+            <>
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-12 h-12 shrink-0 bg-pp-danger-soft text-pp-danger rounded-pp-md flex items-center justify-center">
+                  <AlertTriangle className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('common.deleteSite.title')}</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('common.deleteSite.cannotUndo')}</p>
+                  <DialogTitle className="text-pp-lg font-semibold">{t('common.deleteSite.title')}</DialogTitle>
+                  <DialogDescription className="text-pp-sm text-pp-fg-muted">{t('common.deleteSite.cannotUndo')}</DialogDescription>
                 </div>
-                <button
-                  onClick={() => {
-                    setDeleteModal({ open: false, site: null })
-                    setDeletePassword('')
-                
-                  }}
-                  className="ms-auto flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                <DialogClose
+                  render={<Button type="button" />}
+                  aria-label={tCommon('close')}
+                  data-variant="ghost"
+                  disabled={deleting}
+                  className="ms-auto shrink-0 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-[32px]"
                 >
-                  <X className="w-5 h-5 text-gray-400" />
-                </button>
+                  <X className="w-5 h-5" />
+                </DialogClose>
               </div>
 
-              {deleteModal.site?.subscription && ['trial', 'active', 'past_due'].includes(deleteModal.site.subscription.status) && (
-                <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-md">
-                  <p className="text-sm text-blue-800 dark:text-blue-200">
-                    {t('common.deleteSite.remainingTime', {
-                      plan: deleteModal.site.subscription.status === 'trial'
-                        ? t('common.deleteSite.planFree')
-                        : t('common.deleteSite.planPaid'),
-                    })}
-                  </p>
+              {deleteModal.site.subscription && ['trial', 'active', 'past_due'].includes(deleteModal.site.subscription.status) && (
+                <div className="mb-6 p-4 bg-pp-info-soft border border-pp-info/30 text-pp-info rounded-pp-md text-pp-sm">
+                  {t('common.deleteSite.remainingTime', {
+                    plan: deleteModal.site.subscription.status === 'trial'
+                      ? t('common.deleteSite.planFree')
+                      : t('common.deleteSite.planPaid'),
+                  })}
                 </div>
               )}
 
-              <div className="bg-red-50 border border-red-200 rounded-md p-4 mb-6">
-                <p className="text-sm text-red-800">
+              <div className="bg-pp-danger-soft text-pp-danger rounded-pp-md p-4 mb-6 text-pp-sm">
+                <p>
                   <strong>{t('common.deleteSite.warningTitle')}</strong>{' '}
                   {t('common.deleteSite.warningListIntro', { name: deleteModal.site.name })}
                 </p>
-                <ul className="mt-2 text-sm text-red-700 list-disc list-inside space-y-1">
+                <ul className="mt-2 list-disc list-inside space-y-1">
                   <li>{t('common.deleteSite.removesCustomers')}</li>
                   <li>{t('common.deleteSite.removesSales')}</li>
                   <li>{t('common.deleteSite.removesInventory')}</li>
@@ -441,34 +477,34 @@ export default function SitesPage() {
               </div>
 
               <div className="mb-6">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <Label htmlFor="site-delete-password" className="block text-pp-sm font-medium mb-2">
                   {t('common.deleteSite.passwordLabel')}
-                </label>
-                <input
+                </Label>
+                <Input
+                  id="site-delete-password"
                   type="password"
                   value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
+                  onValueChange={setDeletePassword}
                   placeholder={t('common.deleteSite.passwordPlaceholder')}
-                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-red-500 focus:border-red-500 dark:bg-gray-700 dark:text-white"
-                  autoFocus
+                  className="account-input"
                 />
               </div>
 
-              <div className="flex gap-3">
-                <button
-                  onClick={() => {
-                    setDeleteModal({ open: false, site: null })
-                    setDeletePassword('')
-                
-                  }}
-                  className="flex-1 px-5 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
+              <div className="flex flex-wrap gap-3">
+                <DialogClose
+                  render={<Button type="button" />}
+                  data-variant="secondary"
+                  disabled={deleting}
+                  className="flex-1 h-auto min-h-[44px] xl:min-h-[36px] px-5"
                 >
                   {tCommon('cancel')}
-                </button>
-                <button
+                </DialogClose>
+                <Button
+                  type="button"
+                  data-variant="danger"
                   onClick={handleDeleteSite}
                   disabled={!deletePassword || deleting}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 font-medium"
+                  className="flex-1 h-auto min-h-[44px] xl:min-h-[36px] px-5"
                 >
                   {deleting ? (
                     <>
@@ -478,12 +514,12 @@ export default function SitesPage() {
                   ) : (
                     t('common.deleteSite.title')
                   )}
-                </button>
+                </Button>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

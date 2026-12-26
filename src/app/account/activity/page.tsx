@@ -15,7 +15,9 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { Badge } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
 import { PageSkeleton } from '@/components/ui/skeleton'
 
 interface ActivityItem {
@@ -39,13 +41,13 @@ const activityIcons: Record<string, typeof Activity> = {
 }
 
 const activityColors: Record<string, { bg: string; icon: string }> = {
-  login: { bg: 'bg-blue-100 dark:bg-blue-900/30', icon: 'text-blue-600 dark:text-blue-400' },
-  logout: { bg: 'bg-gray-100 dark:bg-gray-700', icon: 'text-gray-600 dark:text-gray-400' },
-  site_created: { bg: 'bg-green-100 dark:bg-green-900/30', icon: 'text-green-600 dark:text-green-400' },
-  site_updated: { bg: 'bg-amber-100 dark:bg-amber-900/30', icon: 'text-amber-600 dark:text-amber-400' },
-  payment: { bg: 'bg-purple-100 dark:bg-purple-900/30', icon: 'text-purple-600 dark:text-purple-400' },
-  wallet: { bg: 'bg-emerald-100 dark:bg-emerald-900/30', icon: 'text-emerald-600 dark:text-emerald-400' },
-  security: { bg: 'bg-red-100 dark:bg-red-900/30', icon: 'text-red-600 dark:text-red-400' },
+  login: { bg: 'bg-pp-info-soft', icon: 'text-pp-info' },
+  logout: { bg: 'bg-pp-surface-2', icon: 'text-pp-fg-soft' },
+  site_created: { bg: 'bg-pp-success-soft', icon: 'text-pp-success' },
+  site_updated: { bg: 'bg-pp-warning-soft', icon: 'text-pp-warning' },
+  payment: { bg: 'bg-pp-accent-soft', icon: 'text-pp-accent-soft-fg' },
+  wallet: { bg: 'bg-pp-success-soft', icon: 'text-pp-success' },
+  security: { bg: 'bg-pp-danger-soft', icon: 'text-pp-danger' },
 }
 
 /**
@@ -138,8 +140,8 @@ export default function ActivityPage() {
     return (
       <div className="space-y-8">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('activity.title')}</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('activity.subtitle')}</p>
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('activity.title')}</h1>
+          <p className="text-pp-sm text-pp-fg-muted mt-1">{t('activity.subtitle')}</p>
         </div>
         <PageSkeleton layout="list" />
       </div>
@@ -157,20 +159,20 @@ export default function ActivityPage() {
       {/* Filters */}
       <div className="flex flex-wrap gap-2" role="group" aria-label={t('activity.filtersLabel')}>
         {filters.map((f) => (
-          <button
+          <Button
             key={f.id}
+            type="button"
             onClick={() => setFilter(f.id)}
             aria-pressed={filter === f.id}
-            data-active={filter === f.id ? 'true' : 'false'}
-            className="account-filter-pill"
+            data-variant={filter === f.id ? 'primary' : 'secondary'}
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-[34px] xl:min-w-0 px-3.5"
           >
             {t(`activity.filters.${f.key}` as Parameters<typeof t.has>[0])}
-          </button>
+          </Button>
         ))}
       </div>
 
-      {/* Activity List — Ledger Pro compact rows */}
-      <div className="account-card overflow-hidden">
+      <Card className="p-0 overflow-hidden">
         <div className="account-card-header">
           <div className="flex items-center gap-3">
             <span className="account-icon-box account-icon-box-accent">
@@ -207,22 +209,22 @@ export default function ActivityPage() {
               return (
                 <div
                   key={activity.id}
-                  className="account-ledger-row flex items-center justify-between gap-3 flex-wrap"
+                  className="account-ledger-row flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
                     <div
                       className={`w-8 h-8 rounded-pp-md flex items-center justify-center flex-shrink-0 ${colors.bg}`}
                     >
                       <Icon className={`w-4 h-4 ${colors.icon}`} />
                     </div>
                     <div className="min-w-0">
-                      <p className="font-medium text-pp-fg truncate">{activity.action}</p>
-                      <p className="text-pp-xs text-pp-fg-muted truncate">
+                      <p className="font-medium text-pp-fg break-words leading-snug">{activity.action}</p>
+                      <p className="text-pp-xs text-pp-fg-muted break-words leading-relaxed mt-0.5">
                         {activity.description}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0 flex-wrap">
+                  <div className="flex items-center gap-3 shrink-0 flex-wrap ps-11 sm:ps-0">
                     {activity.companyName && (
                       <Badge tone="neutral">
                         <Building2 className="w-3 h-3" />
@@ -247,26 +249,30 @@ export default function ActivityPage() {
               {t('activity.pageOf', { page: page + 1, totalPages })}
             </p>
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                type="button"
+                data-variant="secondary"
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
                 disabled={page === 0}
                 aria-label={tUi('pagination.previousPage')}
-                className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-md border border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[34px] xl:min-w-[34px] p-2"
               >
                 <ChevronLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                data-variant="secondary"
                 onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
                 disabled={page >= totalPages - 1}
                 aria-label={tUi('pagination.nextPage')}
-                className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-md border border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[34px] xl:min-w-[34px] p-2"
               >
                 <ChevronRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

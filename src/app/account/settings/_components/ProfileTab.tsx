@@ -98,10 +98,12 @@ export function ProfileTab({ profile, onProfileChange }: ProfileTabProps) {
           />
         </div>
         <Button
+          type="button"
+          data-variant="primary"
           onClick={handleSave}
           disabled={saving}
           pendingAnnouncement=""
-          className="account-btn-primary h-auto border-0 px-5"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
         >
           {saving ? (
             <Loader2 className="w-4 h-4 animate-spin" />

@@ -2,7 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
+import { Button } from '@ui-sdk/react/button'
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogClose } from '@ui-sdk/react/dialog'
+import { Input } from '@ui-sdk/react/input'
+import { Label } from '@ui-sdk/react/label'
 import { Badge } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
 import {
   Users,
   Mail,
@@ -170,7 +175,7 @@ export default function TeamPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400 dark:text-gray-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
@@ -185,17 +190,20 @@ export default function TeamPage() {
             {t('team.description')}
           </p>
         </div>
-        <button
+        <Button
+          id="team-invite-trigger"
+          type="button"
+          data-variant="primary"
+          className="h-auto min-h-[44px] xl:min-h-[36px] px-4 shrink-0"
           onClick={() => setShowInviteModal(true)}
-          className="account-btn-primary shrink-0"
         >
           <UserPlus className="w-4 h-4" />
           {t('team.inviteMember')}
-        </button>
+        </Button>
       </div>
 
       {/* Invite result */}
-      {inviteResult && (
+      {inviteResult && !(showInviteModal && inviteResult.kind === 'invite' && inviteResult.tone === 'error') && (
         <div
           role={inviteResult.tone === 'error' ? 'alert' : 'status'}
           className={`flex items-center gap-3 rounded-pp-md border px-4 py-3 text-pp-sm ${
@@ -215,12 +223,13 @@ export default function TeamPage() {
 
       {/* Search */}
       <div className="relative max-w-md">
-        <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
-        <input
+        <Search className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
+        <Input
           type="text"
+          aria-label={t('team.searchPlaceholder')}
           placeholder={t('team.searchPlaceholder')}
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onValueChange={setSearch}
           className="account-input ps-10"
         />
       </div>
@@ -263,17 +272,20 @@ export default function TeamPage() {
                     </p>
                   </div>
                 </div>
-                <button
+                <Button
+                  type="button"
+                  data-variant="ghost"
+                  aria-label={t('team.resend')}
                   onClick={() => handleResendInvite(invite.id)}
                   disabled={resending === invite.id}
-                  className="inline-flex items-center justify-center px-3.5 py-1.5 min-h-[44px] xl:min-h-0 text-pp-xs font-semibold text-pp-warning hover:bg-pp-warning-soft rounded-pp-md transition-colors disabled:opacity-50"
+                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[34px] xl:min-w-[34px] px-3.5 text-pp-xs font-semibold text-pp-warning hover:bg-pp-warning-soft"
                 >
                   {resending === invite.id ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     t('team.resend')
                   )}
-                </button>
+                </Button>
               </div>
             ))}
           </div>
@@ -281,7 +293,7 @@ export default function TeamPage() {
       )}
 
       {/* Members List — Ledger Pro compact rows */}
-      <div className="account-card overflow-hidden">
+      <Card className="p-0 overflow-hidden">
         <div className="account-card-header">
           <div className="flex items-center gap-3">
             <span className="account-icon-box account-icon-box-accent">
@@ -353,88 +365,97 @@ export default function TeamPage() {
                   <div className="hidden lg:block text-pp-xs text-pp-fg-muted account-ledger-num">
                     {new Date(member.joinedAt).toLocaleDateString()}
                   </div>
-                  <button
+                  <Button
+                    type="button"
+                    data-variant="ghost"
                     aria-label={t('team.moreOptions')}
-                    className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-md transition-colors"
+                    className="p-2 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[34px] xl:min-w-[34px] text-pp-fg-muted hover:text-pp-fg"
                   >
                     <MoreHorizontal className="w-4 h-4" />
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Invite Modal */}
-      {showInviteModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-md shadow-2xl">
-            <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
-                  <UserPlus className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                </div>
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{t('team.inviteTitle')}</h2>
-              </div>
-              <button
-                onClick={() => setShowInviteModal(false)}
-                aria-label={tCommon('close')}
-                className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Dialog open={showInviteModal} onOpenChange={setShowInviteModal}>
+        <DialogBackdrop className="bg-[color:var(--pp-overlay)]" />
+        <DialogContent
+          finalFocus="#team-invite-trigger"
+          className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto gap-0 bg-pp-surface border border-pp-border text-pp-fg rounded-pp-xl shadow-pp-lg p-0"
+        >
+          <div className="flex items-center justify-between gap-3 p-6 border-b border-pp-border">
+            <div className="flex items-center gap-3">
+              <span className="account-icon-box bg-pp-info-soft text-pp-info">
+                <UserPlus className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <DialogTitle className="text-pp-lg font-semibold">{t('team.inviteTitle')}</DialogTitle>
             </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  {t('common.emailAddress')}
-                </label>
-                <div className="relative">
-                  <Mail className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
-                  <input
-                    type="email"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="colleague@example.com"
-                    className="w-full ps-12 pe-4 py-3 border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-400 placeholder:text-gray-400 dark:placeholder:text-gray-500"
-                  />
-                </div>
-              </div>
-              <div className="p-4 bg-blue-50 dark:bg-blue-900/30 rounded-md">
-                <p className="text-sm text-blue-800 dark:text-blue-300">
-                  {t('team.inviteNote')}
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 rounded-b-2xl">
-              <button
-                onClick={() => setShowInviteModal(false)}
-                className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] xl:min-h-0 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md transition-colors"
-              >
-                {tCommon('cancel')}
-              </button>
-              <button
-                onClick={handleInvite}
-                disabled={!inviteEmail || inviting}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] xl:min-h-0 text-sm font-medium text-white dark:text-gray-900 bg-gray-900 dark:bg-gray-100 hover:bg-gray-800 dark:hover:bg-gray-200 rounded-md disabled:opacity-50 transition-colors"
-              >
-                {inviting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {t('team.sending')}
-                  </>
-                ) : (
-                  <>
-                    <Mail className="w-4 h-4" />
-                    {t('team.sendInvite')}
-                  </>
-                )}
-              </button>
-            </div>
+            <DialogClose
+              render={<Button type="button" />}
+              aria-label={tCommon('close')}
+              data-variant="ghost"
+              className="shrink-0 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-[32px]"
+            >
+              <X className="w-5 h-5" />
+            </DialogClose>
           </div>
-        </div>
-      )}
+          <div className="p-6 space-y-4">
+            <div>
+              <Label htmlFor="team-invite-email" className="block text-pp-sm font-medium mb-2">
+                {t('common.emailAddress')}
+              </Label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-pp-fg-muted" />
+                <Input
+                  id="team-invite-email"
+                  type="email"
+                  value={inviteEmail}
+                  onValueChange={setInviteEmail}
+                  placeholder="colleague@example.com"
+                  className="account-input ps-11"
+                />
+              </div>
+            </div>
+            <p className="p-4 bg-pp-info-soft rounded-pp-md text-pp-sm text-pp-info">
+              {t('team.inviteNote')}
+            </p>
+            {inviteResult?.kind === 'invite' && inviteResult.tone === 'error' && (
+              <p role="alert" className="text-pp-sm text-pp-danger">{inviteResultMessage(inviteResult)}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap justify-end gap-3 p-6 border-t border-pp-border bg-pp-surface-2">
+            <DialogClose
+              render={<Button type="button" />}
+              data-variant="secondary"
+              className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
+            >
+              {tCommon('cancel')}
+            </DialogClose>
+            <Button
+              type="button"
+              data-variant="primary"
+              onClick={handleInvite}
+              disabled={!inviteEmail || inviting}
+              className="h-auto min-h-[44px] xl:min-h-[36px] px-5"
+            >
+              {inviting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {t('team.sending')}
+                </>
+              ) : (
+                <>
+                  <Mail className="w-4 h-4" />
+                  {t('team.sendInvite')}
+                </>
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

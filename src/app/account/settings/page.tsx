@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { User, Lock, Bell, Palette, Monitor } from 'lucide-react'
-import { Button } from '@ui-sdk/react/button'
+import { Card } from '@/components/pospay/Card'
+import { PageTabs } from '@/components/pospay/PageTabs'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useUnsavedChangesWarning } from '@/hooks'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
@@ -118,8 +119,8 @@ export default function SettingsPage() {
     return (
       <div className="space-y-8">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('settings.title')}</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">{t('settings.subtitle')}</p>
+          <h1 className="text-pp-2xl font-semibold tracking-tight text-pp-fg">{t('settings.title')}</h1>
+          <p className="text-pp-sm text-pp-fg-muted mt-1">{t('settings.subtitle')}</p>
         </div>
         <PageSkeleton layout="form" />
       </div>
@@ -134,65 +135,32 @@ export default function SettingsPage() {
         <p className="text-pp-sm text-pp-fg-muted mt-1">{t('settings.subtitle')}</p>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-5">
-        {/* Tab Navigation */}
-        <div className="lg:w-60 flex-shrink-0">
-          <nav
-            className="account-card p-2 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible no-scrollbar"
-            aria-label={t('settings.tabsLabel')}
-            role="tablist"
-          >
-            {tabs.map((tab) => (
-              <Button
-                key={tab.id}
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                aria-controls={`panel-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex-shrink-0 h-auto w-auto min-h-[44px] min-w-[44px] xl:min-h-[36px] xl:min-w-0 items-center justify-start gap-2.5 border-0 px-3.5 py-2 rounded-pp-md text-pp-sm font-medium transition-colors lg:w-full ${
-                  activeTab === tab.id
-                    ? 'bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover'
-                    : 'bg-transparent text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg'
-                }`}
-              >
-                <tab.icon className="w-4 h-4 shrink-0" />
-                {t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0])}
-              </Button>
-            ))}
-          </nav>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 min-w-0">
-          <div className="account-card overflow-hidden">
-            {activeTab === 'profile' && (
-              <div id="panel-profile" role="tabpanel">
-                <ProfileTab profile={profile} onProfileChange={setProfile} />
-              </div>
-            )}
-            {activeTab === 'security' && (
-              <div id="panel-security" role="tabpanel">
-                <SecurityTab />
-              </div>
-            )}
-            {activeTab === 'sessions' && (
-              <div id="panel-sessions" role="tabpanel">
-                <SessionsTab />
-              </div>
-            )}
-            {activeTab === 'notifications' && (
-              <div id="panel-notifications" role="tabpanel">
+      <PageTabs
+        tabs={tabs.map((tab) => ({
+          value: tab.id,
+          label: t(`settings.tabs.${tab.id}` as Parameters<typeof t.has>[0]),
+          icon: tab.icon,
+        }))}
+        ariaLabel={t('settings.tabsLabel')}
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="mb-5 overflow-x-auto no-scrollbar"
+        panels={{
+          [activeTab]: (
+            <Card className="p-0 overflow-hidden">
+              {activeTab === 'profile' && <ProfileTab profile={profile} onProfileChange={setProfile} />}
+              {activeTab === 'security' && <SecurityTab />}
+              {activeTab === 'sessions' && <SessionsTab />}
+              {activeTab === 'notifications' && (
                 <NotificationsTab notifications={notifications} onNotificationsChange={setNotifications} />
-              </div>
-            )}
-            {activeTab === 'preferences' && (
-              <div id="panel-preferences" role="tabpanel">
+              )}
+              {activeTab === 'preferences' && (
                 <PreferencesTab preferences={preferences} onPreferencesChange={setPreferences} />
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+              )}
+            </Card>
+          ),
+        }}
+      />
     </div>
   )
 }
