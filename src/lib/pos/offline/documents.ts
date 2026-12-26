@@ -26,7 +26,7 @@ export function ticketRows(batch:DisplayBatch,locale:string){
 export function ticketLines(batch:LocalBatch,locale:string){
  return ticketRows(batch,locale).map(row=>row.text)
 }
-export function ticketHtml(batch:LocalBatch,locale:string,copy:boolean,stationLabel?:string){
+export function ticketHtml(batch:DisplayBatch,locale:string,copy:boolean,stationLabel?:string){
  const t=(locale==='ar'?ar:en).offlineKitchen
  const title=[copy?t.copy:'',t.title,stationLabel?escape(stationLabel):''].filter(Boolean).join(' · ')
  const {t:label}=offlineLabels(locale)
@@ -36,6 +36,33 @@ export function ticketHtml(batch:LocalBatch,locale:string,copy:boolean,stationLa
    '</title><link rel="stylesheet" href="/pos-shell.css"></head><body style="font-family:Pos,sans-serif;overflow-wrap:anywhere"><h1>'+
    title+'</h1>'+body+'</body></html>'
 }
+
+export function stationTicketBatch(batch: DisplayBatch, stationId: string, locale: string) {
+  if (batch.routingVersion !== 1 || !Array.isArray(batch.portions)) {
+    throw Error('Unknown station portion')
+  }
+  const target = stationId.toLowerCase()
+  const portion = batch.portions.find(entry => entry.stationId.toLowerCase() === target)
+  if (!portion) throw Error('Unknown station portion')
+  const english = portion.stationName?.trim()
+  const arabic = portion.stationNameAr?.trim()
+  const stationLabel = (locale === 'ar' ? arabic || english : english || arabic) || ''
+  const itemIds = new Set(portion.items.map(item => item.restaurantOrderItemId))
+  const stationItems = batch.items.filter(item => itemIds.has(item.restaurantOrderItemId))
+  if (!stationItems.length) throw Error('Empty station portion')
+  return {
+    batch: { ...batch, items: stationItems },
+    stationId: portion.stationId,
+    stationLabel,
+    portion,
+  }
+}
+
+export function stationTicketHtml(batch: DisplayBatch, stationId: string, locale: string, copy: boolean): string {
+  const scoped = stationTicketBatch(batch, stationId, locale)
+  return ticketHtml(scoped.batch, locale, copy, scoped.stationLabel || undefined)
+}
+
 export async function printTicket(target:Window,html:string){
  target.document.open()
  target.document.write(html)
