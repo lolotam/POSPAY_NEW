@@ -57,6 +57,7 @@ import {partitionKey,seal,type Envelope} from './crypto'
 import {completed} from './store'
 import {roundMoney} from '@/lib/money'
 import type {OfflineRemovalEvidence} from './service-evidence'
+import {canonicalValue,immutableBatchEnvelope,validateStationPartition} from './station-receipts'
 
 type Pending=Command & {settledSnapshot?:string,manifest?:string,state:string,reason?:string,serviceRemoval?:OfflineRemovalEvidence}
 type Result={saleId?:string,restaurantOrderId?:string,updatedAt?:string,actionId:string,outcome:string,reason?:string,serviceRemoval?:OfflineRemovalEvidence}
@@ -244,7 +245,9 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
    const get=store.get(key)
    get.onsuccess=()=>{
      const old:Stored=get.result
-     if(!old||old.state==='confirmed'||old.state==='resolved'||old.state==='rejected')return
+     if(!old)return
+     if(manifests?.has(row.actionId)&&(old.manifest||old.state==='uploading'))return tx.abort()
+     if(old.state==='confirmed'||old.state==='resolved'||old.state==='rejected')return
      const release=releases.get(row.actionId)
      if(release){
        const bills=tx.objectStore('bills')
@@ -332,7 +335,24 @@ async function syncCommands(db:IDBDatabase,q:QueueContext,signal:AbortSignal,cha
    for(const item of group){
      const source=item.operation==='kitchen.send'?item.body as LocalBatch:(item.body as {automatic?:LocalBatch}).automatic
      if(!source)continue
-     const batch=saved.bills.find(b=>b.clientOrderId===id)?.batches?.find(b=>b.batchId===source.batchId)??source
+     let batch:LocalBatch|undefined
+     if(source.routingVersion===1){
+       const persisted=saved.bills.find(b=>b.clientOrderId===id)?.batches?.find(b=>b.batchId===source.batchId)
+       if(persisted){
+         if(persisted.routingVersion!==1||persisted.routingRevision!==source.routingRevision||
+            !validateStationPartition(persisted).ok||
+            canonicalValue(immutableBatchEnvelope(persisted))!==canonicalValue(immutableBatchEnvelope(source)))
+           throw Error('Incomplete handoff history')
+         batch=persisted
+       }else if(item.operation==='sale.create'||item.operation==='payment.verify'){
+         if(!validateStationPartition(source).ok)throw Error('Incomplete handoff history')
+         batch=source
+       }else{
+         throw Error('Incomplete handoff history')
+       }
+     }else{
+       batch=saved.bills.find(b=>b.clientOrderId===id)?.batches?.find(b=>b.batchId===source.batchId)??source
+     }
      if(!batch)throw Error('Incomplete handoff history')
      item.frozen=await freezeBatch(batch,q.signingKey)
      frozen[item.actionId]=item.frozen
@@ -410,11 +430,19 @@ export function uploader(db:IDBDatabase,q:QueueContext,notify:(failed?:boolean)=
 
 // Only persisted kitchen projections establish delivery. Event copies may
 // race a newer revision returned by a reconnect read.
-export function deliveryQueue<T extends {id:string,offlineDeliveryRequired:boolean,offlineHandoffRevision:number}>(rows:T[]){
+export function deliveryQueueKey(row:{id:string;kitchenOrderId?:string|null;batchId?:string|null;portionId?:string|null;stationId?:string|null}):string{
+ if(row.portionId)return 'portion:'+row.portionId
+ if(row.stationId)return 'batch:'+(row.kitchenOrderId??row.batchId??row.id)+':station:'+row.stationId
+ return row.id
+}
+export function deliveryQueue<T extends {id:string,offlineDeliveryRequired:boolean,offlineHandoffRevision:number,kitchenOrderId?:string|null,batchId?:string|null,portionId?:string|null,stationId?:string|null}>(rows:T[]){
  const unique=new Map<string,T>()
  for(const row of rows){
-   const old=unique.get(row.id)
-   if(!old||old.offlineHandoffRevision<=row.offlineHandoffRevision)unique.set(row.id,row)
+   const key=deliveryQueueKey(row)
+   const old=unique.get(key)
+   if(!old||row.offlineHandoffRevision>old.offlineHandoffRevision||
+     (row.offlineHandoffRevision===old.offlineHandoffRevision&&!row.offlineDeliveryRequired&&old.offlineDeliveryRequired))
+     unique.set(key,row)
  }
  const all=[...unique.values()]
  return {outstanding:all.filter(row=>row.offlineDeliveryRequired),history:all.filter(row=>!row.offlineDeliveryRequired)}
@@ -428,6 +456,38 @@ export function presentationState(actions:{operation:string,body:object,state:st
    if(!source)continue
    result[source.batchId]=action.state==='confirmed'?'confirmed':
      action.state==='uploading'?'uploading':action.manifest||action.state!=='queued'?'copy':'original'
+ }
+ return result
+}
+export type StationPresentations=Record<string,Record<string,'original'|'reserved'|'copy'|'uploading'|'confirmed'>>
+export function stationPresentationState(actions:{operation:string,body:object,state:string,manifest?:string}[],bills?:readonly LocalBill[]):StationPresentations{
+ const result:StationPresentations={}
+ const persisted=new Map<string,LocalBatch>()
+ for(const bill of bills??[])for(const batch of bill.batches??[])persisted.set(batch.batchId,batch)
+ const handoffs=new Map<string,Set<string>>()
+ for(const action of actions){
+   if(action.operation!=='kitchen.handoff')continue
+   const body=action.body as {routingVersion?:unknown,batchId?:unknown,stationId?:unknown}
+   if(body.routingVersion!==1||typeof body.batchId!=='string'||typeof body.stationId!=='string')continue
+   const stations=handoffs.get(body.batchId)??new Set<string>()
+   stations.add(body.stationId)
+   handoffs.set(body.batchId,stations)
+ }
+ for(const action of actions){
+   const source=action.operation==='kitchen.send'?action.body as LocalBatch:(action.body as {automatic?:LocalBatch}).automatic
+   if(!source||source.routingVersion!==1)continue
+   const portions=persisted.get(source.batchId)?.portions??source.portions
+   if(!Array.isArray(portions))continue
+   const settled=action.state==='confirmed'?'confirmed':
+     action.state==='uploading'?'uploading':action.manifest||action.state!=='queued'?'copy':undefined
+   const current=result[source.batchId]??{}
+   for(const portion of portions){
+     current[portion.stationId]=settled??(portion.print?.status==='claimed'?'copy':
+       portion.print?.status==='reserved'?'reserved':
+       handoffs.get(source.batchId)?.has(portion.stationId)||
+       (portion.history.at(-1)?.disposition??'unspecified')!=='unspecified'?'copy':'original')
+   }
+   result[source.batchId]=current
  }
  return result
 }
