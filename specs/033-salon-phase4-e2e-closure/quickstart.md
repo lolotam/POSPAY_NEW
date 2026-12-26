@@ -100,6 +100,8 @@ $bookingRace = 'src/lib/appointments/booking/__tests__/booking.pg.test.ts'
 
 ## 4. 4.11 browser and payment matrices
 
+**2026-12-26 reconciliation.** T026 (`service-waitlist.pglite.test.ts`, PR #426) and T030 (`e2e/tests/salon/deposits.spec.ts`, PRs #426–#440) implemented CASE-01..CASE-18, the 01/03/02 waitlist order, separate STEP-07 (KWD 14.000 collected; drawer KWD 20.000 to 34.000), separate CASE-18 (24/24 viewports), and all nine `run-order.json` conflict resolutions (`SALON_411_CONFLICT_RESOLUTIONS`). QA JOB #28 (`c6ad6885`) live-verified the browser matrix. The external pre-transfer receipts `boundaryCheck03` and `waitlistSequence03` were not committed to `pospay/main` and were not redispatched. T013/T014 remain open pending those receipts or a recorded PM/owner supersession waiver. See the [execution record](owner-questions.md#operational-execution--reconciliation-record-2026-12-26).
+
 [GATED: OQ-12] For T032 verify the §1 simulation release and isolation evidence. Integrate OQ-09 receipts, reconcile UUIDs, mappings, CASE-11 and nine order conflicts before testing. Follow [016 manual and provider checks](../016-salon-waitlist-deposit-noshow/quickstart.md) and [operations](../016-salon-waitlist-deposit-noshow/contracts/operations.md). Use fresh independent cases for incompatible states. Log each CASE-01 through CASE-18 separately at every layout.
 
 | Cases | Action and pass condition |

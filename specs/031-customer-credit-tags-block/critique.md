@@ -220,9 +220,9 @@ Read-only review completed. No files edited. The Spec Kit prerequisite script at
 | 3 | Critical | Order coverage | P3, AC-05a/b, model “Order commitments”, T011/T013 |
 | 4 | Critical | Receipt sequencing | P2, AC-22a/d, model Notice.highWater, transactions “Closure”, T024/T026/T027 |
 | 5 | Critical | Offline ancestry | AC-20a/b, transactions “Admission and application” steps 2–3, T024/T027 |
-| 6 | Critical | Vehicle evidence (D1 pending) | AC-04c–e, API “Existing writers”, transactions “Vehicle settlement”, T007/T010 |
+| 6 | Critical | Vehicle evidence (D1 Option 1, owner-approved 2026-12-26) | AC-04c–e, API “Existing writers”, transactions “Vehicle settlement”, T007/T010 |
 | 7 | High | Layaways | AC-12b, API “Review matrix”, T016/T019/T021 |
-| 8 | High | Review lifecycle (D2 pending) | AC-14b/21a–c, model “Source decisions and archival”, API “Review matrix”, T019/T025/T028 |
+| 8 | High | Automatic online resume (D2 Option 2, NON-DEFAULT, owner-approved 2026-12-26); offline Q7 review unchanged | AC-14b/21a–c, model “Source decisions and archival”, API “Review matrix”, T019/T025/T028 |
 | 9 | High | Online paid trade | P4, AC-12a/b, transactions “Review lifecycle”, T016/T019 |
 | 10 | High | First lock modes | AC-03c, transactions “Ordered write protocol” step 3, T008/T009 |
 | 11 | High | Appointments | AC-03d, transactions “Ordered write protocol” steps 1–2, T008/T019 |
@@ -244,5 +244,7 @@ Read-only review completed. No files edited. The Spec Kit prerequisite script at
 | 27 | Medium | Receivables | AC-11a/b, model “Existing financial and offline evidence”, T015/T021 |
 | 28 | Medium | Editable source | AC-06a–c, transactions “Order transitions”, T011/T013 |
 | 29 | Medium | Tag scope and search | P1, AC-23a–25b, API “Tags”, T029–T032 |
-| 30 | Medium | Decision provenance (D1–D3 pending) | Spec “Decision record — 2026-12-19”, plan status, T001, analysis owner cards |
+| 30 | Medium | D1/D3 Option 1 and D2 Option 2 approved by Walid, 2026-12-26; D3 permits only `contact_management` and `payment_review` | Spec “Decision record — 2026-12-19”, plan status, T001, analysis owner cards |
 | 31 | Medium | Acceptance completeness | Spec “Functional Requirements” and six story tables, tasks “AC to test map”, analysis coverage and limitations |
+
+**2026-12-26 resolution update:** Walid approved D1–D3; this supersedes the pending status in the original resolution introduction. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.

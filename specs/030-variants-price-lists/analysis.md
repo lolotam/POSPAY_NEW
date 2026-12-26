@@ -1,15 +1,15 @@
 # Specification Analysis Report — 030 / station 6.7
 
-**2026-12-19 · speckit-analyze · 2 open findings · Implementation blocked pending owner decisions**
+**2026-12-19 · speckit-analyze baseline; 2026-12-26 owner decisions recorded. Final analysis confirmation pending.**
 
-The [resolution table](critique.md#resolution) accounts for all 20 findings. The five critical, eight of ten high and five medium findings are resolved in the draft. The two remaining high findings have recommended rules. They count as critical readiness blockers under [Constitution VII](../../.specify/memory/constitution.md) until the owner settles them. These are the same two issues, counted once.
+The [resolution table](critique.md#resolution) accounts for all 20 findings. The five critical, eight of ten high and five medium findings are resolved in the draft. At the 2026-12-19 baseline, the two remaining high findings (C12, C14) counted as critical readiness blockers under [Constitution VII](../../.specify/memory/constitution.md) until owner confirmation; Walid approved Option 1 for both on 2026-12-26, leaving a final `/speckit-analyze` confirmation before implementation. These are the same two issues, counted once.
 
 ## Findings
 
 | ID | Category | Severity | Location(s) | Summary | Recommendation |
 | --- | --- | --- | --- | --- | --- |
-| C12 | Constitution VII | CRITICAL | spec.md:L36,L117, plan.md:L37, contracts/catalogue.md:L43 | Mapping-change behavior is provisional. | Confirm whether to invalidate affected rows or block edits until withdrawal. |
-| C14 | Constitution VII | CRITICAL | spec.md:L37,L182, plan.md:L39, contracts/checkout.md:L101 | Exchange correction policy is provisional. | Confirm whether to allow only replacement returns or provide a linked reversal. |
+| C12 | Constitution VII | Decision closed | [Decision record](spec.md#interim-decisions--2026-12-19) | Owner-approved (Walid), 2026-12-26 — Option 1. Allow a unit or factor edit, automatically invalidate affected published price-list rows, and apply Q5 pricing to new sales until republication. Preserve accepted invoices and offline snapshots. | Confirm in a final `/speckit-analyze` pass before implementation. |
+| C14 | Constitution VII | Decision closed | [Decision record](spec.md#interim-decisions--2026-12-19) | Owner-approved (Walid), 2026-12-26 — Option 1. Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal; the original return stays closed. | Confirm in a final `/speckit-analyze` pass before implementation. |
 
 ## Scope and metrics
 
@@ -23,18 +23,18 @@ The Spec Kit prerequisite check `--json --require-spec --require-tasks --include
 | Acceptance IDs assigned to named tests | 81/81 (10 story and 71 FR), no unknown IDs |
 | Constrained fields with implementing citations | 58/58, zero unresolved or conflicting |
 | Unmapped tasks / duplications | 0 / 0 |
-| Unsettled policy choices / other ambiguities | 2 / 0 |
-| Analysis findings by severity | 2 critical, 0 high, 0 medium, 0 low |
+| Unsettled policy choices / other ambiguities (2026-12-19 baseline) | 2 / 0 (0 owner choices open as of 2026-12-26) |
+| Analysis findings by severity (2026-12-19 baseline) | 2 critical, 0 high, 0 medium, 0 low (C12/C14 closed 2026-12-26) |
 
 These counts measure documented assignments and consistency. No product tests, migrations, implementation gates, review or deployment ran. The draft does not establish runtime correctness.
 
 ## Detection passes
 
-- **Duplication and ambiguity.** Q1–Q8 remain authoritative. Story tests exercise journeys, FR tests isolate rules, and repeated ACs in T032 and T044 exercise the actual UI and race boundaries. The two provisional choices appear separately above. NNNN denotes PM migration numbering.
+- **Duplication and ambiguity.** Q1–Q8 remain authoritative. Story tests exercise journeys, FR tests isolate rules, and repeated ACs in T032 and T044 exercise the actual UI and race boundaries. The two owner-approved C12/C14 choices appear separately above. NNNN denotes PM migration numbering.
 - **Underspecification and consistency.** Compared the operation-specific errors against 018, HTTP and stock conflict handling against 028, and linked waste against 027/028. Checked early profile protection, sorted counters, multi-warehouse union, FIFO before serials and accounting last. Checked old versus fresh mapping and price evidence, one accepted line versus independent additions, and payment rights versus externally moved money.
 - **Money checks.** For one 1.001 KWD line the first half receives 0.501 and the residual 0.500. Reversing the first leaves 0.500 active and restores 0.501. For the three journal examples, internal application plus collection equals sale payable, and application plus payout equals transferable credit. In the mixed example two refunds each use 2.500 card and 0.750 cash. The credited 1.000 remains outside both ceilings.
 - **Coverage and dependencies.** Compared AC identifiers with test tasks and reviewed expected effects against the assigned writers below. Schema citations resolve to the field definitions in the model. Prepare T043–T044 alongside T002 before affected changes. Recheck the combined 018, 019 (0184), 025–028 interfaces and 5910 availability at T001. Restaurant lead retains the sales route.
-- **Constitution alignment.** I requires scoped tenant transactions, explicit predicates, RLS and two-tenant tests. II requires exact money, posting and tender reconciliation. III requires failing reproductions, PGlite and the four gates, with disposable Postgres limited to real races. IV reserves migration numbering and transaction-safe DDL. V requires both locales and all four widths. VI excludes production changes. I–VI have planned controls and await implementation evidence. VII prevents final plan approval with C12 and C14 open.
+- **Constitution alignment.** I requires scoped tenant transactions, explicit predicates, RLS and two-tenant tests. II requires exact money, posting and tender reconciliation. III requires failing reproductions, PGlite and the four gates, with disposable Postgres limited to real races. IV reserves migration numbering and transaction-safe DDL. V requires both locales and all four widths. VI excludes production changes. I–VI have planned controls and await implementation evidence. Walid approved C12 and C14 (Option 1) on 2026-12-26; VII now awaits final `/speckit-analyze` confirmation before implementation.
 
 ## Behavioral coverage of the eight gaps in finding 20
 
@@ -60,7 +60,7 @@ Test filenames below refer to the executable suites assigned in [tasks](tasks.md
 | FR-003 | Yes | T013 | T005, T014–T015, T028 | Namespace, identity and independent issue |
 | FR-004 | Yes | T003 | T005, T010–T011, T014–T015, T042 | Scope and endpoint precedence |
 | FR-005 | Yes | T017 | T006, T019–T022 | Separate publisher grant and history |
-| FR-006 | Yes | T017, T044 | T006, T020, T022, T026 | Generation and mapping checks, C12 pending |
+| FR-006 | Yes | T017, T044 | T006, T020, T022, T026 | Generation and mapping checks, C12 Option 1 approved (2026-12-26) |
 | FR-007 | Yes | T018 | T006, T021–T022, T036 | Publication estimate and actual loss |
 | FR-008 | Yes | T023, T032 | T015, T027–T028, T033 | Selection and physical deductions |
 | FR-009 | Yes | T024, T044 | T019, T026, T036 | Scope ranking and binding race |
@@ -72,7 +72,7 @@ Test filenames below refer to the executable suites assigned in [tasks](tasks.md
 | FR-015 | Yes | T031 | T037 | Offline evidence and ordered reconciliation |
 | FR-016 | Yes | T030 | T035–T036 | Goods, service and reprints |
 | FR-017 | Yes | T038 | T041 | Historical entitlement, waste and rounding |
-| FR-018 | Yes | T039, T044 | T008, T011, T041–T042 | Atomic pair and corrections, C14 pending |
+| FR-018 | Yes | T039, T044 | T008, T011, T041–T042 | Atomic pair and corrections, C14 Option 1 approved (2026-12-26) |
 | FR-019 | Yes | T040, T044 | T008, T034, T041–T042 | Funding, counterparty accounts, shifts and retries |
 | FR-020 | Yes | T043 | T016, T022, T028, T033–T034, T037, T042, T045 | Localization, accessibility and layout |
 | SC-001 | Yes | T004, T012–T013 | T005, T009, T014–T016 | Identity and balance comparison |
@@ -150,7 +150,7 @@ Test filenames below refer to the executable suites assigned in [tasks](tasks.md
 
 ## Next actions
 
-Record dated owner responses separately from the original Clarifications, revise the dependent ACs, contracts and tasks if necessary, and rerun analysis before implementation.
+Confirm the 2026-12-26 rules in a final `/speckit-analyze` pass before implementation.
 
-- **12 · PM interim pick, PENDING OWNER CONFIRMATION** — Option 1 (recommended) invalidates affected rows and uses Q5 until republication / Option 2 blocks commercial mapping edits until affected lists are withdrawn.
-- **14 · PM interim pick, PENDING OWNER CONFIRMATION** — Option 1 (recommended) permits only subsequent replacement returns or exchanges / Option 2 adds an atomic paired reversal before downstream claims.
+- **C12 · Owner-approved (Walid), 2026-12-26 — Option 1.** Allow a unit or factor edit, automatically invalidate affected published price-list rows, and apply Q5 pricing to new sales until republication. Preserve accepted invoices and offline snapshots.
+- **C14 · Owner-approved (Walid), 2026-12-26 — Option 1.** Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal; the original return stays closed.

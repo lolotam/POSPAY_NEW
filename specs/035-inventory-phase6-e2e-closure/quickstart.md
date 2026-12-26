@@ -8,7 +8,7 @@ Use from the repository root in PowerShell on the relevant future candidate. Thi
 - [ ] Keep 018 T067 frozen at `Rejected("approval request failed")`. Do not retry or bypass it. Exclude activation from the MVP. If a command would perform the denied action, leave it blocked and report that status.
 - [ ] Confirm separate accounting/payments ownership for PM70, and signed-off comparisons for lay-cash and purchases-balance-due.
 - [ ] Obtain owner approval for the isolated 018 T051 protocol before its environment or patch work. No use of shared infrastructure.
-- [ ] For affected stations require dated 031 D1–D3, 029 three cards and 030 two cards, actual 019 service-line proof, 006 alignment and refreshed analysis. Record missing approvals as holds on those paths.
+- [ ] Verify all eight [owner decisions approved on 2026-12-26](spec.md#session-2026-12-26--owner-decisions-8-phase-6-cards), actual 019 service-line proof, 006 alignment and refreshed `/speckit-analyze` before execution; refresh 029 plan and tasks first.
 - [ ] Use the project dependency set, isolated fixtures and current local framework guidance. Verify no production, shared or secret-bearing configuration in test output.
 
 ## 2. Verify recovery without applying artifacts

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft, station 6.7 (030). Two owner confirmations required before implementation.
+**Status**: Owner-Decided (2026-12-26: C12 and C14 Option 1); final `/speckit-analyze` confirmation required before implementation.
 
 **Input**: `F:/Dev/Temp/pospay-handoffs/owner-questions/inventory-pack.md`, section 6.7, and the owner's answers of 2026-12-19.
 
@@ -27,14 +27,19 @@ All eight answers select option 1 (recommended). The examples below are acceptan
 | Q7 — Publication and loss? | Require a separate publishing permission. Warn the manager about below-cost selling and record the reason for clearance. | Four at 1.500 KWD yield 6.000 KWD against cost 8.000 KWD. |
 | Q8 — Exchange? | Return at the original price and cost, sell at today's applicable price, collect or refund the difference. Account for tax and commission on each leg. | Return M at 5.000 KWD and sell L at 6.500 KWD. Collect 1.500 KWD, M gains 1 and L loses 1. |
 
+### Session 2026-12-26 — Owner Approval (Findings C12 & C14)
+
+- **C12 — Option 1:** Allow a unit or factor edit, automatically invalidate affected published price-list rows, and apply Q5 pricing to new sales until republication. Preserve accepted invoices and offline snapshots.
+- **C14 — Option 1:** Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal; the original return stays closed.
+
 ## Interim decisions — 2026-12-19
 
-The following assumptions govern this draft only. Record the owner's decisions separately before finalizing the plan under Constitution VII.
+Historical 2026-12-19 provisional rows below are now settled by Walid's 2026-12-26 approvals (Option 1 for C12 and C14); confirm cross-artifact consistency with a final `/speckit-analyze` pass before implementation under Constitution VII.
 
 | Finding | Status | Recommended rule |
 | --- | --- | --- |
-| 12 | PM interim pick, PENDING OWNER CONFIRMATION | An edit to factor, increment, sale eligibility or active state invalidates the affected list rows for new selections. Use the next eligible price under Q5. Require explicit review and republication against the new mapping. Preserve accepted terms. |
-| 14 | PM interim pick, PENDING OWNER CONFIRMATION | Prohibit independent voids and whole-exchange undo. Correct by returning eligible replacement goods under their own history. Never reopen the first return. |
+| 12 | Owner-approved (Walid), 2026-12-26 — Option 1 | Allow a unit or factor edit, automatically invalidate affected published price-list rows, and apply Q5 pricing to new sales until republication. Preserve accepted invoices and offline snapshots. |
+| 14 | Owner-approved (Walid), 2026-12-26 — Option 1 | Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal; the original return stays closed. |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -110,7 +115,7 @@ As a returns manager I can swap sizes and settle the difference once. **Why this
 - **FR-005** — Allow catalog managers to save draft lists for exact product and unit pairs. Only a fresh `publishPriceLists` grant can activate, replace or withdraw a list. Keep an immutable actor, time, scope, revision and change history.
   - **AC-FR-005.1** Given 10 at 3.000 KWD, When a draft at 3.500 KWD is created, published and withdrawn, Then HTTP 201, HTTP 200 and HTTP 200 respectively leave 10 and expose 3.000, 3.500 and 3.000 KWD in order with two publication events.
   - **AC-FR-005.2** Given 10 at 3.000 KWD, When a publisher loses the grant before activation or tries a company-wide scope without company access, Then HTTP 403 `FORBIDDEN` or HTTP 403 `COMPANY_SCOPE_REQUIRED` respectively leaves 10.
-- **FR-006** — Publish a complete revision atomically per exact scope. Reject duplicate rows, invalid amounts and stale transitions by scope generation. Bind each row to its approved mapping revision under interim rule 12.
+- **FR-006** — Publish a complete revision atomically per exact scope. Reject duplicate rows, invalid amounts and stale transitions by scope generation. Bind each row to its approved mapping revision under approved rule C12.
   - **AC-FR-006.1** Given 10 at 3.000 KWD, When a draft repeats a member/unit pair or submits negative −0.001 KWD, Then HTTP 400 `PRICE_ROW_DUPLICATE` or HTTP 400 `PRICE_AMOUNT_INVALID` respectively leaves 10 at 3.000 KWD.
   - **AC-FR-006.2** Given 10 at 3.000 KWD, When two publishers replace the same revision with 3.400 and 3.600 KWD, Then one HTTP 200 and one HTTP 409 `PRICE_REVISION_STALE` leave exactly one complete winning revision and 10 pieces.
   - **AC-FR-006.3** Given draft A at empty generation 0, When B publishes at 1 and withdraws at 2, Then publishing A or retrying B's stale withdrawal returns HTTP 409 `PRICE_REVISION_STALE`. With 10 pieces the general price remains 3.000 KWD and generation stays 2.
@@ -175,7 +180,7 @@ As a returns manager I can swap sizes and settle the difference once. **Why this
   - **AC-FR-017.2** Given M 3 and 21 remaining from that sale, When 22 are claimed, Then HTTP 400 `RETURN_ITEM_OVER_QUANTITY` preserves M 3 and 6.825 KWD refundable.
   - **AC-FR-017.3** Given M 3 at later cost 2.000 KWD, When one original M costing 1.000 KWD is restocked then one sells at 5.000 KWD, Then HTTP 200 restores then consumes 1.000 KWD first and leaves 3. In a separate waste return HTTP 200 leaves 3 and measures 1.000 KWD loss. With original cost posted and ordinary return posting enabled, debit Inventory and credit COGS 1.000 KWD, then debit 5500 and credit Inventory 1.000 KWD. With either suppressed, require no 5500 configuration and zero ordinary cost legs. Both runs have zero 5910 here.
   - **AC-FR-017.4** Given 24 sold for an original cost of 10.000 KWD with movement valuation 10.008 KWD, When all return as waste, Then HTTP 200 leaves stock unchanged, measures 10.000 KWD and credits then debits 5910 by 0.008 KWD each even with ordinary posting suppressed and no adjustment account. Missing required 5910 returns HTTP 409 `STOCK_ROUNDING_ACCOUNT_UNAVAILABLE` without either leg.
-- **FR-018** — Atomically link the original-price return to a fresh sale priced at exchange commit. Preserve tax and commission on each leg and settle only the signed difference. Protect both documents under interim rule 14.
+- **FR-018** — Atomically link the original-price return to a fresh sale priced at exchange commit. Preserve tax and commission on each leg and settle only the signed difference. Protect both documents under approved rule C14.
   - **AC-FR-018.1** Given M 3 originally sold at 6.500 KWD now 7.000 KWD and L 6 now 5.000 KWD, When I exchange one, Then HTTP 200 refunds 1.500 KWD, leaves M 4 and L 5 and reverses the original commission while computing the replacement commission independently.
   - **AC-FR-018.2** Given M 3 sold for 5.000 KWD plus 0.250 KWD tax and L 6 now 5.000 KWD plus 0.250 KWD tax, When exchanged at 10% commission on net goods, Then HTTP 200 settles 0.000 KWD with no drawer movement, reverses and records 0.250 KWD tax and 0.500 KWD commission each way, leaving M 4 and L 5.
   - **AC-FR-018.3** Given M 3 and L 6 with an exchange preview for a 5.000 KWD return and 6.500 KWD replacement, When L rises to 7.000 KWD before commit and I submit the old 1.500 KWD difference, Then HTTP 400 `UOM_TOTAL_MISMATCH` preserves M 3, L 6 and the full refund right.

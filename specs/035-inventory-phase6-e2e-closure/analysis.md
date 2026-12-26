@@ -1,5 +1,7 @@
 # Specification Analysis Report: 035-inventory-phase6-e2e-closure
 
+> **2026-12-26 update:** Walid approved all eight Phase 6 owner decisions — see [Post-Round-2 Addendum](#post-round-2-addendum-2026-12-26--d1-owner-decisions-recorded) at the end of this report. The historical Round 2 body below is preserved verbatim.
+
 | Attribute | Value |
 |---|---|
 | Analysis round | Round 2 — post-remediation independent review |
@@ -551,3 +553,20 @@ The review used read-only file inspection and in-memory verification scripts. Th
 The baseline SHA is the supplied and documented review baseline. Git history, external recovery worktree contents, private candidate bytes and historical runtime receipts were not independently re-executed or re-established during this restricted review.
 
 **Final verdict: PASS for documentation-only PR readiness. D1 remains CRITICAL and open for final plan approval and affected implementation. All 12 actionable remediation findings are closed at the documentation level.**
+
+## Post-Round-2 Addendum (2026-12-26 — D1 Owner Decisions Recorded)
+
+Walid approved all eight cards below. This addendum supersedes the historical Round 2 owner-decision holds, not its review or test evidence.
+
+| Card | Approved choice | Binding outcome |
+| --- | --- | --- |
+| 031 — D1 (Vehicle deposits) | **Option 1** | Accept verified cash/bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account; require verified cash with an open shift or confirmed bank collection. Financing terms alone never settle debt. |
+| 031 — D2 (Interrupted online commitments after full block lift) | **Option 2 (NON-DEFAULT)** | Resume interrupted online commitments automatically after fresh credit/eligibility checks without separate manual review. Offline `6.8-Q7` review remains mandatory. |
+| 031 — D3 (Public/display block reasons on cashier screen) | **Option 1** | Allow only `contact_management` and `payment_review`. Never reveal private notes or overdue amounts. |
+| 029 — Q7 Shortage (Material shortage at appointment confirmation) | **Option 2 (NON-DEFAULT)** | Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing). |
+| 029 — Q8 Partial Refund (Unrecovered cost reclassification 5100 to 5500) | **Option 1** | Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate reclassification on subsequent refunds. |
+| 029 — Salon Interruption (Service stopped after `arrived`) | **Option 3 (NON-DEFAULT)** | Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027. |
+| 030 — Finding C12 (Mapping edit while price list published) | **Option 1** | Allow unit/factor edits, automatically invalidate affected published price-list rows, and fall back to Q5 pricing for new sales until republication. Preserve already accepted invoices and offline snapshots. |
+| 030 — Finding C14 (Exchange correction) | **Option 1** | Correct via a subsequent return or exchange on the replacement item. No atomic paired reversal. |
+
+Round 3 `/speckit-analyze` is required before implementing 031 T011–T034 and 029. For 029 first refresh `/speckit-plan` and `/speckit-tasks`; 030 still needs final analysis confirmation. 018 T067 remains frozen at G3.

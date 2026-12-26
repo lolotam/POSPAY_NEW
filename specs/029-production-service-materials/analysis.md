@@ -14,10 +14,10 @@ Checked duplication, ambiguity, missing behaviour, constitutional compliance, fi
 
 | ID | Category | Severity | Location | Summary | Recommendation |
 |---|---|---|---|---|---|
-| C1 | Constitution VII | CRITICAL | spec.md L28–38, FR-013, AC-049, plan Constitution Check, T001 | Critique 1. Confirmation timing and full refund treatment are recorded. Shortage refusal and timing of partial-refund loss recognition lack final decisions. | Record dated answers to the Q7 and Q8 follow-ups before finalising the plan. |
-| U1 | Underspecification | HIGH | spec.md AC-090, contracts/services.md Cancellation and refund after use, T038/T042 | Critique 8. Existing salon transitions rule out cancellation after arrival. The proposed completion and refund path awaits owner selection. | Confirm the salon path or specify the authorised interruption action before implementation. |
+| C1 | Constitution VII | Decision closed | [Decision boundary](spec.md#decision-boundary), FR-013, AC-049, T001 | Walid approved Q7 Shortage Option 2 (NON-DEFAULT) and Q8 Partial Refund Option 1 on 2026-12-26. | Refresh plan, tasks and analysis for the Q7 delta before implementation. |
+| U1 | Interruption | Decision closed | AC-090, [Cancellation contract](contracts/services.md#cancellation-and-refund-after-use), T038/T042 | Walid approved Salon Interruption Option 3 (NON-DEFAULT) on 2026-12-26. | Refresh plan, tasks and analysis for the direct `arrived` cancellation delta before implementation. |
 
-C1 is the constitutional gate for all three outstanding answers, including the behaviour in U1. The two rows count original findings once each. Coverage of a proposed behaviour does not establish approval.
+Owner input for C1/U1 is closed as of 2026-12-26; the implementation gate is not. Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` for Q7 Shortage Option 2 and Salon Interruption Option 3 before implementation.
 
 ## Coverage summary
 
@@ -84,7 +84,7 @@ Each group lists the exact fields cited by the implementing task. Locations refe
 - A 24-unit receipt costing KWD 10.000 carries 10.008 at 0.417 per unit. Matching a 9.600 provisional deficit adds 0.400 ordinary COGS and 0.008 separate settlement. Only physical D credits 5910. AC-072 through AC-075 cover matching and reversal refusal.
 - For AC-086 the half-quantity claim against A 4.001 and V 4.002 takes 2.001 plus a 0.001 difference, leaving 2.000 of loss. Lot order cannot change the split. The AC-049 halves each refund exactly 7.500 on the existing quantity path.
 - Booking and job paths lock staff keys before users and users before appointments. Both invoice routes share a four-state decision table and an immutable line link. A cancelled job's voided sale rejects a further return in AC-048.
-- Principles I–VI have corresponding design controls and tasks. Principle VII remains open as recorded above. No other contradictions, unresolved field references, missing test citations or independent duplication findings were identified.
+- Principles I–VI have corresponding design controls and tasks. Principle VII remains open for the required `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` refresh following Walid's 2026-12-26 owner decisions. No other contradictions, unresolved field references, missing test citations or independent duplication findings were identified.
 
 ## Metrics
 
@@ -101,4 +101,12 @@ Each group lists the exact fields cited by the implementing task. Locations refe
 
 ## Next actions
 
-Record the three dated decisions separately from the eight original answers. Reconcile the affected cases and contracts, then rerun `/speckit-plan`, `/speckit-tasks` and `/speckit-analyze` before `/speckit-implement`. Preserve independent migration, review and delivery gates.
+The three dated owner decisions are recorded in the 2026-12-26 addendum below; reconcile affected cases/contracts and rerun `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` before `/speckit-implement`. Preserve independent migration, review and delivery gates.
+
+## 2026-12-26 owner decision addendum
+
+- **Q7 Shortage — Option 2 (NON-DEFAULT):** Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing).
+- **Q8 Partial Refund — Option 1:** Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate the 5100 to 5500 reclassification on subsequent refunds.
+- **Salon Interruption — Option 3 (NON-DEFAULT):** Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027.
+
+Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` for Q7 Shortage Option 2 and Salon Interruption Option 3 before implementation.

@@ -3,7 +3,7 @@
 **Branch** `inv/6.8-customers-spec` | **Date** 2026-12-19 | **Spec** [031](spec.md)
 **Input** The dated owner decisions in [Clarifications](spec.md#clarifications), existing R3 implementation at `1a000c9c` and the decided inventory designs.
 
-**Status** Provisional under constitution VII. [Decisions dated 2026-12-19](spec.md#decision-record--2026-12-19) govern this plan. D1–D3 each use “PM interim pick option 1, pending owner card 2026-12-19”. Obtain and record the owner answers, reconcile affected artifacts and rerun analysis before adopting this plan or implementing. P1–P4 settle technical choices.
+**Status** Owner-Decided: Walid approved D1/D3 Option 1 and D2 Option 2 (NON-DEFAULT) on 2026-12-26. See the [decision record](spec.md#decision-record--2026-12-19). Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.
 
 ## Summary
 
@@ -22,7 +22,7 @@ Extend the existing locked customer check to include confirmed commitments, curr
 
 ## Constitution Check
 
-Pre-design and post-design assessment against [v1.1.1](../../.specify/memory/constitution.md). Final VII clearance depends on D1–D3. Implementation evidence remains due.
+Pre-design and post-design assessment against [v1.1.1](../../.specify/memory/constitution.md). Walid approved D1–D3 on 2026-12-26; final VII clearance now depends on the D2 Option 2 `/speckit-analyze` rerun before implementing T011–T034. Implementation evidence remains due.
 
 | Principle | Design and verification |
 |---|---|
@@ -32,7 +32,7 @@ Pre-design and post-design assessment against [v1.1.1](../../.specify/memory/con
 | IV. Migration | PM assigns `NNNN` in merge order. Add contiguous SQL, matching snapshot and increasing journal `when`. Run inside startup transaction, no private transaction wrapper or manual database commands. Repeat-safe defaults, document scope under “Data change”. No cleanup of production data. |
 | V. UI | Arabic RTL and English LTR translations, Latin digits, Gregorian dates in tenant settings. Test 390/820/1024/1440 px, 44 px targets below 1024, no page overflow. Keep all table columns in smaller, internally scrollable phone tables. Move touched primitives to ui-sdk preserving exports and props. |
 | VI. Safety | No secrets or production writes. Exclude environment files and graph outputs. Only lead pushes to `pospay`. Ops checks container, migration status, logs, `/api/health` and `/login` read-only after merge. |
-| VII. Delivery | One station. Specify, clarify, plan, tasks, analyze, then implementation. Follow [PIPELINE](../../docs/pospay/PIPELINE.md) for money/tenancy critique, independent implementation and tests, cross-family review, debate, at most three local rounds without owner extension and GitHub Codex bot. Lead commits and PM merges. |
+| VII. Delivery | One station. Specify, clarify, plan, tasks, analyze, then implementation. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034. Follow [PIPELINE](../../docs/pospay/PIPELINE.md) for money/tenancy critique, independent implementation and tests, cross-family review, debate, at most three local rounds without owner extension and GitHub Codex bot. Lead commits and PM merges. |
 
 ## Project Structure
 
@@ -64,8 +64,8 @@ Keep existing folders. Proposed new files live alongside the modules below. Line
 ### Integration invariants
 
 - **Money and source ownership.** Use the [ordered protocol](contracts/transactions.md#ordered-write-protocol) and update docs/pospay/LOCK_ORDER.md with the appointment sequence. Coordinate conversion, edit, cancellation and both work invoice routes before switching lock order. Require durable revision-bound operation receipts beyond cron cleanup. Use the same locked work buyer and substitution for POS and dedicated billing. Restore eligible remaining shares in src/app/api/sales/[id]/route.ts on void, even after a limit cut. Reject unsupported status-only fulfillment.
-- **Dealership (D1).** Integrate verified cash and bank evidence with the sale allocation, shift, drawer, advance, idempotency and ordinary GL writers. Reconcile financed balances as buyer debt until paid. Refuse unsupported settlement and escalate missing financial support before implementation.
-- **Lifecycle.** Apply the [review matrix](contracts/api.md#review-matrix) across all listed sources including layaways. Implement durable cursors and decisions in src/lib/customers/source-reviews.ts. Keep paid online credit-only fulfillment eligible (P4). Require full-block history review under D2. Retain policy response and history on archival, prevent dependency races, reject protected raw fields before normalization. D3 governs the cashier vocabulary. Distinguish minimum total from additional payment in POSPaymentModal.
+- **Dealership (D1 Option 1, owner-approved 2026-12-26).** Integrate verified cash and bank evidence with the sale allocation, shift, drawer, advance, idempotency and ordinary GL writers. Reconcile financed balances as buyer debt until paid. Refuse unsupported settlement and escalate missing financial support before implementation.
+- **Lifecycle.** Apply the [review matrix](contracts/api.md#review-matrix) to all listed sources. D2 Option 2 resumes eligible online commitments automatically after fresh locked credit/eligibility checks once full lifts; offline Q7 still requires manual review. Retain the immutable `0188` review objects inert. Keep paid online credit-only fulfillment eligible (P4). Retain policy history on archival, prevent dependency races and reject protected raw fields before normalization. D3 Option 1 limits cashier reasons to `contact_management` and `payment_review`. Distinguish minimum total from additional payment in POSPaymentModal.
 - **Inventory.** Reconcile pending fulfillment vouchers, separate work WIP and direct costs, exact void inverses, linked waste with independent physical pairs and suppressed ordinary postings per [inventory contract](contracts/transactions.md#inventory-and-accounting).
 - **Offline.** PUT allocation retains active-generation precedence. Classify sealed chains before parent decisions, atomically materialize eligible parents and settlement, separate transport failure from review and quarantine, and retain receipt-only high-water evidence through crash recovery and contiguous action reconciliation. See [offline protocol](contracts/transactions.md#offline-completion-and-review).
 
@@ -99,4 +99,4 @@ Run the [test map](tasks.md) with two tenants, two branches, an unrelated invoic
 
 ## Complexity Tracking
 
-No constitutional deviations. The hold belongs to its source order, the device allowance stays in its existing ledger and the customer balance stays derived. New persistence is limited to policy history, durable order operations, scoped review decisions, device receipts and tag definitions/links. These support replay after cleanup, historical review, recovery and search. No additional debt ledger. The provisional decision gate above remains open.
+No constitutional deviations. The hold belongs to its source order, the device allowance stays in its existing ledger and the customer balance stays derived. New persistence is limited to policy history, durable order operations, offline Q7 review evidence, device receipts and tag definitions/links. These support replay after cleanup, historical review, recovery and search. No additional debt ledger. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.

@@ -2,7 +2,7 @@
 
 Station 6.8 · 2026-12-19 · `speckit-analyze` · workspace based on `1a000c9c`
 
-**Open findings: 3 owner decisions.** All 31 original findings have a change and location in the [Resolution table](critique.md#resolution). No additional technical gaps identified in this pass. The proposed rules below remain provisional. Constitution VII prevents adoption of the plan and implementation until the owner decisions are recorded.
+**2026-12-26 disposition:** Walid approved D1–D3. The [Resolution table](critique.md#resolution) maps the 31 original findings; this record is not a fresh analysis or runtime evidence. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.
 
 ## Method
 
@@ -14,11 +14,11 @@ Reviewed the saved specification, plan, tasks, model and both contracts against 
 
 | ID | Category | Severity | Location | Remaining decision | Recommendation |
 |---|---|---|---|---|---|
-| D1 | Money | HIGH | spec.md L35, AC-04c–e, transactions “Vehicle settlement”, T010 | Which vehicle settlement methods may reduce debt at issue? | Require verified collection and keep unallocated financing on the buyer. |
-| D2 | Behavior | HIGH | spec.md L36, AC-12b/14b, API “Review matrix”, T019/T028 | Does an online source interrupted by full block need approval after release? | Record one resume per applicable event. Keep paid credit-only and Q7 rules distinct. |
-| D3 | Disclosure | MEDIUM | spec.md L37, AC-13c, data-model.md L11, T020 | Which short public reasons may cashiers see? | Approve the two enumerated codes only. |
+| D1 | Owner decision | Closed | [Decision record](spec.md#decision-record--2026-12-19) | Option 1; Walid, 2026-12-26 | Accept verified cash (open shift) or confirmed bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account. Financing terms alone never settle debt. |
+| D2 | Owner decision | Closed | [Decision record](spec.md#decision-record--2026-12-19) | Option 2 (NON-DEFAULT); Walid, 2026-12-26 | Resume interrupted online commitments automatically after fresh credit/eligibility checks once the full block lifts, without separate manual review. Unfinished disconnected work still requires mandatory `6.8-Q7` review. |
+| D3 | Owner decision | Closed | [Decision record](spec.md#decision-record--2026-12-19) | Option 1; Walid, 2026-12-26 | Allow only `contact_management` and `payment_review` on the cashier screen. Never reveal private notes or overdue amounts. |
 
-These are decision risks under provisional rules. Bypassing the T001 approval gate would violate VII. No owner approval is inferred from the option numbering.
+No owner decision remains open. Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.
 
 ## Coverage summary
 
@@ -39,7 +39,7 @@ Each row has at least one task. Lettered variants are included in their task fam
 | FR-011 | Yes | T009, T015, T018, T021, T023 | AC-11a, AC-11b | Allocation, reversal and settlement independent of journals |
 | FR-012 | Yes | T010, T016, T019, T021 | AC-12a, AC-12b | Bookings, promotion, layaway and paid eligibility |
 | FR-013 | Yes | T009, T017, T018, T020, T033 | AC-13a, AC-13b, AC-13c, AC-13d | Wallet, payment fields, stale quote and D3 |
-| FR-014 | Yes | T015, T019, T025, T028, T033 | AC-14a, AC-14b | Transitions, historical cursor, D2 and cancellation |
+| FR-014 | Yes | T015, T019, T025, T028, T033 | AC-14a, AC-14b | Transitions, fresh D2 eligibility checks and cancellation |
 | FR-015 | Yes | T003, T005, T009, T016, T017, T018 | AC-15a, AC-15b | Hidden commitments, restoration, redaction and scope |
 | FR-016 | Yes | T021, T023 | AC-16a, AC-16b | Partial collections, refund and drawer limits |
 | FR-017 | Yes | T022, T023 | AC-17a, AC-17b | Entitlement, batch restrictions and cost restoration |
@@ -64,7 +64,7 @@ The model tables supply the canonical names and constraints. Only explicit imple
 |---|---|---|---|
 | `Customer.creditLimit` | data-model.md L9 | T004 | Consistent |
 | `Customer.blockStatus` | data-model.md L10 | T004 | Consistent |
-| `Customer.displayReason` | data-model.md L11 | T004 | Matches D3 draft |
+| `Customer.displayReason` | data-model.md L11 | T004 | Matches D3 Option 1 (owner-approved 2026-12-26) |
 | `Customer.policyVersion` | data-model.md L12 | T004 | Consistent |
 | `PolicyEvent.customerId` | data-model.md L22 | T004 | Consistent |
 | `PolicyEvent.version` | data-model.md L23 | T004 | Consistent |
@@ -84,20 +84,20 @@ The model tables supply the canonical names and constraints. Only explicit imple
 | `OrderOperation.requestKey` | data-model.md L40 | T005 | Consistent |
 | `OrderOperation.binding` | data-model.md L41 | T005 | Consistent |
 | `OrderOperation.result` | data-model.md L42 | T005 | Consistent |
-| `Source.policyCursor` | data-model.md L54 | T005 | Consistent |
-| `Source.revision` | data-model.md L55 | T005 | Consistent |
-| `ReviewDecision.target` | data-model.md L56 | T005 | Consistent |
-| `ReviewDecision.record` | data-model.md L57 | T005 | Consistent |
-| `Notice.policyVersion` | data-model.md L71 | T005, T026 | Consistent |
-| `Notice.highWater` | data-model.md L72 | T005, T026 | Consistent |
-| `Notice.receipt` | data-model.md L73 | T005, T026 | Consistent |
-| `Completion.policyVersion` | data-model.md L74 | T026 | Consistent |
-| `Completion.sequence` | data-model.md L75 | T026 | Consistent |
-| `Tag.id` | data-model.md L85 | T005 | Consistent |
-| `Tag.name` | data-model.md L86 | T005 | Consistent |
-| `Tag.nameKey` | data-model.md L87 | T005 | Consistent |
-| `CustomerTag.customerId` | data-model.md L88 | T005 | Consistent |
-| `CustomerTag.tagId` | data-model.md L88 | T005 | Consistent |
+| `Source.policyCursor` | data-model.md L50 | T005 | Inert in immutable 0188 under 2026-12-26 D2 Option 2 |
+| `Source.revision` | data-model.md L54 | T005 | Consistent |
+| `ReviewDecision.target` | data-model.md L50 | T005 | Inert in immutable 0188 under 2026-12-26 D2 Option 2 |
+| `ReviewDecision.record` | data-model.md L50 | T005 | Inert in immutable 0188 under 2026-12-26 D2 Option 2 |
+| `Notice.policyVersion` | data-model.md L66 | T005, T026 | Consistent |
+| `Notice.highWater` | data-model.md L67 | T005, T026 | Consistent |
+| `Notice.receipt` | data-model.md L68 | T005, T026 | Consistent |
+| `Completion.policyVersion` | data-model.md L69 | T026 | Consistent |
+| `Completion.sequence` | data-model.md L70 | T026 | Consistent |
+| `Tag.id` | data-model.md L80 | T005 | Consistent |
+| `Tag.name` | data-model.md L81 | T005 | Consistent |
+| `Tag.nameKey` | data-model.md L82 | T005 | Consistent |
+| `CustomerTag.customerId` | data-model.md L83 | T005 | Consistent |
+| `CustomerTag.tagId` | data-model.md L83 | T005 | Consistent |
 
 ## Acceptance review
 
@@ -112,20 +112,20 @@ The model tables supply the canonical names and constraints. Only explicit imple
 ## Constitution and metrics
 
 - I–II have scoped aggregate, exact money, posting and inverse requirements. D1 remains a product decision within those constraints.
-- III–VI have test, migration, UI and production-safety tasks in the plan and T001–T034. VII remains gated by D1–D3. No deviation authorized.
+- III–VI have test, migration, UI and production-safety tasks in the plan and T001–T034. VII remains gated by the D2 analysis refresh. No deviation authorized.
 - 29 buildable requirements (25 FRs and 4 SCs), 34 tasks, 29/29 mapped (100%). Unmapped tasks 0.
 - 72 distinct Given/When/Then scenarios, all with a KWD amount at three decimals. Every FR has its own scenarios. 36/36 constrained fields cited, 0 unresolved field citations and 0 inconsistent task constraints found.
-- Open 3 (0 critical, 2 high, 1 medium, 0 low). Unmarked ambiguities 0. Duplicate requirements 0. The three marked choices remain open.
+- At the 2026-12-19 baseline: Open 3 (0 critical, 2 high, 1 medium, 0 low), unmarked ambiguities 0, duplicate requirements 0. All three owner choices were closed by Walid on 2026-12-26; rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034.
 - These are document checks and scenario walkthroughs. No implementation, runtime tests, database operations or delivery gates were run. Coverage counts establish traceability only.
 
 ## Next actions
 
-Record the dated owner responses, reconcile affected scenarios, contracts, model and tasks, then repeat analysis before finalizing the plan. Keep implementation and release gates separate.
+Rerun `/speckit-analyze` for D2 Option 2 before implementing T011–T034. Keep implementation and release gates separate.
 
 ## Owner cards
 
-Each uses **PM interim pick option 1, pending owner card 2026-12-19**.
+Walid approved these cards on 2026-12-26:
 
-- **D1** Option 1 — Accept verified cash or bank collection at vehicle sale and leave the balance on the buyer. / Option 2 — Issue unpaid and collect separately through the existing invoice payment workflow.
-- **D2** Option 1 — Require explicit review after a full block lifts for interrupted online work. / Option 2 — Resume online work after fresh eligibility checks without a separate review. Q7 remains mandatory.
-- **D3** Option 1 — Allow `contact_management` and `payment_review`. / Option 2 — Allow only `contact_management`.
+- **D1 — Option 1:** Accept verified cash (open shift) or confirmed bank down payment inside the same vehicle sale invoice and leave the remaining balance on the buyer’s credit account. Financing terms alone never settle debt.
+- **D2 — Option 2 (NON-DEFAULT):** Resume interrupted online commitments automatically after fresh credit/eligibility checks once the full block lifts, without separate manual review. Unfinished disconnected work still requires mandatory `6.8-Q7` review.
+- **D3 — Option 1:** Allow only `contact_management` and `payment_review` on the cashier screen. Never reveal private notes or overdue amounts.

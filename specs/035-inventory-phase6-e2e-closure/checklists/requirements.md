@@ -33,3 +33,5 @@
 ## Notes
 
 The remediation self-review passes 16/16 for written requirements. US2 distinguishes search from payment preview. US9 reconciles each step through retry. All eight inherited product decisions remain open under Principle VII. This checklist grants no plan or execution approval. Revalidate affected requirements after the owner cards arrive.
+
+**2026-12-26 update:** Walid approved all eight inherited Phase 6 owner decisions (see [spec.md](../spec.md#session-2026-12-26--owner-decisions-8-phase-6-cards)); affected stations still require their documented `/speckit-plan`/`/speckit-tasks`/`/speckit-analyze` refresh before implementation.

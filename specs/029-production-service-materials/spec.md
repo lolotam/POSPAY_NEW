@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft for PM review · Station 6.6 · Heavy (inventory, money, tenancy)
+**Status**: Owner-Decided (2026-12-26: Q7 Shortage Option 2, Q8 Partial Refund Option 1, Salon Interruption Option 3; /speckit-plan, /speckit-tasks, /speckit-analyze refresh required before implementation)
 
 **Input**: Owner question pack `F:/Dev/Temp/pospay-handoffs/owner-questions/inventory-pack.md`, section 6.6, all options and examples, and the 2026-12-19 answers. Binding dependencies are listed in [the plan](plan.md).
 
@@ -25,17 +25,23 @@ A stock manager can explain what went into each finished unit. A technician can 
 | 6.6-Q7 | 3 | Reserve when the appointment is confirmed. Reduce available-to-book immediately. Cancellation releases unused holds. Physically deduct at ServiceCompleted. |
 | 6.6-Q8 | 2 | On cancellation or refund after use, return only recovered materials to stock. Reclassify unrecovered cost from 5100 to 5500 without another deduction. |
 
+### Session 2026-12-26 — Owner Approval (Q7 Shortage, Q8 Partial Refund, Salon Interruption)
+
+- **Q7 Shortage — Option 2 (NON-DEFAULT):** Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing).
+- **Q8 Partial Refund — Option 1:** Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate the 5100 to 5500 reclassification on subsequent refunds.
+- **Salon Interruption — Option 3 (NON-DEFAULT):** Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027.
+
 ## Decision boundary
 
-The eight answers above are unchanged. The specification is drafted on these proposals; any owner change will be applied before implementation.
+The original 2026-12-19 answers are unchanged. The follow-up cards below govern this revision.
 
-| Card | Proposed rule and affected cases |
+| Card | Approved rule and affected cases |
 |---|---|
-| Q7 shortage | **PM interim pick option 1, pending owner card 2026-12-19**. Reject confirmation or replacement atomically with 409 `MATERIAL_RESERVATION_SHORTAGE`, show the missing amount and allow retry after replenishment. FR-013, AC-033, AC-034, AC-036, AC-081. |
-| Q8 partial refund | **PM interim pick option 1, pending owner card 2026-12-19**. Resolve the whole occurrence once at the first accepted linked quantity refund. AC-049 uses two exact half-quantity refunds. |
-| Salon interruption | **PM interim pick option 1, pending owner card 2026-12-19**. Preserve the existing arrived-to-completed transition with actual use. Apply disposition on a permitted linked refund or void. AC-090. |
+| Q7 Shortage | **Owner (Walid), 2026-12-26 — Option 2 (NON-DEFAULT).** Confirm the appointment, reserve only available stock, and record a pending shortage deficit alert for manager replenishment before execution (e.g., reserve 40 ml and alert for 60 ml missing). FR-013, AC-033, AC-034, AC-036, AC-081. |
+| Q8 Partial Refund | **Owner (Walid), 2026-12-26 — Option 1.** Resolve the whole service occurrence’s material disposition once at the first accepted linked quantity refund; do not duplicate the 5100 to 5500 reclassification on subsequent refunds. AC-049. |
+| Salon Interruption | **Owner (Walid), 2026-12-26 — Option 3 (NON-DEFAULT).** Allow direct cancellation after `arrived`, returning 100% of reserved materials to stock by default; log any wasted or consumed portion manually later via 027. AC-090. |
 
-All references to these three proposals in the plan, contracts, model and tasks are conditional on confirmation. They are separate from the original owner answers.
+Refresh `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` for Q7 Shortage Option 2 and Salon Interruption Option 3 before implementation.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -123,7 +129,7 @@ As an accountant I want to distinguish recoverable supplies from waste after use
 
 - For every story apply the final three cross-cutting requirements as well. Any missing historical ownership blocks compensation with HTTP 409 `STOCK_LEDGER_INCONSISTENT`.
 - A service refund means an accepted refund attributed to a service occurrence. Even a partial financial refund triggers disposition of that occurrence once. A price correction without a service refund, an unused deposit refund and unrelated goods returns have no material effect.
-- For interrupted workshop cancellation record use and disposition together. Salon cancellation remains unavailable after arrival. Never release used materials as if unused. Parent cancellation, no-show, payment and deposit rules remain in force.
+- Workshop `in_progress` interruption keeps its documented use-and-disposition path. Under Salon Interruption Option 3 (2026-12-26), an authorised salon cancellation after `arrived` releases 100% of reserved materials back to available stock by default; record any consumed or wasted portion separately later via 027 manual waste. Salon cancellation remains unavailable after `completed`. Parent no-show, payment and deposit rules remain in force.
 - A lower yield with no identified spoilage is normal production. With no good output, use the separate waste workflow for actual loss.
 
 ## Requirements *(mandatory)*
@@ -234,20 +240,20 @@ Configure default material quantities per service. Snapshot them at confirmation
 
 #### FR-013 · US4
 
-Refuse the entire confirmation if any reservation fails under the Q7 shortage proposal. Serialize competing claims.
+Under Q7 Shortage Option 2 (NON-DEFAULT), confirmation or replacement succeeds on valid demand even when supply is short. Reserve only currently eligible available stock (`min(required, available)`, never negative), and record a pending deficit alert (`required`, `reserved`, `missing`) for manager replenishment before execution. For 100 ml required and 40 ml available, confirm, reserve 40 ml and alert for 60 ml missing. Serialize competing claims so combined reservations never exceed eligible supply. `ServiceCompleted` (FR-016) still enforces physical availability (`INSUFFICIENT_STOCK`).
 
-- **AC-033** **Given** 60 g available and a KWD 12.000 visit needing 80 g plus 1 available glove, **When** staff confirm, **Then** HTTP 409 `MATERIAL_RESERVATION_SHORTAGE`, short 20 g, still scheduled, 60 g and 1 glove free, KWD 0.000 posted.
-- **AC-034** **Given** 100 g and two KWD 12.000 visits needing 80 g each, **When** different appointments confirm concurrently, **Then** HTTP 200 for one and HTTP 409 for the other with `MATERIAL_RESERVATION_SHORTAGE`, 100 g on hand, 20 g free, KWD 0.000 posted.
+- **AC-033** **Given** 60 g available and a KWD 12.000 visit needing 80 g plus 1 available glove, **When** staff confirm, **Then** HTTP 200 confirms the appointment, reserves 60 g (0 g free) and 1 glove, records a pending shortage deficit alert for 20 g missing for manager replenishment, and posts KWD 0.000.
+- **AC-034** **Given** 100 g and two KWD 12.000 visits needing 80 g each, **When** confirmed concurrently, **Then** both return HTTP 200 in serialized order: first reserves 80 g with no shortage, second reserves the remaining 20 g (0 g free) and records a pending deficit alert for 60 g missing. Total held is 100 g; KWD 0.000 posted.
 
 #### FR-014 · US4
 
 Release unused holds on valid cancellation or no-show. Move confirmed demand atomically and transfer ownership to the linked workshop job once. Refit service and part claims atomically on creation and all edits. Preserve historical parents and release or hand back unused holds before deletion.
 
 - **AC-035** **Given** 100 g with 80 g held for a KWD 12.000 appointment, **When** the appointment is cancelled or marked no-show under parent rules, **Then** HTTP 200, 100 g free, 0 g held, KWD 0.000 material cost.
-- **AC-036** **Given** 80 g held from 100 g at A for KWD 12.000 and 60 g free at B, **When** a confirmed visit moves to B under a permitted parent branch change, **Then** HTTP 409 `MATERIAL_RESERVATION_SHORTAGE`, A still holds 80 g. After replenishing B to 90 g retry gives 200, A free 100 g and B free 10 g.
+- **AC-036** **Given** 80 g held from 100 g at A for KWD 12.000 and 60 g free at B, **When** a confirmed visit moves to B under a permitted parent branch change, **Then** HTTP 200 releases A’s 80 g hold (100 g free), reserves B’s available 60 g (0 g free), and records a 20 g pending deficit alert at B. After replenishing B to 90 g on hand, replenishment and completion proceed subject to FR-016.
 - **AC-037** **Given** 5 L with 4 L held for a KWD 20.000 workshop visit, **When** staff convert to a work order, **Then** HTTP 200, 4 L held once, 1 L free, KWD 0.000 issued.
 - **AC-080** **Given** a converted draft owning 4 L for a confirmed appointment, **When** authorised deletion succeeds, **Then** 200 restores exactly that 4 L hold to the appointment and retains the retired job link. Deleting an eligible recurring series with two 1 L holds releases 2 L with history intact. One consumed child instead gives 409 `RESOURCE_HAS_HISTORY` with no detach or release.
-- **AC-081** **Given** 5 L and a converted job holding 4 L across an unchanged 2 L booked service and an added 2 L service, **When** staff replace the added line with a 1 L service, **Then** 200 leaves 2 L free. Replacement needing 6 L gives 409 `MATERIAL_RESERVATION_SHORTAGE` and preserves 3 L. Conflicting part claims on creation or edit give 409 `MATERIAL_OWNERSHIP_CONFLICT`. After completion service and part changes or removal give 409 `RESOURCE_HAS_HISTORY`.
+- **AC-081** **Given** 5 L and a converted job holding 4 L across an unchanged 2 L booked service and an added 2 L service, **When** staff replace the added line with a 1 L service, **Then** 200 leaves 2 L free. Replacing the added line with a 6 L service gives HTTP 200, reserves only the eligible stock (3 L in this fixture) and records a 3 L pending shortage deficit alert. Conflicting part claims on creation or edit give 409 `MATERIAL_OWNERSHIP_CONFLICT`. After completion service and part changes or removal give 409 `RESOURCE_HAS_HISTORY`.
 
 #### FR-015 · US5
 
@@ -281,8 +287,8 @@ On a post-use cancellation or service refund, reclassify unrecovered historical 
 
 - **AC-047** **Given** 20 g left after 80 g used for KWD 2.400, **When** a KWD 15.000 completed workshop job is validly cancelled or a completed service is fully refunded with 0 g recovered, **Then** HTTP 200, 20 g remain, Dr 5500 Cr 5100 KWD 2.400, zero stock movements and KWD 0.000 new rounding.
 - **AC-048** **Given** an invoiced job cancelled with its sale voided, 20 g left and KWD 2.400 already reclassified, **When** a later KWD 15.000 return is attempted, **Then** HTTP 400 `Cannot process return against a voided sale`, 20 g remain, waste still KWD 2.400, KWD 0.000 further refund or cost entries.
-- **AC-049** **Given** 20 g left after one service (quantity 1.000, fully paid at KWD 15.000 on one tender without discounts or tax) used 80 g costing KWD 2.400, **When** the first linked service refund returns 0.500 for KWD 7.500 and none is recovered, **Then** HTTP 200, 20 g left, classify KWD 2.400 once. The remaining 0.500 returns KWD 7.500 and adds KWD 0.000 waste. Total refund is capped at KWD 15.000, with commission reversed cumulatively by the parent.
-- **AC-090** **Given** an arrived salon appointment with 80 g held from 100 g, **When** staff attempt cancellation, **Then** 409 `APPOINTMENT_CHANGED` preserves the hold. Under the proposed interruption path, completion using 40 g with authority and reason gives 200, 60 g free and KWD 1.200 COGS. Cancellation still gives 409. Only a subsequent permitted linked full refund or void without recovery moves KWD 1.200 to 5500 once.
+- **AC-049** **Given** 20 g left after one service (quantity 1.000, fully paid at KWD 15.000 on one tender without discounts or tax) used 80 g costing KWD 2.400, **When** the first linked service refund returns 0.500 for KWD 7.500 and none is recovered, **Then** HTTP 200, 20 g left, classify KWD 2.400 once. Under owner-approved Q8 Partial Refund Option 1 (2026-12-26), the remaining 0.500 returns KWD 7.500 and adds KWD 0.000 waste. Total refund is capped at KWD 15.000, with commission reversed cumulatively by the parent.
+- **AC-090** **Given** an arrived salon appointment with 80 g held from 100 g before completion, **When** authorised staff cancel directly after arrival, **Then** HTTP 200 cancels the appointment and releases 100% of the hold (80 g), leaving 100 g free, 0 g held and KWD 0.000 automatic COGS or waste. Log any actually wasted or consumed portion (e.g., 40 g) manually later via 027. After `completed`, cancellation still returns 409 `APPOINTMENT_CHANGED`; disposition follows a permitted linked refund or void.
 
 #### FR-019 · US6
 
@@ -348,4 +354,4 @@ Show scoped history, audit links and net costs without duplicating split shares.
 
 ## Assumptions
 
-Use one finished item per order, explicit productive and discarded quantities, conservative proof of untouched output and completion at final fulfilment for unbooked work. See the [decision boundary](#decision-boundary) for conditional cases. The [contracts](contracts/services.md) distinguish operational completion from payment. No new labour costing, new service prices, recursive production, retroactive issues, stock-to-stock branch shortcuts or new negative-stock authority. Existing confirmed visits without material snapshots retain their original terms. New rules start on the first applicable confirmation or direct fulfilment after activation.
+Use one finished item per order, explicit productive and discarded quantities, conservative proof of untouched output and completion at final fulfilment for unbooked work. See the [decision boundary](#decision-boundary) for the owner-approved 2026-12-26 follow-up rules (plan/tasks/analysis refresh required before implementation). The [contracts](contracts/services.md) distinguish operational completion from payment. No new labour costing, new service prices, recursive production, retroactive issues, stock-to-stock branch shortcuts or new negative-stock authority. Existing confirmed visits without material snapshots retain their original terms. New rules start on the first applicable confirmation or direct fulfilment after activation.
